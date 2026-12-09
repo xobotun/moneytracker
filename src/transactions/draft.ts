@@ -73,6 +73,12 @@ export interface TransactionDraft {
   tags: ShortId[]
   description: string
   when: UserValue<{ day: string; time: string }>
+  /**
+   * "No exact time": a date only, saved at `DATE_ONLY_TIME` of the day in `zone` with source
+   * `date` (a saved date only keeps its moment while its day stays). `when` keeps the time shown
+   * before it was ticked, which shows again when unticked.
+   */
+  dateOnly: boolean
   zone: string
   overrideDay: string | null
   position: { lat: number; lon: number } | null
@@ -177,6 +183,9 @@ export const ACCOUNT_SIDES: Record<TransactionKind, readonly Side[]> = {
   transfer: ['from', 'to'],
 }
 
+/** The wall time a transaction with a date only is saved at (source `date`): noon, its day's middle. */
+export const DATE_ONLY_TIME = '12:00'
+
 /** The day whose rate a new draft's second amount uses: the transaction's, never after today. */
 export function rateDayOf(day: string, today: string): string {
   return day < today ? day : today
@@ -204,6 +213,7 @@ export function newDraft(kind: TransactionKind, openedAt: LocalMoment): Transact
     tags: [],
     description: '',
     when: null,
+    dateOnly: false,
     zone: openedAt.zone,
     overrideDay: null,
     position: null,
@@ -248,6 +258,7 @@ export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
     tags: [...t.tags],
     description: t.description__user ?? '',
     when: { value: wallOf(t.transaction_at) },
+    dateOnly: t.transaction_at_source === 'date',
     zone: t.transaction_at.zone,
     overrideDay: t.date_override === null ? null : wallOf(t.date_override).day,
     position:
@@ -392,6 +403,19 @@ export function setWhen(
   when: { day: string; time: string },
 ): TransactionDraft {
   return { ...d, when: { value: when } }
+}
+
+/**
+ * Ticks or unticks "No exact time". Unticked, the time comes back typed: what `when` held, else
+ * `shown` (the day and time the dialog shows), so Save stamps it `typed`.
+ */
+export function setDateOnly(
+  d: TransactionDraft,
+  on: boolean,
+  shown: { day: string; time: string },
+): TransactionDraft {
+  if (on) return { ...d, dateOnly: true }
+  return { ...d, dateOnly: false, when: { value: d.when?.value ?? shown } }
 }
 
 export function setOverride(d: TransactionDraft, day: string | null): TransactionDraft {
@@ -610,8 +634,9 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   // When.
   const now = wallOf(ctx.openedAt)
   const when = shown(derive, d.when, { value: now, source: 'now' }, now)
-  const moment =
-    derive && d.when === null
+  const moment = d.dateOnly
+    ? momentFromWall(when.value.day, DATE_ONLY_TIME, d.zone)
+    : derive && d.when === null
       ? ctx.openedAt
       : momentFromWall(when.value.day, when.value.time, d.zone)
   const rateDay = rateDayOf(when.value.day, ctx.today)
@@ -772,6 +797,7 @@ function typedAnything(d: TransactionDraft): boolean {
     d.tags.length > 0 ||
     d.description !== '' ||
     d.when !== null ||
+    d.dateOnly ||
     d.overrideDay !== null
   )
 }
@@ -787,6 +813,29 @@ function sameWall(
   if (a === null || b === null) return a === b
   return a.day === b.day && a.time === b.time
 }
+
+/** The wall clock Save writes: the one shown, or with a date only, `DATE_ONLY_TIME` of its day. */
+function savedWall(d: TransactionDraft, r: ResolvedDraft): { day: string; time: string } {
+  return d.dateOnly ? { day: r.when.value.day, time: DATE_ONLY_TIME } : r.when.value
+}
+
+/**
+ * Whether Save would leave `saved`'s moment as it is: the same wall clock to the minute; with a
+ * date only on both, the same day (a date only from a statement may keep the bank's booking time,
+ * 00:00 UTC, which only a new day turns into noon).
+ */
+function sameSaved(
+  d: TransactionDraft,
+  r: ResolvedDraft,
+  saved: Pick<TransactionCreateInput, 'transaction_at' | 'transaction_at_source'>,
+): boolean {
+  const wall = wallOf(saved.transaction_at)
+  if (d.dateOnly && saved.transaction_at_source === 'date') return r.when.value.day === wall.day
+  return sameWall(savedWall(d, r), wall)
+}
+
+/** Where a time the dialog writes came from: a date only, else typed. */
+const editedSource = (d: TransactionDraft) => (d.dateOnly ? 'date' : 'typed')
 
 // --- saving --------------------------------------------------------------------------------
 
@@ -915,7 +964,8 @@ export function sameDraft(a: TransactionDraft, b: TransactionDraft): boolean {
 /**
  * An imported line's draft as the edit kept for it (`KeptEdit.input`): what `toCreate` writes,
  * except that a clock, a day it is accounted for and a note left as they were stay the line's own
- * (its seconds, where the time came from, what the import read); a typed one is stamped `typed`.
+ * (its seconds, where the time came from, what the import read); a typed one is stamped `typed`,
+ * and one with a date only ("No exact time", ticked or unticked unlike the line) `date`.
  */
 export function toKeptEdit(
   d: TransactionDraft,
@@ -925,13 +975,14 @@ export function toKeptEdit(
   const made = toCreate(d, r)
   const input: TransactionCreateInput = { ...made.input }
   if (
-    sameWall(r.when.value, wallOf(line.transaction_at)) &&
+    d.dateOnly === (line.transaction_at_source === 'date') &&
+    sameSaved(d, r, line) &&
     r.moment.zone === line.transaction_at.zone
   ) {
     input.transaction_at = line.transaction_at
     input.transaction_at_source = line.transaction_at_source ?? null
   } else {
-    input.transaction_at_source = 'typed'
+    input.transaction_at_source = editedSource(d)
   }
   const lineOverride = line.date_override === null ? null : wallOf(line.date_override).day
   if (d.overrideDay === lineOverride) input.date_override = line.date_override
@@ -955,7 +1006,7 @@ export function toCreate(
       amount__from: totals.from,
       amount__to: totals.to,
       transaction_at: r.moment,
-      transaction_at_source: r.when.typed ? 'typed' : 'now',
+      transaction_at_source: d.dateOnly ? 'date' : r.when.typed ? 'typed' : 'now',
       date_override: overrideAt(d.overrideDay, r.moment),
       tags: [...d.tags],
       categories,
@@ -988,7 +1039,8 @@ export function toPatch(
 /**
  * The fields of an edit draft that differ from `stored`: what `toPatch` writes and what
  * `hasChanges` asks about. The time is left out while its wall clock is the stored one
- * (seconds and zone stay), the override while its day is, a saved transfer's journey while
+ * (seconds and zone stay) and "No exact time" is as stored; a changed one is stamped `typed`, or
+ * `date` with a date only (ticking alone writes the noon and `date`, unticking alone `typed`); the override while its day is, a saved transfer's journey while
  * it stays a transfer (the dialog shows none there); the position never changes in an edit.
  * Not complete while a total or the categories cannot be written; those are left out.
  */
@@ -1013,9 +1065,14 @@ function editPatch(
     if (categories === null) complete = false
     else if (!sameCategories(categories, stored.categories)) patch.categories = categories
   }
-  if (!sameWall(r.when.value, wallOf(stored.transaction_at))) {
-    patch.transaction_at = r.moment
-    patch.transaction_at_source = 'typed'
+  const wallChanged = !sameSaved(d, r, stored)
+  if (wallChanged) patch.transaction_at = r.moment
+  const source = editedSource(d)
+  if (
+    (wallChanged || d.dateOnly !== (stored.transaction_at_source === 'date')) &&
+    source !== stored.transaction_at_source
+  ) {
+    patch.transaction_at_source = source
   }
   const storedOverride = stored.date_override === null ? null : wallOf(stored.date_override).day
   if (d.overrideDay !== storedOverride) patch.date_override = overrideAt(d.overrideDay, r.moment)

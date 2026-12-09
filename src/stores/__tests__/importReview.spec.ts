@@ -533,6 +533,27 @@ describe('useImportStore', () => {
     expect(store.draftInputOf('nowhere:0')).toBeNull()
   })
 
+  it('a line alone booked at 00:00 UTC opens with a date only, at its booking moment', async () => {
+    await store.load()
+    const file = await drop(
+      'jan.csv',
+      row({
+        Type: 'Transfer',
+        Product: 'Deposit',
+        Description: 'Direct debit',
+        // 01:00 in Berlin in November: 00:00 UTC, a booking with no time of day.
+        'Started Date': '2026-11-13 01:00:00',
+        'Completed Date': '2026-11-13 01:00:00',
+        Amount: '-24.99',
+      }),
+    )
+    expect(store.draftInputOf(refOf(file, 0)!)).toMatchObject({
+      account_id__from: null,
+      transaction_at: momentFromWallSeconds('2026-11-13', '01:00:00', BERLIN),
+      transaction_at_source: 'date',
+    })
+  })
+
   it('an ATM line with no cash account opens as the line alone, at its time in the zone guessed for it', async () => {
     // Pavel typed a row in Yerevan the same morning: the line's zone is guessed from it.
     await myRow(-300, '2026-01-02 08:00:00', {
@@ -1686,6 +1707,44 @@ describe('useImportStore', () => {
         waiting: [refOf(file, 1)],
       }),
     ])
+  })
+
+  it('a line booked at 00:00 UTC, a date only, still counts before a later line of its day', async () => {
+    await textRule('Lidl', GROCERIES)
+    await textRule('Insurance', GROCERIES)
+    const opening = moneyAmount(10000, 2, 'EUR')
+    await myRow(10000, '2025-12-31 12:00:00', {
+      account_id__from: null,
+      account_id__to: REVOLUT,
+      categories: [{ category_id: INTEREST, amount__from: opening, amount__to: opening }],
+    })
+    await store.load()
+    await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 10:00:00', '-12.34', { Balance: '87.66' }),
+      // 01:00 in Berlin is 00:00 UTC: booked with no time of day, before the 09:00 payment.
+      pay('Insurance', '2026-01-04 01:00:00', '-10.00', { Balance: '77.66' }),
+      pay('Lidl', '2026-01-04 09:00:00', '-6.00', { Balance: '71.66' }),
+    )
+    const result = await store.importSelected()
+    expect(result.after).toEqual([
+      expect.objectContaining({ app: eurOf(7166), statement: eurOf(7166) }),
+    ])
+    const debit = (await held.transactions!.list()).find(
+      (t) => t.amount__from.value === 1000 && t.account_id__from === REVOLUT,
+    )
+    expect(debit?.transaction_at_source).toBe('date')
+  })
+
+  it('Import gives a row of mine with a date only the bank’s time, source bank', async () => {
+    const mine = await myRow(-1234, '2026-01-02 12:00:00', { transaction_at_source: 'date' })
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    await store.importSelected()
+    const row = (await w.transactions.list()).find((t) => t.id === mine.id)!
+    expect(row.transaction_at).toEqual(momentFromWallSeconds('2026-01-02', '18:41:07', BERLIN))
+    expect(row.transaction_at_source).toBe('bank')
+    expect(await allTransactions()).toHaveLength(1)
   })
 
   it('mints the stamp when Import is pressed, not when the review was built', async () => {

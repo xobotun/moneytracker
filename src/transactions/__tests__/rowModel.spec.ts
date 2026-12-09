@@ -291,6 +291,17 @@ describe('notYetHappened', () => {
     })
     expect(notYetHappened(counted, now)).toBe(false)
   })
+
+  it('a row with a date only has happened all its day, and not yet only on a later day', () => {
+    const dated = txn({
+      transaction_at: localMoment('2026-10-28T12:00:00.000+04:00', 'Asia/Tbilisi'),
+      transaction_at_source: 'date',
+    })
+    // 09:00 in Tbilisi on its day, before its noon: happened.
+    expect(notYetHappened(dated, new Date('2026-10-28T05:00:00.000Z'))).toBe(false)
+    // 23:00 in Tbilisi the day before: not yet.
+    expect(notYetHappened(dated, new Date('2026-10-27T19:00:00.000Z'))).toBe(true)
+  })
 })
 
 describe('compactText', () => {

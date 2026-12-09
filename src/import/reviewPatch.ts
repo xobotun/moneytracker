@@ -295,6 +295,8 @@ export function bankOptionsOf(d: Decision | null | undefined): {
  * "now" takes the bank's moment, a typed minute the bank's seconds), and the fee in a part of its
  * own when the row holds what left the account or the price without the fee (call 5). With
  * `bankAmount` the amount becomes the bank's, the parts in proportion; with `bankTime` the time too.
+ * A row whose time is "now" takes the bank's time; a row with a date only (`date`) takes it when
+ * the bank's moment falls on the row's own day there, and keeps its day otherwise.
  * On a transfer every change of amounts is on the line's own side (`withSideAmount`), except that
  * "Use the bank's amount" on a transfer in one currency also sets the far side to the line's
  * price (the amount without the fee), unless a line of the far account bounds it (`farBound`):
@@ -376,7 +378,9 @@ export function addPatch(
 
   if (o.at !== null) {
     const bank = momentAt(o.at, row.transaction_at.zone)
-    if (o.bankTime || row.transaction_at_source === 'now') {
+    const dateOnlySameDay =
+      row.transaction_at_source === 'date' && wallOf(bank).day === wallOf(row.transaction_at).day
+    if (o.bankTime || row.transaction_at_source === 'now' || dateOnlySameDay) {
       patch.transaction_at = bank
       patch.transaction_at_source = 'bank'
     } else if (
@@ -533,9 +537,9 @@ export function rowChange(row: Transaction, patch: TransactionUpdateInput | null
       return before === undefined || !same(c, before)
     })
   const [was, now] = [wallOf(row.transaction_at), wallOf(after.transaction_at)]
-  // A row with a date only (call-188's time source `date`, not in this branch's type yet) that
-  // takes any real time has its time changed, though the minute may stay noon's.
-  const dateOnly = (row.transaction_at_source as string | null) === 'date'
+  // A row with a date only (source `date`) that takes any real time has its time changed, though
+  // the minute may stay noon's.
+  const dateOnly = row.transaction_at_source === 'date'
   const time =
     was.day !== now.day ||
     was.time !== now.time ||

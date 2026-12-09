@@ -136,7 +136,7 @@ describe('planTransaction', () => {
     expectPartsAdd(i)
   })
 
-  it('a PDF line alone is dated at noon of its booking date, source bank', () => {
+  it('a PDF line alone is dated at noon of its booking date, a date only', () => {
     const l = line({
       source: 'revolut-pdf',
       started: null,
@@ -147,7 +147,7 @@ describe('planTransaction', () => {
     const i = planTransaction(single(l, false), guess(), ctx).input!
     expect(i.transaction_at.local).toBe('2026-01-04T12:00:00.000+01:00')
     expect(i.transaction_at.zone).toBe('Europe/Berlin')
-    expect(i.transaction_at_source).toBe('bank')
+    expect(i.transaction_at_source).toBe('date')
   })
 
   it('a refund is an income', () => {
@@ -390,13 +390,20 @@ describe('planTransaction', () => {
       ctx,
     ).input!
     expect(i.transaction_at.local).toBe('2026-01-09T12:00:00.000+01:00')
+    expect(i.transaction_at_source).toBe('date')
   })
 
-  it('a dated line with neither date nor completed day uses the started day', () => {
-    const l = line({ date: null, completed: null, started: '2026-01-02 18:41:07' })
-    expect(planTransaction(single(l, false), guess(), ctx).input!.transaction_at.local).toBe(
-      '2026-01-02T12:00:00.000+01:00',
-    )
+  it('a CSV line with no time of day keeps its booking moment, a date only', () => {
+    // A direct debit booked at 00:00 UTC (01:00 in Berlin): it stays before the day's other
+    // lines, where the bank's balances put it, and shows no time.
+    const booked = new Date('2026-01-02T00:00:00.000Z')
+    const l = line({ started: '2026-01-02 01:00:00', completed: '2026-01-03 01:00:00' })
+    const i = planTransaction({ ...single(l, false), at: booked }, guess(), ctx).input!
+    expect(i.transaction_at.local).toBe('2026-01-02T01:00:00.000+01:00')
+    expect(i.transaction_at_source).toBe('date')
+    // With a time of day: the bank's moment, source bank.
+    const timed = planTransaction({ ...single(l), at: booked }, guess(), ctx).input!
+    expect(timed.transaction_at_source).toBe('bank')
   })
 
   it('a dated line with no date at all uses the day of its moment in the zone', () => {
