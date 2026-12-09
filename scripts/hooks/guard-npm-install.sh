@@ -11,7 +11,12 @@
 # Prefixes `sudo`, `time`, `nohup`, `env` and VAR=value are stripped. The command is split into
 # segments by `segments.awk` (quote- and heredoc-aware): only a segment that starts with the npm
 # command counts, so a mention in a quoted argument or a heredoc body (grep "npm ci", a commit
-# message) is not a false alarm. Known gaps: an install behind `xargs` or inside `bash -c "..."`.
+# message) is not a false alarm; a heredoc fed to a shell (bash <<EOF) and `$(...)` inside double
+# quotes are read as commands. Known gaps: an install behind `xargs`, inside `bash -c "..."` or
+# `cat <<EOF | bash`.
+# Fails open: if awk, jq or segments.awk breaks, the command is allowed. This is a guard against
+# agents' accidental mistakes, not a security boundary, and a broken guard must not block every
+# Bash call.
 set -uo pipefail
 
 input=$(cat)
@@ -39,7 +44,7 @@ while IFS= read -r segment; do
     target=${target%[\"\']}
     cd_targets+=("$target")
   fi
-done < <(printf '%s' "$command" | awk -f "$(dirname "$0")/segments.awk")
+done < <(printf '%s' "$command" | awk -f "$(dirname "$0")/segments.awk" 2>/dev/null)
 
 [ "$installs" -eq 1 ] || exit 0
 

@@ -85,6 +85,21 @@ for c in 'cd x && npm ci' 'npm ci && echo ok' 'FOO=1 npm install' 'sudo npm i' '
   check "$npm_hook" deny "$tmp/linked" "$c"
 done
 
+# a heredoc fed to a shell or interpreter is run; one fed to a reader of text is not
+for c in $'bash <<EOF\nnpm install\nEOF' $'sh <<\'EOF\'\nnpm ci\nEOF' $'sudo bash <<-EOF\n\tnpm i\n\tEOF' \
+  $'ssh host <<EOF\nnpm install\nEOF' $'python3 - <<EOF\nnpm ci\nEOF' $'env X=1 bash <<EOF\necho hi\nnpm ci\nEOF'; do
+  check "$npm_hook" deny "$tmp/linked" "$c"
+done
+check "$npm_hook" allow "$tmp/linked" $'cat <<EOF\nnpm install\nEOF'
+check "$npm_hook" allow "$tmp/linked" $'bash <<EOF\necho hi\nEOF'
+# command substitution inside double quotes is run; single quotes are literal
+for c in 'echo "$(npm install)"' 'echo "`npm ci`"' 'echo "a $(echo "b $(npm ci)") c"' 'echo "x $(cd y && npm i)"'; do
+  check "$npm_hook" deny "$tmp/linked" "$c"
+done
+for c in 'echo "price: $5"' "echo '\$(npm install)'" 'echo "$(date) npm ci"' 'echo "$(date)"; npm run build'; do
+  check "$npm_hook" allow "$tmp/linked" "$c"
+done
+
 # ---- guard-npm-install: a worktree exists, node_modules is real ----
 check "$npm_hook" deny "$tmp/withwt" 'npm install'
 check "$npm_hook" deny "$tmp/withwt" 'cd src && npm ci'
@@ -122,6 +137,12 @@ for c in 'git stash list' 'git stash show' 'git stash show -p stash@{0}' 'git st
 done
 for c in "rg 'git stash' src" 'grep -rn "git stash" docs/' 'git commit -m "never git stash here"' \
   $'cat <<\'EOF\'\ngit stash\nEOF' 'echo "x; git stash pop"'; do
+  check "$stash_hook" allow "$wt" "$c"
+done
+for c in $'bash <<EOF\ngit stash\nEOF' 'echo "$(git stash)"' 'echo "`git stash pop`"'; do
+  check "$stash_hook" deny "$wt" "$c"
+done
+for c in $'cat <<EOF\ngit stash\nEOF' $'git commit -F - <<EOF\ngit stash\nEOF' 'echo "price: $5"'; do
   check "$stash_hook" allow "$wt" "$c"
 done
 for c in 'cd x && git stash' 'git stash && echo ok' 'FOO=1 git stash pop' 'sudo git stash'; do

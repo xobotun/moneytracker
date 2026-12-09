@@ -5,7 +5,10 @@
 # stash, so a stash or pop in one can take another session's work.
 # A deny prints the PreToolUse deny JSON and exits 0; an allow prints nothing.
 # Commands are split by `segments.awk` (quote- and heredoc-aware), so a mention inside quotes or a
-# heredoc body is not a run. Chained commands and prefixes (`sudo`, `time`, `nohup`, `env`, VAR=value) are seen; `xargs` and
+# heredoc body is not a run (a heredoc fed to a shell and `$(...)` in double quotes are read as
+# commands). Fails open: if awk, jq or segments.awk breaks, the command is allowed. This is a guard
+# against agents' accidental mistakes, not a security boundary, and a broken guard must not block
+# every Bash call. Chained commands and prefixes (`sudo`, `time`, `nohup`, `env`, VAR=value) are seen; `xargs` and
 # `bash -c '...'` are known gaps; `git -C dir stash` is read with its dir.
 set -uo pipefail
 
@@ -48,7 +51,7 @@ while IFS= read -r segment; do
       *) stashing=1 ;;
     esac
   fi
-done < <(printf '%s' "$command" | awk -f "$(dirname "$0")/segments.awk")
+done < <(printf '%s' "$command" | awk -f "$(dirname "$0")/segments.awk" 2>/dev/null)
 
 [ "$stashing" -eq 1 ] && [ "$where_in" -eq 1 ] || exit 0
 
