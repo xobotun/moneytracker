@@ -20,6 +20,7 @@ import { useTransactionsStore } from '@/stores/transactions'
 import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
 import { accountSide } from '@/import/revolutPlan'
 import { ignoredRefsOf } from './resume'
+import { rowChangeWords } from './selection'
 
 /**
  * After Import (board 7, import design §9.6, §11.2): what the import did, the balances against the
@@ -78,7 +79,15 @@ const outcomes = computed(() => {
     ],
     [
       r.added,
-      `${plural(r.added, 'row you typed got', 'rows you typed got')} the bank's data; nothing of yours changed`,
+      // Nothing of his changed only when no add changed his total or his parts (call 5).
+      `${plural(r.added, 'row you typed got', 'rows you typed got')} the bank's data; ${
+        rowChangeWords({
+          of: r.added,
+          total: r.added_total,
+          parts: r.added_parts,
+          past: true,
+        }) ?? 'nothing of yours changed'
+      }`,
     ],
     [r.completed, plural(r.completed, 'pending row updated', 'pending rows updated')],
     [r.ignored, `${r.ignored} ignored`],

@@ -566,6 +566,66 @@ describe('Ignore selected keeps the lines in the open review as "Ignored earlier
   })
 })
 
+describe('a pair his transfers fit: a new transfer, or two separate transactions (call 343)', () => {
+  /** Pavel's two typed moves into Rainy day that the month's pocket pair both fits: it waits. */
+  async function twoTypedMoves() {
+    const amount = { value: 20000, scale: 2, currency: 'EUR' }
+    const move = () =>
+      h.typed(-20000, '2026-11-06 09:00:00', h.ids.savings, {
+        account_id__to: h.ids.rainy,
+        amount__to: amount,
+        categories: [{ category_id: h.ids.savings, amount__from: amount, amount__to: amount }],
+      })
+    const typed = [await move(), await move()]
+    const m = await h.month()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'waits', reason: 'ambiguous' })
+    return { m, typed }
+  }
+  /** The live moves of 200.00 the Import wrote: every one but Pavel's own. */
+  const written = async (typed: { id: string }[]) =>
+    (await held.transactions!.list()).filter(
+      (t) =>
+        t.amount__from.value === 20000 &&
+        t.deleted_at_utc === null &&
+        !typed.some((r) => r.id === t.id),
+    )
+
+  it('"A new transfer, not my row" is staged, imported as one transfer of its own, and undone like any Import', async () => {
+    const { m, typed } = await twoTypedMoves()
+    await h.store.decide(m.refs.pocketOut, { kind: 'new_transfer' })
+    expect((await stagedChoice(m.refs.pocketOut))?.decision).toEqual({ kind: 'new_transfer' })
+    const before = await held.transactions!.list()
+    const result = await h.store.importSelected()
+    const moves = await written(typed)
+    expect(moves.map((t) => [t.account_id__from, t.account_id__to])).toEqual([
+      [h.ids.revolut, h.ids.rainy],
+    ])
+    // His two transfers stay as he typed them.
+    const after = await held.transactions!.list()
+    for (const t of typed)
+      expect(after.find((r) => r.id === t.id)).toEqual(before.find((r) => r.id === t.id))
+    await h.store.undoLast(result.stamp)
+    expect(await written(typed)).toEqual([])
+  })
+
+  it('"Two separate transactions" imports an expense and an income, his transfers untouched', async () => {
+    const { m, typed } = await twoTypedMoves()
+    await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
+    const before = await held.transactions!.list()
+    await h.store.importSelected()
+    const moves = await written(typed)
+    expect(moves.map((t) => [t.account_id__from, t.account_id__to]).sort()).toEqual(
+      [
+        [h.ids.revolut, null],
+        [null, h.ids.rainy],
+      ].sort(),
+    )
+    const after = await held.transactions!.list()
+    for (const t of typed)
+      expect(after.find((r) => r.id === t.id)).toEqual(before.find((r) => r.id === t.id))
+  })
+})
+
 describe('Save now that keeps nothing does not say it kept something', () => {
   it('an untouched Save now of a line with nothing to do: "Not saved: …"', async () => {
     const m = await h.month()

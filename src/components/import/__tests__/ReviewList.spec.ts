@@ -139,6 +139,37 @@ describe('ReviewList', () => {
     expect(rowOf(m.refs.rewe)).not.toBeNull()
   })
 
+  it('"Adds to your row" says what its lines change of your rows, and that nothing changes only when nothing does (call 5)', async () => {
+    const aboutAdds = () =>
+      groupEl('adds')!.querySelector('[data-group-about]')!.textContent!.trim()
+    // The month's one add (REWE.de onto his Rewe row) changes nothing of his.
+    await h.month()
+    const w = await h.mount(Host)
+    expect(aboutAdds()).toBe(
+      'Each is a row you typed: the line adds the bank’s data to it, and nothing of yours changes.',
+    )
+    // His rows of two card payments with a fee of 0.15: one holds the till's price (the fee is
+    // added, the total rises to what left the account), one holds what left it (the fee splits off).
+    await h.typed(-1493, '2026-11-12 12:00:00', h.ids.groceries)
+    await h.typed(-1508, '2026-11-13 12:00:00', h.ids.groceries)
+    const file = await h.drop(
+      csv(
+        cardPayment('Corner Shop', '2026-11-12 12:00:00', '-14.93', { Fee: '0.15' }),
+        cardPayment('Bakery', '2026-11-13 12:00:00', '-14.93', { Fee: '0.15' }),
+      ),
+      'fees.csv',
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await settle()
+    for (const ref of [`${file.id}:0`, `${file.id}:1`])
+      expect(h.lineOf(ref)).toMatchObject({ group: 'adds', proposal: { action: 'add' } })
+    expect(aboutAdds()).toBe(
+      'Each is a row you typed: the line adds the bank’s data to it; on 1 of them the total changes to match the bank, and on 1 of them the fee becomes a part of its own.',
+    )
+    w.unmount()
+  })
+
   it('a row is the Transactions row with its guesses faint and their source on hover', async () => {
     const m = await h.month()
     await h.mount(Host)

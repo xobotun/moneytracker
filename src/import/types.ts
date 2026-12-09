@@ -146,7 +146,13 @@ export interface KeptPartAnswer {
 
 export type Decision =
   | { kind: 'add'; transaction_id: UUID; use_bank_amount: boolean } // "Add to this row", "Use the bank's amount"
-  | { kind: 'separate' } // "Two separate transactions"
+  // "Two separate transactions": the line is a transaction of its own, never Pavel's row. Where one
+  // of his transfers fits a pair (or a line naming the other account), an expense and an income
+  // (the line alone: an expense or an income), his transfer untouched (call 343, Pavel's option c).
+  | { kind: 'separate' }
+  // "A new transfer, not my row": offered only beside "Two separate transactions" where one of his
+  // transfers fits; the pair (or the line naming the other account) is a transfer of its own.
+  | { kind: 'new_transfer' }
   | { kind: 'ignore' }
   // A pocket or an account for a line that has none of its own: what the page offers as a choice.
   // Deciding one sets `LineChoice.account_id`, never `decision`, so the line keeps it while Pavel
@@ -447,6 +453,10 @@ export interface CommitResult {
   created: number
   pairs: number
   added: number
+  /** Of `added`, the rows whose total became the bank's amount (a fee added as its own part, the bank's amount). */
+  added_total: number
+  /** Of `added`, the rows whose fee became a part of its own while the total stayed. */
+  added_parts: number
   completed: number
   ignored: number
   not_again: number

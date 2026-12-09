@@ -499,6 +499,33 @@ export function patched(row: Transaction, patch: TransactionUpdateInput | null):
 }
 
 /**
+ * What a write onto a row of Pavel's changes of his own amounts (call 5, confirmed by Pavel on
+ * 2026-11-29): `total`, a side's amount (the fee added as a part of its own, the bank's amount
+ * used); `parts`, only his parts (the fee split off what he typed, the total kept); null, neither.
+ * A side that takes another currency is a foreign side the row lacked, filled in, not his amount
+ * changed; the time made more precise and the fields the row lacked are not his either.
+ */
+export function rowChange(
+  row: Transaction,
+  patch: TransactionUpdateInput | null,
+): 'total' | 'parts' | null {
+  const after = patched(row, patch)
+  const kept = (['amount__from', 'amount__to'] as const).filter(
+    (k) => after[k].currency === row[k].currency,
+  )
+  if (kept.some((k) => !sameNumber(after[k], row[k]))) return 'total'
+  const same = (a: CategoryPart, b: CategoryPart) =>
+    kept.every((k) => a[k].currency === b[k].currency && sameNumber(a[k], b[k]))
+  const moved =
+    after.categories.length !== row.categories.length ||
+    after.categories.some((c) => {
+      const before = row.categories.find((b) => b.category_id === c.category_id)
+      return before === undefined || !same(c, before)
+    })
+  return moved ? 'parts' : null
+}
+
+/**
  * Adds to one row worked out one after the other (design §8.5, 2026-12-01): each over the row as
  * `base` and the adds before it leave it, so none undoes what another set (each patch carries the
  * whole parts list). `each`: each add's own patch and the row it was worked out over, in the order

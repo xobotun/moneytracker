@@ -24,7 +24,7 @@ import type {
 import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { choiceOnLine, keptEditFor } from './keptEdit'
-import { holdRowsOf, rawOf } from './keys'
+import { endsWithHold, holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
 import {
   addOptionsFor,
@@ -796,10 +796,7 @@ export function planCommit(
     const seenRow = b.l.recorded
     if (
       (action === 'complete' || action === 'delete') &&
-      pending !== null &&
-      seenRow !== null &&
-      line.state === 'pending' &&
-      holdRowsOf(pending, snapshot.recorded).some((r) => r.id === seenRow.id)
+      endsWithHold(line, seenRow, pending, snapshot.recorded)
     ) {
       // The hold another line ends this Import: this pending line is replaced by that line too.
       base.unit.records.push({
