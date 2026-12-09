@@ -55,15 +55,16 @@ describe('the import stamps a line with no time of day `date`', () => {
     expect(input.transaction_at_source).toBe('date')
   })
 
-  it('a CSV line booked at 00:00 UTC (a direct debit): noon of its Started day', () => {
-    // 01:00 in Berlin in November is 00:00 UTC; the fixture completes it a day later.
+  it('a CSV line booked at 00:00 UTC (a direct debit): its booking moment, a date only', () => {
+    // 01:00 in Berlin in November is 00:00 UTC; the fixture completes it a day later. It keeps the
+    // booking moment, before the day's other lines, where the bank's balances put it.
     const debit = csv(0, '2026-11-07 01:00:00', -4500, 'Insurance', {
       kind: 'transfer',
       type: 'Transfer',
     })
     const review = build({ lines: [staged(CSV_FILE, debit)] })
     const input = inputOf(lineOf(review, refOf(CSV_FILE, debit)))
-    expect(input.transaction_at.local).toBe('2026-11-07T12:00:00.000+01:00')
+    expect(input.transaction_at.local).toBe('2026-11-07T01:00:00.000+01:00')
     expect(input.transaction_at_source).toBe('date')
   })
 

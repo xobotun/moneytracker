@@ -533,7 +533,7 @@ describe('useImportStore', () => {
     expect(store.draftInputOf('nowhere:0')).toBeNull()
   })
 
-  it('a line alone booked at 00:00 UTC opens with a date only, at noon', async () => {
+  it('a line alone booked at 00:00 UTC opens with a date only, at its booking moment', async () => {
     await store.load()
     const file = await drop(
       'jan.csv',
@@ -549,7 +549,7 @@ describe('useImportStore', () => {
     )
     expect(store.draftInputOf(refOf(file, 0)!)).toMatchObject({
       account_id__from: null,
-      transaction_at: momentFromWallSeconds('2026-11-13', '12:00:00', BERLIN),
+      transaction_at: momentFromWallSeconds('2026-11-13', '01:00:00', BERLIN),
       transaction_at_source: 'date',
     })
   })

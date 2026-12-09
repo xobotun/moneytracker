@@ -818,6 +818,21 @@ function savedWall(d: TransactionDraft, r: ResolvedDraft): { day: string; time: 
   return d.dateOnly ? { day: r.when.value.day, time: DATE_ONLY_TIME } : r.when.value
 }
 
+/**
+ * Whether Save would leave `saved`'s moment as it is: the same wall clock to the minute; with a
+ * date only on both, the same day (a date only from a statement may keep the bank's booking time,
+ * 00:00 UTC, which only a new day turns into noon).
+ */
+function sameSaved(
+  d: TransactionDraft,
+  r: ResolvedDraft,
+  saved: Pick<TransactionCreateInput, 'transaction_at' | 'transaction_at_source'>,
+): boolean {
+  const wall = wallOf(saved.transaction_at)
+  if (d.dateOnly && saved.transaction_at_source === 'date') return r.when.value.day === wall.day
+  return sameWall(savedWall(d, r), wall)
+}
+
 /** Where a time the dialog writes came from: a date only, else typed. */
 const editedSource = (d: TransactionDraft) => (d.dateOnly ? 'date' : 'typed')
 
@@ -960,7 +975,7 @@ export function toKeptEdit(
   const input: TransactionCreateInput = { ...made.input }
   if (
     d.dateOnly === (line.transaction_at_source === 'date') &&
-    sameWall(savedWall(d, r), wallOf(line.transaction_at)) &&
+    sameSaved(d, r, line) &&
     r.moment.zone === line.transaction_at.zone
   ) {
     input.transaction_at = line.transaction_at
@@ -1049,10 +1064,14 @@ function editPatch(
     if (categories === null) complete = false
     else if (!sameCategories(categories, stored.categories)) patch.categories = categories
   }
-  const wallChanged = !sameWall(savedWall(d, r), wallOf(stored.transaction_at))
+  const wallChanged = !sameSaved(d, r, stored)
   if (wallChanged) patch.transaction_at = r.moment
-  if (wallChanged || d.dateOnly !== (stored.transaction_at_source === 'date')) {
-    patch.transaction_at_source = editedSource(d)
+  const source = editedSource(d)
+  if (
+    (wallChanged || d.dateOnly !== (stored.transaction_at_source === 'date')) &&
+    source !== stored.transaction_at_source
+  ) {
+    patch.transaction_at_source = source
   }
   const storedOverride = stored.date_override === null ? null : wallOf(stored.date_override).day
   if (d.overrideDay !== storedOverride) patch.date_override = overrideAt(d.overrideDay, r.moment)

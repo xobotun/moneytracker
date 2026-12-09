@@ -1097,6 +1097,18 @@ describe('matchLines: a row of Pavel’s with a date only', () => {
     expect(waiting(only(match([l], [typed]))).reason).toBe('same_day_far')
   })
 
+  it('a row within the minute still wins over a row with a date only on the same date', () => {
+    const l = line({ at: berlin('2026-11-07 09:12:30') })
+    for (const near of [
+      expense('r1', 1240, '2026-11-07 09:12:00'),
+      expense('r1', 1240, '2026-11-07 09:12:00', { transaction_at_source: 'now' }),
+      expense('r1', 1240, '2026-11-07 09:12:55', { transaction_at_source: 'bank' }),
+    ]) {
+      const rows = [dateOnly('r2', 1240, '2026-11-07'), near]
+      expect(added(only(match([l], rows)))).toBe('r1')
+    }
+  })
+
   it('is never an hour off, nor seconds away from the bank’s time', () => {
     const l = line({ at: berlin('2026-11-07 13:00:20') })
     const candidate = chosen(only(match([l], [dateOnly('r1', 1240, '2026-11-07')])))

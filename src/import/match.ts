@@ -645,12 +645,14 @@ function edge(
 /**
  * A timed line's rows within `sameMomentSeconds` (a row typed to the minute measured as its whole
  * minute); a dated line's on its own date (booking-dated: none); a row of a date only, whatever the
- * line, on the line's date.
+ * line, on the line's date. A timed line takes rows of a date only only when no row with a time
+ * is within its window: a row at the bank's minute is stronger evidence than one on its date.
  */
 function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchContext): Edge[] {
   const t = tolerancesOf(line, ctx)
   const S = t.sameMomentSeconds
-  const edges: Edge[] = []
+  const timed: Edge[] = []
+  const onDate: Edge[] = []
   for (const row of rows) {
     const evidence = amountEvidence(line, row, t)
     if (!evidence) continue
@@ -662,14 +664,14 @@ function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: Matc
         texts: timeTexts(line, row, t),
         gap: gapOf(line, row),
       }
-      edges.push(edge(line, row, ctx, t, evidence, when))
+      timed.push(edge(line, row, ctx, t, evidence, when))
     } else if (!line.booking_dated && dayOf(row) === line.day) {
       // A row on the line's own date counts as no gap in time.
       const when = { score: t.score.time, texts: dayTexts(0, line, row), gap: null }
-      edges.push(edge(line, row, ctx, t, evidence, when))
+      onDate.push(edge(line, row, ctx, t, evidence, when))
     }
   }
-  return edges
+  return timed.length > 0 ? timed : onDate
 }
 
 /**

@@ -373,6 +373,26 @@ describe('the transaction draft', () => {
       expect(toPatch(untick, r, stored).patch).toEqual({ transaction_at_source: 'typed' })
     })
 
+    it('a date only at the bank’s booking time opens unchanged; another day is noon of it', () => {
+      // A direct debit booked at 00:00 UTC, 04:00 in Tbilisi.
+      const stored: Transaction = {
+        ...tbilisiRow(),
+        transaction_at: localMoment('2026-10-26T04:00:00.000+04:00', 'Asia/Tbilisi'),
+        transaction_at_source: 'date',
+      }
+      const d = draftFromInput(stored)
+      expect(hasChanges(d, resolveDraft(d, ctx()), stored)).toBe(false)
+      expect(toPatch(d, resolveDraft(d, ctx()), stored).patch).toEqual({})
+      const moved = setWhen(d, { day: '2026-10-25', time: '04:00' })
+      expect(toPatch(moved, resolveDraft(moved, ctx()), stored).patch).toEqual({
+        transaction_at: noon('2026-10-25'),
+      })
+      // An imported line like it, kept as it was: its own moment.
+      const kept = toKeptEdit(d, resolveDraft(d, ctx()), stored).input
+      expect(kept.transaction_at).toBe(stored.transaction_at)
+      expect(kept.transaction_at_source).toBe('date')
+    })
+
     it('an imported line: kept with its date only, ticked, or unticked', () => {
       const dated = {
         ...tbilisiRow(),
