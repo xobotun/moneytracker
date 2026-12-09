@@ -1,7 +1,8 @@
-// Words for a waiting line decided in place (`WaitPanel`) and for "Pick one of my rows…"
-// (`RowPicker`), import design §9.2–§9.4: the gap between Pavel's row and the bank's line, where
-// a row's time came from, the bank's statement line, and the amounts inside the review's own
-// sentences, so that Hide amounts holds there too (`amountPieces`, drawn by `TextWithAmounts`).
+// Words for a line decided in place (`WaitPanel`) and for "Pick one of my rows…" (`RowPicker`),
+// import design §9.2–§9.4: the gap between Pavel's row and the bank's line, where a row's time
+// came from, the bank's statement line, the amounts inside the review's own sentences, so that
+// Hide amounts holds there too (`amountPieces`, drawn by `TextWithAmounts`), and the warning a
+// pair's kept edit gets from "Two separate transactions" (`splitLeavesEdit`).
 
 import { wallOf } from '@/db/LocalMoment'
 import { moneyAmount, moneyToNumber, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
@@ -9,10 +10,12 @@ import { sameNumber } from '@/db/repositories/transactionRules'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { currencySymbol } from '@/format/currency'
+import { madeFor } from '@/import/keptEdit'
 import { accountSide } from '@/import/revolutPlan'
 import type {
   Candidate,
   Decision,
+  LineChoice,
   ParsedLine,
   Review,
   ReviewLine,
@@ -230,4 +233,42 @@ export function lineWords(
   const l = staged.find((s) => s.ref === ref)?.line
   const day = l ? dayOfLine(l) : null
   return `"${l?.text ?? ''}"${day ? ` of ${dayWords(day)}` : ''}`
+}
+
+/**
+ * The warning a pair's kept edit gets from "Two separate transactions" (engine call 452; Pavel,
+ * 2026-12-09: "Yeah, just a warning for now."): the split leaves the edit, made for the transfer,
+ * to neither leg. `offered`: in the Decide panel, beside the choice; `taken`: on the pair's first
+ * line once split, among the row's marks.
+ */
+export const SPLIT_LEAVES_EDIT = {
+  offered:
+    'With two separate transactions, your kept edit is not used: it was made for the transfer.',
+  taken: 'Your kept edit is not used: it was made for the transfer.',
+} as const
+
+/**
+ * Whether "Two separate transactions" leaves unused the edit Pavel kept on the review line `line`,
+ * whose first staged line's choice is `choice` (a pair's edit is kept on its first line):
+ * - `taken`: the line's own decision is "Two separate transactions", and its edit was made for
+ *   more lines than the line holds now, its own among them (the pair it split);
+ * - `offered`: the line is a pair whose kept edit it uses now (`madeFor`), and it offers the choice;
+ * - null otherwise: no edit, an edit made for the line alone, or one unused for another reason
+ *   (made with other lines, R5), which stays as silent as before.
+ */
+export function splitLeavesEdit(
+  choice: LineChoice | null,
+  line: Pick<ReviewLine, 'ref' | 'refs' | 'choices'>,
+): keyof typeof SPLIT_LEAVES_EDIT | null {
+  if (choice === null || choice.edit === undefined || choice.combine !== undefined) return null
+  const made = choice.edit_refs ?? [line.ref]
+  if (choice.decision?.kind === 'separate') {
+    const split = made.length > line.refs.length && line.refs.every((r) => made.includes(r))
+    return split ? 'taken' : null
+  }
+  const offers =
+    line.refs.length === 2 &&
+    madeFor(choice, line.ref, line.refs) &&
+    line.choices.some((d) => d.kind === 'separate')
+  return offers ? 'offered' : null
 }

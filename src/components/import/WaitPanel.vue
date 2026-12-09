@@ -18,18 +18,30 @@ import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
 import RowPicker from './RowPicker.vue'
 import TextWithAmounts from './TextWithAmounts.vue'
-import { candidateGap, lineWords, sameDecision, sourceWords, zoneCity } from './waitWords'
+import {
+  candidateGap,
+  lineWords,
+  sameDecision,
+  sourceWords,
+  SPLIT_LEAVES_EDIT,
+  splitLeavesEdit,
+  zoneCity,
+} from './waitWords'
 
 /**
- * A waiting line decided in place (board 4, import design §9.2–§9.4), under its row, framed in
- * amber: why it waits (the review's `why`, "Why it waits:" for a line that waits), how the last
- * Import left it (`lineMark`), the statement's line as the bank wrote it, what importing it as is
- * does ("Default: …"), the rows of Pavel's that may be it, each the Transactions row with where
- * its time came from, its gap and its own choices ("Add to this row"), the completed lines a
- * pending line may be (`completed_by`, worded by `completedByLine`), the pockets and accounts for
- * a line naming none, and one Button per other choice of `line.choices`, in their order; the
- * choice the review preselects is the primary Button, and goes first. "Pick one of my rows…"
- * stands for every `pick` choice and opens `RowPicker`.
+ * A line decided in place (board 4, import design §9.2–§9.4), under its row, framed in amber: a
+ * waiting line, a pending line recorded with its completed line, or a line adding to a transfer of
+ * Pavel's by default (Pavel, 2026-12-09: "Fine, let's have both choices by default there."; the
+ * row's `decides`). It shows why it waits or what it does (the review's `why`, "Why it waits:"
+ * for a line that waits), how the last Import left it (`lineMark`), the statement's line as the
+ * bank wrote it, what importing it as is does ("Default: …"), the rows of Pavel's that may be it,
+ * each the Transactions row with where its time came from, its gap and its own choices ("Add to
+ * this row"), the completed lines a pending line may be (`completed_by`, worded by
+ * `completedByLine`), the pockets and accounts for a line naming none, and one Button per other
+ * choice of `line.choices`, in their order; the choice the review preselects is the primary
+ * Button, and goes first. "Pick one of my rows…" stands for every `pick` choice and opens
+ * `RowPicker`. Below the choices, a pair Pavel kept an edit of is told that "Two separate
+ * transactions" would leave the edit unused (`splitLeavesEdit`, engine call 452).
  *
  * A choice calls `decide` (a pocket or an account: `setLineAccount`); the panel then emits
  * `close`, and the line moves to its group, ticked. A choice the store or the review refuses (a
@@ -268,6 +280,12 @@ const others = computed<Decision[]>(() => {
   return out
 })
 const hasIgnore = computed(() => others.value.some((d) => d.kind === 'ignore'))
+/** "Two separate transactions" on a pair Pavel kept an edit of would leave the edit unused (call 452). */
+const splitWarning = computed(() =>
+  splitLeavesEdit(stagedOf(line.value.ref)?.choice ?? null, line.value) === 'offered'
+    ? SPLIT_LEAVES_EDIT.offered
+    : null,
+)
 
 const pockets = computed(() => line.value.choices.filter((d) => d.kind === 'pocket'))
 const otherAccounts = computed(() => line.value.choices.filter((d) => d.kind === 'account'))
@@ -550,6 +568,9 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
         @click="press(d)"
       />
     </div>
+    <p v-if="splitWarning" class="text-sm text-amber-800 dark:text-amber-300" data-split-warning>
+      <span class="pi pi-exclamation-triangle mr-1 text-xs" aria-hidden="true" />{{ splitWarning }}
+    </p>
     <p v-if="hasIgnore" class="text-xs" :class="MUTED">
       <template v-if="keepsPending">
         Keep it is remembered: your pending row stays, and a later statement with this line will not

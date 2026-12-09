@@ -23,6 +23,7 @@ import { namingFrom, ruleWords } from './ruleWords'
 import { guessWords, offered, rowGuesses } from './selection'
 import TextWithAmounts from './TextWithAmounts.vue'
 import WaitPanel from './WaitPanel.vue'
+import { SPLIT_LEAVES_EDIT, splitLeavesEdit } from './waitWords'
 
 /**
  * One line of the review (boards 3, 6, import design §9, §12): its box, then the Transactions
@@ -30,10 +31,12 @@ import WaitPanel from './WaitPanel.vue'
  * the line on its own, `draftInputOf`), its guesses faint with their source (`guessed`), and in
  * the row's note: the bank's text (and account, where the row does not name it), why it is in its
  * group, a waiting line's "Default: …" with an outlined "Decide" (the `WaitPanel` under the row;
- * its `close` gives the focus back to Decide), a combined row's lines with "Split up", the two
- * amounts of a highlighted row, and the marks an Import left (changed since you looked, refused,
- * given one row twice). Nothing in the row but its box and Decide (or Split up) is a Button of its
- * own: the row opens the transaction dialog (`open`), a Seen or Dropped row nothing.
+ * its `close` gives the focus back to Decide; also on a line adding to a transfer of Pavel's by
+ * default, `decides`), a combined row's lines with "Split up", the two amounts of a highlighted
+ * row, and its marks: those an Import left (changed since you looked, refused, given one row
+ * twice) and a kept edit "Two separate transactions" left unused (`splitLeavesEdit`). Nothing in
+ * the row but its box and Decide (or Split up) is a Button of its own: the row opens the
+ * transaction dialog (`open`), a Seen or Dropped row nothing.
  */
 const props = defineProps<{
   line: ReviewLine
@@ -155,13 +158,19 @@ const WHY_COLOUR: Partial<Record<ReviewLine['group'], string>> = {
 const combinedTexts = computed(() =>
   props.line.refs.map((r) => props.staged.get(r)?.line.text ?? '').filter((t) => t !== ''),
 )
-/** Decide: a waiting line, and a pending line recorded with a completed one, which Pavel may stop. */
-const decides = computed(
-  () =>
-    !combined.value &&
-    props.line.choices.length > 0 &&
-    (props.line.group === 'waits' || props.line.proposal?.action === 'replace'),
-)
+/**
+ * Decide: a waiting line; a pending line recorded with a completed one, which Pavel may stop; and
+ * a line that adds to a transfer of his by default (a pair, or a line naming the other account),
+ * which offers "A new transfer, not my row" and "Two separate transactions" (the review offers the
+ * first only where a transfer of his fits; Pavel, 2026-12-09: "Fine, let's have both choices by
+ * default there.").
+ */
+const decides = computed(() => {
+  const l = props.line
+  if (combined.value || l.choices.length === 0) return false
+  if (l.group === 'waits' || l.proposal?.action === 'replace') return true
+  return l.proposal?.action === 'add' && l.choices.some((d) => d.kind === 'new_transfer')
+})
 
 // --- a highlighted row: Pavel's amount and the bank's -------------------------------------------
 
@@ -206,6 +215,9 @@ const marks = computed(() => {
     out.push(`Not imported: your row was deleted while it was imported.${again}`)
   if (props.takenTwice)
     out.push('Given the same row of yours as another line: take one of the two choices back.')
+  // "Two separate transactions" split the pair Pavel kept an edit of: neither leg takes it.
+  if (splitLeavesEdit(own.value?.choice ?? null, props.line) === 'taken')
+    out.push(SPLIT_LEAVES_EDIT.taken)
   return out
 })
 
