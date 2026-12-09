@@ -496,6 +496,8 @@ Maybe I'll just skip/ignore these statements and write a comment why I did so. O
 
 **R2.7 `ctx-time-source` — where a transaction's time came from.** *Proposal:* add it to transactions (typed, now, bank, receipt; unknown for older rows), set by the dialog and by imports. **Pick:** OK. **Pavel:** "Cool, thanks!"
 
+*(2026-12-09 note: the values grew by a fifth, `date`, a date only, on engine call 188; see "2026-12-09: answers on the build's calls (retro page)" at the end of this record.)*
+
 **R2.8 `ctx-tolerances-per-currency` — which numbers can differ per currency.** *Proposal:* one place in the code for every matching number, each with a note why; the percentage can be overridden per currency pair; payments in one currency keep exact amounts. **Pick:** OK, no comment.
 
 **R2.9 `ctx-decision-log` — a record of each decision, for tuning later.** *Proposal:* keep the record with every line from the first version on, synced; no screen for it yet. **Pick:** OK. **Pavel:** "Great, thanks!
@@ -547,3 +549,15 @@ Four answers were open to more than one reading (C1, C2, C4, C8); Claude wrote d
 - **C8 (R2.4), Claude's reading and call.** The review lets Pavel select several lines of one account and "Combine into one" (one new transaction of their sum), or add them all to one of his rows through "Pick one of my rows…". Nothing combines lines by itself.
 
 **Pavel:** "All's good, thanks."
+
+## 2026-12-09: answers on the build's calls (retro page)
+
+Pavel's picks and notes on the calls the engine and page builds made on his behalf, from the retro page. His words are quoted as he wrote them. What was built from each answer is in the engine plan's "Calls made while building", from call 448 on, and in the design (§6.6, §7.1, §8.2, §8.5, §9.2, §9.3).
+
+- **Engine call 436** (picking a row for one waiting line silently turns another waiting line into an add to its other candidate). **Pick:** OK as built. **Pavel:** "I'd keep it as built – if there's such a situation, I'd say it means a mistake that will be visible on an audit later."
+- **Engine call 188** (a line with a date only is stored at 12:00 as `bank`). **Pick:** change. **Pavel:** "Yes, please. Add this as a checkbox to "create/edit" transaction too.
+  But how do we sort this data that has not time? Maybe using primary key, to keep it stable?" **Answer given:** rows sort by moment, then id (`TRANSACTION_ORDER_BY`), so the order is stable and the same on every device. Built as the time source `date` and the "No exact time" box (design §6.6).
+- **Engine call 343** ("Two separate transactions" on a pair that fits one of his typed transfers). **Pavel** asked "Is this a call to rename button, or I misunderstand something?", then picked option (c): "343: both, (c)". Built as two choices: "A new transfer, not my row" (a transfer of its own) beside "Two separate transactions" (an expense and an income, his transfer untouched) (design §8.5).
+- **Engine call 434** (re-importing an ignored transfer makes an expense plus an income). **Pick:** OK as built. **Pavel:** "Cannot imagine why I may choose to ignore a transfer like that, so it would make the data go out of balance."
+- **Engine call 52** (a CSV with one unknown State row is refused as a whole file). **Pick:** change. **Pavel:** "Import stable rows, keep only the unknown as un-parseable." Built as a note on the file that names the unread rows (design §7.1).
+- **Engine calls 106–110** (two equal same-day card holds, one reverted, known only from the PDF, may leave a duplicate). **Pick:** OK as built. **Pavel:** "Rare thing, will likely go away after openbanking api is connected."
