@@ -37,11 +37,11 @@ describe('renderArea', () => {
     const { pdfjs, calls } = fake()
     const bytes = new Uint8Array([7, 8]).buffer
     const canvas = await renderArea(bytes, { page: 2, top: 640, bottom: 612 }, pdfjs)
-    expect(canvas.width).toBe(1200)
-    // (28 + 2 × 4 padding) × scale 2
-    expect(canvas.height).toBe(72)
-    // The band starts (800 − 644) × 2 below the page's top.
-    expect(calls.transform).toEqual([1, 0, 0, 1, 0, -312])
+    expect(canvas.width).toBe(1800)
+    // (28 + 2 × 4 padding) × scale 3
+    expect(canvas.height).toBe(108)
+    // The band starts (800 − 644) × 3 below the page's top.
+    expect(calls.transform).toEqual([1, 0, 0, 1, 0, -468])
     expect([...calls.received[0]!]).toEqual([7, 8])
     expect(new Uint8Array(bytes)[0]).toBe(7)
     expect(calls.destroyed).toBe(1)

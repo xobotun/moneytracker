@@ -28,6 +28,7 @@ vi.mock('@/import/pdfText', () => ({
     if (mocks.failure !== null) throw mocks.failure
     const canvas = document.createElement('canvas')
     canvas.id = 'the-crop'
+    canvas.width = 1836
     return canvas
   },
 }))
@@ -59,6 +60,11 @@ describe('PdfCrop', () => {
     expect(canvas.element.id).toBe('the-crop')
     expect(canvas.attributes('role')).toBe('img')
     expect(canvas.attributes('aria-label')).toBe('The raw line')
+    // On a phone the image keeps a readable width inside a sideways-scrolling band; from md it fits.
+    // Drawn at three times the PDF's size, shown at 1.5 times it: half the canvas's pixels, never squeezed.
+    expect((canvas.element as HTMLCanvasElement).style.width).toBe('918px')
+    expect(canvas.classes()).toContain('max-w-none')
+    expect(wrapper.get('div').classes()).toContain('overflow-x-auto')
     wrapper.unmount()
   })
 

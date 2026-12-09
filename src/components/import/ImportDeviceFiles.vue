@@ -40,6 +40,8 @@ function waitingOf(file: DeviceFileView): number {
 function stateOf(file: DeviceFileView): string {
   const parts: string[] = []
   const waiting = waitingOf(file)
+  // A file no reader read has no lines: its kind ("Not recognised", "Not readable") is all there is to say.
+  if (file.format === 'unknown' && !file.imported_at) return ''
   if (file.imported_at) parts.push(`Imported ${formatDay(todayLocal(file.imported_at))}`)
   if (waiting > 0 && file.imported_at) parts.push(`${countOf(waiting, 'line')} still in review`)
   else if (!file.imported_at) {
@@ -80,7 +82,7 @@ function stateOf(file: DeviceFileView): string {
               <span>{{ kindOf(file) }}</span>
               <span v-if="file.period">· {{ periodText(file.period.from, file.period.to) }}</span>
               <span>· {{ formatBytes(file.size) }}</span>
-              <span>· {{ stateOf(file) }}</span>
+              <span v-if="stateOf(file)">· {{ stateOf(file) }}</span>
             </div>
           </div>
           <ImportFileActions :id="file.id" :name="file.name" />

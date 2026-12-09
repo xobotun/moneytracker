@@ -38,8 +38,12 @@ async function draw() {
     drawn.setAttribute('role', 'img')
     drawn.setAttribute('aria-label', props.alt)
     drawn.setAttribute('data-pdf-crop', '')
+    // The crop is read, so it is shown larger than the PDF whatever the dialog's width: `renderArea`
+    // draws at three times the PDF's size, half the canvas's pixels is 1.5 times it (crisp on a 2x
+    // screen). The band scrolls sideways where it is wider than its column. One rule for every width.
+    drawn.style.width = `${drawn.width / 2}px`
     drawn.className =
-      'max-w-full rounded-md border border-gray-200 bg-white dark:border-gray-700'
+      'max-w-none rounded-md border border-gray-200 bg-white dark:border-gray-700'
     host.value?.replaceChildren(drawn)
   } catch (e) {
     // No crop: the raw line beside it says the same in text. The log names no file or value.
@@ -56,5 +60,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="canvas !== null" ref="host"></div>
+  <div v-if="canvas !== null" ref="host" class="overflow-x-auto"></div>
 </template>
