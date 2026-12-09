@@ -2862,6 +2862,26 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     ])
   })
 
+  // Pavel, 2026-12-09: "Fine, let's have both choices by default there." The page offers them on
+  // the pair that adds to his transfer by default; either one takes the place of the add.
+  it('from the add a pair makes to his transfer by default, either choice takes its place, his row untouched', () => {
+    const row = typedTransfer()
+    const byDefault = writesOf({ ...over([row]), rules: LEG_RULES })
+    for (const writes of byDefault)
+      expect(writes).toEqual([expect.objectContaining({ op: 'update', id: row.id })])
+    const own = writesOf({
+      ...over([row], { out: decide({ kind: 'new_transfer' }) }),
+      rules: LEG_RULES,
+    })
+    const split = writesOf({
+      ...over([row], { out: decide({ kind: 'separate' }) }),
+      rules: LEG_RULES,
+    })
+    for (const writes of own) expect(createdBetween(writes)).toEqual([`${REVOLUT} → ${JOINT}`])
+    for (const writes of split)
+      expect(createdBetween(writes)).toEqual([`${REVOLUT} → null`, `null → ${JOINT}`].sort())
+  })
+
   it('legs that name each other’s account by an identifier split into an expense and an income too, never two transfers (call 343)', () => {
     const row = typedTransfer()
     const out = csv(0, '2026-11-07 15:00:20', -5000, 'Transfer to ****4321', {

@@ -6,7 +6,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { pageText, settle } from '@/components/tags/__tests__/dom'
 import type { UUID } from '@/db/uuid'
 import { formatShortDate } from '@/format/date'
-import { csv } from '@/import/__tests__/csvFixtures'
+import { csv, row } from '@/import/__tests__/csvFixtures'
 import { useImportStore } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
 import { useTransactionsStore } from '@/stores/transactions'
@@ -191,7 +191,8 @@ describe('ReviewList', () => {
     expect(lidl.querySelector('[data-bank]')!.textContent).toBe(
       `${formatShortDate('2026-11-03', TODAY)} · Lidl`,
     )
-    // "Default: …" is a waiting line's, beside Decide; a New or an Adds row says what it does in its reason.
+    // "Default: …" goes beside Decide (a waiting line's, or an add to a transfer of Pavel's); a
+    // New row, or an add to a row that is no transfer, says what it does in its reason.
     expect(lidl.textContent).not.toContain('Default:')
     // Rewe adds to a row Pavel typed: its merchant is his, drawn in normal text.
     h.tick()
@@ -679,5 +680,203 @@ describe('ReviewList', () => {
     h.tick()
     ;(lidlAgain.querySelector('[data-transaction-item]') as HTMLElement).click()
     expect(w.emitted('open')).toBeUndefined()
+  })
+})
+
+const EUR200 = { value: 20000, scale: 2, currency: 'EUR' }
+/** Pavel's move of 200.00 from Revolut EUR into Rainy day, typed at the month's pocket pair's moment. */
+const typeMove = () =>
+  h.typed(-20000, '2026-11-06 09:00:00', h.ids.savings, {
+    account_id__to: h.ids.rainy,
+    amount__to: EUR200,
+    categories: [{ category_id: h.ids.savings, amount__from: EUR200, amount__to: EUR200 }],
+  })
+/** The decision staging keeps for the line `ref`. */
+const decisionOf = (ref: string) => h.store.staged.find((s) => s.ref === ref)?.choice?.decision
+
+// Pavel, 2026-12-09, on a pair or a line naming the other account that adds to a transfer of his
+// by default: "Fine, let's have both choices by default there." Decide is drawn on such a line
+// too, and its panel offers "A new transfer, not my row" and "Two separate transactions".
+describe('ReviewList: Decide where a transfer of Pavel’s fits by default', () => {
+  /** The month's pocket pair, which adds to Pavel's typed move by default. */
+  async function oneTypedMove() {
+    const typed = await typeMove()
+    const m = await h.month()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'adds',
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    return { m, typed }
+  }
+  /** The Buttons a row carries of its own: not the Transactions row's, nor its open panel's. */
+  const ownButtons = (row: Element) =>
+    [...row.querySelectorAll('button')]
+      .filter((b) => !b.hasAttribute('data-row-button') && !b.closest('[role="region"]'))
+      .map((b) => b.textContent!.trim())
+  /** The choices the row's open panel offers below its candidates. */
+  const choicesIn = (row: Element) =>
+    [...row.querySelectorAll('[role="region"] [data-choices] button')].map((b) =>
+      b.textContent!.trim(),
+    )
+  async function unfold(group: string) {
+    h.tick()
+    buttonIn(groupEl(group)!, 'Unfold')!.click()
+    await settle()
+  }
+  async function openDecide(ref: string) {
+    const decide = buttonIn(rowOf(ref)!, 'Decide')
+    expect(decide).toBeDefined()
+    h.tick()
+    decide!.click()
+    await settle()
+  }
+  async function choose(ref: string, label: string) {
+    const found = [...rowOf(ref)!.querySelectorAll<HTMLButtonElement>('[role="region"] button')]
+    const b = found.find((x) => x.textContent?.trim() === label)
+    if (b === undefined) throw new Error(`no "${label}" in the panel of ${ref}`)
+    h.tick()
+    b.click()
+    await vi.waitFor(() => expect(decisionOf(ref)).toBeDefined())
+    await settle()
+  }
+
+  it('a pair that adds to his transfer by default shows Decide; its panel offers both choices', async () => {
+    const { m, typed } = await oneTypedMove()
+    await h.mount(Host)
+    await unfold('adds')
+    const row = rowOf(m.refs.pocketOut)!
+    expect(groupEl('adds')!.contains(row)).toBe(true)
+    expect(ownButtons(row)).toEqual(['Decide'])
+    expect(row.querySelector('[data-default]')!.textContent).toBe(
+      "Default: adds the bank's data to your transfer at 09:00",
+    )
+    await openDecide(m.refs.pocketOut)
+    expect(choicesIn(row)).toEqual(
+      expect.arrayContaining(['A new transfer, not my row', 'Two separate transactions']),
+    )
+    // Picking one replaces the default add: a transfer of its own, his row no longer its target.
+    await choose(m.refs.pocketOut, 'A new transfer, not my row')
+    expect(decisionOf(m.refs.pocketOut)).toEqual({ kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'pair',
+      ticked: true,
+      proposal: { action: 'create' },
+    })
+    expect((h.lineOf(m.refs.pocketOut).proposal as { id: string }).id).not.toBe(typed.id)
+  })
+
+  it('"Two separate transactions" from that panel splits the pair into a line each', async () => {
+    const { m } = await oneTypedMove()
+    await h.mount(Host)
+    await unfold('adds')
+    await openDecide(m.refs.pocketOut)
+    await choose(m.refs.pocketOut, 'Two separate transactions')
+    expect(decisionOf(m.refs.pocketOut)).toEqual({ kind: 'separate' })
+    for (const ref of [m.refs.pocketOut, m.refs.pocketIn])
+      expect(h.lineOf(ref)).toMatchObject({ refs: [ref], proposal: { action: 'create' } })
+  })
+
+  it('a line naming the other account that adds to his transfer by default shows Decide too', async () => {
+    await h.db.transaction((tx) =>
+      held.importRules!.saveIn(
+        tx,
+        [
+          {
+            source: null,
+            account_id: null,
+            pattern: { type: 'identifier', identifier: '****5678' },
+            outcome: { account_id: h.ids.joint },
+          },
+        ],
+        '2026-11-01T00:00:00.000Z',
+      ),
+    )
+    const amount = { value: 5000, scale: 2, currency: 'EUR' }
+    const typed = await h.typed(-5000, '2026-11-12 09:00:00', h.ids.savings, {
+      account_id__to: h.ids.joint,
+      amount__to: amount,
+      categories: [{ category_id: h.ids.savings, amount__from: amount, amount__to: amount }],
+    })
+    const file = await h.drop(
+      csv(
+        row({
+          Type: 'Transfer',
+          Description: 'Transfer to ****5678',
+          'Started Date': '2026-11-12 09:00:00',
+          'Completed Date': '2026-11-12 09:00:00',
+          Amount: '-50.00',
+        }),
+      ),
+      'to-joint.csv',
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await h.store.load()
+    const ref = `${file.id}:0`
+    // A single line that adds to a transfer of his is shown under Transfer pairs.
+    expect(h.lineOf(ref)).toMatchObject({
+      refs: [ref],
+      group: 'pair',
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    await h.mount(Host)
+    expect(ownButtons(rowOf(ref)!)).toEqual(['Decide'])
+    await openDecide(ref)
+    expect(choicesIn(rowOf(ref)!)).toEqual(
+      expect.arrayContaining(['A new transfer, not my row', 'Two separate transactions']),
+    )
+    await choose(ref, 'Two separate transactions')
+    expect(h.lineOf(ref)).toMatchObject({ refs: [ref], proposal: { action: 'create' } })
+    const input = (h.lineOf(ref).proposal as { input: { account_id__to: string | null } }).input
+    expect(input.account_id__to).toBeNull()
+  })
+
+  it('no Decide on a pair no transfer of his fits, nor on an add to a row that is no transfer', async () => {
+    const m = await h.month()
+    await h.mount(Host)
+    await unfold('adds')
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'pair', candidates: [] })
+    expect(ownButtons(rowOf(m.refs.pocketOut)!)).toEqual([])
+    expect(h.lineOf(m.refs.rewe)).toMatchObject({ group: 'adds', proposal: { action: 'add' } })
+    expect(ownButtons(rowOf(m.refs.rewe)!)).toEqual([])
+  })
+})
+
+// Pavel, 2026-12-09, on a pair with a kept edit split by "Two separate transactions" (engine call
+// 452): "Yeah, just a warning for now." The edit, made for the transfer, is used by neither leg.
+describe('ReviewList: a split that leaves a kept edit unused says so', () => {
+  const SPLIT_WARNING = 'Your kept edit is not used: it was made for the transfer.'
+  const marksOf = (ref: string) =>
+    [...rowOf(ref)!.querySelectorAll('[data-mark]')].map((e) => e.textContent!.trim())
+
+  it('on the pair’s first line once split, not on its other leg', async () => {
+    const m = await h.month()
+    // Kept for the pair while it was a transfer of its own; Pavel's typed move comes after.
+    const edit = h.editOf(h.lineOf(m.refs.pocketOut), h.ids.savings, {
+      description__user: 'Rent share',
+    })
+    h.tick()
+    await h.store.keep(m.refs.pocketOut, edit, { applyToOthers: false, always: false })
+    await typeMove()
+    await h.store.load()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'waits', reason: 'edit_and_row' })
+    h.tick()
+    await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
+    await h.mount(Host)
+    expect(marksOf(m.refs.pocketOut)).toEqual([SPLIT_WARNING])
+    expect(marksOf(m.refs.pocketIn)).toEqual([])
+  })
+
+  it('says nothing when the pair split had no kept edit', async () => {
+    await typeMove()
+    const m = await h.month()
+    h.tick()
+    await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
+    await h.mount(Host)
+    expect(h.lineOf(m.refs.pocketOut).refs).toEqual([m.refs.pocketOut])
+    expect(marksOf(m.refs.pocketOut)).toEqual([])
+    expect(marksOf(m.refs.pocketIn)).toEqual([])
   })
 })

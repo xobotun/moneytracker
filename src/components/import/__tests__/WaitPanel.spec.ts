@@ -268,6 +268,65 @@ describe('WaitPanel', () => {
     ])
   })
 
+  /** Pavel's move of 200.00 into Rainy day, typed at the month's pocket pair's moment. */
+  const typeMove = () => {
+    const amount = moneyAmount(20000, 2, 'EUR')
+    return h.typed(-20000, '2026-11-06 09:00:00', h.ids.savings, {
+      account_id__to: h.ids.rainy,
+      amount__to: amount,
+      categories: [{ category_id: h.ids.savings, amount__from: amount, amount__to: amount }],
+    })
+  }
+
+  it('a pair that adds to his transfer by default offers both choices too (Pavel, 2026-12-09)', async () => {
+    const typed = await typeMove()
+    const m = await h.month()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      group: 'adds',
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    const w = await panel(m.refs.pocketOut)
+    expect(text(w.find('[data-default]'))).toBe(
+      "Default: adds the bank's data to your transfer at 09:00",
+    )
+    expect(labels(w.find('[data-choices]'))).toEqual(
+      expect.arrayContaining(['A new transfer, not my row', 'Two separate transactions']),
+    )
+    expect(w.find('[data-split-warning]').exists()).toBe(false)
+    await click(w.find('[data-choices]'), 'A new transfer, not my row')
+    expect(decisionOf(m.refs.pocketOut)).toEqual({ kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      group: 'pair',
+      proposal: { action: 'create' },
+    })
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('a pair with a kept edit says that two separate transactions leave the edit unused (call 452)', async () => {
+    const m = await h.month()
+    // Kept for the pair while it was a transfer of its own; Pavel's typed move comes after.
+    const edit = h.editOf(h.lineOf(m.refs.pocketOut), h.ids.savings, {
+      description__user: 'Rent share',
+    })
+    h.tick()
+    await h.store.keep(m.refs.pocketOut, edit, { applyToOthers: false, always: false })
+    await typeMove()
+    await h.store.load()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'waits', reason: 'edit_and_row' })
+    const w = await panel(m.refs.pocketOut)
+    expect(labels(w.find('[data-choices]'))).toContain('Two separate transactions')
+    expect(text(w.find('[data-split-warning]'))).toBe(
+      'With two separate transactions, your kept edit is not used: it was made for the transfer.',
+    )
+  })
+
+  it('a pair with no kept edit says nothing of an edit beside two separate transactions', async () => {
+    const { m } = await twoTypedMoves()
+    const w = await panel(m.refs.pocketOut)
+    expect(labels(w.find('[data-choices]'))).toContain('Two separate transactions')
+    expect(w.find('[data-split-warning]').exists()).toBe(false)
+  })
+
   it('ignores', async () => {
     const m = await h.month()
     const w = await panel(m.refs.uber)

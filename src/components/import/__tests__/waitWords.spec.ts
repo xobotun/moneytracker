@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
-import type { Review, ReviewLine, StagedLine } from '@/import/types'
-import { amountPieces, durationWords, holderOfRow, lineWords, sameDecision } from '../waitWords'
+import type { UUID } from '@/db/uuid'
+import type { Decision, KeptEdit, LineChoice, Review, ReviewLine, StagedLine } from '@/import/types'
+import {
+  amountPieces,
+  durationWords,
+  holderOfRow,
+  lineWords,
+  sameDecision,
+  splitLeavesEdit,
+} from '../waitWords'
 
 const eur = (value: number, scale = 2) => moneyAmount(value, scale, 'EUR')
 
@@ -107,5 +115,53 @@ describe('the one copy of "which line holds this row" and the line words', () =>
     ] as unknown as StagedLine[]
     expect(lineWords(staged, 'a', (d) => `on ${d}`)).toBe('"Kino" of on 2026-11-12')
     expect(lineWords(staged, 'zz', (d) => d)).toBe('""')
+  })
+})
+
+// Engine call 452: "Two separate transactions" splits a pair, and an edit kept for the pair is
+// used by neither leg. Pavel, 2026-12-09: "Yeah, just a warning for now."
+describe('splitLeavesEdit: when a split leaves a kept edit unused', () => {
+  const edit = { input: {}, newTags: [] } as unknown as KeptEdit
+  const separate: Decision = { kind: 'separate' }
+  const line = (refs: string[], choices: Decision[] = []) => ({ ref: refs[0]!, refs, choices })
+  const choice = (over: Partial<LineChoice>): LineChoice => ({ edit, ...over })
+
+  it('taken: the pair’s first line, split, holds an edit made for both lines', () => {
+    expect(
+      splitLeavesEdit(choice({ edit_refs: ['a', 'b'], decision: separate }), line(['a'])),
+    ).toBe('taken')
+  })
+
+  it('offered: a pair whose kept edit is used now offers "Two separate transactions"', () => {
+    expect(splitLeavesEdit(choice({ edit_refs: ['a', 'b'] }), line(['a', 'b'], [separate]))).toBe(
+      'offered',
+    )
+    // Decided onto his transfer, the pair adds to it and still offers the split.
+    const onto: Decision = { kind: 'link_transfer', transaction_id: 't' as UUID }
+    expect(
+      splitLeavesEdit(
+        choice({ edit_refs: ['a', 'b'], decision: onto }),
+        line(['a', 'b'], [{ kind: 'new_transfer' }, separate]),
+      ),
+    ).toBe('offered')
+  })
+
+  it('nothing with no kept edit', () => {
+    expect(splitLeavesEdit(null, line(['a', 'b'], [separate]))).toBeNull()
+    expect(splitLeavesEdit({ decision: separate }, line(['a']))).toBeNull()
+    expect(splitLeavesEdit({ ticked: true }, line(['a', 'b'], [separate]))).toBeNull()
+  })
+
+  it('nothing for an edit left unused for another reason, or one the split line uses', () => {
+    // Made with another line (R5): stale whether or not the pair offers the split.
+    expect(
+      splitLeavesEdit(choice({ edit_refs: ['a', 'c'] }), line(['a', 'b'], [separate])),
+    ).toBeNull()
+    expect(splitLeavesEdit(choice({ edit_refs: ['a', 'b'] }), line(['a']))).toBeNull()
+    // Made for the line alone: the split line uses it.
+    expect(splitLeavesEdit(choice({ decision: separate }), line(['a']))).toBeNull()
+    // A pair that offers no split, and a single line that does.
+    expect(splitLeavesEdit(choice({ edit_refs: ['a', 'b'] }), line(['a', 'b']))).toBeNull()
+    expect(splitLeavesEdit(choice({}), line(['a'], [separate]))).toBeNull()
   })
 })

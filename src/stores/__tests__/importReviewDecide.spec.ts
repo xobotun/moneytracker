@@ -626,6 +626,108 @@ describe('a pair his transfers fit: a new transfer, or two separate transactions
   })
 })
 
+// Pavel, 2026-12-09: "Fine, let's have both choices by default there." A pair that adds to a
+// transfer of his by default takes either choice through the same `decide`, which replaces the add.
+describe('a pair that adds to his transfer by default: both choices replace the add', () => {
+  const amount = { value: 20000, scale: 2, currency: 'EUR' }
+  /** Pavel's one typed move into Rainy day: the month's pocket pair adds to it by default. */
+  async function oneTypedMove() {
+    const typed = await h.typed(-20000, '2026-11-06 09:00:00', h.ids.savings, {
+      account_id__to: h.ids.rainy,
+      amount__to: amount,
+      categories: [{ category_id: h.ids.savings, amount__from: amount, amount__to: amount }],
+    })
+    const m = await h.month()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'adds',
+      ticked: true,
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    return { m, typed }
+  }
+  /** The live moves of 200.00 other than Pavel's own row. */
+  const written = async (typed: { id: string }) =>
+    (await held.transactions!.list()).filter(
+      (t) => t.amount__from.value === 20000 && t.deleted_at_utc === null && t.id !== typed.id,
+    )
+  /** The table of lines' rows of the pocket pair's two lines (6 Nov, alone that day): state and transaction. */
+  const recorded = async () =>
+    (
+      await held.importLines!.inPeriod(
+        [h.ids.revolut, h.ids.rainy],
+        new Date('2026-11-06T00:00:00.000Z'),
+        new Date('2026-11-06T23:59:59.999Z'),
+      )
+    ).map((l) => [l.state, l.transaction_id])
+
+  it('"A new transfer, not my row": imported as a transfer of its own, his row untouched; Undo gives the choice back', async () => {
+    const { m, typed } = await oneTypedMove()
+    await h.store.decide(m.refs.pocketOut, { kind: 'new_transfer' })
+    expect((await stagedChoice(m.refs.pocketOut))?.decision).toEqual({ kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'pair', ticked: true })
+    const result = await h.store.importSelected()
+    const moves = await written(typed)
+    expect(moves.map((t) => [t.account_id__from, t.account_id__to])).toEqual([
+      [h.ids.revolut, h.ids.rainy],
+    ])
+    expect((await held.transactions!.findById(typed.id))!.updated_at_utc).toEqual(
+      typed.updated_at_utc,
+    )
+    expect((await recorded()).map(([, id]) => id)).toEqual([moves[0]!.id, moves[0]!.id])
+    await h.store.undoLast(result.stamp)
+    expect(await written(typed)).toEqual([])
+    // Back in the review as Pavel left it: the choice stands, as for a waiting line.
+    expect((await stagedChoice(m.refs.pocketOut))?.decision).toEqual({ kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      group: 'pair',
+      proposal: { action: 'create' },
+    })
+  })
+
+  it('"Two separate transactions": an expense and an income, his row untouched', async () => {
+    const { m, typed } = await oneTypedMove()
+    await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
+    // Both legs ticked: the decision ticks the first, and the other follows it.
+    expect([m.refs.pocketOut, m.refs.pocketIn].map((r) => h.lineOf(r).ticked)).toEqual([true, true])
+    await h.store.importSelected()
+    const moves = await written(typed)
+    expect(moves.map((t) => [t.account_id__from, t.account_id__to]).sort()).toEqual(
+      [
+        [h.ids.revolut, null],
+        [null, h.ids.rainy],
+      ].sort(),
+    )
+    expect((await held.transactions!.findById(typed.id))!.updated_at_utc).toEqual(
+      typed.updated_at_utc,
+    )
+  })
+
+  it('deciding again replaces the choice: "Same money" goes back to adding to his row', async () => {
+    const { m, typed } = await oneTypedMove()
+    await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
+    expect(h.lineOf(m.refs.pocketOut).refs).toEqual([m.refs.pocketOut])
+    await h.store.decide(m.refs.pocketOut, { kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'pair',
+      proposal: { action: 'create' },
+    })
+    await h.store.decide(m.refs.pocketOut, { kind: 'link_transfer', transaction_id: typed.id })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'adds',
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    await h.store.importSelected()
+    expect(await written(typed)).toEqual([])
+    expect(await recorded()).toEqual([
+      ['joined', typed.id],
+      ['joined', typed.id],
+    ])
+  })
+})
+
 describe('Save now that keeps nothing does not say it kept something', () => {
   it('an untouched Save now of a line with nothing to do: "Not saved: …"', async () => {
     const m = await h.month()
