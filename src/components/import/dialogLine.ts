@@ -141,8 +141,17 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     ? (input.categories.find((c) => store.toSortIds.has(c.category_id))?.category_id ?? null)
     : null
 
-  const raw = [line.ref, ...line.refs, ...line.merged]
-    .filter((r, i, all) => all.indexOf(r) === i)
+  const heldRefs = [line.ref, ...line.refs, ...line.merged].filter(
+    (r, i, all) => all.indexOf(r) === i,
+  )
+  // The first line of the group a PDF's row is behind (a CSV line linked to a PDF line shows the PDF's).
+  const pdfOf = heldRefs
+    .map((r) => staged.find((l) => l.ref === r))
+    .find((l) => l?.line.pdf?.area != null)
+  const crop =
+    pdfOf?.line.pdf?.area == null ? null : { fileId: pdfOf.file_id, area: pdfOf.line.pdf.area }
+
+  const raw = heldRefs
     .map((r) => staged.find((l) => l.ref === r)?.line)
     .filter((l) => l !== undefined)
     .map((l) => {
@@ -162,6 +171,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     standIn,
     hints,
     raw,
+    crop,
     sameText,
     applyToOthersCount: (kept) => store.applyToOthersCount(line.ref, kept),
     textLabel: text,

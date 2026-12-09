@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch } from
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
+import PdfCrop from '@/components/import/PdfCrop.vue'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import FormRefusal from '@/components/FormRefusal.vue'
@@ -820,6 +821,13 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         >
           {{ rawText }}
         </p>
+        <!-- An image of the statement shows its amounts: none while Hide amounts is on. -->
+        <PdfCrop
+          v-if="importLine.crop && !layout.hideAmounts"
+          :file-id="importLine.crop.fileId"
+          :area="importLine.crop.area"
+          :alt="importLine.raw"
+        />
       </div>
     </div>
 

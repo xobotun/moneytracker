@@ -16,8 +16,22 @@ export type PdfTextItemLike =
   | { str: string; transform: number[]; width: number }
   | { type: string; id?: string }
 
+/** What rendering a page needs of pdf.js's `getViewport` and `render` (the text-only fakes leave them out). */
+export interface PdfViewportLike {
+  width: number
+  height: number
+}
+
 export interface PdfPageLike {
   getTextContent(): Promise<{ items: PdfTextItemLike[] }>
+  getViewport?(params: { scale: number }): PdfViewportLike
+  // Method syntax: its parameter is checked loosely, so pdf.js's own `PageViewport` fits the one `getViewport` gives.
+  render?(params: {
+    canvas: HTMLCanvasElement
+    canvasContext: CanvasRenderingContext2D
+    viewport: never
+    transform?: number[]
+  }): { promise: Promise<void> }
 }
 
 export interface PdfDocLike {
@@ -90,6 +104,48 @@ export async function extractRuns(bytes: ArrayBuffer, pdfjs: PdfjsLike): Promise
       }
     }
     return runs.sort(compareRuns)
+  } finally {
+    await task.destroy()
+  }
+}
+
+/** The render scale of a crop: pdf.js units are points, so 2 gives a sharp image on a phone. */
+const CROP_SCALE = 2
+/** Room above and below the row's text, in PDF units, so the glyphs are not cut. */
+const CROP_PADDING = 4
+
+/**
+ * The band of a page a row sits in (`area`: the page, and the row's top and bottom in PDF units,
+ * y growing upwards, as `extractRuns` gives them), drawn by pdf.js onto a canvas as wide as the
+ * page. pdf.js takes ownership of the bytes it is given, so it gets a copy; its worker is ended
+ * once the band is drawn, or the drawing fails.
+ */
+export async function renderArea(
+  bytes: ArrayBuffer,
+  area: { page: number; top: number; bottom: number },
+  pdfjs: PdfjsLike,
+): Promise<HTMLCanvasElement> {
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) })
+  try {
+    const doc = await task.promise
+    const page = await doc.getPage(area.page)
+    if (!page.getViewport || !page.render) throw new Error('This pdf.js cannot draw a page.')
+    const viewport = page.getViewport({ scale: CROP_SCALE })
+    // The viewport's y grows downwards: the band starts at the page's height minus the row's top.
+    const fromTop = Math.max(0, viewport.height - (area.top + CROP_PADDING) * CROP_SCALE)
+    const height = Math.max(1, Math.ceil((area.top - area.bottom + 2 * CROP_PADDING) * CROP_SCALE))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.ceil(viewport.width)
+    canvas.height = height
+    const canvasContext = canvas.getContext('2d')
+    if (canvasContext === null) throw new Error('The canvas has no 2d context.')
+    await page.render({
+      canvas,
+      canvasContext,
+      viewport: viewport as never,
+      transform: [1, 0, 0, 1, 0, -fromTop],
+    }).promise
+    return canvas
   } finally {
     await task.destroy()
   }
