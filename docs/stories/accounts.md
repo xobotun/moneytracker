@@ -83,19 +83,19 @@ Where: the Accounts page, the account dialog (phone and PC)
   Source: TASKS Done "Accounts UI" (account tags, `ChipsInput`); tags-page-design §6a.
 - **ACCT-03.6** (data) A typed tag name that an existing plain tag already has, at any level, archived or not, reuses that tag instead of creating a new one: a main name beats another name, an active tag beats an archived one, then the oldest tag wins.
   Example: #mia lives under #family; typing "mia" on an account and saving links #mia, and no second top-level #mia appears. Typing the name of the archived #old-flat links that archived tag.
-  Source: tags-page-design §6a ("my call"); TASKS Done "Archive" (a tag is "found by name (typing it on an account reuses it)").
-- **ACCT-03.7** (screen) [gap] Which fields the account dialog requires before it saves is not recorded: a new account with an empty name, or with no currency, is a case the dialog meets.
-  Example: the user leaves the name empty and presses Save: whether the dialog refuses, and with what words, is not in the records.
-  Source: tags-page-design §3 (validation "like the account dialog", but its list names the tag dialog's own fields); TASKS Done "Base currency setting" (the currency-code helpers, used by the account dialog).
+  Source: tags-page-design §6a ("my call"); TASKS Done "Archive" (a tag is "found by name (typing it on an account reuses it)"). app (2026-12-10): Save follows this rule (`src/db/repositories/TagsRepository.ts:154`), but the dialog's chip takes the oldest live namesake without preferring an active one (`src/components/accounts/accountTags.ts:57-68`), so its icon can differ from the tag saved.
+- **ACCT-03.7** (screen) The account dialog refuses to save a new account with an empty name or no valid currency code: it says "Give the account a name." or shows a currency-code message, and stores nothing.
+  Example: The user leaves the name empty and presses Save: the dialog stays open and says "Give the account a name."; no account is stored.
+  Source: tags-page-design §3 (validation "like the account dialog", but its list names the tag dialog's own fields); TASKS Done "Base currency setting" (the currency-code helpers, used by the account dialog). app (2026-12-10): `src/components/accounts/accountForm.ts:97-103`.
 - **ACCT-03.8** (screen) Refusals show only after the first Save attempt. A refused Save scrolls to the first refused field, focuses and marks it, and repeats a one-line summary next to the footer buttons.
   Example: the user types a currency code the dialog refuses and presses Save: the focus moves to Currency, the field is marked, and the reason is repeated beside Save. Before that first press, nothing is marked.
   Source: tags-page-design §3 (validation after the first save attempt, "like the account dialog"); budgets-ux-fixes §1.5; budgets-ux-fixes-plan Task F1 and "Left for Pavel's call" (accepted by Pavel, 18 Nov).
 - **ACCT-03.9** (screen) Escape, the close button or Cancel on a dialog with changes asks "Discard your changes?"; the account-group dialog does the same.
   Example: the user types "N2" as a name and presses Escape: "Discard your changes?" appears; confirming closes the dialog and creates nothing. With nothing typed, Escape closes it at once.
   Source: budgets-ux-fixes §1.6; budgets-ux-fixes-plan Task F1 and "Left for Pavel's call" (accepted by Pavel, 18 Nov); TASKS To Do "Budgets (next)", "UX review fixes (18 Nov)" (built).
-- **ACCT-03.10** (data) [gap] An account is either cash or not, which "Show by currency" and reports split by, but no record says where the user sets it: no record lists a cash control in the account dialog.
-  Example: the user adds "Wallet" for coins and notes: whether the dialog offers a "cash" switch, and what a new account is by default, is not in the records.
-  Source: REQUIREMENTS "Accounts" (cash or not); TASKS Done "Domain schema & repositories" (`accounts.is_cash`); TASKS Done "Accounts UI" (the dialog's fields, none of them cash). Closest: import-page-plan Task P3 gives the dialog a `preset` with an optional `is_cash`, which implies the dialog carries the value but names no control.
+- **ACCT-03.10** (data) The account dialog has a "Cash" checkbox, off by default; an account is cash only when the user ticks it.
+  Example: The user adds "Wallet", ticks Cash and saves: Wallet is a cash account. An account added without the tick is not cash.
+  Source: REQUIREMENTS "Accounts" (cash or not); TASKS Done "Domain schema & repositories" (`accounts.is_cash`); TASKS Done "Accounts UI" (the dialog's fields, none of them cash). Closest: import-page-plan Task P3 gives the dialog a `preset` with an optional `is_cash`, which implies the dialog carries the value but names no control. app (2026-12-10): `src/components/accounts/AccountEditDialog.vue:392-402`; `src/components/accounts/accountForm.ts:51`.
 
 ## ACCT-04 Change an account's details
 The user renames an account, changes its look or tags, or tries to change its currency.
@@ -104,15 +104,16 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-04.1** (screen) Edit on an account's row opens the account dialog with what is saved; the same discard question and refusals apply as for a new account (ACCT-03.8, ACCT-03.9).
   Example: Edit on "Wallet" opens the dialog with Wallet, EUR, its badge and its tags; changing the name and pressing Cancel asks "Discard your changes?".
   Source: TASKS Done "Accounts UI" (create / edit dialog); budgets-ux-fixes-plan Task F1.
-- **ACCT-04.2** (data) An account's currency cannot change once a live transaction or a live correction uses it; a change is refused.
+- **ACCT-04.2** (data) [known defect] An account's currency cannot change once a live transaction or a live correction uses it; a change is refused.
   Example: Wallet (EUR) has one live transaction: a change to USD is refused and Wallet stays EUR. An account with no transaction and no correction can still change its currency.
   Source: TASKS Done "Account balances (cache)" ("the store refuses it too"); balance-corrections-design §6, "Calls made" (What a correction is); TASKS Done "Balance corrections" (Accounts).
+  Defect: coverage 2026-12-10, the store refuses a currency change only when a live transaction uses the account, not a live correction; only the dialog's read-only currency protects an account that has corrections alone, `src/stores/accounts.ts:188-197`, `src/components/accounts/AccountEditDialog.vue:124-142`.
 - **ACCT-04.3** (screen) For an account whose transactions lock its currency, the dialog shows the currency as read-only text, its code, symbol, name and number of transactions, instead of the picker.
   Example: Wallet (EUR) with 12 transactions shows EUR, €, Euro and its count of 12 transactions, and no picker.
   Source: TASKS Done "Account balances (cache)".
-- **ACCT-04.4** (screen) [gap] What the read-only currency says for an account locked only by corrections is not recorded: the records describe the count as a transaction count.
-  Example: "Cash AMD" has no transactions and one live correction: its currency is locked (ACCT-04.2), but whether the dialog shows "0 transactions", names the correction, or shows something else is not in the records.
-  Source: TASKS Done "Account balances (cache)" (read-only with the transaction count); balance-corrections-design §6 (its currency is locked, as with transactions).
+- **ACCT-04.4** (screen) For an account whose currency is locked only by corrections, the read-only currency shows "(1 correction)" beside it (a count of corrections).
+  Example: "Cash AMD" has no transactions and one live correction: the dialog shows AMD read-only with "(1 correction)" beside it.
+  Source: TASKS Done "Account balances (cache)" (read-only with the transaction count); balance-corrections-design §6 (its currency is locked, as with transactions). app (2026-12-10): `src/components/accounts/AccountEditDialog.vue:145-152`.
 - **ACCT-04.5** (data) Saving an account keeps the tags it already has, a nested plain tag included: a chip whose name is the current name or another name of one of the account's tags keeps that tag.
   Example: Wallet carries #mia, which lives under #family; the user renames Wallet to "Purse" and saves: Purse still carries the same #mia, and no new top-level #mia appears.
   Source: tags-page-design §6a ("my call").
@@ -206,9 +207,9 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.11** (calc) A correction is not spending, income or savings: budgets, their gauges and counts, the aggregation rules and the day header's spent and earned never count it (the day header is TXLIST-13.5).
   Example: on 9 Dec the user spends 20.00 € and saves a correction whose difference is −26.21 €: the day's "spent" is 20.00 €, and a budget over all spending counts 20.00 €.
   Source: balance-corrections-design §7; REQUIREMENTS "Transactions" (balance correction); TASKS Done "Balance corrections" (Not spending, income or savings). See also TXLIST-13.5.
-- **ACCT-07.13** (screen) [gap] Whether the correction dialog asks "Discard your changes?" on Escape, the close button or Cancel after something was typed is not recorded. The other dialogs got the question on 18 Nov, before corrections existed, and the corrections design is silent.
-  Example: the user types 123.79 in "I have" and presses Escape: whether the dialog asks first or closes and drops the amount is not in the records.
-  Source: budgets-ux-fixes §1.6 and budgets-ux-fixes-plan Task F1 (the tag, account, account-group and transaction dialogs); balance-corrections-design §5 (silent).
+- **ACCT-07.13** (screen) The correction dialog asks "Discard your changes?" when closed (Escape, the close button or Cancel) after something was typed, like the other dialogs.
+  Example: The user types 123.79 in "I have" and presses Escape: the dialog asks "Discard your changes?" before closing.
+  Source: budgets-ux-fixes §1.6 and budgets-ux-fixes-plan Task F1 (the tag, account, account-group and transaction dialogs); balance-corrections-design §5 (silent). app (2026-12-10): `src/components/transactions/CorrectionDialog.vue:92-96,336-343`.
 
 ## ACCT-08 Fix or remove a correction
 The user changes a correction he typed wrong, or removes one, and can take the removal back.
@@ -294,7 +295,7 @@ Where: the account dialog (phone and PC)
   Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no: a rare case people settle among themselves"), declining must-have 3 (b), "a 'Show deleted accounts' list with Restore".
 - **ACCT-11.6** (sync) [gap] What the user sees when one device deletes an account while another, offline, records transactions on it is not recorded. Pavel declined a repair that would restore such an account, so it is not restored, but the records do not say what happens to those transactions' money in the balances and totals.
   Example: the laptop deletes the unused "Cash AMD"; the phone, offline, records two cash expenses on it; after both sync, whether the expenses still show, under which account, and whether their money counts anywhere is not in the records.
-  Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); ideas must-have 3 (the case, as a proposal).
+  Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); ideas must-have 3 (the case, as a proposal). App today (2026-12-10): the account is soft-deleted on both devices; the offline transactions stay live and point at a deleted account with no repair; their money is in the account's cache but in no page total (AccountsView lists live accounts only), `src/sync/repairTags.ts` (tags only); `src/stores/accounts.ts:56`.
 
 ## ACCT-12 See my money by currency
 The user wants a quick look at how much he holds in each currency, cash and bank side by side, without changing his groups.
@@ -315,9 +316,9 @@ Where: the Accounts page, "Show by currency" (phone and PC)
 - **ACCT-12.5** (screen) The view has no "Correct" button.
   Example: with "Show by currency" on, no account row offers "Correct"; turned off, each row has it again.
   Source: balance-corrections-design §5 (Accounts page: "the temporary 'Show by currency' view does not").
-- **ACCT-12.6** (screen) [gap] Whether archived accounts appear in "Show by currency", and in its totals, is not recorded.
-  Example: with "Old card" (40.00 €, EUR) archived, whether the EUR group lists it and counts its 40.00 € is not in the records.
-  Source: TASKS Done "Hide amounts and Show by currency" (silent); transactions-list-design §14 (The Balances setting names the archived and "Show by currency" totals apart).
+- **ACCT-12.6** (screen) Archived accounts are left out of "Show by currency" and of its totals.
+  Example: with "Old card" (40.00 €, EUR) archived, the EUR group neither lists it nor counts its 40.00 €.
+  Source: TASKS Done "Hide amounts and Show by currency" (silent); transactions-list-design §14 (The Balances setting names the archived and "Show by currency" totals apart). App today (2026-12-10): archived accounts are left out of "Show by currency" and of its totals, `src/stores/accounts.ts:56`; `src/components/accounts/byCurrency.ts:42`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/stores/accounts.ts:56`; `src/components/accounts/byCurrency.ts:42`.
 
 ## ACCT-13 Check that the balances are right
 The user wants to trust the balances shown, and to have them rebuilt when something looks off.
@@ -353,12 +354,8 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 ## Gaps and conflicts
 
-- ACCT-03.7 [gap] Which fields the account dialog requires before it saves.
-- ACCT-03.10 [gap] Where the user sets an account as cash, and its default.
-- ACCT-04.4 [gap] What the read-only currency says for an account locked only by corrections.
-- ACCT-07.13 [gap] Whether the correction dialog asks "Discard your changes?".
+- ACCT-04.2 [known defect] The store lets a currency change through on an account that has only corrections.
 - ACCT-11.6 [gap] What happens to transactions recorded offline on an account deleted on another device.
-- ACCT-12.6 [gap] Whether archived accounts appear in "Show by currency".
 
 ## Boundary notes
 

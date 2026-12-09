@@ -20,9 +20,9 @@ Where: the Transactions page, the new-expense dialog (phone and PC)
 - **TXN-01.4** (data) A late fix or a late rate fills in only what is still derived or empty: it never replaces a typed value.
   Example: the position fix arrives two seconds after the dialog opened, when the user has already typed the merchant "Lolita": the place is filled in, the merchant stays Lolita. A rate arriving while the second amount is typed leaves that amount as typed.
   Source: design §6.2, §6.7 ("The position arrives in its own time: it fills in only what is still derived or empty"); design §2 (anti-goals).
-- **TXN-01.5** (data) [gap] Whether a late position may fill in a place or merchant the user cleared on purpose is not recorded. The rules say both "clearing a field counts as typing: the user chose none" and "a late fix fills in what is still derived or empty".
-  Example: the user opens a new expense, the matched place shows faint, the user erases it, and then a second, better fix arrives: whether the place comes back is not in the records.
-  Source: category-vs-tag-decisions §2.3 (clearing counts as typing); design §6.7 (the position fills in only what is derived or empty).
+- **TXN-01.5** (data) A place or merchant the user cleared stays empty when a late position fix arrives: clearing stores a typed null and the typed value is shown first.
+  Example: The user opens a new expense, erases the faint matched place, and a second, better fix arrives: the place stays empty.
+  Source: category-vs-tag-decisions §2.3 (clearing counts as typing); design §6.7 (the position fills in only what is derived or empty). app (2026-12-10): `src/transactions/draft.ts:449-453,574`.
 - **TXN-01.6** (data) Saving never waits for the network and nothing typed is lost to a scroll, a rate arriving or a sync; the dialog works offline, matching places, reading tags and saving included.
   Example: on a phone with no connection, the user records 12.50 € at a known place: the row is saved at once, and a second amount that needs a rate stays empty to be typed.
   Source: design §2 (anti-goals), §10 (constraints: nothing awaits the network inside a database transaction).
@@ -64,9 +64,9 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.9** (screen) On the phone the dialog is full screen; on the PC it is a dialog with the list dimmed behind it.
   Example: at 390 px the dialog fills the screen; at 1280 px the Transactions list is visible, dimmed, around it.
   Source: design §4 (Pavel: "Phone: full screen. PC: a centred dialog, the list dimmed behind").
-- **TXN-02.10** (screen) [conflict] Where the PC dialog sits: design §4 records "a centred dialog" with "(Pavel)"; §12 "What differs from the design" records that it was built hung from a fixed top (5vh down, at most 90vh tall, the fields scrolling inside), because a centred dialog moved every field when its height changed. No record shows that Pavel accepted the change.
-  Example: at 1280 × 800 the dialog's top edge is 40 px below the top (5vh) with the design, and about the middle of the page's height with a centred one.
-  Source: design §4 (Pavel: centred); design §12 "What differs from the design" (fixed top); TASKS Done "Transaction dialog" (Layouts: "hung from a fixed top"); plan Task 12 ("a centred modal", the older record).
+- **TXN-02.10** (screen) On a PC the transaction dialog hangs from a fixed top (5vh down, at most 90vh tall, the fields scrolling inside), as design §12 and TASKS Done record; this follows those newer records over the centred dialog of design §4.
+  Example: At 1280 × 800 the dialog's top edge is 40 px below the top of the page.
+  Source: design §4 (Pavel: centred); design §12 "What differs from the design" (fixed top); TASKS Done "Transaction dialog" (Layouts: "hung from a fixed top"); plan Task 12 ("a centred modal", the older record). app (2026-12-10): `src/components/transactions/dialog/TransactionDialog.vue:131-139`.
 - **TXN-02.11** (screen) Escape in the calendar popover closes only the calendar; Escape in the delete question keeps the transaction.
   Example: the date's calendar is open and the user presses Escape: the calendar closes and the dialog stays; with the delete question showing, Escape returns to the footer and nothing is deleted.
   Source: design §12 "Rulings made during the build" (When; Delete and Undo (UX19)).
@@ -92,7 +92,7 @@ Where: the transaction dialog's kind switch (phone and PC)
   Source: design §6.3, §8.
 - **TXN-03.6** (data) In a new transaction the account is pre-filled: the one account when the list shows exactly one (a statement), else the account last used on this device for that side; per device, not synced, shown faint with its source named.
   Example: the Transactions list is filtered to Revolut EUR alone: a new expense opens on Revolut EUR "from the statement". With no single account, an expense opens on the account the last expense was saved from.
-  Source: design §6.3 ("my call"), §10; plan Task 7 (`layout.rememberAccounts` on Save); TASKS Done "Transaction dialog" (Per-device settings).
+  Source: design §6.3 ("my call"), §10; plan Task 7 (`layout.rememberAccounts` on Save); TASKS Done "Transaction dialog" (Per-device settings). app (2026-12-10): the last-used account is also set by a saved edit, see TXN-11.8 (`src/views/useTransactionDialog.ts:529-552`).
 - **TXN-03.7** (data) An amount of 0 is allowed; a negative total is not.
   Example: typing 0 and Save writes a transaction of 0.00 €; typing −5 is refused with "Type the amount without a sign".
   Source: design §6.1 (Pavel: "An amount of 0 is allowed"); plan Task 3 (amount errors).
@@ -166,9 +166,9 @@ Where: the transaction dialog's amount, currency and account amount (phone and P
 - **TXN-05.12** (data) In an edit the dialog looks up no rate: both amounts show as saved with their own rate only, and changing one amount leaves the other as it is.
   Example: a saved expense of 62.00 GEL for 20.00 € shows "3.10 GEL per €"; changing the price to 70.00 GEL leaves 20.00 € and the line reads 3.50 GEL per €.
   Source: design §5; plan Task 11 (edit: the own rate only); design §6.2.
-- **TXN-05.13** (data) [gap] What happens when, in an edit, the account is changed to one in another currency is not recorded: "changing one field never changes another" says the amounts stay, yet a row whose account side is in another currency than its account is named a sync-race case that refuses Save.
-  Example: a saved 20.00 € expense on Revolut EUR is moved to a GEL card in an edit: whether the 20.00 € stays, and what the card's side shows, is not in the records.
-  Source: design §5 (changing one field never changes another); TASKS To Do "Transaction dialog" follow-ups (Amounts: a row whose account side is in another currency than its account refuses Save).
+- **TXN-05.13** (data) In an edit, changing the account to one in another currency drops the typed amount on that side, the other amounts stay, and Save is refused with "Type the amount in <currency> to save" until it is typed again; this is the one exception to TXN-12.2.
+  Example: a saved 20.00 € expense on Revolut EUR is moved to a GEL card in an edit: the account amount is emptied, the price and the other amounts stay, and Save asks for the amount in GEL.
+  Source: design §5 (changing one field never changes another); TASKS To Do "Transaction dialog" follow-ups (Amounts: a row whose account side is in another currency than its account refuses Save). App today (2026-12-10): in an edit, an account moved to another currency drops the typed amount on that side and Save is refused with "Type the amount in <currency> to save"; the other amounts stay, `src/transactions/draft.ts:501-513,749-756`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/transactions/draft.ts:501-513,749-756`, pinned by `src/transactions/__tests__/draft.spec.ts:829`.
 
 ## TXN-06 Split a purchase over categories
 The user buys several kinds of things on one receipt and gives each kind its share of the amount.
@@ -309,9 +309,9 @@ Where: the transaction dialog's Journey field and join offer; the switch on the 
 - **TXN-09.6** (data) A journey made on this device counts as offered here, since tags record no device.
   Example: the user made "Lisbon" on this phone: the dialog offers it once like any other journey under way.
   Source: design §6.8 ("my call").
-- **TXN-09.7** (screen) [gap] What the phone's long journey names do in the join offer is a layout limit left open, and which journey an edited row gets when its saved journey is later deleted is not recorded in the dialog records.
-  Example: a saved row's journey "Lisbon 2026" is deleted on the Tags page: whether the edit dialog shows it "(deleted)" is only said for tags in general, not in a rule for journeys.
-  Source: TASKS Done "Archive" (a picker that already holds one shows "<name> (archived)" and "(deleted)"); TASKS To Do "Transaction dialog" follow-ups (Fit: long journey names wrap the join offer).
+- **TXN-09.7** (screen) An edited row keeps its saved journey as typed and the picker holds it with its marker ("(archived)" or "(deleted)"); long journey names are not handled specially in the join offer.
+  Example: A saved row's journey "Lisbon 2026" is deleted on the Tags page: the edit dialog still holds it with the deleted marker.
+  Source: TASKS Done "Archive" (a picker that already holds one shows "<name> (archived)" and "(deleted)"); TASKS To Do "Transaction dialog" follow-ups (Fit: long journey names wrap the join offer). app (2026-12-10): `src/transactions/tagPicking.ts`; `src/transactions/draft.ts:231-283`.
 
 ## TXN-10 Set the date, time and zone
 The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed. "No exact time" is a checkbox beside the time (what it stores: TZ-13.1) and "Accounted for another day" sits behind a button of that name (what it stores: TZ-06.1); the zone of a new or edited transaction is TZ-01.1 and TZ-03.1.
@@ -335,9 +335,9 @@ Where: the transaction dialog's When field (phone and PC); which day and zone a 
 - **TXN-10.10** (screen) The phone's When chip reads "Now, 14:32" while derived, otherwise "Today, 14:32" or "24 Oct, 19:05".
   Example: a typed 19:05 on 24 Oct shows "24 Oct, 19:05" when the day is not today.
   Source: plan Task 16 (chip texts, the plan's call).
-- **TXN-10.11** (data) [gap] What the dialog does when the device's zone changes between opening a new transaction and saving it (flying, a travelling phone) is not recorded.
-  Example: opened in Berlin, saved after landing in Tbilisi with "now" untouched: whether the zone saved is Berlin's or Tbilisi's is not in the records.
-  Source: design §6.6 (the zone is the phone's), plan Task 7 (the opening moment); TZ owns zone rules.
+- **TXN-10.11** (data) The zone is fixed when the dialog opens (`openedAt`) and saved as it was then; a later change of the device's zone is not followed.
+  Example: Opened in Berlin, saved after landing in Tbilisi with "now" untouched: the zone saved is Berlin's.
+  Source: design §6.6 (the zone is the phone's), plan Task 7 (the opening moment); TZ owns zone rules. app (2026-12-10): `src/transactions/draft.ts:200-228,646-654`; `src/views/useTransactionDialog.ts:329`.
 
 ## TXN-11 Save, and be told what is missing
 The user presses Save and either the row is written or he is told, at the field, what is missing.
@@ -364,9 +364,9 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.7** (screen) From `md` up the footer reads "Enter confirms, again saves · Esc closes".
   Example: on a 1280 px PC the footer shows that line; on a phone it does not.
   Source: design §12 (Keys).
-- **TXN-11.8** (data) A saved new transaction remembers the account used for each side as the device's last-used account; there is no "save and add another", since one receipt is one transaction.
-  Example: after saving an expense from Wallet, the next new expense opens on Wallet "last used"; the dialog closes after Save and does not stay open for a second row.
-  Source: design §8; plan Task 7.
+- **TXN-11.8** (data) A saved transaction, a new one or an edit that wrote something, remembers the account used for each side as the device's last-used account; there is no "save and add another", since one receipt is one transaction.
+  Example: after saving an expense from Wallet, the next new expense opens on Wallet "last used"; the dialog closes after Save and does not stay open for a second row. Editing an old row on Revolut EUR and saving it makes Revolut EUR the next new expense's account.
+  Source: design §8; plan Task 7. app (2026-12-10): `src/views/useTransactionDialog.ts:529-552`; the memory is not limited to a saved new transaction.
 - **TXN-11.9** (screen) A refused Save on the phone's second amount first turns the dashed button into its field and focuses it; a refusal that points at the dashed button makes it red.
   Example: a GEL expense with no rate on a phone: Save turns the dashed button into the field with the cursor in it, with the refusal "Type the amount in EUR to save".
   Source: plan Task 11; design §12 (Amounts and currencies).
@@ -393,9 +393,9 @@ Where: the transaction dialog in edit mode (phone and PC)
 - **TXN-12.6** (data) An edit is a normal edit: it stamps the row as changed so it syncs, and balances are rebuilt in the same write.
   Example: changing an expense from 12.50 € to 10.00 € on an account at 87.50 € makes the account 90.00 € (100.00 − 10.00) at once.
   Source: design §4, §9 (restore "as a normal edit that syncs"); CLAUDE.md "Cached (derived) columns".
-- **TXN-12.7** (sync) [gap] What the open dialog does when a sync changes or deletes its transaction meanwhile is decided as "Later" and not handled: how the dialog learns of it and what Save then does is not recorded.
-  Example: the laptop deletes a row while the phone has it open for editing; the phone's Save: whether it brings the row back, fails or merges is not in the records.
-  Source: design §2 (non-goals); TASKS To Do "Transaction dialog" (Later; Pavel, 2026-11-01).
+- **TXN-12.7** (sync) An open edit is not watched: the draft keeps its stored baseline and Save writes its patch against the row read at opening. This is the "Later" decision (Pavel, 2026-11-01).
+  Example: The laptop deletes a row while the phone has it open for editing: the phone's dialog is not told, and its Save writes against the row as read at opening.
+  Source: design §2 (non-goals); TASKS To Do "Transaction dialog" (Later; Pavel, 2026-11-01). app (2026-12-10): `src/views/useTransactionDialog.ts:315-370,503-520`.
 
 ## TXN-13 Delete a transaction, and take it back
 The user deletes a row by mistake or on purpose and can undo it for a moment.
@@ -424,7 +424,7 @@ Where: the transaction dialog's footer in edit mode; the toast at the page's bot
   Source: design §9 (Undo for 10 seconds, "my call on the form and the time").
 - **TXN-13.8** (screen) [gap] Whether a second delete within the 10 seconds of the first replaces the first toast (and its Undo) or both stay is not recorded; nor is what a page change does to the toast.
   Example: the user deletes two rows in 6 seconds: whether Undo can still bring back the first is not in the records.
-  Source: design §9, §12 (Delete and Undo): one toast is described.
+  Source: design §9, §12 (Delete and Undo): one toast is described. App today (2026-12-10): one `undoable` ref: a second delete replaces the first toast, and the first row can no longer be undone; leaving the page removes the toast with the view, `src/views/TransactionsView.vue:933-947`. Claude's call 2026-12-10: a second delete keeps the first row's Undo; to build, see TASKS.md "Testing".
 
 ## TXN-14 Use it on the phone and on the PC
 The user records at the till on a phone with the number pad open, and works through a statement by keyboard on a PC.
@@ -436,9 +436,9 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - **TXN-14.2** (screen) On the phone, When, Place, Journey, Tags, Note and Accounted for are chips showing their current values (faint if pre-filled); an empty one is an outlined "+ Tags"-like chip, and tapping a chip opens that field. The till case (amount, Save) fits above the number pad without scrolling.
   Example: a filled When chip reads "Now, 14:32" faint; the empty Tags chip reads "+ Tags"; tapping it opens the tags field.
   Source: UX5, UX6; design §12 (the 390 × 520 check applies to 2a).
-- **TXN-14.3** (screen) On the PC every field stays open, in this tab order: Amount, currency, Account, account amount, Merchant, Category, Date, Time, Place, Journey, Tags, Note; the pickers' dropdown buttons leave the tab order where the focus already lists the options.
+- **TXN-14.3** (screen) On the PC every field stays open, in this tab order: Amount, currency, Account, account amount, Merchant, Category, Date, Time, "No exact time", Place, Journey, Tags, Note; the pickers' dropdown buttons leave the tab order where the focus already lists the options.
   Example: from the amount, Tab reaches the currency, then Account, with no chip step in between.
-  Source: UX16; design §12 (Pickers: Tab stops).
+  Source: UX16; design §12 (Pickers: Tab stops). app (2026-12-10): `src/components/transactions/dialog/WhenField.vue:200`, pinned by `TransactionDialog.spec.ts` › "tab order follows the form"; the "No exact time" checkbox is a stop the record does not list.
 - **TXN-14.4** (screen) On the phone a derived merchant or category names its source in a faint line under it ("from the place", "Rewe's default"); the PC names it on hover or focus. The price's currency names its source in its title only.
   Example: the phone shows "from the place" under the faint Rewe.
   Source: design §12 (Layout); CLAUDE.md "UI rules" (derived values look derived).
@@ -471,12 +471,6 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 
 ## Gaps and conflicts
 
-- TXN-01.5 [gap] Whether a late position may fill in a place or merchant the user cleared on purpose.
-- TXN-02.10 [conflict] A centred PC dialog (design §4, Pavel) or one hung from a fixed top (design §12).
-- TXN-05.13 [gap] What an edit does to the amounts when its account is changed to one in another currency.
-- TXN-09.7 [gap] The journey of an edited row whose journey was deleted; the join offer with long journey names.
-- TXN-10.11 [gap] The zone saved when the device's zone changes between opening a new transaction and saving it.
-- TXN-12.7 [gap] What the open dialog does when a sync changes or deletes its transaction meanwhile.
 - TXN-13.8 [gap] Two deletes within 10 seconds: one toast or two, and what a page change does to it.
 
 ## Boundary notes

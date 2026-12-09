@@ -33,9 +33,9 @@ Where: Settings, "Money" section; the effect is on day headers and the Accounts 
 - **CONF-02.2** (screen) The choice applies everywhere a partly-known total is shown: the Transactions day headers and the Accounts page's group and page totals alike.
   Example: the Accounts page total with a credit card at −500.00 € and an AED card at −20.00 AED with no rate reads "≥ −500.00 €" by default and "≤ −500.00 €" under the second option (ACCT-01.5).
   Source: transactions-list-design §14 "Pavel's additions" (7C); TASKS Done "Base currency setting".
-- **CONF-02.3** (calc) The ≈ of an approximate amount never turns into ≥ or ≤; it keeps its place by the chosen style: before the minus under the first two options, after it under "after the minus", with no space between the signs and the digits there.
-  Example: an approximate −23.40 € reads "≈ −23.40 €" under the first two options and "−≈23.40 €" under "after the minus"; a bound reads "≥ −10.00 €", "≤ −10.00 €" and "−≥10.00 €".
-  Source: transactions-list-design §14 "Other rulings" (7C: "≈ never flips (`≈ −23.40€`, or `−≈23.40€` after the minus)"; 7E: after-sign style joins sign and relation to the digits with no space).
+- **CONF-02.3** (calc) The ≈ of an approximate amount never turns into ≥ or ≤; it keeps its place by the chosen style: before the minus under the first two options, after it under "after the minus", with no space between the signs and the digits there; a ≈ with no minus keeps its space under every style.
+  Example: an approximate −23.40 € reads "≈ −23.40 €" under the first two options and "−≈23.40 €" under "after the minus"; an approximate 23.40 € reads "≈ 23.40 €" under "after the minus" too; a bound reads "≥ −10.00 €", "≤ −10.00 €" and "−≥10.00 €".
+  Source: transactions-list-design §14 "Other rulings" (7C: "≈ never flips (`≈ −23.40€`, or `−≈23.40€` after the minus)"; 7E: after-sign style joins sign and relation to the digits with no space). app (2026-12-10): `src/format/bound.ts`, pinned by `src/components/__tests__/MoneyText.spec.ts` › "keeps the space after a lone relation in the after-sign style"; 7E's "no space" holds only next to a minus.
 - **CONF-02.4** (data) The choice is kept on this device only and saved at once.
   Example: picked on the phone, the laptop keeps its own.
   Source: TASKS Done "Base currency setting" ("per device, `layout.boundStyle`"); CLAUDE.md "Data & State".
@@ -50,9 +50,9 @@ Where: Settings, "Visual" section (phone and PC)
 - **CONF-03.2** (screen) The date format has four options: System, ISO 8601, Day first and Month first; it changes the order and shape of a date, while month and weekday names stay the browser's.
   Example: 30 October 2026 reads "2026-10-30" under ISO, "30 Oct 2026" under Day first and "Oct 30, 2026" under Month first; a day header reads "Fri 2026-10-30" under ISO.
   Source: transactions-list-design §14 "Pavel's additions" (7B, the table).
-- **CONF-03.3** (screen) A second setting, "Dates without a year", covers dates shown without a year: "like dates with a year" (the default, so nothing changes until picked), "System", "12 Nov" and "Nov 12"; each option is shown with today's date as its example. A date in another year keeps the full date setting.
-  Example: with Date format "ISO 8601" and "Dates without a year" at "12 Nov", this year's day header reads "Thu, 12 Nov" and a date from 2025 reads "2025-11-12". Left at "like dates with a year", this year's header reads "Thu 2026-11-12".
-  Source: budgets-ux-fixes §1.7 (`date-field-iso`); budgets-ux-fixes-plan Task S5 (Interfaces and the "calls made": "like dates with a year" as the default, a date of another year keeps the full date).
+- **CONF-03.3** (screen) A second setting, "Dates without a year", covers dates shown without a year: "like dates with a year" (the default, so nothing changes until picked), "System", "Day first" and "Month first"; each option is shown with today's date as its example. A date in another year keeps the full date setting.
+  Example: with Date format "ISO 8601" and "Dates without a year" at "Day first", this year's day header reads "Thu, 12 Nov" and a date from 2025 reads "2025-11-12". Left at "like dates with a year", this year's header reads "Thu 2026-11-12".
+  Source: budgets-ux-fixes §1.7 (`date-field-iso`); budgets-ux-fixes-plan Task S5 (Interfaces and the "calls made": "like dates with a year" as the default, a date of another year keeps the full date). app (2026-12-10): `src/views/useSettingsOptions.ts:146-157`; the options are named "Day first" and "Month first", not "12 Nov" and "Nov 12".
 - **CONF-03.4** (screen) The formats apply app-wide: day headers, override markers, ≈ titles, the "Future transactions" bar's range, row times, journey dates, the Accounts page's "Rates refreshed" note, the sync times in Settings and the date pickers; the Budgets page's date field shows the short date until it is focused, and the other date fields keep ISO text for typing.
   Example: with Month first picked, the Budgets page's date field shows "Nov 12" until clicked; a transaction dialog's date field is typed as 2026-11-12 either way.
   Source: transactions-list-design §14 "Pavel's additions" (7B: where it applies); budgets-ux-fixes-plan Task S5 ("Other date fields keep ISO (a call)").
@@ -95,9 +95,9 @@ Where: Settings (phone and PC)
 - **CONF-07.1** (data) Settings are stored in the device's own database and read when the app starts; a stored value that is not valid falls back to its default; a new device starts with the defaults, since none of these settings reaches it from another device (SYNC-11.1).
   Example: the user picks the dark theme and reloads: it is still dark. A stored time format "banana" is read as "System".
   Source: TASKS Done "Persistence layer" ("Layout store hydrates from SQLite on bootstrap (invalid stored values fall back to defaults) and persists across reloads"); TASKS Done "Review fixes (2026-10-18…)" ("hydrated layout settings are validated").
-- **CONF-07.5** (screen) The Settings page holds the sections Visual, Money, This device, Sync status and Sync provider in this order, and, in a development build only, a last section "Developer".
+- **CONF-07.5** (screen) The Settings page holds the sections Visual, Money, Budgets, This device, Sync status and Sync provider in this order, and, in a development build only, a last section "Developer".
   Example: in the production app the page ends with "Sync provider"; in a development build "Developer" follows it.
-  Source: sync-settings-design "Settings UI" (three Divider sections appended after Visual); TASKS To Do "Settings refactor (next)" (the five sections); transactions-list-plan Task 10 (a last section "Developer").
+  Source: sync-settings-design "Settings UI" (three Divider sections appended after Visual); TASKS To Do "Settings refactor (next)" (the five sections); transactions-list-plan Task 10 (a last section "Developer"). app (2026-12-10): `src/views/SettingsView.vue:207-764` (the Budgets section, `:379-382`, belongs to GAUGE); the records list five sections without Budgets.
 
 ## CONF-08 Try the app with made-up data (development builds)
 A developer adds demo transactions to see every case of the Transactions list.

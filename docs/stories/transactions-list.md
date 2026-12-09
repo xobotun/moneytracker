@@ -85,9 +85,9 @@ Where: the Transactions page, full rows (phone and PC)
 - **TXLIST-03.8** (screen) On the phone the amounts stack in one right-hand column: the account amount, its ≈, the paid amount with a small "paid", its ≈, and, in a statement, "= balance". On the PC they sit in labelled columns, "From account" and "Paid", and "Balance" in a statement, with the labels in the pinned area.
   Example: at 390 px a KZT-to-GEL row stacks −12,500.00 KZT, ≈ 25.00 €, 65.00 GEL "paid", ≈ 24.07 €; at 1280 px the same row has two amount columns under "From account" and "Paid".
   Source: transactions-list-design §14 (CP 4).
-- **TXLIST-03.10** (screen) [gap] What a row's own ≈ line shows when no rate exists for its currency pair, even as a fallback, is not recorded; only the day header's way of naming the missing rate is.
-  Example: a GEL row with no GEL → EUR rate anywhere: the header says "no GEL → EUR rate", but whether the row's ≈ line is empty, shows a dash or names the pair is not in the records.
-  Source: transactions-list-design §8 (Missing rates, Bounds), §14 (Day header); the nearest record names only the header.
+- **TXLIST-03.10** (screen) A row with no rate for its currency pair, not even an older one, draws no ≈ line; the day header names the missing rate.
+  Example: A GEL row with no GEL → EUR rate anywhere: the header says "no GEL → EUR rate" and the row has no ≈ line.
+  Source: transactions-list-design §8 (Missing rates, Bounds), §14 (Day header); the nearest record names only the header. app (2026-12-10): `src/components/transactions/rowShared.ts:238-240`.
 
 ## TXLIST-04 Know which day a row is counted on
 The user pays on one day but counts the money on another (a December ticket for a January trip) and wants the list to show both days.
@@ -157,9 +157,9 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-06.9** (screen) In a full-row group a thin line runs down the right edge of the badge column from the first row's badge to the last continuation, and a continuation sits 75 % as far below the row above as a normal row, with no rule between them.
   Example: three grouped rows show one line joining the first row's badge column to the last row, with 12 px between rows where ungrouped rows are 16 px apart.
   Source: transactions-list-design §14 (7L; Pavel, 2026-10-31: "make the neighbours … have less padding … 75% of a regular padding").
-- **TXLIST-06.10** (screen) [gap] Compact rows on the phone ignore the picked category in their text (the PC's tags column follows it); no record says whether they should lead with it.
-  Example: filter Food on a phone in compact mode: the row "Mixed basket · Demo Utilities +2" shows its first categories, not Food; on the PC the tags column starts with Food.
-  Source: transactions-list-design §14 ("Limits found", "Limits, left open"); TASKS To Do "CRUD UI".
+- **TXLIST-06.10** (screen) Compact phone rows ignore the picked category in their text and lead with the row's first categories; the PC tags column leads with the picked one.
+  Example: Filter Food on a phone in compact mode: the row reads "Mixed basket · Demo Utilities +2"; on the PC the tags column starts with Food.
+  Source: transactions-list-design §14 ("Limits found", "Limits, left open"); TASKS To Do "CRUD UI". app (2026-12-10): `src/transactions/rowModel.ts:335-347`.
 
 ## TXLIST-07 See what I spent and earned on a day
 The user glances at a day's header to see how much was spent and earned that day, in one currency.
@@ -188,7 +188,7 @@ Where: the Transactions page, day headers (phone and PC)
   Source: transactions-list-design §7 (Day headers follow the filters; "my call, from the review"), §14 (7K).
 - **TXLIST-07.8** (screen) [gap] When a split has two parts in the picked category, the chip shows the first part's amount while the day header adds both; no record says which the chip should show.
   Example: the filter Food, with a row Groceries 12.00 € + Café 8.00 € (both under Food): the header counts 20.00 €, the chip shows 12.00 €.
-  Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build).
+  Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build). App today (2026-12-10): the chip shows the first part found in the picked category; the header adds every focused part, `src/transactions/rowModel.ts:187`; `src/transactions/dayTotals.ts:52`. Claude's call 2026-12-10: the chip of a split shows the sum of the parts in the picked category, like the day header; to build, see TASKS.md "Testing".
 - **TXLIST-07.9** (screen) A day header's controls and a row's actions that are reached by keyboard are not hidden under the pinned area or a stuck day header.
   Example: Shift+Tab from a row to the previous row's action menu scrolls it clear of the stuck header.
   Source: transactions-list-design §14 (Fixed after the browser check: `usePinnedHeader`).
@@ -265,9 +265,9 @@ Where: the Transactions page, the Filter panel and the chips (phone and PC)
 - **TXLIST-09.11** (screen) While the Filter panel is open the list holds still and changes when the panel closes (on a phone with the Filter button in the top bar the panel survives a scroll); Escape closes the panel from a field in it, and the focus then stays on the Filter button.
   Example: the user picks a category, the rows underneath do not move; closing the panel loads the filtered list.
   Source: transactions-list-design §14 (Opening position; Refresh round 2 call on the phone's top bar).
-- **TXLIST-09.12** (screen) [gap] There is no date-range filter: the records name it as not built and decide nothing about it (Jump to a date moves the list and filters nothing).
-  Example: the user wants only rows of 1 to 15 Nov: the only way is to jump to 15 Nov and scroll; whether a range filter is wanted is not decided.
-  Source: TASKS To Do "CRUD UI" (Transactions: "Not built: a date range filter").
+- **TXLIST-09.12** (screen) There is no date-range filter: Jump to a date moves the list and filters nothing.
+  Example: The user wants only rows of 1 to 15 Nov: they jump to 15 Nov and scroll; nothing is filtered by date.
+  Source: TASKS To Do "CRUD UI" (Transactions: "Not built: a date range filter"). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:319`.
 
 ## TXLIST-10 Find one transaction by what I remember of it
 The user types a word to find a transaction every couple of months.
@@ -285,9 +285,9 @@ Where: the Transactions page, the search (phone and PC)
 - **TXLIST-10.4** (screen) On the phone the search is an icon button; the field replaces the title while open, stays open while a search is active, and Close clears it and gives the focus back to the search button. On the PC the field is always visible. Typing keeps the focus in the field.
   Example: at 390 px the user taps the search icon, types "rewe", and taps Close: the text is gone and the focus is on the search icon.
   Source: transactions-list-design §14 (CP 1, Refresh round 2 calls; Opening position: the search box keeps the focus while typing).
-- **TXLIST-10.5** (calc) [gap] The search folds case but not accents, so "cafe" does not find "Café"; the records list this as a known limit and decide nothing.
-  Example: "cafe" finds nothing in a list with the row "Café Bonanza"; whether it should is not decided.
-  Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build).
+- **TXLIST-10.5** (calc) The search folds case but not accents, so "cafe" does not find "Café".
+  Example: "cafe" finds nothing in a list with the row "Café Bonanza"; "café bonanza" finds it.
+  Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build). app (2026-12-10): `src/transactions/filter.ts:196-226`.
 
 ## TXLIST-11 Jump to an old date
 The user wants the list at 14 September without scrolling there, and to come back to today.
@@ -363,12 +363,12 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-13.7** (screen) Clicking a correction's row opens the correction dialog to edit it, not the transaction dialog.
   Example: the user clicks the "Balance correction" row: the correction dialog opens with 123.79 €. The dialog is ACCT-08's.
   Source: balance-corrections-design §4 (Clicking the row). See also ACCT-08.2 for editing a correction.
-- **TXLIST-13.8** (screen) [gap] How a correction looks in compact rows, and whether it takes part in the neighbour rule, is not recorded; only the full row is described.
-  Example: the user switches Wallet's statement to compact: whether the correction shows as one line with its difference and the typed balance is not in the records.
-  Source: balance-corrections-design §4 (describes the row without naming a density).
-- **TXLIST-13.9** (screen) [gap] A correction dated after today and the Future bar are not covered: whether it sits among the future days, counts in N, and is faded is not recorded.
-  Example: a correction dated 12 Dec seen on 9 Dec: whether it sits in the Future block is not in the records, though it counts in "Including later rows" (ACCT-02.3).
-  Source: balance-corrections-design §6 (A correction in the future: only the balances); transactions-list-design §3, §14 (CP 3).
+- **TXLIST-13.8** (screen) A correction has a compact line (the account named only on a phone) and breaks a run of continuations.
+  Example: Wallet's statement in compact mode shows each correction as one line; the account is named on it only on a phone.
+  Source: balance-corrections-design §4 (describes the row without naming a density). app (2026-12-10): `src/components/transactions/CorrectionRow.vue:21,57`; `src/components/transactions/TransactionDay.vue:148-150`.
+- **TXLIST-13.9** (screen) A correction dated after today is read with the future days (counted in the Future bar's N when the span read includes it) and its row is not faded; this was read from the code and not traced to the end.
+  Example: A correction dated 12 Dec seen on 9 Dec is read with the future days and its row is drawn in full.
+  Source: balance-corrections-design §6 (A correction in the future: only the balances); transactions-list-design §3, §14 (CP 3). app (2026-12-10): `src/views/TransactionsView.vue:295-310,1090-1100`; `src/components/transactions/CorrectionRow.vue`.
 
 ## TXLIST-14 See what an import brought in
 After importing a bank statement the user looks at exactly the rows that import wrote or added to.
@@ -380,12 +380,12 @@ Where: the Transactions page, the "From the import of …" chip (phone and PC)
 - **TXLIST-14.2** (screen) An imported transaction is drawn as any other row of the list; only the Import review draws guesses faint (`guessed`), with their source on hover.
   Example: a row the import created shows its merchant and category in normal text on the Transactions page, and the same fields faint on the review page.
   Source: CLAUDE.md "UI rules" ("A Transactions row … takes `guessed` … the import's review uses it"); import-map ("the Transactions row of a line").
-- **TXLIST-14.3** (screen) [gap] Whether the import chip combines with the other filters and the search (and so can leave "Nothing matches"), and whether Clear filters removes it, is not recorded; the count and the correction rows are settled in TXLIST-14.5.
-  Example: with the import chip on, the user picks the category Groceries: whether the list shows only the import's Groceries rows is not in the records.
-  Source: CLAUDE.md "Workflow" (`matchesListFilter` ignores `importedAt`); import-page-plan Task P7 and call 55.
-- **TXLIST-14.4** (screen) [gap] What the list shows once the import is undone (its rows gone or reverted) while `imported=<stamp>` is open or reloaded is not recorded.
-  Example: the user opens the chip's list, undoes the import on the Import page, and returns: whether the list is empty, shows "Nothing matches" or drops the chip is not in the records.
-  Source: import-page-plan Task P7 ("the rows whose live import lines carry that stamp"); import-map ("Undo of the last Import").
+- **TXLIST-14.3** (screen) The import filter is added to the other filters (accounts, tags, search), so the list can read "Nothing matches"; Clear filters removes it.
+  Example: With the import chip on, the user picks the category Groceries: the list shows only that import's Groceries rows; Clear filters removes both.
+  Source: CLAUDE.md "Workflow" (`matchesListFilter` ignores `importedAt`); import-page-plan Task P7 and call 55. app (2026-12-10): `src/db/repositories/TransactionsRepository.ts:811-816`; `src/views/TransactionsView.vue:88-92,127-129`.
+- **TXLIST-14.4** (screen) The import filter matches the live import lines stamped with it (`deleted_at_utc IS NULL`), so once the lines are gone after an Undo the list reads "Nothing matches"; whether Undo deletes or only reverts the lines was not traced.
+  Example: The user opens the chip's list, undoes the import on the Import page and returns: no live line carries the stamp and the list reads "Nothing matches".
+  Source: import-page-plan Task P7 ("the rows whose live import lines carry that stamp"); import-map ("Undo of the last Import"). app (2026-12-10): `src/db/repositories/TransactionsRepository.ts:811-816`.
 
 - **TXLIST-14.5** (screen) The import chip is not counted on the Filter button, and the list under it hides balance corrections.
   Example: with the chip "From the import of 9 Dec, 14:05" on and nothing else picked, the button reads "Filter" with no number; a correction of Wallet does not appear among the import's rows.
@@ -412,9 +412,9 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-16.3** (screen) Everything that stays at the top lives in one pinned area: the toolbar, the chips, Back to today and the statement header. With no filter it takes no space on the phone.
   Example: at 390 px with no filters the first day header starts right under the top bar, with no blank band.
   Source: transactions-list-design §14 (CP 1; "The browser check").
-- **TXLIST-16.4** (screen) [gap] Where the phone's title and actions go with the navigation at the bottom is partly recorded: the search is an icon button there too, but the rest of the row is not described.
-  Example: a phone with the bottom navigation: the search is an icon; where Filter and Hide amounts sit is not in the records.
-  Source: transactions-list-design §14 (CP 1; Refresh round 2 calls: "Phone search sits behind an icon button whatever the nav position"; "Title and actions go in the top bar only below `md`").
+- **TXLIST-16.4** (screen) With the navigation at the bottom the same controls sit in the page's own pinned toolbar row; the search is an icon button there too.
+  Example: A phone with the bottom navigation: Filter and Hide amounts sit in the pinned toolbar row, and the search is an icon.
+  Source: transactions-list-design §14 (CP 1; Refresh round 2 calls: "Phone search sits behind an icon button whatever the nav position"; "Title and actions go in the top bar only below `md`"). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:260`.
 
 ## TXLIST-17 Open, add and edit from the list
 The user taps a row to fix it, adds a new one, and expects the list to follow.
@@ -426,9 +426,9 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - **TXLIST-17.3** (screen) The list reloads when the page is shown again, so what another device synced appears; the first slice needed no live update while the page is open.
   Example: the user syncs in Settings, returns to Transactions: the new rows are there.
   Source: transactions-list-design §10 (Data and state).
-- **TXLIST-17.4** (sync) [gap] Whether rows a sync brings in while the page is open appear without leaving it, and whether the page's day totals and balances then update, is not recorded after the dialog was added.
-  Example: a sync finishes in the background while the list is open and one row of 5 Dec is new: whether it appears at once is not in the records.
-  Source: transactions-list-design §10 ("live updates while it is open are not needed in this slice"); SYNC holds when sync runs.
+- **TXLIST-17.4** (sync) Rows a sync brings in while the page is open do not appear until the page is opened again: the page re-reads only when the transactions store's `revision` changes, which own writes bump.
+  Example: A sync finishes in the background while the list is open and one row of 5 Dec is new: it is not shown, and the day totals do not change, until the page is reopened.
+  Source: transactions-list-design §10 ("live updates while it is open are not needed in this slice"); SYNC holds when sync runs. app (2026-12-10): `src/stores/transactions.ts:34,55`; `src/views/TransactionsView.vue:901`.
 
 ## Decided, not built yet
 
@@ -452,18 +452,8 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 ## Gaps and conflicts
 
-- TXLIST-03.10 [gap] What a row's own ≈ line shows when no rate exists for its pair.
-- TXLIST-06.10 [gap] Compact rows on the phone ignore the picked category in their text.
 - TXLIST-07.8 [gap] A split with two parts in the picked category: the chip shows one part, the header adds both.
-- TXLIST-09.12 [gap] There is no date-range filter.
-- TXLIST-10.5 [gap] The search folds case, not accents.
 - TXLIST-11.7 [known defect] A typed ISO date in Jump to a date is rewritten by the picker (TASKS Known defects).
-- TXLIST-13.8 [gap] How a correction looks in compact rows and in the neighbour rule.
-- TXLIST-13.9 [gap] A correction dated after today and the Future bar.
-- TXLIST-14.3 [gap] How the import chip combines with other filters and the search, and whether Clear filters removes it.
-- TXLIST-14.4 [gap] The list under `imported=<stamp>` after the import is undone.
-- TXLIST-16.4 [gap] The phone's title and actions with the navigation at the bottom.
-- TXLIST-17.4 [gap] Rows a sync brings in while the list is open.
 
 ## Boundary notes
 

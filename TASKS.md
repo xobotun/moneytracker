@@ -524,6 +524,36 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
   - the `ux-consistency-review` skill reading the catalogue as its yardstick;
   - one shared component per UI pattern, with a static check.
 
+- Fixes found by phase 2 (2026-12-10; each line names its rule in `docs/stories/`, its coverage file in `docs/stories/coverage/` has `file:line`; "call" = Claude's call, stands unless Pavel objects):
+  - Data:
+    - STAGE-06.9: a kept edit on a staged pending line is still dropped when its completed line replaces it (now warned, not applied).
+    - ACCT-04.2: the accounts store refuses a currency change only when transactions exist, not when only corrections do.
+    - SYNC-02.4: duplicate device names are not refused.
+    - SYNC-12.6: Supabase/S3 write the blob before the compare-and-swap.
+    - STAGE-16.10 (call): offer the Undo beside a failed Import's error when batches were written.
+  - Numbers:
+    - MATCH-14.5: archived categories and merchants still drive import guesses.
+    - GAUGE-02.7 (call, Pavel's "rewrite history" rule): changing a category's income flag lists the budgets whose closed periods change and offers keep history.
+    - PERIOD-13.5 (call): a restart after an early salary keeps what was saved for the payday.
+    - TXLIST-07.8 (call): a split's category chip shows the sum of the parts in the picked category, like the day header.
+    - PILE-07.4 (call): warn when a move is larger than what the giving side holds.
+    - Minor: GAUGE-12.1 (group total for budgets with no named period), GAUGE-17.3 (a missing rate shrinks the suggestion's sample).
+  - Flow:
+    - APP-02.2: an unknown path shows an empty page.
+    - SYNC-03.2: "one sync at a time" holds only within one tab.
+    - SYNC-01.11: blocked storage on a first visit stops the Settings page from rendering.
+    - SYNC-02.2: an emptied device name becomes a new random name after a reload.
+    - TXLIST-17.4: rows a sync brings in do not appear on an open Transactions page.
+    - TZ-04.7: the Journeys tab's current-journey bar is not re-read at midnight.
+    - RATES-08.4: the Transactions list never retries a failed rate download while open; the Accounts page retries on reconnect.
+    - TXN-13.8 (call): a second delete keeps the first row's Undo.
+    - PILE-08.10 (call): no Spread when the budget has no later period.
+    - STMT-05.8 (call, follows Pavel's CSV answer): a PDF or savings row missing only an optional field is named as unreadable while the rest is read.
+    - MATCH-14.11 (call): examples respect a merchant's automatic matching being off.
+    - SYNC-01.13, SYNC-10.3/10.4, SYNC-06.8 (calls): the unmasked-lines note under every provider; the sync summary says when a sync ran without a base, when the remote went back in history, and which edit lost a conflict.
+  - Test setup: the unit suite runs in the machine's zone. Under Asia/Tbilisi, America/New_York and Pacific/Kiritimati, 5 tests that assume Berlin fail; no app bug showed. Pin `TZ` for the suite, make those tests choose their "other" zone per run, and add a run of the zone-sensitive specs under several zones. TZ coverage lists the cross-zone cases with no test.
+  - Calls for Pavel on this: see the night report linked in docs/plans/2026-12-09-testing-design.md §7.
+
 ### Settings refactor (next)
 
 What the refactor covers beyond the split is to be discussed with Pavel.

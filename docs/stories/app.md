@@ -19,21 +19,21 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.3** (screen) The user can place the navigation at the top, bottom, left or right, or back on Auto, in Settings. A saved choice shows at the first paint after a reload and stays on this device.
   Example: on the phone the user picks Bottom; the bar moves to the bottom and its menu opens upwards; after a reload it is still at the bottom; choosing Auto puts it back on top.
   Source: nav-position-design "Layout Behavior", "Settings UI"; TASKS Done "Navigation & layout", "Persistence layer" (settings hydrate on bootstrap); overrides nav-position-design "Persistence" ("No persistence for now").
-- **APP-01.4** (screen) A left or right sidebar has three modes: always collapsed (icons only), opens on hover, always expanded. A button at its bottom pins it open or shut for now; the pin is gone after a reload. The mode is chosen in Settings, which offers it only while the position is left or right.
+- **APP-01.4** (screen) A left or right sidebar, and the Auto position on a PC, which is a left sidebar, has three modes: always collapsed (icons only), opens on hover, always expanded. A button at its bottom pins it open or shut for now; the pin is gone after a reload. The mode is chosen in Settings, which offers it for Auto, left and right.
   Example: in "Opens on hover" the user presses the pin: the sidebar stays expanded while the mouse leaves; after a reload it is back to icons that open on hover.
-  Source: nav-position-design "Sidebar Collapse Modes", "Settings UI"; TASKS Done "Navigation & layout" (pin resets on reload; chevron flips for a right sidebar).
-- **APP-01.5** (screen) [gap] Whether the pin also ends when the user goes to another page: the design says it resets "on navigation or page reload", TASKS says only "resets on reload".
-  Example: the sidebar is pinned open on Transactions and the user opens Accounts: whether it is still pinned open is not settled.
-  Source: nav-position-design "Sidebar Collapse Modes"; TASKS Done "Navigation & layout"; TASKS To Do "Known defects / open decisions" (the pin resets on refresh, "intentional").
+  Source: nav-position-design "Sidebar Collapse Modes", "Settings UI"; TASKS Done "Navigation & layout" (pin resets on reload; chevron flips for a right sidebar). app (2026-12-10): `src/views/useSettingsOptions.ts:241-244`; the app offers the mode on Auto too, which nav-position-design does not mention.
+- **APP-01.5** (screen) The sidebar's temporary pin stays across pages and ends on reload: only the pin button sets it and no navigation clears it. This follows TASKS ("resets on reload") over the design's "navigation or page reload".
+  Example: The sidebar is pinned open on Transactions and the user opens Accounts: it is still pinned open; a reload ends the pin.
+  Source: nav-position-design "Sidebar Collapse Modes"; TASKS Done "Navigation & layout"; TASKS To Do "Known defects / open decisions" (the pin resets on refresh, "intentional"). app (2026-12-10): `src/components/AppSidebar.vue:53-55`; `src/stores/layout.ts:149`.
 - **APP-01.6** (screen) Settings is reached by a cog: at the end of the top or bottom bar, and at the bottom of a sidebar apart from the other items.
-  Example: on the PC the cog sits at the foot of the left sidebar, below a separator; on the phone it is the last item of the top bar.
-  Source: nav-position-design "Nav Items".
+  Example: on the PC the cog sits at the foot of the left sidebar, in a block of its own below the other items; on the phone it is the last item of the top bar.
+  Source: nav-position-design "Nav Items". app (2026-12-10): `src/components/AppSidebar.vue:101-111`; the block has no separator line, which nav-position-design implies.
 - **APP-01.7** (screen) The app opens on Transactions; Home is not in the navigation.
   Example: opening the app's root address leads to the Transactions page.
   Source: TASKS Done "Transaction dialog" (Opening it: "`/` leads there; Home left the navigation").
-- **APP-01.8** (screen) [gap] Which pages the navigation lists, in which order and under which names, is not recorded in the records read; they record only that Home left it and that placeholder pages (Page Two, About) are to be replaced or removed.
-  Example: the sidebar of a fresh install: whether it lists Transactions, Accounts, Tags, Budgets, Import and Settings, and whether placeholder pages still show, is not in the records.
-  Source: TASKS Done "Navigation & layout" (placeholder pages); TASKS To Do "Polish & operational gaps"; nav-position-design "Nav Items" (the early items, outdated).
+- **APP-01.8** (screen) The navigation lists Transactions, Import, Budgets, Accounts, Tags, Page Two and About, with Settings behind the cog; the placeholder pages Page Two and About still show.
+  Example: The sidebar of a fresh install lists those seven pages in that order, and the cog opens Settings.
+  Source: TASKS Done "Navigation & layout" (placeholder pages); TASKS To Do "Polish & operational gaps"; nav-position-design "Nav Items" (the early items, outdated). app (2026-12-10): `src/stores/layout.ts:150-158`.
 - **APP-01.9** (screen) On a phone with the navigation at the top, the top bar shows the page's title and the page's own actions (on Transactions: search, Filter and Hide amounts); the page keeps its heading for screen readers only, so the title is not on screen twice.
   Example: on a phone the Transactions page shows "Transactions" once, in the top bar, with search, Filter and Hide amounts beside it; a screen reader still finds the page's heading.
   Source: TASKS Done "Navigation & layout" (phone with the nav at the top); "Transactions list (read-only)" (Top-bar title and actions); transactions-list-design §14 "Other rulings" (No duplicate page titles).
@@ -44,9 +44,9 @@ Where: every page (phone below 768 px, PC from 768 px)
   Example: with "Always collapsed" on Accounts, the Accounts icon should look different from the others; today no icon does.
   Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass).
   Defect: TASKS To Do "Known defects / open decisions" ("The collapsed sidebar shows no active page").
-- **APP-01.12** (screen) [gap] Whether a new page opens at its top or keeps the scroll offset the content area had on the last one: TASKS lists it as a defect to look at, with no decision.
-  Example: the user scrolls the Tags page down and then opens Settings: whether Settings opens at its top is not recorded (the Transactions page resets its own).
-  Source: TASKS To Do "Polish & operational gaps" (App shell).
+- **APP-01.12** (screen) A new page keeps whatever scroll offset the content area had: the content area is one element for every page, the router does not reset scroll, and focus moves to it without scrolling.
+  Example: The user scrolls the Tags page down and opens Settings: Settings opens at the offset the browser leaves, not necessarily at its top.
+  Source: TASKS To Do "Polish & operational gaps" (App shell). app (2026-12-10): `src/components/AppLayout.vue:30-36`; `src/router/index.ts:77-80`.
 
 ## APP-02 Open a link straight to a page
 The user bookmarks a page, reloads, or follows a link into the app and lands on that page.
@@ -55,9 +55,9 @@ Where: every route (phone and PC)
 - **APP-02.1** (screen) A link to any page of the app, or a reload on it, opens that page, not a "not found" page, on the hosted app.
   Example: the user reloads on the Accounts page and sees Accounts again; a bookmark to the Tags page opens Tags.
   Source: CLAUDE.md "CI/CD & Hosting" (the build copies `index.html` to `404.html` so deep links work); TASKS Done "Project scaffolding".
-- **APP-02.2** (screen) [gap] What the app shows for an address that no page has (a mistyped path, an old bookmark).
-  Example: the user opens `/accounts-old`: whether the app shows a message, the first page or an empty page is not recorded.
-  Source: CLAUDE.md "CI/CD & Hosting" (comes closest: deep links through the 404 copy).
+- **APP-02.2** (screen) An address that no page has shows an empty content area: there is no catch-all route and no message.
+  Example: The user opens `/accounts-old`: the navigation shows and the content area is empty.
+  Source: CLAUDE.md "CI/CD & Hosting" (comes closest: deep links through the 404 copy). app (2026-12-10): `src/router/index.ts:12-76`.
 
 ## APP-03 Open the app and trust what I see
 The user opens the app and sees their data and preferences at once, with nothing flashing or changing under their hands.
@@ -89,20 +89,20 @@ Where: the browser's install option; the installed app (phone and PC)
 - **APP-04.3** (screen) The time-zone lookup works offline, because its boundary data comes with the app.
   Example: offline, picking a place still finds its zone.
   Source: CLAUDE.md "Tech Stack" (Time-zone lookup "so it works offline").
-- **APP-04.4** (screen) [gap] Whether the app tells the user that it is offline, apart from "Refresh rates" saying so (RATES-08.2) and sync's own errors (SYNC), is not recorded.
-  Example: opening the app in airplane mode: whether a banner or an icon shows it is not in the records.
-  Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)" (Offline: "Refresh rates" says the device is offline).
-- **APP-04.5** (screen) [gap] The app's name, icons and branding: the icons in the manifest are placeholders and no name or theme colour is decided, so what the installed app is called and shows is not settled.
-  Example: an installed app's name on the home screen and its icon are placeholders.
-  Source: TASKS To Do "Polish & operational gaps" (Real PWA icons; App branding).
+- **APP-04.4** (screen) The app shows no offline banner or icon; the only offline wording is "Refresh rates" (RATES-08.2) and sync's own errors.
+  Example: Opening the app in airplane mode shows no sign that the device is offline.
+  Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)" (Offline: "Refresh rates" says the device is offline). app (2026-12-10): `src/money/rateService.ts:15,30`.
+- **APP-04.5** (screen) The installed app is named "Money Tracker" (short name "MoneyTracker"), with theme colour #ffffff and the icons `pwa-192x192.png` and `pwa-512x512.png`, which TASKS calls placeholders.
+  Example: The home-screen label of the installed app reads "MoneyTracker" with the placeholder icon.
+  Source: TASKS To Do "Polish & operational gaps" (Real PWA icons; App branding). app (2026-12-10): `vite.config.ts:62-70,98-110`.
 
 ## APP-05 Get a new version
 The user wants the new version of the app without losing their data.
 Where: the installed app and the browser tab
 
-- **APP-05.1** (screen) [gap] What the user sees when a new version is waiting: the app asks nothing and shows no message; the new version starts only when every tab or window of the app has been closed.
-  Example: a version is deployed while the app is open on the phone; the user keeps working on the old version until they close every tab, then the next open runs the new one. Whether that is acceptable is not decided ("not a priority yet").
-  Source: TASKS To Do "Polish & operational gaps" (PWA update UX: `registerType: 'prompt'` with no prompt UI).
+- **APP-05.1** (screen) A new version waits until every tab or window of the app is closed; the app asks nothing and shows no message (`registerType: 'prompt'` with no prompt UI). TASKS says this is not a priority yet.
+  Example: A version is deployed while the app is open on the phone; the user keeps working on the old version until they close every tab, then the next open runs the new one.
+  Source: TASKS To Do "Polish & operational gaps" (PWA update UX: `registerType: 'prompt'` with no prompt UI). app (2026-12-10): `vite.config.ts:41`.
 - **APP-05.2** (data) A new version brings the device's database up to date when it opens, keeping the data; each step is all-or-nothing.
   Example: a version with one more table opens on a phone holding last week's data: the data is still there and the new table is empty; a step that fails leaves the database as it was.
   Source: CLAUDE.md "SQLite Conventions" (Migrations: ordered, each in one transaction, applied by `initDatabase()`); persistence-layer-design "Migrations".
@@ -114,9 +114,9 @@ Where: Settings; the Transactions page's header; every page with amounts (phone 
 - **APP-06.1** (screen) Hide amounts is a per-device switch in Settings and also a toggle on the Transactions page: an icon button in the phone's top bar, a labelled button on the PC, filled while on, announcing its state. Both flip the same setting.
   Example: on the phone the user taps the eye icon in the Transactions top bar; the setting in Settings now reads on; turning it off in Settings clears the toggle on Transactions.
   Source: TASKS Done "Hide amounts and Show by currency"; "Transactions list (read-only)" (the toggle); transactions-list-design §14 (CP 7).
-- **APP-06.2** (screen) While it is on, every money amount is blurred until tapped, and blurred again when the user leaves the page.
-  Example: on the Accounts page every balance is blurred; the user taps the Wallet balance and it shows; opening Tags and coming back blurs it again.
-  Source: TASKS Done "Hide amounts and Show by currency" (blurred until tapped, until leaving the page); ideas item 8 (a per-device toggle that blurs balances and totals until tapped).
+- **APP-06.2** (screen) While it is on, every money amount is replaced by a "•••" button that shows the amount once pressed, and is a "•••" again when the user leaves the page. The amount is not in the page until then.
+  Example: on the Accounts page every balance is a "•••" button; the user presses the Wallet one and the amount shows; opening Tags and coming back hides it again.
+  Source: TASKS Done "Hide amounts and Show by currency" (blurred until tapped, until leaving the page); ideas item 8 (a per-device toggle that blurs balances and totals until tapped). app (2026-12-10): `src/components/MoneyText.vue:76-90`; the code hides the value (it is left out of the DOM) where TASKS Done and ideas item 8 say blurred.
 - **APP-06.3** (screen) It covers every amount: rows, ≈ lines, balances, day headers, and the amounts in the budget dialogs.
   Example: on Transactions the row amounts, the ≈ line, the day's spent and earned and the statement's balance are all blurred; in a budget's dialog the limit is too.
   Source: transactions-list-design §14 (Hide amounts: every amount goes through one component); TASKS To Do "Budgets (next)" (UX review fixes: Hide amounts masks every amount in the budgets dialogs).
@@ -126,9 +126,9 @@ Where: Settings; the Transactions page's header; every page with amounts (phone 
 - **APP-06.5** (screen) On the Transactions page a hidden amount keeps its − or + sign and its colour; on the Accounts page a hidden amount hides its minus with the value.
   Example: an expense of 8.40 € on Transactions shows its minus and no digits; a credit card at −500.00 € on the Accounts page shows no minus either.
   Source: transactions-list-design §14 (Hide amounts keeps the signs; 7C: the Accounts page hides the minus with the value, as before).
-- **APP-06.6** (screen) [gap] What a hidden amount is for a screen reader, and whether the app blurs before the app-switcher preview or a screenshot: named as edge cases in the idea, with no decision.
-  Example: with Hide amounts on, a screen reader on Accounts: whether it says "hidden" or reads the figure is not recorded.
-  Source: ideas item 8 ("Edge cases: screenshots and the app switcher preview; screen readers (announce 'hidden')").
+- **APP-06.6** (screen) With Hide amounts on, a hidden amount is a placeholder button labelled "Amount hidden, show it" for screen readers; nothing blurs the app-switcher preview.
+  Example: With Hide amounts on, a screen reader on Accounts reads "Amount hidden, show it" instead of the figure.
+  Source: ideas item 8 ("Edge cases: screenshots and the app switcher preview; screen readers (announce 'hidden')"). app (2026-12-10): `src/components/MoneyText.vue:80-82`.
 
 ## APP-07 Switch between light and dark
 The user wants the app to look right in the daylight and at night.
@@ -137,9 +137,9 @@ Where: Settings → Visual (phone and PC)
 - **APP-07.1** (screen) Settings has a dark mode switch and a theme preset choice; the whole app follows the choice, and a choice is kept on this device after a reload.
   Example: the user turns dark mode on; every page and dialog turns dark, including group blocks on the Accounts page (ACCT-01.7); after a reload it is still dark.
   Source: TASKS Done "Navigation & layout" (Settings page: theme preset switcher, dark mode toggle), "Persistence layer"; REQUIREMENTS "Sync" (the SQLite `settings` table: layout, theme; per device).
-- **APP-07.2** (screen) [gap] Whether a fresh install starts in the device's light or dark setting, or always in light, is not recorded.
-  Example: a phone set to dark opens the app for the first time: whether the app is dark is not in the records.
-  Source: TASKS Done "Navigation & layout" (dark mode toggle, no default stated).
+- **APP-07.2** (screen) A fresh install starts light: the store starts with `isDark` false and nothing reads the device's colour-scheme setting.
+  Example: A phone set to dark opens the app for the first time: the app is light until the user toggles dark mode.
+  Source: TASKS Done "Navigation & layout" (dark mode toggle, no default stated). app (2026-12-10): `src/stores/layout.ts:136`.
 
 ## APP-08 Find the same controls behaving the same on every page
 The user learns one page and the others behave the same way.
@@ -179,16 +179,7 @@ Where: every page and dialog (phone and PC)
 
 ## Gaps and conflicts
 
-- APP-01.5 [gap] Whether the sidebar pin ends on navigation or only on reload.
-- APP-01.8 [gap] Which pages the navigation lists, and in which order.
 - APP-01.11 [known defect] A collapsed sidebar shows no current page.
-- APP-01.12 [gap] Whether a new page opens at its top or at the old scroll offset.
-- APP-02.2 [gap] What an address no page has shows.
-- APP-04.4 [gap] Whether the app says it is offline.
-- APP-04.5 [gap] The installed app's name, icon and branding.
-- APP-05.1 [gap] What the user sees while a new version waits.
-- APP-06.6 [gap] What a hidden amount is for a screen reader, and for the app-switcher preview.
-- APP-07.2 [gap] Whether a fresh install follows the device's light or dark setting.
 - APP-08.5 [known defect] Escape on a focused closed Select in a dialog does not close the dialog.
 
 ## Boundary notes
