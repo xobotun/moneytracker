@@ -100,6 +100,8 @@ export interface ImportDialogLine {
   standIn?: ShortId | null
   hints: ImportHints
   raw: string
+  /** The staged PDF and the band of its page the bank's line sits in; null when no line has one. */
+  crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null
   sameText: number
   /** How many other lines Apply to others reaches with this edit; absent: `sameText`, fixed. */
   applyToOthersCount?: (edit: KeptEdit) => number
