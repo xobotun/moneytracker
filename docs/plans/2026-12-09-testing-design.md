@@ -115,4 +115,10 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
   - Surveys of the tests, the product records and the escaped bugs; their results are in §3.
   - Goals agreed, and the catalogue requested.
   - Branch `test-stories` created; the catalogue's format is in `docs/stories/README.md`.
-  - Pavel asked for a time-zones area (`TZ`) and allowed longer, more readable prefixes; the areas are now LIST, TXN, ACCT, TAGS, BSET, BCOUNT, IMPORT, REVIEW, SYNC, CONF, RATES, APP and TZ (`docs/stories/README.md`).
+  - Pavel asked for a time-zones area (`TZ`) and allowed longer, more readable prefixes. He then worried that FILE (future receipt photos), REVIEW (future analytics) and IMPORT (a database import) would be too generic, so each area is now named after one specific concept of the app:
+    - transactions: TXLIST, TXN;
+    - accounts and tags: ACCT, TAGS;
+    - budgets: PERIOD, BUDGET, GAUGE, PILE;
+    - import: STMT, MATCH, STAGE;
+    - the rest: SYNC, CONF, RATES, APP, TZ.
+    The naming rules are in `docs/stories/README.md`, "Naming an area".

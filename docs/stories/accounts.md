@@ -203,7 +203,7 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.10** (data) An archived account can be corrected; a deleted one cannot.
   Example: before archiving "Old card", which still holds 40.00 €, the user corrects it to 0.00 € (difference −40.00 €), then archives it with no question (ACCT-06.4).
   Source: balance-corrections-design §6 (an archived account), "Calls made" (Entering and editing); TASKS Done "Balance corrections" (Entering: archived ones too).
-- **ACCT-07.11** (calc) A correction is not spending, income or savings: budgets, their gauges and counts, the aggregation rules and the day header's spent and earned never count it (BCOUNT and LIST hold those sides).
+- **ACCT-07.11** (calc) A correction is not spending, income or savings: budgets, their gauges and counts, the aggregation rules and the day header's spent and earned never count it (GAUGE and TXLIST hold those sides).
   Example: on 9 Dec the user spends 20.00 € and saves a correction whose difference is −26.21 €: the day's "spent" is 20.00 €, and a budget over all spending counts 20.00 €.
   Source: balance-corrections-design §7; REQUIREMENTS "Transactions" (balance correction); TASKS Done "Balance corrections" (Not spending, income or savings).
 - **ACCT-07.12** (data) [gap] The correction records do not say which zone a new correction stores. TZ owns zone rules; this gap is noted here because the correction design is silent, and the zone sets the correction's place in the order (ACCT-10.2).
@@ -217,7 +217,7 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 The user changes a correction he typed wrong, or removes one, and can take the removal back.
 Where: the correction dialog, opened from the correction's row in the Transactions list (phone and PC)
 
-- **ACCT-08.1** (screen) Clicking a correction's row in the Transactions list opens the correction dialog to edit it; how the row looks is LIST's.
+- **ACCT-08.1** (screen) Clicking a correction's row in the Transactions list opens the correction dialog to edit it; how the row looks is TXLIST's.
   Example: the user clicks the "Balance correction" row of Wallet on 9 Dec: the correction dialog opens with 123.79 €, its moment and its note.
   Source: balance-corrections-design §4 (Clicking the row); TASKS Done "Balance corrections" (a click edits it).
 - **ACCT-08.2** (data) A saved correction's account cannot be changed; to move it, the user deletes it and adds another.
@@ -371,13 +371,13 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 ## Boundary notes
 
-- "Show by currency" is listed in the README's LIST row, but every record puts it on the Accounts page (TASKS "Hide amounts and Show by currency", balance-corrections-design §5, budgets-decisions: "The Accounts page's toggle is called 'Show by currency'"). It is written here as ACCT-12; the LIST row should probably drop it.
-- A correction's row in the Transactions list (its badge and title, the faint difference, the Balance column, "set to …", the category, tag, search and account filters, the day header's spent and earned and the statement's out, in and end) is LIST's. ACCT keeps the dialog, the difference and how a correction sets the balance; ACCT-08.1 only says the row opens the dialog.
-- Turning an imported starting income into a correction (`convertIncomeToCorrection`, its refusals, its default amount, the "Turn into a correction" question) is REVIEW's, per the README. So is the import's account question with its pre-filled "New account" dialog (import-design §11.2).
-- ACCT-07.11 states from the correction's side that budgets and day headers never count it; the counting itself is BCOUNT's and LIST's.
-- Archived accounts in the transaction dialog's pickers ("(archived)" on an edited row) and in the Transactions filter (offered last, marked) are TXN's and LIST's.
+- "Show by currency" is listed in the README's TXLIST row, but every record puts it on the Accounts page (TASKS "Hide amounts and Show by currency", balance-corrections-design §5, budgets-decisions: "The Accounts page's toggle is called 'Show by currency'"). It is written here as ACCT-12; the TXLIST row should probably drop it.
+- A correction's row in the Transactions list (its badge and title, the faint difference, the Balance column, "set to …", the category, tag, search and account filters, the day header's spent and earned and the statement's out, in and end) is TXLIST's. ACCT keeps the dialog, the difference and how a correction sets the balance; ACCT-08.1 only says the row opens the dialog.
+- Turning an imported starting income into a correction (`convertIncomeToCorrection`, its refusals, its default amount, the "Turn into a correction" question) is STAGE's, per the README. So is the import's account question with its pre-filled "New account" dialog (import-design §11.2).
+- ACCT-07.11 states from the correction's side that budgets and day headers never count it; the counting itself is GAUGE's and TXLIST's.
+- Archived accounts in the transaction dialog's pickers ("(archived)" on an edited row) and in the Transactions filter (offered last, marked) are TXN's and TXLIST's.
 - Hide amounts on the Accounts page (every amount blurred; a hidden total also hides its minus) is APP's; the "Partly-known totals" sign placement and the Balances setting itself are CONF's, which ACCT-01.5 and ACCT-02 refer to.
 - ACCT-11.6 (an account deleted on one device and used offline on another) could also sit in SYNC.
-- ACCT-11.4 (an account a budget names cannot be deleted) may be repeated from the budget's side in BSET; ACCT holds the refusal the user meets.
+- ACCT-11.4 (an account a budget names cannot be deleted) may be repeated from the budget's side in BUDGET; ACCT holds the refusal the user meets.
 - First-run onboarding (prompting for the first account) could be APP's rather than ACCT's.
 - Which day and zone a correction's moment falls on is TZ's: ACCT-07.12, ACCT-08.3 and ACCT-10.2 say only what corrections need and refer to TZ, and ACCT-02.4 leaves how "today" is decided to TZ.
