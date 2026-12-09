@@ -168,6 +168,18 @@ describe('ImportFileList', () => {
     expect(text).toContain('no pdf.js in this test')
   })
 
+  it('a CSV with a row it cannot read stays in the list, its good rows counted and the row named', async () => {
+    await h.store.addFiles([
+      new File([csv(row(), row({ State: 'WEIRD' }), row())], 'part.csv', { type: 'text/csv' }),
+    ])
+    await mountList()
+    const text = pageText()
+    expect(text).toContain('2 lines')
+    expect(text).not.toContain('Not readable')
+    expect(text).toContain('1 row not read: row 3 (unknown state "WEIRD")')
+    expect(text).toContain('can be imported')
+  })
+
   const pocketMove = (pocket: string, amount: string) =>
     row({
       Type: 'Transfer',

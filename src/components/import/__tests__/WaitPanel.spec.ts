@@ -207,6 +207,67 @@ describe('WaitPanel', () => {
     expect(w.emitted('close')).toHaveLength(1)
   })
 
+  /** Pavel's two typed moves into Rainy day that the month's pocket pair both fits: it waits. */
+  async function twoTypedMoves() {
+    const amount = moneyAmount(20000, 2, 'EUR')
+    const move = () =>
+      h.typed(-20000, '2026-11-06 09:00:00', h.ids.savings, {
+        account_id__to: h.ids.rainy,
+        amount__to: amount,
+        categories: [{ category_id: h.ids.savings, amount__from: amount, amount__to: amount }],
+      })
+    const rows = [await move(), await move()]
+    const m = await h.month()
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'waits',
+      reason: 'ambiguous',
+    })
+    return { m, rows }
+  }
+
+  it('a pair his transfers fit offers a new transfer beside two separate transactions (call 343)', async () => {
+    const { m, rows } = await twoTypedMoves()
+    const w = await panel(m.refs.pocketOut)
+    const choices = labels(w.find('[data-choices]'))
+    expect(choices).toContain('A new transfer, not my row')
+    expect(choices).toContain('Two separate transactions')
+    expect(
+      buttonIn(w.find('[data-choices]'), 'A new transfer, not my row').attributes('aria-label'),
+    ).toMatch(/^A new transfer, not my row: \S/)
+    await click(w.find('[data-choices]'), 'A new transfer, not my row')
+    expect(decisionOf(m.refs.pocketOut)).toEqual({ kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'pair',
+      ticked: true,
+      proposal: { action: 'create' },
+    })
+    expect(rows.map((r) => r.id)).not.toContain(
+      (h.lineOf(m.refs.pocketOut).proposal as { id: string }).id,
+    )
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('"Two separate transactions" on a pair his transfers fit makes an expense and an income (call 343)', async () => {
+    const { m } = await twoTypedMoves()
+    const w = await panel(m.refs.pocketOut)
+    await click(w.find('[data-choices]'), 'Two separate transactions')
+    expect(decisionOf(m.refs.pocketOut)).toEqual({ kind: 'separate' })
+    const [out, into] = [h.lineOf(m.refs.pocketOut), h.lineOf(m.refs.pocketIn)]
+    expect(out).toMatchObject({ refs: [m.refs.pocketOut], ticked: true })
+    expect(into).toMatchObject({ refs: [m.refs.pocketIn], ticked: true })
+    const between = [out, into].map((l) => {
+      const input = (l.proposal as { input: { account_id__from: string; account_id__to: string } })
+        .input
+      return [input.account_id__from, input.account_id__to]
+    })
+    expect(between).toEqual([
+      [h.ids.revolut, null],
+      [null, h.ids.rainy],
+    ])
+  })
+
   it('ignores', async () => {
     const m = await h.month()
     const w = await panel(m.refs.uber)

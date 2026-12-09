@@ -201,7 +201,7 @@ describe('ImportDeviceFiles', () => {
   it("says a file's lasting note as the file list does: Not readable, Not recognised", async () => {
     await h.store.addFiles([
       new File(
-        [csv(cardPayment('Lidl', '2026-11-04 18:41:07', '-1.00', { State: 'WEIRD' }))],
+        [csv('"Card Payment,Current')],
         'bad.csv',
         { type: 'text/csv' },
       ),
@@ -219,6 +219,6 @@ describe('ImportDeviceFiles', () => {
     expect(rowOf('notes.txt')).not.toContain('In review')
     expect(rowOf('bad.csv')).not.toContain('In review')
     // The one-time reading error may quote the statement: never here.
-    expect(pageText()).not.toContain('WEIRD')
+    expect(pageText()).not.toContain('Revolut CSV')
   })
 })

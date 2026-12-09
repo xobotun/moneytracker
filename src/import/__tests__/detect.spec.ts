@@ -150,7 +150,7 @@ describe('readStatement', () => {
 
   it('lists a file it cannot read with its reason and keeps the others', async () => {
     const good = bytesOf(csv(row()))
-    const bad = bytesOf(csv(row(), row({ State: 'WEIRD' })))
+    const bad = bytesOf(csv(row(), '"Card Payment,Current'))
     const [a, b] = await Promise.all([
       readStatement({ name: 'good.csv', bytes: good }),
       readStatement({ name: 'bad.csv', bytes: bad }),
@@ -160,9 +160,20 @@ describe('readStatement', () => {
     expect(b.format).toBe('unknown')
     expect(b.lines).toEqual([])
     expect(b.note).toBe('Not readable')
-    expect(b.error).toMatch(/row 3.*unknown state "WEIRD"/)
+    expect(b.error).toMatch(/Revolut CSV/)
     expect(b.hints.file_name).toBe('bad.csv')
     expect(b.content_hash).toHaveLength(64)
+  })
+
+  it('stages the rows of a CSV it understands and names the row it cannot read', async () => {
+    const r = await readStatement({
+      name: 'part.csv',
+      bytes: bytesOf(csv(row(), row({ State: 'WEIRD' }))),
+    })
+    expect(r.format).toBe('revolut-csv')
+    expect(r.lines).toHaveLength(1)
+    expect(r.error).toBeNull()
+    expect(r.note).toBe('1 row not read: row 3 (unknown state "WEIRD")')
   })
 
   it('finds a staged file’s reader by its format', () => {

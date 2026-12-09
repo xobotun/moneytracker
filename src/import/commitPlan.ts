@@ -24,7 +24,7 @@ import type {
 import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { choiceOnLine, keptEditFor } from './keptEdit'
-import { holdRowsOf, rawOf } from './keys'
+import { endsWithHold, holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
 import {
   addOptionsFor,
@@ -469,9 +469,29 @@ export function planCommit(
   // his for this line (`choiceOnLine`).
   const lines = review.lines.filter((l) => l.refs.some((r) => wanted.has(r)))
   const combineOf = (ref: string) => choiceOf(ref)?.combine
-  const byPavel = (l: ReviewLine) =>
+  const ownChoice = (l: ReviewLine) =>
     l.refs.some((r) => decidedByPavel(choiceOnLine(choiceOf(r), r, l.refs, combineOf)))
-  const app = lines.some(byPavel) ? buildReview(withoutDecisions(snapshot)) : null
+  const separated = (r: string) => choiceOf(r)?.decision?.kind === 'separate'
+  const app =
+    lines.some(ownChoice) || review.lines.some((l) => l.refs.some(separated))
+      ? buildReview(withoutDecisions(snapshot))
+      : null
+  /**
+   * A leg of a pair whose head Pavel split with "Two separate transactions" where a transfer of
+   * his fits it (the pair the app proposed lists a row): it follows his choice, so its record says
+   * he chose, over what the app proposed for the pair (call 343).
+   */
+  const splitOff = (l: ReviewLine): boolean =>
+    app !== null &&
+    l.refs.length === 1 &&
+    app.lines.some(
+      (a) =>
+        a.refs.length === 2 &&
+        a.refs.includes(l.refs[0]!) &&
+        a.candidates.length > 0 &&
+        a.refs.some((r) => r !== l.refs[0] && separated(r)),
+    )
+  const byPavel = (l: ReviewLine) => ownChoice(l) || splitOff(l)
   const proposedFor = (l: ReviewLine, ref: string): ReviewLine => {
     if (app === null || !byPavel(l)) return l
     return app.lines.find((a) => a.refs.includes(ref) || a.merged.includes(ref)) ?? l
@@ -796,10 +816,7 @@ export function planCommit(
     const seenRow = b.l.recorded
     if (
       (action === 'complete' || action === 'delete') &&
-      pending !== null &&
-      seenRow !== null &&
-      line.state === 'pending' &&
-      holdRowsOf(pending, snapshot.recorded).some((r) => r.id === seenRow.id)
+      endsWithHold(line, seenRow, pending, snapshot.recorded)
     ) {
       // The hold another line ends this Import: this pending line is replaced by that line too.
       base.unit.records.push({

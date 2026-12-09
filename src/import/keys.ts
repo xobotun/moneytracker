@@ -315,6 +315,26 @@ export function holdRowsOf(pending: ImportLine, recorded: readonly ImportLine[])
   return [pending, ...others.sort((a, b) => compareText(a.id, b.id))]
 }
 
+/**
+ * A pending line seen through a bridge as the recorded line `seen` (of another source) whose hold
+ * the line ending it in the same Import ends (a completion or an accepted revert of `pending`, the
+ * recorded pending row that line takes): `planCommit` records it `replaced` by that line, with no
+ * write of its own (design §9.4), and the review says so in its default.
+ */
+export function endsWithHold(
+  line: ParsedLine,
+  seen: ImportLine | null,
+  pending: ImportLine | null,
+  recorded: readonly ImportLine[],
+): boolean {
+  return (
+    line.state === 'pending' &&
+    seen !== null &&
+    pending !== null &&
+    holdRowsOf(pending, recorded).some((r) => r.id === seen.id)
+  )
+}
+
 // ---------- lookups in the table of lines ----------
 
 /** What the table of lines already holds for a keyed line (`lookUp`). */

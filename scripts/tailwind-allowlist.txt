@@ -1,0 +1,3 @@
+# Tailwind-looking classes the build has no CSS for, one token per line.
+# `npm run gate` (scripts/check-tailwind-classes.mjs) fails on any other one,
+# and on an entry here that has gained CSS or left the sources.

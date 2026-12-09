@@ -394,7 +394,7 @@ async function onValidateS3(): Promise<void> {
             @blur="sync.saveDeviceName()"
           />
         </div>
-        <p class="text-sm text-surface-500">
+        <p class="text-sm text-gray-500 dark:text-gray-400">
           Used to identify this device when syncing. Renaming it triggers one harmless re-merge on
           the next sync.
         </p>
@@ -425,7 +425,7 @@ async function onValidateS3(): Promise<void> {
               </span>
             </div>
           </template>
-          <div v-else class="text-sm text-surface-500">Never synced from this device.</div>
+          <div v-else class="text-sm text-gray-500 dark:text-gray-400">Never synced from this device.</div>
         </div>
 
         <!-- Current local database -->
@@ -445,7 +445,7 @@ async function onValidateS3(): Promise<void> {
               <span>Hash</span>
               <span :title="sync.localHash.value" class="font-mono">
                 {{ shortHash(sync.localHash.value) }}
-                <span v-if="localHashMatchesLastSync" class="text-surface-500">
+                <span v-if="localHashMatchesLastSync" class="text-gray-500 dark:text-gray-400">
                   (matches last sync)
                 </span>
               </span>
@@ -455,7 +455,7 @@ async function onValidateS3(): Promise<void> {
               <span>{{ formatInstant(sync.localHashComputedAt.value?.toISOString()) }}</span>
             </div>
           </template>
-          <div v-else class="text-sm text-surface-500">
+          <div v-else class="text-sm text-gray-500 dark:text-gray-400">
             Not computed yet. Configure a sync provider below, then click Recompute.
           </div>
         </div>
@@ -481,7 +481,7 @@ async function onValidateS3(): Promise<void> {
               </span>
             </div>
           </template>
-          <div v-else class="text-sm text-surface-500">No remote connection.</div>
+          <div v-else class="text-sm text-gray-500 dark:text-gray-400">No remote connection.</div>
         </div>
 
         <div class="flex flex-col gap-2 mt-2">
@@ -493,7 +493,7 @@ async function onValidateS3(): Promise<void> {
               :disabled="sync.syncing.value || !backendAvailable"
               @click="sync.syncNow()"
             />
-            <span v-if="!backendAvailable" class="text-sm text-surface-500">
+            <span v-if="!backendAvailable" class="text-sm text-gray-500 dark:text-gray-400">
               No sync provider configured.
             </span>
           </div>
@@ -709,7 +709,7 @@ async function onValidateS3(): Promise<void> {
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <p class="text-sm text-surface-500">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
             Keep this repository private. It holds all your data as plain CSV files, and imports add
             the bank's lines as they came: names, IBANs, card and ID numbers.
           </p>

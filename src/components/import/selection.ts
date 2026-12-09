@@ -54,6 +54,57 @@ export const GROUP_WORDS: Record<ReviewGroup, { title: string; short: string; ab
   },
 }
 
+/** "on 2 of them", "on both", "on all 3": how many of `of` rows a change is on. */
+function onHowMany(n: number, of: number): string {
+  if (n < of) return `on ${n} of them`
+  return of === 2 ? 'on both' : `on all ${of}`
+}
+
+/**
+ * What lines adding to Pavel's rows change of his own rows (call 5, confirmed by Pavel on
+ * 2026-11-29; the picker's "Nothing of yours changes." rule): `total` rows whose total changes to
+ * match the bank (the fee added as a part of its own, the bank's amount used), `parts` rows whose
+ * fee only becomes a part of its own, `time` rows whose time moves to the bank's, of `of` rows;
+ * `past` for what an Import did. Null when nothing of his changes: only then may the page say so.
+ */
+export function rowChangeWords(o: {
+  of: number
+  total: number
+  parts: number
+  time: number
+  past?: boolean
+}): string | null {
+  const changes = o.past ? 'changed' : 'changes'
+  const said = [
+    o.total > 0 ? ([o.total, `total ${changes} to match the bank`] as const) : null,
+    o.parts > 0
+      ? ([o.parts, `fee ${o.past ? 'became' : 'becomes'} a part of its own`] as const)
+      : null,
+    o.time > 0 ? ([o.time, `time ${changes} to match the bank`] as const) : null,
+  ]
+    .filter((w) => w !== null)
+    .map(([n, what]) => (o.of === 1 ? `its ${what}` : `${onHowMany(n, o.of)} the ${what}`))
+  if (said.length === 0) return null
+  return said.length === 1
+    ? said[0]!
+    : `${said.slice(0, -1).join(', ')}, and ${said[said.length - 1]}`
+}
+
+/**
+ * The line a group shows under its title: `GROUP_WORDS`' own, except that "Adds to your row" says
+ * what its lines change of Pavel's rows (`changes`, counted over all its lines), and that nothing
+ * of his changes only when none does.
+ */
+export function groupAbout(
+  group: ReviewGroup,
+  changes: { of: number; total: number; parts: number; time: number },
+): string {
+  const changed = group === 'adds' ? rowChangeWords(changes) : null
+  return changed === null
+    ? GROUP_WORDS[group].about
+    : `Each is a row you typed: the line adds the bank’s data to it; ${changed}.`
+}
+
 /** The groups shown open at first; the others are folded (design §12). */
 export const OPEN_AT_FIRST: ReadonlySet<ReviewGroup> = new Set([
   'waits',

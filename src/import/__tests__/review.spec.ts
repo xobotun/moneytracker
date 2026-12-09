@@ -1315,6 +1315,7 @@ describe('buildReview: every choice offered does what it says', () => {
       case 'ignore':
         return p?.action === 'ignore'
       case 'separate':
+      case 'new_transfer':
         return p?.action === 'create' || (line.group === 'waits' && line.reason === 'incomplete')
       case 'add':
       case 'pick':

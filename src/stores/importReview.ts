@@ -52,12 +52,13 @@ import {
   PICK_DAYS,
   reviewWithHolds,
   ROW_NOT_ADDED,
+  rowsOf,
   tickedRefs,
   type ReviewHolds,
   type ReviewSnapshot,
 } from '@/import/review'
 import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
-import { isTransfer, patched } from '@/import/reviewPatch'
+import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
@@ -1501,6 +1502,23 @@ export const useImportStore = defineStore('import', () => {
       const after = await readSnapshot(afterInputs, new Map())
       const counted = (...outcomes: CommitUnit['outcome'][]) =>
         written.filter((u) => outcomes.includes(u.outcome)).length
+      // What each add changed of Pavel's own amounts on his row (the rows as the review read them).
+      const before = rowsOf(s)
+      const changeOf = (u: CommitUnit): RowChange => {
+        const changes = u.writes.flatMap((w) => {
+          const row = w.op === 'update' ? before.get(w.id) : undefined
+          return row === undefined || w.op !== 'update' ? [] : [rowChange(row, w.patch)]
+        })
+        const total = changes.some((c) => c.total)
+        return {
+          total,
+          parts: !total && changes.some((c) => c.parts),
+          time: changes.some((c) => c.time),
+        }
+      }
+      const adds = written
+        .filter((u) => u.outcome === 'added' || u.outcome === 'recorded')
+        .map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
         stamp,
@@ -1509,6 +1527,9 @@ export const useImportStore = defineStore('import', () => {
         created: counted('created'),
         pairs: counted('pair'),
         added: counted('added', 'recorded'),
+        added_total: adds.filter((c) => c.total).length,
+        added_parts: adds.filter((c) => c.parts).length,
+        added_time: adds.filter((c) => c.time).length,
         completed: counted('completed', 'deleted'),
         ignored: counted('ignored'),
         not_again: leaving.length,
@@ -2145,6 +2166,22 @@ export const useImportStore = defineStore('import', () => {
     return lineAlone(staged.line, l.account_id, l.guess?.zone.value ?? fileZone, fileZone)
   }
 
+  /** Pavel's rows the review was built over, by id (`rowsOf`). */
+  const rowsNow = computed(() =>
+    snapshot.value === null ? new Map<string, Transaction>() : rowsOf(snapshot.value),
+  )
+  /**
+   * What the review line `line` changes of Pavel's own row it adds to (`rowChange`): its total,
+   * only its parts (the fee split off), its time; null for a line that adds to no row. The page
+   * never says "nothing of yours changes" when something does.
+   */
+  function rowChangeOf(line: ReviewLine): RowChange | null {
+    const p = line.proposal
+    if (p?.action !== 'add') return null
+    const row = rowsNow.value.get(p.transaction_id)
+    return row === undefined ? null : rowChange(row, p.patch)
+  }
+
   /**
    * What the page words a `completed_by` choice with (design §9.4): the completed line it names,
    * staged in this review (`{ ref }`), or recorded by an earlier Import (`{ line_id }`, one of the
@@ -2546,6 +2583,7 @@ export const useImportStore = defineStore('import', () => {
     pickableFor,
     pickPreview,
     completedByLine,
+    rowChangeOf,
     draftInputOf,
     applyToOthersCount,
     uncombine,

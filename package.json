@@ -17,6 +17,7 @@
     "lint": "run-s lint:*",
     "lint:oxlint": "oxlint . --fix --ignore-pattern node_modules --ignore-pattern dist --ignore-pattern .claude",
     "lint:eslint": "eslint . --fix --cache",
+    "gate": "bash scripts/gate.sh",
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
