@@ -215,6 +215,9 @@ describe('ImportDeviceFiles', () => {
     expect(rowOf('bad.csv')).toContain('Not readable')
     expect(rowOf('bad.csv')).not.toContain('Not recognised')
     expect(rowOf('notes.txt')).toContain('Not recognised')
+    // A file no reader read has no review: it is not "In review".
+    expect(rowOf('notes.txt')).not.toContain('In review')
+    expect(rowOf('bad.csv')).not.toContain('In review')
     // The one-time reading error may quote the statement: never here.
     expect(pageText()).not.toContain('WEIRD')
   })
