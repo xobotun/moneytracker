@@ -86,13 +86,16 @@ function eachOnce(parts: readonly CategoryPart[]): CategoryPart[] {
   return merged
 }
 
+/**
+ * A timed unit's bank moment in the zone. One with no time of day (`hasTimeOfDay`), stamped `date`
+ * by `planTransaction`: a CSV line booked at 00:00 UTC keeps that booking moment, so it stays where
+ * the bank's balances put it, before the day's other lines; a line with a date only, noon of it.
+ */
 function momentOf(unit: PlanUnit, ctx: PlanContext) {
-  if (unit.timed) return momentAt(unit.at, ctx.zone)
   const first = unit.kind === 'single' ? unit.line : unit.out
+  if (unit.timed || first.started !== null) return momentAt(unit.at, ctx.zone)
   const day =
-    first.date ??
-    (first.completed ?? first.started)?.slice(0, 10) ??
-    wallOf(momentAt(unit.at, ctx.zone)).day
+    first.date ?? first.completed?.slice(0, 10) ?? wallOf(momentAt(unit.at, ctx.zone)).day
   return momentFromWallSeconds(day, '12:00:00', ctx.zone)
 }
 
@@ -310,7 +313,7 @@ export function planTransaction(
     amount__from: shape.total_from,
     amount__to: shape.total_to,
     transaction_at: at,
-    transaction_at_source: 'bank',
+    transaction_at_source: unit.timed ? 'bank' : 'date',
     date_override: null,
     tags: [],
     categories: eachOnce(categories),

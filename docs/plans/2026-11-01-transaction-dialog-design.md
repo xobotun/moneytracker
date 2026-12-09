@@ -123,6 +123,7 @@ A three-way switch at the top *(my call)*: Expense (default), Income, Transfer. 
 - Date and time, the local time at the place; the zone is the phone's (TASKS: no zone per place). In a new transaction both start as the moment the dialog opened, faint ("now") *(my call)*. Future dates are allowed.
 - In edit mode the stored local time and zone are shown and kept; when the zone differs from the device's, the field names it *(my call)*.
 - The date field must accept a typed ISO date (statement work on the PC). The PrimeVue DatePicker currently garbles typed ISO dates (TASKS, Known defects): fix it or use another input here.
+- **No exact time** (2026-12-09, Pavel on engine call 188: "Add this as a checkbox to "create/edit" transaction too."): a checkbox beside the time (`transaction-date-only`). Ticked, the time input goes and Save writes noon of the day with the time source `date`; unticked, the time comes back and the row is `typed`. A saved date only opens ticked and keeps its stored moment while its day is unchanged; the subtitles and the phone's When chip name the day alone. See docs/import-map.md, "Rows with a date only".
 - **Accounted for another day** (the date override): behind a Button of that name; it shows a date field. The list's wording is "accounted for <date>" / "paid <date>".
 
 ### 6.7 Place

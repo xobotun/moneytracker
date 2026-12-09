@@ -18,6 +18,8 @@ import { onLineSide, sideOf } from '@/import/reviewPatch'
 import type { ParsedLine, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
+import { hasTimeOfDay } from '@/import/keys'
+import { isDateOnly, shownTime } from '@/transactions/dateOnly'
 import { bankAmountOf, holderOfRow, lineWords, pickGap } from './waitWords'
 
 /**
@@ -54,10 +56,12 @@ const accountName = computed(() =>
     ? 'the account'
     : (accounts.byId.get(account.value)?.name ?? 'the account'),
 )
-/** The first line's moment, when it has a time of day: what the row's time becomes. */
-const bankAt = computed(() =>
-  lines.value[0]?.started != null ? (head.value?.key?.line_at ?? null) : null,
-)
+/** The first line's moment, when it has a time of day (`hasTimeOfDay`): what the row's time becomes. */
+const bankAt = computed(() => {
+  const first = lines.value[0]
+  const at = head.value?.key?.line_at ?? null
+  return first !== undefined && at !== null && hasTimeOfDay(first, at) ? at : null
+})
 const bankAmount = computed(() => bankAmountOf(lines.value))
 const bankDay = computed(() => (lines.value[0] ? dayOfLine(lines.value[0]) : null))
 
@@ -153,18 +157,22 @@ const change = computed(() => {
             from: p.at.before.local,
             to: p.at.after.local,
             day: before.day === after.day ? null : { from: before.day, to: after.day },
+            // A row with a date only had no time: "no time → 16:00".
+            fromDateOnly: isDateOnly(row),
           }
         : null,
   }
 })
-/** A moment of the change: its time, and its day when the day changes too. */
-const momentWords = (local: string, day: string | null) =>
-  `${day ? `${formatShortDate(day, today.value)} ` : ''}${formatTimeOfDay(local)}`
+/** A moment of the change: its time ("no time" for a date only), and its day when the day changes too. */
+const momentWords = (local: string, day: string | null, dateOnly = false) =>
+  `${day ? `${formatShortDate(day, today.value)} ` : ''}${dateOnly ? 'no time' : formatTimeOfDay(local)}`
 
 const gapOf = (t: Transaction) =>
   pickGap(t, account.value, { at: bankAt.value, day: bankDay.value, amount: bankAmount.value })
-const labelOf = (t: Transaction) =>
-  `Choose ${rowTitle(t, ctx.value)}, ${formatTimeOfDay(t.transaction_at.local)}`
+const labelOf = (t: Transaction) => {
+  const time = shownTime(t)
+  return `Choose ${rowTitle(t, ctx.value)}${time === '' ? '' : `, ${time}`}`
+}
 const CHOSEN = 'bg-(--p-highlight-background) ring-2 ring-(--p-primary-color) ring-inset'
 
 function use(): void {
@@ -246,7 +254,7 @@ function hide(open: boolean): void {
           </template>
           <template v-if="change.time">
             <template v-if="change.amount || change.far">, </template
-            >{{ momentWords(change.time.from, change.time.day?.from ?? null) }} →
+            >{{ momentWords(change.time.from, change.time.day?.from ?? null, change.time.fromDateOnly) }} →
             {{ momentWords(change.time.to, change.time.day?.to ?? null) }}
           </template>
         </p>

@@ -13,6 +13,7 @@ import {
   draftFromInput,
   newDraft,
   resolveDraft,
+  setDateOnly,
   setDescription,
   setOverride,
   setTags,
@@ -126,6 +127,11 @@ describe('EntryChips', () => {
       'Note',
       'Accounted for…',
     ])
+  })
+
+  it('a date only shows its day and no time', () => {
+    mountChips(setDateOnly(newDraft('expense', OPENED), true, { day: TODAY, time: '14:32' }))
+    expect(chips()[0]).toEqual({ text: 'Today', outlined: false, faint: true, title: 'now' })
   })
 
   it('typed values show as typed', () => {

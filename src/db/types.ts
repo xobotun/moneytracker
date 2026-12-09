@@ -217,8 +217,13 @@ export interface CategoryPart {
   amount__to: MoneyAmount
 }
 
-/** Where a transaction's time came from: typed by the user, left to "now", read from a bank line, or from a receipt. */
-export type TimeSource = 'typed' | 'now' | 'bank' | 'receipt'
+/**
+ * Where a transaction's time came from: typed by the user, left to "now", read from a bank line, or
+ * from a receipt; `date`: a date only, no real time, shown without one ("No exact time" in the
+ * transaction dialog and a statement line dated by day only are saved at 12:00 local; a CSV line
+ * booked at 00:00 UTC keeps that booking moment).
+ */
+export type TimeSource = 'typed' | 'now' | 'bank' | 'receipt' | 'date'
 
 export interface Transaction {
   id: UUID

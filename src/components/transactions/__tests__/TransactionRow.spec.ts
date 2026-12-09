@@ -302,6 +302,32 @@ describe('TransactionRow', () => {
     expect(content(bare).classes()).toContain('md:grid-flow-dense')
   })
 
+  it('a row with a date only shows no time, in full and compact, nor in its Button’s name', () => {
+    const t = txn({
+      transaction_at: localMoment(`${DAY}T12:00:00.000+04:00`, 'Asia/Tbilisi'),
+      transaction_at_source: 'date',
+      description__user: 'milk for Ann',
+    })
+    const w = row(t)
+    const times = w.findAll('time')
+    expect(times).toHaveLength(2)
+    for (const time of times) {
+      expect(time.text()).toBe('')
+      // The day alone, a valid `datetime` for a date.
+      expect(time.attributes('datetime')).toBe(DAY)
+    }
+    // No dangling separator where the time would be.
+    expect(w.find('[data-line2]').text()).toBe('Kaspi')
+    expect(w.find('li > button').attributes('aria-label')).toBe('Edit milk for Ann')
+    wrapper!.unmount()
+
+    const c = compact(t)
+    const first = c.find('[data-row-content]').element.firstElementChild as HTMLElement
+    expect(first.tagName).toBe('TIME')
+    expect(first.textContent).toBe('')
+    expect(c.find('li > button').attributes('aria-label')).toBe('Edit milk for Ann')
+  })
+
   it('stacks the amounts on a phone and places them in their columns on the PC', () => {
     const w = row(txn())
     for (const c of GRID_CLASS.full.split(' ')) expect(content(w).classes()).toContain(c)

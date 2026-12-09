@@ -301,11 +301,11 @@ describe('domain schema migration', () => {
         [id, source, AT, AT],
       )
 
-    it('accepts typed, now, bank, receipt and NULL (unknown)', async () => {
-      for (const source of ['typed', 'now', 'bank', 'receipt', null]) {
+    it('accepts typed, now, bank, receipt, date (a date only) and NULL (unknown)', async () => {
+      for (const source of ['typed', 'now', 'bank', 'receipt', 'date', null]) {
         await insert(`t-${source}`, source)
       }
-      expect(await db.exec('SELECT id FROM transactions')).toHaveLength(5)
+      expect(await db.exec('SELECT id FROM transactions')).toHaveLength(6)
     })
 
     it("refuses any other source (transaction_at_source = 'guessed')", async () => {

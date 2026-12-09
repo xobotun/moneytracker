@@ -1,3 +1,4 @@
+import { momentAt, wallOf } from '@/db/LocalMoment'
 import { mergeChainEnd } from '@/db/mergeChain'
 import { moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
@@ -208,8 +209,15 @@ export function overrideMarker(
   }
 }
 
-/** The real moment lies after `now` (an override into the future does not count). */
+/**
+ * The real moment lies after `now` (an override into the future does not count). A row with a date
+ * only (`date`, its time made up) has happened all its day: not yet only while its day at its place
+ * is after today there.
+ */
 export function notYetHappened(t: Transaction, now: Date): boolean {
+  if (t.transaction_at_source === 'date') {
+    return wallOf(t.transaction_at).day > wallOf(momentAt(now, t.transaction_at.zone)).day
+  }
   return Date.parse(t.transaction_at.local) > now.getTime()
 }
 

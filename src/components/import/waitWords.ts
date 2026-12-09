@@ -82,6 +82,8 @@ export function sourceWords(t: Transaction): string | null {
       return 'time from a bank statement'
     case 'receipt':
       return 'time from a receipt'
+    case 'date':
+      return 'a date only, no time'
     default:
       return null
   }
@@ -108,7 +110,7 @@ export function bankAmountOf(lines: readonly ParsedLine[]): MoneyAmount | null {
 
 /**
  * How far one of Pavel's rows is from the bank's line, for the picker: its time ("3 h from the
- * bank's time"; a dated line, its day) and its amount ("1.7 % in euros", "same amount"; nothing in
+ * bank's time"; a dated line, or a row with a date only, its day) and its amount ("1.7 % in euros", "same amount"; nothing in
  * another currency).
  */
 export function pickGap(
@@ -117,7 +119,7 @@ export function pickGap(
   bank: { at: Date | null; day: string | null; amount: MoneyAmount | null },
 ): string {
   const parts: string[] = []
-  if (bank.at !== null) {
+  if (bank.at !== null && row.transaction_at_source !== 'date') {
     const seconds = Math.abs(Date.parse(row.transaction_at.local) - bank.at.getTime()) / 1000
     parts.push(
       seconds < 0.5 ? "at the bank's time" : `${durationWords(seconds)} from the bank's time`,

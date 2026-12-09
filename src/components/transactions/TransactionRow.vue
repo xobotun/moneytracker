@@ -10,10 +10,11 @@ import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { UUID } from '@/db/uuid'
-import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import { formatShortDate } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import type { RateTable } from '@/money/rates'
 import type { TagLook } from '@/tags/look'
+import { shownTime, timeAttribute } from '@/transactions/dateOnly'
 import { useLayoutStore } from '@/stores/layout'
 import {
   groupsNeighbours,
@@ -120,7 +121,9 @@ const badge = computed(() => {
   return look === 'transfer' ? TRANSFER_LOOK : look
 })
 
-const time = computed(() => formatTimeOfDay(props.transaction.transaction_at.local))
+/** '' for a row with a date only: its time is made up. */
+const time = computed(() => shownTime(props.transaction))
+const datetime = computed(() => timeAttribute(props.transaction))
 /** The place's zone, named on hover when it is not the device's. */
 const zone = computed(() => {
   const z = props.transaction.transaction_at.zone
@@ -203,17 +206,19 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
         </p>
         <p
           class="truncate text-sm"
-          :class="[MUTED, marker || line2.length > 0 ? '' : 'md:hidden']"
+          :class="[MUTED, marker || line2.length > 0 ? '' : time === '' ? 'hidden' : 'md:hidden']"
           data-line2
         >
           <time
             class="whitespace-nowrap tabular-nums md:hidden"
-            :datetime="transaction.transaction_at.local"
+            :datetime="datetime"
             :title="zone"
             >{{ time }}</time
-          ><span v-if="marker || line2.length > 0" class="md:hidden" aria-hidden="true">{{
-            ' · '
-          }}</span
+          ><span
+            v-if="time !== '' && (marker || line2.length > 0)"
+            class="md:hidden"
+            aria-hidden="true"
+            >{{ ' · ' }}</span
           ><span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
             ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
           ><template v-for="(part, i) in line2" :key="i"
@@ -258,7 +263,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
         class="hidden text-sm whitespace-nowrap tabular-nums md:block"
         :class="MUTED"
         :style="{ gridColumn: gridColumn(columns, 'time') }"
-        :datetime="transaction.transaction_at.local"
+        :datetime="datetime"
         :title="zone"
         >{{ time }}</time
       >

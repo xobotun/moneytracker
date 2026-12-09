@@ -26,6 +26,8 @@ export const INPUT_IDS = {
   /** When: the date and the time (the phone opens both from the When chip). */
   date: 'transaction-date',
   time: 'transaction-time',
+  /** "No exact time" (a date only), beside the time. A checkbox: it never refuses Save, so not in `INPUT_ORDER`. */
+  dateOnly: 'transaction-date-only',
   /** The day it is accounted for (the date override), once asked for. */
   override: 'transaction-override',
   /** The place and the journey (the phone opens them from their chips). */

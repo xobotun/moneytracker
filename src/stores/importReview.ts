@@ -35,7 +35,7 @@ import {
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
 import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
-import { chooseZone, DEFAULT_ZONE, lineAt, lineKeyOf } from '@/import/keys'
+import { chooseZone, DEFAULT_ZONE, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
 import { compareText } from '@/import/bridges'
@@ -289,8 +289,8 @@ export function dayOfLine(line: Pick<ParsedLine, 'started' | 'date' | 'completed
 /**
  * The transaction a statement line makes on its own, with nothing guessed (`draftInputOf`): its
  * account side on both sides (out of `account` when money left, else into it; none when it has
- * no account yet), its moment in `zone` (a line dated by day only: noon), the bank's summary, no
- * category, merchant or place.
+ * no account yet), its moment in `zone` (a line dated by day only: noon; one with no time of day,
+ * `hasTimeOfDay`, is a date only), the bank's summary, no category, merchant or place.
  */
 function lineAlone(
   line: ParsedLine,
@@ -311,7 +311,7 @@ function lineAlone(
       at === null
         ? momentFromWallSeconds(dayOfLine(line) ?? todayLocal(), '12:00:00', zone)
         : momentAt(at, zone),
-    transaction_at_source: 'bank',
+    transaction_at_source: at !== null && hasTimeOfDay(line, at) ? 'bank' : 'date',
     date_override: null,
     tags: [],
     categories: [],
@@ -1516,17 +1516,36 @@ export const useImportStore = defineStore('import', () => {
           time: changes.some((c) => c.time),
         }
       }
-      const adds = written
-        .filter((u) => u.outcome === 'added' || u.outcome === 'recorded')
-        .map(changeOf)
+      // Pavel's rows a unit writes over. A pair that added to a transfer of his, one with both
+      // sides before the write, counts as a row of his that got the bank's data, not as a transfer
+      // between his accounts; a lone first leg it made a transfer (one side before) stays a pair.
+      // A unit whose rows an earlier unit already counted is not counted again.
+      const hisRows = (u: CommitUnit) =>
+        u.writes.flatMap((w) => (w.op === 'update' && before.has(w.id) ? [w.id] : []))
+      const addsToTransfer = (u: CommitUnit) => {
+        const rows = hisRows(u)
+        return (
+          u.outcome === 'pair' && rows.length > 0 && rows.every((id) => isTransfer(before.get(id)!))
+        )
+      }
+      const countedRows = new Set<string>()
+      const addUnits = written.filter((u) => {
+        if (u.outcome !== 'added' && u.outcome !== 'recorded' && !addsToTransfer(u)) return false
+        const rows = hisRows(u)
+        const again = rows.length > 0 && rows.every((id) => countedRows.has(id))
+        rows.forEach((id) => countedRows.add(id))
+        return !again
+      })
+      const pairAdds = written.filter(addsToTransfer).length
+      const adds = addUnits.map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
         stamp,
         lines: writtenRefs.length,
         files: new Set([...writtenRefs, ...leaving].map(fileOf)).size,
         created: counted('created'),
-        pairs: counted('pair'),
-        added: counted('added', 'recorded'),
+        pairs: counted('pair') - pairAdds,
+        added: addUnits.length,
         added_total: adds.filter((c) => c.total).length,
         added_parts: adds.filter((c) => c.parts).length,
         added_time: adds.filter((c) => c.time).length,
@@ -2149,7 +2168,7 @@ export const useImportStore = defineStore('import', () => {
           line: staged.line,
           account_id: l.key.account_id,
           at: l.key.line_at,
-          timed: staged.line.started !== null,
+          timed: hasTimeOfDay(staged.line, l.key.line_at),
         },
         l.guess,
         {
