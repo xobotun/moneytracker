@@ -15,6 +15,11 @@ Personal money tracker application. Must work as a standalone app on PCs and mob
 - `npx vite preview --port <port> --strictPort` serves the built `dist` with its service worker (the dev server has none, `devOptions` is off); use it after `npm run build` to try the share target or offline behaviour.
 - `npm run test:live` (needs `.env.test.local`), `npm run test:e2e` (Playwright).
 - `npm run test:samples` — a local-only check of the import's readers and engine over Pavel's real statements (`src/import/__tests__/revolut.samples.spec.ts`, its own Node config `vitest.samples.config.ts`, excluded from `test:unit` and CI like `*.live.spec.ts`). It reads `report-samples/` (git-ignored, main checkout only; `MT_SAMPLES_DIR=<path>` points elsewhere, e.g. from a worktree) and skips when the folder is absent. Its assertions are counts and booleans only: a failure must never print a statement value.
+- `src/test-utils/seededRandom.ts` — `seededRandom(seed)` (mulberry32, integer maths: `next()`, `int(min, max)`, `pick`, `shuffle`) and `distinctCases()` for tests that generate cases: assert `cases.count`, not just that the loop ran. Never write a home-made generator in a test.
+- `scripts/sdd/review-package.sh <plan> <base> <branch>` — the review package of a task branch, diffed from `git merge-base <base> <branch>` and written into the main checkout's `.superpowers/sdd/<plan>/`, also from a worktree.
+- `scripts/sdd/task-brief.sh [-l <ledger>] <plan> <task id>` — one task's brief that stops before the plan's "Calls made" sections and ends with the ledger's ROUTE lines for that task; same workspace as above.
+- `scripts/hooks/guard-npm-install.sh` (PreToolUse on Bash, registered in `.claude/settings.json`) — denies `npm install`/`i`/`ci`/`prune`, also chained, while `node_modules` is a symlink or any worktree under `.claude/worktrees/` exists; install in the main checkout once no agent is working.
+- `scripts/hooks/guard-git-stash.sh` (same registration) — denies `git stash` except `list` and `show` under `.claude/worktrees/`: all worktrees share one stash. `bash scripts/hooks/test-hooks.sh` tests both hooks.
 
 Keep this list current: when a command gets run again and again in a session, add it here with what it is for, and say that you did.
 
