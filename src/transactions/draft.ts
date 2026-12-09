@@ -75,7 +75,8 @@ export interface TransactionDraft {
   when: UserValue<{ day: string; time: string }>
   /**
    * "No exact time": a date only, saved at `DATE_ONLY_TIME` of the day in `zone` with source
-   * `date`. `when` keeps the time shown before it was ticked, which shows again when unticked.
+   * `date` (a saved date only keeps its moment while its day stays). `when` keeps the time shown
+   * before it was ticked, which shows again when unticked.
    */
   dateOnly: boolean
   zone: string

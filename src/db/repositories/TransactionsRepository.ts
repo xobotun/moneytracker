@@ -230,8 +230,10 @@ export type TransactionSortMode = 'transaction_at' | 'effective'
  * ISO strings into comparable instants (plain text order is wrong across UTC
  * offsets). The expressions must stay identical to the index expressions in
  * 002_domain_schema, or SQLite won't use the indexes. `id` (UUIDv7) breaks ties. A row with a
- * date only (`transaction_at_source` `date`) is stored at noon of its day, so it sorts at noon
- * among the day's rows, and rows with a date only on one day and zone tie there, broken by `id`.
+ * date only (`transaction_at_source` `date`) is saved at noon of its day, so it sorts at noon
+ * among the day's rows, and such rows on one day and zone tie there, broken by `id`; one from a
+ * CSV line booked at 00:00 UTC keeps that moment, before the day's other rows, as the bank's
+ * balances have it.
  */
 export const TRANSACTION_ORDER_BY: Record<TransactionSortMode, string> = {
   transaction_at: 'julianday(transaction_at_local) DESC, id DESC',

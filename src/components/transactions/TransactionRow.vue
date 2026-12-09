@@ -121,7 +121,7 @@ const badge = computed(() => {
   return look === 'transfer' ? TRANSFER_LOOK : look
 })
 
-/** '' for a row with a date only: its noon is made up. */
+/** '' for a row with a date only: its time is made up. */
 const time = computed(() => shownTime(props.transaction))
 const datetime = computed(() => timeAttribute(props.transaction))
 /** The place's zone, named on hover when it is not the device's. */

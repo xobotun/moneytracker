@@ -74,7 +74,7 @@ describe('zoneFor', () => {
     const mine = row('2026-11-03T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [bank, mine], journeys })).value).toBe('Asia/Yerevan')
   })
-  it('a row of the journey with a date only does not give its zone: its noon is made up', () => {
+  it('a row of the journey with a date only does not give its zone: its time is made up', () => {
     const dated = row('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin', {
       journey_id: TRIP,
       transaction_at_source: 'date',

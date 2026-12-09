@@ -219,8 +219,9 @@ export interface CategoryPart {
 
 /**
  * Where a transaction's time came from: typed by the user, left to "now", read from a bank line, or
- * from a receipt; `date`: a date only, no real time (stored at 12:00 local, shown without a time:
- * a statement line with no time of day, or "No exact time" in the transaction dialog).
+ * from a receipt; `date`: a date only, no real time, shown without one ("No exact time" in the
+ * transaction dialog and a statement line dated by day only are saved at 12:00 local; a CSV line
+ * booked at 00:00 UTC keeps that booking moment).
  */
 export type TimeSource = 'typed' | 'now' | 'bank' | 'receipt' | 'date'
 

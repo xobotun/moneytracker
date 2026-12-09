@@ -192,6 +192,22 @@ describe('ReviewList', () => {
     expect(own.hasAttribute('title')).toBe(false)
   })
 
+  it('a line with no time of day shows no time in its row nor in its box’s name', async () => {
+    // 01:00 in Berlin in November is 00:00 UTC: a booking with no time of day.
+    const file = await h.drop(csv(cardPayment('Insurance', '2026-11-20 01:00:00', '-45.00')))
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await h.mount(Host)
+    const ref = `${file.id}:0`
+    const row = rowOf(ref)!
+    for (const time of row.querySelectorAll('time')) {
+      expect(time.textContent).toBe('')
+      expect(time.getAttribute('datetime')).toBe('2026-11-20')
+    }
+    expect(row.querySelectorAll('time').length).toBeGreaterThan(0)
+    expect(boxOf(ref)!.getAttribute('aria-label')).not.toMatch(/\d{1,2}:\d{2}/)
+  })
+
   it('an incomplete line shows no category and waits', async () => {
     const m = await h.month()
     await h.mount(Host)

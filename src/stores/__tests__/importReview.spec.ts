@@ -1709,6 +1709,44 @@ describe('useImportStore', () => {
     ])
   })
 
+  it('a line booked at 00:00 UTC, a date only, still counts before a later line of its day', async () => {
+    await textRule('Lidl', GROCERIES)
+    await textRule('Insurance', GROCERIES)
+    const opening = moneyAmount(10000, 2, 'EUR')
+    await myRow(10000, '2025-12-31 12:00:00', {
+      account_id__from: null,
+      account_id__to: REVOLUT,
+      categories: [{ category_id: INTEREST, amount__from: opening, amount__to: opening }],
+    })
+    await store.load()
+    await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 10:00:00', '-12.34', { Balance: '87.66' }),
+      // 01:00 in Berlin is 00:00 UTC: booked with no time of day, before the 09:00 payment.
+      pay('Insurance', '2026-01-04 01:00:00', '-10.00', { Balance: '77.66' }),
+      pay('Lidl', '2026-01-04 09:00:00', '-6.00', { Balance: '71.66' }),
+    )
+    const result = await store.importSelected()
+    expect(result.after).toEqual([
+      expect.objectContaining({ app: eurOf(7166), statement: eurOf(7166) }),
+    ])
+    const debit = (await held.transactions!.list()).find(
+      (t) => t.amount__from.value === 1000 && t.account_id__from === REVOLUT,
+    )
+    expect(debit?.transaction_at_source).toBe('date')
+  })
+
+  it('Import gives a row of mine with a date only the bank’s time, source bank', async () => {
+    const mine = await myRow(-1234, '2026-01-02 12:00:00', { transaction_at_source: 'date' })
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    await store.importSelected()
+    const row = (await w.transactions.list()).find((t) => t.id === mine.id)!
+    expect(row.transaction_at).toEqual(momentFromWallSeconds('2026-01-02', '18:41:07', BERLIN))
+    expect(row.transaction_at_source).toBe('bank')
+    expect(await allTransactions()).toHaveLength(1)
+  })
+
   it('mints the stamp when Import is pressed, not when the review was built', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-01T09:00:00.000Z'))

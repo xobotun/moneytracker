@@ -27,10 +27,10 @@ import type { Candidate, Decision, LineKind, WaitReason } from './types'
 //    (`foreign_likely`), a row exactly an hour off (`hour_off`), a row typed as "now" that day
 //    (`now_time`), a transfer row within `transferDays` (`transfer_suggested`), a row the same day
 //    far apart (`same_day_far`).
-// A row of Pavel's with a date only (`transaction_at_source` `date`, saved at a made-up noon) has
+// A row of Pavel's with a date only (`transaction_at_source` `date`, its time made up) has
 // no time to measure: against any line it counts by its day, as a dated line's rows do (step 1 on
-// the line's date, step 3 a day away, `foreign_likely` on the same date), never by seconds, an
-// hour off or the same day far apart.
+// the line's date, unless a row with a time is within a timed line's window; step 3 a day away;
+// `foreign_likely` on the same date), never by seconds, an hour off or the same day far apart.
 // A row given to one line (added to, or proposed as its default) is offered to no other line of
 // that account. A row a waiting line is still choosing among (a wait with no default) is never
 // given to another line by a later step: that line waits too, listing it. In steps 2 and 3 and for
@@ -444,7 +444,7 @@ const daysBetween = (from: string, to: string) =>
 const gapOf = (line: MatchLine, row: Transaction) =>
   Math.abs(instantOf(row) - line.at.getTime()) / 1000
 
-/** The row has a date only (`transaction_at_source` `date`): its noon is made up, no time of day. */
+/** The row has a date only (`transaction_at_source` `date`): its time is made up, no time of day. */
 const dateOnlyRow = (row: Transaction) => row.transaction_at_source === 'date'
 
 /** Both the line and the row have a time of day, so the seconds between them mean something. */

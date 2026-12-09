@@ -129,7 +129,7 @@ const columns = computed(() =>
 const gridClass = computed(() => GRID_CLASS[columns.value])
 const column = (key: Parameters<typeof gridColumn>[1]) => gridColumn(columns.value, key)
 
-/** '' for a row with a date only: its noon is made up. */
+/** '' for a row with a date only: its time is made up. */
 const time = computed(() => shownTime(props.transaction))
 const datetime = computed(() => timeAttribute(props.transaction))
 /** The place's zone, named on hover when it is not the device's. */

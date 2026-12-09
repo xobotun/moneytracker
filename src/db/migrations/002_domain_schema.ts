@@ -160,8 +160,8 @@ export const migration: Migration = {
       transaction_at_zone      TEXT NOT NULL,                            -- civil moment: IANA zone name
       -- Where the time came from: 'typed' by the user, 'now' (left as the dialog's derived
       -- now), 'bank' (an imported statement line), 'receipt', 'date' (a date only, no real
-      -- time: stored at 12:00 local); NULL = unknown (a row saved before the dialog set it,
-      -- or demo data).
+      -- time: shown without one, saved at 12:00 local or at a bank's 00:00 UTC booking); NULL =
+      -- unknown (a row saved before the dialog set it, or demo data).
       transaction_at_source    TEXT CHECK (transaction_at_source IS NULL OR transaction_at_source IN ('typed', 'now', 'bank', 'receipt', 'date')),
       date_override_local      TEXT,                                     -- civil moment: offset-bearing ISO 8601
       date_override_zone       TEXT,                                     -- civil moment: IANA zone name
