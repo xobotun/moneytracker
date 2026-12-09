@@ -514,9 +514,9 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 
 ### Testing: stories, rule IDs, journeys (Pavel, 2026-12-09; docs/plans/2026-12-09-testing-design.md)
 
-- Phase 1, asked for by Pavel: the user-story catalogue in `docs/stories/`, mined from the docs only (under way on branch `test-stories`).
+- Phase 1, asked for by Pavel: the user-story catalogue in `docs/stories/` — done and merged 2026-12-09.
+- Phase 2, done 2026-12-10 under Pavel's "continue until 7d period is 60% used" (not an explicit approval of phase 2): the catalogue compared with the tests and the code, `docs/stories/coverage/`; open points triaged.
 - Proposed, not approved yet (design §5):
-  - compare the catalogue with the tests and the code, and triage its gaps and conflicts;
   - rule IDs in test names, and a generated rule-to-test matrix;
   - journey tests that drive pages over a real database;
   - a gate step that wants a `Behaviour-change:` trailer when a tagged expectation changes;
@@ -534,7 +534,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
   - Numbers:
     - MATCH-14.5: archived categories and merchants still drive import guesses.
     - GAUGE-02.7 (call, Pavel's "rewrite history" rule): changing a category's income flag lists the budgets whose closed periods change and offers keep history.
-    - PERIOD-13.5 (call): a restart after an early salary keeps what was saved for the payday.
+    - PERIOD-13.5 (a call for Pavel on the night report): a restart after an early salary and where what was saved for the payday lands.
     - TXLIST-07.8 (call): a split's category chip shows the sum of the parts in the picked category, like the day header.
     - PILE-07.4 (call): warn when a move is larger than what the giving side holds.
     - Minor: GAUGE-12.1 (group total for budgets with no named period), GAUGE-17.3 (a missing rate shrinks the suggestion's sample).

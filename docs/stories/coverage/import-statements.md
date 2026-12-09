@@ -1,7 +1,7 @@
 # STMT coverage
 
 Checked: 2026-12-10 against `src/` and its tests at commit f60cb5c; story file as of the same day.
-Summary: 83 rules — tested 56, partly 20, untested 1, differs 0, not built 0, gap/conflict answered by the app 6, defects confirmed 0 / fixed 0.
+Summary: 83 rules — tested 55, partly 21, untested 1, differs 0, not built 0, gap/conflict answered by the app 6, defects confirmed 0 / fixed 0.
 
 | Rule | Status | Level | Tests | Code | Note |
 |---|---|---|---|---|---|
@@ -69,7 +69,7 @@ Summary: 83 rules — tested 56, partly 20, untested 1, differs 0, not built 0, 
 | STMT-06.5 | tested | calc | src/import/__tests__/keys.spec.ts › "keys a pending line with its marker"; "a pending line completed in another source" | src/import/keys.ts:120 |  |
 | STMT-06.6 | partly | calc | src/import/__tests__/keys.spec.ts › "keys a pending line with its marker" (a reverted key of its own); src/import/__tests__/review.spec.ts › "a reverted line kept is ignored" | src/import/keys.ts:120 | "Once recorded as ignored, a later export sees it" has no test of its own. |
 | STMT-06.7 | partly | calc | src/import/__tests__/keys.spec.ts › "keys a PDF and a savings line" | src/import/keys.ts:120-147 | The empty balance part for a completed PDF or savings line without a balance is not asserted. |
-| STMT-06.8 | tested | calc | src/import/__tests__/keys.spec.ts › "two files of one account count a key once" (copies, occurrence from the first file) | src/import/keys.ts:200-235 | The page shows the shared line once: not asserted at page level. |
+| STMT-06.8 | partly | calc | src/import/__tests__/keys.spec.ts › "two files of one account count a key once" (copies, occurrence from the first file) | src/import/keys.ts:200-235 | The page shows the shared line once: not asserted at page level. Recheck: only the key level (copies merged, occurrence from the first file); that the review shows the shared line once and imports it once is not asserted. |
 | STMT-06.9 | tested | calc | src/import/__tests__/keys.spec.ts › "a changed fee is a change, a changed text is not"; src/import/__tests__/review.spec.ts › "a seen line that changed" cases; src/stores/__tests__/importReview.spec.ts › "a line held back as changed stays unticked after a reload, until Pavel ticks it" | src/import/keys.ts:453; src/import/review.ts |  |
 | STMT-06.10 | tested | calc | src/import/__tests__/keys.spec.ts › "a row is seen by its own occurrence, and a deleted row is not seen"; src/import/__tests__/endToEnd.spec.ts › "an undone import takes back its rows and lines, and leaves its log and the rules it stated" | src/import/keys.ts:453 |  |
 | STMT-06.11 | tested | calc | src/import/__tests__/review.spec.ts › "a seen line is not offered, an ignored one can be imported again"; "a completion whose transaction was deleted offers import again"; src/stores/__tests__/importReview.spec.ts › "Ignore selected remembers the lines as ignored" | src/import/review.ts; src/components/import/selection.ts:48 |  |

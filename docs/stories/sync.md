@@ -1,7 +1,7 @@
 # Sync: stories
 
 Prefix: SYNC
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/sync.md). Rules sourced to the app say so in Source.
 Sources: docs/scenarios/2026-05-22-database-sync-scenarios.md; docs/plans/2026-05-27-sync-settings-design.md; docs/plans/2026-05-28-sync-backends-design.md; docs/plans/2026-10-26-sync-change-detection.md (§6 "As built"); docs/plans/2026-10-27-sync-base-hashes-plan.md; docs/plans/2026-05-28-sync-settings-plan.md and 2026-05-28-sync-backends-plan.md (grepped); docs/plans/2026-11-28-import-page-plan.md Task P9 and import-design §13; docs/plans/2026-10-26-category-vs-tag-decisions.md; docs/plans/2026-10-25-exchange-rates-decisions.md; docs/plans/2026-10-28-transactions-list-design.md §14; TASKS.md Done "Database sync — merge engine & orchestration core", "… settings UI, identity, and provider credentials", "… GitHub-CSV and SQLite-blob backends", "Review fixes (2026-10-18, before the first live sync)", "Sync — change detection", and To Do "Settings refactor (next)", "External sync — automatic flows and full UI" (with its known defects); CLAUDE.md "Per-device state", "Sync tables", "Cached (derived) columns"; REQUIREMENTS.md "Sync".
 
 The only way a sync starts today is the "Sync now" button in Settings. Everything the scenarios doc says about syncing at app open, on a metered network or behind a blocking overlay is decided but not built (see "Decided, not built yet").

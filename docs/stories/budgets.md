@@ -1,7 +1,7 @@
 # Budgets: stories
 
 Prefix: BUDGET
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/budgets.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-10-budgets-decisions.md (rounds 1 to 7, the design review, 8.1 to 8.11 with the notes of 18 and 24 Nov); docs/plans/2026-11-10-budgets-design.md §2 to §7, §10, §12; docs/plans/2026-11-14-budgets-data-design.md §1 to §6; docs/plans/2026-11-18-budgets-ux-fixes.md §1 to §6; "Calls made" of docs/plans/2026-11-14-budgets-step1-plan.md, 2026-11-14-budgets-step1-pages-plan.md, 2026-11-14-budgets-step2-plan.md, 2026-11-18-budgets-ux-fixes-plan.md (with its "Left for Pavel's call") and 2026-11-24-budgets-calendar-dials-plan.md; TASKS.md "Budgets (next)", "Hide amounts and Show by currency"; REQUIREMENTS.md "Budgets"; CLAUDE.md "Budgets", "Tags" (what a tag merge does to budgets, `AccountInBudgetsError`), "UI rules".
 
 ## BUDGET-01 Make a simple budget ("Food, 700 € a month")

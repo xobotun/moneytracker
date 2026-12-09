@@ -1,7 +1,7 @@
 # The app as a whole: stories
 
 Prefix: APP
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/app.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-03-08-nav-position-design.md; docs/plans/2026-02-22-tech-stack-design.md; docs/plans/2026-03-15-persistence-layer-design.md (only what the user sees); TASKS.md Done "Project scaffolding", "Navigation & layout", "Persistence layer", "Transactions list (read-only)", "Transaction dialog" (opening it), "Hide amounts and Show by currency", "Pavel's answers on the refresh (2026-10-30)", and To Do "Polish & operational gaps", "Performance follow-ups", "Known defects / open decisions", "Budgets (next)" (UX review fixes); docs/plans/2026-10-28-transactions-list-design.md §14 (one phone width, Hide amounts); docs/ideas/2026-10-28-tags-accounts-ideas.md item 8; CLAUDE.md "UI rules", "Data & State", "Tech Stack", "CI/CD & Hosting", "Cached (derived) columns" (startup work); REQUIREMENTS.md "Sync", "Currency & Exchange Rates".
 
 The share target is STMT's. How dialogs and filters are carried in the URL is TXN's and TXLIST's; the rules about money being written are RATES'.

@@ -1,7 +1,7 @@
 # PERIOD coverage
 
 Checked: 2026-12-10 against `src/` and its tests at commit f60cb5c; story file as of the same day.
-Summary: 84 rules — tested 68, partly 8, untested 5, differs 0, not built 0, gap/conflict answered by the app 3, defects confirmed 0 / fixed 0.
+Summary: 84 rules — tested 65, partly 11, untested 5, differs 0, not built 0, gap/conflict answered by the app 3, defects confirmed 0 / fixed 0.
 
 Test paths are shortened: `P` = `src/budgets/__tests__/periods.spec.ts`, `E` = `src/budgets/__tests__/engine.spec.ts`, `S` = `src/stores/__tests__/budgets.spec.ts`, `D` = `src/components/budgets/__tests__/PeriodEditDialog.spec.ts`, `F` = `src/components/budgets/__tests__/periodForm.spec.ts`, `SD` = `src/components/budgets/__tests__/PeriodStartDialog.spec.ts`, `BV` = `src/views/__tests__/BudgetView.spec.ts`, `BE` = `src/components/budgets/__tests__/BudgetEditDialog.spec.ts`, `R` = `src/db/repositories/budgets/__tests__/storage.spec.ts`. Code: `periods.ts` = `src/budgets/periods.ts`, `store` = `src/stores/budgets.ts`.
 
@@ -32,10 +32,10 @@ Test paths are shortened: `P` = `src/budgets/__tests__/periods.spec.ts`, `E` = `
 | PERIOD-04.8 | tested | calc | P › "starts on the salary day inside the window"; P › "tiles the days with the ranges periodAt gives, through definition changes and manual starts" | periods.ts:797,836 | No gap or overlap is asserted over salary kinds; the exact 23 Oct / 20 Nov example is not. |
 | PERIOD-04.9 | untested | — | none | src/budgets/engine.ts:406-427 | No test changes the salary rule between versions and checks that a salary on the older day still counts. |
 | PERIOD-04.10 | partly | repo | `src/db/__tests__/tagReferences.spec.ts` › "a salary rule in a named period's history is rewritten"; S › "keep history widens a payday month's salary rule, so the copy's salaries start it" | src/db/tagReferences.ts:46; src/sync/repairTags.ts:137 | Merge and keep history are asserted; the sync repair (`redirectTagReferencesByMap`) has no test on a period row. |
-| PERIOD-04.11 | tested | repo | `src/db/repositories/__tests__/AccountsRepository.spec.ts` › "refuses to delete an account a named period's salary rule names"; "names every budget and period naming it, sorted" | src/db/budgetReferences.ts:46 | Archiving staying possible is not asserted here. |
+| PERIOD-04.11 | partly | repo | `src/db/repositories/__tests__/AccountsRepository.spec.ts` › "refuses to delete an account a named period's salary rule names"; "names every budget and period naming it, sorted" | src/db/budgetReferences.ts:46 | Archiving staying possible is not asserted here. Recheck: the refusal naming the period is asserted; that archiving the account stays possible is not. |
 | PERIOD-04.12 | partly | calc | P › "a salary that never arrives starts the period on the expected day" | periods.ts:767-772,818-826 | The shifted expected day (24 Oct) is asserted; the window's own ends around it (16 Oct – 30 Oct) are not. |
 | PERIOD-05.1 | tested | calc | P › "chains days, before the anchor too" | periods.ts:704 | |
-| PERIOD-05.2 | tested | calc | P › "cuts calendar weeks at the month end"; P › "leaves a calendar week that fits its month whole" | periods.ts:714 | A Sunday week start is not asserted. |
+| PERIOD-05.2 | partly | calc | P › "cuts calendar weeks at the month end"; P › "leaves a calendar week that fits its month whole" | periods.ts:714 | A Sunday week start is not asserted. Recheck: only Monday weeks are asserted with exact ranges; the Sunday-start example (1, 8, 15 Nov) is not, and the Wednesday start in the tiling test checks no dates. |
 | PERIOD-05.3 | tested | calc | P › "restarts month weeks on the 1st" | periods.ts:729 | |
 | PERIOD-05.4 | tested | calc | P › "chains weeks" | periods.ts:704 | Every 2 weeks only. |
 | PERIOD-05.5 | tested | calc | P › "puts Feb 29 on Feb 28 in other years"; F › "defaults for each kind" | periods.ts:746 | Start 1 Feb is not asserted; the same code runs. |
@@ -85,7 +85,7 @@ Test paths are shortened: `P` = `src/budgets/__tests__/periods.spec.ts`, `E` = `
 | PERIOD-11.2 | tested | component | D › "shows the refusal for a period in use and stays open"; S › "archives a named period only once no budget uses it" | store:1544-1549 | |
 | PERIOD-11.3 | app: an archived budget no longer counts as using its period; its period can then be archived | store | S › "archives a named period only once no budget uses it" | store:1530-1541 | Pinned by the test: after Food is archived with `drop_current` the period archives. |
 | PERIOD-11.4 | tested | component | D › "the period's Archive button has the inbox icon" | src/components/budgets/PeriodEditDialog.vue:690-691 | |
-| PERIOD-12.1 | tested | component | BE › "with the default start asks no scope, and its first period has the whole limit" | src/components/budgets/budgetForm.ts:140 | "No other budget's period changes" is not asserted. |
+| PERIOD-12.1 | partly | component | BE › "with the default start asks no scope, and its first period has the whole limit" | src/components/budgets/budgetForm.ts:140 | "No other budget's period changes" is not asserted. Recheck: the first period 1-30 Nov with the whole limit is asserted; that the period is not restarted and no other budget's period changes is not. |
 | PERIOD-13.1 | tested | calc | E › "applies a settings change from the nearest period start, the later one on a tie" | src/budgets/periods.ts:201-233; src/budgets/engine.ts:521 | |
 | PERIOD-13.2 | tested | calc | E › ""stop at the next period" stops where an early salary starts it"; S › "stop today keeps its day after an early salary" | src/budgets/engine.ts:531-533 | |
 | PERIOD-13.3 | tested | calc | P › "takes the first start after the restart for a day that starts a period without it"; P › "takes the nearest start for any other day a restart holds" | periods.ts:247-340 | |

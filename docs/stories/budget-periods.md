@@ -1,7 +1,7 @@
 # Periods: stories
 
 Prefix: PERIOD
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/budget-periods.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-10-budgets-decisions.md (all rounds, 8.2 to 8.11); 2026-11-10-budgets-design.md §4.5, §6, §7, §7.1, §10.1, §10.2, §10.5, §14, §17; 2026-11-14-budgets-data-design.md §1, §2, §6; 2026-11-18-budgets-ux-fixes.md §2, §3, §4, §6; "Calls made" of 2026-11-14-budgets-step1-plan.md, 2026-11-14-budgets-step1-pages-plan.md (with Tasks P2 and P5), 2026-11-14-budgets-step2-plan.md and 2026-11-18-budgets-ux-fixes-plan.md (with "Left for Pavel's call"); 2026-11-24-budgets-calendar-dials-plan.md (skimmed; the Calendar view is GAUGE's); TASKS.md "Budgets (next)"; REQUIREMENTS.md "Budgets" and "Time Periods"; CLAUDE.md "Tags" and "Budgets".
 
 ## PERIOD-01 Define a period once and let many budgets use it
@@ -319,7 +319,7 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
   Source: step2-plan call 34.
 - **PERIOD-13.5** (calc) [gap] When a restart is made soon after an early salary, what was saved for the payday is placed off the salary's day, which changes the past; the design owner has not settled which day it should land on.
   Example: payday 25 Nov 2026, salary Fri 20 Nov, a limit "from the next period" saved for 25 Nov, then a whole-period restart on Thu 26 Nov: 20–25 Nov goes back to the old limit, and a budget stopped "at the next period" counts those days again.
-  Source: TASKS.md "Budgets (next)" ("For the design owner", parked in the E5 review); budgets-design §6.4 (the last rulings). App today (2026-12-10): a restart after an early salary moves what was saved for the payday off the salary's day, as this rule says (TASKS.md:710), `src/budgets/engine.ts:531-533`. Claude's call 2026-12-10: a restart after an early salary keeps what was saved for the payday on the payday; to build, see TASKS.md "Testing".
+  Source: TASKS.md "Budgets (next)" ("For the design owner", parked in the E5 review); budgets-design §6.4 (the last rulings). App today (2026-12-10): a restart after an early salary moves what was saved for the payday off the salary's day, as this rule says (TASKS.md:710), `src/budgets/engine.ts:531-533`. On the calls page of 2026-12-10 (the night report): TASKS reserves the answer for the design owner.
 
 ## Decided, not built yet
 

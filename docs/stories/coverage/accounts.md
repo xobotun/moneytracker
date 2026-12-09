@@ -1,7 +1,7 @@
 # ACCT coverage
 
 Checked: 2026-12-10 against `src/` and its tests at commit e61b4be; story file as of the same day.
-Summary: 90 rules — tested 62, partly 14, untested 7, differs 1, not built 0, gap/conflict answered by the app 6, defects confirmed 0 / fixed 0.
+Summary: 90 rules — tested 61, partly 15, untested 7, differs 1, not built 0, gap/conflict answered by the app 6, defects confirmed 0 / fixed 0.
 
 | Rule | Status | Level | Tests | Code | Note |
 |---|---|---|---|---|---|
@@ -81,7 +81,7 @@ Summary: 90 rules — tested 62, partly 14, untested 7, differs 1, not built 0, 
 | ACCT-11.1 | partly | store | `src/stores/__tests__/accounts.spec.ts` › "remove() soft-deletes the account" | src/components/accounts/AccountEditDialog.vue:253-266,371-392 | The dialog's inline confirmation is not exercised by any test. |
 | ACCT-11.2 | tested | store | `src/stores/__tests__/accounts.spec.ts` › "remove() refuses an account that live transactions still use" | src/stores/accounts.ts:231-242 |  |
 | ACCT-11.3 | tested | store | `src/stores/__tests__/accounts.spec.ts` › "remove() refuses an account that a live balance correction still uses" | src/stores/accounts.ts:231-242 |  |
-| ACCT-11.4 | tested | repo | `src/db/repositories/__tests__/AccountsRepository.spec.ts` › "names every budget and period naming it, sorted"; `src/db/repositories/__tests__/AccountsRepository.spec.ts` › "refuses to delete an account a named period's salary rule names" | src/db/repositories/AccountsRepository.ts:293-298; src/db/errors.ts:114 | 'Archive still works' is not asserted. |
+| ACCT-11.4 | partly | repo | `src/db/repositories/__tests__/AccountsRepository.spec.ts` › "names every budget and period naming it, sorted"; `src/db/repositories/__tests__/AccountsRepository.spec.ts` › "refuses to delete an account a named period's salary rule names" | src/db/repositories/AccountsRepository.ts:293-298; src/db/errors.ts:114 | 'Archive still works' is not asserted. Downgraded on recheck: the refusal and its names are asserted (budget rule, into_accounts, a later period entry); a budget archived in history and 'archiving stays possible' are not. |
 | ACCT-11.5 | untested | — | none | no list of deleted accounts in src/views/AccountsView.vue | A negative; nothing asserts the absence. |
 | ACCT-11.6 | app: the account is soft-deleted on both devices; the offline transactions stay live and point at a deleted account, with no repair | — | none | src/sync/repairTags.ts handles tags only | Read from the code, not run. Their money is in the account's cache but in no page total (AccountsView lists live accounts only). |
 | ACCT-12.1 | tested | page | `src/views/__tests__/AccountsView.spec.ts` › "regroups the active accounts by currency, then cash and bank, with subtotals"; `src/views/__tests__/AccountsView.spec.ts` › "is kept nowhere: the page starts grouped again" | src/views/AccountsView.vue:128,351 |  |

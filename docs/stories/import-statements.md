@@ -1,7 +1,7 @@
 # Import: statements in: stories
 
 Prefix: STMT
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/import-statements.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-28-import-decisions.md (Rounds 1 to 10, "Review page, round 1" R1.x, "Context page, round 2" R2.x, the chat notes of 2026-11-29, "2026-12-09: answers on the build's calls"); docs/plans/2026-11-28-import-design.md §3, §5, §6.1, §6.3, §6.5, §7, §9.1, §9.4, §9.5, §11.2, §11.3, §12, §12.1, §15, §16; docs/import-map.md (the readers, the share target, pdf.js offline); docs/plans/2026-11-28-import-engine-plan.md "Calls made while building" (numbers cited per rule); docs/plans/2026-11-28-import-page-plan.md Tasks P1, P2, P3, P14 and "Calls made while building"; build records `.superpowers/sdd/2026-11-28-import/` (calls-wave6-night.md, calls-wave7.md, rulings-wave8.md, handover-3.md, engine-constraints.md); TASKS.md "Import"; REQUIREMENTS.md "Import"; CLAUDE.md "Tech Stack" (pdf.js, tz lookup), "Per-device state" (the staging database), "CI/CD & Hosting" (Web Share Target). Only Revolut's CSV, account PDF and savings statement are built; the other banks' PDFs are not (see "Decided, not built yet"). All example values are invented.
 
 ## STMT-01 Bring statement files into the app
@@ -241,9 +241,9 @@ Where: the Import page (the review's "Seen before" group), every import
 - **STMT-06.12** (sync) Two devices importing the same file before they sync make one transaction, not two: a transaction an import creates takes an id computed from its line, the same on every device, and the sync merge joins the two copies into one row; the id is time-ordered by the line's moment. A transfer made of two lines takes its id from the line with the smaller id.
   Example: the phone and the PC each import the same 5-line CSV offline, then sync: the account holds 5 transactions, not 10.
   Source: design §6.5 (Pavel: "Will almost never happen, by the way. But it's better to have failsafes."), §6.1. See also SYNC-05 and TZ-15.4 for the sync side.
-- **STMT-06.13** (data) The zone a file is read in is chosen by the lines already recorded for the account (3 or more completed lines); with none, Berlin; a zone the user types keys the lines again. A second import of the same file whose zone comes out differently, with no earlier lines to go by, is not tried again under the first zone.
+- **STMT-06.13** (data) [gap] The zone a file is read in is chosen by the lines already recorded for the account (3 or more completed lines); with none, Berlin; a zone the user types keys the lines again. A second import of the same file whose zone comes out differently, with no earlier lines to go by, is not tried again under the first zone.
   Example: the same export is imported once under Europe/Berlin, then again after the user changed the file's zone: the keys of its lines differ by hours, and the second import does not look for them under the first zone.
-  Source: design §7.1 "The file's zone", "Key of a completed line" ("the key does not depend on the zone the file was written in"); decisions R1.26, R1.27. App today (2026-12-10): the zone is chosen by the lines already recorded (3 or more completed), Berlin otherwise; a typed zone keys the lines again; a second import with a differing zone and no earlier lines is not tried, `src/import/keys.ts:980`; `src/stores/importReview.ts:1198`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/import/keys.ts:980`; `src/stores/importReview.ts:1198`.
+  Source: design §7.1 "The file's zone", "Key of a completed line" ("the key does not depend on the zone the file was written in"); decisions R1.26, R1.27. App today (2026-12-10): the zone is chosen by the lines already recorded (3 or more completed), Berlin otherwise; a typed zone keys the lines again; a second import with a differing zone and no earlier lines is not tried, `src/import/keys.ts:980`; `src/stores/importReview.ts:1198`. Open: a second import under a different zone with no earlier lines recorded is not retried, so its lines may arrive as duplicates (call candidate, 2026-12-10).
 
 ## STMT-07 One payment in the CSV and in the PDF is one line
 The user attaches both exports of one account; the PDF adds what the CSV lacks and the CSV adds the times.
@@ -327,6 +327,7 @@ Where: what is stored (no page)
 ## Gaps and conflicts
 
 - STMT-05.8 [gap] Whether an unreadable PDF or savings row should be named and skipped as a CSV row is.
+- STMT-06.13 [gap] A second import under a different zone with no earlier lines recorded is not retried, so its lines may arrive as duplicates.
 
 ## Boundary notes
 
