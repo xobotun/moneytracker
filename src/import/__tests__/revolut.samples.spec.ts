@@ -7,7 +7,14 @@ import type { ImportLine } from '@/db/types'
 import { aligned, compareDecimals, decimalOf, minus, type Decimal } from '../decimals'
 import { readStatement, type ReadResult } from '../detect'
 import { bridgeInReview, dayOf } from '../bridges'
-import { assignOccurrences, DEFAULT_ZONE, isSyntheticTime, lineAt, lineKeyOf, lookUp } from '../keys'
+import {
+  assignOccurrences,
+  DEFAULT_ZONE,
+  isSyntheticTime,
+  lineAt,
+  lineKeyOf,
+  lookUp,
+} from '../keys'
 import { pairTransfers, type PairLine } from '../pairs'
 import type { PdfjsLike } from '../pdfText'
 import { DEFAULT_TOLERANCES, tolerancesFor } from '../tolerances'
@@ -52,8 +59,7 @@ interface Group {
   samples: Sample[]
 }
 
-const ids = (n: number): UUID =>
-  `0194a000-0000-7000-8000-${String(n).padStart(12, '0')}` as UUID
+const ids = (n: number): UUID => `0194a000-0000-7000-8000-${String(n).padStart(12, '0')}` as UUID
 
 function plus(a: Decimal, b: Decimal): Decimal {
   const [x, y, scale] = aligned(a, b)
@@ -157,7 +163,10 @@ describe.skipIf(!present)('the real statements', () => {
       }
       if (best) best.samples.push(s)
       else {
-        groups.push({ account: asShortId(`sampleAcct${groups.length + 1}`.padEnd(12, 'x')), samples: [s] })
+        groups.push({
+          account: asShortId(`sampleAcct${groups.length + 1}`.padEnd(12, 'x')),
+          samples: [s],
+        })
       }
     }
   })

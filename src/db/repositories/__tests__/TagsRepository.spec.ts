@@ -837,7 +837,12 @@ describe('TagsRepository', () => {
       )
       expect(transaction).toHaveBeenCalledOnce()
       expect(seen).toEqual([
-        { id: coffee, parent_id: expect.any(String), description: 'Beans\n\nReplaced', archived: 1 },
+        {
+          id: coffee,
+          parent_id: expect.any(String),
+          description: 'Beans\n\nReplaced',
+          archived: 1,
+        },
         { id: copyId, parent_id: leisure, description: null, archived: 0 },
       ])
       expect(await repo.findById(copyId)).toMatchObject({

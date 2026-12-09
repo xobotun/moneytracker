@@ -110,7 +110,12 @@ describe('revolutCsv', () => {
     const r = await revolutCsv.read(
       { name: 'my.csv', bytes: new ArrayBuffer(0) },
       csv(
-        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday', Balance: '10.00' }),
+        row({
+          Product: 'Deposit',
+          Type: 'Transfer',
+          Description: 'To EUR Holiday',
+          Balance: '10.00',
+        }),
         row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Car' }),
         row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday' }),
         row(),
@@ -145,7 +150,12 @@ describe('revolutCsv', () => {
   it('takes the first balance from the first Current line that has one', async () => {
     const r = await read(
       csv(
-        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday', Balance: '1000.00' }),
+        row({
+          Product: 'Deposit',
+          Type: 'Transfer',
+          Description: 'To EUR Holiday',
+          Balance: '1000.00',
+        }),
         row({ State: 'PENDING', 'Completed Date': '', Balance: '' }),
         row({ Balance: '456.78' }),
         row({ Balance: '400.00' }),

@@ -14,7 +14,10 @@ import type { SqlExecutor } from '../db/Database'
 import type { Transaction } from '../db/types'
 import type { UUID } from '../db/uuid'
 import type { ImportLinesRepository } from '../db/repositories/ImportLinesRepository'
-import type { ImportRuleInput, ImportRulesRepository } from '../db/repositories/ImportRulesRepository'
+import type {
+  ImportRuleInput,
+  ImportRulesRepository,
+} from '../db/repositories/ImportRulesRepository'
 import {
   joinCommits,
   type FileMarker,
@@ -59,7 +62,10 @@ function fileOf(ref: string): UUID {
 const filesOf = (refs: readonly string[]): UUID[] => [...new Set(refs.map(fileOf))]
 
 /** Per file, the import lines its lines among `refs` left staging as (`leftAs`). */
-function leftByFile(refs: readonly string[], left: Readonly<Record<string, readonly UUID[]>>): Map<UUID, UUID[]> {
+function leftByFile(
+  refs: readonly string[],
+  left: Readonly<Record<string, readonly UUID[]>>,
+): Map<UUID, UUID[]> {
   const byFile = new Map<UUID, UUID[]>()
   for (const ref of refs) {
     const ids = left[ref] ?? []
@@ -69,7 +75,8 @@ function leftByFile(refs: readonly string[], left: Readonly<Record<string, reado
 }
 
 /** The rows a unit patches: refused, with the unit, once deleted (a delete of a deleted row is no write). */
-const patchedBy = (u: CommitUnit): UUID[] => u.writes.flatMap((w) => (w.op === 'update' ? [w.id] : []))
+const patchedBy = (u: CommitUnit): UUID[] =>
+  u.writes.flatMap((w) => (w.op === 'update' ? [w.id] : []))
 
 const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
@@ -114,15 +121,19 @@ async function writesIn(
   writes: readonly BulkWrite[],
   done: LastCommit,
 ): Promise<Pick<LastCommit, 'created' | 'added' | 'deleted'>> {
-  const out: Pick<LastCommit, 'created' | 'added' | 'deleted'> = { created: [], added: [], deleted: [] }
-  const known = new Set<string>([
-    ...done.created,
-    ...done.deleted.map((d) => d.transaction_id),
-  ])
+  const out: Pick<LastCommit, 'created' | 'added' | 'deleted'> = {
+    created: [],
+    added: [],
+    deleted: [],
+  }
+  const known = new Set<string>([...done.created, ...done.deleted.map((d) => d.transaction_id)])
   // The fields each row changed so far already holds: an earlier write's values stay.
   const held = new Map<string, Set<string>>()
   for (const a of done.added) held.set(a.transaction_id, new Set(Object.keys(a.values)))
-  const stored = await storedTransactionsIn(tx, writes.map((w) => w.id))
+  const stored = await storedTransactionsIn(
+    tx,
+    writes.map((w) => w.id),
+  )
   for (const w of writes) {
     if (known.has(w.id)) continue
     const t = stored.get(w.id)
@@ -166,7 +177,13 @@ async function linesIn(
       out.recorded.push(id)
       continue
     }
-    const { decision: _log, created_at_utc: _c, updated_at_utc: _u, deleted_at_utc: _d, ...former } = row
+    const {
+      decision: _log,
+      created_at_utc: _c,
+      updated_at_utc: _u,
+      deleted_at_utc: _d,
+      ...former
+    } = row
     out.rewritten.push(former satisfies FormerLine)
   }
   return out
@@ -200,7 +217,9 @@ function batchPart(
  */
 export class LeftLinesMissingError extends Error {
   constructor(readonly ref: string) {
-    super(`Line ${ref} has no entry in extras.left (leftAs over the committed and the leaving lines); nothing was written.`)
+    super(
+      `Line ${ref} has no entry in extras.left (leftAs over the committed and the leaving lines); nothing was written.`,
+    )
     this.name = 'LeftLinesMissingError'
   }
 }
@@ -280,14 +299,21 @@ export async function writeCommit(
   opts: { maxBatch?: number } = {},
 ): Promise<{ written: CommitUnit[]; error: Error | null }> {
   if (scope !== 'review' && extras.leaving.length > 0) {
-    return { written: [], error: new Error('A commit of its own lines takes no other line out of the review.') }
+    return {
+      written: [],
+      error: new Error('A commit of its own lines takes no other line out of the review.'),
+    }
   }
-  const forgotten = [...units.flatMap((u) => u.refs), ...extras.leaving].find((ref) => !Object.prototype.hasOwnProperty.call(extras.left, ref))
+  const forgotten = [...units.flatMap((u) => u.refs), ...extras.leaving].find(
+    (ref) => !Object.prototype.hasOwnProperty.call(extras.left, ref),
+  )
   if (forgotten !== undefined) return { written: [], error: new LeftLinesMissingError(forgotten) }
   const at = new Date(stamp)
   // With nothing to write, one empty batch still saves the rules and takes the leaving lines out.
   const batches = units.length === 0 ? [[]] : batchesOf(units, opts.maxBatch)
-  const newTags = [...new Map(units.flatMap((u) => u.newTags).map((t) => [t.id as string, t])).values()]
+  const newTags = [
+    ...new Map(units.flatMap((u) => u.newTags).map((t) => [t.id as string, t])).values(),
+  ]
   const written: CommitUnit[] = []
   // What the batches written so far did, as each read it in its own transactions: kept in
   // staging as `last_commit` by each batch's staging step, for Undo (design §9.6).
@@ -298,7 +324,8 @@ export async function writeCommit(
     const last = i === batches.length - 1
     let kept: CommitUnit[] = []
     let links: TagLink[] = []
-    let app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten'> | null = null
+    let app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten'> | null =
+      null
     try {
       await deps.transactions.writePlannedBatch(
         async (tx) => {
@@ -313,9 +340,18 @@ export async function writeCommit(
         },
         stamp,
         async (tx) => {
-          if (first) await deps.rules.saveIn(tx, resolvedRules(extras.rules, tagResolver(links)), stamp)
+          if (first)
+            await deps.rules.saveIn(tx, resolvedRules(extras.rules, tagResolver(links)), stamp)
           const records = kept.flatMap((u) => u.records)
-          app = { ...app!, ...(await linesIn(tx, deps.lines, records.map((r) => r.id), record)) }
+          app = {
+            ...app!,
+            ...(await linesIn(
+              tx,
+              deps.lines,
+              records.map((r) => r.id),
+              record,
+            )),
+          }
           await deps.lines.recordIn(tx, records, stamp)
         },
       )
@@ -334,7 +370,10 @@ export async function writeCommit(
         const markers = await deps.staging.setImportedIn(tx, filesOf(refs), at, extras.kept)
         if (last) {
           lines.push(...(await deps.staging.removeLinesIn(tx, extras.leaving)))
-          for (const [file, ids] of await deps.staging.rememberLeftIn(tx, leftByFile(extras.leaving, extras.left))) {
+          for (const [file, ids] of await deps.staging.rememberLeftIn(
+            tx,
+            leftByFile(extras.leaving, extras.left),
+          )) {
             left.set(file, [...(left.get(file) ?? []), ...ids])
           }
           // Only a commit of the whole review marks the files it leaves with no line.

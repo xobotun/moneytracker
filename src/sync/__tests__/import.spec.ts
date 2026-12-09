@@ -19,7 +19,17 @@ import {
   stage,
   type World as ImportWorld,
 } from '@/import/__tests__/commitWorld'
-import { BERLIN, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, REVOLUT } from '@/import/__tests__/reviewFixtures'
+import {
+  BERLIN,
+  CSV_FILE_2,
+  csv,
+  csvFile,
+  eur,
+  FEES,
+  GROCERIES,
+  HOUSEHOLD,
+  REVOLUT,
+} from '@/import/__tests__/reviewFixtures'
 import { at, C, minute } from './devices'
 import { newMigratedDb } from './helpers'
 import { asUuid } from '@/db/uuid'
@@ -58,7 +68,9 @@ async function openDevices(kind: 'memory' | 'github'): Promise<Device[]> {
     const backend: SyncBackend =
       kind === 'memory'
         ? memory
-        : new GitHubCsvBackend(github.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' }))
+        : new GitHubCsvBackend(
+            github.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' }),
+          )
     let lastKnown: RemoteState | null = null
     devices.push({
       name,
@@ -115,7 +127,12 @@ async function settle(devices: Device[], from: number): Promise<void> {
 }
 
 /** Stages `lines` as the CSV `file` on the device and imports what is ticked, the Import stamped `at`. */
-async function importOn(d: Device, lines: Parameters<typeof stage>[2], at: string, file = csvFile()) {
+async function importOn(
+  d: Device,
+  lines: Parameters<typeof stage>[2],
+  at: string,
+  file = csvFile(),
+) {
   await stage(d.w, file, lines)
   const p = await planned(d.w, tickedRefs, at)
   const result = await writeCommit(d.w.deps, p.units, p.extras, p.stamp, 'review')
@@ -123,7 +140,10 @@ async function importOn(d: Device, lines: Parameters<typeof stage>[2], at: strin
   return p
 }
 
-const rows = <T extends Record<string, unknown> = Record<string, unknown>>(d: Device, sql: string) => d.w.db.exec<T>(sql)
+const rows = <T extends Record<string, unknown> = Record<string, unknown>>(
+  d: Device,
+  sql: string,
+) => d.w.db.exec<T>(sql)
 
 describe.each(['memory', 'github'] as const)('the import synced through %s', (kind) => {
   let devices: Device[]
@@ -151,12 +171,19 @@ describe.each(['memory', 'github'] as const)('the import synced through %s', (ki
     await settle(devices, 3)
 
     for (const d of devices) {
-      expect(await rows(d, 'SELECT id FROM import_lines WHERE deleted_at_utc IS NULL')).toHaveLength(2)
-      expect(await rows(d, 'SELECT id FROM transactions WHERE deleted_at_utc IS NULL')).toHaveLength(2)
+      expect(
+        await rows(d, 'SELECT id FROM import_lines WHERE deleted_at_utc IS NULL'),
+      ).toHaveLength(2)
+      expect(
+        await rows(d, 'SELECT id FROM transactions WHERE deleted_at_utc IS NULL'),
+      ).toHaveLength(2)
     }
     // The same rows on both: each line points at a transaction both devices hold.
     const ids = async (d: Device) =>
-      (await rows<{ id: string; transaction_id: string }>(d, 'SELECT id, transaction_id FROM import_lines ORDER BY id'))
+      await rows<{ id: string; transaction_id: string }>(
+        d,
+        'SELECT id, transaction_id FROM import_lines ORDER BY id',
+      )
     expect(await ids(a)).toEqual(await ids(b))
   })
 
@@ -166,7 +193,9 @@ describe.each(['memory', 'github'] as const)('the import synced through %s', (ki
     const N = 8
     const each = Array.from({ length: N }, (_, n) => n)
     const started = (n: number) => `2026-11-07 1${n}:30:20`
-    const pending = each.map((n) => csv(n, started(n), -1478 - n, 'Corner Shop', { state: 'pending' }))
+    const pending = each.map((n) =>
+      csv(n, started(n), -1478 - n, 'Corner Shop', { state: 'pending' }),
+    )
     await importOn(a, pending, minute(1))
     await settle(devices, 2)
     expect(await rows(b, "SELECT id FROM import_lines WHERE state = 'pending'")).toHaveLength(N)
@@ -187,7 +216,10 @@ describe.each(['memory', 'github'] as const)('the import synced through %s', (ki
         'SELECT id, state, replaced_by, transaction_id FROM import_lines WHERE deleted_at_utc IS NULL ORDER BY id',
       )
     const onB = await lines(b)
-    expect(onB.map((l) => l.state).sort()).toEqual([...each.map(() => 'imported'), ...each.map(() => 'replaced')])
+    expect(onB.map((l) => l.state).sort()).toEqual([
+      ...each.map(() => 'imported'),
+      ...each.map(() => 'replaced'),
+    ])
     for (const replaced of onB.filter((l) => l.state === 'replaced')) {
       const by = onB.find((l) => l.id === replaced.replaced_by)!
       expect(by.state).toBe('imported')
@@ -280,17 +312,26 @@ describe('the SQLite-blob upload', () => {
     expect(
       await backend.tryUpload(
         w.db,
-        { device: 'A', uploadedAtUtc: C, hash: await backend.hashDatabase(w.db), migrationVersion: 10 },
+        {
+          device: 'A',
+          uploadedAtUtc: C,
+          hash: await backend.hashDatabase(w.db),
+          migrationVersion: 10,
+        },
         null,
       ),
     ).toBe(true)
 
     const uploaded = await openDatabaseFromBlob(await transport.getBlob())
     try {
-      const tables = await uploaded.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      const tables = await uploaded.exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )
       expect(tables.filter((t) => t.name.startsWith('import_staged_'))).toEqual([])
       // The synced import tables are in it: the one recorded line is there, the two staged ones are not.
-      expect(tables.map((t) => t.name)).toEqual(expect.arrayContaining(['import_lines', 'import_rules']))
+      expect(tables.map((t) => t.name)).toEqual(
+        expect.arrayContaining(['import_lines', 'import_rules']),
+      )
       expect(await uploaded.exec('SELECT id FROM import_lines')).toHaveLength(1)
       expect(await uploaded.exec('SELECT id FROM transactions')).toHaveLength(1)
     } finally {
@@ -365,7 +406,8 @@ describe('the CSV files of the import tables', () => {
 describe('a remote written before migration 010', () => {
   it('is migrated and merged, and the import tables sync back', async () => {
     const github = new FakeGitHubRemote()
-    const transport = () => github.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' })
+    const transport = () =>
+      github.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' })
     const old = await newWorld() // the other device's database: the same seed, no import yet
     const local = await newWorld()
     let downloaded: Awaited<ReturnType<GitHubCsvBackend['downloadDatabase']>> | null = null
@@ -376,7 +418,12 @@ describe('a remote written before migration 010', () => {
         {
           path: 'metadata.json',
           content:
-            JSON.stringify({ device: 'old', uploadedAtUtc: T_OLD, hash: 'sha256:x', migrationVersion: 9 }) + '\n',
+            JSON.stringify({
+              device: 'old',
+              uploadedAtUtc: T_OLD,
+              hash: 'sha256:x',
+              migrationVersion: 9,
+            }) + '\n',
         },
         ...(await Promise.all(
           older.map(async (t) => ({
@@ -388,7 +435,11 @@ describe('a remote written before migration 010', () => {
 
       // This device has imported a line and stated a rule since.
       await local.rules.saveIn(local.db, [CORNER], SEEDED)
-      await importOn({ w: local } as Device, [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')], C)
+      await importOn(
+        { w: local } as Device,
+        [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')],
+        C,
+      )
       vi.useFakeTimers({ toFake: ['Date'] })
       at(minute(5))
 

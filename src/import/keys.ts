@@ -295,7 +295,8 @@ export function holdRowsOf(pending: ImportLine, recorded: readonly ImportLine[])
   const fields = recordedFieldsOf(pending)
   const hold = fields === null ? null : holdOf(pending, fields)
   const others = recorded.filter((row) => {
-    if (row.id === pending.id || row.deleted_at_utc !== null || row.state === 'replaced') return false
+    if (row.id === pending.id || row.deleted_at_utc !== null || row.state === 'replaced')
+      return false
     if (row.transaction_id === null || row.transaction_id !== pending.transaction_id) return false
     if (!isPendingKey(row.line_key) || hold === null) return false
     const rowFields = recordedFieldsOf(row)
@@ -912,12 +913,15 @@ export function holdsInReview(
         else out.replacedBy.set(k.ref, c.line)
       } else if (several.has(k.ref)) {
         const seen = new Set<string>()
-        const candidates = several.get(k.ref)!.map(candidateOf).filter((c) => {
-          const id = 'ref' in c ? c.ref : c.line.id
-          if (seen.has(id)) return false
-          seen.add(id)
-          return true
-        })
+        const candidates = several
+          .get(k.ref)!
+          .map(candidateOf)
+          .filter((c) => {
+            const id = 'ref' in c ? c.ref : c.line.id
+            if (seen.has(id)) return false
+            seen.add(id)
+            return true
+          })
         out.maybe.set(k.ref, candidates)
       }
       continue

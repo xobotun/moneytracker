@@ -424,9 +424,9 @@ describe('matchesListFilter', () => {
       const bounds = { fromDay: '2000-01-01', afterDay: '2100-01-01' }
       expect(all.every((t) => matchesListFilter(t, bounds))).toBe(true)
       // Nor does a list held in memory know an import's lines: `importedAt` is not its to apply.
-      expect(all.every((t) => matchesListFilter(t, { importedAt: '2026-11-28T11:00:00.000Z' }))).toBe(
-        true,
-      )
+      expect(
+        all.every((t) => matchesListFilter(t, { importedAt: '2026-11-28T11:00:00.000Z' })),
+      ).toBe(true)
     } finally {
       await db.close()
     }

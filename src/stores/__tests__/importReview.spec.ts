@@ -2420,10 +2420,15 @@ describe('useImportStore: Undo of the last Import', () => {
     const result = await store.importSelected()
     const [created] = await allTransactions()
     // A sync brings another device's edit of the row, past the store.
-    await w.db.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', ['2030-01-01T00:00:00.000Z', created!.id])
+    await w.db.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', [
+      '2030-01-01T00:00:00.000Z',
+      created!.id,
+    ])
     expect(store.canUndo).toBe(true)
 
-    await expect(store.undoLast(result.stamp)).rejects.toThrow('nothing has changed those rows since')
+    await expect(store.undoLast(result.stamp)).rejects.toThrow(
+      'nothing has changed those rows since',
+    )
 
     expect(store.error).toBe(
       'Nothing was undone: Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
@@ -2507,7 +2512,9 @@ describe('useImportStore: Undo of a record this database does not hold', () => {
     expect(store.undoBlocked).toBe(
       'Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
     )
-    await expect(store.undoLast(store.undoStamp!)).rejects.toThrow(`Transaction ${stranger} not found`)
+    await expect(store.undoLast(store.undoStamp!)).rejects.toThrow(
+      `Transaction ${stranger} not found`,
+    )
     expect(store.error).toBe(`Nothing was undone: Transaction ${stranger} not found`)
     expect(await allTransactions()).toEqual(before)
     expect(store.staged).toEqual([])
@@ -2516,7 +2523,7 @@ describe('useImportStore: Undo of a record this database does not hold', () => {
 })
 
 describe('useImportStore: Undo, fix round 1', () => {
-  it('a Save now made from the summary replaces its Import: the summary\'s Undo is refused and writes nothing', async () => {
+  it("a Save now made from the summary replaces its Import: the summary's Undo is refused and writes nothing", async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
     const file = await dropAnswered(
@@ -2530,7 +2537,10 @@ describe('useImportStore: Undo, fix round 1', () => {
     const imported = await store.importSelected()
     expect(imported.created).toBe(2)
     // From the summary Pavel opens the waiting line and presses Save now.
-    await store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), { applyToOthers: false, always: false })
+    await store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), {
+      applyToOthers: false,
+      always: false,
+    })
     expect(store.result).toEqual(imported)
     expect(store.undoStamp).not.toBe(imported.stamp)
     const before = await allTransactions()
@@ -2553,7 +2563,9 @@ describe('useImportStore: Undo, fix round 1', () => {
     const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
     await dropAnswered(
       'big.csv',
-      ...Array.from({ length: 302 }, (_, i) => pay('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`)),
+      ...Array.from({ length: 302 }, (_, i) =>
+        pay('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`),
+      ),
     )
     // The first batch's staging step goes through; the second batch's fails.
     const real = w.staging.transaction.bind(w.staging) as typeof w.staging.transaction
@@ -2665,7 +2677,7 @@ describe('useImportStore: Undo, fix round 1', () => {
     expect(store.staged.map((l) => l.ref)).toEqual([a, b, c])
   })
 
-  it('canUndo and undoBlocked read the record\'s summary, never its staged lines', async () => {
+  it("canUndo and undoBlocked read the record's summary, never its staged lines", async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
     await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
@@ -2692,7 +2704,10 @@ describe('useImportStore: Undo, fix round 2', () => {
     vi.spyOn(w.transactions, 'writePlannedBatch').mockRejectedValueOnce(new Error('disk full'))
 
     await expect(
-      store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), { applyToOthers: false, always: false }),
+      store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), {
+        applyToOthers: false,
+        always: false,
+      }),
     ).rejects.toThrow('disk full')
 
     expect(store.undoStamp).toBe(imported.stamp)
@@ -2705,7 +2720,10 @@ describe('useImportStore: Undo, fix round 2', () => {
     const file = await dropAnswered('jan.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
     const ref = refOf(file, 0)
 
-    const stamp = await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), { applyToOthers: false, always: false })
+    const stamp = await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), {
+      applyToOthers: false,
+      always: false,
+    })
 
     expect(stamp).not.toBeNull()
     expect(store.undoStamp).toBe(stamp)
@@ -2818,7 +2836,9 @@ describe('useImportStore: a kept edit applies only to the lines it was made for 
     (await allTransactions()).map((t) => t.amount__from.value).sort((a, b) => a - b)
   /** The live transactions' main categories, by amount in cents. */
   const categoriesByAmount = async () =>
-    new Map((await allTransactions()).map((t) => [t.amount__from.value, t.categories[0]?.category_id]))
+    new Map(
+      (await allTransactions()).map((t) => [t.amount__from.value, t.categories[0]?.category_id]),
+    )
   const choiceOf = (ref: string) => store.staged.find((l) => l.ref === ref)?.choice ?? null
   /** The review line whose own ref is `ref` (not a line holding it). */
   const ownLine = (ref: string) => store.review!.lines.find((l) => l.ref === ref)
@@ -3057,14 +3077,17 @@ describe('useImportStore: a kept edit applies only to the lines it was made for 
     expect(lineOf(out)).toMatchObject(kept)
     await store.importSelected()
     const written = await allTransactions()
-    expect(written.map((t) => [t.account_id__from, t.account_id__to, t.description__user])).toEqual([
-      [REVOLUT, RAINY, 'for the rainy day'],
-    ])
+    expect(written.map((t) => [t.account_id__from, t.account_id__to, t.description__user])).toEqual(
+      [[REVOLUT, RAINY, 'for the rainy day']],
+    )
   })
 
   it('Keep for import stamps the lines the edit was made for: a line alone, and a copy for its own line', async () => {
     const [first, second] = await twoLidls()
-    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), { applyToOthers: true, always: false })
+    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), {
+      applyToOthers: true,
+      always: false,
+    })
     expect(choiceOf(first)?.edit_refs).toEqual([first])
     // "Apply to others" gives the other Lidl line a copy made for it alone.
     expect(choiceOf(second)?.edit_refs).toEqual([second])

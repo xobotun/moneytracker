@@ -6,12 +6,7 @@ import { getImagesRepository } from '@/db/init'
 import { formatBytes } from '@/format/bytes'
 import { encodeRaster } from '@/icons/rasterEncode'
 import { imageIcon, type Icon, type SetIcon } from '@/icons/types'
-import {
-  UploadError,
-  WARN_IMAGE_BYTES,
-  prepareUpload,
-  type PreparedImage,
-} from '@/icons/upload'
+import { UploadError, WARN_IMAGE_BYTES, prepareUpload, type PreparedImage } from '@/icons/upload'
 import type { ImageView } from '@/stores/images'
 import IconPreview from './IconPreview.vue'
 

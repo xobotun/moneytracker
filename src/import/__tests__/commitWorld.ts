@@ -2,7 +2,10 @@ import { Database } from '@/db/Database'
 import { runMigrations } from '@/db/migrations'
 import { STAGING_MIGRATIONS } from '@/db/migrations/staging'
 import { ImportLinesRepository } from '@/db/repositories/ImportLinesRepository'
-import { ImportRulesRepository, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
+import {
+  ImportRulesRepository,
+  type ImportRuleInput,
+} from '@/db/repositories/ImportRulesRepository'
 import { ImportStagingRepository } from '@/db/repositories/ImportStagingRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
@@ -46,7 +49,14 @@ export async function newWorld(): Promise<World> {
     )
   }
   for (const t of TAGS) {
-    await seedTag(db, { id: t.id, kind: t.kind, name: t.name, parentId: t.parent_id, created: SEEDED, updated: SEEDED })
+    await seedTag(db, {
+      id: t.id,
+      kind: t.kind,
+      name: t.name,
+      parentId: t.parent_id,
+      created: SEEDED,
+      updated: SEEDED,
+    })
   }
   const transactions = new TransactionsRepository(db)
   const lines = new ImportLinesRepository(db)
@@ -70,8 +80,14 @@ export async function closeWorld(w: World): Promise<void> {
 }
 
 /** Stages a file's lines, its bytes made up from its name. */
-export async function stage(w: World, file: StagedFile, lines: readonly ParsedLine[]): Promise<Uint8Array> {
-  const bytes = Uint8Array.from(new TextEncoder().encode(`${file.name}\n${lines.map((l) => l.text).join("\n")}`))
+export async function stage(
+  w: World,
+  file: StagedFile,
+  lines: readonly ParsedLine[],
+): Promise<Uint8Array> {
+  const bytes = Uint8Array.from(
+    new TextEncoder().encode(`${file.name}\n${lines.map((l) => l.text).join('\n')}`),
+  )
   await w.staging.addFile(file, lines, bytes, null)
   return bytes
 }
@@ -86,7 +102,10 @@ export async function allLines(w: World): Promise<ImportLine[]> {
 }
 
 /** The review's snapshot read from the two databases, as the store reads it. */
-export async function snapshotOf(w: World, over: Partial<ReviewSnapshot> = {}): Promise<ReviewSnapshot> {
+export async function snapshotOf(
+  w: World,
+  over: Partial<ReviewSnapshot> = {},
+): Promise<ReviewSnapshot> {
   const accountIds = ACCOUNTS.map((a) => a.id)
   const recorded = await allLines(w)
   const linked = new Map()
@@ -112,11 +131,19 @@ export async function snapshotOf(w: World, over: Partial<ReviewSnapshot> = {}): 
 }
 
 /** Plans an Import of what `refsOf` takes (Import selected by default) over the review as it is now. */
-export async function planned(w: World, refsOf: (review: Review) => string[] = tickedRefs, stamp = '2026-11-20T10:00:00.000Z') {
+export async function planned(
+  w: World,
+  refsOf: (review: Review) => string[] = tickedRefs,
+  stamp = '2026-11-20T10:00:00.000Z',
+) {
   const s = await snapshotOf(w)
   const review = buildReview(s)
   const units = planCommit(review, refsOf(review), 'import', s, stamp)
-  const leaving = leavingRefs(review, s, units.flatMap((u) => u.refs))
+  const leaving = leavingRefs(
+    review,
+    s,
+    units.flatMap((u) => u.refs),
+  )
   const rules = (await w.staging.value<ImportRuleInput[]>('rules')) ?? []
   const left = leftAs(s, [...units.flatMap((u) => u.refs), ...leaving])
   return { s, review, units, extras: { rules, leaving, left }, stamp }

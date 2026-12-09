@@ -48,7 +48,12 @@ export const eur = (cents: number): MoneyAmount => moneyAmount(cents, 2, 'EUR')
 export const amd = (luma: number): MoneyAmount => moneyAmount(luma, 2, 'AMD')
 const STAMP = new Date('2026-10-01T09:00:00.000Z')
 
-export function account(id: ShortId, name: string, currency: string, over: Partial<Account> = {}): Account {
+export function account(
+  id: ShortId,
+  name: string,
+  currency: string,
+  over: Partial<Account> = {},
+): Account {
   return {
     id,
     name,
@@ -258,7 +263,13 @@ export function pdf(
 }
 
 /** A line of Holiday's savings statement on `date`. */
-export function saving(position: number, date: string, cents: number, text: string, balanceCents: number): ParsedLine {
+export function saving(
+  position: number,
+  date: string,
+  cents: number,
+  text: string,
+  balanceCents: number,
+): ParsedLine {
   return {
     source: 'revolut-savings-pdf',
     position,
@@ -303,7 +314,9 @@ export function tid(): UUID {
 /** Pavel's expense of `cents` (negative) from Revolut EUR at a Berlin wall clock, typed, in Groceries. */
 export function expense(cents: number, at: string, over: Partial<Transaction> = {}): Transaction {
   const amount = eur(Math.abs(cents))
-  const categories: CategoryPart[] = [{ category_id: GROCERIES, amount__from: amount, amount__to: amount }]
+  const categories: CategoryPart[] = [
+    { category_id: GROCERIES, amount__from: amount, amount__to: amount },
+  ]
   return {
     id: tid(),
     account_id__from: REVOLUT,

@@ -798,7 +798,9 @@ describe('TransactionsView', () => {
 
     await mountView(`?imported=${stamp}`)
     expect(titles()).toEqual(['from the bank'])
-    const chip = document.querySelector<HTMLButtonElement>('[aria-label^="Remove filter From the import of"]')
+    const chip = document.querySelector<HTMLButtonElement>(
+      '[aria-label^="Remove filter From the import of"]',
+    )
     expect(chip).toBeTruthy()
     expect(chip!.textContent).toContain('From the import of')
 

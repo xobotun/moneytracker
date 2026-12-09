@@ -378,7 +378,9 @@ describe('TagEditDialog', () => {
     button(COLOUR_PRESET_NAMES[colour]!).click()
     await settle()
     expect(look().props('colour')).toBe(colour)
-    const quick = primeIcon(QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!)
+    const quick = primeIcon(
+      QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!,
+    )
     button(iconLabel(quick)).click()
     await settle()
     expect(sameIcon(look().props('icon')!, quick)).toBe(true)

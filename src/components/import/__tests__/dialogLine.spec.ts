@@ -214,9 +214,7 @@ describe('dialogLineOf', () => {
     })
     mocks.pdfjs = fakePdfjs([
       [
-        ...page(1, [
-          pdfRow('Jan 5, 2026', 'Kiosk', { out: '€2.50', balance: '€100.00', sub: [] }),
-        ]),
+        ...page(1, [pdfRow('Jan 5, 2026', 'Kiosk', { out: '€2.50', balance: '€100.00', sub: [] })]),
         run('Revolut Bank UAB', 365, 760, 8),
         run('Account transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
       ].sort(compareRuns),

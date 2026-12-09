@@ -1,12 +1,6 @@
 import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { FormatReader, ReadFile } from './detect'
-import type {
-  BalanceModel,
-  BankState,
-  LineKind,
-  ParsedFile,
-  ParsedLine,
-} from './types'
+import type { BalanceModel, BankState, LineKind, ParsedFile, ParsedLine } from './types'
 
 // papaparse is loaded on first use (dynamic import), like src/sync/csvCodec.ts.
 async function loadPapa() {
@@ -106,7 +100,8 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
     completed: f('Completed Date') || null,
     date: null,
     amount: decimal(f('Amount'), currency, 'Amount', rowNumber),
-    fee: f('Fee') === '' ? moneyAmount(0, 2, currency) : decimal(f('Fee'), currency, 'Fee', rowNumber),
+    fee:
+      f('Fee') === '' ? moneyAmount(0, 2, currency) : decimal(f('Fee'), currency, 'Fee', rowNumber),
     balance: f('Balance') === '' ? null : decimal(f('Balance'), currency, 'Balance', rowNumber),
     kind: kindOf(type, text),
     type,
@@ -145,9 +140,7 @@ export const revolutCsv: FormatReader = {
     })
     if (parsed.errors.length > 0) {
       const e = parsed.errors[0]!
-      throw new Error(
-        `Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 2}: `}${e.message}`,
-      )
+      throw new Error(`Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 2}: `}${e.message}`)
     }
     const lines = parsed.data.map((row, i) => rowToLine(row, i))
     const pockets: string[] = []

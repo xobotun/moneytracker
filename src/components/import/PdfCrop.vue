@@ -27,7 +27,9 @@ async function draw() {
     // `renderArea` copies the bytes itself; only a view onto part of a larger buffer is cut out first.
     const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
     const buffer = (
-      whole ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+      whole
+        ? bytes.buffer
+        : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
     ) as ArrayBuffer
     const drawn = await renderArea(buffer, props.area, await loadPdfjs())
     if (mine !== run) return
@@ -42,8 +44,7 @@ async function draw() {
     // draws at three times the PDF's size, half the canvas's pixels is 1.5 times it (crisp on a 2x
     // screen). The band scrolls sideways where it is wider than its column. One rule for every width.
     drawn.style.width = `${drawn.width / 2}px`
-    drawn.className =
-      'max-w-none rounded-md border border-gray-200 bg-white dark:border-gray-700'
+    drawn.className = 'max-w-none rounded-md border border-gray-200 bg-white dark:border-gray-700'
     host.value?.replaceChildren(drawn)
   } catch (e) {
     // No crop: the raw line beside it says the same in text. The log names no file or value.

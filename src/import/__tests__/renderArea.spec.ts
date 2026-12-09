@@ -18,7 +18,9 @@ function fake(opts: { fail?: boolean } = {}) {
             },
             render: ({ transform }: { transform?: number[] }) => {
               calls.transform = transform ?? []
-              return { promise: opts.fail ? Promise.reject(new Error('draw failed')) : Promise.resolve() }
+              return {
+                promise: opts.fail ? Promise.reject(new Error('draw failed')) : Promise.resolve(),
+              }
             },
           }),
         }),

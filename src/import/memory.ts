@@ -1,13 +1,7 @@
 import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
-import type {
-  Account,
-  ImportRule,
-  Tag,
-  TagDetailValues,
-  Transaction,
-} from '../db/types'
+import type { Account, ImportRule, Tag, TagDetailValues, Transaction } from '../db/types'
 import type { ImportExample } from '../db/repositories/ImportLinesRepository'
 import { mergedNamesByTag } from '../tags/otherNames'
 import { merchantText, textMatch } from './textMatch'

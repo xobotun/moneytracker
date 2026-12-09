@@ -208,7 +208,10 @@ function atOrNull(line: ParsedLine, zone: string): Date | null {
 }
 
 /** The line of a file's per-line product whose balance the file's `first_balance` hint is. */
-export function firstBalanceLine(file: StagedFile, lines: readonly ParsedLine[]): ParsedLine | null {
+export function firstBalanceLine(
+  file: StagedFile,
+  lines: readonly ParsedLine[],
+): ParsedLine | null {
   const after = file.hints.first_balance
   const models = readerOf(file.format)?.balance_models ?? {}
   if (!after) return null
@@ -226,7 +229,8 @@ export function firstBalanceLine(file: StagedFile, lines: readonly ParsedLine[])
 /** The accounts the per-line part's opening may continue: those of its currency whose balance is known then. */
 function liveAccountsIn(s: ReviewSnapshot, currency: string): Account[] {
   return s.accounts.filter(
-    (a) => a.deleted_at_utc === null && a.archived_at_utc === null && a.balance.currency === currency,
+    (a) =>
+      a.deleted_at_utc === null && a.archived_at_utc === null && a.balance.currency === currency,
   )
 }
 
@@ -505,7 +509,11 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
     const copySet = new Set(copies)
     const groups = new Map<string, KeyInput[]>()
     for (const input of inputs) {
-      const id = JSON.stringify([input.account_id, input.line.source, lineKeyOf(input.line, input.zone)])
+      const id = JSON.stringify([
+        input.account_id,
+        input.line.source,
+        lineKeyOf(input.line, input.zone),
+      ])
       groups.set(id, [...(groups.get(id) ?? []), input])
     }
     for (const items of groups.values()) {
@@ -546,7 +554,9 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
     ),
   )
   const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
-  const leftLines = new Map(s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]))
+  const leftLines = new Map(
+    s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]),
+  )
   const none = new Set<string>()
   const holds = holdsInReview(
     keyed,

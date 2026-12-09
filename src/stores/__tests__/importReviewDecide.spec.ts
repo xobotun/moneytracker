@@ -112,7 +112,7 @@ async function ignoreOnly(refs: string[]): Promise<string | null> {
 }
 
 describe('decide stores nothing the review refuses', () => {
-  it('a pick of a row an earlier Import recorded is refused with the review\'s reason, nothing stored', async () => {
+  it("a pick of a row an earlier Import recorded is refused with the review's reason, nothing stored", async () => {
     const m = await h.month()
     // Import selected: the new Lidl line of 3 Nov makes a transaction, recorded on its line.
     await h.store.importSelected()
@@ -200,7 +200,7 @@ describe('decide stores nothing the review refuses', () => {
   })
 })
 
-describe('a pick never silently takes another line\'s row', () => {
+describe("a pick never silently takes another line's row", () => {
   /** Expects `decide` to refuse with `RowTakenTwiceError` naming `holder`; resolves the error. */
   async function refusedFor(ref: string, d: Decision, holder: string): Promise<RowTakenTwiceError> {
     const e = await h.store.decide(ref, d).then(
@@ -215,7 +215,7 @@ describe('a pick never silently takes another line\'s row', () => {
     return taken
   }
 
-  it('a row another line\'s automatic match holds: refused, both lines as before', async () => {
+  it("a row another line's automatic match holds: refused, both lines as before", async () => {
     const m = await h.month()
     // REWE.de adds to Pavel's typed Rewe row on its own.
     expect(rowOf(h.lineOf(m.refs.rewe))).toBe(m.rows.rewe.id)
@@ -234,7 +234,7 @@ describe('a pick never silently takes another line\'s row', () => {
     expect(h.store.error).toBeNull()
   })
 
-  it('a row another line\'s decision holds, though that line is staged later: refused', async () => {
+  it("a row another line's decision holds, though that line is staged later: refused", async () => {
     const m = await h.month()
     // Uber (7 Nov) is decided onto the earlier of its two rows.
     await h.store.decide(m.refs.uber, {
@@ -330,7 +330,7 @@ describe('a pick never silently takes another line\'s row', () => {
     expect(rowOf(h.lineOf(m.refs.nahkauf))).toBe(m.rows.uberEarly.id)
   })
 
-  it('the other side of a transfer another account\'s line adds to is stored', async () => {
+  it("the other side of a transfer another account's line adds to is stored", async () => {
     // Pavel's typed move from Revolut EUR into Rainy day, 8 Nov 09:00.
     const amount = { value: 1500, scale: 2, currency: 'EUR' }
     const transfer = await h.typed(-1500, '2026-11-08 09:00:00', h.ids.savings, {
@@ -616,7 +616,10 @@ describe('pickPreview: what Import would write for a pick, nothing written', () 
     })
     // The bank's line: −100.00 with a 2.00 fee, so 102.00 left the account.
     const [ref] = await dropCurrent(
-      cardPayment('Cash point', '2026-11-12 10:00:30', '-100.00', { Fee: '2.00', Balance: '898.00' }),
+      cardPayment('Cash point', '2026-11-12 10:00:30', '-100.00', {
+        Fee: '2.00',
+        Balance: '898.00',
+      }),
     )
     const before = await heldState()
 
@@ -634,7 +637,7 @@ describe('pickPreview: what Import would write for a pick, nothing written', () 
     expect(await heldState()).toEqual(before)
   })
 
-  it('a line booked at midnight UTC keeps the row\'s time', async () => {
+  it("a line booked at midnight UTC keeps the row's time", async () => {
     const typed = await h.typed(-550, '2026-11-05 13:00:00', h.ids.household)
     // 01:00 in Berlin is 00:00 UTC: a booking with no time of day.
     const [ref] = await dropCurrent(

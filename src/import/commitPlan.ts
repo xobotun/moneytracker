@@ -26,7 +26,18 @@ import { decisionFor } from './decisionLog'
 import { choiceOnLine, keptEditFor } from './keptEdit'
 import { holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
-import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, inTurn, isTransfer, pairOnto, patched, sideOf, writtenOf } from './reviewPatch'
+import {
+  addOptionsFor,
+  addPatch,
+  bankOptionsOf,
+  bridgePatch,
+  inTurn,
+  isTransfer,
+  pairOnto,
+  patched,
+  sideOf,
+  writtenOf,
+} from './reviewPatch'
 import { compareText, mergedLine, resolvedAnswers, setupOf } from './reviewSetup'
 import { feeOf } from './revolutPlan'
 import type {
@@ -112,7 +123,9 @@ export function batchesOf(units: readonly CommitUnit[], maxBatch = MAX_BATCH): C
       lines += size(u)
     }
     batches.push(current)
-    const fits = batches.every((b) => b.length === 1 || b.reduce((x, u) => x + size(u), 0) <= maxBatch)
+    const fits = batches.every(
+      (b) => b.length === 1 || b.reduce((x, u) => x + size(u), 0) <= maxBatch,
+    )
     // With a target of one line every batch is one unit, which always fits.
     if (fits || target <= 1) return batches
   }
@@ -154,7 +167,10 @@ export function leftAs(snapshot: ReviewSnapshot, refs: readonly string[]): Recor
   const { keys } = setupOf(snapshot)
   const idsOf = (ref: string): UUID[] => {
     const found = keys.found.get(ref)
-    const row = found?.kind === 'seen' || found?.kind === 'changed' || found?.kind === 'bridged' ? found.row : null
+    const row =
+      found?.kind === 'seen' || found?.kind === 'changed' || found?.kind === 'bridged'
+        ? found.row
+        : null
     return [keys.keyed.get(ref)?.id, row?.id].filter((id): id is UUID => id !== undefined)
   }
   const out: Record<string, UUID[]> = {}
@@ -193,7 +209,8 @@ function withoutDecisions(s: ReviewSnapshot): ReviewSnapshot {
       const c = l.choice!
       const kept: LineChoice = {}
       if (c.account_id !== undefined) kept.account_id = c.account_id
-      if (c.decision?.kind === 'pocket' || c.decision?.kind === 'account') kept.decision = c.decision
+      if (c.decision?.kind === 'pocket' || c.decision?.kind === 'account')
+        kept.decision = c.decision
       return { ...l, choice: Object.keys(kept).length > 0 ? kept : null }
     }),
   }
@@ -233,10 +250,18 @@ function feePartPut(
   const part = after.find((c) => ids.has(c.category_id) && sameMoney(c.amount__from, fee))
   if (part === undefined) return undefined
   const had = before.find((c) => c.category_id === part.category_id)
-  if (had && sameMoney(had.amount__from, part.amount__from) && sameMoney(had.amount__to, part.amount__to)) {
+  if (
+    had &&
+    sameMoney(had.amount__from, part.amount__from) &&
+    sameMoney(had.amount__to, part.amount__to)
+  ) {
     return undefined
   }
-  return { category_id: part.category_id, amount__from: part.amount__from, amount__to: part.amount__to }
+  return {
+    category_id: part.category_id,
+    amount__from: part.amount__from,
+    amount__to: part.amount__to,
+  }
 }
 
 /**
@@ -298,7 +323,11 @@ function writtenOver(
   if (fee === undefined && priorFee !== undefined) {
     const id = resolve(priorFee.category_id)
     const now = after.find((c) => c.category_id === id)
-    if (now && sameMoney(now.amount__from, priorFee.amount__from) && sameMoney(now.amount__to, priorFee.amount__to)) {
+    if (
+      now &&
+      sameMoney(now.amount__from, priorFee.amount__from) &&
+      sameMoney(now.amount__to, priorFee.amount__to)
+    ) {
       fee = { ...priorFee, category_id: now.category_id }
     }
   }
@@ -361,18 +390,27 @@ export function planCommit(
   const answers = resolvedAnswers(snapshot.answers, resolve)
   const stagedByRef = new Map(snapshot.lines.map((l) => [l.ref, l]))
   const choiceOf = (ref: string) => stagedByRef.get(ref)?.choice ?? null
-  const recordedIds = new Set(snapshot.recorded.filter((r) => r.deleted_at_utc === null).map((r) => r.id as string))
+  const recordedIds = new Set(
+    snapshot.recorded.filter((r) => r.deleted_at_utc === null).map((r) => r.id as string),
+  )
 
   // Rows of Pavel's by id, as the review read them.
   const rows = new Map<string, Transaction>()
-  for (const list of [snapshot.transactions, snapshot.around, snapshot.refundable, ...snapshot.pickable.values()]) {
+  for (const list of [
+    snapshot.transactions,
+    snapshot.around,
+    snapshot.refundable,
+    ...snapshot.pickable.values(),
+  ]) {
     for (const t of list) rows.set(t.id, t)
   }
   for (const leg of snapshot.loneLegs) rows.set(leg.transaction.id, leg.transaction)
   for (const [id, t] of snapshot.linked) rows.set(id, t)
 
   // The fee goes into the fee category, or a new transaction's into "To sort" (design §9.5).
-  const toSortIds = [...toSortIdsOf(snapshot.tags, [...snapshot.newTags, ...review.new_tags], resolve)]
+  const toSortIds = [
+    ...toSortIdsOf(snapshot.tags, [...snapshot.newTags, ...review.new_tags], resolve),
+  ]
   const feeIds = (more: readonly (string | null)[]) =>
     new Set([answers.fee, ...more].filter((id): id is string => id !== null))
 
@@ -390,14 +428,21 @@ export function planCommit(
         ...t.input,
         ...(t.input.parent_id !== undefined ? { parent_id: follow(t.input.parent_id) } : {}),
         ...(d
-          ? { details: { ...d, merchant_id: follow(d.merchant_id) ?? null, default_category_id: follow(d.default_category_id) ?? null } }
+          ? {
+              details: {
+                ...d,
+                merchant_id: follow(d.merchant_id) ?? null,
+                default_category_id: follow(d.default_category_id) ?? null,
+              },
+            }
           : {}),
       },
     }
   }
   const newTagsOf = (l: ReviewLine, writes: readonly BulkWrite[]): NewTagInput[] => {
     const pool = new Map(tagPool)
-    for (const r of l.refs) for (const t of choiceOf(r)?.edit?.newTags ?? []) pool.set(t.id, keptTag(t))
+    for (const r of l.refs)
+      for (const t of choiceOf(r)?.edit?.newTags ?? []) pool.set(t.id, keptTag(t))
     // Each tag after the tags it names (its parent, its default category), which must exist first.
     const out = new Map<string, NewTagInput>()
     const seen = new Set<string>()
@@ -409,7 +454,12 @@ export function planCommit(
       out.set(id, t)
     }
     for (const w of writes) {
-      for (const id of w.op === 'create' ? namedIds(w.input) : w.op === 'update' ? namedIds(w.patch) : []) visit(id)
+      for (const id of w.op === 'create'
+        ? namedIds(w.input)
+        : w.op === 'update'
+          ? namedIds(w.patch)
+          : [])
+        visit(id)
     }
     return [...out.values()]
   }
@@ -430,14 +480,21 @@ export function planCommit(
   /** The line `ref` with what the lines shown as it add: its raw fields, the PDF's extras. */
   const parsedOf = (l: ReviewLine, ref: string): ParsedLine => {
     const own = stagedByRef.get(ref)!.line
-    const lessers = l.merged.filter((r) => keys.bridged.get(r) === ref).map((r) => stagedByRef.get(r)!.line)
+    const lessers = l.merged
+      .filter((r) => keys.bridged.get(r) === ref)
+      .map((r) => stagedByRef.get(r)!.line)
     return mergedLine(own, lessers)
   }
   const record = (
     l: ReviewLine,
     ref: string,
     k: KeyedLine,
-    o: { state: ImportLineState; transaction_id: UUID | null; written: Record<string, unknown> | null; chosen: Chosen },
+    o: {
+      state: ImportLineState
+      transaction_id: UUID | null
+      written: Record<string, unknown> | null
+      chosen: Chosen
+    },
   ): ImportLineWrite => {
     const line = parsedOf(l, ref)
     return {
@@ -459,7 +516,9 @@ export function planCommit(
   }
   /** The pending rows of `pending`'s hold, ended by the line `by` (design §9.4). */
   const replacedBy = (pending: ImportLine, by: UUID): ImportLineWrite[] =>
-    holdRowsOf(pending, snapshot.recorded).map((row) => rowWrite(row, { state: 'replaced', replaced_by: by }))
+    holdRowsOf(pending, snapshot.recorded).map((row) =>
+      rowWrite(row, { state: 'replaced', replaced_by: by }),
+    )
 
   const unitRefs = (l: ReviewLine) => [...new Set([...l.refs, ...l.merged])]
 
@@ -468,7 +527,9 @@ export function planCommit(
     // A line with no account cannot be recorded: it stays in the review.
     if (keyed.every(([, k]) => k === undefined)) return null
     const records = keyed
-      .filter((x): x is readonly [string, KeyedLine] => x[1] !== undefined && !recordedIds.has(x[1].id))
+      .filter(
+        (x): x is readonly [string, KeyedLine] => x[1] !== undefined && !recordedIds.has(x[1].id),
+      )
       .map(([r, k]) =>
         record(l, r, k, {
           state: 'skipped',
@@ -488,7 +549,11 @@ export function planCommit(
     const members = l.refs.map((r, i) => ({ ref: r, k: keyed[i]!, line: parsedOf(l, r) }))
     const head = members[0]!
     const refs = unitRefs(l)
-    const unit = (writes: BulkWrite[], records: ImportLineWrite[], outcome: CommitUnit['outcome']): CommitUnit => ({
+    const unit = (
+      writes: BulkWrite[],
+      records: ImportLineWrite[],
+      outcome: CommitUnit['outcome'],
+    ): CommitUnit => ({
       refs,
       writes,
       records,
@@ -512,7 +577,11 @@ export function planCommit(
           }),
         )
         const combined = choiceOf(l.ref)?.combine !== undefined
-        return unit([{ op: 'create', id: p.id, input: p.input }], records, members.length > 1 && !combined ? 'pair' : 'created')
+        return unit(
+          [{ op: 'create', id: p.id, input: p.input }],
+          records,
+          members.length > 1 && !combined ? 'pair' : 'created',
+        )
       }
       case 'add': {
         const row = rows.get(p.transaction_id)
@@ -521,7 +590,10 @@ export function planCommit(
         // own side, worked out as the review worked out the write (`pairOnto`).
         const d = choiceOf(l.ref)?.decision
         const legs =
-          row !== undefined && isTransfer(row) && members.length === 2 && members[0]!.k.account_id !== members[1]!.k.account_id
+          row !== undefined &&
+          isTransfer(row) &&
+          members.length === 2 &&
+          members[0]!.k.account_id !== members[1]!.k.account_id
             ? pairOnto(
                 row,
                 [
@@ -531,15 +603,24 @@ export function planCommit(
                 {
                   merchant: l.guess?.merchant.value ?? null,
                   feeCategory: answers.fee,
-                  ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === p.transaction_id ? d : null),
-                  note: keptEditFor(choiceOf(l.ref), l.ref, l.refs)?.input.description__user ?? null,
+                  ...bankOptionsOf(
+                    d !== undefined &&
+                      'transaction_id' in d &&
+                      d.transaction_id === p.transaction_id
+                      ? d
+                      : null,
+                  ),
+                  note:
+                    keptEditFor(choiceOf(l.ref), l.ref, l.refs)?.input.description__user ?? null,
                 },
               ).each
             : null
         const records = members.map((m, i) => {
           const own = legs?.[i]?.patch ?? p.patch
           const before = legs?.[i]?.before ?? row
-          const fee = own.categories ? feePartPut(own.categories, before?.categories ?? [], m.line, ids) : undefined
+          const fee = own.categories
+            ? feePartPut(own.categories, before?.categories ?? [], m.line, ids)
+            : undefined
           const written = writtenByPatch(own)
           if (fee) written.fee_part = fee
           return record(l, m.ref, m.k, {
@@ -550,8 +631,14 @@ export function planCommit(
           })
         })
         const transfer =
-          (row !== undefined && isTransfer(row)) || 'account_id__from' in p.patch || 'account_id__to' in p.patch
-        return unit([{ op: 'update', id: p.transaction_id, patch: p.patch }], records, transfer ? 'pair' : 'added')
+          (row !== undefined && isTransfer(row)) ||
+          'account_id__from' in p.patch ||
+          'account_id__to' in p.patch
+        return unit(
+          [{ op: 'update', id: p.transaction_id, patch: p.patch }],
+          records,
+          transfer ? 'pair' : 'added',
+        )
       }
       case 'complete': {
         const pending = l.recorded!
@@ -573,7 +660,11 @@ export function planCommit(
           written,
           chosen: { outcome: 'complete', transaction_id: p.transaction_id, by },
         })
-        return unit([{ op: 'update', id: p.transaction_id, patch }], [done, ...replacedBy(pending, head.k.id)], 'completed')
+        return unit(
+          [{ op: 'update', id: p.transaction_id, patch }],
+          [done, ...replacedBy(pending, head.k.id)],
+          'completed',
+        )
       }
       case 'record': {
         const seen = l.recorded!
@@ -601,7 +692,9 @@ export function planCommit(
           replaced_by: seen.replaced_by,
         }
         const writes: BulkWrite[] =
-          p.patch === null || p.transaction_id === null ? [] : [{ op: 'update', id: p.transaction_id, patch: p.patch }]
+          p.patch === null || p.transaction_id === null
+            ? []
+            : [{ op: 'update', id: p.transaction_id, patch: p.patch }]
         return unit(writes, [again], 'recorded')
       }
       case 'replace': {
@@ -624,7 +717,11 @@ export function planCommit(
           chosen: { outcome: 'delete', transaction_id: p.transaction_id, by },
         })
         // The pending row is marked so no later line completes it: replaced by the reverted line.
-        return unit([{ op: 'delete', id: p.transaction_id }], [reverted, ...replacedBy(pending, head.k.id)], 'deleted')
+        return unit(
+          [{ op: 'delete', id: p.transaction_id }],
+          [reverted, ...replacedBy(pending, head.k.id)],
+          'deleted',
+        )
       }
     }
   }
@@ -646,12 +743,15 @@ export function planCommit(
     for (const ref of l.merged) {
       const d = choiceOf(ref)?.decision
       const chosen =
-        d?.kind === 'completed_by' && 'ref' in d && (keys.maybeHeld.get(ref) ?? []).some((c) => 'ref' in c && c.ref === d.ref)
+        d?.kind === 'completed_by' &&
+        'ref' in d &&
+        (keys.maybeHeld.get(ref) ?? []).some((c) => 'ref' in c && c.ref === d.ref)
           ? d.ref
           : undefined
       const done = keys.held.get(ref) ?? chosen
       const k = keys.keyed.get(ref)
-      if (done === undefined || !l.refs.includes(done) || k === undefined || keys.bridged.has(ref)) continue
+      if (done === undefined || !l.refs.includes(done) || k === undefined || keys.bridged.has(ref))
+        continue
       const member = u.records.find((r) => r.id === keys.keyed.get(done)?.id)
       if (member === undefined || u.records.some((r) => r.id === k.id)) continue
       const tx = member.transaction_id
@@ -672,7 +772,9 @@ export function planCommit(
   const planned: Planned[] = []
   for (const l of lines) {
     const by: Chosen['by'] =
-      mode === 'ignore' || byPavel(l) || ((l.group === 'waits' || l.group === 'seen') && !l.bridged) ? 'pavel' : 'app'
+      mode === 'ignore' || byPavel(l) || ((l.group === 'waits' || l.group === 'seen') && !l.bridged)
+        ? 'pavel'
+        : 'app'
     const u = mode === 'ignore' ? ignoreUnit(l, by) : importUnit(l, by)
     if (u !== null) planned.push({ l, unit: withHeld(u, l, by), by })
   }
@@ -721,7 +823,9 @@ export function planCommit(
     const patch = bridgePatch(line, own.line_at, seenRow, before, answers.fee)
     base.unit.writes[at] = { ...write, patch: { ...write.patch, ...patch } }
     const written = writtenByPatch(patch)
-    const fee = patch.categories ? feePartPut(patch.categories, before.categories, line, feeIds([])) : undefined
+    const fee = patch.categories
+      ? feePartPut(patch.categories, before.categories, line, feeIds([]))
+      : undefined
     if (fee) written.fee_part = fee
     base.unit.records.push(
       record(b.l, b.l.ref, own, {
@@ -732,7 +836,8 @@ export function planCommit(
       }),
     )
     base.unit.refs.push(...b.unit.refs.filter((r) => !base.unit.refs.includes(r)))
-    for (const t of b.unit.newTags) if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
+    for (const t of b.unit.newTags)
+      if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
   }
 
   /** The account and side the unit's line writes on its row (`<account>|from`, `<account>|to`). */
@@ -764,7 +869,9 @@ export function planCommit(
     const options = addOptionsFor(line, keys.keyed.get(o.l.ref)!.line_at, {
       merchant: o.l.guess?.merchant.value ?? null,
       feeCategory: answers.fee,
-      ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null),
+      ...bankOptionsOf(
+        d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null,
+      ),
       note: keptEditFor(choice, o.l.ref, o.l.refs)?.input.description__user ?? null,
       // The base unit's line is the far account's own: it bounds that side.
       farBound: true,
@@ -773,12 +880,15 @@ export function planCommit(
     const { patch, before } = joined.each[0]!
     base.unit.writes[at] = { ...write, patch: joined.patch }
     const written = writtenByPatch(patch)
-    const fee = patch.categories ? feePartPut(patch.categories, before.categories, line, feeIds([])) : undefined
+    const fee = patch.categories
+      ? feePartPut(patch.categories, before.categories, line, feeIds([]))
+      : undefined
     if (fee) written.fee_part = fee
     const [own, ...rest] = o.unit.records
     base.unit.records.push({ ...own!, written: json(written) }, ...rest)
     base.unit.refs.push(...o.unit.refs.filter((r) => !base.unit.refs.includes(r)))
-    for (const t of o.unit.newTags) if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
+    for (const t of o.unit.newTags)
+      if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
     return true
   }
 
@@ -794,7 +904,9 @@ export function planCommit(
     // The side money leaves goes first: the row takes its summary and its moment first, as a
     // pair takes its out line's.
     const leaves = (p: Planned) => sideOf(parsedOf(p.l, p.l.ref)) === 'from'
-    const others = group.filter((p) => !seenThroughBridge(p)).sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
+    const others = group
+      .filter((p) => !seenThroughBridge(p))
+      .sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
     const base = others[0] ?? group[0]!
     // Lines adding to other sides of one transfer (the two legs of a transfer Pavel typed) are one
     // unit. Two units on one side come only from Pavel's own choices: those are refused.

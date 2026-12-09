@@ -336,9 +336,11 @@ export type TagLink = Pick<Tag, 'id' | 'merged_into_id' | 'deleted_at_utc'>
  * with them, and leaves out the new tags the table already holds.
  */
 export async function tagLinksIn(ex: SqlExecutor): Promise<TagLink[]> {
-  const rows = await ex.exec<{ id: string; merged_into_id: string | null; deleted_at_utc: string | null }>(
-    'SELECT id, merged_into_id, deleted_at_utc FROM tags',
-  )
+  const rows = await ex.exec<{
+    id: string
+    merged_into_id: string | null
+    deleted_at_utc: string | null
+  }>('SELECT id, merged_into_id, deleted_at_utc FROM tags')
   return rows.map((r) => ({
     id: shortIdFromColumn(r.id),
     merged_into_id: shortIdFromNullableColumn(r.merged_into_id),
