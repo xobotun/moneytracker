@@ -58,7 +58,7 @@ import {
   type ReviewSnapshot,
 } from '@/import/review'
 import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
-import { isTransfer, patched, rowChange } from '@/import/reviewPatch'
+import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
@@ -1504,14 +1504,21 @@ export const useImportStore = defineStore('import', () => {
         written.filter((u) => outcomes.includes(u.outcome)).length
       // What each add changed of Pavel's own amounts on his row (the rows as the review read them).
       const before = rowsOf(s)
-      const changeOf = (u: CommitUnit) => {
-        const changes = u.writes.map((w) => {
+      const changeOf = (u: CommitUnit): RowChange => {
+        const changes = u.writes.flatMap((w) => {
           const row = w.op === 'update' ? before.get(w.id) : undefined
-          return row === undefined || w.op !== 'update' ? null : rowChange(row, w.patch)
+          return row === undefined || w.op !== 'update' ? [] : [rowChange(row, w.patch)]
         })
-        return changes.includes('total') ? 'total' : changes.includes('parts') ? 'parts' : null
+        const total = changes.some((c) => c.total)
+        return {
+          total,
+          parts: !total && changes.some((c) => c.parts),
+          time: changes.some((c) => c.time),
+        }
       }
-      const adds = written.filter((u) => u.outcome === 'added' || u.outcome === 'recorded')
+      const adds = written
+        .filter((u) => u.outcome === 'added' || u.outcome === 'recorded')
+        .map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
         stamp,
@@ -1520,8 +1527,9 @@ export const useImportStore = defineStore('import', () => {
         created: counted('created'),
         pairs: counted('pair'),
         added: counted('added', 'recorded'),
-        added_total: adds.filter((u) => changeOf(u) === 'total').length,
-        added_parts: adds.filter((u) => changeOf(u) === 'parts').length,
+        added_total: adds.filter((c) => c.total).length,
+        added_parts: adds.filter((c) => c.parts).length,
+        added_time: adds.filter((c) => c.time).length,
         completed: counted('completed', 'deleted'),
         ignored: counted('ignored'),
         not_again: leaving.length,
@@ -2163,11 +2171,11 @@ export const useImportStore = defineStore('import', () => {
     snapshot.value === null ? new Map<string, Transaction>() : rowsOf(snapshot.value),
   )
   /**
-   * What the review line `line` changes of Pavel's own amounts on the row it adds to (`rowChange`):
-   * its total, only its parts (the fee split off), or nothing (null, also for a line that adds to
-   * no row), so the page never says "nothing of yours changes" when something does.
+   * What the review line `line` changes of Pavel's own row it adds to (`rowChange`): its total,
+   * only its parts (the fee split off), its time; null for a line that adds to no row. The page
+   * never says "nothing of yours changes" when something does.
    */
-  function rowChangeOf(line: ReviewLine): 'total' | 'parts' | null {
+  function rowChangeOf(line: ReviewLine): RowChange | null {
     const p = line.proposal
     if (p?.action !== 'add') return null
     const row = rowsNow.value.get(p.transaction_id)

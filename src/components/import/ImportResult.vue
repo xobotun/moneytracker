@@ -85,6 +85,7 @@ const outcomes = computed(() => {
           of: r.added,
           total: r.added_total,
           parts: r.added_parts,
+          time: r.added_time,
           past: true,
         }) ?? 'nothing of yours changed'
       }`,

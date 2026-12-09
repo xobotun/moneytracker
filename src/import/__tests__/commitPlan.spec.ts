@@ -910,22 +910,29 @@ describe('planCommit: fees', () => {
     expect(bank.records[0]!.written).not.toHaveProperty('fee_part')
   })
 
-  it('what an add changes of his own amounts: the total, only the parts, or nothing (call 5)', () => {
+  it('what an add changes of his own row: the total, only the parts, the time, or nothing (call 5)', () => {
+    const NOTHING = { total: false, parts: false, time: false }
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
-    const changeOn = (row: Transaction) => {
-      const update = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [row] }).units)
+    const changeOn = (row: Transaction, l = line) => {
+      const update = only(commit({ lines: [staged(CSV_FILE, l)], transactions: [row] }).units)
         .writes[0] as { patch: TransactionUpdateInput }
       return rowChange(row, update.patch)
     }
     // The till's price: the fee is added and the total rises; what left the account: the fee splits off.
-    expect(changeOn(expense(-1478, '2026-11-07 18:30:00'))).toBe('total')
-    expect(changeOn(expense(-1493, '2026-11-07 18:30:00'))).toBe('parts')
+    expect(changeOn(expense(-1478, '2026-11-07 18:30:00'))).toEqual({ ...NOTHING, total: true })
+    expect(changeOn(expense(-1493, '2026-11-07 18:30:00'))).toEqual({ ...NOTHING, parts: true })
     // His fee part already there: only the bank's data and the seconds, nothing of his.
     expect(
       changeOn(
         expense(-1493, '2026-11-07 18:30:00', { categories: parts([GROCERIES, 1478], [FEES, 15]) }),
       ),
-    ).toBeNull()
+    ).toEqual(NOTHING)
+    // A typed minute the bank's moment falls just before: the minute moves, as the picker shows it.
+    const early = csv(0, '2026-11-07 18:30:40', -1493, 'Corner Shop')
+    expect(changeOn(expense(-1493, '2026-11-07 18:31:00'), early)).toEqual({
+      ...NOTHING,
+      time: true,
+    })
     // A paid foreign side the row lacked is filled in, not his amount changed.
     const abroad = pdf(
       0,
@@ -942,7 +949,19 @@ describe('planCommit: fees', () => {
       commit({ files: [pdfFile()], lines: [staged(PDF_FILE, abroad)], transactions: [row] }).units,
     ).writes[0] as { patch: TransactionUpdateInput }
     expect(filled.patch.amount__to).toEqual(usd(1700))
-    expect(rowChange(row, filled.patch)).toBeNull()
+    expect(rowChange(row, filled.patch)).toEqual(NOTHING)
+    // A row with a date only (stored at noon) that takes a real time has its time changed, even
+    // within noon's minute (call-188's time source `date`).
+    const dated = {
+      ...expense(-1493, '2026-11-07 12:00:00'),
+      transaction_at_source: 'date' as unknown as Transaction['transaction_at_source'],
+    }
+    expect(
+      rowChange(dated, {
+        transaction_at: wall('2026-11-07 12:00:20'),
+        transaction_at_source: 'bank',
+      }),
+    ).toEqual({ ...NOTHING, time: true })
   })
 })
 
@@ -2833,6 +2852,14 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       expect(writes.some((w) => w.id === row.id)).toBe(false)
       expect(createdBetween(writes)).toEqual([`${REVOLUT} → null`, `null → ${JOINT}`].sort())
     }
+    // The decision log: both legs chosen by Pavel, over the app's proposal to add to his row.
+    const records = commit(snap).units.flatMap((u) => u.records)
+    expect(
+      records.map((r) => [r.account_id, r.decision[0]!.proposed.outcome, r.decision[0]!.chosen]),
+    ).toEqual([
+      [REVOLUT, 'add', { outcome: 'create', transaction_id: expect.any(String), by: 'pavel' }],
+      [JOINT, 'add', { outcome: 'create', transaction_id: expect.any(String), by: 'pavel' }],
+    ])
   })
 
   it('legs that name each other’s account by an identifier split into an expense and an income too, never two transfers (call 343)', () => {

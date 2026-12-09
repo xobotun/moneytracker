@@ -457,6 +457,8 @@ export interface CommitResult {
   added_total: number
   /** Of `added`, the rows whose fee became a part of its own while the total stayed. */
   added_parts: number
+  /** Of `added`, the rows whose time moved to the bank's (another day or minute; a date-only row given a time). */
+  added_time: number
   completed: number
   ignored: number
   not_again: number

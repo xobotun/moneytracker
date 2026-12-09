@@ -61,26 +61,33 @@ function onHowMany(n: number, of: number): string {
 }
 
 /**
- * What lines adding to Pavel's rows change of his own amounts (call 5, confirmed by Pavel on
- * 2026-11-29): `total` rows whose total changes to match the bank (the fee added as a part of its
- * own, the bank's amount used), `parts` rows whose fee only becomes a part of its own, of `of`
- * rows; `past` for what an Import did. Null when nothing of his changes: only then may the page
- * say so.
+ * What lines adding to Pavel's rows change of his own rows (call 5, confirmed by Pavel on
+ * 2026-11-29; the picker's "Nothing of yours changes." rule): `total` rows whose total changes to
+ * match the bank (the fee added as a part of its own, the bank's amount used), `parts` rows whose
+ * fee only becomes a part of its own, `time` rows whose time moves to the bank's, of `of` rows;
+ * `past` for what an Import did. Null when nothing of his changes: only then may the page say so.
  */
 export function rowChangeWords(o: {
   of: number
   total: number
   parts: number
+  time: number
   past?: boolean
 }): string | null {
-  const total = o.past ? 'total changed to match the bank' : 'total changes to match the bank'
-  const fee = o.past ? 'fee became a part of its own' : 'fee becomes a part of its own'
-  if (o.of === 1) return o.total > 0 ? `its ${total}` : o.parts > 0 ? `its ${fee}` : null
+  const changes = o.past ? 'changed' : 'changes'
   const said = [
-    o.total > 0 ? `${onHowMany(o.total, o.of)} the ${total}` : null,
-    o.parts > 0 ? `${onHowMany(o.parts, o.of)} the ${fee}` : null,
-  ].filter((w) => w !== null)
-  return said.length === 0 ? null : said.join(', and ')
+    o.total > 0 ? ([o.total, `total ${changes} to match the bank`] as const) : null,
+    o.parts > 0
+      ? ([o.parts, `fee ${o.past ? 'became' : 'becomes'} a part of its own`] as const)
+      : null,
+    o.time > 0 ? ([o.time, `time ${changes} to match the bank`] as const) : null,
+  ]
+    .filter((w) => w !== null)
+    .map(([n, what]) => (o.of === 1 ? `its ${what}` : `${onHowMany(n, o.of)} the ${what}`))
+  if (said.length === 0) return null
+  return said.length === 1
+    ? said[0]!
+    : `${said.slice(0, -1).join(', ')}, and ${said[said.length - 1]}`
 }
 
 /**
@@ -90,7 +97,7 @@ export function rowChangeWords(o: {
  */
 export function groupAbout(
   group: ReviewGroup,
-  changes: { of: number; total: number; parts: number },
+  changes: { of: number; total: number; parts: number; time: number },
 ): string {
   const changed = group === 'adds' ? rowChangeWords(changes) : null
   return changed === null

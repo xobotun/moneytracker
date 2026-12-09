@@ -58,8 +58,9 @@ function aboutOf(group: ReviewGroup, lines: readonly ReviewLine[]): string {
   const changes = lines.map((l) => store.rowChangeOf(l))
   return groupAbout(group, {
     of: lines.length,
-    total: changes.filter((c) => c === 'total').length,
-    parts: changes.filter((c) => c === 'parts').length,
+    total: changes.filter((c) => c?.total === true).length,
+    parts: changes.filter((c) => c?.parts === true).length,
+    time: changes.filter((c) => c?.time === true).length,
   })
 }
 

@@ -149,23 +149,26 @@ describe('ReviewList', () => {
       'Each is a row you typed: the line adds the bank’s data to it, and nothing of yours changes.',
     )
     // His rows of two card payments with a fee of 0.15: one holds the till's price (the fee is
-    // added, the total rises to what left the account), one holds what left it (the fee splits off).
+    // added, the total rises to what left the account), one holds what left it (the fee splits off);
+    // and a kiosk payment typed at 12:01 that the bank made at 12:00:40 (its minute moves).
     await h.typed(-1493, '2026-11-12 12:00:00', h.ids.groceries)
     await h.typed(-1508, '2026-11-13 12:00:00', h.ids.groceries)
+    await h.typed(-999, '2026-11-14 12:01:00', h.ids.groceries)
     const file = await h.drop(
       csv(
         cardPayment('Corner Shop', '2026-11-12 12:00:00', '-14.93', { Fee: '0.15' }),
         cardPayment('Bakery', '2026-11-13 12:00:00', '-14.93', { Fee: '0.15' }),
+        cardPayment('Kiosk', '2026-11-14 12:00:40', '-9.99'),
       ),
       'fees.csv',
     )
     h.tick()
     await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
     await settle()
-    for (const ref of [`${file.id}:0`, `${file.id}:1`])
+    for (const ref of [`${file.id}:0`, `${file.id}:1`, `${file.id}:2`])
       expect(h.lineOf(ref)).toMatchObject({ group: 'adds', proposal: { action: 'add' } })
     expect(aboutAdds()).toBe(
-      'Each is a row you typed: the line adds the bank’s data to it; on 1 of them the total changes to match the bank, and on 1 of them the fee becomes a part of its own.',
+      'Each is a row you typed: the line adds the bank’s data to it; on 1 of them the total changes to match the bank, on 1 of them the fee becomes a part of its own, and on 1 of them the time changes to match the bank.',
     )
     w.unmount()
   })
