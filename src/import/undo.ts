@@ -26,6 +26,7 @@ import type {
   TransactionsRepository,
   TransactionUpdateInput,
 } from '../db/repositories/TransactionsRepository'
+import { withoutKeptEdit } from './keptEdit'
 import { tagResolver } from './reviewSetup'
 import type { StagedLine } from './types'
 
@@ -185,9 +186,11 @@ async function assertHeldIn(tx: SqlExecutor, last: LastCommit): Promise<void> {
  *
  * Then, in one transaction of the staging database, if the record is still the one undone: the
  * lines go back into the review with their choices (kept edits' tag ids followed through merges),
- * except a removed file's; each file gets back its marker (only that: answers given since stay);
- * the import lines the Import added to the files' `left_lines` are taken out; the record is
- * cleared. A failure there comes back as `stagingError`: the import is undone all the same.
+ * except a removed file's, and a kept edit made with a removed file's line goes, with the tick
+ * keeping it gave (`withoutKeptEdit`); each file gets back its marker (only that: answers given
+ * since stay); the import lines the Import added to the files' `left_lines` are taken out; the
+ * record is cleared. A failure there comes back as `stagingError`: the import is undone all the
+ * same.
  */
 export async function undoImport(
   deps: UndoDeps,
@@ -233,6 +236,7 @@ export async function undoImport(
         tx,
         kept.files,
         kept.lines.map((l) => withEditFollowed(l, redirects)),
+        withoutKeptEdit,
       )
       await deps.staging.forgetLeftIn(tx, new Map(kept.left.map((l): [UUID, UUID[]] => [l.file_id, l.ids])))
       await deps.staging.setLastCommitIn(tx, null)

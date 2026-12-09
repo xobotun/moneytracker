@@ -2998,7 +2998,71 @@ describe('useImportStore: a kept edit applies only to the lines it was made for 
     expect((await categoriesByAmount()).get(1734)).toBe(HOUSEHOLD)
   })
 
-  it('Keep for import stamps the lines the edit was made for: a line alone, a group, a copy', async () => {
+  it('Undo of a group’s Import after one of its files was removed gives the line left back unticked, without the edit', async () => {
+    // No rule knows nahkauf: alone, each line is incomplete and waits, unticked.
+    const a = await dropAnswered('a.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
+    const b = await dropAnswered('b.csv', pay('nahkauf', '2026-01-03 12:00:00', '-4.01'))
+    const [first, second] = [refOf(a, 0), refOf(b, 0)]
+    await combineAndKeep([first, second])
+    const imported = await store.importSelected()
+    expect(await amounts()).toEqual([1600])
+    await store.removeFile(b.id)
+
+    await store.undoLast(imported.stamp!)
+    expect(await amounts()).toEqual([])
+    // Only the first line comes back (the second's file is gone): its group's edit and the tick
+    // keeping it gave do not.
+    expect(store.staged.map((l) => l.ref)).toEqual([first])
+    expect(choiceOf(first)).toEqual({ combine: first })
+    expect(lineOf(first)).toMatchObject({
+      refs: [first],
+      group: 'waits',
+      ticked: false,
+      proposal: { action: 'create', input: { amount__from: EUR(1199) } },
+    })
+    // It does not go into "To sort" by a tick Pavel gave the group's edit.
+    await store.importSelected()
+    expect(await amounts()).toEqual([])
+  })
+
+  it('Keep for import on a pair stamps both its lines, and the pair goes in with the edit, also after a reload', async () => {
+    const at = '2026-01-05 09:00:00'
+    const move = (product: string, amount: string) =>
+      row({
+        Type: 'Transfer',
+        Product: product,
+        Description: 'To EUR Rainy day',
+        'Started Date': at,
+        'Completed Date': at,
+        Amount: amount,
+      })
+    const file = await drop('jan.csv', move('Current', '-100.00'), move('Deposit', '100.00'))
+    await store.answerPart(file.id, CURRENT, { account_id: REVOLUT })
+    await store.answerPart(file.id, 'revolut-csv|Deposit|EUR|Rainy day', { account_id: RAINY })
+    await store.answerPrompt({ kind: 'transfer_category' }, OWN_MOVES)
+    const [out, into] = [refOf(file, 0), refOf(file, 1)]
+    expect(lineOf(out)).toMatchObject({ refs: [out, into], group: 'pair' })
+
+    const edit = editOf(lineOf(out), OWN_MOVES, { description__user: 'for the rainy day' })
+    await store.keep(out, edit, NO_ALSO)
+    expect(choiceOf(out)?.edit_refs).toEqual([out, into])
+    const kept = {
+      refs: [out, into],
+      proposal: { action: 'create', input: { description__user: 'for the rainy day' } },
+    }
+    expect(lineOf(out)).toMatchObject(kept)
+
+    store.$dispose()
+    store = await reloaded()
+    expect(lineOf(out)).toMatchObject(kept)
+    await store.importSelected()
+    const written = await allTransactions()
+    expect(written.map((t) => [t.account_id__from, t.account_id__to, t.description__user])).toEqual([
+      [REVOLUT, RAINY, 'for the rainy day'],
+    ])
+  })
+
+  it('Keep for import stamps the lines the edit was made for: a line alone, and a copy for its own line', async () => {
     const [first, second] = await twoLidls()
     await store.keep(first, editOf(lineOf(first), HOUSEHOLD), { applyToOthers: true, always: false })
     expect(choiceOf(first)?.edit_refs).toEqual([first])

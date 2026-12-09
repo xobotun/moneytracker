@@ -996,12 +996,15 @@ export class ImportStagingRepository {
    * else of a file changes, so what the user changed in the review since stays. The lines come back with their choices; a line
    * already staged is kept as it is. A file removed since cannot come back
    * without its bytes: its lines are left out, and dropping the file again
-   * stages them again.
+   * stages them again. With `madeWithGone`, the choice of each line put back whose kept edit was
+   * made with a line of a file no longer on the device (`LineChoice.edit_refs`) is changed by it:
+   * that edit can never be used again.
    */
   async restoreIn(
     tx: SqlExecutor,
     files: readonly FileMarker[],
     lines: readonly StagedLine[],
+    madeWithGone?: (choice: LineChoice | null) => LineChoice | null,
   ): Promise<void> {
     if (files.length > 0) {
       await tx.run(
@@ -1026,6 +1029,16 @@ export class ImportStagingRepository {
       ])
     }
     if (lines.length === 0) return
+    let put = lines
+    if (madeWithGone !== undefined) {
+      const rows = await tx.exec<{ id: string }>('SELECT id FROM import_staged_files')
+      const onDevice = new Set(rows.map((r) => r.id))
+      // Refs are `<file id>:<position>` (`addFileIn`).
+      const gone = (ref: string) => !onDevice.has(ref.slice(0, ref.lastIndexOf(':')))
+      put = lines.map((l) =>
+        l.choice?.edit_refs?.some(gone) === true ? { ...l, choice: madeWithGone(l.choice) } : l,
+      )
+    }
     await tx.run(
       `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
        SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
@@ -1034,7 +1047,7 @@ export class ImportStagingRepository {
        FROM json_each(?) AS l
        WHERE json_extract(l.value, '$.file_id') IN (SELECT id FROM import_staged_files)
        ON CONFLICT (ref) DO NOTHING`,
-      [linesParameter(lines)],
+      [linesParameter(put)],
     )
   }
 

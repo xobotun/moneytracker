@@ -34,7 +34,7 @@ import {
   type CommitUnit,
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
-import { keptEditFor } from '@/import/keptEdit'
+import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
 import { chooseZone, DEFAULT_ZONE, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
@@ -124,7 +124,8 @@ import { useTransactionsStore } from './transactions'
 // apart, a line imported or removed, another tab); so do this store's dialog draft and "Apply to
 // others".
 // Combine and Split up take the kept edits of the lines they regroup out (`regrouped`), and so
-// does Remove file for an edit made with a line of the file (`removeFile`); Keep for import and
+// do Remove file and Undo for an edit made with a line of a file no longer on the device
+// (`removeFile`, `restoreIn`, `withoutKeptEdit`); Keep for import and
 // Save now keep an edit only while staging still has its line in the group this tab showed
 // (`keepEdit`).
 //
@@ -429,13 +430,7 @@ const patchOf =
  * takes `patch`.
  */
 function regrouped(choice: LineChoice | null, patch: Partial<LineChoice>): LineChoice | null {
-  if (choice?.edit === undefined) return withChoice(choice, patch)
-  return withChoice(choice, {
-    ...patch,
-    edit: undefined,
-    edit_refs: undefined,
-    ...(choice.ticked === true ? { ticked: undefined } : {}),
-  })
+  return withChoice(withoutKeptEdit(choice), patch)
 }
 
 /** Whether two "Combine into one" groups (`StagedGroup`) are one: the same first line and lines. */
@@ -1772,12 +1767,12 @@ export const useImportStore = defineStore('import', () => {
    * Takes the file off the device with its lines still in review; the lines recorded and the
    * transactions stay. A kept edit of another file's line that was made with one of its lines (a
    * group or a pair across the two files) goes, in the same staging transaction, with the tick
-   * keeping it gave (`regrouped`): it can never be used again, and the lines left are proposed
-   * afresh, as after Split up.
+   * keeping it gave (`withoutKeptEdit`): it can never be used again, and the lines left are
+   * proposed afresh, as after Split up.
    */
   function removeFile(id: UUID): Promise<void> {
     return exclusive(async () => {
-      await staging().removeFile(id, (now) => regrouped(now, {}))
+      await staging().removeFile(id, withoutKeptEdit)
       readErrors.delete(id)
       await rebuild()
       await readDeviceFiles()

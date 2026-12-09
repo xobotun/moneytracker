@@ -44,3 +44,16 @@ export function choiceFor(
   const { edit: _stale, edit_refs: _made, ...rest } = choice
   return rest
 }
+
+/**
+ * `choice` without its kept edit and the tick keeping it gave (an untick stays): what is left of a
+ * line whose edit is not to be used again (Combine, Split up; a line of the edit's gone for good),
+ * the line proposed afresh. A choice with no edit is given back as it is; null when nothing is
+ * left.
+ */
+export function withoutKeptEdit(choice: LineChoice | null): LineChoice | null {
+  if (choice === null || choice.edit === undefined) return choice
+  const { edit: _edit, edit_refs: _made, ...rest } = choice
+  if (rest.ticked === true) delete rest.ticked
+  return Object.keys(rest).length === 0 ? null : rest
+}
