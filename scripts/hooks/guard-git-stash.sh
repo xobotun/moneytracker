@@ -4,7 +4,8 @@
 # target of a `cd` in the same command) is under .claude/worktrees/: every worktree shares one
 # stash, so a stash or pop in one can take another session's work.
 # A deny prints the PreToolUse deny JSON and exits 0; an allow prints nothing.
-# Chained commands and prefixes (`sudo`, `time`, `nohup`, `env`, VAR=value) are seen; `xargs` and
+# Commands are split by `segments.awk` (quote- and heredoc-aware), so a mention inside quotes or a
+# heredoc body is not a run. Chained commands and prefixes (`sudo`, `time`, `nohup`, `env`, VAR=value) are seen; `xargs` and
 # `bash -c '...'` are known gaps; `git -C dir stash` is read with its dir.
 set -uo pipefail
 
@@ -47,8 +48,7 @@ while IFS= read -r segment; do
       *) stashing=1 ;;
     esac
   fi
-done < <(printf '%s\n' "$command" | sed -E 's/(&&|\|\||[;|&(){}`])/\
-/g')
+done < <(printf '%s' "$command" | awk -f "$(dirname "$0")/segments.awk")
 
 [ "$stashing" -eq 1 ] && [ "$where_in" -eq 1 ] || exit 0
 

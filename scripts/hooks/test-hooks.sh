@@ -72,6 +72,19 @@ for c in 'npm run build' 'npm test' 'npm run type-check -- --force' 'npm ls --al
   check "$npm_hook" allow "$tmp/linked" "$c"
 done
 
+# only a mention: quoted arguments and heredoc bodies are not a run
+for c in 'grep -rn "npm ci" docs/' "rg 'npm i' src" 'echo "run npm install later"' \
+  'git commit -m "docs: never npm install in a worktree"' 'echo "a; npm ci"' "echo 'x && npm install'" \
+  $'git commit -m "first line\nnpm install"' $'cat <<\'EOF\'\nnpm install\nEOF' \
+  $'cat <<-EOF\n\tnpm ci\n\tEOF' $'cat <<EOF | grep x\nnpm ci\nEOF'; do
+  check "$npm_hook" allow "$tmp/linked" "$c"
+done
+# a command after a heredoc is still a command
+check "$npm_hook" deny "$tmp/linked" $'cat <<EOF\nhello\nEOF\nnpm ci'
+for c in 'cd x && npm ci' 'npm ci && echo ok' 'FOO=1 npm install' 'sudo npm i' 'echo "a" && npm ci'; do
+  check "$npm_hook" deny "$tmp/linked" "$c"
+done
+
 # ---- guard-npm-install: a worktree exists, node_modules is real ----
 check "$npm_hook" deny "$tmp/withwt" 'npm install'
 check "$npm_hook" deny "$tmp/withwt" 'cd src && npm ci'
@@ -106,6 +119,13 @@ done
 for c in 'git stash list' 'git stash show' 'git stash show -p stash@{0}' 'git stash list --format=%H' \
   'git status' 'git log --stash' 'echo "git stash"' 'git commit -m "wip instead of git stash"' 'git diff > x.patch'; do
   check "$stash_hook" allow "$wt" "$c"
+done
+for c in "rg 'git stash' src" 'grep -rn "git stash" docs/' 'git commit -m "never git stash here"' \
+  $'cat <<\'EOF\'\ngit stash\nEOF' 'echo "x; git stash pop"'; do
+  check "$stash_hook" allow "$wt" "$c"
+done
+for c in 'cd x && git stash' 'git stash && echo ok' 'FOO=1 git stash pop' 'sudo git stash'; do
+  check "$stash_hook" deny "$wt" "$c"
 done
 for c in 'sudo git stash' 'time git stash pop' 'nohup git stash' 'sudo env X=1 git stash'; do
   check "$stash_hook" deny "$wt" "$c"

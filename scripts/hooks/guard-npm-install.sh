@@ -8,9 +8,10 @@
 # the shared tree (on 2026-11-29 `acorn-jsx` went missing and ESLint crashed on the gate).
 # Chained commands (`&&`, `||`, `;`, `|`, newlines) and env prefixes (`CI=1 npm ci`) are seen.
 # A deny prints the PreToolUse deny JSON and exits 0; an allow prints nothing.
-# Prefixes `sudo`, `time`, `nohup`, `env` and VAR=value are stripped. Known gaps: an install behind
-# `xargs`, inside `bash -c "..."` or inside a quoted string is not seen (a quoted
-# mention, such as a commit message, is deliberately not a false alarm).
+# Prefixes `sudo`, `time`, `nohup`, `env` and VAR=value are stripped. The command is split into
+# segments by `segments.awk` (quote- and heredoc-aware): only a segment that starts with the npm
+# command counts, so a mention in a quoted argument or a heredoc body (grep "npm ci", a commit
+# message) is not a false alarm. Known gaps: an install behind `xargs` or inside `bash -c "..."`.
 set -uo pipefail
 
 input=$(cat)
@@ -38,8 +39,7 @@ while IFS= read -r segment; do
     target=${target%[\"\']}
     cd_targets+=("$target")
   fi
-done < <(printf '%s\n' "$command" | sed -E 's/(&&|\|\||[;|&(){}`])/\
-/g')
+done < <(printf '%s' "$command" | awk -f "$(dirname "$0")/segments.awk")
 
 [ "$installs" -eq 1 ] || exit 0
 
