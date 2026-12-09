@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h as vh } from 'vue'
+import { pageText, settle } from '@/components/tags/__tests__/dom'
+import { formatShortDate } from '@/format/date'
+import { useImportStore } from '@/stores/importReview'
+import ImportFileList from '../ImportFileList.vue'
+import ReviewHeader from '../ReviewHeader.vue'
+import { periodText } from '../fileLabels'
+import {
+  IMPORT_HARNESS_NOW,
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+} from './harness'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: ImportHarness
+beforeEach(async () => {
+  h = await setupImportHarness()
+})
+afterEach(() => teardownImportHarness(h))
+
+/** The header as the page gives it: the store's review and files, followed as they change. */
+const Host = defineComponent({
+  emits: ['addFiles', 'discarded'],
+  setup(_, { emit }) {
+    const store = useImportStore()
+    return () =>
+      store.review === null
+        ? null
+        : vh(ReviewHeader, {
+            review: store.review,
+            files: store.files,
+            onAddFiles: () => emit('addFiles'),
+            onDiscarded: () => emit('discarded'),
+          })
+  },
+})
+
+const header = () => document.querySelector<HTMLElement>('[data-review-header]')!
+const today = IMPORT_HARNESS_NOW.toISOString().slice(0, 10)
+function buttonNamed(text: string, root: ParentNode = document): HTMLButtonElement {
+  const dialogs = document.querySelectorAll('[role=dialog]')
+  const scope = root === document ? (dialogs[dialogs.length - 1] ?? document) : root
+  const found = [...scope.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === text || b.getAttribute('aria-label') === text,
+  )
+  if (!found) throw new Error(`no button "${text}"`)
+  return found
+}
+async function click(el: HTMLElement): Promise<void> {
+  h.tick()
+  el.click()
+  await settle()
+}
+
+describe('ReviewHeader', () => {
+  it('names the files in one line, and each balance before Import', async () => {
+    await h.month()
+    await h.mount(Host)
+    expect(header().querySelector('[data-files-line]')!.textContent).toBe(
+      `Revolut CSV · ${periodText('2026-11-01', '2026-11-11')} · 10 lines`,
+    )
+    const balances = [...header().querySelectorAll('[data-balance-before]')].map((li) =>
+      li.textContent!.replace(/\s+/g, ' ').trim(),
+    )
+    // Revolut EUR: the statement starts from 970.01 €, the app holds what Pavel typed before.
+    expect(balances[0]).toMatch(
+      /^Revolut EUR: differs by .+ \(the statement starts from .+, your balance is .+\)$/,
+    )
+    // Rainy day: nothing in the app yet, nothing before the statement's first line on 6 Nov.
+    expect(balances[1]).toBe(
+      `Rainy day: the file continues your balance of ${formatShortDate('2026-11-05', today)}`,
+    )
+  })
+
+  it('Files shows the file list, open while there is no line to review', async () => {
+    await h.month()
+    const w = await h.mount(Host)
+    expect(w.findComponent(ImportFileList).exists()).toBe(false)
+    const files = buttonNamed('Files', header())
+    expect(files.getAttribute('aria-expanded')).toBe('false')
+    await click(files)
+    expect(w.findComponent(ImportFileList).exists()).toBe(true)
+    expect(files.getAttribute('aria-expanded')).toBe('true')
+    w.unmount()
+
+    // A file with nothing to review: the list is open, and says so.
+    await h.store.discard()
+    await h.drop('a shopping list, not a statement', 'notes.txt')
+    const again = await h.mount(Host)
+    expect(again.findComponent(ImportFileList).exists()).toBe(true)
+    expect(pageText()).toContain('Nothing to review in these files.')
+  })
+
+  it('Add files asks the page for its picker', async () => {
+    await h.month()
+    const w = await h.mount(Host)
+    await click(buttonNamed('Add files', header()))
+    expect(w.emitted('addFiles')).toHaveLength(1)
+  })
+
+  it('names the files leaving the device only while one is not imported', async () => {
+    const m = await h.month()
+    // Save now imports one line: the month's file is read by an Import, and stays on the device.
+    h.tick()
+    await h.store.saveNow(m.refs.lidl, h.editOf(h.lineOf(m.refs.lidl), h.ids.groceries), {
+      applyToOthers: false,
+      always: false,
+    })
+    expect(h.store.deviceFiles.find((f) => f.id === m.file.id)!.imported_at).not.toBeNull()
+    await h.mount(Host)
+    await click(buttonNamed('Discard', header()))
+    const question = document.querySelector('[role=dialog]')!.textContent!.replace(/\s+/g, ' ')
+    expect(question).toContain(
+      'Discard this review? Nothing is recorded, and a later import offers these lines again.',
+    )
+    expect(question).not.toContain('The files not imported leave this device too')
+  })
+
+  it('does not say nothing is recorded while some staged lines are recorded as ignored', async () => {
+    const m = await h.month()
+    h.tick()
+    await h.store.setTicked([m.refs.lidl], true)
+    await h.store.ignoreSelected()
+    await h.mount(Host)
+    await click(buttonNamed('Discard', header()))
+    const question = document.querySelector('[role=dialog]')!.textContent!.replace(/\s+/g, ' ')
+    expect(question).toContain(
+      'Discard this review? Your ignores stay recorded; a later import offers the other lines again.',
+    )
+    expect(question).not.toContain('Nothing is recorded')
+  })
+})

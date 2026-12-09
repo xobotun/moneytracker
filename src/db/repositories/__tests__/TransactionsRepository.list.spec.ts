@@ -587,6 +587,42 @@ describe('TransactionsRepository.listPage', () => {
     ])
   })
 
+  it('lists only the rows of one import', async () => {
+    const created = await add('2026-10-26T09:00:00.000+00:00')
+    const added = await add('2026-10-27T09:00:00.000+00:00')
+    const other = await add('2026-10-28T09:00:00.000+00:00')
+    const typed = await add('2026-10-29T09:00:00.000+00:00')
+    const first = '2026-11-28T11:00:00.000Z'
+    const second = '2026-11-29T11:00:00.000Z'
+    const line = (n: number, tx: UUID | null, stamp: string, deleted: string | null = null) =>
+      db.run(
+        `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc, state,
+           transaction_id, text_match, kind, raw, created_at_utc, updated_at_utc, deleted_at_utc)
+         VALUES (?, 'revolut-csv', ?, ?, 1, ?, ?, ?, 'x', 'card_payment', '{}', ?, ?, ?)`,
+        [
+          `00000000-0000-7000-8000-00000000000${n}`,
+          usd,
+          `k${n}`,
+          stamp,
+          tx === null ? 'skipped' : 'imported',
+          tx,
+          stamp,
+          stamp,
+          deleted,
+        ],
+      )
+    await line(1, created.id, first)
+    await line(2, added.id, first)
+    await line(3, other.id, second)
+    await line(4, null, first) // ignored: no row
+    await line(5, typed.id, first, first) // forgotten (an Undo): no longer the import's
+    expect(ids(await page({ importedAt: first })).sort()).toEqual([created.id, added.id].sort())
+    expect(ids(await page({ importedAt: second }))).toEqual([other.id])
+    expect(await page({ importedAt: '2026-01-01T00:00:00.000Z' })).toEqual([])
+    // Another filter narrows it further.
+    expect(ids(await page({ importedAt: first, fromDay: '2026-10-26' }))).toEqual([created.id])
+  })
+
   it('accountLegs carry the day at the place, overrides ignored', async () => {
     const tbilisi = await add('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi')
     const overridden = await add('2026-10-28T10:00:00.000+00:00', 'UTC', {

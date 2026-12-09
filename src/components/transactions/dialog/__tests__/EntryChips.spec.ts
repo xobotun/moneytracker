@@ -10,7 +10,7 @@ import type { TagDetailValues } from '@/db/types'
 import { formatShortDate, setDateTimeDisplay } from '@/format/date'
 import { byId, tag } from '@/tags/__tests__/fixtures'
 import {
-  draftFromTransaction,
+  draftFromInput,
   newDraft,
   resolveDraft,
   setDescription,
@@ -152,7 +152,7 @@ describe('EntryChips', () => {
       transaction_at: localMoment('2026-10-24T19:05:00.000+02:00', 'Europe/Berlin'),
       journey_id: null,
     })
-    mountChips(draftFromTransaction(saved))
+    mountChips(draftFromInput(saved))
 
     expect(chips().map((c) => c.text)).toEqual([
       `${formatShortDate('2026-10-24', TODAY)}, 19:05`,

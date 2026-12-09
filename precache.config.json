@@ -1,0 +1,5 @@
+{
+  "maximumFileSizeToCacheInBytes": 2097152,
+  "mustList": ["assets/pdfjs-*.js", "*pdf.worker*.mjs", "assets/tz-*.js", "share-target-sw.js"],
+  "swImports": ["share-target-sw.js"]
+}

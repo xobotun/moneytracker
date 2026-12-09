@@ -73,6 +73,14 @@ export function momentFromWall(day: string, time: string, zone: string): LocalMo
   return fromWallMs(Date.parse(`${day}T${time}:00.000Z`), zone)
 }
 
+/**
+ * As `momentFromWall`, keeping the seconds: `time` is 'HH:MM:SS' (a bank statement's or a
+ * receipt's clock), milliseconds are .000.
+ */
+export function momentFromWallSeconds(day: string, time: string, zone: string): LocalMoment {
+  return fromWallMs(Date.parse(`${day}T${time}.000Z`), zone)
+}
+
 /** The wall day and time of a moment, read from `local` and never converted. */
 export function wallOf(m: LocalMoment): { day: string; time: string } {
   return { day: m.local.slice(0, 10), time: m.local.slice(11, 16) }

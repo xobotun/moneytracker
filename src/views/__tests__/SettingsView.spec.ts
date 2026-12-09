@@ -102,4 +102,52 @@ describe('SettingsView', () => {
     expect(useLayoutStore().shortDateFormat).toBe('month-first')
     expect(useLayoutStore().dateFormat).toBe('system')
   })
+
+  const PRIVATE_HINT =
+    "Keep this repository private. It holds all your data as plain CSV files, and imports add the bank's lines as they came: names, IBANs, card and ID numbers."
+  const PUBLIC_WARNING =
+    'This repository is public: anyone can read your data, the imported bank lines included. Make it private on GitHub.'
+
+  function mountSettings(): VueWrapper {
+    return mount(SettingsView, {
+      global: {
+        plugins: [PrimeVue],
+        stubs: { BaseCurrencySetting: true, BudgetSettingsSection: true },
+      },
+    })
+  }
+
+  it('says under the GitHub repository that it should be private', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    wrapper = mountSettings()
+    const row = wrapper.find('#gh-repo').element.parentElement!
+    expect(row.nextElementSibling!.textContent!.trim()).toBe(PRIVATE_HINT)
+    expect(fetchSpy).not.toHaveBeenCalled() // no network call on open
+  })
+
+  async function validateGitHub(isPrivate: boolean): Promise<VueWrapper> {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ private: isPrivate }), { status: 200 })),
+    )
+    wrapper = mountSettings()
+    await wrapper.find('#gh-repo').setValue('me/data')
+    await wrapper.find('#gh-token').setValue('ghp_x')
+    await wrapper.find('#gh-repo').trigger('blur')
+    const validate = wrapper.findAll('button').filter((b) => b.text() === 'Validate')[2]!
+    await validate.trigger('click')
+    await vi.waitFor(() => expect(wrapper!.text()).toContain('Connected.'))
+    return wrapper
+  }
+
+  it('warns after Validate when the repository is public', async () => {
+    const w = await validateGitHub(false)
+    expect(w.text()).toContain(PUBLIC_WARNING)
+  })
+
+  it('does not warn after Validate when the repository is private', async () => {
+    const w = await validateGitHub(true)
+    expect(w.text()).not.toContain(PUBLIC_WARNING)
+  })
 })

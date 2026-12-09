@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { localMoment, momentFromWall } from '@/db/LocalMoment'
+import { localMoment, momentFromWall, wallOf } from '@/db/LocalMoment'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
@@ -12,12 +12,13 @@ import { ACCOUNTS, account, id, txn } from '@/components/transactions/__tests__/
 import { byId, tag } from '@/tags/__tests__/fixtures'
 import {
   createTag,
-  draftFromTransaction,
+  draftFromInput,
   hasChanges,
   newDraft,
   resetAmount,
   resetPriceCurrency,
   resolveDraft,
+  sameDraft,
   setAccount,
   setDescription,
   setOverride,
@@ -28,6 +29,7 @@ import {
   setWhen,
   switchKind,
   toCreate,
+  toKeptEdit,
   toPatch,
   typeAmount,
   type DraftContext,
@@ -281,6 +283,32 @@ describe('the transaction draft', () => {
     })
   })
 
+  it("a new draft's time left to now saves as now, a typed one as typed", () => {
+    let d = newDraft('expense', OPENED)
+    d = setAccount(d, 'from', id('Revolut'))
+    d = typeAmount(d, 'to', money(1250, 2, 'EUR'))
+    d = setTag(d, 'category', groceries.id)
+    expect(toCreate(d, resolveDraft(d, ctx())).input.transaction_at_source).toBe('now')
+    const typed = setWhen(d, { day: '2026-10-30', time: '09:15' })
+    expect(toCreate(typed, resolveDraft(typed, ctx())).input.transaction_at_source).toBe('typed')
+  })
+
+  it('an edit that changes the time saves it as typed; one that does not leaves the source', () => {
+    const stored = txn({ id: asUuid('src'), transaction_at_source: 'bank' })
+    const same = draftFromInput(stored)
+    expect(toPatch(same, resolveDraft(same, ctx()), stored).patch.transaction_at_source).toBe(
+      undefined,
+    )
+    const noted = setDescription(same, 'a note')
+    const { patch: kept } = toPatch(noted, resolveDraft(noted, ctx()), stored)
+    expect(kept.description__user).toBe('a note')
+    expect(kept).not.toHaveProperty('transaction_at_source')
+    const moved = setWhen(same, { day: '2026-10-28', time: '18:00' })
+    const { patch } = toPatch(moved, resolveDraft(moved, ctx()), stored)
+    expect(patch.transaction_at).toBeDefined()
+    expect(patch.transaction_at_source).toBe('typed')
+  })
+
   it('one currency writes both sides exactly', () => {
     let d = newDraft('expense', OPENED)
     d = setAccount(d, 'from', id('Revolut'))
@@ -507,7 +535,7 @@ describe('the transaction draft', () => {
     expect(switchKind(income, 'expense')).toEqual({ ...d, lastEdit: null, undo: null })
 
     // The parts' sides swap with the totals.
-    const split = switchKind(draftFromTransaction(splitRow()), 'income')
+    const split = switchKind(draftFromInput(splitRow()), 'income')
     expect(split.parts.map((p) => p.amount)).toEqual([
       { from: money(40625000, 6, 'GEL'), to: money(7812345678, 6, 'KZT') },
       { from: money(24375000, 6, 'GEL'), to: money(4687654322, 6, 'KZT') },
@@ -681,7 +709,7 @@ describe('the transaction draft', () => {
       money(1250, 2, 'GEL'),
     )
     const stored = splitRow()
-    const split = setPriceCurrency(draftFromTransaction(stored), 'AMD')
+    const split = setPriceCurrency(draftFromInput(stored), 'AMD')
     const { patch } = toPatch(split, resolveDraft(split, ctx()), stored)
     expect(patch.amount__to).toEqual(money(6500, 2, 'AMD'))
     expect(patch.categories?.map((p) => p.amount__to)).toEqual([
@@ -720,7 +748,7 @@ describe('the transaction draft', () => {
 
     // A saved one-currency amount's account-side copy, once the currencies part.
     const stored = threeDecimalRow()
-    const parted = setPriceCurrency(draftFromTransaction(stored), 'GEL')
+    const parted = setPriceCurrency(draftFromInput(stored), 'GEL')
     const r = resolveDraft(parted, ctx({ rate: () => ({ rate: 2.9, date: TODAY }) }))
     expect(r.amount.to.value).toEqual(money(12505, 3, 'GEL'))
     expect(r.amount.from.value).toBeNull()
@@ -824,13 +852,86 @@ describe('the transaction draft', () => {
     // Under way on a journey, its currency.
     expect(resolveDraft(d, ctx({ journey: lisbon.id })).priceCurrencyOffer).toBe('AMD')
     // In an edit nothing derives: there is nothing to follow.
-    const edit = draftFromTransaction(txn({ id: asUuid('plain') }))
+    const edit = draftFromInput(txn({ id: asUuid('plain') }))
     expect(resolveDraft(edit, ctx({ journey: lisbon.id })).priceCurrencyOffer).toBeNull()
+  })
+
+  it('a create input opens as an edit draft with every field typed', () => {
+    // The transaction an import line would make: no id, no stamps, the optional columns left out.
+    const row = tbilisiRow()
+    const input = {
+      account_id__from: row.account_id__from,
+      account_id__to: row.account_id__to,
+      amount__from: row.amount__from,
+      amount__to: row.amount__to,
+      transaction_at: row.transaction_at,
+      transaction_at_source: 'bank' as const,
+      date_override: null,
+      tags: [],
+      categories: [categoryPart(groceries.id, row.amount__from, row.amount__to)],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    }
+    const d = draftFromInput(input)
+    expect(d.mode).toBe('edit')
+    expect(d.kind).toBe('expense')
+    expect(d.account.from).toEqual({ value: row.account_id__from })
+    expect(d.amount.to).toEqual(row.amount__to)
+    expect(d.category).toEqual({ value: groceries.id })
+    expect(d.when).toEqual({ value: { day: '2026-10-26', time: expect.stringMatching(/^14:30/) } })
+    // The columns a create input may leave out are typed as none.
+    expect(d.merchant).toEqual({ value: null })
+    expect(d.journey).toEqual({ value: null })
+    expect(d.description).toBe('')
+    const r = resolveDraft(d, ctx())
+    expect(r.blocked).toBeNull()
+    expect(r.merchant).toMatchObject({ value: null, typed: true, source: null })
+    // Nothing derives: a place, a journey and a rate offered by the context are not taken.
+    const busy = resolveDraft(d, ctx({ matchedPlace: reweAlex.id, journey: lisbon.id }))
+    expect(busy.place.value).toBeNull()
+    expect(busy.journey.value).toBeNull()
+  })
+
+  it('an imported line kept as it was gives its own clock, source and note back', () => {
+    const row = tbilisiRow()
+    const line = {
+      ...row,
+      transaction_at_source: 'bank' as const,
+      description__auto: {
+        source: 'bank statement',
+        text: 'REWE',
+        booked: null,
+        reference: null,
+      } as never,
+    }
+    const d = draftFromInput(line)
+    const r = resolveDraft(d, ctx())
+    const kept = toKeptEdit(d, r, line)
+    // Seconds, the zone and where the time came from stay the line's own.
+    expect(kept.input.transaction_at).toBe(line.transaction_at)
+    expect(kept.input.transaction_at_source).toBe('bank')
+    expect(kept.input.description__auto).toBe(line.description__auto)
+    // A time typed over it is the user's.
+    const later = setWhen(d, { day: '2026-10-26', time: '16:05' })
+    const typed = toKeptEdit(later, resolveDraft(later, ctx()), line)
+    expect(wallOf(typed.input.transaction_at)).toEqual({ day: '2026-10-26', time: '16:05' })
+    expect(typed.input.transaction_at_source).toBe('typed')
+  })
+
+  it('sameDraft tells a change from one taken back, and ignores the undo trail', () => {
+    const d = draftFromInput(threeDecimalRow())
+    expect(sameDraft(d, draftFromInput(threeDecimalRow()))).toBe(true)
+    const noted = setDescription(d, 'bread')
+    expect(sameDraft(d, noted)).toBe(false)
+    expect(sameDraft(d, setDescription(noted, ''))).toBe(true)
+    expect(sameDraft(d, typeAmount(d, 'to', eur(1325)))).toBe(false)
+    expect(sameDraft(d, { ...d, lastEdit: { key: null, side: 'to' }, undo: d })).toBe(true)
   })
 
   it('an edit draft derives nothing', () => {
     const stored = txn({ id: asUuid('plain') })
-    let d = draftFromTransaction(stored)
+    let d = draftFromInput(stored)
     expect(d.mode).toBe('edit')
     expect(d.kind).toBe('expense')
     const busy = ctx({
@@ -890,14 +991,14 @@ describe('the transaction draft', () => {
       journeyTransferRow(),
       mergedPartRow(),
     ]) {
-      const d = draftFromTransaction(stored)
+      const d = draftFromInput(stored)
       const r = resolveDraft(d, berlinDevice)
       expect(toPatch(d, r, stored), stored.id).toEqual({ patch: {}, newTags: [] })
       expect(hasChanges(d, r, stored), stored.id).toBe(false)
     }
 
     const stored = threeDecimalRow()
-    const d = typeAmount(draftFromTransaction(stored), 'to', eur(1325))
+    const d = typeAmount(draftFromInput(stored), 'to', eur(1325))
     expect(toPatch(d, resolveDraft(d, berlinDevice), stored)).toEqual({
       patch: {
         amount__from: eur(1325),
@@ -909,7 +1010,7 @@ describe('the transaction draft', () => {
 
     // A fee between one currency's sides opens as saved, and an edit of one side keeps the other.
     const fee = feeRow()
-    const feeDraft = draftFromTransaction(fee)
+    const feeDraft = draftFromInput(fee)
     const feeShown = resolveDraft(feeDraft, berlinDevice)
     expect([feeShown.amount.from.value, feeShown.amount.to.value]).toEqual([eur(10000), eur(9950)])
     const moreFee = typeAmount(feeDraft, 'from', eur(10100))
@@ -920,16 +1021,12 @@ describe('the transaction draft', () => {
 
     // A saved transfer's journey is left alone unless the kind changes.
     const journeyed = journeyTransferRow()
-    const asExpense = switchKind(draftFromTransaction(journeyed), 'expense')
+    const asExpense = switchKind(draftFromInput(journeyed), 'expense')
     expect(toPatch(asExpense, resolveDraft(asExpense, berlinDevice), journeyed).patch).toEqual({
       account_id__to: null,
     })
     const plain = tbilisiRow()
-    const asTransfer = setAccount(
-      switchKind(draftFromTransaction(plain), 'transfer'),
-      'to',
-      GEL_CARD.id,
-    )
+    const asTransfer = setAccount(switchKind(draftFromInput(plain), 'transfer'), 'to', GEL_CARD.id)
     expect(
       toPatch(asTransfer, resolveDraft(asTransfer, berlinDevice), plain).patch.journey_id,
     ).toBeNull()
@@ -937,7 +1034,7 @@ describe('the transaction draft', () => {
 
   it('a single category holds the whole amount after an edit', () => {
     const stored = tbilisiRow()
-    const d = typeAmount(draftFromTransaction(stored), 'from', money(1300000, 2, 'KZT'))
+    const d = typeAmount(draftFromInput(stored), 'from', money(1300000, 2, 'KZT'))
     expect(toPatch(d, resolveDraft(d, ctx()), stored).patch).toEqual({
       amount__from: money(1300000, 2, 'KZT'),
       categories: [categoryPart(groceries.id, money(1300000, 2, 'KZT'), money(6500, 2, 'GEL'))],
@@ -956,18 +1053,19 @@ describe('the transaction draft', () => {
 
     // An edit keeps the stored zone; a new override day takes the row's wall time.
     const stored = rentRow()
-    const moved = setOverride(draftFromTransaction(stored), '2026-11-02')
+    const moved = setOverride(draftFromInput(stored), '2026-11-02')
     expect(toPatch(moved, resolveDraft(moved, ctx()), stored).patch).toEqual({
       date_override: momentFromWall('2026-11-02', '09:15', BERLIN),
     })
-    const cleared = setOverride(draftFromTransaction(stored), null)
+    const cleared = setOverride(draftFromInput(stored), null)
     expect(toPatch(cleared, resolveDraft(cleared, ctx()), stored).patch).toEqual({
       date_override: null,
     })
     const tbilisi = tbilisiRow()
-    const retimed = setWhen(draftFromTransaction(tbilisi), { day: '2026-10-26', time: '15:00' })
+    const retimed = setWhen(draftFromInput(tbilisi), { day: '2026-10-26', time: '15:00' })
     expect(toPatch(retimed, resolveDraft(retimed, ctx()), tbilisi).patch).toEqual({
       transaction_at: momentFromWall('2026-10-26', '15:00', 'Asia/Tbilisi'),
+      transaction_at_source: 'typed',
     })
   })
 
@@ -991,7 +1089,7 @@ describe('the transaction draft', () => {
 
     // Edit: whatever toPatch would write; something that keeps it from saving counts too.
     const stored = tbilisiRow()
-    const e = draftFromTransaction(stored)
+    const e = draftFromInput(stored)
     expect(changed(e, stored)).toBe(false)
     expect(changed(setDescription(e, 'Lunch'), stored)).toBe(true)
     expect(changed(setDescription(setDescription(e, 'Lunch'), 'Khachapuri'), stored)).toBe(false)
@@ -1045,7 +1143,7 @@ describe('the transaction draft', () => {
 
     // A merchant made while editing a split takes no category: there is not a single one.
     const stored = splitRow()
-    const lolita = createTag(draftFromTransaction(stored), 'merchant', 'Lolita')
+    const lolita = createTag(draftFromInput(stored), 'merchant', 'Lolita')
     const edited = setTag(lolita.draft, 'merchant', lolita.id)
     const patched = toPatch(edited, resolveDraft(edited, ctx()), stored)
     expect(patched.patch).toEqual({ merchant_id: lolita.id })

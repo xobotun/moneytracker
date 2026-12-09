@@ -18,6 +18,7 @@ function placed(
     merchant_id: null,
     radius_metres: 10,
     auto_match: true,
+    is_online: null,
     default_category_id: null,
     start_date: null,
     end_date: null,

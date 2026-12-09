@@ -541,6 +541,23 @@ describe('TransactionsRepository', () => {
       expect(created.description__auto).toBeNull()
     })
 
+    it("search finds the bank's text of an imported row", async () => {
+      const both = await repo.create({
+        ...input(),
+        description__user: 'my note',
+        description__auto: { text: 'CARD PAYMENT KAFFEE' },
+      })
+      const bankOnly = await repo.create({
+        ...input(),
+        description__auto: { text: 'TRANSFER IN' },
+      })
+      const none = await repo.create({ ...input(), description__auto: { other: 1 } })
+      const found = new Map((await repo.descriptions()).map((d) => [d.id, d.description]))
+      expect(found.get(both.id)).toBe('my note\nCARD PAYMENT KAFFEE')
+      expect(found.get(bankOnly.id)).toBe('TRANSFER IN')
+      expect(found.has(none.id)).toBe(false)
+    })
+
     it('round-trip the user note and the imported object', async () => {
       const auto = { source: 'ocr', raw: 'KAFFEE 3,50\n"Bar" am Markt', confidence: 0.93 }
       const created = await repo.create({
@@ -551,6 +568,25 @@ describe('TransactionsRepository', () => {
       const found = await repo.findById(created.id)
       expect(found?.description__user).toBe('Coffee with Anna, "the usual"')
       expect(found?.description__auto).toEqual(auto)
+    })
+
+    it('stores where a time came from', async () => {
+      const bank = await repo.create({ ...input(), transaction_at_source: 'bank' })
+      expect((await repo.findById(bank.id))?.transaction_at_source).toBe('bank')
+      const unknown = await repo.create(input())
+      expect(unknown.transaction_at_source).toBeNull()
+      expect(
+        (
+          await db.exec<{ transaction_at_source: string | null }>(
+            'SELECT transaction_at_source FROM transactions WHERE id = ?',
+            [unknown.id],
+          )
+        )[0]!.transaction_at_source,
+      ).toBeNull()
+      await repo.update(unknown.id, { transaction_at_source: 'typed' })
+      expect((await repo.findById(unknown.id))?.transaction_at_source).toBe('typed')
+      await repo.update(unknown.id, { description__user: 'note' })
+      expect((await repo.findById(unknown.id))?.transaction_at_source).toBe('typed')
     })
 
     it('store an empty user note as null', async () => {

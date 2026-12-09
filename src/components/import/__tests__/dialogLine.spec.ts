@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+} from '@/components/import/__tests__/harness'
+import { csv, row } from '@/import/__tests__/csvFixtures'
+import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
+import { compareRuns, type PdfjsLike } from '@/import/pdfText'
+import type { TextRun } from '@/import/types'
+import { dialogLineOf } from '@/components/import/dialogLine'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
+import { asShortId } from '@/db/shortId'
+import { useTagsStore } from '@/stores/tags'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+const mocks = vi.hoisted(() => ({ pdfjs: null as PdfjsLike | null }))
+vi.mock('@/import/pdfText', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/import/pdfText')>()
+  return {
+    ...actual,
+    loadPdfjs: async () => {
+      if (mocks.pdfjs === null) throw new Error('no pdf.js in this test')
+      return mocks.pdfjs
+    },
+  }
+})
+
+let h: ImportHarness
+beforeEach(async () => {
+  h = await setupImportHarness()
+})
+afterEach(() => teardownImportHarness(h))
+
+describe('dialogLineOf', () => {
+  it("builds the dialog's line from a review line", async () => {
+    const m = await h.month()
+    const review = h.lineOf(m.refs.lidl)
+    if (review.proposal?.action !== 'create') throw new Error('no create proposal')
+    const line = dialogLineOf(m.refs.lidl)!
+    expect(line).toMatchObject({
+      ref: m.refs.lidl,
+      textLabel: 'Lidl',
+      accountLabel: 'Revolut EUR',
+      // The other Lidl line of the month: Apply to others would reach it.
+      sameText: 1,
+      newMerchant: 'Lidl',
+      newTags: [],
+    })
+    // The transaction the line would make, as the engine proposes it.
+    expect(line.input).toMatchObject({
+      account_id__from: h.ids.revolut,
+      amount__from: review.proposal.input.amount__from,
+      categories: review.proposal.input.categories,
+    })
+    // What each field was guessed from: the category from the earlier Lidl line.
+    expect(line.hints.category).toEqual({
+      text: 'from 1 earlier “Lidl” line',
+      guessed: true,
+      value: h.ids.groceries,
+    })
+    // The bank's line, as the statement gave it.
+    expect(line.raw).toContain('Lidl')
+    expect(line.raw).toContain('2026-11-03 18:41:07')
+  })
+
+  it('names what a merchant and a category were guessed from', async () => {
+    const m = await h.month()
+    // REWE.de adds to Pavel's typed Rewe row: its merchant matches by name.
+    const line = dialogLineOf(m.refs.rewe)!
+    expect(line.hints.merchant).toEqual({
+      text: "the merchant's name matches “REWE.de”",
+      guessed: true,
+      value: h.ids.rewe,
+    })
+    expect(line.hints.category).toMatchObject({ guessed: true, value: h.ids.groceries })
+  })
+
+  it('prefers the edit kept for the line to its preview', async () => {
+    const m = await h.month()
+    const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.household)
+    await h.store.keep(m.refs.lidl, edit, { applyToOthers: false, always: false })
+    const line = dialogLineOf(m.refs.lidl)!
+    expect(line.input).toEqual(edit.input)
+    expect(line.input.categories[0]!.category_id).toBe(h.ids.household)
+  })
+
+  it('carries the grouping the dialog opens on, for every press in it (m1)', async () => {
+    const m = await h.month()
+    expect(dialogLineOf(m.refs.lidl)!.madeOn).toEqual({
+      ref: m.refs.lidl,
+      group: { combine: null, refs: [m.refs.lidl] },
+      refs: [m.refs.lidl],
+    })
+    await h.store.combine([m.refs.lidl, m.refs.nahkauf])
+    // Opened on the group from its other line: made on the group's first line, for both lines.
+    const both = [m.refs.lidl, m.refs.nahkauf]
+    const opened = dialogLineOf(m.refs.nahkauf)!.madeOn!
+    expect(opened.ref).toBe(m.refs.lidl)
+    expect(opened.refs).toEqual(both)
+    expect([...opened.group.refs].sort()).toEqual([...both].sort())
+    expect(opened.group.combine).toBe(m.refs.lidl)
+  })
+
+  it('takes no new tags from an edit kept for other lines than its own (R5)', async () => {
+    const m = await h.month()
+    const review = h.lineOf(m.refs.lidl)
+    expect(review.refs).toEqual([m.refs.lidl])
+    if (review.proposal?.action !== 'create') throw new Error('no create proposal')
+    const hobby = asShortId('newHobby0001')
+    const newTags = [{ id: hobby, input: { kind: 'category' as const, name: 'Hobbies' } }]
+    const edit = {
+      ...h.editOf(review, hobby),
+      newTags,
+    }
+    const keptFor = async (refs: string[]) => {
+      await held.staging!.setChoices([{ ref: m.refs.lidl, choice: { edit, edit_refs: refs } }])
+      await h.store.load()
+      return dialogLineOf(m.refs.lidl)!
+    }
+    // Made with another line too: the line opens as the review proposes it, with no tags of the edit.
+    const stale = await keptFor([m.refs.lidl, m.refs.nahkauf])
+    expect(stale.newTags).toEqual([])
+    expect(stale.input).toEqual(review.proposal.input)
+    // Made for the line alone: its edit and its new tags.
+    const own = await keptFor([m.refs.lidl])
+    expect(own.newTags).toEqual(newTags)
+    expect(own.input).toEqual(edit.input)
+  })
+
+  it('a field with nothing found has no guess, and its hint names none', async () => {
+    const m = await h.month()
+    // nahkauf: known nowhere, so its category waits.
+    const line = dialogLineOf(m.refs.nahkauf)!
+    expect(line.hints.category?.guessed).toBe(false)
+    expect(line.hints.category?.value).toBeNull()
+    expect(line.hints.merchant).toBeUndefined()
+  })
+
+  it('names the "To sort" category the review stages, and keeps it out of the edit\'s own tags', async () => {
+    const m = await h.month()
+    const line = dialogLineOf(m.refs.nahkauf)!
+    const toSort = line.input.categories[0]!.category_id
+    expect(useTagsStore().byId.has(toSort)).toBe(false)
+    expect(line.stagedTags).toEqual([{ id: toSort, kind: 'category', name: 'To sort' }])
+    expect(line.newTags).toEqual([])
+  })
+
+  it('reads the pair of a move between own accounts as one line, with both bank lines', async () => {
+    const m = await h.month()
+    const line = dialogLineOf(m.refs.pocketOut)!
+    expect(line.raw.split('\n')).toHaveLength(2)
+    expect(dialogLineOf(m.refs.pocketIn)!.ref).toBe(line.ref)
+  })
+
+  it('opens a line the review blocks, as the transaction it would write alone', async () => {
+    const m = await h.month()
+    // Uber waits on a choice between two rows: its own transaction is still the line's to edit.
+    const uber = dialogLineOf(m.refs.uber)!
+    expect(uber.input).toMatchObject({ account_id__from: h.ids.revolut })
+    expect(uber.accountLabel).toBe('Revolut EUR')
+  })
+
+  it('gives nothing for a line none holds', async () => {
+    await h.month()
+    expect(dialogLineOf('gone:0')).toBeNull()
+  })
+
+  it('counts the other lines Apply to others reaches, as the copy reaches them', async () => {
+    const m = await h.month()
+    const line = dialogLineOf(m.refs.lidl)!
+    expect(line.sameText).toBe(h.store.applyToOthersCount(m.refs.lidl))
+    const before = h.store.staged.filter((l) => l.choice?.edit !== undefined).length
+    const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.household)
+    await h.store.keep(m.refs.lidl, edit, { applyToOthers: true, always: false })
+    const copied = h.store.staged.filter((l) => l.choice?.edit !== undefined).length - before
+    // The line's own edit, plus one copy for each line counted.
+    expect(copied - 1).toBe(line.sameText)
+  })
+
+  it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {
+    await h.drop(
+      csv(
+        row({
+          Type: 'ATM',
+          Description: 'Cash at Main St',
+          'Started Date': '2026-11-02 09:00:00',
+          'Completed Date': '2026-11-02 09:00:00',
+          Amount: '-100.00',
+        }),
+      ),
+      'atm.csv',
+    )
+    const staged = h.store.staged.find((l) => l.line.text === 'Cash at Main St')!
+    const review = h.lineOf(staged.ref)
+    expect(review.missing).toContain('account')
+    const line = dialogLineOf(staged.ref)!
+    // The dialog opens it, and the amount says in the review's words what is missing.
+    expect(line.hints.amount).toEqual({ text: review.why, guessed: false, value: null })
+  })
+
+  it("gives a PDF line's staged file and area for the crop, and none for a CSV line", async () => {
+    const m = await h.month()
+    expect(dialogLineOf(m.refs.lidl)!.crop).toBeNull()
+
+    const run = (value: string, x: number, y: number, size: number): TextRun => ({
+      page: 1,
+      x,
+      y,
+      size,
+      width: value.length * size * 0.5,
+      text: value,
+    })
+    mocks.pdfjs = fakePdfjs([
+      [
+        ...page(1, [pdfRow('Jan 5, 2026', 'Kiosk', { out: '€2.50', balance: '€100.00', sub: [] })]),
+        run('Revolut Bank UAB', 365, 760, 8),
+        run('Account transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
+      ].sort(compareRuns),
+    ])
+    h.tick()
+    await h.store.addFiles([
+      new File([new TextEncoder().encode('%PDF-1.7\nstatement')], 'statement.pdf', {
+        type: 'application/pdf',
+      }),
+    ])
+    const pdf = h.store.files.find((f) => f.name === 'statement.pdf')!
+    h.tick()
+    await h.store.answerPart(pdf.id, 'revolut-pdf|Current|EUR|', { account_id: h.ids.revolut })
+    const crop = dialogLineOf(`${pdf.id}:0`)!.crop
+    expect(crop?.fileId).toBe(pdf.id)
+    expect(crop?.area.page).toBe(1)
+    expect(crop!.area.top).toBeGreaterThan(crop!.area.bottom)
+  })
+})

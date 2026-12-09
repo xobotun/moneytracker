@@ -10,16 +10,22 @@ import { useAccountsStore } from '@/stores/accounts'
  * Picks the account of one side (§6.3): the active accounts in their groups, as the Accounts page
  * orders them. An archived account the row holds (`heldId`, or the value itself) stays offered,
  * marked "(archived)". `exclude`: the account the other side of a transfer uses. A `source`
- * marks the value as derived: faint, the source said after it ("· last used") and as its title.
+ * marks the value as derived: faint, the source said after it ("· last used", unless `hideSource`) and as its title.
  * `variant`: a field (the PC's labelled row) or a line of text (the phone's "from Revolut EUR";
- * `prefix`, which an empty line asks with: "To which account?").
+ * `prefix`, which an empty line asks with: "To which account?"). `ranked`: accounts to offer first,
+ * in a "Most likely" group, each with its reasons under it (the Import page's account question);
+ * `only`: offers just the accounts it accepts (an archived one the row holds stays).
  */
 const model = defineModel<ShortId | null>({ required: true })
 const props = defineProps<{
   variant: 'line' | 'field'
   prefix?: 'from' | 'to'
   source?: string | null
+  /** Keeps the source out of the value's text (it stays the title): a column beside says it. */
+  hideSource?: boolean
   exclude?: ShortId | null
+  ranked?: readonly { account_id: ShortId; reasons: readonly string[] }[]
+  only?: (account: Account) => boolean
   heldId?: ShortId | null
   inputId: string
   invalid?: boolean
@@ -32,23 +38,42 @@ const props = defineProps<{
 const accounts = useAccountsStore()
 
 const archivedMark = (a: Account) => (a.archived_at_utc === null ? '' : ' (archived)')
-const option = (a: Account) => ({ id: a.id, label: a.name + archivedMark(a) })
+const option = (a: Account, reasons = '') => ({
+  id: a.id,
+  label: a.name + archivedMark(a),
+  reasons,
+})
 
 const groups = computed(() => {
-  const offered = (a: Account) => a.id !== props.exclude
+  const offered = (a: Account) => a.id !== props.exclude && (props.only?.(a) ?? true)
+  const reasonsOf = new Map(
+    (props.ranked ?? []).map((r) => [r.account_id, r.reasons.join(', ')] as const),
+  )
   const sections = accounts.sections
-    .map((s) => ({ grouping: s.grouping, accounts: s.accounts.filter(offered) }))
+    .map((s) => ({
+      grouping: s.grouping,
+      accounts: s.accounts.filter((a) => offered(a) && !reasonsOf.has(a.id)),
+    }))
     .filter((s) => s.accounts.length > 0)
   const grouped = sections.some((s) => s.grouping !== null)
-  const list = sections.map((s) => ({
-    label: s.grouping?.name ?? (grouped ? 'Other accounts' : 'Accounts'),
-    items: s.accounts.map(option),
-  }))
+  const likely = [...reasonsOf].flatMap(([id, reasons]) => {
+    const account = accounts.byId.get(id)
+    return account && account.archived_at_utc === null && offered(account)
+      ? [option(account, reasons)]
+      : []
+  })
+  const list = [
+    ...(likely.length > 0 ? [{ label: 'Most likely', items: likely }] : []),
+    ...sections.map((s) => ({
+      label: s.grouping?.name ?? (grouped || likely.length > 0 ? 'Other accounts' : 'Accounts'),
+      items: s.accounts.map((a) => option(a)),
+    })),
+  ]
   const held = [...new Set([model.value, props.heldId])].flatMap((id) => {
     const account = id === null || id === undefined ? undefined : accounts.byId.get(id)
     return account && account.archived_at_utc !== null && offered(account) ? [account] : []
   })
-  if (held.length > 0) list.push({ label: 'Archived', items: held.map(option) })
+  if (held.length > 0) list.push({ label: 'Archived', items: held.map((a) => option(a)) })
   return list
 })
 
@@ -99,11 +124,19 @@ const passThrough = computed(() => {
         <span v-if="value" class="block truncate">
           <span v-if="prefix">{{ `${prefix} ` }}</span>
           <span :class="source && DERIVED_CLASS">{{ labelOf(value) }}</span>
-          <span v-if="source" class="text-sm text-gray-500 dark:text-gray-400">{{
+          <span v-if="source && !hideSource" class="text-sm text-gray-500 dark:text-gray-400">{{
             ` · ${source}`
           }}</span>
         </span>
         <span v-else>{{ placeholder }}</span>
+      </template>
+      <template #option="{ option }">
+        <div class="flex min-w-0 flex-col">
+          <span>{{ option.label }}</span>
+          <span v-if="option.reasons" class="text-sm text-gray-600 dark:text-gray-400">{{
+            option.reasons
+          }}</span>
+        </div>
       </template>
     </Select>
   </div>

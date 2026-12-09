@@ -1,21 +1,32 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch } from 'vue'
 import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
+import PdfCrop from '@/components/import/PdfCrop.vue'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
+import FormRefusal from '@/components/FormRefusal.vue'
 import { revealRefusal } from '@/components/refusedSave'
 import { provideUnparsedTexts } from '@/components/unparsedTexts'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
 import { useVisualViewport } from '@/composables/useVisualViewport'
 import { wallOf } from '@/db/LocalMoment'
+import { toSortIdOf, type ImportDialogLine } from '@/views/useTransactionDialog'
 import type { ShortId } from '@/db/shortId'
 import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatDayHeader } from '@/format/date'
+import type { KeptEdit } from '@/import/types'
+import type { KeepAlso } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
-import { switchKind } from '@/transactions/draft'
+import {
+  createTag as draftCreateTag,
+  setTag,
+  switchKind,
+  type TransactionDraft,
+} from '@/transactions/draft'
 import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
@@ -58,16 +69,44 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * follow the visual viewport, so the footer, Save full width (an edit's Delete icon beside it),
  * sits on the keyboard; ✕ is at the top left and the kind switch stands in for a new
  * transaction's title; the fields are the phone's (`DialogFieldsPhone`), with the same input ids.
+ *
+ * A line of the import's review (`{ mode: 'import' }`, page plan Task P6) is kept for import
+ * (`kept`) or saved at once (`savedNow`), each with the line's ref, the edit and what to do
+ * besides: the arguments of the import store's `keep` and `saveNow`, which the Import page calls.
+ * When the store refuses one, the page leaves the dialog open and hands the reason back as
+ * `refusal` (cleared by the next try and on closing), for the dialog to say with `FormRefusal`
+ * beside its buttons.
+ *
+ * An imported line opens as an edit draft of the transaction it would make (every field typed;
+ * a guess that still stands is drawn derived, its source named under the field), titled "Edit
+ * imported line" with its account and moment under the title and no Delete. In place of Save it
+ * has "Keep for import" and "Save now"; Enter and Ctrl/⌘ + Enter keep (the safer one: nothing is
+ * written). Under the fields: "Apply to the n other ..." (ticked) and "Always use this for ..."
+ * (unticked), then the bank's line, read-only. "Discard your changes?" compares with the draft it
+ * opened with. A Save now the page refused has kept the edit all the same (the import store keeps
+ * it before it checks the line can be imported), so then closing loses nothing and asks nothing.
  */
-const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
+const props = defineProps<{
+  target: DialogTarget | null
+  listAccountId: ShortId | null
+  /** Why the page refused the last Keep for import or Save now of an imported line; null when it did not. */
+  refusal?: string | null
+}>()
 const emit = defineEmits<{
   close: []
   deleted: [id: UUID]
   kind: [kind: TransactionKind]
+  kept: [ref: string, edit: KeptEdit, also: KeepAlso]
+  savedNow: [ref: string, edit: KeptEdit | null, also: KeepAlso]
 }>()
 
 const dialog = useTransactionDialog(toRef(props, 'target'), toRef(props, 'listAccountId'))
 const { draft, resolved, stored, loadError, saving, saveError } = dialog
+
+/** The line of the import's review the dialog edits; null for a transaction. */
+const importLine = computed<ImportDialogLine | null>(() =>
+  props.target?.mode === 'import' ? props.target.line : null,
+)
 
 const visible = computed(
   () => props.target !== null && (draft.value !== null || loadError.value !== null),
@@ -125,6 +164,7 @@ const CLOSE_BUTTON = {
 const title = computed(() => {
   const d = draft.value
   if (d === null) return 'Transaction'
+  if (importLine.value !== null) return 'Edit imported line'
   return `${d.mode === 'new' ? 'New' : 'Edit'} ${d.kind}`
 })
 const { today } = useToday()
@@ -137,6 +177,14 @@ const savedAt = computed(() => {
   if (row === null || draft.value?.mode !== 'edit') return null
   const { day, time } = wallOf(row.transaction_at)
   return `${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
+})
+
+/** Under an imported line's title: its account, and when the bank's line says it happened (not the time typed). */
+const importedAt = computed(() => {
+  const line = importLine.value
+  if (line === null) return null
+  const { day, time } = wallOf(line.input.transaction_at)
+  return `${line.accountLabel} · ${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
 })
 
 function pickKind(kind: TransactionKind): void {
@@ -224,6 +272,9 @@ function close(): void {
 /** ✕, Cancel, Escape, a click outside, the page's Back: asks first when anything was typed. */
 function requestClose(): void {
   if (closing.value || question.value !== null) return
+  // A Keep for import or Save now is with the page: what was sent is not lost by closing, and
+  // what the page says next (closing it, or a refusal) decides.
+  if (sending.value !== null) return
   if (!hasChanges.value) {
     close()
     return
@@ -322,6 +373,8 @@ function dismissOffer(journey: Tag): void {
 // --- saving -----------------------------------------------------------------------------------
 
 async function submit(): Promise<void> {
+  // Enter, Ctrl/⌘ + Enter and the form's submit keep an imported line: nothing is written.
+  if (importLine.value !== null) return sendImport('kept')
   if (closing.value || question.value !== null || draft.value === null || saving.value) return
   fields.value?.commit()
   submitted.value = true
@@ -343,6 +396,192 @@ async function submit(): Promise<void> {
   closing.value = true
   emit('close')
 }
+
+// --- an imported line ---------------------------------------------------------------------------
+
+/**
+ * How many other lines Apply to others would reach with the edit the draft makes now: 0 while it
+ * gives the copy nothing (an uncategorized line copies nothing until a category is picked).
+ */
+const applyCount = ref(0)
+let countToken = 0
+watch(
+  [draft, importLine],
+  async () => {
+    const line = importLine.value
+    const at = ++countToken
+    if (line === null || draft.value === null) {
+      applyCount.value = 0
+      return
+    }
+    if (!line.applyToOthersCount) {
+      applyCount.value = line.sameText
+      return
+    }
+    let n = 0
+    try {
+      n = line.applyToOthersCount(await dialog.keep())
+    } catch {
+      n = 0 // blocked for now: nothing to copy
+    }
+    if (at === countToken) applyCount.value = n
+  },
+  { immediate: true },
+)
+
+/** "Apply to the n other ... lines": ticked while there are any. */
+const applyToOthers = ref(true)
+/** "Always use this for ...": a text rule, unticked. */
+const always = ref(false)
+/** A Keep for import or Save now is with the page; it answers by closing the dialog or by `refusal`. */
+const sending = ref<'kept' | 'savedNow' | null>(null)
+
+/** The bank's line, read-only; under Hide amounts only a note, as it holds the amount and balance. */
+const rawText = computed(() =>
+  layout.hideAmounts ? 'Hidden while Hide amounts is on.' : (importLine.value?.raw ?? ''),
+)
+
+/** The merchant the line's text names, made with the transaction while ticked: a new tag in the draft. */
+const createdMerchant = computed(() => {
+  const name = importLine.value?.newMerchant ?? null
+  const d = draft.value
+  if (name === null || d === null) return null
+  return d.newTags.find((t) => t.kind === 'merchant' && t.name === name) ?? null
+})
+/** The review's "To sort" stand-in, drawn as no answer in a split. */
+const standIn = computed(() => (importLine.value === null ? null : toSortIdOf(importLine.value)))
+const merchantOffer = computed(() => {
+  const name = importLine.value?.newMerchant ?? null
+  const r = resolved.value
+  if (name === null || r === null) return null
+  const ticked = createdMerchant.value !== null && r.merchant.value === createdMerchant.value.id
+  // Offered while the merchant is empty; a merchant picked instead of it takes the offer away.
+  return ticked || r.merchant.value === null ? { name, ticked } : null
+})
+
+async function toggleCreateMerchant(on: boolean): Promise<void> {
+  const name = importLine.value?.newMerchant ?? null
+  if (name === null) return
+  if (!on) {
+    dialog.change((d) => setTag(d, 'merchant', null))
+    return
+  }
+  // One merchant per name: the one the import staged for it, else one another kept edit makes
+  // (two lines ticking "Create merchant" for the same text make one), else a new one.
+  const wanted = name.trim().toLowerCase()
+  const same = (t: { kind: string; name: string }) =>
+    t.kind === 'merchant' && t.name.trim().toLowerCase() === wanted
+  const { useImportStore } = await import('@/stores/importReview')
+  const store = useImportStore()
+  const staged = store.newTags.find(same)
+  const keptElsewhere = store.staged
+    .flatMap((l) => l.choice?.edit?.newTags ?? [])
+    .find((t) => same(t.input))
+  const found = staged
+    ? { id: staged.id, kind: staged.kind, name: staged.name }
+    : keptElsewhere
+      ? { id: keptElsewhere.id, kind: 'merchant' as const, name: keptElsewhere.input.name }
+      : null
+  if (found !== null) {
+    dialog.adoptTag(found, staged !== undefined)
+    dialog.change((d) => setTag(d, 'merchant', found.id))
+    return
+  }
+  dialog.change((d) => {
+    const made = d.newTags.find(same)
+    if (made) return setTag(d, 'merchant', made.id)
+    const created = draftCreateTag(d, 'merchant', name)
+    return setTag(created.draft, 'merchant', created.id)
+  })
+}
+
+/**
+ * Keep for import or Save now: the same refusals as a Save (a field's text, then what the draft
+ * misses), then the edit goes up with what to do besides. The page closes the dialog once the
+ * store took it, or hands the reason back as `refusal`.
+ */
+async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
+  const line = importLine.value
+  if (line === null || closing.value || question.value !== null || draft.value === null) return
+  if (sending.value !== null) return
+  fields.value?.commit()
+  submitted.value = true
+  const refused = block.value
+  if (refused !== null) {
+    saveError.value = null
+    if (refused.inputId !== null) {
+      await fields.value?.reveal?.(refused.inputId)
+      await revealRefusal(refused.inputId)
+    }
+    return
+  }
+  // Nothing changed and no rule asked for: nothing to keep (and Enter on an untouched line must not
+  // turn its review line into something else).
+  if (action === 'kept' && !hasChanges.value && !always.value) {
+    close()
+    return
+  }
+  // An untouched Save now goes in as the line's own proposal: no edit is kept (the review would
+  // show the line as its own transaction, whatever it was proposed as). A rule asked for needs one.
+  let edit: KeptEdit | null = null
+  if (action === 'kept' || hasChanges.value || always.value) {
+    try {
+      edit = await dialog.keep()
+    } catch (e) {
+      saveError.value = e instanceof Error ? e.message : String(e)
+      return
+    }
+  }
+  saveError.value = null
+  const sentDraft = draft.value
+  sending.value = action
+  sent = { edit, draft: sentDraft }
+  const also: KeepAlso = {
+    applyToOthers: applyCount.value > 0 && applyToOthers.value,
+    always: always.value,
+  }
+  if (action === 'kept') emit('kept', line.ref, edit!, also)
+  else emit('savedNow', line.ref, edit, also)
+}
+
+/** What was last sent to the page: the edit, and the draft it was made from. */
+let sent: { edit: KeptEdit | null; draft: TransactionDraft } | null = null
+
+/** Key order and database round trips aside, the same edit. */
+function sameEdit(a: unknown, b: unknown): boolean {
+  const plain = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(plain)
+      : v !== null && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => (x < y ? -1 : 1))
+              .map(([k, x]) => [k, plain(x)]),
+          )
+        : v
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b))
+}
+
+// The page answered with a reason: nothing was imported, the dialog stays. The page clears the
+// reason at the start of every try, and that clearing is no answer. Whether the edit was kept all
+// the same is the staging's to say (a Save now keeps it before it checks the line can go in): when
+// the staged edit is the one sent, closing loses nothing of what was sent, so the baseline is the
+// draft as sent (anything typed since still counts).
+watch(
+  () => props.refusal,
+  async (reason) => {
+    if (!reason) return
+    const was = sending.value
+    sending.value = null
+    const line = importLine.value
+    const mine = sent
+    if (was !== 'savedNow' || line === null || mine === null || mine.edit === null) return
+    const { useImportStore } = await import('@/stores/importReview')
+    const staged = useImportStore().staged.find((l) => l.ref === line.ref)?.choice?.edit
+    if (staged !== undefined && sameEdit(staged, mine.edit)) dialog.markKept(mine.draft)
+  },
+)
 
 // --- keys -------------------------------------------------------------------------------------
 
@@ -439,6 +678,9 @@ watch(draft, (next, previous) => {
   question.value = null
   offerDismissed.value = null
   joinError.value = null
+  applyToOthers.value = true
+  always.value = false
+  sending.value = null
   unparsed.clear()
   pendingInputs.clear()
   focusOnShow = true
@@ -483,11 +725,21 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       <div :class="['flex w-full min-w-0 items-center gap-3', phone && 'flex-wrap']">
         <Button v-if="phone" v-bind="CLOSE_BUTTON" @click="requestClose" />
         <!-- Edit mode: when the row happened, under the title (UX18). -->
-        <div :class="savedAt ? 'flex min-w-0 flex-col' : 'contents'">
+        <div :class="savedAt || importedAt ? 'flex min-w-0 flex-col' : 'contents'">
           <h2 :id="TITLE_ID" :class="draft?.mode === 'new' ? 'sr-only' : 'text-lg font-medium'">
             {{ title }}
           </h2>
           <p v-if="savedAt" class="text-sm text-gray-500 dark:text-gray-400">{{ savedAt }}</p>
+          <p v-if="importedAt" data-imported-at class="text-sm text-gray-500 dark:text-gray-400">
+            {{ importedAt }}
+          </p>
+          <p
+            v-if="importLine?.hints.when"
+            data-hint="when"
+            class="text-sm text-gray-500 dark:text-gray-400"
+          >
+            {{ importLine.hints.when.text }}
+          </p>
         </div>
         <SelectButton
           v-if="draft"
@@ -515,6 +767,10 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :stored="stored"
         :block="shownBlock"
         :position="position"
+        :hints="importLine?.hints"
+        :stand-in="standIn"
+        :merchant-offer="merchantOffer"
+        @create-merchant="toggleCreateMerchant"
         @change="dialog.change"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
@@ -527,11 +783,53 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :stored="stored"
         :block="shownBlock"
         :position="position"
+        :hints="importLine?.hints"
+        :stand-in="standIn"
+        :merchant-offer="merchantOffer"
+        @create-merchant="toggleCreateMerchant"
         @change="dialog.change"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
       />
     </form>
+
+    <!-- An imported line: what Keep for import and Save now do besides, and the bank's own line. -->
+    <div
+      v-if="importLine && draft && !loadError"
+      class="mt-4 flex flex-col gap-3"
+      data-import-extras
+    >
+      <div v-if="applyCount > 0" class="flex items-start gap-2">
+        <Checkbox v-model="applyToOthers" input-id="import-apply-to-others" binary />
+        <label for="import-apply-to-others" class="min-w-0 text-sm break-words"
+          >Apply to the {{ applyCount }} other “{{ importLine.textLabel }}” lines in this
+          import</label
+        >
+      </div>
+      <div class="flex items-start gap-2">
+        <Checkbox v-model="always" input-id="import-always" binary />
+        <label for="import-always" class="min-w-0 text-sm break-words"
+          >Always use this for “{{ importLine.textLabel }}” on {{ importLine.accountLabel }} (a
+          rule, ahead of the guesses)</label
+        >
+      </div>
+      <div class="flex flex-col gap-1">
+        <span class="text-sm text-gray-600 dark:text-gray-300">The bank's line</span>
+        <p
+          data-raw-line
+          class="rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+        >
+          {{ rawText }}
+        </p>
+        <!-- An image of the statement shows its amounts: none while Hide amounts is on. -->
+        <PdfCrop
+          v-if="importLine.crop && !layout.hideAmounts"
+          :file-id="importLine.crop.fileId"
+          :area="importLine.crop.area"
+          :alt="importLine.raw"
+        />
+      </div>
+    </div>
 
     <template #footer>
       <div class="flex w-full flex-col">
@@ -579,7 +877,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         <div v-else class="flex items-center gap-2">
           <!-- Edit mode's Delete, at the left: icon only on the phone, beside Save. -->
           <Button
-            v-if="draft?.mode === 'edit'"
+            v-if="draft?.mode === 'edit' && !importLine"
             :id="DELETE_ID"
             type="button"
             icon="pi pi-trash"
@@ -591,10 +889,47 @@ defineExpose({ hasChanges, askDiscard: requestClose })
             :pt="{ label: { class: 'hidden md:inline' } }"
             @click="askDelete"
           />
+          <!-- An imported line: two primary Buttons, the note under them says what each does. -->
+          <div v-if="importLine" class="flex w-full flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-2 md:justify-end">
+              <FormRefusal :text="refusal ?? null" :own-row="phone" />
+              <div class="flex w-full gap-2 md:w-auto">
+                <Button
+                  v-if="!phone"
+                  type="button"
+                  label="Cancel"
+                  severity="secondary"
+                  text
+                  @click="requestClose"
+                />
+                <Button
+                  type="button"
+                  label="Keep for import"
+                  :size="phone ? 'large' : undefined"
+                  :class="phone && 'flex-1'"
+                  :icon="sending === 'kept' ? 'pi pi-spinner pi-spin' : undefined"
+                  :aria-busy="sending === 'kept'"
+                  @click="sendImport('kept')"
+                />
+                <Button
+                  type="button"
+                  label="Save now"
+                  :size="phone ? 'large' : undefined"
+                  :class="phone && 'flex-1'"
+                  :icon="sending === 'savedNow' ? 'pi pi-spinner pi-spin' : undefined"
+                  :aria-busy="sending === 'savedNow'"
+                  @click="sendImport('savedNow')"
+                />
+              </div>
+            </div>
+            <p class="text-sm text-gray-500 md:text-right dark:text-gray-400" data-import-note>
+              “Keep for import” waits for Import on the page; “Save now” imports this line at once
+            </p>
+          </div>
           <!-- Never disabled, not even while saving (a press then is ignored): a spinner says it. -->
           <!-- The phone: Save full width, where the thumb is (UX1); ✕ is the way out. -->
           <Button
-            v-if="phone"
+            v-else-if="phone"
             type="button"
             label="Save"
             size="large"

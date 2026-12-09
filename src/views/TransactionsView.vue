@@ -86,7 +86,10 @@ const FILTER_KEYS: readonly string[] = FILTER_PARAMS
 /** Parameters no longer used, dropped on the first change: `date`, Jump to a date while it filtered. */
 const RETIRED_KEYS = ['date']
 const state = computed(() => filterFromQuery(route.query))
-const filtering = computed(() => activeFilterCount(state.value) > 0 || state.value.q !== '')
+const filtering = computed(
+  () =>
+    activeFilterCount(state.value) > 0 || state.value.q !== '' || state.value.importedAt !== null,
+)
 /** The one account picked, whose statement the list then is; null with none or several (§6). */
 const oneAccountId = computed(() => statementAccountId(state.value))
 

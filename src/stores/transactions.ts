@@ -10,6 +10,7 @@ import type {
   TransactionCreateInput,
   TransactionUpdateInput,
 } from '@/db/repositories/TransactionsRepository'
+import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { BalanceCorrection, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { useAccountsStore } from './accounts'
@@ -54,6 +55,9 @@ export const useTransactionsStore = defineStore('transactions', () => {
     revision.value++
   }
 
+  /** Re-reads what a bulk write (the import's) changed and tells the list; `madeTags` when it made new tags. */
+  const wroteMany = written
+
   async function create(
     input: TransactionCreateInput,
     newTags: readonly NewTagInput[] = [],
@@ -81,6 +85,21 @@ export const useTransactionsStore = defineStore('transactions', () => {
   async function restore(id: UUID): Promise<void> {
     await getTransactionsRepository().restore(id)
     await written(false)
+  }
+
+  /**
+   * Turns the live income `id` into a balance correction at its moment (the import's opening
+   * money): the repository soft-deletes it, adds the correction and rebuilds the balances in one
+   * database transaction; then what `written` does. `balance` is the amount the account holds
+   * then, else the income's own amount. A refusal (not a live income) rethrows, nothing changed.
+   */
+  async function convertIncomeToCorrection(
+    id: UUID,
+    balance?: MoneyAmount,
+  ): Promise<BalanceCorrection> {
+    const correction = await getTransactionsRepository().convertIncomeToCorrection(id, balance)
+    await written(false)
+    return correction
   }
 
   // --- Balance corrections: written the same way, read by the same list ---
@@ -114,11 +133,13 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   return {
     revision,
+    wroteMany,
     find,
     create,
     update,
     remove,
     restore,
+    convertIncomeToCorrection,
     findCorrection,
     createCorrection,
     updateCorrection,

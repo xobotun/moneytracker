@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
+    "postbuild": "node scripts/check-precache.mjs",
     "preview": "vite preview",
     "test:unit": "vitest",
     "test:live": "vitest run --config vitest.live.config.ts",
+    "test:samples": "vitest run --config vitest.samples.config.ts",
     "test:e2e": "playwright test",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
@@ -18,6 +20,7 @@
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
+    "@photostructure/tz-lookup": "11.8.0",
     "@primeuix/themes": "^2.0.3",
     "@primevue/themes": "^4.5.4",
     "@tailwindcss/vite": "^4.2.1",
@@ -28,6 +31,7 @@
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
     "papaparse": "^5.5.4",
+    "pdfjs-dist": "6.5.438",
     "pinia": "^3.0.4",
     "primeicons": "^7.0.0",
     "primevue": "^4.5.4",

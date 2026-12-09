@@ -37,6 +37,7 @@ const FIELD_LABELS: Record<TagDetailField, string> = {
   position: 'Position',
   radius_metres: 'Radius',
   auto_match: 'Automatic matching',
+  is_online: 'Online shop',
   merchant_id: 'Merchant',
   default_category_id: 'Default category',
   start_date: 'Start date',
@@ -337,7 +338,10 @@ async function answer(choice: 'keep' | 'rewrite') {
           </label>
         </div>
         <!-- A flag has no third value. -->
-        <div v-if="c.field !== 'auto_match'" class="flex items-center gap-2">
+        <div
+          v-if="c.field !== 'auto_match' && c.field !== 'is_online'"
+          class="flex items-center gap-2"
+        >
           <RadioButton
             v-model="answers[c.field]!.choice"
             :input-id="`merge-${c.field}-other`"

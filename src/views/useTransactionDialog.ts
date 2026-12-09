@@ -15,6 +15,9 @@ import {
 } from 'vue'
 import { getTagDetailsRepository } from '@/db/init'
 import { momentAt, type LocalMoment } from '@/db/LocalMoment'
+import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import type { KeptEdit } from '@/import/types'
+import type { MadeOn } from '@/stores/importReview'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -32,14 +35,16 @@ import { buildTree } from '@/tags/tree'
 import {
   ACCOUNT_SIDES,
   createTag as draftCreateTag,
-  draftFromTransaction,
+  draftFromInput,
   hasChanges as draftHasChanges,
   newDraft,
   rateDayOf,
   resolveDraft,
+  sameDraft,
   setPosition,
   switchKind,
   toCreate,
+  toKeptEdit,
   toPatch,
   type DraftContext,
   type ResolvedDraft,
@@ -56,8 +61,61 @@ import {
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
 
-/** What the dialog shows: a new transaction of a kind, or a saved one. */
-export type DialogTarget = { mode: 'new'; kind: TransactionKind } | { mode: 'edit'; id: UUID }
+/** What the dialog shows: a new transaction of a kind, a saved one, or a line of the import's review (page plan, Task P6). */
+export type DialogTarget =
+  | { mode: 'new'; kind: TransactionKind }
+  | { mode: 'edit'; id: UUID }
+  | { mode: 'import'; line: ImportDialogLine }
+
+/** A field a hint can sit under. */
+export type HintField = 'account' | 'amount' | 'merchant' | 'category' | 'when'
+
+/** What a field says about where its value came from: `guessed` when the app filled it in, `value` being the guess. */
+export type ImportHints = Partial<
+  Record<HintField, { text: string; guessed: boolean; value: unknown }>
+>
+
+/**
+ * A line of the import's review as the dialog edits it (page plan, Task P6; built by
+ * `dialogLineOf`, src/components/import/dialogLine.ts): the transaction the line would make or the
+ * edit kept of it, what each field was guessed from, the bank's raw line, and the offers under
+ * the fields.
+ */
+export interface ImportDialogLine {
+  ref: string
+  input: TransactionCreateInput
+  /** The tags the line's own kept edit makes (by name, with the transaction). */
+  newTags: NewTagInput[]
+  /**
+   * The tags the import has staged for the line ("To sort", a merchant its text names): the dialog
+   * names them and never puts them into the edit it keeps; the commit holds them already.
+   */
+  stagedTags: { id: ShortId; kind: 'category' | 'merchant'; name: string }[]
+  /**
+   * The review's "To sort" stand-in among the line's categories (design §9.5): the "To sort" the
+   * review fills a category the line lacks with, staged or a live tag once an earlier Import made
+   * it (the import store's `toSortIds`); null when the line holds none, or holds a "To sort" the
+   * review counts as an answer (Pavel's own pick of the live one). Absent: the staged "To sort"
+   * among `stagedTags`, which is never an answer.
+   */
+  standIn?: ShortId | null
+  hints: ImportHints
+  raw: string
+  /** The staged PDF and the band of its page the bank's line sits in; null when no line has one. */
+  crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null
+  sameText: number
+  /** How many other lines Apply to others reaches with this edit; absent: `sameText`, fixed. */
+  applyToOthersCount?: (edit: KeptEdit) => number
+  textLabel: string
+  accountLabel: string
+  newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field
+  /**
+   * The grouping the dialog opened on (the import store's `madeOn`, taken by `dialogLineOf`): the
+   * page makes every Keep for import and Save now of this opening on it, so a refusal never moves
+   * it. Absent: the line as the store holds it when pressed.
+   */
+  madeOn?: MadeOn
+}
 
 export interface TransactionDialog {
   /** Null while closed, while opening, and when the row could not be opened (`loadError`). */
@@ -93,6 +151,15 @@ export interface TransactionDialog {
   save(): Promise<UUID>
   /** Deletes the saved row (an edit draft) and resolves its id; the store's `restore` undoes it. */
   remove(): Promise<UUID>
+  /**
+   * An imported line's draft as the edit to keep (the arguments of the import store's `keep` and
+   * `saveNow`); writes nothing, and rejects while the draft is blocked.
+   */
+  keep(): Promise<KeptEdit>
+  /** `as` (default: the draft as it stands) is what the import holds for the line now: closing loses nothing it holds. */
+  /** Puts a tag into the draft by name, to be created with the transaction; `staged`: the import makes it, the edit never does. */
+  adoptTag(tag: { id: ShortId; kind: TagKind; name: string }, staged: boolean): void
+  markKept(as?: TransactionDraft): void
 }
 
 const GONE = 'This transaction is not there any more.'
@@ -100,6 +167,7 @@ const GONE = 'This transaction is not there any more.'
 function sameTarget(a: DialogTarget | null, b: DialogTarget | null): boolean {
   if (a === null || b === null) return a === b
   if (a.mode === 'new') return b.mode === 'new' && a.kind === b.kind
+  if (a.mode === 'import') return b.mode === 'import' && a.line === b.line
   return b.mode === 'edit' && a.id === b.id
 }
 
@@ -146,6 +214,8 @@ export function useTransactionDialog(
   // Drafts are immutable: shallow refs, replaced on every change.
   const draft = shallowRef<TransactionDraft | null>(null)
   const stored = shallowRef<Transaction | null>(null)
+  /** An imported line's draft as it opened (or as the import last held it): what discarding compares with. */
+  const opened = shallowRef<TransactionDraft | null>(null)
   const loadError = ref<string | null>(null)
   const saving = ref(false)
   const saveError = ref<string | null>(null)
@@ -248,6 +318,7 @@ export function useTransactionDialog(
     stored.value = null
     loadError.value = null
     saveError.value = null
+    opened.value = null
     if (next === null) {
       endOpening()
       return
@@ -261,8 +332,22 @@ export function useTransactionDialog(
         tags.loaded ? undefined : tags.load(),
       ])
       if (at !== opening) return
-      let opened: TransactionDraft
-      if (next.mode === 'edit') {
+      let first: TransactionDraft
+      if (next.mode === 'import') {
+        // The line's own transaction as an edit draft: every field typed, and the tags it names by
+        // name made with it; nothing derives, no position is asked for, no journey offered.
+        const standIn = toSortStandIn(next.line)
+        const base = draftFromInput(next.line.input)
+        first = {
+          ...base,
+          // The review's "To sort" stand-in is no answer: the line opens with no category.
+          category: standIn === null ? base.category : { value: null },
+          newTags: [
+            ...next.line.newTags.map((t) => ({ id: t.id, kind: t.input.kind, name: t.input.name })),
+            ...next.line.stagedTags,
+          ],
+        }
+      } else if (next.mode === 'edit') {
         const row = await transactions.find(next.id)
         if (at !== opening) return
         if (row === null) {
@@ -270,14 +355,15 @@ export function useTransactionDialog(
           return
         }
         stored.value = row
-        opened = draftFromTransaction(row)
+        first = draftFromInput(row)
       } else {
-        opened = newDraft(next.kind, now)
+        first = newDraft(next.kind, now)
       }
       openedAt.value = now
       // Read once: marking the journey offered must not hide the offer it shows.
       offeredAtOpen.value = new Set(layout.offeredJourneys)
-      draft.value = opened
+      draft.value = first
+      opened.value = next.mode === 'import' ? first : null
       askForPositionIfExpense()
     } catch (e) {
       if (at === opening) loadError.value = `Could not open the transaction. ${messageOf(e)}`
@@ -332,9 +418,14 @@ export function useTransactionDialog(
     rate: rateOn,
   }))
 
-  const resolved = computed(() =>
-    draft.value === null ? null : resolveDraft(draft.value, context.value),
-  )
+  /** The line of the import's review the dialog was opened on; null for a transaction. */
+  const importLine = computed(() => (target.value?.mode === 'import' ? target.value.line : null))
+
+  const resolved = computed(() => {
+    if (draft.value === null) return null
+    const r = resolveDraft(draft.value, context.value)
+    return importLine.value === null ? r : withGuesses(r, importLine.value)
+  })
 
   // Two currencies in a new draft: the day's rate for the pair, resolved in the background. The
   // stored table shows at once; what the service writes later fills in what is still derived.
@@ -384,11 +475,14 @@ export function useTransactionDialog(
     },
   )
 
-  const hasChanges = computed(() =>
-    draft.value === null || resolved.value === null
-      ? false
-      : draftHasChanges(draft.value, resolved.value, stored.value),
-  )
+  const hasChanges = computed(() => {
+    if (draft.value === null || resolved.value === null) return false
+    // An imported line's draft has every field typed: it changed when it differs from the one it opened as.
+    if (importLine.value !== null) {
+      return opened.value === null ? false : !sameDraft(draft.value, opened.value)
+    }
+    return draftHasChanges(draft.value, resolved.value, stored.value)
+  })
 
   // --- editing -------------------------------------------------------------------------------
 
@@ -449,6 +543,8 @@ export function useTransactionDialog(
     const d = draft.value
     const r = resolved.value
     if (d === null || r === null) throw new Error('No transaction is open.')
+    if (importLine.value !== null)
+      throw new Error('An imported line is kept for the import, not saved.')
     if (r.blocked !== null) throw new Error(r.blocked.reason)
     saving.value = true
     saveError.value = null
@@ -463,7 +559,7 @@ export function useTransactionDialog(
 
   async function deleteRow(): Promise<UUID> {
     const row = stored.value
-    if (draft.value?.mode !== 'edit' || row === null) {
+    if (importLine.value !== null || draft.value?.mode !== 'edit' || row === null) {
       throw new Error('Only a saved transaction can be deleted.')
     }
     saveError.value = null
@@ -474,6 +570,49 @@ export function useTransactionDialog(
       throw e
     }
     return row.id
+  }
+
+  async function keep(): Promise<KeptEdit> {
+    const line = importLine.value
+    const d = draft.value
+    const r = resolved.value
+    if (line === null || d === null || r === null) throw new Error('No imported line is open.')
+    if (r.blocked !== null) throw new Error(r.blocked.reason)
+    /** What the edit makes by name: never a tag the import staged (the commit holds those). */
+    const own = (made: KeptEdit): KeptEdit => ({
+      ...made,
+      newTags: made.newTags.filter(
+        (t) => !namedOnly.has(t.id) && !line.stagedTags.some((s) => s.id === t.id),
+      ),
+    })
+    if (d.split || r.category.value !== null) return own(toKeptEdit(d, r, line.input))
+    // No category: the edit carries none, and the review keeps the line waiting for one.
+    const placeholder = 'no-category' as ShortId
+    const filled = { ...d, category: { value: placeholder } }
+    const made = toKeptEdit(filled, resolveDraft(filled, context.value), line.input)
+    // A new merchant's default category was the placeholder: it has none.
+    const newTags = made.newTags.map((t) =>
+      t.input.details?.default_category_id === placeholder
+        ? {
+            ...t,
+            input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
+          }
+        : t,
+    )
+    return own({ input: { ...made.input, categories: [] }, newTags })
+  }
+
+  /** Tags the import staged, adopted into the draft by name only (a merchant another line's tick made). */
+  const namedOnly = new Set<ShortId>()
+  function adoptTag(tag: { id: ShortId; kind: TagKind; name: string }, staged: boolean): void {
+    if (staged) namedOnly.add(tag.id)
+    change((d) =>
+      d.newTags.some((t) => t.id === tag.id) ? d : { ...d, newTags: [...d.newTags, tag] },
+    )
+  }
+
+  function markKept(as?: TransactionDraft): void {
+    if (importLine.value !== null) opened.value = as ?? draft.value
   }
 
   // Save and Delete are never disabled (Task 9's ruling): a second press while one runs gets
@@ -495,5 +634,64 @@ export function useTransactionDialog(
     hasChanges,
     save,
     remove,
+    keep,
+    adoptTag,
+    markKept,
   }
+}
+
+/**
+ * The id of the review's "To sort" stand-in on the line (`ImportDialogLine.standIn`, staged or a
+ * live tag); without it, the staged "To sort" among the line's staged tags; null when it has none.
+ */
+export function toSortIdOf(line: ImportDialogLine): ShortId | null {
+  if (line.standIn !== undefined) return line.standIn
+  return (
+    line.stagedTags.find((t) => t.kind === 'category' && t.name.trim().toLowerCase() === 'to sort')
+      ?.id ?? null
+  )
+}
+
+/** The line's one category, when it is the "To sort" stand-in. */
+function toSortStandIn(line: ImportDialogLine): ShortId | null {
+  const only = line.input.categories.length === 1 ? line.input.categories[0]!.category_id : null
+  return only !== null && only === toSortIdOf(line) ? only : null
+}
+
+/** The far side of a transfer between currencies the line left at 0 for Pavel to type (`rate` missing). */
+const NO_FAR_AMOUNT = (currency: string) => `Type the amount in ${currency} that arrived`
+
+/**
+ * An imported line's resolved draft with what the app guessed drawn as derived: a merchant, a
+ * category or an account that still equals its hint's guessed value shows faint, the hint's text
+ * as its source (it is typed the moment it differs). A transfer between currencies whose far
+ * side is still 0 is blocked until it is typed.
+ */
+function withGuesses(r: ResolvedDraft, line: ImportDialogLine): ResolvedDraft {
+  const out: ResolvedDraft = { ...r }
+  for (const field of ['merchant', 'category'] as const) {
+    const hint = line.hints[field]
+    if (hint?.guessed && r[field].value === hint.value) {
+      out[field] = { ...r[field], typed: false, source: hint.text }
+    }
+  }
+  const account = line.hints.account
+  if (account?.guessed) {
+    const shown = { ...r.account }
+    for (const side of ['from', 'to'] as const) {
+      if (r.account[side].value === account.value) {
+        shown[side] = { ...r.account[side], typed: false, source: account.text }
+      }
+    }
+    out.account = shown
+  }
+  // A category is the line's to wait for: the review keeps a line without one incomplete.
+  if (out.blocked?.field === 'category' && r.split === null) out.blocked = null
+  if (out.blocked === null && r.twoCurrencies && r.priceSide === null) {
+    const side = (['to', 'from'] as const).find((s) => r.amount[s].value?.value === 0)
+    if (side !== undefined) {
+      out.blocked = { field: 'amount', side, reason: NO_FAR_AMOUNT(r.currency[side]) }
+    }
+  }
+  return out
 }

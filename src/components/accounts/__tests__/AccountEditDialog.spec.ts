@@ -20,6 +20,28 @@ afterEach(() => {
 })
 
 describe('AccountEditDialog', () => {
+  it('fills a new account from the preset and tells who saved', async () => {
+    const w = await h.mount(AccountEditDialog, {
+      props: {
+        visible: true,
+        account: null,
+        preset: { name: 'Rainy day', currency: 'AMD', is_cash: true },
+      },
+    })
+    expect(input('account-name').value).toBe('Rainy day')
+    expect(input('account-currency').value).toContain('AMD')
+    button('Add account').click()
+    await settle()
+    const saved = w.emitted('saved')!
+    expect(saved).toHaveLength(1)
+    expect(saved[0]![0]).toMatchObject({
+      name: 'Rainy day',
+      is_cash: true,
+      balance: { currency: 'AMD' },
+    })
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
   it('renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
     const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
     expect(w.findAllComponents(LookFields)).toHaveLength(1)
@@ -28,7 +50,9 @@ describe('AccountEditDialog', () => {
     button(COLOUR_PRESET_NAMES[colour]!).click()
     await settle()
     expect(look().props('colour')).toBe(colour)
-    const quick = primeIcon(QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!)
+    const quick = primeIcon(
+      QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!,
+    )
     button(iconLabel(quick)).click()
     await settle()
     expect(sameIcon(look().props('icon')!, quick)).toBe(true)

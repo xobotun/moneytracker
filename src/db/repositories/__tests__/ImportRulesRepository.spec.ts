@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { newMigratedDb, seedAccount } from '@/sync/__tests__/helpers'
+import type { Database } from '../../Database'
+import { asShortId } from '../../shortId'
+import { nameBasedId } from '../../uuid'
+import { ImportRulesRepository, ruleId, type ImportRuleInput } from '../ImportRulesRepository'
+
+const AT = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-11-29T10:00:00.000Z'
+const LATER = '2026-11-30T10:00:00.000Z'
+
+const PERSONAL = asShortId('personal0001')
+const JOINT = asShortId('joint0000001')
+const OTHER_BANK = asShortId('otherbank001')
+const FOOD = asShortId('food00000001')
+const GROCERIES = asShortId('groceries001')
+
+const part = (account: typeof PERSONAL | null): ImportRuleInput => ({
+  source: 'revolut-csv',
+  account_id: null,
+  pattern: { type: 'part', part: 'revolut-csv|Current|EUR|' },
+  outcome: account === null ? { ignore: true } : { account_id: account },
+})
+const text = (category: typeof FOOD): ImportRuleInput => ({
+  source: null,
+  account_id: PERSONAL,
+  pattern: { type: 'text', text: 'lidl', prefix: false, kind: 'card_payment', sign: -1 },
+  outcome: { category_id: category },
+})
+const identifier = (value: string, account: typeof PERSONAL): ImportRuleInput => ({
+  source: null,
+  account_id: null,
+  pattern: { type: 'identifier', identifier: value },
+  outcome: { account_id: account },
+})
+
+describe('ImportRulesRepository', () => {
+  let db: Database
+  let repo: ImportRulesRepository
+
+  beforeEach(async () => {
+    db = await newMigratedDb()
+    repo = new ImportRulesRepository(db)
+    for (const id of [PERSONAL, JOINT, OTHER_BANK]) {
+      await seedAccount(db, { id, name: id, created: AT, updated: AT })
+    }
+  })
+  afterEach(async () => {
+    await db.close()
+  })
+
+  const save = (rules: ImportRuleInput[], stamp = STAMP) =>
+    db.transaction((tx) => repo.saveIn(tx, rules, stamp))
+
+  it('names a part rule by its part and its answer, and any other by its question', () => {
+    expect(ruleId(part(PERSONAL))).toBe(
+      nameBasedId('import_rule', 'revolut-csv', 'part', 'revolut-csv|Current|EUR|', PERSONAL),
+    )
+    expect(ruleId(part(null))).toBe(
+      nameBasedId('import_rule', 'revolut-csv', 'part', 'revolut-csv|Current|EUR|', 'ignore'),
+    )
+    expect(ruleId(text(FOOD))).toBe(
+      nameBasedId(
+        'import_rule',
+        '',
+        PERSONAL,
+        '{"kind":"card_payment","prefix":false,"sign":-1,"text":"lidl","type":"text"}',
+      ),
+    )
+    // The pattern's key order does not change the question.
+    const reordered: ImportRuleInput = {
+      ...text(GROCERIES),
+      pattern: { sign: -1, kind: 'card_payment', prefix: false, text: 'lidl', type: 'text' },
+    }
+    expect(ruleId(reordered)).toBe(ruleId(text(FOOD)))
+  })
+
+  it('a part rule per account keeps two accounts for one part', async () => {
+    await save([part(PERSONAL), part(JOINT)])
+    await save([part(PERSONAL)], LATER)
+
+    const rules = await repo.list()
+    expect(rules.map((r) => r.outcome.account_id).sort()).toEqual([JOINT, PERSONAL].sort())
+    expect(rules.map((r) => r.id).sort()).toEqual(
+      [ruleId(part(PERSONAL)), ruleId(part(JOINT))].sort(),
+    )
+  })
+
+  it('stating a text rule again replaces its outcome', async () => {
+    await save([text(FOOD)])
+    await save([text(GROCERIES)], LATER)
+
+    expect(await repo.list()).toEqual([
+      {
+        id: ruleId(text(FOOD)),
+        source: null,
+        account_id: PERSONAL,
+        pattern: { type: 'text', text: 'lidl', prefix: false, kind: 'card_payment', sign: -1 },
+        outcome: { category_id: GROCERIES },
+        created_at_utc: new Date(STAMP),
+        updated_at_utc: new Date(LATER),
+        deleted_at_utc: null,
+      },
+    ])
+  })
+
+  it('an identifier rule is one row per identifier', async () => {
+    await save([identifier('****1234', PERSONAL), identifier('****5678', JOINT)])
+    await save([identifier('****1234', OTHER_BANK)], LATER)
+
+    const rules = await repo.list()
+    expect(
+      rules
+        .map((r) => [(r.pattern as { identifier: string }).identifier, r.outcome.account_id])
+        .sort(),
+    ).toEqual([
+      ['****1234', OTHER_BANK],
+      ['****5678', JOINT],
+    ])
+  })
+
+  it('remove forgets it; saving it again brings it back', async () => {
+    await save([text(FOOD), identifier('****1234', PERSONAL)])
+    const id = ruleId(text(FOOD))
+    await repo.remove(id)
+
+    expect((await repo.list()).map((r) => r.id)).toEqual([ruleId(identifier('****1234', PERSONAL))])
+    const [row] = await db.exec<{ deleted_at_utc: string | null }>(
+      'SELECT deleted_at_utc FROM import_rules WHERE id = ?',
+      [id],
+    )
+    expect(row!.deleted_at_utc).not.toBeNull()
+
+    await save([text(GROCERIES)], LATER)
+    const back = (await repo.list()).find((r) => r.id === id)
+    expect(back).toMatchObject({
+      outcome: { category_id: GROCERIES },
+      created_at_utc: new Date(STAMP),
+      updated_at_utc: new Date(LATER),
+      deleted_at_utc: null,
+    })
+  })
+})

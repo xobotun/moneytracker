@@ -660,4 +660,80 @@ describe('TransactionRow', () => {
     )
     expect(new Set(asked)).toEqual(new Set([DAY]))
   })
+
+  it('draws guessed parts faint with their source', () => {
+    seedStores(pinia, [
+      tag('Food'),
+      tag('Groceries', { parent_id: id('Food') }),
+      tag('Lidl', { kind: 'merchant' }),
+    ])
+    const t = txn({ merchant_id: id('Lidl'), categories: [part('Groceries', 1000000)] })
+    const guessed = { title: 'merchant name Lidl', category: 'from 4 earlier LIDL lines' }
+    const props = {
+      transaction: t,
+      balance: null,
+      above: null,
+      today: TODAY,
+      order: 'effective' as const,
+      viewAccountId: null,
+      focus: null,
+      tableFor: onDay(RateTable.fromApplied(ratesOn(DAY))),
+      now: NOW,
+      deviceZone: DEVICE_ZONE,
+    }
+    const faint = (el: {
+      classes: () => string[]
+      attributes: (k: string) => string | undefined
+    }) => ({
+      faint: el.classes().includes(DERIVED_CLASS),
+      title: el.attributes('title'),
+    })
+
+    // The full row: its title and its category chip.
+    wrapper = mountWith(TransactionRow, { ...props, guessed }, pinia)
+    expect(faint(wrapper.find('[data-title]'))).toEqual({
+      faint: true,
+      title: 'merchant name Lidl',
+    })
+    expect(faint(wrapper.find('[data-tag-chip]'))).toEqual({
+      faint: true,
+      title: 'from 4 earlier LIDL lines',
+    })
+    wrapper.unmount()
+
+    // The compact row: its PC title and chip, and the phone's text, part by part.
+    wrapper = mountWith(TransactionRowCompact, { ...props, guessed }, pinia)
+    expect(faint(wrapper.find('[data-wide-title]'))).toEqual({
+      faint: true,
+      title: 'merchant name Lidl',
+    })
+    expect(faint(wrapper.find('[data-tags] [data-tag-chip]'))).toEqual({
+      faint: true,
+      title: 'from 4 earlier LIDL lines',
+    })
+    const phoneParts = wrapper.findAll('[data-text] [data-guessed]')
+    expect(phoneParts.map((p) => [p.text(), p.attributes('title')])).toEqual([
+      ['Lidl', 'merchant name Lidl'],
+      ['Groceries', 'from 4 earlier LIDL lines'],
+    ])
+    wrapper.unmount()
+
+    // Only what is guessed: a typed title stays as it is.
+    wrapper = mountWith(
+      TransactionRow,
+      { ...props, guessed: { title: null, category: 'rule: x' } },
+      pinia,
+    )
+    expect(faint(wrapper.find('[data-title]'))).toEqual({ faint: false, title: undefined })
+    expect(faint(wrapper.find('[data-tag-chip]')).faint).toBe(true)
+    wrapper.unmount()
+
+    // With none, the row is as it always was.
+    wrapper = mountWith(TransactionRow, props, pinia)
+    expect(faint(wrapper.find('[data-title]'))).toEqual({ faint: false, title: undefined })
+    expect(faint(wrapper.find('[data-tag-chip]'))).toEqual({
+      faint: false,
+      title: 'Food › Groceries',
+    })
+  })
 })

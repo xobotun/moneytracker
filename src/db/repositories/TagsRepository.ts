@@ -228,7 +228,7 @@ function sameDetail(a: TagDetailValues[TagDetailField], b: TagDetailValues[TagDe
 
 /**
  * The fields of `kind` from `values`, the others empty; empty text is none,
- * and an empty radius or matching flag the default. A currency is stored
+ * and an empty radius, matching flag or online flag the default. A currency is stored
  * trimmed and upper-cased.
  */
 function detailsOfKind(kind: TagKind, values: TagDetailValues): TagDetailValues {
@@ -242,6 +242,7 @@ function detailsOfKind(kind: TagKind, values: TagDetailValues): TagDetailValues 
   next.currency = journeyCurrencyToColumn(next.currency)
   if (kind === 'location') next.radius_metres ??= DEFAULT_LOCATION_RADIUS_METRES
   if (kind === 'location' || kind === 'merchant') next.auto_match ??= true
+  if (kind === 'merchant') next.is_online ??= false
   return next
 }
 
@@ -324,6 +325,27 @@ async function loopPath(ex: SqlExecutor, id: ShortId, parentId: ShortId): Promis
     current = row.parent_id
   }
   return null
+}
+
+/** A tag's place in the merge chains: what following a tag id through merges needs. */
+export type TagLink = Pick<Tag, 'id' | 'merged_into_id' | 'deleted_at_utc'>
+
+/**
+ * Every tag's id, merge target and deletion, live or not, read in `ex` (a
+ * transaction's): an import's commit follows staged tag ids through merges
+ * with them, and leaves out the new tags the table already holds.
+ */
+export async function tagLinksIn(ex: SqlExecutor): Promise<TagLink[]> {
+  const rows = await ex.exec<{
+    id: string
+    merged_into_id: string | null
+    deleted_at_utc: string | null
+  }>('SELECT id, merged_into_id, deleted_at_utc FROM tags')
+  return rows.map((r) => ({
+    id: shortIdFromColumn(r.id),
+    merged_into_id: shortIdFromNullableColumn(r.merged_into_id),
+    deleted_at_utc: instantFromNullableColumn(r.deleted_at_utc),
+  }))
 }
 
 /**

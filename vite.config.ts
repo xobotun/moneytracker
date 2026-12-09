@@ -1,4 +1,4 @@
-import { copyFileSync } from 'node:fs'
+import { copyFileSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 
@@ -27,6 +27,15 @@ function spaFallback404(): Plugin {
   }
 }
 
+/**
+ * The precache's size limit and `mustList` (the files that must be precached),
+ * which scripts/check-precache.mjs checks the build against after every
+ * `npm run build`.
+ */
+const precache = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./precache.config.json', import.meta.url)), 'utf8'),
+) as { maximumFileSizeToCacheInBytes: number; mustList: string[]; swImports: string[] }
+
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.BASE_URL || '/',
@@ -38,16 +47,49 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       workbox: {
+        // The share target's handler (public/share-target-sw.js): the generated
+        // service worker imports it before its own listeners. scripts/check-precache.mjs
+        // fails the build when sw.js lacks one of `swImports`.
+        importScripts: precache.swImports,
         // Workbox's default plus what must be there offline: JSON for the
         // emoji picker's data (src/icons/emojiPicker.ts), WOFF2 for the
-        // PrimeIcons font (every browser the app runs in reads WOFF2).
-        globPatterns: ['**/*.{js,wasm,css,html,json,woff2}'],
+        // PrimeIcons font (every browser the app runs in reads WOFF2), MJS for
+        // the pdf.js worker (src/import/pdfText.ts).
+        globPatterns: ['**/*.{js,mjs,wasm,css,html,json,woff2}'],
+        // vite-plugin-pwa fails the build on a file these patterns take that
+        // is bigger; the postbuild check (scripts/check-precache.mjs) also
+        // fails on any other built file over it, and on a `mustList` file
+        // the precache lacks.
+        maximumFileSizeToCacheInBytes: precache.maximumFileSizeToCacheInBytes,
       },
       manifest: {
         name: 'Money Tracker',
         short_name: 'MoneyTracker',
         description: 'Personal money tracker',
         theme_color: '#ffffff',
+        // Android's "Send to": a POST of the statement files, which the service
+        // worker keeps for the Import page (design §12.1). Relative, so it holds
+        // under the base `/moneytracker/` and resolves inside the manifest's scope.
+        share_target: {
+          action: 'share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            files: [
+              {
+                name: 'statements',
+                accept: [
+                  'text/csv',
+                  'text/comma-separated-values',
+                  'application/csv',
+                  '.csv',
+                  'application/pdf',
+                  '.pdf',
+                ],
+              },
+            ],
+          },
+        },
         shortcuts: [
           {
             name: 'New expense',
@@ -74,10 +116,28 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   optimizeDeps: {
     exclude: ['wa-sqlite'],
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        // pdf.js in a chunk of its own (`assets/pdfjs-*.js`), loaded when a PDF
+        // is read and precached like the rest, so it reads offline. A function,
+        // not `{ pdfjs: ['pdfjs-dist'] }`: that form emits an empty chunk while
+        // nothing imports pdf.js.
+        //
+        // The offline time-zone boundary lookup (src/import/zones.ts) is loaded on
+        // demand too, in a chunk named `tz` for the precache check.
+        manualChunks: (id) => {
+          if (id.includes('/node_modules/pdfjs-dist/')) return 'pdfjs'
+          if (id.includes('/node_modules/@photostructure/tz-lookup/')) return 'tz'
+          return undefined
+        },
+      },
+    },
   },
 })

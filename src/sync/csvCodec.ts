@@ -31,10 +31,16 @@ async function loadPapa() {
  * Data rows per CSV file. Why 1000: files are read through the blobs API, so
  * GitHub's 1 MB contents limit does not bind; ~1000 rows keep transaction
  * files to a few hundred KB, readable and diffable on github.com; only
- * GitHub's 100 MB blob limit binds. For tables with time-ordered UUIDv7 keys, new
- * rows land in the last file and earlier files stay byte-identical (git
- * stores them once); not so for tables keyed by random short ids (tags and
- * their side tables, accounts, account groups) or by UUIDv5 (applied_rates).
+ * GitHub's 100 MB blob limit binds. For tables with time-ordered UUIDv7 keys
+ * (`newId()`, and the transactions an import creates: `timedNameBasedId` gives
+ * them their statement line's moment), new rows land in the last file and
+ * earlier files stay byte-identical (git stores them once); history imported
+ * later lands where its moments fall, and the files after it shift once (Pavel,
+ * 2026-12-01: older ids for imported history are fine, but no existing id is
+ * ever rewritten: it is a primary key; only the rows' places in the files move). Not
+ * so for tables keyed by random short ids (tags and their side tables,
+ * accounts, account groups) or by UUIDv5 (applied_rates, import_lines,
+ * import_rules).
  *
  * This is a fixed format constant: NEVER change it. Uploads never delete
  * files, so a LARGER value leaves stale trailing files whose rows are also in
@@ -181,7 +187,8 @@ export async function exportAllTables(
  * children, per SYNC_TABLES). Wrapped in a single BEGIN/COMMIT so a mid-
  * import failure (FK violation, malformed CSV, missing entry) rolls back
  * cleanly rather than leaving a partially-populated DB. Foreign keys are
- * checked at COMMIT: a tag's parent can sort after it, into a later file.
+ * checked at COMMIT: a tag's parent, or the line that replaced a pending
+ * import line, can sort after it, into a later file.
  *
  * The target must be a freshly migrated database: its only rows are the ones a
  * migration seeds (currency_formats), which no row references. Each table is

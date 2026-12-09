@@ -41,7 +41,12 @@ import {
 } from './accountForm'
 
 /** Edits `account`, or creates a new account when it is null. */
-const props = defineProps<{ account: Account | null }>()
+const props = defineProps<{
+  account: Account | null
+  /** A new account's starting name, currency and cash flag (the Import page's account question). */
+  preset?: { name: string; currency: string; is_cash?: boolean } | null
+}>()
+const emit = defineEmits<{ saved: [account: Account] }>()
 const visible = defineModel<boolean>('visible', { required: true })
 
 const store = useAccountsStore()
@@ -97,7 +102,7 @@ watch(
     if (!open) return
     draft.value = props.account
       ? draftFromAccount(props.account, visibleTagName)
-      : newAccountDraft(store.accounts)
+      : { ...newAccountDraft(store.accounts), ...presetFields(props.preset) }
     hiddenTags.value = props.account ? hiddenTagIds(props.account, visibleTagName) : []
     pickedTags.value = new Map()
     opened = JSON.stringify(draft.value)
@@ -192,6 +197,12 @@ async function resolveTags(names: readonly string[]): Promise<ShortId[]> {
   return [...new Set([...picked, ...found])]
 }
 
+/** The draft fields a preset gives a new account. */
+function presetFields(preset: typeof props.preset) {
+  if (!preset) return {}
+  return { name: preset.name, currency: preset.currency, is_cash: preset.is_cash ?? false }
+}
+
 async function save() {
   tagsField.value?.commit()
   submitted.value = true
@@ -208,7 +219,7 @@ async function save() {
       const toSave = tagIdsToSave(props.account.tags, tagIds, hiddenTags.value)
       await store.update(props.account.id, patchFromDraft(props.account, clean, toSave))
     } else {
-      await store.create(createInputFromDraft(clean, tagIds))
+      emit('saved', await store.create(createInputFromDraft(clean, tagIds)))
     }
     visible.value = false
   } catch (e) {

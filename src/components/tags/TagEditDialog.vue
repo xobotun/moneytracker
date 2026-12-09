@@ -920,6 +920,18 @@ async function setArchived(archived: boolean) {
             </small>
           </div>
         </div>
+        <div class="flex items-start gap-2">
+          <Checkbox v-model="draft.is_online" input-id="tag-online" binary class="mt-0.5" />
+          <div class="flex flex-col">
+            <label for="tag-online" class="text-sm font-medium">
+              Online shop (no physical place)
+            </label>
+            <small class="text-gray-500 dark:text-gray-400">
+              Imported lines from this merchant ignore the city named on the statement and never get
+              a place from it.
+            </small>
+          </div>
+        </div>
       </template>
 
       <fieldset v-if="kind === 'journey'" class="flex flex-col gap-1">

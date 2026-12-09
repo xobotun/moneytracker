@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { localMoment, momentAt, momentFromWall, wallOf } from '../LocalMoment'
+import {
+  localMoment,
+  momentAt,
+  momentFromWall,
+  momentFromWallSeconds,
+  wallOf,
+} from '../LocalMoment'
 
 describe('LocalMoment', () => {
   it('constructs a frozen { local, zone } pair', () => {
@@ -19,6 +25,12 @@ describe('LocalMoment', () => {
 })
 
 describe('zone helpers', () => {
+  it('keeps the seconds of a wall clock', () => {
+    expect(momentFromWallSeconds('2026-01-02', '18:41:07', 'Europe/Berlin').local).toBe(
+      '2026-01-02T18:41:07.000+01:00',
+    )
+  })
+
   it('momentFromWall writes the wall time with the zone offset then', () => {
     expect(momentFromWall('2026-07-01', '14:32', 'Europe/Berlin').local).toBe(
       '2026-07-01T14:32:00.000+02:00',

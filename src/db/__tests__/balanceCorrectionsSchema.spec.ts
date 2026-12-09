@@ -25,8 +25,10 @@ describe('migration 009: balance corrections', () => {
     )
 
   it('creates the table at version 9, with the affinity-keyword types', async () => {
-    const [version] = await db.exec<{ v: number }>('SELECT MAX(version) AS v FROM migrations')
-    expect(version!.v).toBe(9)
+    const versions = await db.exec<{ version: number }>(
+      'SELECT version FROM migrations WHERE version = 9',
+    )
+    expect(versions).toEqual([{ version: 9 }])
     const columns = await db.exec<{ name: string; type: string; notnull: number }>(
       'PRAGMA table_info(balance_corrections)',
     )

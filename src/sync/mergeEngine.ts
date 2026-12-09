@@ -127,8 +127,9 @@ export async function mergeDatabases(
   // app write made meanwhile waits instead of landing inside (and being rolled
   // back with) a failed merge, and cannot change rows between read and upsert.
   return local.transaction(async (tx) => {
-    // A child tag can come before its parent (no table order settles the
-    // tags' references to each other): check foreign keys at COMMIT only.
+    // A child tag can come before its parent, and a replaced pending import
+    // line before the line that replaced it (no table order settles a table's
+    // references to itself): check foreign keys at COMMIT only.
     await tx.run('PRAGMA defer_foreign_keys = ON')
     // What each side had, so the repair can undo a change to the other side's version.
     const tagsBefore = {

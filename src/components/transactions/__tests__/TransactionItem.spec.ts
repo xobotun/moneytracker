@@ -80,6 +80,13 @@ describe('TransactionItem', () => {
     expect(full.findComponent(TransactionRowCompact).exists()).toBe(false)
   })
 
+  it.each(['full', 'compact'] as const)('passes what is guessed on to the %s row', (mode) => {
+    const guessed = { title: 'from 2 earlier Rewe lines', category: null }
+    const w = item({ mode, guessed })
+    const row = mode === 'full' ? TransactionRow : TransactionRowCompact
+    expect(w.findComponent(row).props('guessed')).toEqual(guessed)
+  })
+
   it("an explicit mode wins over the device's density", () => {
     useLayoutStore(pinia).transactionRows = 'full'
     const w = item({ mode: 'compact' })

@@ -837,7 +837,12 @@ describe('TagsRepository', () => {
       )
       expect(transaction).toHaveBeenCalledOnce()
       expect(seen).toEqual([
-        { id: coffee, parent_id: expect.any(String), description: 'Beans\n\nReplaced', archived: 1 },
+        {
+          id: coffee,
+          parent_id: expect.any(String),
+          description: 'Beans\n\nReplaced',
+          archived: 1,
+        },
         { id: copyId, parent_id: leisure, description: null, archived: 0 },
       ])
       expect(await repo.findById(copyId)).toMatchObject({
@@ -1389,6 +1394,7 @@ describe('TagsRepository', () => {
       merchant_id: null,
       radius_metres: null,
       auto_match: null,
+      is_online: null,
       default_category_id: null,
       start_date: null,
       end_date: null,
@@ -1406,6 +1412,7 @@ describe('TagsRepository', () => {
         tag_id: rewe.id,
         default_category_id: groceries.id,
         auto_match: true,
+        is_online: false,
       })
     })
 
@@ -1565,6 +1572,18 @@ describe('TagsRepository', () => {
       expect((await details.getMerchant(b.id))!.auto_match).toBe(true)
     })
 
+    it('a merge asks when the merchants differ on online', async () => {
+      const a = await repo.create({ kind: 'merchant', name: 'Zalando' })
+      const b = await repo.create({ kind: 'merchant', name: 'Zalando DE' })
+      await details.setMerchant(a.id, { default_category_id: null, is_online: true })
+      await details.setMerchant(b.id, { default_category_id: null })
+      expect(await repo.detailConflicts(a.id, b.id)).toEqual([
+        { field: 'is_online', source: true, target: false },
+      ])
+      await repo.merge(a.id, b.id, { is_online: true })
+      expect((await details.getMerchant(b.id))!.is_online).toBe(true)
+    })
+
     it('treats equal values as no conflict', async () => {
       const { a, b } = await twoLocations()
       const same = { address: 'Weg 1', latitude: 52.5, longitude: 13.4, merchant_id: null }
@@ -1670,6 +1689,7 @@ describe('TagsRepository', () => {
         tag_id: m2.id,
         default_category_id: food.id,
         auto_match: true,
+        is_online: false,
       })
 
       const j1 = await repo.create({ kind: 'journey', name: 'Rome' })

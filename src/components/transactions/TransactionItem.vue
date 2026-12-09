@@ -10,7 +10,7 @@ import { useLayoutStore, type TransactionRowStyle } from '@/stores/layout'
 import type { ContinuationLook } from '@/transactions/rowModel'
 import TransactionRow from './TransactionRow.vue'
 import TransactionRowCompact from './TransactionRowCompact.vue'
-import type { RowAction } from './rowShared'
+import type { RowAction, RowGuessed } from './rowShared'
 
 /**
  * A transaction as the Transactions page draws it, for any list or dialog (a transaction looks
@@ -49,6 +49,11 @@ const props = withDefaults(
      * only some rows have an action passes it on every row, so the amount columns line up.
      */
     reserveActions?: boolean
+    /**
+     * What of the row is a guess (an import's review, design §10): line 1 and the category chip,
+     * each drawn derived with where it came from as its title; null for nothing.
+     */
+    guessed?: RowGuessed | null
   }>(),
   {
     mode: undefined,
@@ -62,6 +67,7 @@ const props = withDefaults(
     buttonLabel: undefined,
     actions: () => [],
     reserveActions: false,
+    guessed: null,
   },
 )
 const emit = defineEmits<{ open: [id: UUID] }>()

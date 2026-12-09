@@ -1,0 +1,763 @@
+// What a line changes on a row of Pavel's (design §9.3, §9.4, §9.7), worked out for the review's
+// proposals and previews: the parts in proportion, the fee in its own part, an add that only fills
+// what the row lacks, a completed pending row, a seen line whose fee changed, a lone leg made a
+// transfer. Pure; the commit writes the patches the review proposes.
+
+import { momentAt } from '../db/LocalMoment'
+import { moneyAmount, sumMoney, zeroMoney, type MoneyAmount } from '../db/MoneyAmount'
+import type { ShortId } from '../db/shortId'
+import type { UUID } from '../db/uuid'
+import type { CategoryPart, ImportLine, Transaction } from '../db/types'
+import type {
+  TransactionCreateInput,
+  TransactionUpdateInput,
+} from '../db/repositories/TransactionsRepository'
+import { sameNumber } from '../db/repositories/transactionRules'
+import { autoSummary } from './autoSummary'
+import { isSyntheticTime } from './keys'
+import { accountSide, feeOf } from './revolutPlan'
+import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
+import type { Decision, ParsedLine, WrittenFields } from './types'
+
+export type Side = 'from' | 'to'
+const KEY = { from: 'amount__from', to: 'amount__to' } as const
+const other = (side: Side): Side => (side === 'from' ? 'to' : 'from')
+
+const abs = (m: MoneyAmount): MoneyAmount =>
+  m.value < 0 ? moneyAmount(-m.value, m.scale, m.currency) : m
+const plus = (a: MoneyAmount, b: MoneyAmount) => sumMoney([a, b], a.currency)
+const minus = (a: MoneyAmount, b: MoneyAmount) =>
+  sumMoney([a, moneyAmount(-b.value, b.scale, b.currency)], a.currency)
+
+/** n / d rounded to the nearest integer, a half away from zero. */
+function roundDiv(n: bigint, d: bigint): bigint {
+  if (d < 0n) {
+    n = -n
+    d = -d
+  }
+  const q = n / d
+  const r = n % d
+  if (2n * (r < 0n ? -r : r) >= d) return n < 0n ? q - 1n : q + 1n
+  return q
+}
+
+/**
+ * `parts` changed in proportion so they add up to `total` exactly: each rounded to the nearest
+ * unit, the rounding remainder on the largest (Pavel: "Maybe proportionally?", design §9.3). With
+ * nothing to go by (they add up to zero), the largest takes it all.
+ */
+export function inProportion(parts: readonly MoneyAmount[], total: MoneyAmount): MoneyAmount[] {
+  if (parts.length === 0) return []
+  const scale = Math.max(total.scale, ...parts.map((p) => p.scale))
+  const units = (m: MoneyAmount) => BigInt(m.value) * 10n ** BigInt(scale - m.scale)
+  const t = units(total)
+  const olds = parts.map(units)
+  const sum = olds.reduce((a, b) => a + b, 0n)
+  let largest = 0
+  const size = (v: bigint) => (v < 0n ? -v : v)
+  olds.forEach((v, i) => {
+    if (size(v) > size(olds[largest]!)) largest = i
+  })
+  const out =
+    sum === 0n
+      ? olds.map((_, i) => (i === largest ? t : 0n))
+      : olds.map((v) => roundDiv(v * t, sum))
+  out[largest]! += t - out.reduce((a, b) => a + b, 0n)
+  return out.map((v) => moneyAmount(Number(v), scale, total.currency))
+}
+
+export const isTransfer = (t: Pick<Transaction, 'account_id__from' | 'account_id__to'>) =>
+  t.account_id__from !== null && t.account_id__to !== null
+
+/** One currency on both sides and every part the same on both: an expense or income typed in one currency. */
+function mirrored(t: Pick<Transaction, 'amount__from' | 'amount__to' | 'categories'>): boolean {
+  return (
+    t.amount__from.currency === t.amount__to.currency &&
+    sameNumber(t.amount__from, t.amount__to) &&
+    t.categories.every((c) => sameNumber(c.amount__from, c.amount__to))
+  )
+}
+
+type Amounts = Pick<Transaction, 'amount__from' | 'amount__to' | 'categories'>
+/** A row's amounts, with its accounts when known: a transfer's two sides are two accounts'. */
+type RowAmounts = Amounts & Partial<Pick<Transaction, 'account_id__from' | 'account_id__to'>>
+
+/** Both accounts set: each side is one of Pavel's accounts, moved only by its own line or by him. */
+const twoAccounts = (row: RowAmounts) =>
+  (row.account_id__from ?? null) !== null && (row.account_id__to ?? null) !== null
+
+/**
+ * The row with its amount on `side` set to `total`: the fee, when given with its category, in the
+ * fee category's part (added when the row has none), every other part in proportion. An expense or
+ * income typed in one currency keeps both sides alike; otherwise the other side stays, a new fee
+ * part with 0 there. A transfer's other side stays, in one currency too: it is another
+ * account's, which only that account's own line or Pavel changes (2026-12-01, R1); the difference
+ * between the sides is then the transfer's cost, the fee in its own part on the side money leaves.
+ * `follow`, the other side's new amount when the line itself wrote it (`followingSide`): that side
+ * is set to it, its parts in proportion.
+ */
+export function withSideAmount(
+  row: RowAmounts,
+  side: Side,
+  total: MoneyAmount,
+  fee: MoneyAmount | null,
+  feeCategory: ShortId | null,
+  follow: MoneyAmount | null = null,
+): Amounts {
+  const both = !twoAccounts(row) && mirrored(row) && row.amount__from.currency === total.currency
+  const key = KEY[side]
+  const otherKey = KEY[other(side)]
+  // A fee that fell to 0 folds the fee category's part back into the price: the part goes, unless
+  // it holds something on the other side, which stays (a transfer's other account): it stays then,
+  // at 0 on this side, so each side's parts still add up to that side's amount.
+  const held =
+    feeCategory === null ? undefined : row.categories.find((c) => c.category_id === feeCategory)
+  if (fee !== null && fee.value === 0 && held !== undefined) {
+    const rest = row.categories.filter((c) => c !== held)
+    if (rest.length > 0 && (both || held[otherKey].value === 0)) {
+      return withSideAmount({ ...row, categories: rest }, side, total, null, null, follow)
+    }
+  }
+  const splitFee = fee !== null && feeCategory !== null && (fee.value !== 0 || held !== undefined)
+  const feeIndex = splitFee ? row.categories.findIndex((c) => c.category_id === feeCategory) : -1
+  const rest = row.categories.filter((_, i) => i !== feeIndex)
+  let categories: CategoryPart[]
+  if (splitFee && rest.length > 0) {
+    const amounts = inProportion(
+      rest.map((c) => c[key]),
+      minus(total, fee),
+    )
+    const scaled = rest.map((c, i) => ({ ...c, [key]: amounts[i]! }))
+    const zero = zeroMoney(row[otherKey].currency, row[otherKey].scale)
+    const feePart: CategoryPart =
+      feeIndex >= 0
+        ? { ...row.categories[feeIndex]!, [key]: fee }
+        : side === 'from'
+          ? { category_id: feeCategory, amount__from: fee, amount__to: zero }
+          : { category_id: feeCategory, amount__from: zero, amount__to: fee }
+    categories = [...scaled, feePart]
+  } else {
+    const amounts = inProportion(
+      row.categories.map((c) => c[key]),
+      total,
+    )
+    categories = row.categories.map((c, i) => ({ ...c, [key]: amounts[i]! }))
+  }
+  if (both) categories = categories.map((c) => ({ ...c, [otherKey]: c[key] }))
+  else if (follow !== null) {
+    const others = inProportion(
+      categories.map((c) => c[otherKey]),
+      follow,
+    )
+    categories = categories.map((c, i) => ({ ...c, [otherKey]: others[i]! }))
+  }
+  const amount_other = both ? total : (follow ?? row[otherKey])
+  return side === 'from'
+    ? { amount__from: total, amount__to: amount_other, categories }
+    : { amount__from: amount_other, amount__to: total, categories }
+}
+
+/**
+ * The amounts a line's patch sets on `row` from `amounts` (`withSideAmount`'s): both sides and the
+ * parts; on a transfer only its own side's amount and the parts, so what the line wrote
+ * (`import_lines.written`) never claims the other account's side, unless that side follows the
+ * line (`follows`).
+ */
+function amountsPatch(
+  row: RowAmounts,
+  side: Side,
+  amounts: Amounts,
+  follows = false,
+): TransactionUpdateInput {
+  if (!twoAccounts(row) || follows) {
+    return {
+      amount__from: amounts.amount__from,
+      amount__to: amounts.amount__to,
+      categories: amounts.categories,
+    }
+  }
+  return side === 'from'
+    ? { amount__from: amounts.amount__from, categories: amounts.categories }
+    : { amount__to: amounts.amount__to, categories: amounts.categories }
+}
+
+/** The side of a row a line's account is on, by the line's sign: out from it, in to it. */
+export function sideOf(line: ParsedLine): Side {
+  const side = accountSide(line)
+  return side.value < 0 || (side.value === 0 && line.kind === 'charge') ? 'from' : 'to'
+}
+
+/** Whether the row has the line's account on the line's side: a line can add to it. */
+export function onLineSide(row: Transaction, line: ParsedLine, account: ShortId): boolean {
+  return sideOf(line) === 'from' ? row.account_id__from === account : row.account_id__to === account
+}
+
+/** The price, without the fee: what the till showed (out) or what was sent (in), positive. */
+export function priceOf(line: ParsedLine): MoneyAmount {
+  // The fee is positive either way: out −14.93 + 0.15 = −14.78; in 9.85 + 0.15 = 10.00.
+  return abs(plus(accountSide(line), feeOf(line)))
+}
+
+/** What the account moved by, positive: what left it, fee included, or what arrived. */
+export function movedOf(line: ParsedLine): MoneyAmount {
+  return abs(accountSide(line))
+}
+
+/** Whether `amount` on the line's account is the bank's: what moved, or the price without the fee (design §9.3). */
+export function heldByBank(amount: MoneyAmount, line: ParsedLine): boolean {
+  return (
+    amount.currency === line.currency &&
+    (sameNumber(amount, movedOf(line)) || sameNumber(amount, priceOf(line)))
+  )
+}
+
+/** A row's time typed to the minute: ":00", typed or of unknown source. */
+function typedToMinute(row: Transaction): boolean {
+  const source = row.transaction_at_source
+  if (source !== 'typed' && source !== null) return false
+  return /T\d{2}:\d{2}:00(?:\.0*)?(?:[+-]|Z)/.test(row.transaction_at.local)
+}
+
+export interface AddOptions {
+  /** The merchant the memory guessed, given to a row that has none. */
+  merchant: ShortId | null
+  feeCategory: ShortId | null
+  /** The line's bank instant when it has a time of day; null for a dated line. */
+  at: Date | null
+  /** "Use the bank's amount", or a pick: the row takes the bank's amount, its parts in proportion. */
+  bankAmount: boolean
+  /** A pick: the row takes the bank's time too. */
+  bankTime: boolean
+  /**
+   * Whether the fee may be split into a part of its own here (false: a line seen through a
+   * bridge brings only what its source has; `feeCategory` then only names the fee part, which
+   * takes 0 of a foreign purchase side).
+   */
+  splitFee?: boolean
+  /** How far the bank's moment may be from a row typed to the minute to give it its seconds (`typedMinuteReach`). */
+  typedMinuteReach?: number
+  /**
+   * Pavel's note from an edit he kept of the line, when he chose to add it to his row instead:
+   * not written over the row's own, it goes into the import's summary (`note`).
+   */
+  note?: string | null
+  /**
+   * A line of the far account bounds the transfer's other side: recorded on the row, or adding to
+   * it in the same Import. "Use the bank's amount" then changes only the line's own side.
+   */
+  farBound?: boolean
+}
+
+/**
+ * How a line keyed at `at` adds to a row (`addPatch`'s options), in the review and in the commit
+ * alike: its bank moment only when it has a time of day, and how far a typed minute may be from it.
+ */
+export function addOptionsFor(
+  line: ParsedLine,
+  at: Date,
+  o: {
+    merchant: ShortId | null
+    feeCategory: ShortId | null
+    bankAmount: boolean
+    bankTime: boolean
+    note: string | null
+    farBound?: boolean
+  },
+): AddOptions {
+  const timed = line.started !== null && !isSyntheticTime(at)
+  return {
+    merchant: o.merchant,
+    feeCategory: o.feeCategory,
+    at: timed ? at : null,
+    bankAmount: o.bankAmount,
+    bankTime: o.bankTime && timed,
+    typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
+    note: o.note,
+    farBound: o.farBound === true,
+  }
+}
+
+/**
+ * What Pavel's decision makes an add take from the bank (design §9.3): a pick, the amount and the
+ * time; "Use the bank's amount", the amount; anything else, neither.
+ */
+export function bankOptionsOf(d: Decision | null | undefined): {
+  bankAmount: boolean
+  bankTime: boolean
+} {
+  const pick = d?.kind === 'pick'
+  return { bankAmount: pick || (d?.kind === 'add' && d.use_bank_amount), bankTime: pick }
+}
+
+/**
+ * What a line adds to a row it is the same payment as (design §9.3): only what the row lacks (the
+ * merchant, a foreign purchase side, the import summary), its time made more precise (a time from
+ * "now" takes the bank's moment, a typed minute the bank's seconds), and the fee in a part of its
+ * own when the row holds what left the account or the price without the fee (call 5). With
+ * `bankAmount` the amount becomes the bank's, the parts in proportion; with `bankTime` the time too.
+ * On a transfer every change of amounts is on the line's own side (`withSideAmount`), except that
+ * "Use the bank's amount" on a transfer in one currency also sets the far side to the line's
+ * price (the amount without the fee), unless a line of the far account bounds it (`farBound`):
+ * Pavel's explicit override, for a far account that has no line of its own to correct it (a cash
+ * withdrawal he typed; 2026-12-01, R1 fix round 1).
+ */
+export function addPatch(
+  line: ParsedLine,
+  row: Transaction,
+  o: AddOptions,
+): TransactionUpdateInput {
+  const patch: TransactionUpdateInput = {}
+  const side = sideOf(line)
+  const leg = row[KEY[side]]
+  const fee = feeOf(line)
+  const out = side === 'from'
+  let amounts: Amounts = row
+  let follows = false
+  const sameCurrency = leg.currency === line.currency
+  if (sameCurrency && o.bankAmount) {
+    const follow =
+      twoAccounts(row) && o.farBound !== true && row[KEY[other(side)]].currency === line.currency
+        ? priceOf(line)
+        : null
+    follows = follow !== null
+    // A fee of 0 never folds a part of Pavel's away: only a fee there is goes into its part.
+    amounts = withSideAmount(
+      row,
+      side,
+      movedOf(line),
+      out && fee.value !== 0 ? fee : null,
+      o.feeCategory,
+      follow,
+    )
+  } else if (
+    o.splitFee !== false &&
+    sameCurrency &&
+    out &&
+    fee.value !== 0 &&
+    o.feeCategory !== null &&
+    !row.categories.some((c) => c.category_id === o.feeCategory) &&
+    (sameNumber(leg, movedOf(line)) || sameNumber(leg, priceOf(line)))
+  ) {
+    // Pavel typed what left the account (the fee splits off) or the till's price (the fee is added).
+    amounts = withSideAmount(row, side, movedOf(line), fee, o.feeCategory)
+  }
+
+  // A one-currency row gets the paid foreign side the PDF gives.
+  const purchase = line.pdf?.purchase
+  if (
+    purchase &&
+    purchase.currency !== line.currency &&
+    !isTransfer(row) &&
+    amounts.amount__from.currency === amounts.amount__to.currency
+  ) {
+    const world = other(side)
+    const paid = abs(purchase)
+    const feeId = out ? o.feeCategory : null
+    const priced = amounts.categories.filter((c) => c.category_id !== feeId)
+    const spread = inProportion(
+      priced.map((c) => c[KEY[side]]),
+      paid,
+    )
+    let i = 0
+    const categories = amounts.categories.map((c) =>
+      c.category_id === feeId
+        ? { ...c, [KEY[world]]: zeroMoney(paid.currency, paid.scale) }
+        : { ...c, [KEY[world]]: spread[i++]! },
+    )
+    amounts = { ...amounts, [KEY[world]]: paid, categories }
+  }
+  if (amounts !== row) Object.assign(patch, amountsPatch(row, side, amounts, follows))
+
+  if (row.merchant_id === null && o.merchant !== null) patch.merchant_id = o.merchant
+  if (row.description__auto === null) patch.description__auto = autoSummary(line)
+  if (o.note) {
+    patch.description__auto = withNote(patch.description__auto ?? row.description__auto, o.note)
+  }
+
+  if (o.at !== null) {
+    const bank = momentAt(o.at, row.transaction_at.zone)
+    if (o.bankTime || row.transaction_at_source === 'now') {
+      patch.transaction_at = bank
+      patch.transaction_at_source = 'bank'
+    } else if (
+      typedToMinute(row) &&
+      Math.abs(o.at.getTime() - Date.parse(row.transaction_at.local)) <=
+        (o.typedMinuteReach ?? typedMinuteReach(DEFAULT_TOLERANCES)) * 1000 &&
+      bank.local !== row.transaction_at.local
+    ) {
+      patch.transaction_at = bank // the typed minute gains the bank's seconds, and stays typed
+    }
+  }
+  return patch
+}
+
+/**
+ * The two legs of an own transfer the import paired, added to Pavel's transfer row as one
+ * (design §8.5, 2026-12-01, R1): the out leg first, then the in leg over the row as the out leg
+ * leaves it (`inTurn`), each changing only its own side (`addPatch`; each leg's far side is the
+ * other leg's own, `farBound`). Both take the pair's
+ * merchant guess and the bank options; only the out leg carries the note. `each[i]`: what
+ * `legs[i]` wrote, and the row it was worked out over; `patch`: the one write. The review and the
+ * commit both work it out here.
+ */
+export function pairOnto(
+  row: Transaction,
+  legs: readonly [{ line: ParsedLine; at: Date }, { line: ParsedLine; at: Date }],
+  o: {
+    merchant: ShortId | null
+    feeCategory: ShortId | null
+    bankAmount: boolean
+    bankTime: boolean
+    note: string | null
+  },
+): ReturnType<typeof inTurn> {
+  return inTurn(
+    row,
+    {},
+    legs.map(
+      (leg, i) => (r: Transaction) =>
+        addPatch(
+          leg.line,
+          r,
+          addOptionsFor(leg.line, leg.at, { ...o, note: i === 0 ? o.note : null, farBound: true }),
+        ),
+    ),
+  )
+}
+
+/**
+ * What a line seen through a bridge brings to its row (design §7.2): what `addPatch` fills (a
+ * foreign purchase side, the summary when there is none) without splitting the fee or taking a
+ * merchant; a CSV line after its PDF brings its Started moment (`at`), while the time the PDF line
+ * wrote (`recorded`, the row of the other source) still holds; and the summary gains what this
+ * statement has that the earlier one lacked. The commit works it out again over the row as
+ * another line of the same Import leaves it (`planCommit`).
+ */
+export function bridgePatch(
+  line: ParsedLine,
+  at: Date,
+  recorded: ImportLine,
+  t: Transaction,
+  feeCategory: ShortId | null,
+): TransactionUpdateInput {
+  const patch = addPatch(line, t, {
+    merchant: null,
+    feeCategory,
+    at: null,
+    bankAmount: false,
+    bankTime: false,
+    splitFee: false,
+  })
+  const written = writtenOf(recorded)
+  if (
+    line.started !== null &&
+    recorded.raw['parsed'] !== undefined &&
+    (recorded.raw['parsed'] as { started?: unknown }).started === null &&
+    written.transaction_at !== undefined &&
+    written.transaction_at.local === t.transaction_at.local &&
+    written.transaction_at.zone === t.transaction_at.zone &&
+    !isSyntheticTime(at)
+  ) {
+    patch.transaction_at = momentAt(at, t.transaction_at.zone)
+    patch.transaction_at_source = 'bank'
+  }
+  const summary = t.description__auto
+  if (summary !== null) {
+    const more = autoSummary(line)
+    const added = Object.fromEntries(Object.entries(more).filter(([key]) => !(key in summary)))
+    if (Object.keys(added).length > 0) patch.description__auto = { ...summary, ...added }
+  }
+  return patch
+}
+
+/**
+ * A lone first leg made a transfer by the other account's line (design §8.5): the side it lacks
+ * becomes the line's account and what moved there, its parts on that side in proportion.
+ */
+export function loneLegPatch(
+  line: ParsedLine,
+  account: ShortId,
+  leg: Transaction,
+): TransactionUpdateInput {
+  const side: Side = leg.account_id__from === null ? 'from' : 'to'
+  const own = other(side)
+  const moved = movedOf(line)
+  const amounts = inProportion(
+    leg.categories.map((c) => c[KEY[own]]),
+    moved,
+  )
+  return {
+    [side === 'from' ? 'account_id__from' : 'account_id__to']: account,
+    [KEY[side]]: moved,
+    categories: leg.categories.map((c, i) => ({ ...c, [KEY[side]]: amounts[i]! })),
+  }
+}
+
+/** The row as it would be with the patch: what the review previews. */
+export function patched(row: Transaction, patch: TransactionUpdateInput | null): Transaction {
+  return patch === null ? row : { ...row, ...patch }
+}
+
+/**
+ * Adds to one row worked out one after the other (design §8.5, 2026-12-01): each over the row as
+ * `base` and the adds before it leave it, so none undoes what another set (each patch carries the
+ * whole parts list). `each`: each add's own patch and the row it was worked out over, in the order
+ * given; `patch`: `base` and every add together, what one write puts on the row. The caller
+ * orders them: the side money leaves first, as a pair takes its out line's summary and moment.
+ */
+export function inTurn(
+  row: Transaction,
+  base: TransactionUpdateInput,
+  adds: readonly ((row: Transaction) => TransactionUpdateInput)[],
+): {
+  patch: TransactionUpdateInput
+  each: { patch: TransactionUpdateInput; before: Transaction }[]
+} {
+  let patch = base
+  const each = adds.map((add) => {
+    const before = patched(row, patch)
+    const own = add(before)
+    patch = { ...patch, ...own }
+    return { patch: own, before }
+  })
+  return { patch, each }
+}
+
+/** A transaction made from a create proposal, as the review previews it. */
+export function created(id: UUID, input: TransactionCreateInput): Transaction {
+  const epoch = new Date(0)
+  return {
+    merchant_id: null,
+    journey_id: null,
+    description__user: null,
+    description__auto: null,
+    transaction_at_source: null,
+    ...input,
+    id,
+    created_at_utc: epoch,
+    updated_at_utc: epoch,
+    deleted_at_utc: null,
+  }
+}
+
+// ---------- what a recorded line wrote ----------
+
+function isMoney(v: unknown): v is MoneyAmount {
+  if (typeof v !== 'object' || v === null) return false
+  const m = v as Record<string, unknown>
+  return (
+    typeof m.value === 'number' &&
+    Number.isSafeInteger(m.value) &&
+    typeof m.scale === 'number' &&
+    Number.isInteger(m.scale) &&
+    m.scale >= 0 &&
+    typeof m.currency === 'string' &&
+    m.currency !== ''
+  )
+}
+
+/**
+ * What a recorded line wrote (`import_lines.written`), each field taken only when it has its
+ * shape; a row with none wrote nothing to compare.
+ */
+export function writtenOf(row: ImportLine): WrittenFields {
+  const w = row.written
+  if (w === null || typeof w !== 'object') return {}
+  const out: WrittenFields = {}
+  if (isMoney(w.amount__from)) out.amount__from = w.amount__from
+  if (isMoney(w.amount__to)) out.amount__to = w.amount__to
+  const at = w.transaction_at as Record<string, unknown> | undefined
+  if (at && typeof at.local === 'string' && typeof at.zone === 'string') {
+    out.transaction_at = { local: at.local, zone: at.zone }
+  }
+  if (typeof w.merchant_id === 'string' || w.merchant_id === null) {
+    out.merchant_id = w.merchant_id as ShortId | null
+  }
+  const part = w.fee_part as Record<string, unknown> | undefined
+  if (
+    part &&
+    typeof part.category_id === 'string' &&
+    isMoney(part.amount__from) &&
+    isMoney(part.amount__to)
+  ) {
+    out.fee_part = {
+      category_id: part.category_id as ShortId,
+      amount__from: part.amount__from,
+      amount__to: part.amount__to,
+    }
+  }
+  return out
+}
+
+const sameMoney = (a: MoneyAmount, b: MoneyAmount) => a.currency === b.currency && sameNumber(a, b)
+
+/**
+ * Which of the fields a line wrote Pavel has edited since (design §9.4, §9.7): the amounts, the
+ * fee part and the time; nothing else it wrote counts (a note, a receipt's item parts). An amount
+ * that is the bank's for `line` (what moved, or the price without the fee) is no edit (design
+ * §9.3). `amount`: an amount differs by more than the fee explains. Tag ids go through `resolve`
+ * (the merge chain) before they are compared.
+ */
+export function editedSince(
+  written: WrittenFields,
+  t: Transaction,
+  line: ParsedLine,
+  resolve: (id: ShortId) => ShortId | null,
+): { edited: boolean; amount: boolean } {
+  let edited = false
+  let amount = false
+  for (const key of ['amount__from', 'amount__to'] as const) {
+    const was = written[key]
+    if (was === undefined || sameMoney(t[key], was) || heldByBank(t[key], line)) continue
+    edited = true
+    amount = true
+  }
+  if (written.fee_part) {
+    const id = resolve(written.fee_part.category_id)
+    const now = t.categories.find((c) => c.category_id === id)
+    if (
+      !now ||
+      !sameMoney(now.amount__from, written.fee_part.amount__from) ||
+      !sameMoney(now.amount__to, written.fee_part.amount__to)
+    ) {
+      edited = true // Pavel moved, resized or removed the fee part: the fee is his now
+    }
+  }
+  if (
+    written.transaction_at &&
+    (written.transaction_at.local !== t.transaction_at.local ||
+      written.transaction_at.zone !== t.transaction_at.zone)
+  ) {
+    edited = true
+  }
+  return { edited, amount }
+}
+
+/**
+ * A pending row completed by its completed line (design §9.4): what moved and the fee part, the
+ * other parts in proportion (a receipt's item parts too, §9.7), and the import's summary. With
+ * `keepAmount` (Pavel's edited amount stays) only the summary. On a transfer the far side follows
+ * only when the pending line wrote it and no line of the far account bounds it (`written`,
+ * `farBound`, `followingSide`).
+ */
+export function completePatch(
+  line: ParsedLine,
+  row: Transaction,
+  feeCategory: ShortId | null,
+  keepAmount: boolean,
+  writtenFee: ShortId | null = null,
+  written: WrittenFields = {},
+  farBound = false,
+): TransactionUpdateInput {
+  const patch: TransactionUpdateInput = { description__auto: autoSummary(line) }
+  if (keepAmount) return patch
+  const side = sideOf(line)
+  if (row[KEY[side]].currency !== line.currency) return patch
+  const fee = feeOf(line)
+  // The fee part the pending line wrote, while the row holds it as written (`heldFeePart`), keeps
+  // its own category (one put in "To sort" stays there); else the fee category's part. A fee of 0
+  // folds back only the part the line wrote, never one of Pavel's own.
+  const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
+  const follow = followingSide(row, side, line, written, farBound)
+  const amounts = withSideAmount(
+    row,
+    side,
+    movedOf(line),
+    side === 'from' ? fee : null,
+    feeId,
+    follow,
+  )
+  return { ...patch, ...amountsPatch(row, side, amounts, follow !== null) }
+}
+
+/**
+ * The far side's new amount on a transfer when the line itself wrote that side (2026-12-01, R1
+ * fix round 0): its record's `written` holds it, the row still holds it as written, in the line's
+ * currency. It was derived from the line (what was sent, the price without the fee), and a derived
+ * value follows its source. Null when it does not: a far side Pavel typed, or another line wrote,
+ * stays as it is; so does one a line of the far account bounds (`farBound`: recorded on the row,
+ * or adding to it in the same Import; 2026-12-01, R1 fix round 1), as it holds its own bank line.
+ */
+function followingSide(
+  row: Transaction,
+  side: Side,
+  line: ParsedLine,
+  written: WrittenFields,
+  farBound: boolean,
+): MoneyAmount | null {
+  const otherKey = KEY[other(side)]
+  const was = written[otherKey]
+  const now = row[otherKey]
+  if (farBound || !twoAccounts(row) || was === undefined) return null
+  if (now.currency !== line.currency || !sameMoney(was, now)) return null
+  return priceOf(line)
+}
+
+/**
+ * A seen line whose fee changed (design §9.3): the new fee in the fee part, and the amount what
+ * moved now, while the fee part still holds what the line wrote (none written and none there
+ * counts as holding); otherwise nothing. The part is the one the line wrote, in its own category;
+ * with none written, a part in `feeCategory`.
+ */
+export function feeChangePatch(
+  line: ParsedLine,
+  row: Transaction,
+  written: WrittenFields,
+  feeCategory: ShortId | null,
+  resolve: (id: ShortId) => ShortId | null,
+  farBound = false,
+): TransactionUpdateInput | null {
+  const side = sideOf(line)
+  if (side !== 'from' || row[KEY[side]].currency !== line.currency) return null
+  // The fee part the line wrote, in its own category (one put in "To sort" stays there), while
+  // the row holds it as written; with none written, a new part in the fee category, while the
+  // row has none of it and the category is answered.
+  let feeId: ShortId | null
+  if (written.fee_part) feeId = heldFeePart(written, row, line, resolve)
+  else {
+    feeId = feeCategory
+    if (feeId !== null && row.categories.some((c) => c.category_id === feeId)) feeId = null
+  }
+  if (feeId === null) return null
+  const follow = followingSide(row, side, line, written, farBound)
+  return amountsPatch(
+    row,
+    side,
+    withSideAmount(row, side, movedOf(line), feeOf(line), feeId, follow),
+    follow !== null,
+  )
+}
+
+/**
+ * The category of the fee part a recorded line wrote, while the row still holds it as written:
+ * a part of that category (followed through merges) with the amount written on the line's side.
+ * Null when it wrote none, or when Pavel moved or changed it: the part is his then.
+ */
+export function heldFeePart(
+  written: WrittenFields,
+  row: Transaction,
+  line: ParsedLine,
+  resolve: (id: ShortId) => ShortId | null,
+): ShortId | null {
+  const part = written.fee_part
+  if (!part) return null
+  const id = resolve(part.category_id)
+  if (id === null) return null
+  const key = KEY[sideOf(line)]
+  const now = row.categories.find((c) => c.category_id === id)
+  return now !== undefined && sameMoney(now[key], part[key]) ? id : null
+}
+
+/**
+ * The import's summary with Pavel's note from an edit he kept of the line he then added to his
+ * row: a note the summary has already stays, the new one after it (design §6.4: an existing
+ * summary is not overwritten).
+ */
+export function withNote(
+  summary: Record<string, unknown> | null,
+  note: string,
+): Record<string, unknown> {
+  const had = typeof summary?.note === 'string' && summary.note.trim() !== '' ? summary.note : null
+  if (had === note || (had !== null && had.split('\n').includes(note))) return { ...summary }
+  return { ...summary, note: had === null ? note : `${had}\n${note}` }
+}
