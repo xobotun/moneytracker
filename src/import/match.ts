@@ -445,7 +445,7 @@ const gapOf = (line: MatchLine, row: Transaction) =>
   Math.abs(instantOf(row) - line.at.getTime()) / 1000
 
 /** The row has a date only (`transaction_at_source` `date`): its noon is made up, no time of day. */
-export const dateOnlyRow = (row: Transaction) => row.transaction_at_source === 'date'
+const dateOnlyRow = (row: Transaction) => row.transaction_at_source === 'date'
 
 /** Both the line and the row have a time of day, so the seconds between them mean something. */
 const bothTimed = (line: MatchLine, row: Transaction) => line.timed && !dateOnlyRow(row)
