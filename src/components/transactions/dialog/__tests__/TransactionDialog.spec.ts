@@ -677,6 +677,23 @@ describe('TransactionDialog on the PC', () => {
     expect(at()).toBe(before)
   })
 
+  it('an imported line with a date only opens ticked, its day alone under the title', async () => {
+    const line = importLine()
+    line.input.transaction_at = localMoment('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin')
+    line.input.transaction_at_source = 'date'
+    await openImport(line)
+    expect(input('transaction-date-only').checked).toBe(true)
+    expect(input('transaction-time')).toBeNull()
+    expect(document.querySelector('[data-imported-at]')!.textContent!.trim()).toBe(
+      `Revolut · ${formatDayHeader('2026-11-05', todayLocal())}`,
+    )
+    // A note kept with it: the line keeps its date only.
+    await typeInto('transaction-note', 'bread')
+    await click('Keep for import')
+    expect(events.kept[0]![1].input.transaction_at_source).toBe('date')
+    expect(events.kept[0]![1].input.transaction_at).toEqual(line.input.transaction_at)
+  })
+
   it('a merchant made with a line that has no category has no default category', async () => {
     const line = importLine({ newMerchant: 'nahkauf' })
     line.input.categories = []
