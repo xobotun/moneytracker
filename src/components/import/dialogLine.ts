@@ -4,6 +4,7 @@
 import type { ShortId } from '@/db/shortId'
 import { deviceZone } from '@/format/date'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import { keptEditFor } from '@/import/keptEdit'
 import { CATEGORY_MISSING } from '@/import/review'
 import type { GuessSource, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
@@ -61,7 +62,8 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
 
   const staged = store.staged
   const own = staged.find((l) => l.ref === line.ref)
-  const edit = own?.choice?.edit
+  // Pavel's kept edit, when made for exactly this line's lines (`keptEditFor`): its new tags.
+  const edit = keptEditFor(own?.choice ?? null, line.ref, line.refs)
   // What Pavel kept, else what the line would write as one of its own (the store's `draftInputOf`).
   const input: TransactionCreateInput | null = store.draftInputOf(line.ref)
   if (input === null) return null

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as vh } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { DERIVED_CLASS } from '@/components/derived'
 import { pageText, settle } from '@/components/tags/__tests__/dom'
 import type { UUID } from '@/db/uuid'
@@ -167,6 +168,28 @@ describe('ReviewList', () => {
     expect(rewe.classList.contains(DERIVED_CLASS)).toBe(false)
     expect(rewe.hasAttribute('title')).toBe(false)
     expect(rowOf(m.refs.rewe)!.textContent).not.toContain('Default:')
+  })
+
+  it('a row whose kept edit was made for other lines shows its guesses as a row with no edit does (R5)', async () => {
+    const m = await h.month()
+    const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.groceries)
+    const titleWith = async (refs: string[]) => {
+      await held.staging!.setChoices([{ ref: m.refs.lidl, choice: { edit, edit_refs: refs } }])
+      await h.store.load()
+      await settle()
+      return rowOf(m.refs.lidl)!.querySelector('[data-title]')!
+    }
+    await h.mount(Host)
+    // Made with another line too: not used, so the review's guess is shown, faint, with its source.
+    const stale = await titleWith([m.refs.lidl, m.refs.nahkauf])
+    expect(stale.textContent).toBe('Groceries')
+    expect(stale.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(stale.getAttribute('title')).toBe('from 1 earlier Lidl line')
+    // Made for the line alone: Pavel's, in normal text.
+    const own = await titleWith([m.refs.lidl])
+    expect(own.textContent).toBe('Groceries')
+    expect(own.classList.contains(DERIVED_CLASS)).toBe(false)
+    expect(own.hasAttribute('title')).toBe(false)
   })
 
   it('an incomplete line shows no category and waits', async () => {

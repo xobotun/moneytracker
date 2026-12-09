@@ -23,7 +23,7 @@ import type {
 } from '../db/repositories/TransactionsRepository'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
-import { keptEditFor } from './keptEdit'
+import { choiceOnLine, keptEditFor } from './keptEdit'
 import { holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
 import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, inTurn, isTransfer, pairOnto, patched, sideOf, writtenOf } from './reviewPatch'
@@ -414,9 +414,13 @@ export function planCommit(
     return [...out.values()]
   }
 
-  // What the app proposed for a line Pavel decided: the review without his decisions.
+  // What the app proposed for a line Pavel decided: the review without his decisions. A kept edit
+  // made for other lines, or a group fewer than two of the line's lines are in, is no decision of
+  // his for this line (`choiceOnLine`).
   const lines = review.lines.filter((l) => l.refs.some((r) => wanted.has(r)))
-  const byPavel = (l: ReviewLine) => l.refs.some((r) => decidedByPavel(choiceOf(r)))
+  const combineOf = (ref: string) => choiceOf(ref)?.combine
+  const byPavel = (l: ReviewLine) =>
+    l.refs.some((r) => decidedByPavel(choiceOnLine(choiceOf(r), r, l.refs, combineOf)))
   const app = lines.some(byPavel) ? buildReview(withoutDecisions(snapshot)) : null
   const proposedFor = (l: ReviewLine, ref: string): ReviewLine => {
     if (app === null || !byPavel(l)) return l

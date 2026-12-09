@@ -57,3 +57,23 @@ export function withoutKeptEdit(choice: LineChoice | null): LineChoice | null {
   if (rest.ticked === true) delete rest.ticked
   return Object.keys(rest).length === 0 ? null : rest
 }
+
+/**
+ * The choice of the staged line `ref` as it bears on its review line of `refs`: without a kept
+ * edit made for other lines (`choiceFor`), and without a "Combine into one" group fewer than two
+ * of `refs` are in (`combineOf` gives each staged line's): a group that fell below two lines, or
+ * whose lines show apart (under Seen before), groups nothing there. What is left is what Pavel
+ * chose for that review line (the decision log's `by`).
+ */
+export function choiceOnLine(
+  choice: LineChoice | null,
+  ref: string,
+  refs: readonly string[],
+  combineOf: (ref: string) => string | undefined,
+): LineChoice | null {
+  const own = choiceFor(choice, ref, refs)
+  const group = own?.combine
+  if (group === undefined || refs.filter((r) => combineOf(r) === group).length >= 2) return own
+  const { combine: _group, ...rest } = own!
+  return rest
+}

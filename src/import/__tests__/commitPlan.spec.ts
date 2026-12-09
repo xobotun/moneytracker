@@ -583,6 +583,30 @@ describe("planCommit: Pavel's picks and groups", () => {
     expect(unit.records.every((r) => r.decision[0]!.chosen.by === 'pavel')).toBe(true)
   })
 
+  it('a line its group left alone goes in as the app’s: a stale edit or combine is no choice of Pavel’s (R5)', () => {
+    const rules = [textRule('1', 'Yandex Go', HOUSEHOLD)]
+    const { file, rides, head } = taxis((h) => ({ combine: h }))
+    const all = rides.map((l) => refOf(CSV_FILE, l))
+    const plan = lineOf(commit({ files: [file], lines: taxis((h) => ({ combine: h })).lines, rules }).review, head).proposal
+    const input = plan && 'input' in plan ? plan.input : null
+    const edit = { input: { ...input!, description__user: 'one ride' }, newTags: [] }
+    const byOf = (choice: LineChoice, lines = 1) => {
+      const staged1 = rides.slice(0, lines).map((l, i) => staged(CSV_FILE, l, i === 0 ? choice : { combine: head }))
+      const { review, units } = commit({ files: [file], lines: staged1, rules })
+      expect(lineOf(review, head)).toMatchObject({ refs: all.slice(0, lines) })
+      return only(units).records.map((r) => r.decision[0]!.chosen.by)
+    }
+    // Alone, with the edit kept for the three: not used, so the app's line.
+    expect(byOf({ edit, edit_refs: all })).toEqual(['app'])
+    // Alone, with its group's combine: no group, so the app's line; with both, the same.
+    expect(byOf({ combine: head })).toEqual(['app'])
+    expect(byOf({ combine: head, edit, edit_refs: all })).toEqual(['app'])
+    // The group whole, with the edit kept for it: Pavel's.
+    expect(byOf({ combine: head, edit, edit_refs: all }, 3)).toEqual(['pavel', 'pavel', 'pavel'])
+    // Two of the three left: still his group, though the edit is not used.
+    expect(byOf({ combine: head, edit, edit_refs: all }, 2)).toEqual(['pavel', 'pavel'])
+  })
+
   it('a combined group picked adds all lines to one row', () => {
     const row = expense(-500000, '2026-11-07 21:30:00', {
       account_id__from: IDBANK,
