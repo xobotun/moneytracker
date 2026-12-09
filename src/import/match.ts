@@ -27,6 +27,10 @@ import type { Candidate, Decision, LineKind, WaitReason } from './types'
 //    (`foreign_likely`), a row exactly an hour off (`hour_off`), a row typed as "now" that day
 //    (`now_time`), a transfer row within `transferDays` (`transfer_suggested`), a row the same day
 //    far apart (`same_day_far`).
+// A row of Pavel's with a date only (`transaction_at_source` `date`, saved at a made-up noon) has
+// no time to measure: against any line it counts by its day, as a dated line's rows do (step 1 on
+// the line's date, step 3 a day away, `foreign_likely` on the same date), never by seconds, an
+// hour off or the same day far apart.
 // A row given to one line (added to, or proposed as its default) is offered to no other line of
 // that account. A row a waiting line is still choosing among (a wait with no default) is never
 // given to another line by a later step: that line waits too, listing it. In steps 2 and 3 and for
@@ -269,12 +273,13 @@ function matchAccount(
     else settle(ref, added(assigned.took, assigned.edges))
   }
 
-  // 3. A dated line a day away, or before its booking date.
-  const dated = open().filter((line) => !line.timed)
-  const bookingDated = new Set(dated.filter((line) => line.booking_dated).map((line) => line.ref))
+  // 3. A dated line a day away, or before its booking date; a timed line, a row of a date only a
+  // day away.
+  const later = open()
+  const bookingDated = new Set(later.filter((line) => line.booking_dated).map((line) => line.ref))
   for (const [ref, assigned] of assignAll(
     (line) => laterEdges(line, free(line), ctx),
-    dated,
+    later,
     true,
   )) {
     if (!assigned) continue
@@ -439,6 +444,12 @@ const daysBetween = (from: string, to: string) =>
 const gapOf = (line: MatchLine, row: Transaction) =>
   Math.abs(instantOf(row) - line.at.getTime()) / 1000
 
+/** The row has a date only (`transaction_at_source` `date`): its noon is made up, no time of day. */
+export const dateOnlyRow = (row: Transaction) => row.transaction_at_source === 'date'
+
+/** Both the line and the row have a time of day, so the seconds between them mean something. */
+const bothTimed = (line: MatchLine, row: Transaction) => line.timed && !dateOnlyRow(row)
+
 /** The row's time was typed to the minute: its seconds ":00", typed or saved before the source was kept. */
 function typedToMinute(row: Transaction): boolean {
   const source = row.transaction_at_source
@@ -596,6 +607,12 @@ function dayText(offset: number): string {
   return `${n === 1 ? 'one day' : `${n} days`} ${offset < 0 ? 'earlier' : 'later'}`
 }
 
+/** A day's reasons; against a timed line, a row of a date only says why its clock does not count. */
+function dayTexts(offset: number, line: MatchLine, row: Transaction): string[] {
+  return line.timed && dateOnlyRow(row) ? [dayText(offset), NO_TIME] : [dayText(offset)]
+}
+const NO_TIME = 'no time on your row'
+
 function bookingText(offset: number): string {
   if (offset === 0) return 'on the booking date'
   const n = -offset
@@ -627,7 +644,8 @@ function edge(
 
 /**
  * A timed line's rows within `sameMomentSeconds` (a row typed to the minute measured as its whole
- * minute); a dated line's on its own date (booking-dated: none).
+ * minute); a dated line's on its own date (booking-dated: none); a row of a date only, whatever the
+ * line, on the line's date.
  */
 function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchContext): Edge[] {
   const t = tolerancesOf(line, ctx)
@@ -636,7 +654,7 @@ function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: Matc
   for (const row of rows) {
     const evidence = amountEvidence(line, row, t)
     if (!evidence) continue
-    if (line.timed) {
+    if (bothTimed(line, row)) {
       const d = distance(line, row, t)
       if (d > S) continue
       const when = {
@@ -647,7 +665,7 @@ function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: Matc
       edges.push(edge(line, row, ctx, t, evidence, when))
     } else if (!line.booking_dated && dayOf(row) === line.day) {
       // A row on the line's own date counts as no gap in time.
-      const when = { score: t.score.time, texts: [dayText(0)], gap: null }
+      const when = { score: t.score.time, texts: dayTexts(0, line, row), gap: null }
       edges.push(edge(line, row, ctx, t, evidence, when))
     }
   }
@@ -655,14 +673,16 @@ function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: Matc
 }
 
 /**
- * A dated line's rows the day before and after; a booking-dated one's from its booking date back.
- * The nearer day scores higher (the time weight over the window).
+ * A dated line's rows the day before and after; a booking-dated one's from its booking date back;
+ * a timed line's rows of a date only the day before and after. The nearer day scores higher (the
+ * time weight over the window).
  */
 function laterEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchContext): Edge[] {
   const t = tolerancesOf(line, ctx)
   const window = line.booking_dated ? t.bookingLookbackDays : 1
   const edges: Edge[] = []
   for (const row of rows) {
+    if (bothTimed(line, row)) continue
     const offset = daysBetween(line.day, dayOf(row))
     const inWindow = line.booking_dated
       ? offset <= 0 && offset >= -t.bookingLookbackDays
@@ -670,9 +690,9 @@ function laterEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchCon
     if (!inWindow) continue
     const evidence = amountEvidence(line, row, t)
     if (!evidence) continue
-    const text = line.booking_dated ? bookingText(offset) : dayText(offset)
+    const texts = line.booking_dated ? [bookingText(offset)] : dayTexts(offset, line, row)
     const score = t.score.time * closeness(Math.abs(offset), window)
-    edges.push(edge(line, row, ctx, t, evidence, { score, texts: [text], gap: null }))
+    edges.push(edge(line, row, ctx, t, evidence, { score, texts, gap: null }))
   }
   return edges
 }
@@ -699,7 +719,7 @@ function transferEdges(
     if (Math.abs(offset) > t.transferDays) continue
     const evidence = transferEvidence(line, row, ctx, t)
     if (!evidence) continue
-    const gap = line.timed ? gapOf(line, row) : null
+    const gap = bothTimed(line, row) ? gapOf(line, row) : null
     const what =
       to !== null ? 'a transfer between the same two accounts' : 'a transfer on this account'
     const named = { ...evidence, texts: [what, ...evidence.texts] }
@@ -762,6 +782,8 @@ function fallbackRules(ctx: MatchContext): Rule[] {
       for (const row of rows) {
         const evidence = amountEvidence(line, row, t)
         if (!evidence || evidence.foreign) continue
+        // A row of a date only has no time to be an hour off, typed as now or far apart.
+        if (!bothTimed(line, row)) continue
         const when = accept(line, row, t)
         if (when) edges.push(edge(line, row, ctx, t, evidence, { ...when, gap: gapOf(line, row) }))
       }
@@ -779,18 +801,23 @@ function fallbackRules(ctx: MatchContext): Rule[] {
       const leg = ownLeg(line, row)
       const world = worldSide(line, row)
       if (!leg || !world || world.currency === leg.currency) continue
-      const d = distance(line, row, t)
       const percent = percentOff(line, leg)
       const near = ctx.tolerances(leg.currency, world.currency).nearPercent
-      if (d > S || percent === null || percent > near) continue
+      if (percent === null || percent > near) continue
+      // The same moment; a row of a date only: the same date.
+      const timedRow = !dateOnlyRow(row)
+      const d = timedRow ? distance(line, row, t) : 0
+      if (timedRow ? d > S : dayOf(row) !== line.day) continue
       const evidence = {
         weight: t.score.minorUnit,
         exact: false,
         foreign: true,
         texts: [`${percent.toFixed(1)} % apart in ${leg.currency}`, `paid in ${world.currency}`],
       }
-      const when = { score: (t.score.time * (S - d)) / S, texts: timeTexts(line, row, t) }
-      edges.push(edge(line, row, ctx, t, evidence, { ...when, gap: gapOf(line, row) }))
+      const when = timedRow
+        ? { score: (t.score.time * (S - d)) / S, texts: timeTexts(line, row, t), gap: gapOf(line, row) }
+        : { score: t.score.time, texts: dayTexts(0, line, row), gap: null }
+      edges.push(edge(line, row, ctx, t, evidence, when))
     }
     return edges
   }

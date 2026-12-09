@@ -70,6 +70,15 @@ export function isSyntheticTime(at: Date): boolean {
   )
 }
 
+/**
+ * Whether a line keyed at `at` has a time of day: a Started time that is not the synthetic 00:00
+ * UTC (design §8.1). One without is matched by its day and becomes a transaction with a date only
+ * (`transaction_at_source` `date`, at noon).
+ */
+export function hasTimeOfDay(line: Pick<ParsedLine, 'started'>, at: Date): boolean {
+  return line.started !== null && !isSyntheticTime(at)
+}
+
 function dayStart(day: string): Date {
   if (!DAY.test(day)) throw new Error(`Not a date 'YYYY-MM-DD': "${day}"`)
   return new Date(`${day}T00:00:00.000Z`)

@@ -55,7 +55,8 @@ function nearest(rows: readonly Transaction[], at: number): Transaction | null {
 
 /**
  * The zone of a new transaction at `at` (design §11.4): the zone of Pavel's rows in a journey
- * whose dates cover that moment (the nearest such row); else the nearest row he typed within
+ * whose dates cover that moment (the nearest such row; neither an imported row, `bank`, nor one
+ * with a date only, `date`, whose noon is made up); else the nearest row he typed within
  * `typedZoneHours` (`transaction_at_source` `typed` or `now`: an imported row's is `bank`, and a
  * row with none is neither typed nor imported); else the statement's zone. When the chosen row
  * has coordinates and `zoneAt` is given, the zone comes from them instead of the one the row was
@@ -76,7 +77,8 @@ export function zoneFor(at: Date, ctx: ZoneContext): Guessed<string> {
     (row) =>
       row.journey_id !== null &&
       covering.has(row.journey_id) &&
-      row.transaction_at_source !== 'bank',
+      row.transaction_at_source !== 'bank' &&
+      row.transaction_at_source !== 'date',
   )
   const journeyRow = nearest(inJourney, when)
   if (journeyRow) {

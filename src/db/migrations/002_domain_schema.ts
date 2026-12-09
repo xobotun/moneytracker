@@ -159,9 +159,10 @@ export const migration: Migration = {
       transaction_at_local     TEXT NOT NULL,                            -- civil moment: offset-bearing ISO 8601
       transaction_at_zone      TEXT NOT NULL,                            -- civil moment: IANA zone name
       -- Where the time came from: 'typed' by the user, 'now' (left as the dialog's derived
-      -- now), 'bank' (an imported statement line), 'receipt'; NULL = unknown (a row saved
-      -- before the dialog set it, or demo data).
-      transaction_at_source    TEXT CHECK (transaction_at_source IS NULL OR transaction_at_source IN ('typed', 'now', 'bank', 'receipt')),
+      -- now), 'bank' (an imported statement line), 'receipt', 'date' (a date only, no real
+      -- time: stored at 12:00 local); NULL = unknown (a row saved before the dialog set it,
+      -- or demo data).
+      transaction_at_source    TEXT CHECK (transaction_at_source IS NULL OR transaction_at_source IN ('typed', 'now', 'bank', 'receipt', 'date')),
       date_override_local      TEXT,                                     -- civil moment: offset-bearing ISO 8601
       date_override_zone       TEXT,                                     -- civil moment: IANA zone name
       tags                     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tags)), -- JSON array of plain-tag ids (short ids of tags with kind 'tag'; repository-checked)

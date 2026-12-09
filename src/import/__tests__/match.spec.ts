@@ -1078,3 +1078,60 @@ describe('matchLines: reasons', () => {
     }
   })
 })
+
+describe('matchLines: a row of Pavel’s with a date only', () => {
+  /** Pavel's row saved with "No exact time": noon of its day, source `date`. */
+  const dateOnly = (id: string, cents: number, day: string, over: Partial<Transaction> = {}) =>
+    expense(id, cents, `${day} 12:00:00`, { transaction_at_source: 'date', ...over })
+
+  it('a timed line adds to it on its own date, whatever the clock', () => {
+    const l = line({ at: berlin('2026-11-07 18:30:20') })
+    const candidate = chosen(only(match([l], [dateOnly('r1', 1240, '2026-11-07')])))
+    expect(candidate.transaction.id).toBe('r1')
+    expect(candidate.gap_seconds).toBeNull()
+    expect(candidate.day_offset).toBe(0)
+    expect(candidate.reasons).toContain('same date')
+    expect(candidate.reasons).toContain('no time on your row')
+    // The same noon typed by Pavel is a time of day: 6 h 30 min apart, two separate transactions.
+    const typed = expense('r2', 1240, '2026-11-07 12:00:00')
+    expect(waiting(only(match([l], [typed]))).reason).toBe('same_day_far')
+  })
+
+  it('is never an hour off, nor seconds away from the bank’s time', () => {
+    const l = line({ at: berlin('2026-11-07 13:00:20') })
+    const candidate = chosen(only(match([l], [dateOnly('r1', 1240, '2026-11-07')])))
+    expect(candidate.reasons).not.toContain('exactly one hour off')
+    expect(candidate.gap_seconds).toBeNull()
+  })
+
+  it('a day away waits, as a dated line’s row does', () => {
+    const l = line({ at: berlin('2026-11-08 09:12:30') })
+    const result = waiting(only(match([l], [dateOnly('r1', 1240, '2026-11-07')])))
+    expect(result.reason).toBe('near_day')
+    expect(result.preselected).toEqual({ kind: 'add', transaction_id: 'r1', use_bank_amount: false })
+    expect(result.candidates[0]?.reasons).toContain('one day earlier')
+    // Two days away is too far.
+    expect(only(match([l], [dateOnly('r2', 1240, '2026-11-06')])).kind).toBe('none')
+  })
+
+  it('a two-currency row near in euros counts on the same date', () => {
+    const l = line({ amount: eur(-2340), at: berlin('2026-11-07 18:30:20') })
+    const row = dateOnly('r1', 2300, '2026-11-07', {
+      amount__to: amd(1_000_000),
+      categories: [{ category_id: FOOD, amount__from: eur(2300), amount__to: amd(1_000_000) }],
+    })
+    const near = waiting(only(match([l], [row])))
+    expect(near.reason).toBe('foreign_likely')
+    expect(near.candidates[0]?.gap_seconds).toBeNull()
+  })
+
+  it('a transfer row with a date only names no seconds', () => {
+    const l = line({ amount: eur(-20000), kind: 'transfer' })
+    // Three days later: past step 3's day away, within `transferDays`.
+    const sent = transfer('r1', [REV, eur(20000)], [IDBANK, amd(7_800_000)], '2026-11-10 12:00:00')
+    const result = waiting(only(match([l], [{ ...sent, transaction_at_source: 'date' }])))
+    expect(result.reason).toBe('transfer_suggested')
+    expect(result.candidates[0]?.gap_seconds).toBeNull()
+    expect(result.candidates[0]?.reasons).toContain('3 days later')
+  })
+})

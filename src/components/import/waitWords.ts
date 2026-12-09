@@ -82,6 +82,8 @@ export function sourceWords(t: Transaction): string | null {
       return 'time from a bank statement'
     case 'receipt':
       return 'time from a receipt'
+    case 'date':
+      return 'a date only, no time'
     default:
       return null
   }

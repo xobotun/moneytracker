@@ -533,6 +533,27 @@ describe('useImportStore', () => {
     expect(store.draftInputOf('nowhere:0')).toBeNull()
   })
 
+  it('a line alone booked at 00:00 UTC opens with a date only, at noon', async () => {
+    await store.load()
+    const file = await drop(
+      'jan.csv',
+      row({
+        Type: 'Transfer',
+        Product: 'Deposit',
+        Description: 'Direct debit',
+        // 01:00 in Berlin in November: 00:00 UTC, a booking with no time of day.
+        'Started Date': '2026-11-13 01:00:00',
+        'Completed Date': '2026-11-13 01:00:00',
+        Amount: '-24.99',
+      }),
+    )
+    expect(store.draftInputOf(refOf(file, 0)!)).toMatchObject({
+      account_id__from: null,
+      transaction_at: momentFromWallSeconds('2026-11-13', '12:00:00', BERLIN),
+      transaction_at_source: 'date',
+    })
+  })
+
   it('an ATM line with no cash account opens as the line alone, at its time in the zone guessed for it', async () => {
     // Pavel typed a row in Yerevan the same morning: the line's zone is guessed from it.
     await myRow(-300, '2026-01-02 08:00:00', {

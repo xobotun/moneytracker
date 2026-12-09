@@ -35,7 +35,7 @@ import {
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
 import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
-import { chooseZone, DEFAULT_ZONE, lineAt, lineKeyOf } from '@/import/keys'
+import { chooseZone, DEFAULT_ZONE, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
 import { compareText } from '@/import/bridges'
@@ -288,8 +288,8 @@ export function dayOfLine(line: Pick<ParsedLine, 'started' | 'date' | 'completed
 /**
  * The transaction a statement line makes on its own, with nothing guessed (`draftInputOf`): its
  * account side on both sides (out of `account` when money left, else into it; none when it has
- * no account yet), its moment in `zone` (a line dated by day only: noon), the bank's summary, no
- * category, merchant or place.
+ * no account yet), its moment in `zone` (a line with no time of day, `hasTimeOfDay`: noon, a date
+ * only), the bank's summary, no category, merchant or place.
  */
 function lineAlone(
   line: ParsedLine,
@@ -300,7 +300,8 @@ function lineAlone(
   const side = accountSide(line)
   const size = moneyAmount(Math.abs(side.value), side.scale, side.currency)
   const outgoing = side.value < 0 || (side.value === 0 && line.kind === 'charge')
-  const at = line.started === null ? null : atOrNull(line, fileZone)
+  const keyed = line.started === null ? null : atOrNull(line, fileZone)
+  const at = keyed !== null && hasTimeOfDay(line, keyed) ? keyed : null
   return {
     account_id__from: outgoing ? account : null,
     account_id__to: outgoing ? null : account,
@@ -310,7 +311,7 @@ function lineAlone(
       at === null
         ? momentFromWallSeconds(dayOfLine(line) ?? todayLocal(), '12:00:00', zone)
         : momentAt(at, zone),
-    transaction_at_source: 'bank',
+    transaction_at_source: at === null ? 'date' : 'bank',
     date_override: null,
     tags: [],
     categories: [],
