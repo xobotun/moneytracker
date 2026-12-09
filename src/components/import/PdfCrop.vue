@@ -38,11 +38,12 @@ async function draw() {
     drawn.setAttribute('role', 'img')
     drawn.setAttribute('aria-label', props.alt)
     drawn.setAttribute('data-pdf-crop', '')
-    // A page is as wide as the crop's band is high a few times over: squeezed into a phone's width
-    // the row's text is a few pixels tall. On a phone the image keeps a readable width and the band
-    // scrolls sideways; from `md` it fits the dialog as before.
+    // The crop is read, so it is shown at the PDF's own size (100 %), whatever the dialog's width:
+    // `renderArea` draws at twice that (CROP_SCALE = 2), so half the canvas's pixels is the size in
+    // CSS pixels. The band scrolls sideways where it is wider than its column. One rule for phone and PC.
+    drawn.style.width = `${drawn.width / 2}px`
     drawn.className =
-      'w-[40rem] max-w-none rounded-md border border-gray-200 bg-white md:w-auto md:max-w-full dark:border-gray-700'
+      'max-w-none rounded-md border border-gray-200 bg-white dark:border-gray-700'
     host.value?.replaceChildren(drawn)
   } catch (e) {
     // No crop: the raw line beside it says the same in text. The log names no file or value.
@@ -59,5 +60,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="canvas !== null" ref="host" class="overflow-x-auto md:overflow-visible"></div>
+  <div v-if="canvas !== null" ref="host" class="overflow-x-auto"></div>
 </template>
