@@ -24,11 +24,16 @@ async function draw() {
     await initStagingDatabase()
     const bytes = await getImportStagingRepository().content(props.fileId)
     if (mine !== run || bytes === null) return
-    const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    const drawn = await renderArea(copy as ArrayBuffer, props.area, await loadPdfjs())
+    // `renderArea` copies the bytes itself; only a view onto part of a larger buffer is cut out first.
+    const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    const buffer = (
+      whole ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    ) as ArrayBuffer
+    const drawn = await renderArea(buffer, props.area, await loadPdfjs())
     if (mine !== run) return
     canvas.value = drawn
     await nextTick()
+    if (mine !== run) return
     // The canvas is pdf.js's own element: it goes into the page as it is, an image of the row.
     drawn.setAttribute('role', 'img')
     drawn.setAttribute('aria-label', props.alt)
@@ -36,8 +41,9 @@ async function draw() {
     drawn.className =
       'max-w-full rounded-md border border-gray-200 bg-white dark:border-gray-700'
     host.value?.replaceChildren(drawn)
-  } catch {
-    // No crop: the raw line beside it says the same in text.
+  } catch (e) {
+    // No crop: the raw line beside it says the same in text. The log names no file or value.
+    console.warn("Could not draw the PDF's line.", e)
   }
 }
 

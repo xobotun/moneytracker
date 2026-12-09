@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   bytes: null as Uint8Array | null,
   contentOf: [] as string[],
   rendered: [] as { bytes: ArrayBuffer; area: unknown }[],
+  gate: null as Promise<void> | null,
+  failure: null as Error | null,
 }))
 
 vi.mock('@/db/init', () => ({
@@ -22,6 +24,8 @@ vi.mock('@/import/pdfText', () => ({
   loadPdfjs: async () => ({}),
   renderArea: async (bytes: ArrayBuffer, area: unknown) => {
     mocks.rendered.push({ bytes, area })
+    if (mocks.gate !== null) await mocks.gate
+    if (mocks.failure !== null) throw mocks.failure
     const canvas = document.createElement('canvas')
     canvas.id = 'the-crop'
     return canvas
@@ -35,6 +39,8 @@ beforeEach(() => {
   mocks.bytes = null
   mocks.contentOf = []
   mocks.rendered = []
+  mocks.gate = null
+  mocks.failure = null
 })
 
 describe('PdfCrop', () => {
@@ -61,5 +67,63 @@ describe('PdfCrop', () => {
     await flushPromises()
     expect(mocks.rendered).toHaveLength(0)
     expect(wrapper.find('canvas').exists()).toBe(false)
+  })
+
+  /** A render held until `release` is called. */
+  function hold() {
+    let release = () => {}
+    mocks.gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return release
+  }
+
+  it('shows no canvas when unmounted before the render resolves', async () => {
+    mocks.bytes = new Uint8Array([1])
+    const release = hold()
+    const wrapper = mount(PdfCrop, {
+      props: { fileId: FILE, area: AREA, alt: 'x' },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    wrapper.unmount()
+    release()
+    await flushPromises()
+    expect(document.body.querySelector('canvas')).toBeNull()
+  })
+
+  it('shows no canvas of an area the line has left before its render resolves', async () => {
+    mocks.bytes = new Uint8Array([1])
+    const release = hold()
+    const wrapper = mount(PdfCrop, {
+      props: { fileId: FILE, area: AREA, alt: 'x' },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    mocks.bytes = null // the new file is not staged
+    await wrapper.setProps({ fileId: '0192f3c0-0000-7000-8000-000000000002' as UUID })
+    release()
+    await flushPromises()
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('warns and shows nothing when drawing fails', async () => {
+    mocks.bytes = new Uint8Array([1])
+    mocks.failure = new Error('draw failed')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = mount(PdfCrop, { props: { fileId: FILE, area: AREA, alt: 'x' } })
+    await flushPromises()
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(warn).toHaveBeenCalledWith("Could not draw the PDF's line.", mocks.failure)
+    warn.mockRestore()
+  })
+
+  it('does not warn when the PDF is not staged', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mount(PdfCrop, { props: { fileId: FILE, area: AREA, alt: 'x' } })
+    await flushPromises()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })
