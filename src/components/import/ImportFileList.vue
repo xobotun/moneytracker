@@ -186,6 +186,14 @@ async function chooseZone(file: StagedFileView, zone: string | null): Promise<vo
           </div>
           <div v-else class="text-gray-500 dark:text-gray-400 text-sm">{{ brought(file) }}</div>
           <div
+            v-if="file.format !== 'unknown' && file.note"
+            class="mt-1 text-sm text-amber-700 dark:text-amber-300"
+            data-testid="file-note"
+          >
+            <i class="pi pi-exclamation-triangle mr-1" aria-hidden="true" />{{ file.note }}. Nothing
+            from them can be imported.
+          </div>
+          <div
             v-if="file.format === 'revolut-csv'"
             class="text-gray-500 dark:text-gray-400 mt-1 flex flex-wrap items-center gap-2 text-sm"
           >
