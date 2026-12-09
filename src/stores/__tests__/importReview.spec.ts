@@ -2065,7 +2065,7 @@ describe('useImportStore', () => {
       pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
       pay('Lidl', '2026-01-03 12:00:00', '-3.00'),
     )
-    await drop('bad.csv', pay('Lidl', '2026-01-04 18:41:07', '-1.00', { State: 'WEIRD' }))
+    await drop('bad.csv', '"Card Payment,Current')
     const bad = store.files.find((f) => f.name === 'bad.csv')!
     expect(bad).toMatchObject({ note: 'Not readable', lines: 0 })
     const ref = refOf(file, 0)
@@ -2086,7 +2086,7 @@ describe('useImportStore', () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
     await dropAnswered('jan.csv', pay('Lidl', '2026-01-03 12:00:00', '-3.00'))
-    await drop('bad.csv', pay('Lidl', '2026-01-04 18:41:07', '-1.00', { State: 'WEIRD' }))
+    await drop('bad.csv', '"Card Payment,Current')
     await store.addFiles([fileOf('notes.txt', 'a shopping list, not a statement', 'text/plain')])
     const notes = (from = store) =>
       Object.fromEntries(from.deviceFiles.map((f) => [f.name, f.note]))
@@ -2356,13 +2356,26 @@ describe('useImportStore', () => {
   it("keeps a file's read error for the screen only", async () => {
     const warn = vi.spyOn(console, 'warn')
     const error = vi.spyOn(console, 'error')
-    await drop('bad.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34', { State: 'SECRET-LOOKING' }))
+    await drop('bad.csv', '"Card Payment,SECRET-LOOKING')
     expect(store.files[0]).toMatchObject({ note: 'Not readable', lines: 0 })
-    expect(store.files[0]!.error).toMatch(/SECRET-LOOKING/)
+    expect(store.files[0]!.error).toMatch(/Revolut CSV/)
     expect([...warn.mock.calls, ...error.mock.calls].flat().join(' ')).not.toMatch(/SECRET-LOOKING/)
     expect(store.error).toBeNull()
     // After a reload only the note is left.
     expect((await reloaded()).files[0]).toMatchObject({ note: 'Not readable', error: null })
+  })
+
+  it('stages the rows of a CSV it understands and keeps the note naming the row it could not read', async () => {
+    const file = await drop(
+      'part.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00', { State: 'WEIRD' }),
+      pay('Lidl', '2026-01-04 10:00:00', '-1.00'),
+    )
+    const note = '1 row not read: row 3 (unknown state "WEIRD")'
+    expect(file).toMatchObject({ format: 'revolut-csv', lines: 2, note, error: null })
+    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0), refOf(file, 2)])
+    expect((await reloaded()).files[0]).toMatchObject({ lines: 2, note })
   })
 })
 

@@ -169,17 +169,55 @@ describe('revolutCsv', () => {
     expect(r.hints.first_balance).toBeNull()
   })
 
-  it('names which row failed and refuses bad data', async () => {
-    await expect(read(csv(row(), row({ State: 'WEIRD' })))).rejects.toThrow(
-      /row 3: unknown state "WEIRD"/,
+  it('reads the rows it understands and names each row it cannot read in the file note', async () => {
+    const r = await read(
+      csv(
+        row({ Description: 'Lidl' }),
+        row({ State: 'WEIRD' }),
+        row({ Description: 'Aldi' }),
+        row({ Amount: '12,34' }),
+        row({ Description: 'Edeka' }),
+      ),
     )
-    await expect(read(csv(row({ Amount: '12,34' })))).rejects.toThrow(/row 2: Amount "12,34"/)
-    await expect(read(csv(row(), row({ Fee: 'abc' })))).rejects.toThrow(/row 3: Fee "abc"/)
-    await expect(read(csv(row({ Balance: '1e3' })))).rejects.toThrow(/row 2: Balance "1e3"/)
-    // a row with too few fields is a Papa error
-    await expect(read(csv(row(), 'Card Payment,Current,2026-01-02 18:41:07'))).rejects.toThrow(
-      /row 3: Too few fields/,
+    // The readable rows keep the positions they have in the file.
+    expect(r.lines.map((l) => [l.position, l.text])).toEqual([
+      [0, 'Lidl'],
+      [2, 'Aldi'],
+      [4, 'Edeka'],
+    ])
+    expect(r.note).toBe(
+      '2 rows not read: row 3 (unknown state "WEIRD"); row 5 (Amount "12,34" is not a number)',
     )
+  })
+
+  it('names a Fee or Balance that is not a number and a row with too few fields', async () => {
+    const r = await read(
+      csv(
+        row({ Fee: 'abc' }),
+        row({ Balance: '1e3' }),
+        'Card Payment,Current,2026-01-02 18:41:07',
+        row(),
+      ),
+    )
+    expect(r.lines.map((l) => l.position)).toEqual([3])
+    expect(r.note).toBe(
+      '3 rows not read: row 2 (Fee "abc" is not a number); row 3 (Balance "1e3" is not a number); row 4 (Too few fields: expected 10 fields but parsed 3)',
+    )
+  })
+
+  it('says one row in the singular and lists at most five', async () => {
+    const one = await read(csv(row(), row({ State: 'WEIRD' })))
+    expect(one.note).toBe('1 row not read: row 3 (unknown state "WEIRD")')
+    const many = await read(csv(...Array.from({ length: 7 }, () => row({ State: 'WEIRD' }))))
+    expect(many.lines).toEqual([])
+    expect(many.note).toBe(
+      '7 rows not read: row 2 (unknown state "WEIRD"); row 3 (unknown state "WEIRD"); row 4 (unknown state "WEIRD"); row 5 (unknown state "WEIRD"); row 6 (unknown state "WEIRD"); and 2 more',
+    )
+  })
+
+  it('has no note when every row is read, and still refuses a file whose text is broken', async () => {
+    expect((await read(csv(row(), row()))).note).toBeNull()
+    await expect(read(csv(row(), '"Card Payment,Current'))).rejects.toThrow(/Revolut CSV/)
   })
 
   it('reads -0.00 as zero, not minus zero', async () => {

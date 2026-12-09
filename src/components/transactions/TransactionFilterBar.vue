@@ -423,7 +423,7 @@ function pickDensity(style: TransactionRowStyle | null) {
         data-account-balance
         class="flex shrink-0 items-center gap-1 text-sm md:hidden"
       >
-        <span class="text-muted-color">balance now</span>
+        <span class="text-gray-500 dark:text-gray-400">balance now</span>
         <MoneyText :amount="balanceNow" signed />
         <!-- The statement header's "Correct balance", outlined: beside a figure, a bare icon
              would read as part of it. -->
