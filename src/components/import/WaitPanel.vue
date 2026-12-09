@@ -207,6 +207,8 @@ function labelOf(d: Decision): string {
         : "Use the bank's amount"
     case 'separate':
       return 'Two separate transactions'
+    case 'new_transfer':
+      return 'A new transfer, not my row'
     case 'pick':
       return 'Pick one of my rows…'
     case 'ignore':

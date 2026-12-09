@@ -28,7 +28,13 @@ import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText } from './bridges'
 import { choiceFor, keptEditFor } from './keptEdit'
-import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded } from './keys'
+import {
+  endsWithHold,
+  importTransactionId,
+  isSyntheticTime,
+  type HoldCandidate,
+  type Recorded,
+} from './keys'
 import {
   givenRow,
   matchLines,
@@ -92,6 +98,7 @@ import {
   type Candidate,
   type Decision,
   type Guess,
+  type GuessSource,
   type KeyedLine,
   type LineChoice,
   type Missing,
@@ -273,6 +280,14 @@ const where = (t: Transaction, day: string) =>
 const DEFAULT_ADD = (t: Transaction, day: string) =>
   `Default: adds the bank's data to your row ${where(t, day)}`
 const DEFAULT_SEPARATE = 'Default: two separate transactions'
+/** No guess: what the memory says when it found nothing to go on. */
+const NO_SOURCE: GuessSource = {
+  kind: 'examples',
+  count: 0,
+  agreeing: 0,
+  streak: false,
+  line_ids: [],
+}
 /** Stands in for the fee category to find out whether a patch puts the fee into a part of its own. */
 const FEE_PROBE = '\u0000fee' as ShortId
 
@@ -282,6 +297,20 @@ const FEE_PROBE = '\u0000fee' as ShortId
 interface Settled {
   match: MatchResult | null
   lone: LoneLeg | null
+}
+
+/**
+ * Pavel's rows a review of `s` may write to, by id: the live rows around its lines, those it may
+ * refund, the pick lists' and the lone legs', and the rows its recorded lines point to.
+ */
+export function rowsOf(s: ReviewSnapshot): Map<string, Transaction> {
+  const rows = new Map<string, Transaction>()
+  const lists = [s.transactions, s.around, s.refundable, ...s.pickable.values()]
+  for (const list of lists) for (const t of list) if (t.deleted_at_utc === null) rows.set(t.id, t)
+  for (const leg of s.loneLegs)
+    if (leg.transaction.deleted_at_utc === null) rows.set(leg.transaction.id, leg.transaction)
+  for (const [id, t] of s.linked) rows.set(id, t)
+  return rows
 }
 
 /**
@@ -332,12 +361,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     choiceFor(choiceOf(ref), ref, refs)
 
   // Rows of Pavel's by id, and whether a recorded line's transaction is live.
-  const rows = new Map<string, Transaction>()
-  const lists = [s.transactions, s.around, s.refundable, ...s.pickable.values()]
-  for (const list of lists) for (const t of list) if (t.deleted_at_utc === null) rows.set(t.id, t)
-  for (const leg of s.loneLegs)
-    if (leg.transaction.deleted_at_utc === null) rows.set(leg.transaction.id, leg.transaction)
-  for (const [id, t] of s.linked) rows.set(id, t)
+  const rows = rowsOf(s)
   const live = (id: UUID | null): id is UUID => id !== null && s.linked.has(id)
 
   // ---- tags the proposals name: "To sort", a new merchant Pavel ticked ----
@@ -443,8 +467,20 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     rateOn: s.rateOn,
     currencyOf,
   })
-  const planOne = (ref: string, line = lineOf(ref)): { planned: Planned; guess: Guess } => {
-    const guess = guessOf(ref)
+  /**
+   * A line's own transaction. `plain`: never a transfer, though the line names another account of
+   * Pavel's ("Two separate transactions" where a transfer of his fits it, call 343).
+   */
+  const planOne = (
+    ref: string,
+    line = lineOf(ref),
+    plain = false,
+  ): { planned: Planned; guess: Guess } => {
+    const named = guessOf(ref)
+    const guess: Guess =
+      plain && named.other_account.value !== null
+        ? { ...named, other_account: { value: null, source: NO_SOURCE } }
+        : named
     const unit = {
       kind: 'single' as const,
       line,
@@ -679,6 +715,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     o: {
       candidates?: readonly Candidate[]
       separate?: boolean
+      /**
+       * The line's own transaction is a transfer (a pair, a line naming another account): where a
+       * transfer of Pavel's is among the candidates, "A new transfer, not my row" comes before
+       * "Two separate transactions", which then makes an expense and an income (call 343).
+       */
+      newTransfer?: boolean
       lone?: UUID | null
       pending?: Decision[]
       keep?: Decision[]
@@ -686,9 +728,14 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     },
   ): Decision[] => {
     const c = account === null ? null : candidateChoices(ref, account, o.candidates ?? [])
+    const newTransfer =
+      o.separate === true &&
+      o.newTransfer === true &&
+      (o.candidates ?? []).some((x) => isTransfer(x.transaction))
     return [
       ...(c?.add ?? []),
       ...(c?.bank ?? []),
+      ...(newTransfer ? [{ kind: 'new_transfer' } as Decision] : []),
       ...(o.separate ? [{ kind: 'separate' } as Decision] : []),
       ...pickChoices(ref, account),
       ...(o.ignore !== false && canIgnore(ref) ? [{ kind: 'ignore' } as Decision] : []),
@@ -825,6 +872,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const kind = choice?.decision?.kind
     return (
       kind === 'separate' ||
+      kind === 'new_transfer' ||
       kind === 'ignore' ||
       kind === 'add' ||
       kind === 'pick' ||
@@ -1473,7 +1521,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const d = decisionOf(ref)
     if (d === null) continue
     if (!rowDecision(d)) {
-      if (d.kind === 'ignore' || d.kind === 'separate' || d.kind === 'import_again')
+      if (
+        d.kind === 'ignore' ||
+        d.kind === 'separate' ||
+        d.kind === 'new_transfer' ||
+        d.kind === 'import_again'
+      )
         decided.set(ref, d)
       continue
     }
@@ -1598,15 +1651,26 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const pairMatchOf = (pair: Pair): MatchResult =>
     matchPair(matchLineOf(pair.out), matchLineOf(pair.in), s.transactions, pairContext(pair))
   // A pair's lines that Pavel decided something for take part when it is the pair's own: ignored,
-  // "Two separate transactions" or one of his transfers on its head (2026-12-01, R1). Any other
-  // decision keeps a line out of the pairs, as does "Two separate transactions" on a pair that no
-  // transfer of his fits (the pair splits into two transactions); without them the lines pair again.
+  // "A new transfer, not my row", "Two separate transactions" or one of his transfers on its head
+  // (2026-12-01, R1). Any other decision keeps a line out of the pairs, as does "Two separate
+  // transactions" on its head, which splits it (call 343): where no transfer of his fits, its head
+  // leaves the pairs, and the other leg may pair again, as before; where one fits, both legs leave
+  // and are each a transaction of their own, an expense and an income, his transfer untouched
+  // (`splitLegs`). Without them the lines pair again.
   const towardPair = (r: string) => {
     const d = decided.get(r)
-    if (d === undefined || d.kind === 'ignore' || d.kind === 'separate') return true
+    if (
+      d === undefined ||
+      d.kind === 'ignore' ||
+      d.kind === 'separate' ||
+      d.kind === 'new_transfer'
+    )
+      return true
     const row = rowDecision(d) ? rows.get(d.transaction_id) : undefined
     return row !== undefined && isTransfer(row)
   }
+  /** The legs of a pair split by "Two separate transactions" where a transfer of Pavel's fits it. */
+  const splitLegs = new Set<string>()
   let pairable = open.filter((r) => !inCombined.has(r) && towardPair(r))
   let pairs: Pair[]
   for (;;) {
@@ -1618,7 +1682,15 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       if (dIn !== undefined) leave.add(pair.in)
       else if (dOut !== undefined && rowDecision(dOut) && !pairTakes(pair, dOut.transaction_id))
         leave.add(pair.out)
-      else if (dOut?.kind === 'separate' && pairMatchOf(pair).kind === 'none') leave.add(pair.out)
+      else if (dOut?.kind === 'separate') {
+        leave.add(pair.out)
+        if (pairMatchOf(pair).kind !== 'none') {
+          // The other leg follows its head's choice: never added to his transfer on its own.
+          leave.add(pair.in)
+          splitLegs.add(pair.out).add(pair.in)
+          decided.set(pair.in, dOut)
+        }
+      }
     }
     if (leave.size === 0) break
     pairable = pairable.filter((r) => !leave.has(r))
@@ -1713,12 +1785,40 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   }
 
   // ---- building the open lines ----
+  /**
+   * The line names another account of Pavel's (its own transaction is a transfer), and a transfer
+   * of his between its account and that one is among `candidates`: "A new transfer, not my row"
+   * is offered beside "Two separate transactions", which then makes it an expense or an income of
+   * its own (call 343, Pavel's option c).
+   */
+  const transferFits = (ref: string, candidates: readonly Candidate[]): boolean => {
+    const other = guessOf(ref).other_account.value
+    const account = keyOf(ref).account_id
+    return (
+      other !== null &&
+      candidates.some((c) => {
+        const t = c.transaction
+        return (
+          isTransfer(t) &&
+          (t.account_id__from === account || t.account_id__to === account) &&
+          (t.account_id__from === other || t.account_id__to === other)
+        )
+      })
+    )
+  }
+  /** `plain`: never a transfer (`planOne`). */
   const singleCreate = (
     ref: string,
     why: string,
-    o: { decided?: boolean; candidates?: Candidate[]; note?: string } = {},
+    o: {
+      decided?: boolean
+      candidates?: Candidate[]
+      note?: string
+      plain?: boolean
+      choices?: Decision[]
+    } = {},
   ) => {
-    const { planned, guess } = planOne(ref)
+    const { planned, guess } = planOne(ref, lineOf(ref), o.plain === true)
     const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, plannedChoiceOf(ref))
     pushCreate(ref, made, guess, why, o)
   }
@@ -1780,7 +1880,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
               : `Default: a new transaction in ${TO_SORT}`,
         choices:
           o.choices ??
-          choicesOf(ref, account, { candidates: o.candidates, separate: o.pair === true }),
+          choicesOf(ref, account, {
+            candidates: o.candidates,
+            separate: o.pair === true,
+            newTransfer: o.pair === true,
+          }),
         candidates: o.candidates ?? [],
         guess,
         proposal: made.proposal,
@@ -1879,6 +1983,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         choices: choicesOf(ref, keyOf(ref).account_id, {
           candidates: o.candidates,
           separate: true,
+          newTransfer: transferFits(ref, o.candidates),
         }),
         guess,
         proposal: { action: 'add', transaction_id: t.id, patch },
@@ -2007,7 +2112,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           locked: true,
           why: `You kept an edit of this move, and ${yours(first)} is the same move: add the bank's data to your transfer, or keep yours as a transaction of its own?${note}`,
           candidates,
-          choices: choicesOf(out, from, { candidates, separate: true }),
+          choices: choicesOf(out, from, { candidates, separate: true, newTransfer: true }),
           guess,
         }),
       )
@@ -2049,14 +2154,14 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             locked: true,
             why: `${move}; ${candidates.length === 1 ? `your transfer ${listed} fits, and another move too` : `${candidates.length === 2 ? 'two' : candidates.length} of your transfers fit: ${listed}`}.${note}`,
             candidates,
-            choices: choicesOf(out, from, { candidates, separate: true }),
+            choices: choicesOf(out, from, { candidates, separate: true, newTransfer: true }),
             guess,
           }),
         )
       }
       continue
     }
-    // A transfer of its own: no transfer of Pavel's fits, or he chose "Two separate transactions".
+    // A transfer of its own: no transfer of Pavel's fits, or he chose "A new transfer, not my row".
     const planned = planTransaction(
       {
         kind: 'pair',
@@ -2081,11 +2186,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       out,
       made,
       guess,
-      d?.kind === 'separate' ? `${move}; a transfer of its own, as you chose.` : `${move}.`,
+      d?.kind === 'new_transfer' ? `${move}; a transfer of its own, as you chose.` : `${move}.`,
       {
         refs: [out, into],
         pair: true,
-        decided: d?.kind === 'separate',
+        decided: d?.kind === 'new_transfer',
         candidates,
         note,
         defaultText: `Default: one transfer from ${accountName(from)} to ${accountName(to)}`,
@@ -2150,7 +2255,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           : `Default: adds the bank's data to your transfer ${where(t, dayOfLine(out))}`,
         candidates: o.candidates,
         preselected: o.preselected ?? null,
-        choices: choicesOf(out, from, { candidates: o.candidates, separate: true }),
+        choices: choicesOf(out, from, {
+          candidates: o.candidates,
+          separate: true,
+          newTransfer: true,
+        }),
         guess,
         proposal: { action: 'add', transaction_id: t.id, patch },
         preview: after,
@@ -2175,17 +2284,38 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             why: 'Ignored by you.',
             proposal: { action: 'ignore' },
             candidates,
-            choices: choicesOf(ref, account, { candidates, separate: true }),
+            choices: choicesOf(ref, account, {
+              candidates,
+              separate: true,
+              newTransfer: transferFits(ref, candidates),
+            }),
           }),
           true,
         )
-      } else if (d.kind === 'separate' || d.kind === 'import_again') {
+      } else if (d.kind === 'separate' || d.kind === 'new_transfer' || d.kind === 'import_again') {
+        // Where a transfer of Pavel's fits (a leg of a pair split, or a line naming the other
+        // account), both choices stay offered, and "Two separate transactions" is no transfer.
+        const fits = splitLegs.has(ref) || transferFits(ref, candidates)
         singleCreate(
           ref,
           d.kind === 'separate'
             ? 'Two separate transactions, as you chose.'
-            : 'Imported again, as you chose.',
-          { decided: true, candidates },
+            : d.kind === 'new_transfer'
+              ? 'A transfer of its own, as you chose.'
+              : 'Imported again, as you chose.',
+          {
+            decided: true,
+            candidates,
+            plain: d.kind === 'separate' && fits,
+            choices:
+              fits && d.kind !== 'import_again'
+                ? choicesOf(ref, account, {
+                    candidates,
+                    separate: true,
+                    newTransfer: transferFits(ref, candidates),
+                  })
+                : undefined,
+          },
         )
       } else if (d.kind === 'link_transfer' && loneById.has(d.transaction_id)) {
         pushLone(ref, loneById.get(d.transaction_id)!, true)
@@ -2239,6 +2369,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           choices: choicesOf(ref, account, {
             candidates: match && match.kind !== 'none' ? candidates : [],
             separate: true,
+            newTransfer: transferFits(ref, candidates),
             lone: lone?.transaction.id ?? null,
           }),
           guess: guessOf(ref),
@@ -2357,7 +2488,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             : DEFAULT_ADD(rows.get((preselected as { transaction_id: UUID }).transaction_id)!, day)
     if (preselected?.kind === 'separate') {
       // "Two separate transactions" is a new transaction of its own, which may itself lack something.
-      const { planned, guess } = planOne(ref)
+      const { planned, guess } = planOne(ref, line, transferFits(ref, match.candidates))
       const made = createFrom(
         importTransactionId([keyOf(ref)]),
         planned,
@@ -2380,7 +2511,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
                 : `${defaultText}, in ${TO_SORT}`,
           candidates: match.candidates,
           preselected,
-          choices: choicesOf(ref, account, { candidates: match.candidates, separate: true }),
+          choices: choicesOf(ref, account, {
+            candidates: match.candidates,
+            separate: true,
+            newTransfer: transferFits(ref, match.candidates),
+          }),
           guess,
           proposal: made.proposal,
           preview:
@@ -2414,7 +2549,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         default_text: lacking ? null : defaultText,
         candidates: match.candidates,
         preselected,
-        choices: choicesOf(ref, account, { candidates: match.candidates, separate: true }),
+        choices: choicesOf(ref, account, {
+          candidates: match.candidates,
+          separate: true,
+          newTransfer: transferFits(ref, match.candidates),
+        }),
         guess,
         proposal: target ? { action: 'add', transaction_id: target.id, patch: patch! } : null,
         preview: target ? patched(target, patch) : null,
@@ -2491,6 +2630,35 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     })
   }
 
+  /**
+   * A pending line seen through a bridge whose hold another line of this review ends (its
+   * completion, or an accepted revert): imported with that line, it is recorded replaced by it and
+   * writes nothing (`endsWithHold`, `planCommit`'s join); imported alone, it adds what its
+   * statement has to the row. Its default says both, whatever is ticked.
+   */
+  function endedHolds(shown: ReviewLine[]): ReviewLine[] {
+    return shown.map((l) => {
+      const p = l.proposal
+      const line = lines.get(l.ref)
+      if (!l.bridged || p?.action !== 'add' || line === undefined) return l
+      const ender = shown.find((e) => {
+        const q = e.proposal
+        return (
+          e !== l &&
+          (q?.action === 'complete' || q?.action === 'delete') &&
+          q.transaction_id === p.transaction_id &&
+          endsWithHold(line, l.recorded, e.recorded, s.recorded)
+        )
+      })
+      if (ender === undefined) return l
+      const by = ender.proposal?.action === 'complete' ? 'its completed line' : 'the reverted line'
+      return {
+        ...l,
+        default_text: `Default: imported with ${by}, recorded as replaced by it; alone, adds what this statement has to your row`,
+      }
+    })
+  }
+
   // ---------- the review ----------
   const sorted = boundByFar(
     out
@@ -2502,8 +2670,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       .map((x) => x.line),
   )
   const joined = joinedPreviews(sorted)
-  const reviewLines = sorted.map((l) =>
-    joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l,
+  const reviewLines = endedHolds(
+    sorted.map((l) => (joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l)),
   )
   const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>
   for (const l of reviewLines) counts[l.group] += 1

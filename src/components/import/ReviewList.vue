@@ -9,7 +9,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import ReviewGroupView from './ReviewGroup.vue'
-import { FIRST_ROWS, GROUP_WORDS, OPEN_AT_FIRST, offered, rangeRefs } from './selection'
+import { FIRST_ROWS, GROUP_WORDS, OPEN_AT_FIRST, groupAbout, offered, rangeRefs } from './selection'
 
 /**
  * The review's groups and rows (boards 3, 6, import design §9, §12): a filter by group (with
@@ -53,6 +53,17 @@ const byGroup = computed(() => {
   return out
 })
 
+/** A group's line under its title, with what its lines change of Pavel's rows (`groupAbout`). */
+function aboutOf(group: ReviewGroup, lines: readonly ReviewLine[]): string {
+  const changes = lines.map((l) => store.rowChangeOf(l))
+  return groupAbout(group, {
+    of: lines.length,
+    total: changes.filter((c) => c?.total === true).length,
+    parts: changes.filter((c) => c?.parts === true).length,
+    time: changes.filter((c) => c?.time === true).length,
+  })
+}
+
 type Filter = 'all' | ReviewGroup
 const filter = ref<Filter>('all')
 const folded = ref(new Set<ReviewGroup>(GROUP_ORDER.filter((g) => !OPEN_AT_FIRST.has(g))))
@@ -90,7 +101,7 @@ const sections = computed(() =>
     if (filter.value !== 'all' && filter.value !== group) return []
     const isFolded = folded.value.has(group)
     const shown = isFolded ? [] : showingAll.value.has(group) ? lines : lines.slice(0, FIRST_ROWS)
-    return [{ group, lines, shown, folded: isFolded }]
+    return [{ group, lines, shown, folded: isFolded, about: aboutOf(group, lines) }]
   }),
 )
 /** The rows drawn, in order: what a Shift range or a long-press range runs over. */
@@ -319,6 +330,7 @@ async function focusLost(ref: string): Promise<void> {
       :support="support"
       :taken-twice="takenTwice"
       :anchor="pressAnchor"
+      :about="s.about"
       @fold="folded = toggle(folded, s.group)"
       @show-all="showingAll = toggle(showingAll, s.group)"
       @tick-group="onTickGroup(s.group, $event)"

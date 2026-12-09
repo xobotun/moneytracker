@@ -32,6 +32,8 @@ const props = defineProps<{
   takenTwice: ReadonlySet<string>
   /** The row a long-press started a range on. */
   anchor: string | null
+  /** The line under the title, when the list words it from the lines (`groupAbout`); else the group's own. */
+  about?: string
 }>()
 const emit = defineEmits<{
   fold: []
@@ -76,7 +78,7 @@ const titleId = computed(() => `review-group-${props.group}`)
         @click="emit('fold')"
       />
     </div>
-    <p class="text-sm" :class="MUTED">{{ words.about }}</p>
+    <p class="text-sm" :class="MUTED" data-group-about>{{ about ?? words.about }}</p>
     <ul v-if="!folded" class="flex flex-col">
       <ReviewLineRow
         v-for="line in shown"

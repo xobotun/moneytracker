@@ -3,7 +3,7 @@
 // what the row lacks, a completed pending row, a seen line whose fee changed, a lone leg made a
 // transfer. Pure; the commit writes the patches the review proposes.
 
-import { momentAt } from '../db/LocalMoment'
+import { momentAt, wallOf } from '../db/LocalMoment'
 import { moneyAmount, sumMoney, zeroMoney, type MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
@@ -496,6 +496,53 @@ export function loneLegPatch(
 /** The row as it would be with the patch: what the review previews. */
 export function patched(row: Transaction, patch: TransactionUpdateInput | null): Transaction {
   return patch === null ? row : { ...row, ...patch }
+}
+
+/** What a write changes of Pavel's own row (`rowChange`); all false: nothing of his. */
+export interface RowChange {
+  /** A side's amount: the fee added as a part of its own, the bank's amount used. */
+  total: boolean
+  /** Only his parts, the total kept: the fee split off what he typed. */
+  parts: boolean
+  /**
+   * Its day or its hour and minute, as the picker shows a change (a time from "now" taking the
+   * bank's moment); and any new moment of a row that had only a date (time source `date`, stored
+   * at noon), which gains a real time.
+   */
+  time: boolean
+}
+
+/**
+ * What a write onto a row of Pavel's changes of his own row (call 5, confirmed by Pavel on
+ * 2026-11-29), so the page says nothing of his changes only when nothing does. A side that takes
+ * another currency is a foreign side the row lacked, filled in, not his amount changed; a typed
+ * minute that only gains the bank's seconds, and the fields the row lacked, are not his either.
+ */
+export function rowChange(row: Transaction, patch: TransactionUpdateInput | null): RowChange {
+  const after = patched(row, patch)
+  const kept = (['amount__from', 'amount__to'] as const).filter(
+    (k) => after[k].currency === row[k].currency,
+  )
+  const total = kept.some((k) => !sameNumber(after[k], row[k]))
+  const same = (a: CategoryPart, b: CategoryPart) =>
+    kept.every((k) => a[k].currency === b[k].currency && sameNumber(a[k], b[k]))
+  const moved =
+    after.categories.length !== row.categories.length ||
+    after.categories.some((c) => {
+      const before = row.categories.find((b) => b.category_id === c.category_id)
+      return before === undefined || !same(c, before)
+    })
+  const [was, now] = [wallOf(row.transaction_at), wallOf(after.transaction_at)]
+  // A row with a date only (call-188's time source `date`, not in this branch's type yet) that
+  // takes any real time has its time changed, though the minute may stay noon's.
+  const dateOnly = (row.transaction_at_source as string | null) === 'date'
+  const time =
+    was.day !== now.day ||
+    was.time !== now.time ||
+    (dateOnly &&
+      (after.transaction_at.local !== row.transaction_at.local ||
+        after.transaction_at_source !== row.transaction_at_source))
+  return { total, parts: !total && moved, time }
 }
 
 /**

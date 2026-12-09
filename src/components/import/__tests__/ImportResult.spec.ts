@@ -10,7 +10,14 @@ import { useLayoutStore } from '@/stores/layout'
 import { useTransactionsStore } from '@/stores/transactions'
 import ImportView from '@/views/ImportView.vue'
 import ImportResult from '../ImportResult.vue'
-import { setupImportHarness, teardownImportHarness, type ImportHarness } from './harness'
+import { csv } from '@/import/__tests__/csvFixtures'
+import {
+  cardPayment,
+  CURRENT_PART,
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+} from './harness'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -61,6 +68,9 @@ function summary(stamp: string, after: BalanceCheck[]): CommitResult {
     created: 2,
     pairs: 0,
     added: 1,
+    added_total: 0,
+    added_parts: 0,
+    added_time: 0,
     completed: 0,
     ignored: 0,
     not_again: 0,
@@ -86,6 +96,57 @@ describe('ImportResult', () => {
     expect(text).not.toContain('0 ignored')
     expect(button(w, 'Import more files')).toBeDefined()
     expect(button(w, `Review the ${result.still_waiting} that wait`)).toBeDefined()
+  })
+
+  it('says what the adds changed of his rows, and that nothing changed only when nothing did (call 5)', async () => {
+    // His rows of two card payments with a fee of 0.15: one holds the till's price (the fee is
+    // added, the total rises to what left the account), one holds what left it (the fee splits off);
+    // and a kiosk payment typed at 12:01 that the bank made at 12:00:40 (its minute moves).
+    await h.typed(-1493, '2026-11-12 12:00:00', h.ids.groceries)
+    await h.typed(-1508, '2026-11-13 12:00:00', h.ids.groceries)
+    await h.typed(-999, '2026-11-14 12:01:00', h.ids.groceries)
+    const file = await h.drop(
+      csv(
+        cardPayment('Corner Shop', '2026-11-12 12:00:00', '-14.93', { Fee: '0.15' }),
+        cardPayment('Bakery', '2026-11-13 12:00:00', '-14.93', { Fee: '0.15' }),
+        cardPayment('Kiosk', '2026-11-14 12:00:40', '-9.99'),
+      ),
+      'fees.csv',
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    h.tick()
+    const result = await h.store.importSelected()
+    expect(result).toMatchObject({ added: 3, added_total: 1, added_parts: 1, added_time: 1 })
+    const w = await h.mount(ImportResult, { props: { result } })
+    expect(w.text()).toContain(
+      "3 rows you typed got the bank's data; on 1 of them the total changed to match the bank, on 1 of them the fee became a part of its own, and on 1 of them the time changed to match the bank",
+    )
+    expect(w.text()).not.toContain('nothing of yours changed')
+  })
+
+  it('words the change of one row, or of all of them', async () => {
+    const words = async (over: Partial<CommitResult>) => {
+      const w = await h.mount(ImportResult, { props: { result: { ...summary('x', []), ...over } } })
+      const text = w.text()
+      w.unmount()
+      return text
+    }
+    expect(await words({ added: 1, added_total: 1 })).toContain(
+      "1 row you typed got the bank's data; its total changed to match the bank",
+    )
+    expect(await words({ added: 1, added_parts: 1 })).toContain(
+      "1 row you typed got the bank's data; its fee became a part of its own",
+    )
+    expect(await words({ added: 2, added_total: 2 })).toContain(
+      "2 rows you typed got the bank's data; on both the total changed to match the bank",
+    )
+    expect(await words({ added: 3, added_parts: 3 })).toContain(
+      "3 rows you typed got the bank's data; on all 3 the fee became a part of its own",
+    )
+    expect(await words({ added: 1, added_total: 1, added_time: 1 })).toContain(
+      "1 row you typed got the bank's data; its total changed to match the bank, and its time changed to match the bank",
+    )
   })
 
   it('words a commit that wrote only ignores as Ignored, never Imported', async () => {
