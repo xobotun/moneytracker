@@ -170,21 +170,28 @@ const title = computed(() => {
 const { today } = useToday()
 /**
  * Under an edit's title, when the row happened as saved (its wall clock; a zone other than the
- * device's is named by the When field): "Fri, 30 Oct, 09:12". It does not follow the date typed.
+ * device's is named by the When field): "Fri, 30 Oct, 09:12"; a date only, "Fri, 30 Oct". It does
+ * not follow the date typed.
  */
 const savedAt = computed(() => {
   const row = stored.value
   if (row === null || draft.value?.mode !== 'edit') return null
   const { day, time } = wallOf(row.transaction_at)
-  return `${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
+  const date = formatDayHeader(day, today.value)
+  return row.transaction_at_source === 'date' ? date : `${date}, ${timeInputText(time)}`
 })
 
-/** Under an imported line's title: its account, and when the bank's line says it happened (not the time typed). */
+/**
+ * Under an imported line's title: its account, and when the bank's line says it happened (not the
+ * time typed); a line with a date only, its day alone.
+ */
 const importedAt = computed(() => {
   const line = importLine.value
   if (line === null) return null
   const { day, time } = wallOf(line.input.transaction_at)
-  return `${line.accountLabel} · ${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
+  const date = formatDayHeader(day, today.value)
+  const when = line.input.transaction_at_source === 'date' ? date : `${date}, ${timeInputText(time)}`
+  return `${line.accountLabel} · ${when}`
 })
 
 function pickKind(kind: TransactionKind): void {

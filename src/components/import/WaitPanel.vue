@@ -9,7 +9,8 @@ import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
-import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import { formatShortDate } from '@/format/date'
+import { shownTime } from '@/transactions/dateOnly'
 import { RowTakenTwiceError } from '@/import/commitPlan'
 import { feeOf } from '@/import/revolutPlan'
 import type { Candidate, CompletedByLine, Decision, ReviewLine, StagedLine } from '@/import/types'
@@ -188,10 +189,10 @@ const keepsPending = computed(() => line.value.choices.some((d) => d.kind === 'd
 const bankAmountChoices = computed(
   () => line.value.choices.filter((d) => d.kind === 'add' && d.use_bank_amount).length,
 )
-/** A candidate row's time, for a label that names the row. */
+/** A candidate row's time, for a label that names the row; none for a row with a date only. */
 function rowTime(id: UUID): string {
   const t = line.value.candidates.find((c) => c.transaction.id === id)?.transaction
-  return t ? formatTimeOfDay(t.transaction_at.local) : ''
+  return t ? shownTime(t) : ''
 }
 /** " at 18:31" for a candidate row; nothing for a row the panel does not list. */
 const atRow = (id: UUID) => (rowTime(id) ? ` at ${rowTime(id)}` : '')

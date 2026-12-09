@@ -187,6 +187,55 @@ describe('WhenField', () => {
     expect(kept()).toEqual([])
   })
 
+  describe('No exact time', () => {
+    const DATE_ONLY = 'transaction-date-only'
+    const labelOf = (inputId: string) =>
+      document.querySelector(`label[for="${inputId}"]`)?.textContent?.trim()
+
+    it('ticked, the time goes and the draft has a date only; unticked, the time is back, typed', async () => {
+      await mountField(newDraft('expense', OPENED))
+      expect(labelOf(DATE_ONLY)).toBe('No exact time')
+      expect(input(DATE_ONLY).checked).toBe(false)
+
+      input(DATE_ONLY).click()
+      await settle()
+      expect(draft.value!.dateOnly).toBe(true)
+      expect(input(DATE_ONLY).checked).toBe(true)
+      expect(input('transaction-time')).toBeNull()
+      expect(input('transaction-date').value).toBe('2026-11-01')
+
+      input(DATE_ONLY).click()
+      await settle()
+      expect(draft.value!.dateOnly).toBe(false)
+      expect(draft.value!.when).toEqual({ value: { day: '2026-11-01', time: '14:32' } })
+      expect(input('transaction-time').value).toBe('14:32')
+      expect(input('transaction-time').className).not.toContain(DERIVED_CLASS)
+    })
+
+    it('a saved row with a date only opens ticked, with no time', async () => {
+      await mountEdit(
+        txn({
+          transaction_at: momentFromWall('2026-10-26', '12:00', 'Europe/Berlin'),
+          transaction_at_source: 'date',
+        }),
+      )
+      expect(input(DATE_ONLY).checked).toBe(true)
+      expect(input('transaction-time')).toBeNull()
+      expect(input('transaction-date').value).toBe('2026-10-26')
+    })
+
+    it('ticked over a time that does not parse, nothing is left to refuse Save', async () => {
+      await mountField(newDraft('expense', OPENED))
+      await typeAndLeave('transaction-time', '25:00')
+      expect(kept()).toEqual([['transaction-time', '25:00', NOT_A_TIME]])
+
+      input(DATE_ONLY).click()
+      await settle()
+      expect(kept()).toEqual([])
+      expect(reasonUnder('transaction-time')).toBeNull()
+    })
+  })
+
   it('shows and reads the time by the clock preference', async () => {
     setDateTimeDisplay({ time: '12h', date: 'system' })
     await mountField(newDraft('expense', OPENED))

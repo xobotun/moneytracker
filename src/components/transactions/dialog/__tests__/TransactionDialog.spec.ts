@@ -714,6 +714,41 @@ describe('TransactionDialog on the PC', () => {
     expect(events.close).toBe(1)
   })
 
+  it('No exact time: saved at noon as a date only, it reopens ticked with no time; unticked it is typed', async () => {
+    await openNew()
+    await fillExpense()
+    input('transaction-date-only').click()
+    await settle()
+    expect(input('transaction-time')).toBeNull()
+    await press('Enter')
+
+    const [row] = await rows()
+    expect(row!.transaction_at_source).toBe('date')
+    expect(wallOf(row!.transaction_at).time).toBe('12:00')
+
+    target.value = null
+    await settle()
+    await open({ mode: 'edit', id: row!.id })
+    expect(input('transaction-date-only').checked).toBe(true)
+    expect(input('transaction-time')).toBeNull()
+    expect(dialog.value!.hasChanges).toBe(false)
+    // Under the title, the day it was saved for and no made-up time.
+    const subtitle = document.getElementById('transaction-dialog-title')!.nextElementSibling
+    expect(subtitle?.textContent?.trim()).toBe(
+      formatDayHeader(wallOf(row!.transaction_at).day, todayLocal()),
+    )
+
+    input('transaction-date-only').click()
+    await settle()
+    expect(input('transaction-time').value).toBe(timeInputText('12:00'))
+    expect(dialog.value!.hasChanges).toBe(true)
+    await focus('transaction-amount')
+    await press('Enter')
+    const [again] = await rows()
+    expect(again!.transaction_at_source).toBe('typed')
+    expect(again!.transaction_at).toEqual(row!.transaction_at)
+  })
+
   it('Enter in an open picker picks, not saves', async () => {
     await openNew()
     await fillExpense()
@@ -1468,6 +1503,8 @@ describe('TransactionDialog on the PC', () => {
       'transaction-category',
       'transaction-date',
       'transaction-time',
+      // "No exact time", beside the time.
+      'transaction-date-only',
       'transaction-place',
       'transaction-journey',
       'transaction-tags',
@@ -1485,6 +1522,8 @@ describe('TransactionDialog on the PC', () => {
       'transaction-category',
       'transaction-date',
       'transaction-time',
+      // "No exact time", beside the time.
+      'transaction-date-only',
       'transaction-place',
       'transaction-tags',
       'transaction-note',

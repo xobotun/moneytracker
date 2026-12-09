@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
 import DateInput from '@/components/DateInput.vue'
 import TimeInput from '@/components/TimeInput.vue'
 import { wallOf } from '@/db/LocalMoment'
 import type { Transaction } from '@/db/types'
 import { deviceZone } from '@/format/date'
 import {
+  setDateOnly,
   setOverride,
   setWhen,
   type ResolvedDraft,
@@ -24,7 +26,10 @@ import { INPUT_IDS } from './inputIds'
  * Merchant's is); typing either makes the pair typed, and nothing brings now back (Pavel,
  * 2026-11-03: no reset Buttons in the dialog). An edit shows the stored local time and keeps its
  * zone: another day is that day in the stored zone (§5). Saved in a zone other than the device's,
- * the field names it: "Tbilisi time (UTC+4), kept as saved".
+ * the field names it: "Tbilisi time (UTC+4), kept as saved". "No exact time" beside them makes it a
+ * date only (saved at noon, source `date`): the time input goes, and with it any text in it that
+ * does not parse; unticked, the time shown before comes back, typed. A saved date only opens
+ * ticked.
  *
  * `override`: the day it is accounted for (the date override, stored on Save at the transaction's
  * wall time, in its zone) and Remove ("Not accounted for another day"), which takes the day away
@@ -79,6 +84,10 @@ function typeDay(day: string | null): void {
 
 function typeTime(time: string | null): void {
   if (time !== null) emit('change', (d) => setWhen(d, { day: shownIn(d).day, time }))
+}
+
+function tickDateOnly(on: boolean): void {
+  emit('change', (d) => setDateOnly(d, on, shownIn(d)))
 }
 
 interface TypedField {
@@ -170,6 +179,7 @@ const SMALL_BUTTON = {
         @pending="emit('pending', INPUT_IDS.date, $event)"
       />
       <TimeInput
+        v-if="!draft.dateOnly"
         ref="timeField"
         aria-label="Time"
         :input-id="INPUT_IDS.time"
@@ -180,6 +190,15 @@ const SMALL_BUTTON = {
         @error="onError(INPUT_IDS.time, $event)"
         @pending="emit('pending', INPUT_IDS.time, $event)"
       />
+      <div class="flex items-center gap-2">
+        <Checkbox
+          :model-value="draft.dateOnly"
+          :input-id="INPUT_IDS.dateOnly"
+          binary
+          @update:model-value="tickDateOnly"
+        />
+        <label :for="INPUT_IDS.dateOnly" class="text-sm">No exact time</label>
+      </div>
     </div>
     <div v-else class="flex min-w-0 items-center gap-x-2">
       <DateInput

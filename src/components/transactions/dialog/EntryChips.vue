@@ -81,12 +81,14 @@ function placeChip(): Chip {
   return chip.value === null && status !== undefined ? { ...chip, status } : chip
 }
 
-/** "Now, 14:32" while derived; typed, "Today, 14:32" or "24 Oct, 19:05". */
+/** "Now, 14:32" while derived; typed, "Today, 14:32" or "24 Oct, 19:05"; a date only, its day: "Today", "24 Oct". */
 function whenText(): string {
   const { value, typed } = props.resolved.when
+  const day = dayName(value.day, today.value) ?? formatShortDate(value.day, today.value)
+  if (props.draft.dateOnly) return day
   const time = timeInputText(value.time)
   if (!typed) return `Now, ${time}`
-  return `${dayName(value.day, today.value) ?? formatShortDate(value.day, today.value)}, ${time}`
+  return `${day}, ${time}`
 }
 
 const chips = computed<Chip[]>(() => {

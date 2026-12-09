@@ -8,7 +8,8 @@ import { rowTitle, useRowContext } from '@/components/transactions/rowShared'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
-import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import { formatShortDate } from '@/format/date'
+import { shownTime } from '@/transactions/dateOnly'
 import type { RateTable } from '@/money/rates'
 import { keptEditFor } from '@/import/keptEdit'
 import { created } from '@/import/reviewPatch'
@@ -210,9 +211,7 @@ const marks = computed(() => {
 
 // --- the box ----------------------------------------------------------------------------------------
 
-const time = computed(() =>
-  drawn.value === null ? '' : formatTimeOfDay(drawn.value.transaction_at.local),
-)
+const time = computed(() => (drawn.value === null ? '' : shownTime(drawn.value)))
 const boxLabel = computed(() => {
   const name = bankText.value || (drawn.value === null ? '' : rowTitle(drawn.value, ctx.value))
   return `Select ${name}${time.value === '' ? '' : `, ${time.value}`}`

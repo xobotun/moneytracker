@@ -4,7 +4,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
 import { useDayRates } from '@/views/useDayRates'
 import { useToday } from '@/composables/useToday'
-import { deviceZone as readDeviceZone, formatShortDate, formatTimeOfDay } from '@/format/date'
+import { deviceZone as readDeviceZone, formatShortDate } from '@/format/date'
 import type { RateTable } from '@/money/rates'
 import type { Converted } from '@/money/totals'
 import { useAccountsStore } from '@/stores/accounts'
@@ -12,6 +12,7 @@ import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook, type TagLook } from '@/tags/look'
 import { pathLabel, tagPath } from '@/tags/tree'
+import { shownTime } from '@/transactions/dateOnly'
 import { toBase } from '@/transactions/dayTotals'
 import {
   categorySummary,
@@ -77,9 +78,10 @@ export function rowTitle(t: Transaction, ctx: RowContext): string {
   return rowText(t, ctx).title || transactionKind(t)
 }
 
-/** What a row's Button is called: "Edit Rewe, 14:30". */
+/** What a row's Button is called: "Edit Rewe, 14:30"; a row with a date only, "Edit Rewe". */
 export function editLabel(t: Transaction, ctx: RowContext): string {
-  return `Edit ${rowTitle(t, ctx)}, ${formatTimeOfDay(t.transaction_at.local)}`
+  const time = shownTime(t)
+  return `Edit ${rowTitle(t, ctx)}${time === '' ? '' : `, ${time}`}`
 }
 
 /**

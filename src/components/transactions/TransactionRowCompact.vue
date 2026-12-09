@@ -9,7 +9,8 @@ import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { UUID } from '@/db/uuid'
 import TagChip from '@/components/tags/TagChip.vue'
-import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import { formatShortDate } from '@/format/date'
+import { shownTime, timeAttribute } from '@/transactions/dateOnly'
 import type { RateTable } from '@/money/rates'
 import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
@@ -128,7 +129,9 @@ const columns = computed(() =>
 const gridClass = computed(() => GRID_CLASS[columns.value])
 const column = (key: Parameters<typeof gridColumn>[1]) => gridColumn(columns.value, key)
 
-const time = computed(() => formatTimeOfDay(props.transaction.transaction_at.local))
+/** '' for a row with a date only: its noon is made up. */
+const time = computed(() => shownTime(props.transaction))
+const datetime = computed(() => timeAttribute(props.transaction))
 /** The place's zone, named on hover when it is not the device's. */
 const zone = computed(() => {
   const z = props.transaction.transaction_at.zone
@@ -219,7 +222,7 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
         class="w-[var(--txn-time,4.5rem)] shrink-0 text-sm whitespace-nowrap tabular-nums"
         :class="MUTED"
         :style="{ gridColumn: column('time') }"
-        :datetime="transaction.transaction_at.local"
+        :datetime="datetime"
         :title="zone"
         >{{ time }}</time
       >

@@ -20,6 +20,7 @@ import {
   resolveDraft,
   sameDraft,
   setAccount,
+  setDateOnly,
   setDescription,
   setOverride,
   setPosition,
@@ -307,6 +308,93 @@ describe('the transaction draft', () => {
     const { patch } = toPatch(moved, resolveDraft(moved, ctx()), stored)
     expect(patch.transaction_at).toBeDefined()
     expect(patch.transaction_at_source).toBe('typed')
+  })
+
+  describe('No exact time (a date only)', () => {
+    const noon = (day: string, zone = 'Asia/Tbilisi') => momentFromWall(day, '12:00', zone)
+
+    it('a new draft with a date only saves at noon of its day, source date', () => {
+      let d = newDraft('expense', OPENED)
+      d = setAccount(d, 'from', id('Revolut'))
+      d = typeAmount(d, 'to', money(1250, 2, 'EUR'))
+      d = setTag(d, 'category', groceries.id)
+      const ticked = setDateOnly(d, true, wallOf(OPENED))
+      expect(hasChanges(ticked, resolveDraft(ticked, ctx()), null)).toBe(true)
+      const { input } = toCreate(ticked, resolveDraft(ticked, ctx()))
+      expect(input.transaction_at).toEqual(momentFromWall('2026-11-01', '12:00', BERLIN))
+      expect(input.transaction_at_source).toBe('date')
+      // Another day typed while ticked: noon of that day.
+      const moved = setWhen(ticked, { day: '2026-10-30', time: '14:32' })
+      expect(toCreate(moved, resolveDraft(moved, ctx())).input.transaction_at).toEqual(
+        momentFromWall('2026-10-30', '12:00', BERLIN),
+      )
+      // Unticked: the time shown is back, typed.
+      const unticked = setDateOnly(ticked, false, wallOf(OPENED))
+      const back = toCreate(unticked, resolveDraft(unticked, ctx())).input
+      expect(wallOf(back.transaction_at)).toEqual({ day: '2026-11-01', time: '14:32' })
+      expect(back.transaction_at_source).toBe('typed')
+    })
+
+    it('a saved row ticked saves at noon with source date, and opens ticked again', () => {
+      const stored: Transaction = { ...tbilisiRow(), transaction_at_source: 'typed' }
+      const ticked = setDateOnly(draftFromInput(stored), true, wallOf(stored.transaction_at))
+      const r = resolveDraft(ticked, ctx())
+      expect(hasChanges(ticked, r, stored)).toBe(true)
+      const { patch } = toPatch(ticked, r, stored)
+      expect(patch.transaction_at).toEqual(noon('2026-10-26'))
+      expect(patch.transaction_at_source).toBe('date')
+      // Saved and opened again: the box is ticked, and nothing has changed.
+      const saved: Transaction = { ...stored, ...patch } as Transaction
+      const reopened = draftFromInput(saved)
+      expect(reopened.dateOnly).toBe(true)
+      expect(hasChanges(reopened, resolveDraft(reopened, ctx()), saved)).toBe(false)
+      expect(toPatch(reopened, resolveDraft(reopened, ctx()), saved).patch).toEqual({})
+      // Unticked again before Save: nothing to save.
+      const untick = setDateOnly(ticked, false, wallOf(stored.transaction_at))
+      expect(toPatch(untick, resolveDraft(untick, ctx()), stored).patch).toEqual({})
+    })
+
+    it('a row with a date only: another day stays a date only; unticked at noon it is typed', () => {
+      const stored: Transaction = {
+        ...tbilisiRow(),
+        transaction_at: noon('2026-10-26'),
+        transaction_at_source: 'date',
+      }
+      const d = draftFromInput(stored)
+      expect(d.dateOnly).toBe(true)
+      const moved = setWhen(d, { day: '2026-10-24', time: '12:00' })
+      const { patch: movedPatch } = toPatch(moved, resolveDraft(moved, ctx()), stored)
+      expect(movedPatch.transaction_at).toEqual(noon('2026-10-24'))
+      expect(movedPatch.transaction_at_source ?? 'date').toBe('date')
+      // Unticked with the noon left as it is: the same moment, now typed.
+      const untick = setDateOnly(d, false, wallOf(stored.transaction_at))
+      const r = resolveDraft(untick, ctx())
+      expect(hasChanges(untick, r, stored)).toBe(true)
+      expect(toPatch(untick, r, stored).patch).toEqual({ transaction_at_source: 'typed' })
+    })
+
+    it('an imported line: kept with its date only, ticked, or unticked', () => {
+      const dated = {
+        ...tbilisiRow(),
+        transaction_at: noon('2026-10-26'),
+        transaction_at_source: 'date' as const,
+      }
+      const d = draftFromInput(dated)
+      expect(d.dateOnly).toBe(true)
+      const kept = toKeptEdit(d, resolveDraft(d, ctx()), dated).input
+      expect(kept.transaction_at).toBe(dated.transaction_at)
+      expect(kept.transaction_at_source).toBe('date')
+      const untick = setDateOnly(d, false, wallOf(dated.transaction_at))
+      const typed = toKeptEdit(untick, resolveDraft(untick, ctx()), dated).input
+      expect(wallOf(typed.transaction_at)).toEqual({ day: '2026-10-26', time: '12:00' })
+      expect(typed.transaction_at_source).toBe('typed')
+      // A timed line ticked: noon, a date only.
+      const timed = { ...tbilisiRow(), transaction_at_source: 'bank' as const }
+      const tick = setDateOnly(draftFromInput(timed), true, wallOf(timed.transaction_at))
+      const madeDated = toKeptEdit(tick, resolveDraft(tick, ctx()), timed).input
+      expect(madeDated.transaction_at).toEqual(noon('2026-10-26'))
+      expect(madeDated.transaction_at_source).toBe('date')
+    })
   })
 
   it('one currency writes both sides exactly', () => {
