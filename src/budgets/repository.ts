@@ -2,6 +2,7 @@ import type { SqlExecutor } from '@/db/Database'
 import type { ShortId } from '@/db/shortId'
 import type { BudgetCounts, BudgetCountValues } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import type { Anchored, GroupState, Place } from './history'
 import type {
   Arrangement,
   ArrangementVersion,
@@ -134,6 +135,12 @@ export interface ArrangementVersionInput extends VersionInput<Arrangement> {
   period_id?: ShortId | null
 }
 
+/** Each live budget's places and each live group's states, as stored (`listPlaces`). */
+export interface StoredPlaces {
+  places: ReadonlyMap<ShortId, readonly Anchored<Place>[]>
+  groups: ReadonlyMap<ShortId, readonly Anchored<GroupState>[]>
+}
+
 export interface BudgetGroupsRepository {
   create(input: BudgetGroupInput): Promise<BudgetGroup>
   /** Every live group, ended ones too (they stay named in old arrangements), by created_at_utc then id. */
@@ -141,6 +148,13 @@ export interface BudgetGroupsRepository {
   update(id: ShortId, patch: Partial<BudgetGroupInput>): Promise<void>
   /** Every live arrangement version, by `from`. */
   listArrangements(): Promise<ArrangementVersion[]>
+  /**
+   * Every live budget's places and group's states as stored, which
+   * `listArrangements` puts together: a budget keeps its place number, which
+   * the page orders read back do not show (a budget listed before its start
+   * is not listed there), so a write that moves one place starts from these.
+   */
+  listPlaces(): Promise<StoredPlaces>
   replaceArrangements(versions: readonly ArrangementVersionInput[]): Promise<void>
 }
 

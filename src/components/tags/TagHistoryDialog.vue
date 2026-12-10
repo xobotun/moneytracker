@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
-import TotalText from '@/components/budgets/TotalText.vue'
-import { periodLabel } from '@/components/budgets/periodLabel'
+import PastChangesList from '@/components/budgets/PastChangesList.vue'
+import RewriteHistoryField, {
+  REWRITE_HISTORY,
+  rewriteTyped,
+} from '@/components/budgets/RewriteHistoryField.vue'
 import type { BudgetImpact, IncomeEdit, TagEdit } from '@/budgets/tagHistory'
 import type { ShortId } from '@/db/shortId'
-import { useToday } from '@/composables/useToday'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { inheritedIncome } from '@/tags/income'
@@ -16,7 +17,8 @@ import { KIND_PLURALS } from './tagForm'
 /**
  * Asks before a Tags-page edit that changes budgets' past (design §7.2): it
  * lists, per budget, the newest closed period the edit changes, before → after,
- * and how many earlier ones change too. "Keep history" (`keep`) archives the
+ * and how many earlier ones change too (PastChangesList, which the budgets'
+ * "rewrite history" questions show too). "Keep history" (`keep`) archives the
  * old tag instead; "Rewrite history" (`rewrite`) does the edit as asked, once
  * "rewrite history" is typed. Either closes the dialog; the caller does the work.
  *
@@ -26,6 +28,13 @@ import { KIND_PLURALS } from './tagForm'
  * past or the flag changes some where the tag is), the dialog offers no
  * "Keep history": only "Rewrite history", typed as always, or Cancel. With
  * `twoSaves` it says how to keep the move's history: save the two apart.
+ *
+ * Keeping history can change closed periods too (BUDGET-05.9): the rules it
+ * widens from their current period on count the merge target's rows there,
+ * and a group that keeps money out keeps them out of a shorter budget's
+ * closed period below. Then the periods Keep would change are listed under
+ * it (the store's `keepHistoryImpact`), and "Keep history" needs "rewrite
+ * history" typed as well; a Keep that changes none needs nothing typed.
  */
 const props = withDefaults(
   defineProps<{
@@ -40,11 +49,10 @@ const props = withDefaults(
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ keep: []; rewrite: [] }>()
 
-const CONFIRM = 'rewrite history'
+const CONFIRM = REWRITE_HISTORY
 
-const budgets = useBudgetsStore()
 const tags = useTagsStore()
-const { today } = useToday()
+const budgets = useBudgetsStore()
 const typed = ref('')
 
 watch(
@@ -117,25 +125,23 @@ const keepText = computed(() => {
   return `${quoted(e.id)} is archived instead of deleted, and its ${children} stay under it.`
 })
 
-const rows = computed(() =>
-  props.impacts.flatMap((impact) => {
-    const [newest, ...earlier] = impact.periods
-    if (newest === undefined) return []
-    return [
-      {
-        id: impact.budget_id,
-        name: budgets.budgets.find((b) => b.id === impact.budget_id)?.name ?? '',
-        change: newest,
-        earlier: earlier.length,
-      },
-    ]
-  }),
-)
+const confirmed = computed(() => rewriteTyped(typed.value))
 
-const confirmed = computed(() => typed.value === CONFIRM)
+/** The closed periods "Keep history" would change; none where keeping is refused. */
+const keepImpacts = computed<BudgetImpact[]>(() => {
+  const e = props.edit
+  if (!visible.value || !keepable.value || e.kind === 'income') return []
+  try {
+    return budgets.keepHistoryImpact(e, props.income)
+  } catch {
+    return []
+  }
+})
+/** Keep may go: it changes no closed period, or "rewrite history" is typed. */
+const keepReady = computed(() => keepImpacts.value.length === 0 || confirmed.value)
 
 function keep() {
-  if (!keepable.value) return
+  if (!keepable.value || !keepReady.value) return
   visible.value = false
   emit('keep')
 }
@@ -144,6 +150,15 @@ function rewrite() {
   if (!confirmed.value) return
   visible.value = false
   emit('rewrite')
+}
+
+/**
+ * Enter in the typed field: the words unlock Keep history too (BUDGET-05.9),
+ * so while Keep is offered Enter chooses nothing and the user presses the
+ * button meant; with Rewrite history the only choice, Enter is Rewrite.
+ */
+function onEnter() {
+  if (!keepable.value) rewrite()
 }
 </script>
 
@@ -155,23 +170,20 @@ function rewrite() {
     :draggable="false"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
   >
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="rewrite">
+    <form class="flex flex-col gap-4" novalidate @submit.prevent="onEnter">
       <p>{{ what }} changes what these budgets counted in periods that have ended:</p>
-      <ul class="flex flex-col gap-1 text-sm" aria-label="Budgets whose past changes">
-        <li v-for="row in rows" :key="row.id" data-budget>
-          <span class="font-medium">{{ row.name }}</span
-          >: {{ periodLabel(row.change.period, today) }}:
-          <TotalText :total="row.change.before" :currency="row.change.currency" />
-          →
-          <TotalText :total="row.change.after" :currency="row.change.currency" />
-          <template v-if="row.earlier > 0"
-            >, and {{ row.earlier }} earlier period{{ row.earlier === 1 ? '' : 's' }}</template
-          >
-        </li>
-      </ul>
-      <p v-if="keepable" class="text-sm">
-        <span class="font-medium">Keep history:</span> {{ keepText }}
-      </p>
+      <PastChangesList :impacts="impacts" />
+      <template v-if="keepable">
+        <p class="text-sm"><span class="font-medium">Keep history:</span> {{ keepText }}</p>
+        <div v-if="keepImpacts.length > 0" class="flex flex-col gap-1" data-keep-changes>
+          <p class="text-sm">
+            Keeping history still changes these periods that have ended, so it needs “{{
+              CONFIRM
+            }}” typed too:
+          </p>
+          <PastChangesList :impacts="keepImpacts" />
+        </div>
+      </template>
       <p v-else-if="twoSaves" class="text-sm">
         The new income flag would change the past where the tag is now, so history cannot be kept.
         To keep the history of the move, change the parent and the income flag in two saves.
@@ -179,23 +191,27 @@ function rewrite() {
       <p v-else class="text-sm">
         The old counts are not kept. To undo this, change the income flag back.
       </p>
-      <div class="flex flex-col gap-1">
-        <label for="tag-history-confirm" class="text-sm">
-          <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods above
-          change. Type “{{ CONFIRM }}” to do it.
-        </label>
-        <InputText id="tag-history-confirm" v-model="typed" autocomplete="off" />
-      </div>
+      <RewriteHistoryField v-model:typed="typed" input-id="tag-history-confirm">
+        <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods above
+        change. Type “{{ CONFIRM }}” to do it.
+      </RewriteHistoryField>
       <div class="flex flex-wrap justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button
-          type="submit"
+          type="button"
           label="Rewrite history"
           severity="danger"
           outlined
           :disabled="!confirmed"
+          @click="rewrite"
         />
-        <Button v-if="keepable" type="button" label="Keep history" @click="keep" />
+        <Button
+          v-if="keepable"
+          type="button"
+          label="Keep history"
+          :disabled="!keepReady"
+          @click="keep"
+        />
       </div>
     </form>
   </Dialog>

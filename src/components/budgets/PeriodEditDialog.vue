@@ -7,6 +7,7 @@ import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type { ChangeScope } from '@/budgets/versions'
 import { sameValue } from '@/budgets/versions'
 import type { BudgetPeriod, PeriodDefinition, PeriodRange, Weekday } from '@/budgets/types'
@@ -292,6 +293,22 @@ async function save() {
     } else {
       scopeOpen.value = true
     }
+  })
+}
+
+/**
+ * What changing the definition by `scope` would change in closed periods of the budgets on it
+ * (BUDGET-05.9): the scope pop-up lists them and asks for "rewrite history".
+ */
+function scopeImpact(scope: ChangeScope): BudgetImpact[] {
+  const existing = props.period
+  if (existing === null) return []
+  return store.pastChangeOf({
+    kind: 'period',
+    id: existing.id,
+    change: definitionChange(before, finalDefinition()),
+    scope,
+    shown: scopeRange.value,
   })
 }
 
@@ -721,6 +738,7 @@ function setArchived(archived: boolean) {
     :period="scopeRange"
     :what="period.name"
     subject="the old definition"
+    :impact-of="scopeImpact"
     @confirm="applyScope"
   />
 </template>

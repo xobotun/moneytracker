@@ -4,23 +4,31 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type { Budget, PeriodRange } from '@/budgets/types'
 import { stopTodayFrom, type ArchiveChoice, type UnarchiveChoice } from '@/budgets/versions'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
+import RewriteHistoryField, { rewriteTyped } from './RewriteHistoryField.vue'
 
 /**
  * How archiving ends the current period, or unarchiving starts again (design
  * §10.5). Always the period that holds today, whatever date the page shows:
- * archiving and unarchiving never change the past (the store refuses any
- * other period). A budget with no period holding today (a finished date
+ * the budget's own closed periods never change (the store refuses any other
+ * period), though another budget's can (below). A budget with no period holding today (a finished date
  * range, a journey outside its dates) has no period to end: no choices, one
  * line instead; archiving stops it from tomorrow on (what it counted
  * stays; the stop is stored on tomorrow, as History says it), unarchiving
  * brings it back from today. One that has not started has
  * nothing to stop yet. The store's refusal shows here, and the dialog stays
  * open; `done` hands over what it changed, for Undo.
+ *
+ * A choice that would change a closed period of another budget (BUDGET-05.9:
+ * dropping the period of a budget whose group keeps money out of a shorter
+ * budget below gives that money back to it; counting again from the period's
+ * start keeps it out again) lists those periods (the store's `pastChangeOf`)
+ * and goes on only once "rewrite history" is typed.
  */
 const props = defineProps<{ budget: Budget; mode: 'archive' | 'unarchive' }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -35,6 +43,7 @@ const store = useBudgetsStore()
 const choice = ref<Choice | null>(null)
 const error = ref<string | null>(null)
 const saving = ref(false)
+const typed = ref('')
 
 /** The period holding today: the budget's own, or for unarchiving the one it would have. */
 const shown = computed<PeriodRange | null>(() => {
@@ -143,6 +152,7 @@ watch(
   (isOpen) => {
     if (!isOpen) return
     error.value = null
+    typed.value = ''
     choice.value = preselected()
   },
   { immediate: true },
@@ -151,10 +161,30 @@ watch(
 /** What the button does: the choice picked, or with no period holding today the one it stands for. */
 const action = computed(() => (shown.value === null ? withoutPeriod.value : choice.value))
 
+/** The closed periods the action picked would change; none where it would be refused. */
+const impact = computed<BudgetImpact[]>(() => {
+  const picked = action.value
+  if (!visible.value || picked === null) return []
+  const id = props.budget.id
+  try {
+    return store.pastChangeOf(
+      props.mode === 'archive'
+        ? { kind: 'archive', id, choice: picked as ArchiveChoice, shown: shown.value }
+        : { kind: 'unarchive', id, choice: picked as UnarchiveChoice, shown: shown.value },
+    )
+  } catch {
+    return []
+  }
+})
+/** The action may go: chosen, and "rewrite history" typed when it changes closed periods. */
+const ready = computed(
+  () => action.value !== null && (impact.value.length === 0 || rewriteTyped(typed.value)),
+)
+
 async function confirm() {
   const s = shown.value
   const picked = action.value
-  if (picked === null) return
+  if (picked === null || !ready.value) return
   saving.value = true
   error.value = null
   try {
@@ -216,10 +246,24 @@ const verb = computed(() => (props.mode === 'archive' ? 'Archive' : 'Unarchive')
           </div>
         </div>
       </fieldset>
+      <RewriteHistoryField
+        v-if="impact.length > 0"
+        v-model:typed="typed"
+        input-id="archive-rewrite-history"
+        :label="`Type rewrite history to ${verb.toLowerCase()} it anyway.`"
+        :impacts="impact"
+        data-past-changes
+      />
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
       <div class="flex justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
-        <Button type="submit" :label="verb" :loading="saving" :disabled="action === null" />
+        <Button
+          type="submit"
+          :label="verb"
+          :severity="impact.length > 0 ? 'danger' : undefined"
+          :loading="saving"
+          :disabled="!ready"
+        />
       </div>
     </form>
   </Dialog>
