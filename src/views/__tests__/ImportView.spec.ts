@@ -815,8 +815,11 @@ describe('ImportView', () => {
   it('STAGE-16.10 a failed Import that wrote batches offers Undo beside its error, saying Imported N of M lines', async () => {
     await failedAtTheSecondBatch()
     expect(document.querySelector('[data-failure]')?.textContent).toContain(
-      '151 lines of 302 were imported; the other 151 were not imported and stay in the review: the disk is full',
+      'The other lines stay in the review: the disk is full',
     )
+    // The counts are said once, by the Undo's section (STAGE-16.10).
+    expect(pageText().match(/of 302/g)).toHaveLength(1)
+    expect(document.querySelector('[data-failure]')?.textContent).not.toMatch(/\d+ of \d+|151/)
     expect(failedUndo()).not.toBeNull()
     expect(failedUndo()!.textContent).toContain('Imported 151 of 302 lines')
     expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')

@@ -862,6 +862,45 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     expect(h.store.result).toBeNull()
   })
 
+  it('STAGE-16.10 STAGE-08.16 an Import whose every picked line was held back keeps the failed Import’s Undo while lines seen before are staged', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const failed = h.store.lastFailure
+    // The first line again, in a file of its own: it is already in the app, a line seen before.
+    const again = await h.drop(
+      csv(cardPayment('Lidl', '2026-11-01 08:00:00', '-1.00')),
+      'again.csv',
+    )
+    await h.store.answerPart(again.id, CURRENT_PART, { account_id: h.ids.revolut })
+    expect(h.store.staged.some((l) => l.ref.startsWith(again.id))).toBe(true)
+    const ref = h.store.staged.find((l) => !l.ref.startsWith(again.id))!.ref
+    await h.store.setTicked(
+      h.store.staged.map((l) => l.ref).filter((r) => r !== ref),
+      false,
+    )
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const b = useImportStore()
+    await b.load()
+    setActivePinia(h.pinia)
+    const shownInB = b.review!.lines.find((l) => l.ref === ref)!
+    await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
+      applyToOthers: false,
+      always: false,
+    })
+
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.changedSince).toEqual([ref])
+    expect(await held.transactions!.list()).toHaveLength(151)
+    expect(h.store.undoStamp).toBe(failed!.stamp)
+    expect(h.store.canUndo).toBe(true)
+    expect(h.store.lastFailure).toEqual(failed)
+  })
+
   it('STAGE-16.10 Undo after Remove file says which lines could not be put back', async () => {
     await bigReview()
     refuseTheSecondBatch()
@@ -875,6 +914,32 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     expect(h.store.staged).toHaveLength(0)
     expect(h.store.error).toContain('151 lines could not be put back into the review')
     expect(h.store.error).toContain('their files were removed')
+  })
+
+  it('STAGE-16.10 Discard clears what an Undo said, so a later page does not show it', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const stamp = h.store.undoStamp!
+    await h.store.removeFile(h.store.files[0]!.id)
+    await h.store.undoLast(stamp)
+    expect(h.store.undoError).toContain('could not be put back')
+    await h.store.discard()
+    expect(h.store.undoError).toBeNull()
+  })
+
+  it('STAGE-16.10 Save now after a failed Import clears the failed record, also in staging', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    expect(h.store.lastFailure).not.toBeNull()
+    expect(await held.staging!.value('failed_import')).not.toBeNull()
+    const line = h.store.review!.lines[0]!
+    await h.store.saveNow(line.ref, null, { applyToOthers: false, always: false })
+    expect(h.store.lastFailure).toBeNull()
+    expect(await held.staging!.value('failed_import')).toBeNull()
   })
 
   it('STAGE-16.10 Discard forgets the failed Import’s counts, also after a reload', async () => {

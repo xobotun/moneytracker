@@ -47,7 +47,7 @@ describe('unreadRows', () => {
 
     it('STMT-05.8 an unreadable required sample still fails the inference', () => {
       const r = inferStyleLeavingUnreadable(['12.50', 'one euro'], ['3.00'])
-      expect(r).toEqual({ error: 'Cannot read the number "one euro".' })
+      expect(r).toEqual({ error: 'Cannot read the number "one euro".', code: 'unreadable' })
     })
 
     it('STMT-05.8 a readable optional sample in another style is not skipped', () => {

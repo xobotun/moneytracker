@@ -82,7 +82,7 @@ describe('zoneFor', () => {
     const mine = row('2026-11-03T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [dated, mine], journeys })).value).toBe('Asia/Yerevan')
   })
-  it('TZ-12.2 TZ-12.4 a journey with no start is skipped', () => {
+  it('TZ-12.2 a journey with no start is skipped', () => {
     const j = new Map([[TRIP, { start: null, end: '2026-11-10' }]])
     // A typed row of the journey, more than 36 hours away: only the journey rule could give its zone.
     const r = row(hoursAway(-60), 'Asia/Yerevan', { journey_id: TRIP })

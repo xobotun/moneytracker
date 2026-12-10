@@ -222,10 +222,16 @@ export const revolutSavings: FormatReader = {
     if ('error' in numberStyle) throw new Error(`Revolut savings statement: ${numberStyle.error}`)
 
     let currency: string | null = null
-    const money = (text: string, number: number, what: string, negate = false): MoneyAmount => {
+    const money = (
+      text: string,
+      number: number,
+      what: string,
+      opts: { negate?: boolean; leavesRowOut?: boolean } = {},
+    ): MoneyAmount => {
+      const negate = opts.negate ?? false
       const read = readAmount(text, numberStyle)
       if ('error' in read) {
-        if (what === 'Balance') throw new RowUnreadable(`${what}: ${read.error}`)
+        if (opts.leavesRowOut) throw new RowUnreadable(`${what}: ${read.error}`)
         return fail(number, `${what}: ${read.error}`)
       }
       // Money out is written unsigned (its column says the direction); the others cannot be negative.
@@ -268,9 +274,9 @@ export const revolutSavings: FormatReader = {
       if (hasIn === hasOut) return fail(number, 'it has not exactly one of Money in and Money out')
       const amount = hasIn
         ? money(cells['Money in'], number, 'Money in')
-        : money(cells['Money out'], number, 'Money out', true)
+        : money(cells['Money out'], number, 'Money out', { negate: true })
       if (cells['Balance'] === '') throw new RowUnreadable('it has no Balance')
-      const balance = money(cells['Balance'], number, 'Balance')
+      const balance = money(cells['Balance'], number, 'Balance', { leavesRowOut: true })
       const text = cells['Description']
       const { kind, type, pocket } = describe(text)
       const raw: Record<string, string> = {}
