@@ -343,6 +343,26 @@ describe('SettingsView', () => {
     }
   })
 
+  it('SYNC-01.11 a refused pick of the provider with a token typed shows one message under the choice and the token field goes back to what is stored', async () => {
+    wrapper = mountSettings()
+    const token = wrapper.find<HTMLInputElement>('#gh-token')
+    await token.setValue('ghp_typed')
+    const restore = refuseWrites()
+    try {
+      await wrapper.find('#provider-github').trigger('change')
+      await flushPromises()
+
+      // Calls 46 and 52 of the first part: the stored values come back, the one message sits under the Active choice.
+      expect(token.element.value).toBe('')
+      const alert = wrapper.find('p[role="alert"]').element
+      expect(alert.textContent!.trim()).toBe(REFUSED)
+      expect(alert.previousElementSibling!.contains(wrapper.find('#provider-github').element)).toBe(true)
+      expect(wrapper.findAll('p[role="alert"]').map((a) => a.text())).toEqual([REFUSED])
+    } finally {
+      restore()
+    }
+  })
+
   it('SYNC-02.4 the name field says each device needs its own name', () => {
     wrapper = mountSettings()
     const help = wrapper.find('#device-name').element.parentElement!.parentElement!.textContent

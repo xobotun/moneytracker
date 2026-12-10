@@ -1,13 +1,10 @@
-import { useAccountsStore } from './stores/accounts'
-import { useCurrencyFormatsStore } from './stores/currencyFormats'
-import { useTagsStore } from './stores/tags'
-import { useTransactionsStore } from './stores/transactions'
-
 // A sync that merged rows into this device's database leaves every store that
 // cached them stale, and every other open tab too (TXLIST-17.4): the tab that
 // merged reads again (`readAgainAfterSync`) and tells the others
 // (`announceMerge`), who read again as well (`listenForMerges`). The message
-// carries no data: a tab reads what it needs from the database itself.
+// carries no data: a tab reads what it needs from the database itself. The
+// merging tab tells the others only once its own re-read has settled, the
+// budget counts it rewrites included (`useSyncSettings`), so they read settled rows.
 
 const CHANNEL_NAME = 'moneytracker-sync'
 
@@ -20,16 +17,19 @@ const CHANNEL_NAME = 'moneytracker-sync'
  */
 export async function readAgainAfterSync(): Promise<void> {
   const reads: [string, () => Promise<unknown>][] = [
-    ['accounts', () => useAccountsStore().load()],
-    ['tags', () => useTagsStore().load()],
-    ['currency formats', () => useCurrencyFormatsStore().load()],
-    // Imported when needed, as main.ts does: the budgets store and its engine stay out of the first bundle.
+    // Imported when needed, as main.ts does: the stores and the budgets engine stay out of the first bundle.
+    ['accounts', async () => (await import('./stores/accounts')).useAccountsStore().load()],
+    ['tags', async () => (await import('./stores/tags')).useTagsStore().load()],
+    [
+      'currency formats',
+      async () => (await import('./stores/currencyFormats')).useCurrencyFormatsStore().load(),
+    ],
     ['budgets', async () => (await import('./stores/budgets')).useBudgetsStore().loadIfAny()],
   ]
   const started = reads.map(([, read]) => read())
   // The list re-reads once the balances and tags it shows are in, so a row that came with a new tag does not flash without it.
   await Promise.allSettled(started.slice(0, 2))
-  useTransactionsStore().markChanged()
+  ;(await import('./stores/transactions')).useTransactionsStore().markChanged()
   const results = await Promise.allSettled(started)
   results.forEach((result, i) => {
     if (result.status === 'rejected') {

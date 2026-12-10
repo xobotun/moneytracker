@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { nextTick, shallowRef } from 'vue'
+import { effectScope, nextTick, shallowRef } from 'vue'
 import { useSyncSettings } from '../useSyncSettings'
-import { announceMerge } from '../../syncRefresh'
+import { announceMerge, listenForMerges } from '../../syncRefresh'
 import { Database } from '../../db/Database'
 import type { SyncBackend } from '../../sync/SyncBackend'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
@@ -18,11 +18,13 @@ import {
   setDeviceName,
   saveSyncError,
   loadSyncError,
+  loadLastKnownRemoteState as loadLastKnownRemoteStateForTest,
 } from '../../sync/localState'
 
 vi.mock('../../syncRefresh', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../syncRefresh')>()),
   announceMerge: vi.fn(),
+  listenForMerges: vi.fn(() => () => {}),
 }))
 
 async function migratedDb(): Promise<Database> {
@@ -841,5 +843,117 @@ describe('useSyncSettings — TXLIST-17.4 other tabs read a merge', () => {
     expect(announceMerge).not.toHaveBeenCalled()
     await db.close()
     await backend.close()
+  })
+})
+
+describe('useSyncSettings — TXLIST-17.4 the merge is announced after this tab has read again', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(announceMerge).mockReset()
+  })
+
+  it('TXLIST-17.4 the merge is announced only once afterSync has settled', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    let finish!: () => void
+    const slow = new Promise<void>((resolve) => (finish = resolve))
+    const afterSync = vi.fn(() => slow)
+
+    const syncing = useSyncSettings({ db, backend, afterSync }).syncNow()
+    await vi.waitFor(() => expect(afterSync).toHaveBeenCalled())
+    expect(announceMerge).not.toHaveBeenCalled()
+    finish()
+    await syncing
+
+    expect(announceMerge).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 a merge whose upload failed is announced after afterSync settled, even when it rejects', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    backend.tryUpload = async () => {
+      throw new Error('offline')
+    }
+    const order: string[] = []
+    vi.mocked(announceMerge).mockImplementation(() => void order.push('announce'))
+    const afterSync = async () => {
+      order.push('read')
+      throw new Error('read failed')
+    }
+
+    await useSyncSettings({ db, backend, afterSync }).syncNow()
+
+    expect(order).toEqual(['read', 'announce'])
+    await db.close()
+    await backend.close()
+  })
+})
+
+describe('useSyncSettings — TXLIST-17.4 a receiving tab follows another tab\'s sync', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(listenForMerges).mockClear()
+  })
+
+  it('TXLIST-17.4 another tab\'s merge makes the last-known state, the sync error and the last sync line current', async () => {
+    const callbacks: (() => Promise<void>)[] = []
+    vi.mocked(listenForMerges).mockImplementation((cb) => {
+      callbacks.push(cb as () => Promise<void>)
+      return () => {}
+    })
+    const scope = effectScope()
+    const receiving = scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))!
+    expect(callbacks).toHaveLength(1)
+    receiving.lastSyncOutcome.value = {
+      atUtc: '2026-05-01T00:00:00.000Z',
+      decision: 'merge',
+      conflicts: 0,
+      uploaded: true,
+      nameClash: false,
+    }
+    expect(receiving.lastKnownRemoteState.value).toBeNull()
+
+    // The other tab ran a sync that wrote these.
+    const state = { device: 'phone', uploadedAtUtc: '2026-06-01T00:00:00.000Z', hash: 'abc', migrationVersion: 1 }
+    saveLastKnownRemoteState(state)
+    saveSyncError({ atUtc: '2026-06-01T00:00:01.000Z', message: 'upload failed' })
+    await callbacks[0]!()
+
+    expect(receiving.lastKnownRemoteState.value).toEqual(loadLastKnownRemoteStateForTest())
+    expect(receiving.lastKnownRemoteState.value).not.toBeNull()
+    expect(receiving.lastSyncError.value?.message).toBe('upload failed')
+    expect(receiving.lastSyncOutcome.value).toBeNull()
+    scope.stop()
+  })
+
+  it('TXLIST-17.4 the listener stops with the scope of the Settings page', () => {
+    const stop = vi.fn()
+    vi.mocked(listenForMerges).mockReturnValue(stop)
+    const scope = effectScope()
+    scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))
+    expect(stop).not.toHaveBeenCalled()
+    scope.stop()
+    expect(stop).toHaveBeenCalledOnce()
   })
 })
