@@ -1,6 +1,7 @@
 // Reads spec files with the TypeScript compiler API: every `it` / `test` call (also `.each`,
 // `.skip`, `.only`, `.todo`, `.fails`, `.skipIf(…)` …) with its describe chain, title, the story
-// IDs at the title's start, its text and line range, and the hooks of each describe. Used by
+// IDs at the title's start, its text and line range, the header of each enclosing describe, and
+// the hooks of each describe. Used by
 // `story-coverage.mjs` and `check-behaviour-change.mjs`. Contract: docs/plans/2026-12-10-stories-build-design.md §3.1–§3.2.
 
 import { readdirSync, statSync } from 'node:fs'
@@ -8,9 +9,13 @@ import { join } from 'node:path'
 import ts from 'typescript'
 
 /**
+ * `headers` runs parallel to `describe`: each enclosing describe's callee with its modifiers and
+ * the arguments besides its title and callback (`describe`, `describe.skip`,
+ * `describe.skipIf(cond)`, `describe.each([[1], [2]])`, `describe({ timeout: 10 })`).
  * @typedef {{ file: string, line: number, kind: 'it' | 'test', modifiers: string[],
- *   describe: string[], title: string, ids: string[], text: string, textWithoutTitle: string,
- *   startLine: number, endLine: number, titleStart: number, titleEnd: number }} TestEntry
+ *   describe: string[], headers: string[], title: string, ids: string[], text: string,
+ *   textWithoutTitle: string, startLine: number, endLine: number, titleStart: number,
+ *   titleEnd: number }} TestEntry
  * @typedef {{ file: string, describe: string[], name: 'beforeEach' | 'beforeAll' | 'afterEach' | 'afterAll',
  *   text: string, startLine: number, endLine: number }} HookEntry
  */
@@ -149,8 +154,9 @@ export function readSpec(source, file, prefixes) {
   /**
    * @param {ts.Node} node
    * @param {string[]} chain the enclosing describe titles
+   * @param {string[]} headers the enclosing describe headers, parallel to `chain`
    */
-  const visit = (node, chain) => {
+  const visit = (node, chain, headers) => {
     if (ts.isCallExpression(node) && !makers.has(node)) {
       const info = chainOf(node.expression)
       // `it.each(table)` inside `it.each(table)(title, fn)` is not a test of its own.
@@ -170,6 +176,7 @@ export function readSpec(source, file, prefixes) {
             kind: info.base,
             modifiers: info.modifiers,
             describe: chain,
+            headers,
             title,
             ids: idsAtStart(title, prefixes),
             text,
@@ -183,8 +190,14 @@ export function readSpec(source, file, prefixes) {
       } else if (info && info.base === 'describe') {
         const title = literalTitle(first, sf) ?? '<expr>'
         const inner = [...chain, title]
-        visit(node.expression, chain)
-        for (const arg of node.arguments) visit(arg, inner)
+        const extra = node.arguments
+          .slice(1)
+          .filter((a) => !ts.isArrowFunction(a) && !ts.isFunctionExpression(a))
+          .map((a) => a.getText(sf))
+        const callee = node.expression.getText(sf)
+        const innerHeaders = [...headers, extra.length > 0 ? `${callee}(${extra.join(', ')})` : callee]
+        visit(node.expression, chain, headers)
+        for (const arg of node.arguments) visit(arg, inner, innerHeaders)
         return
       } else if (info && !info.viaMaker && info.modifiers.length === 0 && HOOKS.has(info.base)) {
         hooks.push({
@@ -197,8 +210,8 @@ export function readSpec(source, file, prefixes) {
         })
       }
     }
-    ts.forEachChild(node, (child) => visit(child, chain))
+    ts.forEachChild(node, (child) => visit(child, chain, headers))
   }
-  visit(sf, [])
+  visit(sf, [], [])
   return { tests, hooks, dynamic, parseErrors }
 }

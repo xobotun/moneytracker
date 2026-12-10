@@ -574,3 +574,120 @@ describe('records and changes beyond the table', { timeout: 30_000 }, () => {
     expectNeeds(lost, ['THG-01.1'], 'retitled')
   })
 })
+
+// Fix round 1 (manager's ruling): disabling a tagged test is a behaviour change and needs a record,
+// whether it comes from the test's own call, its options or an enclosing describe.
+describe('disabling a tagged test', { timeout: 30_000 }, () => {
+  const HALVING = "describe('halving', () => {"
+
+  it('describe.skip around a tagged test counts for it', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace(HALVING, "describe.skip('halving', () => {") })
+    expectNeeds(root, ['THG-01.5'], 'modified')
+  })
+
+  it('describe.todo around a tagged test counts for it', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace(HALVING, "describe.todo('halving', () => {") })
+    expectNeeds(root, ['THG-01.5'], 'modified')
+  })
+
+  it('describe.skipIf around a tagged test counts for it', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace(HALVING, "describe.skipIf(true)('halving', () => {") })
+    expectNeeds(root, ['THG-01.5'], 'modified')
+  })
+
+  it('it.skip on a tagged test counts (as row 11), and so do it.skipIf and it.todo', () => {
+    for (const to of ["it.skip('THG-01.5", "it.skipIf(true)('THG-01.5"]) {
+      const root = repo({ 'src/a.spec.ts': A })
+      write(root, { 'src/a.spec.ts': A.replace("it('THG-01.5", to) })
+      expectNeeds(root, ['THG-01.5'], 'modified')
+    }
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, {
+      'src/a.spec.ts': A.replace("  it('THG-01.5 halves an even number', () => {\n    expect(10 / 2).toBe(5)\n  })", "  it.todo('THG-01.5 halves an even number')"),
+    })
+    expectNeeds(root, ['THG-01.5'], 'modified')
+  })
+
+  it('skip: true added on a line of its own in a tagged test\'s options counts', () => {
+    const opts = `import { expect, it } from 'vitest'
+
+it(
+  'THG-01.1 adds two numbers',
+  {
+    timeout: 1000,
+  },
+  () => {
+    expect(1 + 2).toBe(3)
+  },
+)
+`
+    const root = repo({ 'src/opts.spec.ts': opts })
+    write(root, { 'src/opts.spec.ts': opts.replace('    timeout: 1000,\n', '    timeout: 1000,\n    skip: true,\n') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it('a describe another merge skipped on main is not charged to the branch, on the branch or during its merge', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('expect(3 - 1).toBe(2)', 'expect(3 - 2).toBe(1)') })
+    commitAll(root, 'subtracts otherwise')
+    git(root, 'switch', '-q', 'main')
+    write(root, { 'src/a.spec.ts': A.replace(HALVING, "describe.skip('halving', () => {") })
+    commitAll(root, 'an earlier merge skipped halving')
+    git(root, 'switch', '-q', 'task')
+    const onBranch = check(root)
+    expect(onBranch.mode).toBe('branch')
+    expect(onBranch.status).toBe('passed')
+    expect(onBranch.changed).toEqual([])
+    git(root, 'switch', '-q', 'main')
+    git(root, 'merge', '-q', '--no-ff', '--no-commit', 'task')
+    const merging = check(root)
+    expect(merging.mode).toBe('merge')
+    expect(merging.status).toBe('passed')
+    expect(merging.changed).toEqual([])
+  })
+
+  it('a describe turned into describe.each (its tests run once per row) counts for its tagged tests', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace(HALVING, "describe.each([[1], [2]])('halving', () => {") })
+    expectNeeds(root, ['THG-01.5'], 'modified')
+  })
+
+  it('tagged tests wrapped in a new plain describe do not count; in a new describe.skip they do', () => {
+    const wrap = (header: string) =>
+      A.replace(HALVING, `${header}('numbers', () => {\n${HALVING}`).replace(/\}\)\n$/, '})\n})\n')
+    const plain = repo({ 'src/a.spec.ts': A })
+    write(plain, { 'src/a.spec.ts': wrap('describe') })
+    expectNoCount(plain)
+    const skipped = repo({ 'src/a.spec.ts': A })
+    write(skipped, { 'src/a.spec.ts': wrap('describe.skip') })
+    expectNeeds(skipped, ['THG-01.5'], 'modified')
+  })
+
+  it('a case added to a tagged it.each table counts: only lines added inside the callback are exempt', () => {
+    const each = `import { expect, it } from 'vitest'\n\nit.each([\n  [1, 2],\n  [2, 4],\n])('THG-01.6 doubles %i', (n, twice) => {\n  expect(n * 2).toBe(twice)\n})\n`
+    const root = repo({ 'src/each.spec.ts': each })
+    write(root, { 'src/each.spec.ts': each.replace('  [2, 4],\n', '  [2, 4],\n  [3, 6],\n') })
+    expectNeeds(root, ['THG-01.6'], 'modified')
+  })
+
+  it('the failure names the describe header that changed', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace(HALVING, "describe.skip('halving', () => {") })
+    expect(formatResult(check(root))).toContain("src/a.spec.ts:24 'THG-01.5 halves an even number' [THG-01.5] modified (describe → describe.skip)")
+  })
+})
+
+describe('the move rule', { timeout: 30_000 }, () => {
+  it('a tagged test whose copies sit in two other changed spec files is no move: it counts as deleted', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, {
+      'src/a.spec.ts': A_WITHOUT_011,
+      'src/b.spec.ts': adding(true),
+      'src/c.spec.ts': adding(true).replace('toBe(3)', 'toBe(4)'),
+    })
+    expectNeeds(root, ['THG-01.1'], 'deleted')
+  })
+})

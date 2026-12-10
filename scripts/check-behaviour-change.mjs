@@ -19,8 +19,12 @@
 // does not count). With no counterpart it counts as deleted (or retitled, when a test with its tokens
 // lost an ID). With one, it does not count when the tokens match (TypeScript's tokens, from its parser:
 // comments and layout skipped, a string literal by its value whatever its quotes, no semicolons, no
-// comma before a closing bracket), nor when its old trimmed lines are a subsequence of the new ones and
-// no added line starts with `return`; else it counts as modified. A hook (`beforeEach`, `beforeAll`,
+// comma before a closing bracket), nor when everything outside its callback's body (the callee, title,
+// options, an `.each` table) keeps its tokens and the body's old trimmed lines are a subsequence of the
+// new ones with no added line starting with `return`; else it counts as modified. It also counts as
+// modified when the headers of its enclosing describes change (`describe` → `describe.skip`, `.todo`,
+// `.skipIf(…)`, `.each(…)`, an options argument; a plain `describe` added or removed around it does
+// not count): disabling a tagged test is a change too. A hook (`beforeEach`, `beforeAll`,
 // `afterEach`, `afterAll`) of a describe holding the test, or of the file's top level, counts for it when
 // no hook of the same name that applies to the counterpart keeps all its old lines.
 //
@@ -28,7 +32,7 @@
 // a warning. A changed spec file that does not parse fails, naming the file. Exit 0 when skipped (no
 // spec file changed) or passed, 1 when failed, 2 on bad use.
 //
-// Known limit: only a test's own call and the hooks above it are compared. Helpers and fixture files
+// Known limit: only a test's own call, its describes' headers and the hooks above it are compared. Helpers and fixture files
 // outside spec files are not traced (a changed seed value in
 // `src/components/budgets/__tests__/harness.ts` that changes what a tagged test means is not caught;
 // review must), nor are constants and helper functions elsewhere in a spec file, nor an `it.each` table
@@ -47,7 +51,8 @@ import { readSpec } from './stories/testTitles.mjs'
  * @typedef {import('./stories/testTitles.mjs').HookEntry} HookEntry
  * @typedef {'deleted' | 'retitled' | 'modified' | 'hook'} ChangeKind
  * @typedef {{ file: string, line: number, title: string, ids: string[], kind: ChangeKind,
- *   now: string | null, hook: string | null }} ChangedTest
+ *   now: string | null, detail: string | null }} ChangedTest
+ *   `detail`: the hook that lost a line, or the describe headers that changed
  * @typedef {{ status: 'skipped' | 'passed' | 'failed', mode: 'merge' | 'branch', base: string,
  *   short: string, files: string[], changed: ChangedTest[], missing: string[], warnings: string[],
  *   errors: string[] }} BehaviourResult
@@ -151,6 +156,30 @@ function keepsLines(oldText, newText) {
   }
   return true
 }
+
+/**
+ * A test call split into its callback's body and the rest (the callee, title, options and any
+ * `.each` table, with the body replaced by `{}`). The callback is the call's last function argument;
+ * with none the whole call is the rest.
+ * @param {string} text a test call
+ * @returns {{ rest: string, body: string }}
+ */
+export function splitBody(text) {
+  const sf = ts.createSourceFile('call.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const first = sf.statements[0]
+  const call = first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) ? first.expression : null
+  const fn = call ? [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a)) : undefined
+  if (!fn || !(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) return { rest: text, body: '' }
+  const start = fn.body.getStart(sf)
+  const end = fn.body.getEnd()
+  return { rest: `${text.slice(0, start)}{}${text.slice(end)}`, body: text.slice(start, end) }
+}
+
+/** A plain `describe` header: adding or removing one around a test changes nothing it runs. */
+const PLAIN_DESCRIBE = 'describe'
+
+/** @param {TestEntry} t @returns {string[]} */
+const effectiveHeaders = (t) => t.headers.filter((h) => h !== PLAIN_DESCRIBE)
 
 /** @param {string[]} chain @param {string} title */
 const testKey = (chain, title) => JSON.stringify([...chain, title])
@@ -286,8 +315,8 @@ export function checkBehaviourChange({ root, trailers = '' }) {
   }
 
   for (const c of checked) {
-    /** @param {ChangeKind} kind @param {string | null} [hook] */
-    const count = (kind, hook = null) =>
+    /** @param {ChangeKind} kind @param {string | null} [detail] */
+    const count = (kind, detail = null) =>
       result.changed.push({
         file: c.file,
         line: c.test.line,
@@ -295,7 +324,7 @@ export function checkBehaviourChange({ root, trailers = '' }) {
         ids: c.test.ids,
         kind,
         now: c.match ? `${c.match.file}:${c.match.line}` : null,
-        hook,
+        detail,
       })
     const match = c.match
     if (!match) {
@@ -305,11 +334,21 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       continue
     }
     if (c.how !== 'retitled' && match.text !== c.test.text && tokenKey(match.text) !== tokenKey(c.test.text)) {
-      const added = addedLines(c.test.text, match.text)
+      // Lines added count only inside the callback's body; outside it (options, an `.each` table)
+      // any change does, so `skip: true` on a line of its own is a change.
+      const old = splitBody(c.test.text)
+      const now = splitBody(match.text)
+      const added = tokenKey(old.rest) === tokenKey(now.rest) ? addedLines(old.body, now.body) : null
       if (added === null || added.some((l) => /^return(?![\w$])/.test(l))) {
         count('modified')
         continue
       }
+    }
+    const oldHeaders = effectiveHeaders(c.test)
+    const newHeaders = effectiveHeaders(match)
+    if (oldHeaders.map(tokenKey).join('\u0002') !== newHeaders.map(tokenKey).join('\u0002')) {
+      count('modified', `${oldHeaders.join(' > ') || PLAIN_DESCRIBE} → ${newHeaders.join(' > ') || PLAIN_DESCRIBE}`)
+      continue
     }
     const oldHooks = (before.get(c.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, c.test.describe))
     const newHooks = (after.get(match.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, match.describe))
@@ -345,7 +384,7 @@ export function formatResult(r) {
   lines.push(`behaviour: ${r.files.length} spec files changed since ${r.short} (${r.mode === 'merge' ? 'the merge' : 'the merge base'})`)
   for (const e of r.errors) lines.push(e)
   for (const c of r.changed) {
-    const where = c.kind === 'hook' ? ` (${c.hook})` : c.now && c.now !== `${c.file}:${c.line}` ? ` (now ${c.now})` : ''
+    const where = c.detail ? ` (${c.detail})` : c.now && c.now !== `${c.file}:${c.line}` ? ` (now ${c.now})` : ''
     const label = c.kind === 'deleted' ? 'deleted (no test with its describe chain and title, nor one with its text keeping its IDs)' : c.kind
     lines.push(`  ${c.file}:${c.line} '${c.title}' [${c.ids.join(' ')}] ${label}${where}`)
   }

@@ -78,13 +78,18 @@ run_step() {
   "$@" >"$log" 2>&1
   code=$?
   end=$(date +%s)
+  local key
+  key=$(key_count "$name" "$log")
   status="ok"
   if [ "$code" -ne 0 ]; then
     status="FAIL"
     FAILED=1
     if [ "$KEEP_GOING" = 0 ]; then STOP=1; fi
+  elif [[ "$key" =~ ^[a-z-]+:\ skipped ]]; then
+    # the step's script said it had nothing to do (behaviour, test-zones-changed)
+    status="skipped"
   fi
-  SUMMARY+=("$(printf '%-18s %-8s %5ss  exit %s  %s' "$name" "$status" "$((end - start))" "$code" "$(key_count "$name" "$log")")")
+  SUMMARY+=("$(printf '%-18s %-8s %5ss  exit %s  %s' "$name" "$status" "$((end - start))" "$code" "$key")")
 }
 
 skip_step() {
