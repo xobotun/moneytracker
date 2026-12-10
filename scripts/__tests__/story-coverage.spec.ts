@@ -118,4 +118,54 @@ describe('story-coverage', () => {
     const c = coverage(repo({ 'src/d.spec.ts': `const n = 'x'\nit(n, () => {})` }))
     expect(c.dynamic).toEqual([{ file: 'src/d.spec.ts', line: 2 }])
   })
+
+  it('--root reads another repository root than its own', () => {
+    const root = repo(SPECS)
+    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'THG'], { encoding: 'utf8' })
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain('THG Things (things.md): 4 live rules, 3 named by a test, 1 by none')
+    expect(run.stdout).toContain('read 8 tests in 3 spec files')
+  })
+
+  it('exits 1 for an unknown --area or argument, without a stack trace', () => {
+    const root = repo(SPECS)
+    const area = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'NOPE'], { encoding: 'utf8' })
+    expect(area.status).toBe(1)
+    expect(area.stdout).toContain('NOPE is no prefix')
+    expect(area.stderr).toBe('')
+    const arg = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--bogus'], { encoding: 'utf8' })
+    expect(arg.status).toBe(1)
+    expect(arg.stdout).toContain('unknown argument --bogus')
+    expect(arg.stderr).toBe('')
+  })
+
+  it('names every file that does not parse and still exits 1 with --json and --area', () => {
+    const root = repo({
+      ...SPECS,
+      'src/broken1.spec.ts': `it('THG-01.1 x', () => {\n`,
+      'e2e/broken2.spec.ts': `describe('y', () => {\n`,
+    })
+    const text = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    expect(text.status).toBe(1)
+    expect(text.stdout).toMatch(/parse error: src\/broken1\.spec\.ts:\d+: /)
+    expect(text.stdout).toMatch(/parse error: e2e\/broken2\.spec\.ts:\d+: /)
+    expect(text.stdout).toContain('2 parse errors')
+    expect(text.stderr).toBe('')
+    const json = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--json', '--area', 'OTH'], { encoding: 'utf8' })
+    expect(json.status).toBe(1)
+    expect(JSON.parse(json.stdout).parseErrors).toHaveLength(2)
+    expect(json.stderr).toBe('')
+  })
+
+  it('reads a skipped test and a todo as naming their rule, and ignores node_modules specs', () => {
+    const c = coverage(
+      repo({
+        'src/s.spec.ts': `it.skip('THG-01.1 skipped', () => {})\nit.todo('THG-01.2 todo')`,
+        'src/node_modules/x/n.spec.ts': `it('THG-01.5 hidden', () => {})`,
+      }),
+    )
+    const thg = c.areas.find((a) => a.prefix === 'THG')!
+    expect(thg.named.map((r) => r.id)).toEqual(['THG-01.1', 'THG-01.2'])
+    expect(c.specFiles).toBe(1)
+  })
 })

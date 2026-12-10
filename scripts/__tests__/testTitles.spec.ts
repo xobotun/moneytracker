@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { idsAtStart, readSpec } from '../stories/testTitles.mjs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { idsAtStart, listSpecFiles, readSpec } from '../stories/testTitles.mjs'
 
 const PREFIXES = new Set(['ACCT', 'TZ'])
 const read = (source: string) => readSpec(source, 'a.spec.ts', PREFIXES)
@@ -128,5 +131,77 @@ describe('d', () => {
     const r = read(`it('a', () => {\n`)
     expect(r.parseErrors.length).toBeGreaterThan(0)
     expect(r.parseErrors[0]).toMatch(/^a\.spec\.ts:\d+: /)
+  })
+
+  it('reads describe.only, describe.skip.each and a non-literal describe title into the chain', () => {
+    const r = read(`
+describe.only('focused', () => {
+  it('a', () => {})
+})
+describe.skip.each([1])('skipped each %s', () => {
+  it('b', () => {})
+})
+const name = 'x'
+describe(name, () => {
+  it('c', () => {})
+})
+`)
+    expect(r.parseErrors).toEqual([])
+    expect(r.tests.map((t) => [t.title, t.describe])).toEqual([
+      ['a', ['focused']],
+      ['b', ['skipped each %s']],
+      ['c', ['<expr>']],
+    ])
+  })
+
+  it('reads it.skipIf, it.runIf and a tagged-template it.each once each', () => {
+    const r = read(
+      "it.skipIf(true)('a', () => {})\nit.runIf(true)('b', () => {})\nit.each`\n  x | y\n  ${1} | ${2}\n`('c', () => {})\nit.each([1])('d', () => {})",
+    )
+    expect(r.parseErrors).toEqual([])
+    expect(r.dynamic).toEqual([])
+    expect(r.tests.map((t) => t.title)).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('reads the IDs of an it.todo and of a skipped test', () => {
+    const r = read(`it.todo('ACCT-04.2 not yet')\nit.skip('TZ-01.1 ACCT-04.3 later', () => {})`)
+    expect(r.tests.map((t) => t.ids)).toEqual([['ACCT-04.2'], ['TZ-01.1', 'ACCT-04.3']])
+  })
+
+  it('reads IDs of several digits and stops at a token that is no ID', () => {
+    const p = new Set(['ACCT'])
+    expect(idsAtStart('ACCT-12.34 refuses', p)).toEqual(['ACCT-12.34'])
+    expect(idsAtStart('ACCT-04.2 and ACCT-04.3', p)).toEqual(['ACCT-04.2'])
+    expect(idsAtStart('ACCT-04.2', p)).toEqual(['ACCT-04.2'])
+    expect(idsAtStart('ACCT-04.2: refuses', p)).toEqual([])
+    expect(idsAtStart('', p)).toEqual([])
+  })
+
+  it('lists spec files under src, scripts and e2e, and skips node_modules, dist and .claude', () => {
+    const root = mkdtempSync(join(tmpdir(), 'specs-'))
+    try {
+      for (const f of [
+        'src/a.spec.ts',
+        'src/deep/b.spec.ts',
+        'scripts/c.spec.ts',
+        'e2e/d.spec.ts',
+        'src/node_modules/x/e.spec.ts',
+        'src/dist/f.spec.ts',
+        'src/.claude/g.spec.ts',
+        'src/h.ts',
+        'other/i.spec.ts',
+      ]) {
+        mkdirSync(dirname(join(root, f)), { recursive: true })
+        writeFileSync(join(root, f), '')
+      }
+      expect(listSpecFiles(root)).toEqual([
+        'e2e/d.spec.ts',
+        'scripts/c.spec.ts',
+        'src/a.spec.ts',
+        'src/deep/b.spec.ts',
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
