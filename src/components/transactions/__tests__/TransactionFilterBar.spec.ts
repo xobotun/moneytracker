@@ -442,6 +442,30 @@ describe('TransactionFilterBar', () => {
     )
   })
 
+  it('TXLIST-11.7 Escape after a partly typed day moves nothing', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    pressKey(await typeDay('2026-10-1'), 'Escape')
+    await nextTick()
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a day picked in the calendar still jumps after text was typed', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    // Reaching for the calendar button takes the focus off the field: its text is committed, not
+    // yet taken, and the pick that follows replaces it.
+    ;(await typeDay('2026-10-1')).blur()
+    await nextTick()
+    expect(w.emitted('jump')).toBeUndefined()
+    await pickInCalendar('9')
+    const jumps = w.emitted('jump')!
+    expect(jumps).toHaveLength(1)
+    expect(jumps[0]![0]).toMatch(/^\d{4}-\d{2}-09$/)
+    expect(filtersDialog()).toBeNull()
+  })
+
   it('keeps the filters beside a jump, and shows no way back without one', async () => {
     const w = mountBar({ accountIds: [id('Kaspi')] }, {}, '2026-09-01')
     expect(document.querySelector('[aria-label="Remove filter Account: Kaspi"]')).not.toBeNull()
