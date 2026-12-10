@@ -68,6 +68,12 @@ export interface SyncOutcome {
   decision: SyncOutcomeDecision
   conflicts: SyncConflict[]
   uploaded: boolean
+  /**
+   * Set on a merge of a remote last written under this device's name that is
+   * not the upload this device saved as its own: another device has the same
+   * name (or this device lost what it knew of its last sync). See `decideSync`.
+   */
+  nameClash?: true
 }
 
 /** Lower bound used as the merge cutoff when no prior sync watermark exists. */

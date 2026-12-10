@@ -1,9 +1,41 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { jsonStore, nullableJsonStore, stringStore } from '../../localState/storage'
 
+/**
+ * Makes reading `localStorage` itself throw, as some browsers do when site
+ * data is blocked; returns the undo.
+ */
+function blockStorageAccess(): () => void {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    },
+  })
+  return () => {
+    if (own) Object.defineProperty(globalThis, 'localStorage', own)
+    else delete (globalThis as { localStorage?: Storage }).localStorage
+  }
+}
+
 describe('storage', () => {
   beforeEach(() => {
     localStorage.clear()
+  })
+
+  it('SYNC-01.11 a read falls back to the default when reading localStorage throws', () => {
+    localStorage.setItem('moneytracker.sync.b1', 'kept')
+    const restore = blockStorageAccess()
+    try {
+      expect(() => localStorage).toThrow(DOMException)
+      expect(stringStore('b1').load()).toBeNull()
+      expect(nullableJsonStore<{ who: string }>('b2').load()).toBeNull()
+      expect(jsonStore('b3', { active: 'none' }).load()).toEqual({ active: 'none' })
+    } finally {
+      restore()
+    }
+    expect(localStorage.getItem('moneytracker.sync.b1')).toBe('kept')
   })
 
   describe('stringStore', () => {

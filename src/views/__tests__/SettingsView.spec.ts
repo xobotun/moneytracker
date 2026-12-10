@@ -4,11 +4,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import type { Database } from '@/db/Database'
 import { FakeSyncBackend } from '@/sync/__tests__/fakes'
-import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { newMigratedDb, seedTag } from '@/sync/__tests__/helpers'
 import { optionsOf, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
+import { setDeviceName } from '@/sync/localState'
+import { readSchemaVersion } from '@/sync/schemaVersion'
 import SettingsView from '../SettingsView.vue'
 
 // The Settings page's "Sync now" over the real composable and an in-memory
@@ -149,5 +151,115 @@ describe('SettingsView', () => {
   it('does not warn after Validate when the repository is private', async () => {
     const w = await validateGitHub(true)
     expect(w.text()).not.toContain(PUBLIC_WARNING)
+  })
+
+  const BUCKET_HINT =
+    "Keep this bucket private. It holds all your data in one database file, and imports add the bank's lines as they came: names, IBANs, card and ID numbers."
+
+  /** The provider block (Supabase, S3-compatible or GitHub) that holds the field `id`. */
+  function blockOf(w: VueWrapper, id: string): Element {
+    return w.find(id).element.closest('div.flex-col.gap-2')!
+  }
+
+  /** The text right under the field `id`'s row. */
+  function noteUnder(w: VueWrapper, id: string): string | undefined {
+    return w.find(id).element.parentElement!.nextElementSibling?.textContent?.trim()
+  }
+
+  it('SYNC-01.13 the unmasked-lines note shows under GitHub, Supabase and S3', () => {
+    wrapper = mountSettings()
+    expect(noteUnder(wrapper, '#gh-repo')).toBe(PRIVATE_HINT)
+    expect(noteUnder(wrapper, '#sb-bucket')).toBe(BUCKET_HINT)
+    expect(noteUnder(wrapper, '#s3-bucket')).toBe(BUCKET_HINT)
+  })
+
+  it("SYNC-01.13 the public-repository warning stays GitHub's", async () => {
+    const w = await validateGitHub(false)
+    const warnings = w.findAll('span').filter((s) => s.text() === PUBLIC_WARNING)
+    expect(warnings).toHaveLength(1)
+    expect(blockOf(w, '#gh-repo').contains(warnings[0]!.element)).toBe(true)
+    expect(blockOf(w, '#sb-bucket').textContent).not.toContain('public')
+    expect(blockOf(w, '#s3-bucket').textContent).not.toContain('public')
+  })
+
+  const REFUSED = 'Could not save: this browser does not let the app store settings.'
+
+  /** The device-name field shows a name and the page says it cannot store it. */
+  function expectRenderedUnsaved(w: VueWrapper): void {
+    const name = w.find<HTMLInputElement>('#device-name')
+    expect(name.element.value).toMatch(/^.+ on .+ · [0-9a-f]{8}$/)
+    expect(w.text()).toContain('Sync provider')
+    expect(w.text()).toContain(REFUSED)
+  }
+
+  it('SYNC-01.11 Settings renders when storage refuses writes', async () => {
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    try {
+      wrapper = mountSettings()
+      expectRenderedUnsaved(wrapper)
+      // A rename cannot be kept either: the field goes back to the name in use.
+      const name = wrapper.find<HTMLInputElement>('#device-name')
+      const inUse = name.element.value
+      await name.setValue('Phone')
+      await name.trigger('blur')
+      expect(name.element.value).toBe(inUse)
+      expect(wrapper.text()).toContain(REFUSED)
+    } finally {
+      refuse.mockRestore()
+    }
+  })
+
+  it('SYNC-01.11 Settings renders when reading localStorage throws', () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+    })
+    try {
+      expect(() => localStorage).toThrow(DOMException)
+      wrapper = mountSettings()
+      expectRenderedUnsaved(wrapper)
+    } finally {
+      if (own) Object.defineProperty(globalThis, 'localStorage', own)
+      else delete (globalThis as { localStorage?: Storage }).localStorage
+    }
+  })
+
+  it('SYNC-02.4 Settings says when the remote was written under this name by another device', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    setDeviceName('Office laptop')
+    // Another device, also named "Office laptop", filled the remote; this one never synced.
+    const remote = await newMigratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend!.setRemote(remote, {
+      device: 'Office laptop',
+      uploadedAtUtc: at,
+      hash: await backend!.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    const CLASH =
+      "The remote was last written under this device's name by another device. Give each device its own name."
+    wrapper = mountSettings()
+    expect(wrapper.text()).not.toContain(CLASH)
+
+    const syncNow = wrapper.findAll('button').find((b) => b.text() === 'Sync now')!
+    await syncNow.trigger('click')
+    await vi.waitFor(() => expect(syncNow.attributes('disabled')).toBeUndefined())
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('merged remote changes and uploaded')
+    expect(wrapper.text()).toContain(CLASH)
+  })
+
+  it('SYNC-02.4 the name field says each device needs its own name', () => {
+    wrapper = mountSettings()
+    const help = wrapper.find('#device-name').element.parentElement!.parentElement!.textContent
+    expect(help).toContain('Each device needs a name of its own.')
   })
 })

@@ -14,7 +14,7 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
-import { useSyncSettings } from './useSyncSettings'
+import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
@@ -394,9 +394,12 @@ async function onValidateS3(): Promise<void> {
             @blur="sync.saveDeviceName()"
           />
         </div>
+        <p v-if="sync.deviceNameError.value" class="text-sm text-red-600" role="alert">
+          {{ sync.deviceNameError.value }}
+        </p>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          Used to identify this device when syncing. Renaming it triggers one harmless re-merge on
-          the next sync.
+          Used to identify this device when syncing. Each device needs a name of its own. Renaming
+          it triggers one harmless re-merge on the next sync.
         </p>
       </div>
 
@@ -497,6 +500,9 @@ async function onValidateS3(): Promise<void> {
               No sync provider configured.
             </span>
           </div>
+          <Message v-if="sync.syncNotice.value" severity="warn" :closable="false" class="text-sm">
+            {{ sync.syncNotice.value }}
+          </Message>
           <Message
             v-if="sync.lastSyncError.value"
             severity="error"
@@ -522,6 +528,14 @@ async function onValidateS3(): Promise<void> {
               {{ sync.lastSyncOutcome.value.conflicts === 1 ? 'row was' : 'rows were' }}
               resolved automatically by the sync rules.
             </template>
+          </Message>
+          <Message
+            v-if="!sync.lastSyncError.value && sync.lastSyncOutcome.value?.nameClash"
+            severity="warn"
+            :closable="false"
+            class="text-sm"
+          >
+            {{ NAME_CLASH_NOTE }}
           </Message>
         </div>
       </div>
@@ -570,6 +584,9 @@ async function onValidateS3(): Promise<void> {
             <label for="provider-github">GitHub</label>
           </div>
         </div>
+        <p v-if="sync.providerConfigError.value" class="text-sm text-red-600" role="alert">
+          {{ sync.providerConfigError.value }}
+        </p>
 
         <!-- Supabase block -->
         <div class="flex flex-col gap-2">
@@ -604,6 +621,10 @@ async function onValidateS3(): Promise<void> {
               @blur="sync.saveProviderConfig()"
             />
           </div>
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            Keep this bucket private. It holds all your data in one database file, and imports add
+            the bank's lines as they came: names, IBANs, card and ID numbers.
+          </p>
           <div class="flex items-end gap-2">
             <Button
               label="Validate"
@@ -671,6 +692,10 @@ async function onValidateS3(): Promise<void> {
               @blur="sync.saveProviderConfig()"
             />
           </div>
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            Keep this bucket private. It holds all your data in one database file, and imports add
+            the bank's lines as they came: names, IBANs, card and ID numbers.
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-key">Object key</label>
             <InputText
