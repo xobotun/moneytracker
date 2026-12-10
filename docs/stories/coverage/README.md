@@ -2,7 +2,9 @@
 
 One file per area, named like the area's file in `docs/stories/`. Each file says, for every rule of the area, whether today's tests check it and what the code does. It is phase 2 of [docs/plans/2026-12-09-testing-design.md](../../plans/2026-12-09-testing-design.md) §5. The tests and the code were read; nothing in them was changed.
 
-A coverage file is a snapshot dated in its header. When the tests later name rule IDs (phase 3), a script will produce this table, and these hand-written files will retire. The statuses were set before the open points were sorted on 2026-12-10: some rules counted there as "answered by the app" are now plain rules sourced to the app, and some rules now carry a [known defect] marker.
+A coverage file is a snapshot dated in its header. The live rule-to-test matrix is now `npm run stories:coverage` (`scripts/story-coverage.mjs`), which reads the rule IDs that tests name at the start of their titles. It counts only tests that name an ID: a rule whose tests are not tagged yet shows there as named by none, while the snapshot still says what the tests check.
+
+The dated area files stay as they are, as snapshots, and fix tasks do not edit them, because they carry what titles cannot: the code citations, the `partly` notes, the findings, the tested behaviour with no rule, and the status of the areas whose tests are not tagged yet. When a test is tagged, or a rule is fixed, the live matrix and the story file change; the snapshot keeps saying what it said on its date. The statuses were set before the open points were sorted on 2026-12-10: some rules counted there as "answered by the app" are now plain rules sourced to the app, and some rules now carry a [known defect] marker.
 
 ## A file
 
