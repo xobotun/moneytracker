@@ -1467,7 +1467,12 @@ describe('TagEditDialog', () => {
         expect((await tagsRepo.findById(gifts.id))!.is_income).toBeNull() // not saved yet
         expect(jointOctober()).toBe(-12.5)
 
-        button('Save anyway').click()
+        // Rewrite history stays disabled until the words are typed, as for a move.
+        expect(input('tag-history-confirm')).not.toBeNull()
+        expect(button('Rewrite history').disabled).toBe(true)
+        expect(() => button('Keep history')).toThrow()
+        await type('tag-history-confirm', 'rewrite history')
+        button('Rewrite history').click()
         await settle()
         const saved = await tagsRepo.findById(gifts.id)
         expect(saved).toMatchObject({ is_income: true, archived_at_utc: null, description: null })
@@ -1497,6 +1502,8 @@ describe('TagEditDialog', () => {
         await settle()
         await save()
         expect(historyDialog()).toBeDefined()
+        expect(input('tag-history-confirm')).not.toBeNull()
+        await type('tag-history-confirm', 'rewrite history') // typed, then cancelled
         button('Cancel').click()
         await settle()
         expect(historyDialog()).toBeUndefined()
@@ -1563,7 +1570,10 @@ describe('TagEditDialog', () => {
         )
         expect(listed()).toEqual(['Joint card'])
         expect(() => button('Keep history')).toThrow()
-        button('Save anyway').click()
+        expect(input('tag-history-confirm')).not.toBeNull()
+        expect(button('Rewrite history').disabled).toBe(true)
+        await type('tag-history-confirm', 'rewrite history')
+        button('Rewrite history').click()
         await settle()
         const saved = await tagsRepo.findById(gifts.id)
         expect(saved).toMatchObject({

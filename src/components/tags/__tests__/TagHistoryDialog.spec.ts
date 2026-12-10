@@ -285,10 +285,10 @@ describe('TagHistoryDialog', () => {
         'Marking “Coffee” as an income category changes what these budgets counted in periods that have ended',
       )
       expect(rows().map((r) => r.split(':')[0])).toEqual(['Food', 'Leisure'])
-      // No Keep history, and nothing to type: a warning, confirmed or cancelled.
+      // No Keep history: Rewrite history, once typed (as for a move), or Cancel.
       expect(pageText()).not.toContain('Keep history')
-      expect(document.getElementById('tag-history-confirm')).toBeNull()
-      expect(buttons()).toEqual(['Cancel', 'Save anyway'])
+      expect(pageText()).toContain('The old counts are not kept')
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
       button('Cancel').click()
       await settle()
       expect(w.emitted('rewrite')).toBeUndefined()
@@ -298,7 +298,15 @@ describe('TagHistoryDialog', () => {
       await settle()
       await w.setProps({ visible: true })
       await settle()
-      button('Save anyway').click()
+      const rewrite = () => button('Rewrite history')
+      expect(rewrite().disabled).toBe(true)
+      for (const almost of ['Rewrite history', 'rewrite']) {
+        await type('tag-history-confirm', almost)
+        expect(rewrite().disabled).toBe(true)
+      }
+      await type('tag-history-confirm', 'rewrite history')
+      expect(rewrite().disabled).toBe(false)
+      rewrite().click()
       await settle()
       expect(w.emitted('rewrite')).toEqual([[]])
       expect(w.emitted('keep')).toBeUndefined()
@@ -361,7 +369,8 @@ describe('TagHistoryDialog', () => {
         'Moving “Coffee” under “Leisure” and marking it as an income category changes',
       )
       expect(pageText()).not.toContain('Keep history')
-      expect(buttons()).toEqual(['Cancel', 'Save anyway'])
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
+      expect(button('Rewrite history').disabled).toBe(true)
     })
   })
 

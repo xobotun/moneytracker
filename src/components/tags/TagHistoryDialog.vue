@@ -23,7 +23,8 @@ import { KIND_PLURALS } from './tagForm'
  * `income` is an income-flag change saved together with a move (`edit`). An
  * income-flag change keeps no history (GAUGE-02.7), so for one alone, or with
  * `canKeep` off (a move saved with a flag change, the move itself changing no
- * past), the dialog is a warning: "Save anyway" (`rewrite`) or Cancel.
+ * past), the dialog offers no "Keep history": only "Rewrite history", typed
+ * as always, or Cancel.
  */
 const props = withDefaults(
   defineProps<{
@@ -127,8 +128,7 @@ const rows = computed(() =>
   }),
 )
 
-// A warning has nothing to type: there is no history to keep instead.
-const confirmed = computed(() => !keepable.value || typed.value === CONFIRM)
+const confirmed = computed(() => typed.value === CONFIRM)
 
 function keep() {
   if (!keepable.value) return
@@ -165,23 +165,22 @@ function rewrite() {
           >
         </li>
       </ul>
-      <template v-if="keepable">
-        <p class="text-sm"><span class="font-medium">Keep history:</span> {{ keepText }}</p>
-        <div class="flex flex-col gap-1">
-          <label for="tag-history-confirm" class="text-sm">
-            <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods
-            above change. Type “{{ CONFIRM }}” to do it.
-          </label>
-          <InputText id="tag-history-confirm" v-model="typed" autocomplete="off" />
-        </div>
-      </template>
+      <p v-if="keepable" class="text-sm">
+        <span class="font-medium">Keep history:</span> {{ keepText }}
+      </p>
       <p v-else class="text-sm">
         The old counts are not kept. To undo this, change the income flag back.
       </p>
+      <div class="flex flex-col gap-1">
+        <label for="tag-history-confirm" class="text-sm">
+          <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods above
+          change. Type “{{ CONFIRM }}” to do it.
+        </label>
+        <InputText id="tag-history-confirm" v-model="typed" autocomplete="off" />
+      </div>
       <div class="flex flex-wrap justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button
-          v-if="keepable"
           type="submit"
           label="Rewrite history"
           severity="danger"
@@ -189,7 +188,6 @@ function rewrite() {
           :disabled="!confirmed"
         />
         <Button v-if="keepable" type="button" label="Keep history" @click="keep" />
-        <Button v-else type="submit" label="Save anyway" severity="danger" outlined />
       </div>
     </form>
   </Dialog>
