@@ -26,3 +26,34 @@ export function otherZone(at: Date): { zone: string; words: string } {
   if (!found) throw new Error('every other zone has the run\'s offset')
   return found
 }
+
+/** Zones far ahead of most run zones, farthest first: `aheadZone` takes the first one a day ahead. */
+const AHEAD_ZONES = ['Pacific/Kiritimati', 'Pacific/Tongatapu', 'Asia/Tokyo', 'Asia/Tbilisi'] as const
+
+/** The calendar day (YYYY-MM-DD) of `at` in `zone` (the run's zone when undefined). */
+export function dayIn(zone: string | undefined, at: Date): string {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(at)
+  const part = (type: string) => p.find((x) => x.type === type)!.value
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+/**
+ * The first of a literal list (Pacific/Kiritimati, Pacific/Tongatapu, Asia/Tokyo, Asia/Tbilisi)
+ * whose date at `at` is later than the run zone's date, or null: no zone is ahead of a run at
+ * UTC+14 (Pacific/Kiritimati), so a journey about a row from a zone ahead skips there.
+ */
+export function aheadZone(at: Date): string | null {
+  const here = dayIn(undefined, at)
+  return AHEAD_ZONES.find((zone) => dayIn(zone, at) > here) ?? null
+}
+
+/** The instant at which the run zone's clock reads `time` ('HH:MM') on `day` ('YYYY-MM-DD'). Away from a clock change. */
+export function atRunZone(day: string, time: string): Date {
+  const asUtc = Date.parse(`${day}T${time}:00.000Z`)
+  return new Date(asUtc - offsetMinutes(undefined, new Date(asUtc)) * 60_000)
+}

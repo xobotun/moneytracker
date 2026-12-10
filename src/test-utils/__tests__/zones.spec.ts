@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { OTHER_ZONES, otherZone } from '../zones'
+import { OTHER_ZONES, aheadZone, atRunZone, dayIn, otherZone } from '../zones'
 
 const at = new Date('2026-03-15T10:00:00Z')
 const here = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -70,5 +70,46 @@ describe('otherZone across moments and run zones', () => {
     // Europe/Moscow was UTC+3 until 2011-03-27 then UTC+4 until 2014-10-26 (permanent winter time since).
     expect(inZone('Europe/Moscow', () => otherZone(new Date('2012-06-01T12:00:00Z')).zone)).toBe('Asia/Tokyo')
     expect(inZone('Europe/Moscow', () => otherZone(new Date('2020-06-01T12:00:00Z')).zone)).toBe('Asia/Tbilisi')
+  })
+})
+
+describe('aheadZone', () => {
+  const originalTz = process.env.TZ
+  afterEach(() => {
+    if (originalTz === undefined) delete process.env.TZ
+    else process.env.TZ = originalTz
+  })
+  const inZone = <T>(zone: string, body: () => T): T => {
+    process.env.TZ = zone
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone)
+    return body()
+  }
+  // An hour before the run zone's midnight, in January (no clock change near it in these zones).
+  const lateEvening = () => atRunZone('2026-01-14', '23:00')
+
+  it('aheadZone gives a zone whose date is later than the run zone\'s, or null at UTC+14', () => {
+    const at = lateEvening()
+    const got = aheadZone(at)
+    // Only a run at UTC+13 or more has no zone a day ahead an hour before its midnight.
+    expect(got === null).toBe(dayIn('Pacific/Kiritimati', at) <= dayIn(undefined, at))
+    expect(got === null || dayIn(got, at) > dayIn(undefined, at)).toBe(true)
+  })
+
+  it.each([
+    ['Europe/Berlin', 'Pacific/Kiritimati'],
+    ['Asia/Tbilisi', 'Pacific/Kiritimati'],
+    ['Pacific/Tongatapu', 'Pacific/Kiritimati'],
+    ['Pacific/Kiritimati', null],
+  ])('aheadZone from %s gives %s', (run, expected) => {
+    expect(inZone(run, () => aheadZone(lateEvening()))).toBe(expected)
+  })
+
+  it('atRunZone reads the run zone\'s clock', () => {
+    expect(inZone('Europe/Berlin', () => atRunZone('2026-01-14', '23:00').toISOString())).toBe(
+      '2026-01-14T22:00:00.000Z',
+    )
+    expect(inZone('Asia/Tbilisi', () => atRunZone('2026-01-14', '23:00').toISOString())).toBe(
+      '2026-01-14T19:00:00.000Z',
+    )
   })
 })

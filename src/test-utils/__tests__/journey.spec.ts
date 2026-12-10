@@ -400,3 +400,40 @@ describe('the journey helper', () => {
     })
   })
 })
+
+describe('the journey helper and the sync channel', () => {
+  /** Every channel the page opened, and whether it is still open. */
+  const opened: { name: string; closed: boolean }[] = []
+  class FakeChannel {
+    private entry: { name: string; closed: boolean }
+    constructor(name: string) {
+      this.entry = { name, closed: false }
+      opened.push(this.entry)
+    }
+    postMessage() {}
+    addEventListener() {}
+    removeEventListener() {}
+    close() {
+      this.entry.closed = true
+    }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    opened.length = 0
+  })
+
+  it('TXLIST-17.4 a second journey leaves no BroadcastChannel open', async () => {
+    vi.stubGlobal('BroadcastChannel', FakeChannel)
+    const first = await startJourney()
+    // The app listens for another tab's merge on the sync channel while the journey runs.
+    expect(opened.filter((c) => !c.closed).map((c) => c.name)).toEqual(['moneytracker-sync'])
+    await first.unmount()
+    expect(opened.filter((c) => !c.closed)).toEqual([])
+
+    const second = await startJourney()
+    expect(opened.filter((c) => !c.closed)).toHaveLength(1) // one channel, not the first's and a new one
+    await second.unmount()
+    expect(opened.length).toBe(2) // each journey opened its own
+    expect(opened.filter((c) => !c.closed)).toEqual([])
+  })
+})
