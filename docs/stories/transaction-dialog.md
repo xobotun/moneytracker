@@ -413,7 +413,7 @@ Where: the transaction dialog's footer in edit mode; the toast at the page's bot
 - **TXN-13.4** (calc) Deleting a transaction rebuilds the balance without it, and Undo puts it back.
   Example: Wallet holds 95.50 € after an expense of 4.50 €; deleting it makes 100.00 €; Undo makes 95.50 € again.
   Source: design §9, §4; CLAUDE.md "Cached (derived) columns".
-- **TXN-13.5** (screen) From `md` up the toast shows the key, and Ctrl/⌘ + Z undoes while it shows, except in a text field or with a dialog open.
+- **TXN-13.5** (screen) From `md` up the toast shows the key, and Ctrl/⌘ + Z undoes while it shows, except in a text field or with a dialog open. With several toasts showing, only the newest shows the key and takes it (TXN-13.8).
   Example: on a PC, after Delete, Ctrl+Z on the list restores the row; with the cursor in the search box it does not.
   Source: design §12 (Delete and Undo).
 - **TXN-13.6** (screen) A failed Undo keeps the toast with "Could not undo. <reason>" and the Undo button to retry.
@@ -422,9 +422,9 @@ Where: the transaction dialog's footer in edit mode; the toast at the page's bot
 - **TXN-13.7** (data) After the 10 seconds the toast is gone and the dialog offers no way back; the row stays deleted (a soft delete that syncs).
   Example: ten seconds after deleting, the row is not in the list and no Undo shows.
   Source: design §9 (Undo for 10 seconds, "my call on the form and the time").
-- **TXN-13.8** (screen) [gap] Whether a second delete within the 10 seconds of the first replaces the first toast (and its Undo) or both stay is not recorded; nor is what a page change does to the toast.
-  Example: the user deletes two rows in 6 seconds: whether Undo can still bring back the first is not in the records.
-  Source: design §9, §12 (Delete and Undo): one toast is described. App today (2026-12-10): one `undoable` ref: a second delete replaces the first toast, and the first row can no longer be undone; leaving the page removes the toast with the view, `src/views/TransactionsView.vue:933-947`. Claude's call 2026-12-10: a second delete keeps the first row's Undo; to build, see TASKS.md "Testing".
+- **TXN-13.8** (screen) Each delete gets a toast of its own, with its own Undo and its own 10 seconds: a second delete within the first one's time leaves the first toast, the toasts stack with the newest at the bottom, and only the newest shows Ctrl/⌘ + Z and takes it (TXN-13.5). An Undo, a failed Undo (TXN-13.6) or the time running out touches only its own toast, and each Undo restores its own kind, a transaction or a balance correction. Leaving the page takes every toast away, and the rows stay deleted.
+  Example: the user deletes a coffee of 3.20 €, then 6 seconds later a bus ticket of 2.90 €: two toasts show, the coffee's with 4 s left and the ticket's with 10 s. Ctrl+Z brings the ticket back and the coffee's toast stays, its Undo still there for 4 s.
+  Source: design §9, §12 (Delete and Undo): one toast is described. Claude's call 2026-12-10: a second delete keeps the first row's Undo. stories-build-design §2.3, §4.3 (2026-12-10). app (2026-12-10): `src/views/TransactionsView.vue:930-998,1162-1182`; `src/components/transactions/UndoToast.vue:21-25,52`.
 
 ## TXN-14 Use it on the phone and on the PC
 The user records at the till on a phone with the number pad open, and works through a statement by keyboard on a PC.
@@ -471,7 +471,6 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 
 ## Gaps and conflicts
 
-- TXN-13.8 [gap] Two deletes within 10 seconds: one toast or two, and what a page change does to it.
 
 ## Boundary notes
 

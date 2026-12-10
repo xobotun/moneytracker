@@ -8,10 +8,10 @@ import UndoToast from '../UndoToast.vue'
 describe('UndoToast', () => {
   let wrapper: VueWrapper | null = null
 
-  function mountToast() {
+  function mountToast(props: { keys?: boolean } = {}) {
     wrapper?.unmount()
     wrapper = mount(UndoToast, {
-      props: { text: 'Transaction deleted', seconds: 10 },
+      props: { text: 'Transaction deleted', seconds: 10, ...props },
       global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
     })
   }
@@ -145,6 +145,43 @@ describe('UndoToast', () => {
     document.body.append(dialog)
     pressZ(document.body, { ctrlKey: true })
     expect(wrapper!.emitted('undo')).toBeUndefined()
+  })
+
+  // Several toasts at once (the Transactions page after two deletes): only the newest takes the key.
+
+  it('TXN-13.8 a toast with keys off leaves Ctrl/⌘+Z alone', async () => {
+    mountToast({ keys: false })
+    pressZ(document.body, { ctrlKey: true })
+    pressZ(document.body, { metaKey: true })
+    expect(wrapper!.emitted('undo')).toBeUndefined()
+    // Nor does it name a key that would undo another toast's row.
+    expect(undo().find('kbd').exists()).toBe(false)
+    expect(undo().attributes('aria-keyshortcuts')).toBeUndefined()
+    // Its Button still undoes.
+    await undo().trigger('click')
+    expect(wrapper!.emitted('undo')).toHaveLength(1)
+
+    // The newest toast went: this one takes the key from now on.
+    await wrapper!.setProps({ keys: true })
+    pressZ(document.body, { ctrlKey: true })
+    expect(wrapper!.emitted('undo')).toHaveLength(2)
+    expect(undo().get('kbd').text()).toBe('Ctrl+Z')
+    expect(undo().attributes('aria-keyshortcuts')).toBe('Control+Z')
+  })
+
+  it('TXN-13.8 by default a toast still answers Ctrl/⌘+Z', () => {
+    // Mounted with no `keys`, as the Budget and Import pages do.
+    const event = new KeyboardEvent('keydown', {
+      key: 'z',
+      code: 'KeyZ',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    document.body.dispatchEvent(event)
+    expect(wrapper!.emitted('undo')).toHaveLength(1)
+    expect(event.defaultPrevented).toBe(true)
+    expect(undo().attributes('aria-keyshortcuts')).toBe('Control+Z')
   })
 
   it('listens no more once gone', () => {
