@@ -100,9 +100,9 @@ describe('CorrectionRow', () => {
     expect(none.find('[data-difference]').text()).toBe('')
   })
 
-  it('wears the bullseye, not the "=" that looked like the reorder handle', () => {
+  it('wears the check-circle, not the "=" that looked like the reorder handle', () => {
     const w = mountRow('full', null)
-    expect(w.find('[data-icon] .pi-bullseye').exists()).toBe(true)
+    expect(w.find('[data-icon] .pi-check-circle').exists()).toBe(true)
     expect(w.find('.pi-equals').exists()).toBe(false)
   })
 

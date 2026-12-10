@@ -48,6 +48,7 @@ test('SYNC-03.2 closing the tab that held the lock lets the other sync', async (
   await expect(tabB.getByText(ANOTHER_TAB)).toBeVisible()
 
   await page.close() // the browser releases the lock of a closed tab
+  await expect(tabB.getByText(ANOTHER_TAB)).toBeVisible() // shown until the next press
   await tabB.getByRole('button', { name: 'Sync now' }).click()
   await expect.poll(() => requests.length).toBeGreaterThan(0)
   await expect(tabB.getByText(ANOTHER_TAB)).toBeHidden() // the message goes away on the next press
