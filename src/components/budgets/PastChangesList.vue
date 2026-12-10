@@ -12,7 +12,8 @@ import { periodLabel } from './periodLabel'
  * budget, the newest one, before → after, and how many earlier ones change
  * too. A period whose total stays while what is left changes (an earlier
  * period carries more or less into it) shows that instead, "left" before →
- * after. The one list the Tags page's history question, the income flag and
+ * after. A closed period an edit makes part of the running one names that
+ * period and what it counts so far. The one list the Tags page's history question, the income flag and
  * the budgets' "rewrite history" questions show. Amounts through MoneyText,
  * so Hide amounts holds.
  */
@@ -55,6 +56,12 @@ const rows = computed(() =>
           plus
           signed
         />
+      </template>
+      <template v-else-if="row.change.open">
+        <TotalText :total="row.change.before" :currency="row.change.currency" />
+        → now part of the running period {{ periodLabel(row.change.open, today) }}:
+        <TotalText :total="row.change.after" :currency="row.change.currency" />
+        so far
       </template>
       <template v-else>
         <TotalText :total="row.change.before" :currency="row.change.currency" />

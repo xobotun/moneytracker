@@ -85,6 +85,24 @@ describe('PastChangesList', () => {
     expect(weekly).not.toContain(`${eur(0)} → ${eur(0)}`)
   })
 
+  it('BUDGET-05.9 names the running period a closed one became part of, and what it counts so far', () => {
+    const w = show([
+      {
+        budget_id: asShortId('weekly'),
+        periods: [
+          {
+            ...change('2026-10-01', '2026-10-31', 10, 25),
+            open: { ...range('2026-10-01', '2026-11-30'), full_days: 61 },
+          },
+        ],
+      },
+    ])
+    const [weekly] = rows(w)
+    expect(weekly).toContain(`${eur(10)} → now part of the running period`)
+    expect(weekly).toContain(`${eur(25)} so far`)
+    expect(weekly).not.toContain(`→ ${eur(0)}`)
+  })
+
   it('BUDGET-05.9 hides every amount under Hide amounts', () => {
     useLayoutStore().hideAmounts = true
     const w = show([

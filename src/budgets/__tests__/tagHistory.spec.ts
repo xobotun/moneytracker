@@ -176,7 +176,41 @@ describe('pastDifferences', () => {
     )
     expect(
       changes[0]!.periods.map((p) => [p.period.start, p.period.end, p.before.value, p.after.value]),
-    ).toEqual([['2026-10-23', '2026-11-18', 40, 0]])
+    ).toEqual([['2026-10-23', '2026-11-18', 40, 40]])
+  })
+
+  // A1 review M3: such a period was listed as counting nothing ("40.00 € → 0.00 €"), though its
+  // rows now count in the running period.
+  it('BUDGET-05.9 a closed period that becomes part of the running one is listed with that period and what it counts', () => {
+    const changes = impact(
+      world({
+        today: '2026-11-24',
+        shownDate: '2026-11-24',
+        tags: [
+          ...TAGS,
+          tag('income', { name: 'Income' }),
+          tag('salary', { name: 'Salary', parent_id: id('income') }),
+        ],
+        transactions: [
+          earn('2026-10-23', 3000, 'salary'),
+          spend('2026-11-05', 40, 'food'),
+          spend('2026-11-21', 15, 'food'),
+          earn('2026-11-19', 3000, 'salary'),
+        ],
+        budgets: [budget('food')],
+        periods: [namedPeriod('pay')],
+        periodVersions: [periodVersion('pay', '2020-01-01', payday(tagRule('income')))],
+        budgetVersions: [
+          version('food', '2026-10-23', settings({ rule: tagRule('food'), period_id: id('pay') })),
+        ],
+      }),
+      { kind: 'delete', id: id('income') },
+    )
+    const [change] = changes[0]!.periods
+    expect(change!.open?.start).toBe('2026-10-23')
+    expect(change!.open?.end).not.toBe('2026-11-18')
+    // The running period counts both rows: 40.00 € and 21 Nov's 15.00 €.
+    expect([change!.before.value, change!.after.value]).toEqual([40, 55])
   })
 
   it('takes no float noise for a change: two parts a merge made one', () => {
