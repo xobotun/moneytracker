@@ -1173,4 +1173,212 @@ These stand unless the manager or Pavel objects. None changes what the app count
 
 ## Calls made while building
 
-(Tasks add theirs here through the manager.)
+These stand unless Pavel or the manager objects. Only one call went to Pavel's calls page (the pending line's kept edit, answered in chat: keep "Two separate transactions"); the rest follow the design, the stories or his earlier answers, or are internal or cheap to change.
+
+### Pre-flight (the scan's rulings)
+
+1. **B1, T2's "check-stories output is unchanged" test** runs the CLI over a made-up stories folder against a pasted literal, and the byte-for-byte check over the real catalogue is T2's scratchpad diff only, because a golden copy of the real catalogue's output would fail every later merge that edits a story. (sensible)
+2. **B2, the Playwright browser:** P1 Step 0 tries `npx playwright install chromium` (revision 1208) with `channel: 'chrome'` as the fallback, and design §3.6 was corrected, since Playwright 1.58.2 needs Chromium 1208 and only 1248 was installed. (sensible)
+3. **I1, import fixes start in wave 1:** F8, F9 and F10 need nothing and the import-session wait was removed from the plan and design §2.6, §5 and §6, because no import branch was ahead of `main`; the manager holds them if Pavel opens an import session. (sensible)
+4. **I2, F11 needs F1, F4 and F5,** because F4 writes `TransactionsView.spec.ts` and `transactions-list.md` in wave 1. (sensible)
+5. **I3, J1 drops the BroadcastChannel clause;** J2 needs J1 and F11 and checks that a second journey leaves no BroadcastChannel open. (sensible)
+6. **I4, `test-zones.mjs --changed`** takes only existing spec files under `src/` or `scripts/` that are not live or samples specs, and `runZones` passes `--passWithNoTests`, since Vitest exits 1 when no given file is a test it includes. (sensible)
+7. **I5, F3 adds `UndoToast`'s `keys` prop** (default true), set only on the newest toast, because each toast listens on the document and the oldest one would win Ctrl/Cmd+Z. (sensible)
+8. **I6, F8's store keeps the failed commit's stamp and counts** in a `lastFailure` ref for "Imported N of M lines", while `failureWords` stays unchanged, since only the store knows the counts. (sensible)
+9. **I7, J2 adds `aheadZone(at)`** to `src/test-utils/zones.ts`, and the TZ-04.6 journey takes its zone from it and skips at UTC+14, because "a zone ahead" depends on the run's zone. (sensible)
+10. **I8, the ledger, handovers and rules live in the build's workspace folder,** briefs use `-l` with that ledger, and worktrees keep the plan's `stories-<slug>` scheme. (sensible)
+11. **I9, fixes update their rule in `docs/stories/`** and never the dated coverage files, and the merge step names the gate's steps as `scripts/gate.sh` lists them. (sensible)
+12. **I10, the implementer and reviewer rules** were filled in for moneytracker (repository, base, worktree scheme, `--force` type-check, owners of shared files). (sensible)
+13. **I11, F6's decision table and files:** F6 got a decision table for the income-flag change and `TagHistoryDialog.vue` joined its files, with the Keep-history rows held open because `archiveWithHistory`'s name check refuses a copy with the old tag's name under the same parent. (sensible)
+14. **I11 decided by Claude (superseded):** the income-flag change was first to follow the tag move's handling of inheriting sub-categories; this was superseded by "I11 revised" and by planning call 26. (may be controversial)
+15. **I11 revised:** a category's income-flag change is a warning that lists the budgets whose closed periods would change and asks to confirm, with no Keep-history copy, following Pavel's note on BUDGET-05.9 ("Better to notify the user - but sometimes it is unavoidable"). (may be controversial)
+16. **ROUTE F6, "parent and flag together" (superseded):** the first routed rule said Keep history leaves the old tag's flag as it was while the copy takes the new one; it was superseded by the ruling that the move keeps its existing keep-history handling, so the flag goes to the tag where it is, the copy takes it along, and the flag's affected budgets join the one confirmation list. (sensible)
+17. **Scope:** the build covers the test structure and the design's fixes only, and the new features and Pavel's improvements stay parked, as he said ("let's do the test framework and other things - and then add new features and improvements"). (sensible)
+18. **PILE-08.9 (spread edit) waits** for Pavel's yes on the database sketch and is parked either way. (sensible)
+
+### Wave 1
+
+#### T1 and T2 (test tools)
+19. **T1's date-only chip test** sets its own system time instead of naming a zone, because "today" is read in the machine's zone. (sensible)
+20. **T1's fall-back test** asserts the zone note only when the device is not in Berlin. (sensible)
+21. **T2 counts a title template literal with substitutions** as a literal (its raw text), not a dynamic title. (sensible)
+22. **T2's coverage line counts a known-defect rule as live** and also lists it under "known defects with a test". (sensible)
+23. **T2 reports a title ID** whose prefix is in the areas table but names no rule as "unknown", one naming a retired rule as "retired", and leaves retired rules out of the live count. (sensible)
+24. **A wave-1 branch merges through `merge-task.sh`** without first merging `main` into its worktree when the merge has no conflict, since the script runs the gate on the merged tree. (sensible)
+25. **T2's merge-gate failure** on two `BudgetView.spec.ts` tests that pass alone was treated as a load flake and re-run; T2 touches only `scripts/`. (sensible)
+26. **No separate seam review of `scripts/` after wave 1:** R1 in wave 3 is the seam review of the test infrastructure, and T3 gets an Opus reviewer who probes the interfaces of T1 and T2. (sensible)
+
+#### P1 (Playwright set-up)
+27. **P1 runs Playwright on `channel: 'chrome'`** because `npx playwright install chromium` hung twice while extracting revision 1208; a Chrome update may shift the screenshot baselines, which then need regenerating. (sensible)
+28. **P1's expense helper creates an "Other" category** when none is given, since a new expense cannot be saved without one. (sensible)
+29. **P1's rate stubs:** the rates repo's non-ECB banks answer 404 and ECB and fawazahmed0 answer one invented EUR file (usd 1.08, gbp 0.85, gel 2.95). (sensible)
+30. **P1 types the date into the When field** on both phone and PC, opening it through the When chip on the phone. (sensible)
+31. **P1's screenshot baselines stand:** Pavel looked and answered "Look right"; his nitpick that the Accounts row's correct-balance button shows only three circles on the phone and pushes the balance to the middle is parked in TASKS.md as an improvement. (sensible)
+
+#### F1 (not-found page and sidebar)
+32. **The not-found page's wording** is "Page not found", "There is no page at this address." and "Go to Transactions", and it does not replace the shell, so the sidebar stays. (sensible)
+33. **The current sidebar item is marked with the same highlight** whether the sidebar is expanded or collapsed. (sensible)
+
+#### F2 (account currency refusal)
+34. **A refusal with both kinds of rows** reads "1 transaction and 1 balance correction use it in EUR", and a review finding that ACCT-04.2's Source line was not extended went into the fix loop. (sensible)
+
+#### F3 (undo toasts)
+35. **Only the newest toast shows the Ctrl/Cmd+Z hint** and `aria-keyshortcuts`, so an older toast does not advertise a key that would undo a different row. (sensible)
+36. **The Undo lock is per row,** so a second toast's Undo runs while the first one's is still running. (sensible)
+37. **Toast entries carry no `expiresAt`,** although the brief listed it; each toast keeps its own 10-second timer and design §2.3 names only id, kind, error and attempts. (may be controversial)
+38. **A delete of a row that still has an undo entry** drops the old entry and adds the new one at the end. (sensible)
+39. **After an Undo lands,** the focus moves to the scroller only when it was on that toast. (sensible)
+
+#### F4 (Transactions list)
+40. **Jump to a date reads typed days as ISO (YYYY-MM-DD),** like the transaction dialog, and no longer follows the Settings date order (TXLIST-11.7, recorded as a Behaviour-change). (may be controversial)
+41. **The old "Today" placeholder is gone;** an empty Jump-to-a-date field still means today. (sensible)
+42. **Typing the day the list is already jumped to** and pressing Enter does nothing, while picking it in the calendar moves the list again. (sensible)
+43. **A rate pair counts as unresolved** when its ensure threw or wrote no row, which costs one cheap re-ask on reconnect when the pair was already stored. (sensible)
+
+#### F5 (sync settings)
+44. **The Supabase and S3 note says "bucket" and "one database file"** instead of GitHub's "repository" and "plain CSV files". (sensible)
+45. **A device name the browser refuses to store** is kept for the session and stored as soon as storage takes writes; Settings shows "Could not save: ..." under the name from the moment it opens. (sensible)
+46. **After a refused save the old value comes back:** the stored name in use, or the provider config read back from storage, one tick later, so the refused pick is drawn and then undone. (sensible)
+47. **When another tab holds the sync lock,** this tab does not queue behind it but shows the notice at once, as design §2.4 says. (sensible)
+48. **A sync runs under the stored device name,** never under text still being typed in the field. (sensible)
+49. **The name-clash note shows only with the success message,** not after a failed or aborted sync. (sensible)
+50. **After switching the provider away and back,** the first sync shows one false name-clash note because the device keeps one last-known state for all remotes; it stays as built, pinned by a test and named in SYNC-02.4 as a known limit, and the merge itself stays safe. (may be controversial)
+51. **When an upload landed but the browser refused to save its record,** Settings reports the sync as failed with "Could not save: ..." rather than as a success, as design §4.2 rows 4 and 5 describe, and the next sync merges harmlessly. (sensible)
+52. **A provider-config save the browser refuses** shows its message once under the Active choice, not beside each of the 16 inputs. (sensible)
+
+#### F6 (income-flag warning)
+53. **The income-flag warning confirms by typing "rewrite history",** like the tag-history question's Rewrite path, not a plain "Save anyway" button (the implementer's first version, superseded), because Pavel's pick on BUDGET-05.9 is to ask "rewrite history" whenever a change alters a closed period. (may be controversial)
+54. **A save that changes both parent and income flag,** where the flag alters a closed period, offers only Rewrite history (typed) and Cancel with a sentence that two saves keep the move's history; Keep history stays where the flag alters no closed period (this narrows the earlier ruling). (may be controversial)
+55. **When parent and flag change together and Keep history is chosen,** the archived old tag and the copy under the new parent both take the new flag, pinned by a test. (sensible)
+56. **On a combined save Keep history is offered only when the move alone changes the past,** and the combined list shows the Rewrite numbers where both answers change a period. (sensible)
+57. **The affected budgets are worked out with both edits applied to the same tag,** so a flag set to "inherit" takes the new parent's flag, and a flag change is detected on the stored own value (own to inherited with the same effective value saves at once). (sensible)
+58. **The warning's wording** is "Marking X as an income category", "Marking X as not an income category" or "Letting X inherit its income flag from P", with "The old counts are not kept. To undo this, change the income flag back." below the list. (sensible)
+59. **`keepHistory` refuses an income edit,** by type and at run time, before it reads or writes anything. (sensible)
+
+#### F7 (spread note)
+60. **The spread note uses amber text,** a warning tone rather than the red of a refusal. (sensible)
+61. **"No later period" includes the budget's last existing period,** since Save would throw there. (sensible)
+62. **An amount that does not parse gives no warning;** `validateMove` names it. (sensible)
+
+#### F8 (import staging)
+63. **STAGE-06.9's wait reuses the edited-pending reason and answers** ("Keep mine" and "Update it"), with no new reason or decision kind. (sensible)
+64. **A staged line whose kept edit meets a bank line that completes it is left waiting with no default answer,** so ticking it or "Import all as is" never drops the edit. (may be controversial)
+65. **Only a line shown alone asks about its kept edit;** a line that pairs into a transfer or joins a combined group is planned afresh and the edit goes unused, as STAGE-06.5 already decides. (may be controversial)
+66. **"Keep mine" keeps the edit whole,** the amount included, and "Update it" takes the bank's line as the review proposes it, leaving the edit stored on the line it was made on. (sensible)
+67. **Remove file hands a shown line's edit to every line of other files that showed as it,** and whichever becomes the shown line asks. (sensible)
+68. **A failed Import's Undo stays offered** until the next commit clears it, also after leaving and reopening the Import page and after a reload, and `failed_import` was added to `StagedValueKey` (a device-local staging value, no migration). (may be controversial)
+69. **When the failed Import's record could not be kept whole,** the page still says "Imported N of M lines" and gives STAGE-16.5's reason in place of the Undo. (sensible)
+70. **A failed Save now or Ignore selected offers no Import Undo** beside its error. (sensible)
+71. **A staged pending line with a kept edit whose completed line is already recorded** asks "Update it" (record replaced, edit unused) or "Two separate transactions" (the edit becomes its own transaction beside the completed one), with no "Keep mine" because it would need a commit-write change; Pavel answered in chat: keep "Two separate transactions" so the user decides. (may be controversial)
+
+#### F9 and F10 (statements and matching)
+72. **A negative Balance, or a fee or balance in another currency than the statement's,** still refuses the file, as readable values. (sensible)
+73. **In the PDF note, "row R"** is the row's 1-based place among the table's rows and the reason names its page, title and date. (sensible)
+74. **A savings file whose every row is left out is refused,** since no line remains to name a pocket. (sensible)
+75. **A PDF file whose every row is left out is read with no lines and a note,** as a CSV is. (may be controversial)
+76. **Archived merchants are still found by name;** only the examples' vote skips them, and an archived tag in a rule's outcome is still accepted. (sensible)
+
+#### Wave 1 rulings
+
+### Wave 2
+
+#### T3 (gate steps)
+77. **`--passWithNoTests` is passed only on `--changed` runs,** so `--files <missing file>` still fails in every zone. (sensible)
+78. **The behaviour check reads tokens from TypeScript's parsed tree** and ignores comments, layout, quote style, semicolons and a comma before a closing bracket, so a Prettier reformat keeps the key. (sensible)
+79. **The base side's tests are tagged by the base's own areas table,** so a prefix the branch adds does not make an existing test count as tagged on `main`. (sensible)
+80. **A changed hook counts** unless a hook of the same name that applies to the counterpart keeps all its old lines; a moved hook or renamed describe is no change. (sensible)
+81. **A spec file that does not parse at the base is a warning,** one that does not parse in the working tree fails. (sensible)
+82. **A line that looks like a `Behaviour-change:` record but lacks the form** is reported as a warning and still fails the IDs it meant to name; a record must start its line. (sensible)
+83. **`test-zones.mjs --changed` reads the git tree that holds the current directory,** which lets its CLI tests run in temporary repositories. (sensible)
+84. **Disabling a tagged test counts as a behaviour change** (`describe.skip`, `.todo`, `.skipIf`, `it.skip`, `skip: true` in options) and needs a `Behaviour-change:` record, because design §3.4's aim is that no tagged expectation leaves unrecorded. (sensible)
+85. **A row added to a tagged `it.each` or `test.each` table needs no record;** a changed or removed row does (this replaced the first round's "an added case counts"). (sensible)
+86. **A plain `describe` added or removed around tagged tests does not count,** while any other header change does; `.only` is left to lint. (sensible)
+87. **`story-coverage.mjs` crashed on `main`** (EISDIR on P1's screenshot folders), so its fix went to T3, which owns `scripts/` in wave 2. (sensible)
+
+#### J1 and J2 (journeys)
+88. **The journey `fill` also dispatches `blur`,** `click`, `goTo` and `back` wait until the page text is stable (at most 1 second), and a step that never settles throws with the page text. (sensible)
+89. **ACCT-04.2's journey** checks that the dialog shows the currency read-only and the refusal itself through `useAccountsStore().update`, then in a second journey through the dialog. (sensible)
+90. **ACCT-07.9's journey** checks the address after opening the dialog and that Back leaves for the previous page instead of closing the dialog first. (sensible)
+91. **The journey helper sets day-first dates and a 24-hour clock** through the layout store, and `rowsUnder` matches a day by its whole header, never a substring. (sensible)
+92. **`startJourney` registers undo steps as it goes,** so a failed start or `unmount` restores the clock, stubs and databases, and clears localStorage and sessionStorage. (sensible)
+93. **The TZ-12.5 journey row has no time source,** so only the journey rule, not the 36-hour typed-row rule, can give the zone. (sensible)
+94. **TZ-04.5 is pinned** with an ahead-zone row whose override day is today. (sensible)
+95. **TZ-05.5 follows the ATM example** (a Tbilisi transfer from Revolut EUR to Cash GEL listed under one day and time in both accounts), not the coverage file's "partly" note. (sensible)
+96. **J2's journeys wait for what they need** (`waitForField`, `waitFor`, `waitForText`, a real-time `pollUntil`), because the first import journey takes about 2.6 seconds under load. (sensible)
+97. **J2's TZ-04.6 journey skips at UTC+14** through `aheadZone(at)`. (sensible)
+
+#### F11 (sync refresh)
+98. **A merge whose upload then failed still refreshes this tab** and tells the other tabs, since the merge is in the database. (sensible)
+99. **A receiving tab reads the stores again exactly as the tab that merged does,** and a tab is not told about its own merge. (sensible)
+100. **`startAppWide` puts each install and each stop in its own try/catch,** and `channel()` returns null when the constructor throws, so one failing install cannot skip the others. (sensible)
+
+#### P2 (Playwright journeys)
+101. **The SYNC-03.2 "closing the tab" journey** asserts that tab B's Sync now reaches the stub with no lock message, and the stub answers a full empty-repo upload so the sync completes. (sensible)
+
+#### G1 (tagging)
+102. **Describe-level or prose citations were left untagged** rather than tagged on every test of the describe. (sensible)
+103. **TZ-08.1 and TZ-08.4 both go on one TransactionRow rate-date test,** inferred from the cited line numbers. (sensible)
+
+#### Wave 2 rulings
+104. **F6 I1:** a save that changes both parent and flag, where the flag alters a closed period, offers only Rewrite history (typed) and Cancel; this narrows the earlier ruling that a save changing both parent and flag keeps the tag move's keep-history handling. (may be controversial)
+105. **The Transactions seam fixes** (calendar left open, a toast expiry under the open panel, stored rate pairs asked again) went to a small task, stories-seam-tx, beside F11. (sensible)
+106. **Seam fix 1:** a typed day in Jump to a date is taken on close only when the reader closed the panel (Enter, a pick, a tap outside); a scroll or an expiring toast takes nothing, per design §14. (sensible)
+107. **A pair holding only an earlier day's rate** counts as unresolved and is retried on `online`. (sensible)
+108. **Reviews were scheduled around the 5-hour plan window:** the seam fix's re-review and F8's re-review went to Sonnet reviewers, and J1's Opus review waited for the reset. (sensible)
+109. **F8 may add `failed_import` to `StagedValueKey`** outside its files, since no running task writes it. (sensible)
+
+### Wave 3
+
+#### G2 (tagging, import and Transactions)
+110. **G2 ran pulled forward, with no test-writer,** because it changes titles only; its reviewer reads at least 20 retitled tests against their rules. (sensible)
+111. **TZ-13.6 also goes on the `dateOnly.spec.ts` test** that asserts the rule's bank-moment half. (sensible)
+112. **TZ-12.6 and ACCT-04.2 stay untagged** (their cited tests pin what the rule calls wrong), and describe-level citations outside the import stay as G1 left them. (sensible)
+
+#### D1 (records)
+113. **Design §6 and §3.7 were rewritten to what the code does:** the zone pin works through the config's `process.env.TZ`, so the `test.env.TZ` fallback is described as not needed. (sensible)
+114. **Rows 19-27 of the plan's table were added to design §4.1** so the new rows follow in sequence; D1 had no test-writer. (sensible)
+115. **The coverage README and testing design say** ACCT and TZ are tagged and the other areas carry only the fixes' tests, with counts from `story-coverage`. (sensible)
+
+#### Import seam fix (stories-seam-import)
+116. **The import seam fixes** (Remove file dropping another tab's kept edit, a refused `failed_import` write, an Import that writes nothing, Undo after Remove file, a kept-out merchant voting "none") went to a fresh Sonnet fixer, because the store's Opus implementer held a 490k-token context. (sensible)
+117. **Remove file rebuilds the review before it carries the edits,** so an edit kept in another tab survives. (sensible)
+118. **When the `failed_import` write is refused,** only this session keeps the counts and a reload loses them. (sensible)
+119. **An Import whose every picked line was held back,** while a failed Import's Undo stands, writes nothing: no result page shows, the staged rules wait for the next commit and the record and Undo stay (STAGE-16.10, STAGE-08.16). (sensible)
+120. **Undo after Remove file takes the rows back** and says that N lines of removed files could not be put back (STAGE-16.7, STAGE-16.8). (sensible)
+121. **A merchant kept out of matching** (archived, deleted, auto-match off) abstains in the examples' vote, while a line with no merchant still votes "none". (sensible)
+
+#### R1 (seam review of the test tools)
+122. **The R1 review** found the behaviour check failing open on Playwright's group-level calls (R1a) and a retitled-and-edited tagged test reported deleted (R1b); both go to wave 4. (sensible)
+
+### Wave 4
+
+#### R1 fixes
+123. **R1a, the Playwright forms** (a skip outside a test body, `test.describe.skip`, an edited `test.beforeEach`, `test.step` and `test.describe` counted as tests) is wave 4's fix task, on an Opus implementer, as parsing rules over the TypeScript AST. (sensible)
+124. **R1b, retitle plus edit:** a tagged test whose title gains rule IDs and whose body changes in the same branch is matched as the same test (title equal once IDs are stripped) and charged as a change, and design §3.4's wording follows. (sensible)
+125. **A runner name imported from any relative module counts as the runner,** and a runner name neither imported nor declared counts as a global; both fail closed, the cost being that a project helper exported as `test` would be read as a runner. (may be controversial)
+126. **`test.use(...)`, `test.describe.configure({ mode })` and a scope-level skip's condition count like a describe header,** while a Playwright hook still lets lines be added free. (may be controversial)
+127. **A skip call added in a hook counts,** and `test.describe.configure(...)` is an annotation, not a describe. (sensible)
+128. **A describe's, test's or hook's `timeout`, `retry` or `repeats`** needs no Behaviour-change record, nor does a hook's own timeout argument or `setTimeout`/`slow` inside a Playwright hook; `skip`, `todo`, `only`, `fails`, `concurrent`, `sequential`, `shuffle`, `tag`, `mode` and any other key still count. (sensible)
+129. **J2's merge passes the behaviour step with a `--trailer`** naming the charged IDs as "timeout only, no expectation changed (cold-start flake)" until the R1 fixes merge. (sensible)
+130. **An annotation inside a helper function at file or describe level** is read as scope-level, which fails closed. (sensible)
+
+#### V1a and V1
+131. **V1's routed import note** (Undo on the result screen) became task V1a, run beside the R1 fixes' merge, with no test-writer and a Sonnet reviewer, because it is a one-line move whose test was written first; V1 runs once both have merged. (sensible)
+132. **The "could not be put back" note is said after the review is read again** (try/finally in `undoLast`), so the page's phase watcher no longer dismisses it, and its wording became "drop that file again to review its line" or "drop those files again to review their lines". (sensible)
+
+### Final review
+133. **The final whole-branch review goes to one Opus reviewer** with a reading order (the three unprobed seams first, then the `src/` production diff and the 23 deferred minors, then `scripts/` and `e2e/`), not split by folder, because its value is the cross-module view. (sensible)
+134. **The calls triage ran beside the review and no calls page is published** until the fix wave's re-review is done, and the closing docs pass waits for that wave, because both import candidates sit on a module whose deferred minors the review may reopen. (sensible)
+135. **The calls triage found no call for Pavel in waves 2-4:** the two import candidates (an Import that writes nothing while a failed record stands, and Undo after Remove file) are settled by STAGE-16.10, STAGE-08.16, STAGE-16.7 and STAGE-16.8. (sensible)
+136. **Final I1 (PILE-07.4's Move note) is fixed:** the note compares the move with the available amount the giving period's gauge shows, not with the allotment `ledger.available` (`moveForm.ts`), because design §2.5 binds "the period's available amount as its gauge shows it" and the plan's equation (line 555) was wrong. (sensible)
+137. **For the Move note, a spending or income cap compares with its signed `ledger.result`,** plus the edited move's own amount when it is in the same budget and period, floored at 0 only after adding; an envelope compares with `ledger.available` plus that own amount, as its From line's "holds N"; an at-least budget (target or minimum) and a period with no number show no note, since the gauge shows no available figure there, as for Outside. (may be controversial)
+138. **Final M1 (a raw-id chip after another device merges or deletes the filtered tag) and M2 (`aheadZone` two days ahead at UTC-11 and UTC-12) went into the same fix wave** as I1, because each is a few lines with a concrete trigger and the whole findings list goes to one fixer. (sensible)
+139. **M1 is fixed by repairing the address in the Transactions page's existing `revision` watch** (also on the page's own writes, where it changes nothing), not by a second watch on the stores, so the filter chips and the address follow a sync's re-read. (sensible)
+140. **`aheadZone` returns the first zone of its list whose date is exactly the run zone's next day,** and null where none is, so the TZ-04.6 journey skips at UTC+14 and takes a nearer zone at UTC-11 and UTC-12. (sensible)
+141. **A period whose envelope has no number still shows "holds N" in the From line,** so the Move note follows the From line there and does not go silent; the re-review confirmed that an envelope counts no transactions, so its amount is never "no number". (sensible)
+142. **The Move note's amount is floored at 0,** so an overspent giving period names 0.00 instead of a negative amount. (sensible)
+143. **Final "Declined to judge":** the tag-history question leaving out a budget fed by another budget's carry-over, and a receiving tab's Settings page keeping its last sync outcome, go to TASKS.md as deferred minors; writes in one tab, the Import review on a merge, budgets read twice on a merge, `atRunZone` near a clock change, the resize errors, and an open dialog whose row a merge deletes stand as designed or as before the build; one item with no trigger was dropped. (sensible)
+144. **Of 25 deferred minors, 8 are fixed** (those of F2, F10 twice, T2, T1, T3, the import seam fix's parts 2 and 3, and F4's part b), and the other 19 ledger lines (two of them only in part) go into TASKS.md with their module, F3's with its wider reach since F11: another tab's merge can bring a deleted row back while its toast still says it was deleted, and Undo is then a no-op. (sensible)
+145. **The re-review's three minors** (PILE-07.4's wording in the story and the plan, the M1 test titled for TXLIST-17.4 only, `zones.ts`'s import above its header and the title at `zones.spec.ts:90`) were fixed by the same fixer before the merge without another review, because they are records and titles the reviewer spelled out and the gate's stories and behaviour steps check them. (sensible)
+146. **The journey helper's `goTo` to the same path with another query reuses the page** and is left as it is, with the helper's comment telling a spec to seed before the first visit; it goes into TASKS.md as a deferred minor. (sensible)
+147. **The closing docs pass gets a Sonnet fact-check before its merge,** like D1's records, because CLAUDE.md is loaded by every later session and a wrong fact there costs more than the review. (sensible)

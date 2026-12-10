@@ -516,45 +516,67 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 
 - Phase 1, asked for by Pavel: the user-story catalogue in `docs/stories/` — done and merged 2026-12-09.
 - Phase 2, done 2026-12-10 under Pavel's "continue until 7d period is 60% used" (not an explicit approval of phase 2): the catalogue compared with the tests and the code, `docs/stories/coverage/`; open points triaged.
-- Proposed, not approved yet (design §5):
-  - rule IDs in test names, and a generated rule-to-test matrix;
-  - journey tests that drive pages over a real database;
-  - built by the stories build, Task T3 (merged ec84291, 2026-12-10): the gate's `behaviour` step (`scripts/check-behaviour-change.mjs`) wants a `Behaviour-change:` line for each tagged test a branch changes; `scripts/merge-task.sh --trailer` repeats;
-  - a small Playwright suite at 390 and 1440 px with screenshot baselines;
-  - the `ux-consistency-review` skill reading the catalogue as its yardstick;
-  - one shared component per UI pattern, with a static check.
+- Proposed in design §5 (not approved at the time); built by the stories build, all merged 2026-12-10, the last at 5129d0b, except the last two lines:
+  - rule IDs in test names, and a generated rule-to-test matrix. Done, stories build: Task T2 (9c8bad0, the one parser and `npm run stories:coverage`), Task G1 (a167328, the ACCT and TZ tests outside the import) and Task G2 (0e76559, those of the import);
+  - journey tests that drive pages over a real database. Done, stories build: Task J1 (f1f458e, the helper `src/test-utils/journey.ts` and the accounts journeys) and Task J2 (07905ac, the cross-zone journeys, the waits on real time);
+  - the gate's `behaviour` step (`scripts/check-behaviour-change.mjs`) wants a `Behaviour-change:` line for each tagged test a branch changes; `scripts/merge-task.sh --trailer` repeats. Done, stories build, Task T3 (merged ec84291, 2026-12-10), with R1's fixes (65939b3);
+  - a small Playwright suite at 390 and 1440 px with screenshot baselines. Done, stories build: Task P1 (b3eead4, the config, helpers, first journeys and baselines) and Task P2 (88dd956, the journeys of the unknown address and one sync at a time); not in the gate or CI;
+  - the `ux-consistency-review` skill reading the catalogue as its yardstick: not built;
+  - one shared component per UI pattern, with a static check: not built.
 
 - Fixes found by phase 2 (2026-12-10; each line names its rule in `docs/stories/`, its coverage file in `docs/stories/coverage/` has `file:line`; "call" = Claude's call, stands unless Pavel objects):
   - Built by the stories build, [docs/plans/2026-12-10-stories-build-plan.md](docs/plans/2026-12-10-stories-build-plan.md): each line below that names its task. The build also fixes APP-01.11, APP-08.5 (Task F1) and TXLIST-11.7 (Task F4) of "Known defects / open decisions".
   - Data:
     - STAGE-06.9: a kept edit on a line another line now shows in place of (a pending line's completed line, a copy after Remove file) makes that line wait: Keep mine or Update it. Done, stories build, Task F8.
-    - ACCT-04.2: the accounts store refuses a currency change only when transactions exist, not when only corrections do. Stories build, Task F2.
+    - ACCT-04.2: the accounts store refuses a currency change only when transactions exist, not when only corrections do. Done, stories build, Task F2.
     - SYNC-02.4: duplicate device names are not refused. Done, stories build, Task F5.
     - SYNC-12.6: Supabase/S3 write the blob before the compare-and-swap. Not in the stories build: postponed until Supabase or S3 is used ("Known sync defects, postponed").
     - STAGE-16.10 (call): a failed Import that wrote batches offers its Undo beside its error, "Imported N of M lines". Done, stories build, Task F8.
   - Numbers:
-    - MATCH-14.5: archived categories and merchants still drive import guesses. Stories build, Task F10.
+    - MATCH-14.5: archived categories and merchants still drive import guesses. Done, stories build, Task F10.
     - GAUGE-02.7 (call, ruled 2026-12-10 "I11 revised" and on the F6 review): changing a category's income flag lists the budgets whose closed periods change and asks "rewrite history" typed (no keep history); with a move in the same save, Keep history only when the flag changes no closed period where the tag is. Done, stories build, Task F6.
     - PERIOD-13.5 (a call for Pavel on the night report): a restart after an early salary and where what was saved for the payday lands. Not in the stories build: parked (below).
-    - TXLIST-07.8 (call): a split's category chip shows the sum of the parts in the picked category, like the day header. Stories build, Task F4.
-    - PILE-07.4 (call): warn when a move is larger than what the giving side holds. Stories build, Task F7.
+    - TXLIST-07.8 (call): a split's category chip shows the sum of the parts in the picked category, like the day header. Done, stories build, Task F4.
+    - PILE-07.4 (call): warn when a move is larger than what the giving side holds. Done, stories build, Task F7; the final review then fixed the note to compare with what the giving period's gauge shows as available (merge 5129d0b).
     - Minor: GAUGE-12.1 (group total for budgets with no named period), GAUGE-17.3 (a missing rate shrinks the suggestion's sample). Done, stories build, Task F6.
   - Flow:
-    - APP-02.2: an unknown path shows an empty page. Stories build, Task F1.
+    - APP-02.2: an unknown path shows an empty page. Done, stories build, Task F1.
     - SYNC-03.2: "one sync at a time" holds only within one tab. Done, stories build, Task F5.
     - SYNC-01.11: blocked storage on a first visit stops the Settings page from rendering. Done, stories build, Task F5.
     - SYNC-02.2: an emptied device name becomes a new random name after a reload. Done, stories build, Task F5.
-    - TXLIST-17.4: rows a sync brings in do not appear on an open Transactions page. Stories build, Task F11.
-    - TZ-04.7: the Journeys tab's current-journey bar is not re-read at midnight. Stories build, Task F1.
-    - RATES-08.4: the Transactions list never retries a failed rate download while open; the Accounts page retries on reconnect. Stories build, Task F4.
-    - PILE-08.10 (call): no Spread when the budget has no later period. Stories build, Task F7.
-    - STMT-05.8 (call, follows Pavel's CSV answer): a PDF or savings row missing only an optional field is named as unreadable while the rest is read. Stories build, Task F9.
-    - MATCH-14.11 (call): examples respect a merchant's automatic matching being off. Stories build, Task F10.
+    - TXLIST-17.4: rows a sync brings in do not appear on an open Transactions page. Done, stories build, Task F11.
+    - TZ-04.7: the Journeys tab's current-journey bar is not re-read at midnight. Done, stories build, Task F1.
+    - RATES-08.4: the Transactions list never retries a failed rate download while open; the Accounts page retries on reconnect. Done, stories build, Task F4.
+    - PILE-08.10 (call): no Spread when the budget has no later period. Done, stories build, Task F7.
+    - STMT-05.8 (call, follows Pavel's CSV answer): a PDF or savings row missing only an optional field is named as unreadable while the rest is read. Done, stories build, Task F9.
+    - MATCH-14.11 (call): examples respect a merchant's automatic matching being off. Done, stories build, Task F10.
     - SYNC-01.13, SYNC-10.3/10.4, SYNC-06.8 (calls): the unmasked-lines note under every provider; the sync summary says when a sync ran without a base, when the remote went back in history, and which edit lost a conflict. SYNC-01.13: done, stories build, Task F5. SYNC-10.3, SYNC-10.4 and SYNC-06.8: parked with the sync history page (below).
-  - Test setup: the unit suite runs in the machine's zone. Under Asia/Tbilisi, America/New_York and Pacific/Kiritimati, 5 tests that assume Berlin fail; no app bug showed. Pin `TZ` for the suite, make those tests choose their "other" zone per run, and add a run of the zone-sensitive specs under several zones. TZ coverage lists the cross-zone cases with no test. Stories build: Task T1 (the pin, the six tests the night's runs showed, `test:zones`), Task J2 (the cross-zone journeys).
+  - Test setup (built by the stories build, Task T1, 0cfb81b: the `TZ` pin in `vitest.config.ts` and `scripts/test-zones.mjs`): the unit suite ran in the machine's zone. Under Asia/Tbilisi, America/New_York and Pacific/Kiritimati, 5 tests that assume Berlin fail; no app bug showed. Pin `TZ` for the suite, make those tests choose their "other" zone per run, and add a run of the zone-sensitive specs under several zones. TZ coverage lists the cross-zone cases with no test. Done, stories build: Task T1 (the pin, the six tests the night's runs showed, `test:zones`), Task J2 (the cross-zone journeys).
   - Small open task, test timing (stories build, wave 1 merges; each passes alone): `TransactionDialog.spec.ts` "offers to create the new merchant, unticked" failed under load 3 times (F1 re-review probe, F4 fix run, F4 merge gate); `BudgetView.spec.ts` "names the budget on a phone too…" (5304 ms) and "a budget's page links back to Budgets with its date" failed once at the T2 merge. Look at their timing.
   - Small open task, clock flake: in the post-wave `test-zones.mjs --all` run, `AccountsView.spec.ts` and `TransactionsView.spec.ts` failed 8 tests under Pacific/Kiritimati when the wall clock crossed that zone's midnight mid-run (they pass alone). A repeat at another hour tells a clock flake from a real one; a test that reads "today" twice is a small fix.
   - Calls for Pavel on this: see the night report linked in docs/plans/2026-12-09-testing-design.md §7.
+- Deferred minors from the stories build (2026-12-10; the final review's triage, `progress.md` of the build's workspace has each line; nothing here changes a rule, and none is a known defect of a story):
+  - Move dialog [src/components/budgets]: the note has no `aria-describedby` (the dialog describes itself by the error only), `hasLaterPeriod` runs per row on each render, and the `sharePeriods` test in `spreadForm.spec.ts` has no rule ID in its title; the missing `aria-describedby` matters a little more now that the note shows more often.
+  - Statement readers [src/import]: two checks are coupled to strings (`unreadRows.ts`, `revolutSavings.ts`), and a PDF with every row left out is read with no lines and a note while a savings file in that state is refused, a call to decide.
+  - Escape handling in selects [src/composables/selectEscape.ts]: the popover test also passes with the old `[role="dialog"]` guard, and MultiSelect, AutoComplete and TreeSelect are not covered by the Escape handling.
+  - Jump to a date [src/components/transactions]: the calendar opens on the current month, not on the typed day's, because the field's model updates on commit.
+  - Jump to a date [src/components/transactions]: a keyboard-only close of the panel (Shift+Tab to Filter, Enter) drops a typed day, and PrimeVue's calendar leaves one keydown listener behind when it unmounts while open.
+  - Rates for a pair [src/components/transactions]: a pair holding only an earlier day's rate, and a partly written batch's resolved pair, are asked again on each `online`.
+  - Undo toasts [src/views/TransactionsView.vue]: the newest toast is wider (the key hint), so stacked toasts have ragged right edges at PC width, and re-deleting an id with a live entry has no test; since F11, another tab's merge can bring a deleted row back onto the open list while its toast still says "Transaction deleted", and Undo is then a no-op and the toast goes (nothing is lost, but this case has no test).
+  - Income-flag change [src/components/tags/TagEditDialog.vue]: a Keep refused on a name clash still saves the flag, because the save path makes two writes; Keep is offered only when the flag changes no closed period, so the stray save alters no past.
+  - Playwright helpers [e2e/helpers.ts]: the category step's `expect().toPass` retry can mask a failure for up to 30 s with no log, and TagPicker's focus-browse search may race the typed query's search (test timing or a real autocomplete race, for a UX sweep).
+  - Sync settings [src/views/SettingsView.vue]: typing a token and then clicking a provider radio under refused storage moves the one message under the radios while the token field empties.
+  - Sync refresh [src/syncRefresh.ts]: the entry chunk grew by 9 KB (it pulls the accounts, tags, currency-formats and transactions stores), and a receiving tab's budgets load can come before the merging tab's `budget_counts` rewrite, which differs only in the stamps.
+  - Settings after a sync [src/views/SettingsView.vue]: a receiving tab's Settings page keeps its last-known state and last sync outcome after another tab's sync, which TXLIST-17.4 does not cover (it covers rows).
+  - Import page [src/views/ImportView.vue, src/stores/importReview.ts]: a failed Import's counts are said twice on the page (ruling I6's known cost), the phone layout of the failed-Import section was never looked at, Save now's clearing of `failed_import` and the cross-tab read have no tests of their own, and with seen-before lines staged a held-back Import still replaces the failed record.
+  - Import page [src/stores/importReview.ts]: `discard()` leaves `store.undoError` set, which the page hides through `dismissedError`.
+  - Playwright suite [e2e/]: `helpers.ts` carries an unrelated Prettier reflow of P1 code, `helpersUnit.spec.ts` is outside its task's file list and one title starts with "P1" (not an area prefix, so nothing reads it as an ID), journey 2's final `toBeHidden` could pass trivially, and ESLint reports one warning in `fixture.spec.ts`.
+  - Tag tool [scripts/stories/tag-tests.mjs]: the tool ignores citations with no quoted title (13 were left, reasons in G1's report).
+  - Import tests [src/import]: the TZ-12.4 tag on the "journey with no start" test is loose, TZ-04.1 on the Later-bar unfold test is weak (the coverage file says partly), and TZ-11.3 on the outlined-Buttons test also covers Download and Remove.
+  - Journey helper [src/test-utils/journey.ts]: with a dialog open, `rowsUnder` searches the whole page (it found the Budget page's row behind the Count-in dialog).
+  - Journey helper [src/test-utils/journey.ts]: `goTo` to the same path with another query reuses the page, so a spec that seeds a tag after the first visit sees a stale tags store; the helper's comment already says to seed before the first `goTo` (final review r2).
+  - Behaviour check [scripts/check-behaviour-change.mjs]: a hook or test that gains a `testInfo` parameter only to set its timeout is charged as a change (it fails safe).
+  - Tag history [src/budgets/tagHistory.ts]: the tag-history question lists only budgets whose closed totals (`by_end`) change, so a budget fed by another budget's carry-over is not named although its closed verdict changes (moves, merges and deletes behave the same way, so this predates F6; a candidate is to compare `ledger.result` too; the final review's "Declined to judge", item 1).
 - Parked until after the test framework and the fixes (Pavel, 2026-12-10): designed in [docs/plans/2026-12-10-stories-build-design.md](docs/plans/2026-12-10-stories-build-design.md) §8, his answers in [docs/plans/2026-12-10-stories-build-decisions.md](docs/plans/2026-12-10-stories-build-decisions.md).
   - New features:
     - the home time zone, a Settings selector instead of the hard-coded Berlin;
