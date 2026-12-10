@@ -15,6 +15,8 @@ interface DayState {
   pending: Pair[]
   /** Pairs whose last ensure threw or wrote nothing: asked again when the browser comes back online. */
   unresolved: Pair[]
+  /** Pairs asked for again on `online` and still without the day's rate: not asked a second time (RATES-08.4, once per visit). */
+  retried: Set<string>
   /** Whether the day holds a slot (queued or running). */
   queued: boolean
 }
@@ -73,18 +75,30 @@ export function useDayRates(): {
       try {
         const written = await getRateService().ensure(day, pairs)
         if (written > 0 && !disposed) await load(day)
-        // `ensure` counts the rows it wrote, and writes none for a pair that already holds its
-        // rate: so a pair is resolved when the day's table holds a rate dated that day.
-        if (!disposed) {
-          const table = tableFor(day)
-          for (const pair of pairs) {
-            if (table.source(pair[0], pair[1])?.date !== day) state.unresolved.push(pair)
-          }
-        }
       } catch (e) {
-        state.unresolved.push(...pairs)
         console.warn(`Could not resolve the exchange rates for ${day}.`, e)
+        // A batch can write some pairs before it throws: what the table now holds counts.
+        if (!disposed) await load(day)
+        if (!disposed) settle(day, state, pairs, true)
+        continue
       }
+      // `ensure` counts the rows it wrote, and writes none for a pair that already holds its
+      // rate: so a pair is resolved when the day's table holds a rate dated that day.
+      if (!disposed) settle(day, state, pairs, false)
+    }
+  }
+
+  /**
+   * Sorts the pairs just ensured: one holding a rate dated the day is resolved. Another is
+   * unresolved, asked again on `online`, unless that ask on `online` already gave no rate of the
+   * day without failing: it is not asked a third time (`failed` is a throw, which asks again).
+   */
+  function settle(day: string, state: DayState, pairs: Pairs, failed: boolean): void {
+    const table = tableFor(day)
+    for (const pair of pairs) {
+      if (table.source(pair[0], pair[1])?.date === day) continue
+      if (!failed && state.retried.has(`${pair[0]}|${pair[1]}`)) continue
+      state.unresolved.push(pair)
     }
   }
 
@@ -116,7 +130,10 @@ export function useDayRates(): {
     getRateService().forgetFailures()
     for (const [day, state] of days) {
       const again = state.unresolved.splice(0)
-      for (const pair of again) state.seen.delete(`${pair[0]}|${pair[1]}`)
+      for (const pair of again) {
+        state.seen.delete(`${pair[0]}|${pair[1]}`)
+        state.retried.add(`${pair[0]}|${pair[1]}`)
+      }
       if (again.length > 0) add(day, state, again, Promise.resolve())
     }
   }
@@ -128,7 +145,7 @@ export function useDayRates(): {
     let state = days.get(day)
     const isNew = !state
     if (!state) {
-      state = { seen: new Set(), pending: [], unresolved: [], queued: false }
+      state = { seen: new Set(), pending: [], unresolved: [], retried: new Set(), queued: false }
       days.set(day, state)
     }
     add(day, state, pairs, isNew ? load(day) : Promise.resolve())

@@ -1,7 +1,7 @@
 import { categoryOptionName, expect, stubGitHubAnswer, test } from './helpers'
 
 // Pure checks of the helpers' own matching rules: no page is used.
-test('P1 the category option match takes "Food" and refuses "Food & Drinks" for "Food"', () => {
+test('the category option match takes "Food" and refuses "Food & Drinks" for "Food"', () => {
   const food = categoryOptionName('Food')
   expect(food.test('Food')).toBe(true)
   expect(food.test('Food, Groceries')).toBe(true)

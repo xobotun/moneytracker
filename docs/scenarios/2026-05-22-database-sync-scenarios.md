@@ -169,18 +169,36 @@ merge, in the same transaction, `repairTags` mends them in this order:
 2. **References to merged tags** move to the end of each merge chain (transactions, accounts, the details
    tables, child tags, and the budgets' and named periods' histories: rules, salary rules, a journey period's
    journey). No timestamp is bumped.
-3. **Categories in use** are restored: a deleted, unmerged category that a live transaction uses comes back from
-   the side where it was live (or as its tombstone, when no side had it live), stamped
-   `max(deleted_at_utc + 1 ms, that row's updated_at_utc)`. Reported as `delete-undone`.
+3. **Deletes undone.** A deleted, unmerged category that a live transaction uses comes back from the side where
+   it was live (or as its tombstone, when no side had it live): a category in use cannot be deleted on a device. A
+   deleted, unmerged merchant, place or journey comes back the same way only when a live transaction uses it (as
+   its merchant, place or journey, after step 2's redirect) that the side holding its tombstone did not have, live
+   with that reference, before the merge. `mergeDatabases` reads each side's live uses of what it holds deleted
+   before the tables merge. One deleted with its uses in view stays deleted (its rows keep it, hidden), and so
+   does one that both sides hold deleted. Stamped `max(deleted_at_utc + 1 ms, that row's updated_at_utc)`.
+   Reported as `delete-undone`.
 4. **Children of deleted or merged tags** are lifted to the nearest live ancestor, or to the top level. No
    timestamp is bumped.
 5. **Parent loops** are undone at the tag moved last (the greatest `moved_at_utc`, which only the user's moves
    set; ties: the greatest id): it goes back to its parent on the other side, or to the top level, and its
    `updated_at_utc` is bumped to now. Reported as `loop-undone`.
 
-The stamps of steps 1 and 3 come from the rows, not the clock, and steps 2 and 4 keep timestamps, so every
-device that meets the same state writes the same rows — including a device that restores another device's
-restore again.
+After `repairTags`, and before the balances are rebuilt, `repairAccounts` restores accounts by the rule of step
+3's merchants: a deleted account that a live transaction (from or to) or a live balance correction uses, which the
+side holding its tombstone did not have before the merge, comes back as the live side had it, with the same stamp,
+reported as `delete-undone` on `accounts`. Its balance is then rebuilt with those rows. A device refuses to delete
+an account in use, so in practice every such use came from the other side.
+
+Only the device whose merge brings a tombstone and an unseen use together restores and reports it. The other
+device takes the restored row by change detection (its tombstone is unchanged against its base) and reports
+nothing, so the deleting device sees no report when it synced its delete before the other device synced its use.
+When the restoring device's upload loses a race with another device's sync, the retry finds the row already live
+and reports nothing: the restore is reported only if the racing device's own merge restored the row too, and
+otherwise on no device. A restored account's plain tags follow step 2's redirect, as a restored tag's parent does.
+
+The stamps of steps 1 and 3 and of `repairAccounts` come from the rows, not the clock, and steps 2 and 4 keep
+timestamps, so every device that meets the same state writes the same rows — including a device that restores
+another device's restore again.
 
 # Abstract sync provider API
 

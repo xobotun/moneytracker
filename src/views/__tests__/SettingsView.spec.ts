@@ -9,7 +9,7 @@ import { optionsOf, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
-import { setDeviceName } from '@/sync/localState'
+import { saveLastKnownRemoteState, saveSyncError, setDeviceName } from '@/sync/localState'
 import { readSchemaVersion } from '@/sync/schemaVersion'
 import SettingsView from '../SettingsView.vue'
 
@@ -340,6 +340,81 @@ describe('SettingsView', () => {
       expect(wrapper.findAll('p[role="alert"]').map((a) => a.text())).toEqual([REFUSED])
     } finally {
       restore()
+    }
+  })
+
+  it('SYNC-01.11 a refused pick of the provider with a token typed shows one message under the choice and the token field goes back to what is stored', async () => {
+    wrapper = mountSettings()
+    const token = wrapper.find<HTMLInputElement>('#gh-token')
+    await token.setValue('ghp_typed')
+    const restore = refuseWrites()
+    try {
+      await wrapper.find('#provider-github').trigger('change')
+      await flushPromises()
+
+      // Calls 46 and 52 of the first part: the stored values come back, the one message sits under the Active choice.
+      expect(token.element.value).toBe('')
+      const alert = wrapper.find('p[role="alert"]').element
+      expect(alert.textContent!.trim()).toBe(REFUSED)
+      expect(alert.previousElementSibling!.contains(wrapper.find('#provider-github').element)).toBe(
+        true,
+      )
+      expect(wrapper.findAll('p[role="alert"]').map((a) => a.text())).toEqual([REFUSED])
+    } finally {
+      restore()
+    }
+  })
+
+  it("TXLIST-17.4 the Settings page of a receiving tab shows the state and the error another tab wrote, even when that tab's upload failed", async () => {
+    const channels: BroadcastChannel[] = []
+    class Loop {
+      onmessage: ((e: MessageEvent) => void) | null = null
+      constructor() {
+        channels.push(this as unknown as BroadcastChannel)
+      }
+      addEventListener(_t: string, fn: (e: MessageEvent) => void) {
+        this.onmessage = fn
+      }
+      removeEventListener() {
+        this.onmessage = null
+      }
+      postMessage(data: unknown) {
+        for (const c of channels as unknown as Loop[])
+          if (c !== this) c.onmessage?.({ data } as MessageEvent)
+      }
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', Loop)
+    try {
+      wrapper = mount(SettingsView, {
+        global: {
+          plugins: [PrimeVue],
+          stubs: { BaseCurrencySetting: true, BudgetSettingsSection: true },
+        },
+      })
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('phone-of-another-tab')
+      // The other tab's sync merged, its upload failed: it wrote both and announced.
+      saveLastKnownRemoteState({
+        device: 'phone-of-another-tab',
+        uploadedAtUtc: '2026-06-01T00:00:00.000Z',
+        hash: 'abcdef123456',
+      })
+      saveSyncError({ atUtc: '2026-06-01T00:00:01.000Z', message: 'upload refused by the remote' })
+      // A second instance stands for the other tab: its own post reaches the page's channel.
+      const other = new Loop()
+      other.postMessage({ merged: true })
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('phone-of-another-tab')
+      expect(wrapper.text()).toContain('upload refused by the remote')
+    } finally {
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        matches: false,
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
     }
   })
 

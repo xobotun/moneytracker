@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { settings, tagRule } from '@/budgets/__tests__/fixtures'
 import type { Database, SqlExecutor } from '../../db/Database'
-import type { SyncRow } from '../types'
+import type { SyncRow, Uses } from '../types'
+import type { TagKind } from '../../db/types'
 import { readRows } from '../rows'
 import { repairTags, type TagSnapshot } from '../repairTags'
 import { newMigratedDb, seedTag } from './helpers'
@@ -25,10 +26,11 @@ describe('repairTags', () => {
     await db.close()
   })
 
-  /** A category tag, live unless `deleted`; `moved` defaults to `updated` (the last change was a move). */
+  /** A tag (a category unless `kind`), live unless `deleted`; `moved` defaults to `updated` (the last change was a move). */
   async function tag(
     id: string,
     opts: {
+      kind?: TagKind
       parent?: string
       updated?: string
       moved?: string
@@ -42,7 +44,7 @@ describe('repairTags', () => {
     await seedTag(db, {
       id,
       name: id,
-      kind: 'category',
+      kind: opts.kind ?? 'category',
       parentId: opts.parent ?? null,
       mergedIntoId: opts.mergedInto ?? null,
       created: CUT,
@@ -55,20 +57,29 @@ describe('repairTags', () => {
 
   async function txn(
     id: string,
-    opts: { tags?: unknown; categories?: unknown; merchant?: string; deleted?: string } = {},
+    opts: {
+      tags?: unknown
+      categories?: unknown
+      merchant?: string
+      location?: string
+      journey?: string
+      deleted?: string
+    } = {},
   ): Promise<void> {
     await db.run(
       `INSERT INTO transactions (id, amount_value__from, amount_scale__from, amount_currency__from,
          amount_value__to, amount_scale__to, amount_currency__to,
          transaction_at_local, transaction_at_zone, tags, categories, merchant_id,
-         created_at_utc, updated_at_utc, deleted_at_utc)
+         location_id, journey_id, created_at_utc, updated_at_utc, deleted_at_utc)
        VALUES (?, 100, 2, 'EUR', 100, 2, 'EUR', '2026-05-01T09:00:00.000+00:00', 'UTC',
-               ?, ?, ?, ?, ?, ?)`,
+               ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         JSON.stringify(opts.tags ?? []),
         JSON.stringify(opts.categories ?? []),
         opts.merchant ?? null,
+        opts.location ?? null,
+        opts.journey ?? null,
         CUT,
         opts.deleted ?? CUT,
         opts.deleted ?? null,
@@ -99,8 +110,25 @@ describe('repairTags', () => {
     return map
   }
 
-  const repair = (local: TagSnapshot, remote: TagSnapshot) =>
-    db.transaction((tx) => repairTags(tx, { local, remote }))
+  /** The live uses a side had of the tags it held deleted: tag id → transaction ids. */
+  type UseList = Record<string, string[]>
+
+  const usesOf = (list: UseList = {}): Uses =>
+    new Map(
+      Object.entries(list).map(([id, users]) => [id, new Set(users.map((t) => `transactions:${t}`))]),
+    )
+
+  const repair = (
+    local: TagSnapshot,
+    remote: TagSnapshot,
+    uses: { local?: UseList; remote?: UseList } = {},
+  ) =>
+    db.transaction((tx) =>
+      repairTags(tx, {
+        local: { tags: local, tagUses: usesOf(uses.local) },
+        remote: { tags: remote, tagUses: usesOf(uses.remote) },
+      }),
+    )
 
   const tagRow = async (id: string) => (await db.exec('SELECT * FROM tags WHERE id = ?', [id]))[0]!
 
@@ -359,7 +387,8 @@ describe('repairTags', () => {
         },
       })
       const snapshot = await side()
-      await db.transaction((tx) => repairTags(counted(tx), { local: snapshot, remote: snapshot }))
+      const sides = { tags: snapshot, tagUses: usesOf() }
+      await db.transaction((tx) => repairTags(counted(tx), { local: sides, remote: sides }))
       const rows = await db.exec<{ tags: string }>('SELECT tags FROM transactions')
       expect(rows.every((r) => r.tags === '["target"]')).toBe(true)
       return statements
@@ -565,6 +594,274 @@ describe('repairTags', () => {
         'SELECT id FROM tags WHERE deleted_at_utc IS NOT NULL ORDER BY id',
       )
       expect(deleted.map((r) => r.id)).toEqual(['malformed', 'merged', 'plain', 'usedByDeleted'])
+    })
+  })
+
+  // TAGS-07.7 (ruling B2): unlike a category, a merchant, place or journey may
+  // be deleted while transactions use it (TAGS-07.1); they keep it, hidden
+  // (TAGS-07.2). The sync brings one back only for a use that the side
+  // holding its tombstone did not have, live, before the merge.
+  describe('a deleted merchant, place or journey that a live transaction uses', () => {
+    const KINDS = [
+      ['merchant', 'merchant'],
+      ['place', 'location'],
+      ['journey', 'journey'],
+    ] as const
+    const useOf = (kind: TagKind, id: string) =>
+      kind === 'merchant' ? { merchant: id } : kind === 'location' ? { location: id } : { journey: id }
+
+    it.each(KINDS)(
+      'TAGS-07.7 SYNC-07.3 restores a %s deleted on one side that the other side recorded a row with, as the live side had it, and reports it',
+      async (_name, kind) => {
+        await tag('it', { kind, deleted: T1 })
+        await txn('t1', useOf(kind, 'it'))
+        // This device recorded t1 with it (renamed before the other device's
+        // delete); the other device deleted it, and never had t1.
+        const local = await side({ it: { deleted_at_utc: null, name: 'Renamed', updated_at_utc: CUT } })
+        const remote = await side()
+
+        const conflicts = await repair(local, remote)
+
+        expect(await tagRow('it')).toMatchObject({
+          kind,
+          name: 'Renamed',
+          deleted_at_utc: null,
+          merged_into_id: null,
+          updated_at_utc: '2026-05-05T00:00:00.001Z',
+        })
+        expect(conflicts).toEqual([
+          {
+            table: 'tags',
+            primaryKey: 'it',
+            local: local.get('it'),
+            remote: remote.get('it'),
+            winner: 'local',
+            resolution: 'delete-undone',
+          },
+        ])
+      },
+    )
+
+    it('TAGS-07.7 keeps the live row’s own time when that is later than the delete', async () => {
+      await tag('cafe', { kind: 'merchant', deleted: T1 })
+      await txn('t1', { merchant: 'cafe' })
+      const remote = await side({ cafe: { deleted_at_utc: null, name: 'Café', updated_at_utc: T2 } })
+
+      const conflicts = await repair(await side(), remote)
+
+      expect(await tagRow('cafe')).toMatchObject({ name: 'Café', deleted_at_utc: null, updated_at_utc: T2 })
+      expect(conflicts).toEqual([
+        expect.objectContaining({ primaryKey: 'cafe', winner: 'remote', resolution: 'delete-undone' }),
+      ])
+    })
+
+    it('TAGS-07.7 leaves a merchant deleted when the other side’s row with it was deleted too', async () => {
+      await tag('cafe', { kind: 'merchant', deleted: T1 })
+      await txn('t1', { merchant: 'cafe', deleted: T2 })
+      const local = await side({ cafe: { deleted_at_utc: null, updated_at_utc: CUT } })
+      const before = db.mutationCounter
+
+      expect(await repair(local, await side())).toEqual([])
+      expect(await tagRow('cafe')).toMatchObject({ deleted_at_utc: T1 })
+      expect(db.mutationCounter).toBe(before)
+    })
+
+    it.each(KINDS)(
+      'TAGS-07.7 leaves a %s deleted when the deleting side had every live use in view (a delete in use, as TAGS-07.1 allows)',
+      async (_name, kind) => {
+        // Deleted on the other device while t1, t2 and t3 used it there: the
+        // rows keep it, hidden (TAGS-07.2).
+        await tag('it', { kind, deleted: T1 })
+        for (const t of ['t1', 't2', 't3']) await txn(t, useOf(kind, 'it'))
+        const local = await side({ it: { deleted_at_utc: null, updated_at_utc: CUT } })
+
+        const conflicts = await repair(local, await side(), {
+          remote: { it: ['t1', 't2', 't3'] },
+        })
+
+        expect(conflicts).toEqual([])
+        expect(await tagRow('it')).toMatchObject({ deleted_at_utc: T1 })
+      },
+    )
+
+    it('TAGS-07.7 restores a merchant when one use is unseen by the deleting side, though it saw the others', async () => {
+      await tag('cafe', { kind: 'merchant', deleted: T1 })
+      for (const t of ['t1', 't2', 't3', 't4']) await txn(t, { merchant: 'cafe' })
+      const local = await side({ cafe: { deleted_at_utc: null, updated_at_utc: CUT } })
+
+      const conflicts = await repair(local, await side(), { remote: { cafe: ['t1', 't2', 't3'] } })
+
+      expect(await tagRow('cafe')).toMatchObject({ deleted_at_utc: null })
+      expect(conflicts).toEqual([
+        expect.objectContaining({ primaryKey: 'cafe', winner: 'local', resolution: 'delete-undone' }),
+      ])
+    })
+
+    it('TAGS-07.7 counts a use the deleting side had on another merchant as unseen', async () => {
+      // The deleting side had t1 live, but with another merchant: the other
+      // side moved it onto the deleted one.
+      await tag('cafe', { kind: 'merchant', deleted: T1 })
+      await tag('bar', { kind: 'merchant' })
+      await txn('t1', { merchant: 'cafe' })
+      const local = await side({ cafe: { deleted_at_utc: null, updated_at_utc: CUT } })
+
+      const conflicts = await repair(local, await side(), { remote: {} })
+
+      expect(await tagRow('cafe')).toMatchObject({ deleted_at_utc: null })
+      expect(conflicts).toEqual([expect.objectContaining({ primaryKey: 'cafe' })])
+    })
+
+    it('TAGS-07.7 restores a merchant deleted on one side when the other side merged a merchant in use into it', async () => {
+      // This device merged X into Y; the other device, where t1 used X, deleted Y.
+      await tag('y', { kind: 'merchant', deleted: T2 })
+      await tag('x', { kind: 'merchant', mergedInto: 'y', deleted: T1 })
+      await txn('t1', { merchant: 'x' })
+      const local = await side({ y: { deleted_at_utc: null, updated_at_utc: CUT } })
+      const remote = await side({ x: { merged_into_id: null, deleted_at_utc: null, updated_at_utc: CUT } })
+
+      const conflicts = await repair(local, remote)
+
+      expect((await db.exec("SELECT merchant_id FROM transactions WHERE id = 't1'"))[0]).toEqual({
+        merchant_id: 'y',
+      })
+      expect(await tagRow('y')).toMatchObject({
+        deleted_at_utc: null,
+        updated_at_utc: '2026-05-06T00:00:00.001Z',
+      })
+      expect(conflicts).toEqual([
+        expect.objectContaining({ primaryKey: 'y', winner: 'local', resolution: 'delete-undone' }),
+      ])
+    })
+
+    it('TAGS-07.7 SYNC-07.2 moves a row on a merged merchant to the merge target and restores nothing', async () => {
+      await tag('target', { kind: 'merchant' })
+      await tag('old', { kind: 'merchant', mergedInto: 'target', deleted: T1 })
+      await txn('t1', { merchant: 'old' })
+      const local = await side({ old: { merged_into_id: null, deleted_at_utc: null, updated_at_utc: CUT } })
+
+      expect(await repair(local, await side())).toEqual([])
+      expect((await db.exec("SELECT merchant_id FROM transactions WHERE id = 't1'"))[0]).toEqual({
+        merchant_id: 'target',
+      })
+      expect(await tagRow('old')).toMatchObject({ merged_into_id: 'target', deleted_at_utc: T1 })
+    })
+
+    it('TAGS-07.7 restores a place whose linked merchant stays deleted when no live row uses that merchant', async () => {
+      await tag('shop', { kind: 'merchant', deleted: T1 })
+      await tag('alex', { kind: 'location', deleted: T1 })
+      await db.run(
+        `INSERT INTO location_details (tag_id, merchant_id, created_at_utc, updated_at_utc)
+         VALUES ('alex', 'shop', ?, ?)`,
+        [CUT, CUT],
+      )
+      await txn('t1', { location: 'alex' })
+      const local = await side({
+        shop: { deleted_at_utc: null, updated_at_utc: CUT },
+        alex: { deleted_at_utc: null, updated_at_utc: CUT },
+      })
+
+      const conflicts = await repair(local, await side())
+
+      expect(await tagRow('alex')).toMatchObject({ deleted_at_utc: null })
+      expect(await tagRow('shop')).toMatchObject({ deleted_at_utc: T1 })
+      expect((await db.exec('SELECT merchant_id FROM location_details'))[0]).toEqual({
+        merchant_id: 'shop',
+      })
+      expect(conflicts.map((c) => c.primaryKey)).toEqual(['alex'])
+    })
+
+    it('TAGS-07.7 leaves deleted a merchant or journey named only by an import rule, a journey period or a budget’s rule', async () => {
+      const T0 = '2026-04-01T00:00:00.000Z'
+      await tag('ruleShop', { kind: 'merchant', deleted: T1 })
+      await tag('budgetShop', { kind: 'merchant', deleted: T1 })
+      await tag('trip', { kind: 'journey', deleted: T1 })
+      await db.run(
+        `INSERT INTO import_rules (id, source, account_id, pattern, outcome,
+                                   created_at_utc, updated_at_utc)
+         VALUES ('rule', NULL, NULL, '{"type":"fee"}', '{"merchant_id":"ruleShop"}', ?, ?)`,
+        [T0, T0],
+      )
+      await db.run(
+        `INSERT INTO budgets (id, name, history, created_at_utc, updated_at_utc)
+         VALUES ('food', 'Food', ?, ?, ?)`,
+        [
+          JSON.stringify([
+            {
+              from: '2026-04-01',
+              set: {
+                ...settings({ rule: tagRule('budgetShop') }),
+                counting: true,
+                group_id: null,
+                place: null,
+              },
+            },
+          ]),
+          T0,
+          T0,
+        ],
+      )
+      await db.run(
+        `INSERT INTO budget_periods (id, name, history, created_at_utc, updated_at_utc)
+         VALUES ('tripPeriod', 'Trip', ?, ?, ?)`,
+        [JSON.stringify([{ from: '2026-04-01', set: { kind: 'journey', journey_id: 'trip' } }]), T0, T0],
+      )
+      const local = await side({
+        ruleShop: { deleted_at_utc: null, updated_at_utc: CUT },
+        budgetShop: { deleted_at_utc: null, updated_at_utc: CUT },
+        trip: { deleted_at_utc: null, updated_at_utc: CUT },
+      })
+
+      expect(await repair(local, await side())).toEqual([])
+      const deleted = await db.exec<{ id: string }>(
+        'SELECT id FROM tags WHERE deleted_at_utc IS NOT NULL ORDER BY id',
+      )
+      expect(deleted.map((r) => r.id)).toEqual(['budgetShop', 'ruleShop', 'trip'])
+    })
+
+    it('TAGS-07.7 brings a restored merchant back under its parent’s nearest live ancestor, or at the top level', async () => {
+      await tag('root', { kind: 'merchant' })
+      await tag('mid', { kind: 'merchant', parent: 'root', deleted: T1 })
+      await tag('leaf', { kind: 'merchant', parent: 'mid', deleted: T1 })
+      await tag('gone', { kind: 'merchant', deleted: T1 })
+      await tag('orphan', { kind: 'merchant', parent: 'gone', deleted: T1 })
+      await txn('t1', { merchant: 'leaf' })
+      await txn('t2', { merchant: 'orphan' })
+      const local = await side({
+        mid: { deleted_at_utc: null, updated_at_utc: CUT },
+        leaf: { deleted_at_utc: null, updated_at_utc: CUT },
+        gone: { deleted_at_utc: null, updated_at_utc: CUT },
+        orphan: { deleted_at_utc: null, updated_at_utc: CUT },
+      })
+
+      const conflicts = await repair(local, await side())
+
+      expect(await tagRow('leaf')).toMatchObject({ deleted_at_utc: null, parent_id: 'root' })
+      expect(await tagRow('orphan')).toMatchObject({ deleted_at_utc: null, parent_id: null })
+      expect(await tagRow('mid')).toMatchObject({ deleted_at_utc: T1 })
+      expect(await tagRow('gone')).toMatchObject({ deleted_at_utc: T1 })
+      expect(conflicts.map((c) => c.primaryKey).sort()).toEqual(['leaf', 'orphan'])
+    })
+
+    it('TAGS-07.7 leaves a merchant deleted when both sides held its tombstone, though a live row uses it', async () => {
+      // A limit: no side used it live unseen (t1 came from a third device, or
+      // the side that recorded it deleted the merchant later).
+      await tag('cafe', { kind: 'merchant', deleted: T1 })
+      await txn('t1', { merchant: 'cafe' })
+      const local = await side({ cafe: { deleted_at_utc: T2, updated_at_utc: T2 } })
+
+      expect(await repair(local, await side(), { local: { cafe: ['t1'] } })).toEqual([])
+      expect(await tagRow('cafe')).toMatchObject({ deleted_at_utc: T1 })
+    })
+
+    it('TAGS-07.7 leaves a merchant deleted when the deleting side undid a row’s delete after it', async () => {
+      // A limit: on the other device t1 was deleted, then the merchant, then
+      // t1's delete was undone — that device had the use in view.
+      await tag('cafe', { kind: 'merchant', deleted: T1 })
+      await txn('t1', { merchant: 'cafe' })
+      const local = await side({ cafe: { deleted_at_utc: null, updated_at_utc: CUT } })
+
+      expect(await repair(local, await side(), { remote: { cafe: ['t1'] } })).toEqual([])
+      expect(await tagRow('cafe')).toMatchObject({ deleted_at_utc: T1 })
     })
   })
 

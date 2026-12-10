@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { tagTests } from '../stories/tag-tests.mjs'
+import { formatResult, tagTests } from '../stories/tag-tests.mjs'
 
 const made: string[] = []
 afterEach(() => {
@@ -186,6 +186,27 @@ describe('tag-tests', () => {
     expect(r.tagged).toBe(0)
     expect(r.notFound).toEqual([])
     expect(read(root)).toBe(`it('does a', () => {})\n`)
+  })
+
+  it('lists a citation with no quoted title, with its count, instead of ignoring it', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'tested', '`src/a.spec.ts` (lines 1-2); `src/a.spec.ts:999`, `src/b.spec.ts`'],
+        ['THG-01.2', 'tested', `${cite('does a')}; \`src/b.spec.ts\``],
+      ],
+      `it('does a', () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.untitled).toEqual([
+      { file: 'src/a.spec.ts', text: '(lines 1-2)', rules: ['THG-01.1'] },
+      { file: 'src/a.spec.ts', text: ':999', rules: ['THG-01.1'] },
+      { file: 'src/b.spec.ts', text: '(no title)', rules: ['THG-01.1', 'THG-01.2'] },
+    ])
+    const out = formatResult(r, true)
+    expect(out).toContain('cited without a title: 3')
+    expect(out).toContain('  cited without a title: src/a.spec.ts › (lines 1-2) (THG-01.1)')
+    expect(out).toContain('  cited without a title: src/b.spec.ts › (no title) (THG-01.1 THG-01.2)')
+    expect(r.tagged).toBe(1) // the cited title is still tagged
   })
 
   it('writes the IDs of several citations of one test once, in catalogue order, single-spaced', () => {

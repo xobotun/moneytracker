@@ -29,8 +29,11 @@ export interface RemoteState {
 /**
  * How a row-level conflict was resolved. `loop-undone`: the merge combined two
  * changes into a parent loop or a merge cycle of tags, and the later change
- * was undone. `delete-undone`: the merge left a live transaction on a deleted
- * category, and the category's delete was undone (see `repairTags`).
+ * was undone. `delete-undone`: a delete was undone after the merge — of a
+ * category a live transaction uses (see `repairTags`), or of an account,
+ * merchant, place or journey that a live transaction (for an account, also a
+ * live balance correction) uses which the side holding the tombstone did not
+ * have before the merge (`repairTags`, `repairAccounts`).
  */
 export type ConflictResolution =
   | 'delete-wins'
@@ -41,11 +44,12 @@ export type ConflictResolution =
 
 /**
  * A row changed on both sides since the two sides last agreed (the base, or
- * the cutoff when there is none), or a tag whose change the post-merge repair
- * undid. `local` / `remote` are the row as each side had it before the merge
- * — an empty object when a side lacked it (only a repair can involve such a
- * row). `winner` is the side whose version was kept; for `loop-undone` and
- * `delete-undone`, the side whose parent or liveness the tag went back to.
+ * the cutoff when there is none), or a tag or an account whose change a
+ * post-merge repair undid. `local` / `remote` are the row as each side had it
+ * before the merge — an empty object when a side lacked it (only a repair can
+ * involve such a row). `winner` is the side whose version was kept; for
+ * `loop-undone` and `delete-undone`, the side whose parent or liveness the
+ * row went back to.
  */
 export interface SyncConflict {
   table: string
@@ -54,6 +58,28 @@ export interface SyncConflict {
   remote: SyncRow
   winner: 'local' | 'remote'
   resolution: ConflictResolution
+}
+
+/**
+ * The live rows that use something deleted, on one database: the deleted
+ * row's id → its users, each as `<table>:<id>` (a transaction's merchant,
+ * place, journey or account; a balance correction's account).
+ */
+export type Uses = ReadonlyMap<string, ReadonlySet<string>>
+
+/**
+ * What one side of a merge had before it, for the repairs after it: its
+ * `tags` and `accounts` rows by id, and the live uses it had of the ones it
+ * held deleted. A deleted account, merchant, place or journey comes back only
+ * for a use the side holding its tombstone did not have.
+ */
+export interface MergeSide {
+  tags: ReadonlyMap<string, SyncRow>
+  accounts: ReadonlyMap<string, SyncRow>
+  /** Of its deleted merchants, places and journeys. */
+  tagUses: Uses
+  /** Of its deleted accounts. */
+  accountUses: Uses
 }
 
 /** Outcome of a sync run, surfaced to the caller (UI lands in the follow-up plan). */

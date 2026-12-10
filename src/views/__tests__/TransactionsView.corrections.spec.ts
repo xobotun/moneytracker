@@ -171,9 +171,9 @@ describe('TransactionsView: balance corrections', () => {
     const correct = document.querySelector<HTMLButtonElement>(
       '[data-statement-header] [data-correct-balance]',
     )!
-    expect(correct.querySelector('.pi-bullseye')).not.toBeNull()
+    expect(correct.querySelector('.pi-check-circle')).not.toBeNull()
     expect(
-      document.querySelector('[data-account-balance] [data-correct-balance] .pi-bullseye'),
+      document.querySelector('[data-account-balance] [data-correct-balance] .pi-check-circle'),
     ).not.toBeNull()
     correct.click()
     await settle()

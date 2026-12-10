@@ -1070,6 +1070,105 @@ test.describe('group', () => {
     expectNeeds(root, ['THG-01.1'], 'hook')
   })
 
+  it('row 46: a Playwright test or hook that gains a testInfo parameter used only for setTimeout needs no record', () => {
+    const before = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+  })
+
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+  })
+})
+`
+    const root = repo({ 'e2e/pw.spec.ts': before })
+    const hooked = before.replace('async ({ page }) => {\n    await page.goto', 'async ({ page }, testInfo) => {\n    testInfo.setTimeout(30_000)\n    await page.goto')
+    const tested = before.replace('async ({ page }) => {\n    await expect', 'async ({ page }, testInfo: TestInfo) => {\n    testInfo.setTimeout(60_000)\n    await expect')
+    expect(hooked).not.toBe(before)
+    expect(tested).not.toBe(before)
+    for (const text of [hooked, tested]) {
+      write(root, { 'e2e/pw.spec.ts': text })
+      expectNoCount(root)
+    }
+    // Any other use of testInfo still counts: in a hook and in a test.
+    write(root, { 'e2e/pw.spec.ts': hooked.replace('    testInfo.setTimeout(30_000)\n', "    testInfo.setTimeout(30_000)\n    testInfo.annotations.push({ type: 'x' })\n") })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+    write(root, { 'e2e/pw.spec.ts': tested.replace('    testInfo.setTimeout(60_000)\n', '    testInfo.setTimeout(60_000)\n    expect(testInfo.retry).toBe(0)\n') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    // A timeout and a skip through testInfo: the skip counts.
+    write(root, { 'e2e/pw.spec.ts': tested.replace('    testInfo.setTimeout(60_000)\n', '    testInfo.setTimeout(60_000)\n    testInfo.skip()\n') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it("row 46: a test's own testInfo timeout, changed or removed, does not count", () => {
+    const pw = `import { expect, test } from './helpers'
+
+test('THG-01.1 opens the page', async ({ page }, testInfo) => {
+  testInfo.setTimeout(30_000)
+  await expect(page).toHaveTitle(/Money/)
+})
+`
+    const root = repo({ 'e2e/pw.spec.ts': pw })
+    for (const text of [
+      pw.replace('30_000', '60_000'),
+      pw.replace('  testInfo.setTimeout(30_000)\n', '').replace('}, testInfo)', '})'),
+    ]) {
+      write(root, { 'e2e/pw.spec.ts': text })
+      expectNoCount(root)
+    }
+  })
+
+  it('row 46: a renamed parameter (info) behaves as testInfo; a destructured fixture plus testInfo used only for slow() needs no record', () => {
+    const base = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+  })
+
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+  })
+})
+`
+    const root = repo({ 'e2e/pw.spec.ts': base })
+    const hook = (decl: string, body: string) =>
+      base.replace('async ({ page }) => {\n    await page.goto', `async ({ page }${decl}) => {\n${body}    await page.goto`)
+    // Renamed: only its timeout, nothing counts; any other use counts.
+    write(root, { 'e2e/pw.spec.ts': hook(', info', '    info.setTimeout(30_000)\n') })
+    expectNoCount(root)
+    write(root, { 'e2e/pw.spec.ts': hook(', info', '    info.setTimeout(30_000)\n    info.skip()\n') })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+    // slow() only, through a destructured first parameter and a second named one.
+    write(root, { 'e2e/pw.spec.ts': hook(', testInfo', '    testInfo.slow()\n') })
+    expectNoCount(root)
+    // The parameter used for the timeout and for something else (a read in an expression) still counts.
+    write(root, { 'e2e/pw.spec.ts': hook(', testInfo', '    testInfo.setTimeout(30_000)\n    await page.goto(testInfo.title)\n') })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+  })
+
+  it('row 47: test.info().skip() and test.fail() in a hook count for the tests it covers', () => {
+    const pw = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+  })
+
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+  })
+})
+`
+    const root = repo({ 'e2e/pw.spec.ts': pw })
+    for (const call of ["test.info().skip(true, 'later')", 'test.fail()']) {
+      write(root, { 'e2e/pw.spec.ts': pw.replace("    await page.goto('/')\n", `    ${call}\n    await page.goto('/')\n`) })
+      expectNeeds(root, ['THG-01.1'], 'hook')
+    }
+  })
+
   it("Playwright's test.slow() and a describe.configure with only timeout or retries do not count", () => {
     const pw = `import { expect, test } from './helpers'
 

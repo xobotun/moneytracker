@@ -89,8 +89,10 @@ describe('the staging database: the import tables', () => {
     await app.init()
     try {
       await runMigrations(app, ALL_MIGRATIONS)
-      const [version] = await app.exec<{ v: number }>('SELECT MAX(version) AS v FROM migrations')
-      expect(version!.v).toBe(10)
+      const versions = await app.exec<{ version: number }>(
+        'SELECT version FROM migrations WHERE version = 10',
+      )
+      expect(versions).toEqual([{ version: 10 }])
       expect(await tables(app)).toEqual([])
     } finally {
       await app.close()

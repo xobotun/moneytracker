@@ -6,6 +6,7 @@ test('fixture: a request that leaves localhost makes the test fail', async ({ pa
   test.fail() // passes only when the fixture's "no refused request" assertion fails the test
   await page.goto('/accounts')
   await page.evaluate(() => fetch('https://example.invalid/leak').catch(() => undefined))
+  await expect(page).toHaveURL(/\/accounts/) // the page stayed; the fixture does the failing
 })
 
 test('fixture: Math.random is seeded, so a new tag looks the same on every run', async ({

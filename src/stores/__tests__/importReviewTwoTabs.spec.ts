@@ -431,6 +431,53 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
   })
 })
 
+describe('a failed Import across two tabs (STAGE-16.10)', () => {
+  /** An Import of 302 complete lines whose second batch of 151 is refused in the app's database. */
+  async function failedImport(): Promise<void> {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+    const start = new Date('2026-11-01T08:00:00.000Z').getTime()
+    const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+    const rows = Array.from({ length: 302 }, (_, i) =>
+      cardPayment('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`),
+    )
+    const file = await h.drop(csv(...rows), 'big.csv')
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const real = held.transactions!.writePlannedBatch.bind(held.transactions!)
+    let calls = 0
+    vi.spyOn(held.transactions!, 'writePlannedBatch').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('disk full')
+      return real(...args)
+    })
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+  }
+
+  it('STAGE-16.10 a tab opened after the failure reads the failed Import’s counts and Undo from staging', async () => {
+    await failedImport()
+    const failed = h.store.lastFailure
+    expect(failed).toMatchObject({ written: 151, planned: 302 })
+    const b = await secondTab()
+    expect(b.lastFailure).toEqual(failed)
+    expect(b.undoStamp).toBe(failed!.stamp)
+    expect(b.canUndo).toBe(true)
+  })
+
+  it('STAGE-16.10 a tab that reads again after the other tab’s Save now no longer has the failed record', async () => {
+    await failedImport()
+    const b = await secondTab()
+    expect(b.lastFailure).not.toBeNull()
+    await h.store.saveNow(h.store.review!.lines[0]!.ref, null, NO_ALSO)
+    await b.load()
+    expect(b.lastFailure).toBeNull()
+  })
+})
+
 describe('a dialog refused once is refused again: the grouping it opened on stays its baseline (R5 round 1, m1)', () => {
   const REGROUPED = /^Not kept: this line was combined or split since you opened it\.$/
 

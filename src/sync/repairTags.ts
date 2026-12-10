@@ -1,20 +1,28 @@
 import type { SqlExecutor } from '../db/Database'
-import type { SyncConflict, SyncRow } from './types'
+import type { MergeSide, SyncConflict, SyncRow, Uses } from './types'
 import { asShortId, type ShortId } from '../db/shortId'
 import { instantFromColumn, instantToColumn } from '../db/columnMappers'
-import { deletedCategoriesInUse, redirectTagReferencesByMap } from '../db/tagReferences'
+import {
+  deletedCategoriesInUse,
+  deletedTagsInUse,
+  redirectTagReferencesByMap,
+} from '../db/tagReferences'
 import { mergeChainEnd } from '../db/mergeChain'
 import { readRows, rowsEqual, upsertRow } from './rows'
 
 // The row-by-row merge takes each tag row whole from one side, so it can
 // combine changes into states no device produced (decisions §2.2, §2.5):
 // references to a tag merged on the other device, a live transaction on a
-// deleted category, a live tag under a deleted or merged parent, parent
-// loops, merge cycles. `repairTags` mends them after the table merges, inside
-// the merge's transaction.
+// deleted category, or on a merchant, place or journey deleted on a device
+// that never saw that transaction, a live tag under a deleted or merged
+// parent, parent loops, merge cycles. `repairTags` mends them after the table
+// merges, inside the merge's transaction.
 
 /** One side's `tags` rows before a merge, by id. */
 export type TagSnapshot = ReadonlyMap<string, SyncRow>
+
+/** What `repairTags` reads of one side before the merge. */
+export type TagSide = Pick<MergeSide, 'tags' | 'tagUses'>
 
 /** What the repair tracks of a tag while it changes them. */
 interface TagNode {
@@ -42,13 +50,19 @@ type Nodes = ReadonlyMap<string, TagNode>
  *     that restores the restored row again keeps its stamp, so every device
  *     that meets the cycle writes the same row. Then every reference to a
  *     merged tag moves to the end of its merge chain.
- *  2. **Categories in use.** A category in use cannot be deleted: a deleted,
+ *  2. **Deletes undone.** A category in use cannot be deleted: a deleted,
  *     unmerged category that a live transaction's parts use (recorded on the
  *     other device, or moved there by the redirect) is restored — as the side
  *     where it was live had it (an edit made there is kept), with its parent
  *     redirected, stamped one millisecond after its delete or at the row's
  *     own time when that is later. With no live side, the tombstone itself
- *     is restored. Again every device writes the same row.
+ *     is restored. A merchant, place or journey may be deleted while rows
+ *     use it (they keep it, hidden), so a deleted, unmerged one is restored
+ *     the same way only when a live transaction uses it (as its merchant,
+ *     place or journey, after the redirect) that the side holding its
+ *     tombstone did not have, live with it, before the merge
+ *     (`unseenUseSide`, ruling B2); with both sides holding the tombstone it
+ *     stays deleted. Again every device writes the same row.
  *  3. **Lift.** A live tag whose parent is deleted or merged moves to the
  *     parent's nearest live ancestor, or to the top level.
  *  4. **Parent loops.** In each loop, the tag moved last (the latest
@@ -61,7 +75,7 @@ type Nodes = ReadonlyMap<string, TagNode>
  * Ties go to the greatest id. Redirect and lift keep timestamps: every device
  * computes the same result from the same rows. Undoing a merge, a delete or a
  * move bumps `updated_at_utc` (a move: to now, so it wins later merges) and
- * is returned as a conflict — `delete-undone` for a category in use,
+ * is returned as a conflict — `delete-undone` for a delete undone,
  * `loop-undone` otherwise — whose winner is the side the tag went back to.
  * No step sets `moved_at_utc`: a repair is not the user's move.
  *
@@ -71,7 +85,7 @@ type Nodes = ReadonlyMap<string, TagNode>
  */
 export async function repairTags(
   tx: SqlExecutor,
-  before: { local: TagSnapshot; remote: TagSnapshot },
+  before: { local: TagSide; remote: TagSide },
 ): Promise<SyncConflict[]> {
   const merged = new Map((await readRows(tx, 'tags')).map((row) => [row.id as string, row]))
   const nodes = new Map<string, TagNode>()
@@ -91,12 +105,12 @@ export async function repairTags(
   const conflicts: SyncConflict[] = []
   /** The side the tag's merged row did not come from. */
   const otherSide = (id: string): 'local' | 'remote' => {
-    const local = before.local.get(id)
+    const local = before.local.tags.get(id)
     return local !== undefined && rowsEqual(merged.get(id)!, local) ? 'remote' : 'local'
   }
   /** The side that had the tag live before the merge, if any. */
   const liveSide = (id: string) =>
-    (['local', 'remote'] as const).find((side) => before[side].get(id)?.deleted_at_utc === null)
+    (['local', 'remote'] as const).find((side) => before[side].tags.get(id)?.deleted_at_utc === null)
   const report = (
     id: string,
     resolution: 'loop-undone' | 'delete-undone',
@@ -106,8 +120,8 @@ export async function repairTags(
     conflicts.push({
       table: 'tags',
       primaryKey: id,
-      local: before.local.get(id) ?? {},
-      remote: before.remote.get(id) ?? {},
+      local: before.local.tags.get(id) ?? {},
+      remote: before.remote.tags.get(id) ?? {},
       winner,
       resolution,
     })
@@ -117,7 +131,7 @@ export async function repairTags(
   for (const cycle of findCycles(ids, (id) => nodes.get(id)?.mergedIntoId ?? null)) {
     const node = nodes.get(latest(cycle, (id) => nodes.get(id)!.updatedAt))!
     const side = liveSide(node.id)
-    const row = side ? before[side].get(node.id)! : merged.get(node.id)!
+    const row = side ? before[side].tags.get(node.id)! : merged.get(node.id)!
     const restored: SyncRow = {
       ...row,
       merged_into_id: null,
@@ -142,14 +156,13 @@ export async function repairTags(
     for (const row of parents) nodes.get(row.id)!.parentId = row.parent_id
   }
 
-  // 2. Categories in use, restored like a merge cycle's tag. Before the lift:
-  // a restored category whose parent is gone is lifted, and its live
+  // 2. Deletes undone, each tag restored like a merge cycle's. Before the
+  // lift: a restored tag whose parent is gone is lifted, and its live
   // children stay under it.
-  for (const id of await deletedCategoriesInUse(tx)) {
+  const restore = async (id: string, side: 'local' | 'remote' | undefined) => {
     const node = nodes.get(id)!
     const tombstone = merged.get(id)!
-    const side = liveSide(id)
-    const row = side ? before[side].get(id)! : tombstone
+    const row = side ? before[side].tags.get(id)! : tombstone
     // Both rows were read before the redirect: the parent may be merged.
     const parentId = row.parent_id as string | null
     const restored: SyncRow = {
@@ -157,8 +170,8 @@ export async function repairTags(
       parent_id: parentId === null ? null : (redirects.get(asShortId(parentId)) ?? parentId),
       merged_into_id: null,
       deleted_at_utc: null,
-      updated_at_utc: laterOf(
-        oneMillisecondAfter(tombstone.deleted_at_utc as string),
+      updated_at_utc: restoreStamp(
+        tombstone.deleted_at_utc as string,
         row.updated_at_utc as string,
       ),
     }
@@ -169,6 +182,19 @@ export async function repairTags(
     node.updatedAt = restored.updated_at_utc as string
     node.movedAt = restored.moved_at_utc as string
     report(id, 'delete-undone', side ?? otherSide(id))
+  }
+  // A category in use, whatever the sides had.
+  for (const id of await deletedCategoriesInUse(tx)) await restore(id, liveSide(id))
+  // A merchant, place or journey, only for a use the side holding its
+  // tombstone did not have (ruling B2): one deleted with its uses in view
+  // stays deleted, and its rows keep it, hidden.
+  const sides = {
+    local: { rows: before.local.tags, uses: before.local.tagUses },
+    remote: { rows: before.remote.tags, uses: before.remote.tagUses },
+  }
+  for (const [id, users] of await deletedTagsInUse(tx)) {
+    const side = unseenUseSide(id, users, sides)
+    if (side) await restore(id, side)
   }
 
   // 3. Lift. Each walk passes deleted tags only and stops at the first live
@@ -203,7 +229,7 @@ export async function repairTags(
       if (!moved.has(node.id)) {
         moved.add(node.id)
         const side = otherSide(node.id)
-        const wanted = (before[side].get(node.id)?.parent_id ?? null) as string | null
+        const wanted = (before[side].tags.get(node.id)?.parent_id ?? null) as string | null
         if (wanted !== null) {
           const end = redirects.get(asShortId(wanted)) ?? wanted
           parent = nearestLive(nodes, end, node.id)
@@ -298,4 +324,48 @@ function laterOf(a: string, b: string): string {
 
 function oneMillisecondAfter(instant: string): string {
   return instantToColumn(new Date(instantFromColumn(instant).getTime() + 1))
+}
+
+/** One side's rows of a table before a merge, and the live uses it had of the ones it held deleted. */
+export interface RowsAndUses {
+  rows: ReadonlyMap<string, SyncRow>
+  uses: Uses
+}
+
+/**
+ * Whether the merge brought the tombstone of row `id` together with a use
+ * that the side holding the tombstone never saw (ruling B2: "something
+ * deleted on one device but used offline on another"), and so from which
+ * side to restore it: the side that had the row live, when the other side
+ * held its tombstone and one of `users` (the live rows using it in the merged
+ * database) is not among that side's uses. Undefined when both sides held
+ * the tombstone, or when every use was in view of the delete: a delete made
+ * with its uses in view stands. Every device that makes this merge reads the
+ * same two sides, so it gets the same answer.
+ */
+export function unseenUseSide(
+  id: string,
+  users: ReadonlySet<string>,
+  sides: { local: RowsAndUses; remote: RowsAndUses },
+): 'local' | 'remote' | undefined {
+  const live = (['local', 'remote'] as const).filter(
+    (side) => sides[side].rows.get(id)?.deleted_at_utc === null,
+  )
+  if (live.length !== 1) return undefined
+  const liveSide = live[0]!
+  const holder = liveSide === 'local' ? 'remote' : 'local'
+  const tombstone = sides[holder].rows.get(id)
+  if (tombstone === undefined || tombstone.deleted_at_utc === null) return undefined
+  const seen = sides[holder].uses.get(id)
+  for (const user of users) if (!seen?.has(user)) return liveSide
+  return undefined
+}
+
+/**
+ * The stamp of a row whose delete a repair undoes: one millisecond after the
+ * delete, or the row's own time when that is later (an edit it carries stays
+ * the newest). It comes from the rows, so every device writes the same row.
+ */
+export function restoreStamp(deletedAt: string, rowUpdatedAt: string): string {
+  return laterOf(oneMillisecondAfter(deletedAt), rowUpdatedAt)
 }
