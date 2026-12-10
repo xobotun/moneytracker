@@ -390,7 +390,7 @@ test('ACCT-07.5 real too', () => {})
       expect(shadowed.dynamic).toEqual([])
     })
 
-    it('it and test from vitest, @playwright/test, a module of the project (the e2e helpers), aliased, extended or global are', () => {
+    it("Vitest's and Playwright's it and test count: imported from vitest, @playwright/test or a module of the project (the e2e helpers), aliased, extended or global", () => {
       const r = readSpec(
         `import { it as check, test, describe as group } from 'vitest'
 import { test as base } from '@playwright/test'

@@ -202,7 +202,7 @@ No import session is running (checked 2026-12-10); these fixes run in wave 1.
 - **The title starts with the rule ID or IDs** it checks, then the outcome in plain words: `it('ACCT-04.2 refuses a currency change while corrections exist', …)`.
   - Several IDs are separated by spaces: `it('ACCT-07.1 ACCT-07.2 …')`.
   - The same goes for `it.each` and `test`.
-  - A `describe` may name a story (`describe('ACCT-07 Correct a balance …')`) for reading, but only `it` and `test` titles count.
+  - A `describe` may name a story (`describe('ACCT-07 Correct a balance …')`) for reading, but only `it` and `test` titles count (not `test.describe` or `test.step` titles).
 - **An ID is read only at the very start of a title**, and only with a prefix from the README's areas table (`docs/stories/README.md`). A title like "UTC-12 …" is never read as an ID.
 - **New tests name their rule.** This applies to every fix in this build, the journeys, and from now on whenever a test checks a catalogue rule.
 - **Existing tests get IDs area by area** (call): first ACCT and TZ, taking each rule's tests from the coverage files' Tests column (§6, wave 3). Other areas get IDs when a task touches them.
@@ -222,6 +222,8 @@ No import session is running (checked 2026-12-10); these fixes run in wave 1.
     - the text and line range of the call;
     - the hooks (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`) of each enclosing `describe`;
     - the header of each enclosing `describe`: its callee with its modifiers, and the arguments besides its title and callback (`describe`, `describe.skip`, `describe.each([…])`, `describe({ timeout: 10 })`).
+  - Only Vitest's and Playwright's `it` and `test` count: imported from `vitest`, `@playwright/test` or a module of the project (`e2e/helpers.ts`), made with `.extend(…)`, or used as globals. A function, variable or parameter of that name is none (R1, 2026-12-10).
+  - Playwright's calls are read for what they are: `test.describe` and its `.skip`, `.fixme`, `.only`, `.serial` and `.parallel` are describes; `test.beforeEach` and the other three are hooks; `test.step` is no test. A title-less `test.skip(…)`, `test.fixme()`, `test.fail()`, `test.slow()`, `test.use(…)` or `test.describe.configure(…)` at file or describe level is an annotation of every test there.
   - The suite has 4,854 `it(` and 39 `it.each(` calls; all must parse.
 - **Tests:** `scripts/__tests__/catalogue.spec.ts` and `testTitles.spec.ts`, beside the existing `check-precache.spec.ts`.
 - **The gate** gains a `stories` step that runs `check-stories.mjs` (call). It passes today: 1,408 rules, 0 errors.
@@ -249,14 +251,18 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
 - **When a base tagged test counts as changed.** Its counterpart in the new tree is the test with the same `describe` chain and title, in the same file or, after a move, in any spec file. Then:
   - **No counterpart:** it counts as deleted or retitled.
     - Exception: a test in the same file with the same text, whose title still carries all the old IDs, is a retitle only and does not count.
+    - Exception: a test in the same file and describe chain whose title is the same once the IDs at its start are removed, and whose IDs include all the old ones, is its counterpart (IDs added while the body changed; R1, 2026-12-10). It is compared as below.
   - **Same TypeScript token stream:** it does not count. That covers comments and formatting.
   - **Old lines a subsequence of the new lines, all trimmed, inside the callback's body, with everything outside the body unchanged:** it does not count, because only lines were added (Pavel's "added lines alone don't count"). Lines added outside the callback (the options, the title, the callee) count.
+    - Exception: a `timeout`, `retry` or `repeats` option (or a number argument, Vitest's timeout), on the test or on a describe holding it, changes no expectation and does not count; any other option (`skip`, `todo`, `only`, `fails`, `concurrent`, `sequential`, a spread) does (manager's ruling, 2026-12-10).
     - Exception: an added line that starts with `return` counts.
     - Exception: an added skip call in the body counts (`test.skip()`, `test.fixme()`, `test.fail()`, `test.info().skip()`, `ctx.skip()` on a callback parameter, a destructured `skip`).
+    - A `test.step(…)` is part of its test: a change in it counts for the test, and its title is no test.
     - **A row added to a tagged `it.each` or `test.each` table** (an array literal) needs no record; a row whose values change, or a row removed, does.
-  - **A describe header:** a change to the header of a describe holding it counts (`describe` becoming `describe.skip`, `.todo`, `.skipIf(…)` or `.each(…)`, or an options argument added); a plain `describe` added or removed around it does not. A describe that was already skipped on `main` is not charged to the branch.
+  - **A describe header:** a change to the header of a describe holding it counts (`describe` becoming `describe.skip`, `.todo`, `.skipIf(…)` or `.each(…)`, `test.describe` becoming `test.describe.skip`, `.fixme` or `.serial`, or an options argument added); a plain `describe` or `test.describe` added or removed around it does not. A describe that was already skipped on `main` is not charged to the branch.
+  - **A Playwright annotation:** a title-less `test.skip(…)`, `test.fixme()`, `test.fail()`, `test.use(…)` or `test.describe.configure(…)` at the file's level or a describe's, added, changed or removed, counts for each tagged test there, also those above it. `test.slow()` and a configure's `timeout` and `retries` do not.
   - **Anything else** counts as modified, including `it` becoming `it.skip`, `it.todo` or `it.fails`.
-  - **A hook:** a modified or deleted line in a hook of a `describe` that holds tagged tests counts for each of them.
+  - **A hook:** a modified or deleted line in a hook (Vitest's or Playwright's `test.beforeEach` and the like) of a `describe` that holds tagged tests counts for each of them, and so does a skip call added in such a hook.
 - **The record: a trailer line.** The form is `Behaviour-change: <ID>[, <ID>…] <what changed> (<the decision or call behind it>)`.
   - **Where it is read from:**
     - commit messages of the branch (`git log base..HEAD`, or `HEAD..MERGE_HEAD` during a merge);
@@ -399,6 +405,19 @@ Each row is one test.
 | 28 | `describe` became `describe.skip` around tagged tests | yes | their IDs |
 | 29 | `skip: true` added in a tagged test's options | yes | its IDs |
 | 30 | A row added to a tagged `.each` table: no; a row changed or removed: yes | its IDs, when it counts |
+| 31 | A title-less `test.skip(…)`, `test.fixme()` or `test.fail()` added at a spec file's top level | yes, for each tagged test of the file | their IDs |
+| 32 | A `test.skip()` or `test.skip(condition, …)` added in a `test.describe`, or a tagged test wrapped in a new `test.describe` that starts with one | yes, for each tagged test of that describe | their IDs |
+| 33 | `test.describe` became `test.describe.skip` or `.fixme` around tagged tests | yes | their IDs |
+| 34 | A line of a `test.beforeEach` in a `test.describe` holding tagged tests edited | yes, for each of them | their IDs |
+| 35 | Tagged tests wrapped in a new plain `test.describe` | no | — |
+| 36 | A skip call added in a hook (`test.skip()` in a `test.beforeEach`, a new hook holding one, `ctx.skip()` in a `beforeEach`) | yes, for each tagged test it covers | their IDs |
+| 37 | `test.use(…)` or `test.describe.configure({ mode: … })` added at file or describe level | yes, for each tagged test there | their IDs |
+| 38 | A line changed in a `test.step` of a tagged test, the step titled with another ID | yes, for the test only (a step is no test) | the test's IDs |
+| 39 | A call of a function named `test` declared in the spec file changed | no (not Vitest's or Playwright's) | — |
+| 40 | A second ID added to a tagged title and an expectation edited | yes (the same test, modified) | its old IDs |
+| 41 | A second ID added to a tagged title, lines only added in its body | no | — |
+| 42 | A describe's `timeout`, `retry` or `repeats` option added or changed | no (no expectation changes) | — |
+| 43 | A tagged test's own `timeout`, `retry` or `repeats` option added or changed | no (no expectation changes) | — |
 
 ### 4.2 SYNC-02.4: which way a sync goes
 
