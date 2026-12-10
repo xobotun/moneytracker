@@ -57,7 +57,7 @@ export const migration: Migration = {
     -- The review's other answers (cash accounts, fee and tax categories,
     -- rules and tags to make on Import, the last Import).
     CREATE TABLE import_staged_values (
-      key             TEXT PRIMARY KEY,                                  -- a StagedValueKey: 'answers', 'rules', 'new_tags', 'last_commit' (the last Import's later batches under 'last_commit#<n>', each part's summary under 'last_commit~<n>')
+      key             TEXT PRIMARY KEY,                                  -- a StagedValueKey: 'answers', 'rules', 'new_tags', 'last_commit' (the last Import's later batches under 'last_commit#<n>', each part's summary under 'last_commit~<n>'), 'failed_import' (the last Import that failed after writing batches)
       value           TEXT NOT NULL CHECK (json_valid(value))            -- JSON value
     );
   `,

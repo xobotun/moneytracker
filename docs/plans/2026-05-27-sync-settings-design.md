@@ -26,7 +26,7 @@ Trade-offs accepted on purpose:
 
 - **Renaming a device causes one useless merge.** After rename, the local "device name" no longer equals the `device` recorded in the last upload's metadata, so `decideSync` returns `'merge'` instead of `'upload-local'`. The merge is a no-op against the device's own data, costs one extra round-trip, and self-corrects on the next sync.
 - **Two un-renamed devices can collide.** Mitigated by appending an 8-char random hex suffix to the default name (`"Chrome on Windows · a3f4b7e1"`). Eight hex chars = 32 bits of entropy, ~1 in 4 billion collision per pair — fine for a household with 3–5 devices.
-- **Two user-renamed devices can collide.** That's the user's call; the algorithm will treat them as one device and skip merges between them. Documented in the device-name help text in Settings.
+- **Two user-renamed devices can collide.** That's the user's call. Since 2026-12-10 the sync merges a remote written under this device's name by another device instead of uploading over it, and Settings says so; the device-name help text says each device needs a name of its own (stories-build-design §2.4).
 
 The existing sync core (committed in `8687e17`) compiled and tested against `deviceId: string`. The change is purely a rename plus a different value source — no algorithmic change, no test logic change beyond updating identifier literals.
 

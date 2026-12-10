@@ -519,7 +519,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - Proposed, not approved yet (design §5):
   - rule IDs in test names, and a generated rule-to-test matrix;
   - journey tests that drive pages over a real database;
-  - a gate step that wants a `Behaviour-change:` trailer when a tagged expectation changes;
+  - built by the stories build, Task T3: the gate's `behaviour` step (`scripts/check-behaviour-change.mjs`) wants a `Behaviour-change:` line for each tagged test a branch changes; `scripts/merge-task.sh --trailer` repeats;
   - a small Playwright suite at 390 and 1440 px with screenshot baselines;
   - the `ux-consistency-review` skill reading the catalogue as its yardstick;
   - one shared component per UI pattern, with a static check.
@@ -527,32 +527,33 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - Fixes found by phase 2 (2026-12-10; each line names its rule in `docs/stories/`, its coverage file in `docs/stories/coverage/` has `file:line`; "call" = Claude's call, stands unless Pavel objects):
   - Built by the stories build, [docs/plans/2026-12-10-stories-build-plan.md](docs/plans/2026-12-10-stories-build-plan.md): each line below that names its task. The build also fixes APP-01.11, APP-08.5 (Task F1) and TXLIST-11.7 (Task F4) of "Known defects / open decisions".
   - Data:
-    - STAGE-06.9: a kept edit on a staged pending line is still dropped when its completed line replaces it (now warned, not applied). Stories build, Task F8.
+    - STAGE-06.9: a kept edit on a line another line now shows in place of (a pending line's completed line, a copy after Remove file) makes that line wait: Keep mine or Update it. Done, stories build, Task F8.
     - ACCT-04.2: the accounts store refuses a currency change only when transactions exist, not when only corrections do. Stories build, Task F2.
-    - SYNC-02.4: duplicate device names are not refused. Stories build, Task F5.
+    - SYNC-02.4: duplicate device names are not refused. Done, stories build, Task F5.
     - SYNC-12.6: Supabase/S3 write the blob before the compare-and-swap. Not in the stories build: postponed until Supabase or S3 is used ("Known sync defects, postponed").
-    - STAGE-16.10 (call): offer the Undo beside a failed Import's error when batches were written. Stories build, Task F8.
+    - STAGE-16.10 (call): a failed Import that wrote batches offers its Undo beside its error, "Imported N of M lines". Done, stories build, Task F8.
   - Numbers:
     - MATCH-14.5: archived categories and merchants still drive import guesses. Stories build, Task F10.
-    - GAUGE-02.7 (call, Pavel's "rewrite history" rule): changing a category's income flag lists the budgets whose closed periods change and offers keep history. Stories build, Task F6.
+    - GAUGE-02.7 (call, ruled 2026-12-10 "I11 revised" and on the F6 review): changing a category's income flag lists the budgets whose closed periods change and asks "rewrite history" typed (no keep history); with a move in the same save, Keep history only when the flag changes no closed period where the tag is. Done, stories build, Task F6.
     - PERIOD-13.5 (a call for Pavel on the night report): a restart after an early salary and where what was saved for the payday lands. Not in the stories build: parked (below).
     - TXLIST-07.8 (call): a split's category chip shows the sum of the parts in the picked category, like the day header. Stories build, Task F4.
     - PILE-07.4 (call): warn when a move is larger than what the giving side holds. Stories build, Task F7.
-    - Minor: GAUGE-12.1 (group total for budgets with no named period), GAUGE-17.3 (a missing rate shrinks the suggestion's sample). Stories build, Task F6.
+    - Minor: GAUGE-12.1 (group total for budgets with no named period), GAUGE-17.3 (a missing rate shrinks the suggestion's sample). Done, stories build, Task F6.
   - Flow:
     - APP-02.2: an unknown path shows an empty page. Stories build, Task F1.
-    - SYNC-03.2: "one sync at a time" holds only within one tab. Stories build, Task F5.
-    - SYNC-01.11: blocked storage on a first visit stops the Settings page from rendering. Stories build, Task F5.
-    - SYNC-02.2: an emptied device name becomes a new random name after a reload. Stories build, Task F5.
+    - SYNC-03.2: "one sync at a time" holds only within one tab. Done, stories build, Task F5.
+    - SYNC-01.11: blocked storage on a first visit stops the Settings page from rendering. Done, stories build, Task F5.
+    - SYNC-02.2: an emptied device name becomes a new random name after a reload. Done, stories build, Task F5.
     - TXLIST-17.4: rows a sync brings in do not appear on an open Transactions page. Stories build, Task F11.
     - TZ-04.7: the Journeys tab's current-journey bar is not re-read at midnight. Stories build, Task F1.
     - RATES-08.4: the Transactions list never retries a failed rate download while open; the Accounts page retries on reconnect. Stories build, Task F4.
-    - TXN-13.8 (call): a second delete keeps the first row's Undo. Stories build, Task F3.
     - PILE-08.10 (call): no Spread when the budget has no later period. Stories build, Task F7.
     - STMT-05.8 (call, follows Pavel's CSV answer): a PDF or savings row missing only an optional field is named as unreadable while the rest is read. Stories build, Task F9.
     - MATCH-14.11 (call): examples respect a merchant's automatic matching being off. Stories build, Task F10.
-    - SYNC-01.13, SYNC-10.3/10.4, SYNC-06.8 (calls): the unmasked-lines note under every provider; the sync summary says when a sync ran without a base, when the remote went back in history, and which edit lost a conflict. SYNC-01.13: stories build, Task F5. SYNC-10.3, SYNC-10.4 and SYNC-06.8: parked with the sync history page (below).
+    - SYNC-01.13, SYNC-10.3/10.4, SYNC-06.8 (calls): the unmasked-lines note under every provider; the sync summary says when a sync ran without a base, when the remote went back in history, and which edit lost a conflict. SYNC-01.13: done, stories build, Task F5. SYNC-10.3, SYNC-10.4 and SYNC-06.8: parked with the sync history page (below).
   - Test setup: the unit suite runs in the machine's zone. Under Asia/Tbilisi, America/New_York and Pacific/Kiritimati, 5 tests that assume Berlin fail; no app bug showed. Pin `TZ` for the suite, make those tests choose their "other" zone per run, and add a run of the zone-sensitive specs under several zones. TZ coverage lists the cross-zone cases with no test. Stories build: Task T1 (the pin, the six tests the night's runs showed, `test:zones`), Task J2 (the cross-zone journeys).
+  - Small open task, test timing (stories build, wave 1 merges; each passes alone): `TransactionDialog.spec.ts` "offers to create the new merchant, unticked" failed under load 3 times (F1 re-review probe, F4 fix run, F4 merge gate); `BudgetView.spec.ts` "names the budget on a phone too…" (5304 ms) and "a budget's page links back to Budgets with its date" failed once at the T2 merge. Look at their timing.
+  - Small open task, clock flake: in the post-wave `test-zones.mjs --all` run, `AccountsView.spec.ts` and `TransactionsView.spec.ts` failed 8 tests under Pacific/Kiritimati when the wall clock crossed that zone's midnight mid-run (they pass alone). A repeat at another hour tells a clock flake from a real one; a test that reads "today" twice is a small fix.
   - Calls for Pavel on this: see the night report linked in docs/plans/2026-12-09-testing-design.md §7.
 - Parked until after the test framework and the fixes (Pavel, 2026-12-10): designed in [docs/plans/2026-12-10-stories-build-design.md](docs/plans/2026-12-10-stories-build-design.md) §8, his answers in [docs/plans/2026-12-10-stories-build-decisions.md](docs/plans/2026-12-10-stories-build-decisions.md).
   - New features:
@@ -560,6 +561,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
     - the zone picker (TZ-01.5, his pick C);
     - the sync history page with its unread dot, which absorbs SYNC-10.3, SYNC-10.4 and SYNC-06.8.
   - Improvements:
+    - The correct-balance button's icon reads as three circles on the phone, and the Accounts row's two buttons take so much width that the balance moves to the middle (Pavel, 2026-12-10, looking at the e2e baselines: "UI looks good – with minor nitpick"): a different icon, and phone spacing that uses the width without crowding;
     - BUDGET-05.9: ask "rewrite history" whenever a change would alter a closed period of any budget;
     - TAGS-11.9: a merchant's name finds its stores in the Places filter, places matching by their own names first;
     - MATCH-10.8: a transfer pair with evidence adds to the transfer he typed without waiting;
@@ -573,7 +575,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 What the refactor covers beyond the split is to be discussed with Pavel.
 
 - Split the 600-line `SettingsView.vue` (Visual, Money, This device, Sync status, Sync provider) into section components plus a provider-block component; accessibility of the sync sections (the provider choice is no radio group, three identical "Validate" buttons, results not announced)
-- A failed localStorage write (quota exceeded, blocked storage) shows an error instead of throwing to the click handler. Today the sync settings form shows the new value while nothing is saved and the old backend stays active (only the console says so); blocked storage on the first visit stops the Settings page from rendering (the device name is minted on load); a storage error while recording a sync error loses the message. Visual and Money settings already report save errors
+- A failed localStorage write in the sync settings shows "Could not save: this browser does not let the app store settings." beside the setting and puts the stored value back, a sync the browser does not let record its upload ends with the same message, and blocked storage no longer stops the Settings page from rendering (stories build, Task F5). Visual and Money settings already report save errors.
 - After the refactor:
     1. The first real sync with GitHub, against a dedicated data repository once the migrations stop changing (see External sync)
     2. Expose `.sqlite` export (and later import) in Settings — the capability exists as `sqliteBlobCodec` (`exportDatabaseToBlob` / `openDatabaseFromBlob`, `VACUUM INTO` + MemoryVFS)
@@ -837,10 +839,7 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
   **Upload cost:** fixed — an upload sends only the files whose content
   changed (git blob ids computed locally and compared with the pinned
   commit; the live test checks the ids match GitHub's).
-  **Device names must be unique** (the default has a random suffix; renaming
-  a device to another device's name is unsupported): a device with a
-  duplicate name and a smaller or empty database takes `upload-local`, which
-  can drop data and leave stale trailing CSV files.
+  **Device names should be unique** (the default has a random suffix): a remote under this device's name that is not the upload it recorded after its own last sync is merged, never uploaded over, and Settings says the remote was written under this name by another device (stories build, Task F5; SYNC-02.4).
 - **Clock skew:** "latest wins" compares timestamps from different devices'
   clocks. Accepted for now; concurrent edits expected to be rare. (Which side
   changed a row no longer depends on clocks: the sync base tells it, and the
@@ -884,7 +883,7 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
 - Real PWA icons (current 192/512 PNGs are placeholders)
 - App branding — name, theme, favicon
 - First-run onboarding (prompt to create the first account)
-- Rewrite the stale e2e spec (still asserts the create-vue "You did it!" heading) and run it in CI — once transactions and reporting exist
+- Rewrite the stale e2e spec (still asserts the create-vue "You did it!" heading) and run it in CI — the spec is rewritten (done 2026-12-10, stories build Task P1: `npm run test:e2e`, phone and PC projects, baselines in `e2e/__screenshots__/`); running it in CI stays open, once transactions and reporting exist
 - PWA update UX (not a priority yet): `registerType: 'prompt'` with no prompt UI, so a new version waits until every tab is closed
 - App shell: a new page keeps the scroll offset `<main>` had on the last one (the Transactions page resets its own; others may open scrolled down). Keyboard focus and scrolling in the new shell were checked in Chromium only (Safari, Firefox)
 
@@ -916,12 +915,11 @@ Budgets, three years (15 Nov, step 2 plan Task 10): 15,000 demo transactions ove
 
 - PrimeVue's DatePicker rewrites its own field while an ISO date is typed ("2026-10-15" becomes "2026-10-051", and Enter then goes to 1 Oct); picking in the calendar works.
     - Closed for the transaction dialog: its dates are typed into a plain field (`DateInput`, with the DatePicker only as the calendar in a popover).
-    - Still open in the Transactions filter's "Jump to a date", which types into the PrimeVue DatePicker; `DateInput` could replace it there.
+    - Done 2026-12-10 (stories build F4): Jump to a date uses `DateInput`.
 - `accounts.balance_*` is a cache now (see "Account balances" under Done); the currency column is still named `currency` rather than `balance_currency`
 - A sync conflict on an `accounts` row (edited on two devices) captures both sides' cached balance in its snapshot; the two may differ for no data reason. Cosmetic — matters only once a conflict viewer exists (strip `DERIVED_COLUMNS` from the snapshots then)
 - Transactions list, known limit: on the PC (and a phone with the nav at the bottom), a pick in the Filter panel that makes the list shorter than the scroll offset closes the panel — the browser clamps the scroll, and PrimeVue closes a popover when its button's scroller scrolls; the list then opens at the reader's day. Seen in the 7N browser check two months down; a phone with the Filter button in the top bar keeps the panel open
+- Resizing the window between 1280 and 390 px throws two Vue errors (`insertBefore` and `emitsOptions` of null), 3 times out of 3, on `main` and on the commit before the stories build's wave 1 (675a7d6); found in the Transactions seam review (P11), pre-existing, not looked into.
 - App-wide, found in the budgets browser pass (P7, 14 Nov):
-    - A PrimeVue `Select` swallows Escape: with a closed Select focused, Escape does not close the dialog around it (`Select`'s `onEscapeKey` always stops the event's propagation)
-    - The collapsed sidebar shows no active page: the current item's `aria-current` and bold label are invisible when only icons show
     - Selects are named by their value, not their label: a `<label for>` pointing at a PrimeVue `Select` names nothing, since the combobox it renders is a `span`, not a labelable element
 - Settings persistence for items still living only in `useLayoutStore` defaults (e.g., `isTemporarilyToggled` resets on refresh — intentional, document if it stays that way)
