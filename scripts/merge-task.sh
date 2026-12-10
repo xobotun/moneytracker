@@ -156,17 +156,17 @@ if [ "$GATE_CODE" -ne 0 ]; then
 fi
 
 # the --trailer lines, then the branch's Behaviour-change lines; each line once
-LINES=$(
+RECORD_LINES=$(
   {
     if [ "${#TRAILERS[@]}" -gt 0 ]; then printf '%s\n' "${TRAILERS[@]}"; fi
     git log --format=%B HEAD..MERGE_HEAD | grep -E '^Behaviour-change:'
   } | sed -e 's/[[:space:]]*$//' -e '/^$/d' | awk '!seen[$0]++'
 )
 MSG="Merge $BRANCH: $SUBJECT"
-if [ -n "$LINES" ]; then
+if [ -n "$RECORD_LINES" ]; then
   MSG="$MSG
 
-$LINES"
+$RECORD_LINES"
 fi
 if ! git commit -q -m "$MSG"; then
   die "the commit failed (merge left for you to inspect)"

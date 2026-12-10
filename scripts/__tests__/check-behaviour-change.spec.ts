@@ -451,6 +451,35 @@ it('counts nothing', () => {
     expectNeeds(root, ['THG-01.1', 'THG-01.2', 'THG-01.3', 'THG-01.5'], 'deleted')
   })
 
+  it('an indented record does not count: merge-task.sh copies only lines that start with it', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    const r = check(root, '  Behaviour-change: THG-01.1 the sum is four now (a made-up call)')
+    expect(r.status).toBe('failed')
+    expect(r.missing).toEqual(['THG-01.1'])
+    expect(r.warnings.join('\n')).toContain('at the start of a line')
+  })
+
+  it('a prefix the branch adds to the areas table does not make a test tagged on main', () => {
+    const news = `import { expect, it } from 'vitest'\n\nit('NEW-01.1 reads the news', () => {\n  expect(1).toBe(1)\n})\n`
+    const root = repo({ 'src/news.spec.ts': news })
+    write(root, {
+      'docs/stories/README.md': `${README}| NEW | [news.md](news.md) | News | news | nothing |\n`,
+      'docs/stories/news.md': STORY.replace(/THG/g, 'NEW').replace('# Things', '# News'),
+      'src/news.spec.ts': news.replace('toBe(1)', 'toBe(2)'),
+    })
+    expectNoCount(root)
+  })
+
+  it('a spec file that does not parse at the base is a warning, so the branch that fixes it passes', () => {
+    const root = repo({ 'src/a.spec.ts': `${A})\n` })
+    write(root, { 'src/a.spec.ts': A })
+    const r = check(root)
+    expect(r.status).toBe('passed')
+    expect(r.changed).toEqual([])
+    expect(r.warnings.filter((w) => w.startsWith(`at the base ${r.short}: src/a.spec.ts:`))).not.toEqual([])
+  })
+
   it("Playwright's screenshot folders, named like their spec file, are no spec files", () => {
     const root = repo({ 'src/a.spec.ts': A, 'e2e/looks.spec.ts': `import { test } from '@playwright/test'\n\ntest('looks', async () => {})\n` })
     write(root, { 'e2e/__screenshots__/darwin/phone/looks.spec.ts/accounts.png': 'png' })

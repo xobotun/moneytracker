@@ -159,8 +159,9 @@ const testKey = (chain, title) => JSON.stringify([...chain, title])
 const isPrefix = (prefix, chain) => prefix.every((p, i) => chain[i] === p)
 
 /**
- * The record lines of some messages: the IDs they name with a reason, and the lines that start
- * like a record but do not have its form.
+ * The record lines of some messages: the IDs they name with a reason, and the lines that look like
+ * a record but do not have its form. A record starts its line, as `merge-task.sh` copies only such
+ * lines into the merge commit; an indented one does not count.
  * @param {string[]} texts
  * @returns {{ named: Set<string>, malformed: string[] }}
  */
@@ -170,8 +171,8 @@ export function readRecords(texts) {
   const malformed = []
   for (const text of texts)
     for (const raw of text.split('\n')) {
-      const line = raw.trim()
-      if (!line.startsWith('Behaviour-change:')) continue
+      const line = raw.trimEnd()
+      if (!line.trimStart().startsWith('Behaviour-change:')) continue
       const m = RECORD_RE.exec(line)
       if (!m?.[1]) malformed.push(line)
       else for (const id of m[1].split(', ')) named.add(id)
@@ -322,7 +323,8 @@ export function checkBehaviourChange({ root, trailers = '' }) {
   }
 
   const { named, malformed } = readRecords([...branchMessages(root, mode, base), ...[trailers].flat()])
-  for (const line of malformed) result.warnings.push(`malformed record "${line}"; the form is: ${RECORD_FORM}`)
+  for (const line of malformed)
+    result.warnings.push(`malformed record "${line}"; the form, at the start of a line, is: ${RECORD_FORM}`)
   const known = new Set(catalogue.rules.map((r) => r.id))
   for (const id of [...named].sort())
     if (!known.has(id)) result.warnings.push(`Behaviour-change names ${id}, which the catalogue lacks`)

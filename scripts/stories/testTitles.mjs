@@ -1,7 +1,7 @@
 // Reads spec files with the TypeScript compiler API: every `it` / `test` call (also `.each`,
 // `.skip`, `.only`, `.todo`, `.fails`, `.skipIf(…)` …) with its describe chain, title, the story
 // IDs at the title's start, its text and line range, and the hooks of each describe. Used by
-// `story-coverage.mjs`. Contract: docs/plans/2026-12-10-stories-build-design.md §3.1–§3.2.
+// `story-coverage.mjs` and `check-behaviour-change.mjs`. Contract: docs/plans/2026-12-10-stories-build-design.md §3.1–§3.2.
 
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
