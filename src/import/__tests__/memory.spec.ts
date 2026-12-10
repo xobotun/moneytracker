@@ -379,6 +379,42 @@ describe('guessLine: examples', () => {
   })
 })
 
+describe('guessLine: examples and kept-out tags', () => {
+  const archived = D
+  it('MATCH-14.5 an archived merchant in earlier examples gives no merchant guess', () => {
+    const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe', { archived_at_utc: archived })]
+    const examples = days(3).map((d) => example({ day: d, category: FOOD, merchant: REWE }))
+    expect(guessLine(LINE, ctx({ tags, examples })).merchant.value).toBeNull()
+  })
+  it('MATCH-14.5 an archived category gives no category guess', () => {
+    const tags = [
+      tag(FOOD, 'category', 'Food', { archived_at_utc: archived }),
+      ...TAGS.filter((t) => t.id !== FOOD),
+    ]
+    const examples = days(3).map((d) => example({ day: d, category: FOOD }))
+    expect(guessLine(LINE, ctx({ tags, examples })).category).toBeNull()
+  })
+  it('MATCH-14.11 a merchant with automatic matching off is not guessed from examples', () => {
+    const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe')]
+    const examples = days(3).map((d) => example({ day: d, category: FOOD, merchant: REWE }))
+    const d = new Map([[REWE, details({ auto_match: false })]])
+    expect(guessLine(LINE, ctx({ tags, examples, details: d })).merchant.value).toBeNull()
+    // With matching on, the same examples do give it.
+    expect(guessLine(LINE, ctx({ tags, examples })).merchant.value).toBe(REWE)
+  })
+  it('a rule outcome naming an archived tag behaves as before', () => {
+    const tags = [
+      tag(FOOD, 'category', 'Food', { archived_at_utc: archived }),
+      tag(REWE, 'merchant', 'Rewe', { archived_at_utc: archived }),
+      ...TAGS.filter((t) => t.id !== FOOD),
+    ]
+    const r = rule({}, { merchant_id: REWE, category_id: FOOD })
+    const g = guessLine(LINE, ctx({ tags, rules: [r] }))
+    expect(g.merchant.value).toBe(REWE)
+    expect(g.category?.value).toBe(FOOD)
+  })
+})
+
 describe('merchant names', () => {
   const tags = [
     ...TAGS,
