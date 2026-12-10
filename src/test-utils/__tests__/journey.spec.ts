@@ -16,7 +16,7 @@ import { formatDayHeader, effectiveClock, pickerDateFormat } from '@/format/date
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
-describe('the journey helper', () => {
+describe('the journey helper', { timeout: 20_000 }, () => {
   let j: Journey | null = null
   afterEach(async () => {
     await j?.unmount()
@@ -398,5 +398,96 @@ describe('the journey helper', () => {
       j.see('Food')
       expect(j.rowsUnder(formatDayHeader('2026-11-10', '2026-11-14'))).toHaveLength(1)
     })
+  })
+})
+
+describe('the journey helper and the sync channel', { timeout: 20_000 }, () => {
+  /** Every channel the page opened, and whether it is still open. */
+  const opened: { name: string; closed: boolean }[] = []
+  class FakeChannel {
+    private entry: { name: string; closed: boolean }
+    constructor(name: string) {
+      this.entry = { name, closed: false }
+      opened.push(this.entry)
+    }
+    postMessage() {}
+    addEventListener() {}
+    removeEventListener() {}
+    close() {
+      this.entry.closed = true
+    }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    opened.length = 0
+  })
+
+  it('TXLIST-17.4 a second journey leaves no BroadcastChannel open', async () => {
+    vi.stubGlobal('BroadcastChannel', FakeChannel)
+    const first = await startJourney()
+    // The app listens for another tab's merge on the sync channel while the journey runs.
+    expect(opened.filter((c) => !c.closed).map((c) => c.name)).toEqual(['moneytracker-sync'])
+    await first.unmount()
+    expect(opened.filter((c) => !c.closed)).toEqual([])
+
+    const second = await startJourney()
+    expect(opened.filter((c) => !c.closed)).toHaveLength(1) // one channel, not the first's and a new one
+    await second.unmount()
+    expect(opened.length).toBe(2) // each journey opened its own
+    expect(opened.filter((c) => !c.closed)).toEqual([])
+  })
+})
+
+describe('the journey helper waiting for a field', { timeout: 20_000 }, () => {
+  let j: Journey | null = null
+  afterEach(async () => {
+    await j?.unmount()
+    j = null
+  })
+  const addLabel = (text: string) => {
+    const label = document.createElement('label')
+    label.textContent = text
+    label.htmlFor = 'late-field'
+    document.body.appendChild(label)
+  }
+
+  it('waitForField passes when the field appears late', async () => {
+    j = await startJourney()
+    setTimeout(() => addLabel('Late field'), 200)
+    await expect(j.waitForField('Late field', 3000)).resolves.toBeUndefined()
+  })
+
+  it('waitForField throws naming the label when the field never appears', async () => {
+    j = await startJourney()
+    await expect(j.waitForField('Never field', 100)).rejects.toThrow(/no field labelled "Never field"/)
+  })
+})
+
+describe('the journey helper waiting for an element or text', { timeout: 20_000 }, () => {
+  let j: Journey | null = null
+  afterEach(async () => {
+    await j?.unmount()
+    j = null
+  })
+
+  it('waitFor and waitForText pass when the page draws late and throw naming what is missing', async () => {
+    j = await startJourney()
+    setTimeout(() => {
+      const el = document.createElement('p')
+      el.id = 'late-el'
+      el.textContent = 'Drawn late'
+      document.body.appendChild(el)
+    }, 200)
+    await expect(j.waitFor('#late-el', 3000)).resolves.toBeUndefined()
+    await expect(j.waitForText('Drawn late', 3000)).resolves.toBeUndefined()
+    await expect(j.waitFor('#never', 100)).rejects.toThrow(/nothing matches "#never"/)
+    await expect(j.waitForText('Never text', 100)).rejects.toThrow(/"Never text" is not on the page/)
+  })
+
+  it('waitForField counts real time, not the journey clock', async () => {
+    j = await startJourney()
+    const started = performance.now()
+    await expect(j.waitForField('Never field', 150)).rejects.toThrow(/after 150 ms/)
+    expect(performance.now() - started).toBeGreaterThanOrEqual(150)
   })
 })

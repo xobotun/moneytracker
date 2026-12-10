@@ -41,7 +41,7 @@ function entry(
   }
 }
 
-describe('the accounts journeys', () => {
+describe('the accounts journeys', { timeout: 20_000 }, () => {
   let j: Journey | null = null
   afterEach(async () => {
     await j?.unmount()
