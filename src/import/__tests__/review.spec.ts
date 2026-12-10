@@ -785,7 +785,11 @@ describe('buildReview: pending lines', () => {
       reason: 'pending_completed',
       locked: true,
       why: 'Pending at the bank; a completed line may be it: it started 28 s later.',
-      choices: [{ kind: 'completed_by', line_id: doneRow!.id }, { kind: 'ignore' }],
+      choices: [
+        { kind: 'completed_by', line_id: doneRow!.id },
+        { kind: 'separate' },
+        { kind: 'ignore' },
+      ],
     })
     expect(allAsIsRefs(review)).not.toContain(ref)
   })
@@ -803,12 +807,114 @@ describe('buildReview: pending lines', () => {
       reason: 'pending_completed',
       locked: true,
       why: 'Pending at the bank; a completed line may be it: it started 28 s later.',
-      choices: [{ kind: 'completed_by', ref: refOf(CSV_FILE_2, done) }, { kind: 'ignore' }],
+      choices: [
+        { kind: 'completed_by', ref: refOf(CSV_FILE_2, done) },
+        { kind: 'separate' },
+        { kind: 'ignore' },
+      ],
     })
     expect(lineOf(review, refOf(CSV_FILE_2, done))).toMatchObject({
       group: 'new',
       proposal: { action: 'create' },
     })
+  })
+
+  it('MATCH-12.9 MATCH-12.14 a completed line beside its file’s own pending line is new, never proposed for it', () => {
+    // Export 2 lists the 07:55:12 hold still pending, and another payment completed 28 s later.
+    const { pending, row, t } = pendingAt('2026-11-07 07:55:12', -3800, 'Tankstelle Nord')
+    const other = csv(1, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
+    const review = build({
+      lines: [staged(CSV_FILE, pending), staged(CSV_FILE, other)],
+      recorded: [row],
+      linked: linked(t),
+      rules: [textRule('1', 'Tankstelle Nord', GROCERIES)],
+    })
+    expect(lineOf(review, refOf(CSV_FILE, pending)).group).toBe('seen')
+    expect(lineOf(review, refOf(CSV_FILE, other))).toMatchObject({
+      group: 'new',
+      proposal: { action: 'create' },
+    })
+  })
+
+  it('MATCH-12.14 a completed line that holds a staged pending line at its own second is that payment, not a near row', () => {
+    const { row, t } = pendingAt('2026-11-07 07:55:12', -3800, 'Tankstelle Nord')
+    // Export 1, left staged: a pending line at 07:55:40; export 2: its completed line.
+    const pending = csv(0, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord', { state: 'pending' })
+    const done = csv(0, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
+    const review = build({
+      files: [csvFile(), csvFile({ id: CSV_FILE_2 })],
+      lines: [staged(CSV_FILE, pending), staged(CSV_FILE_2, done)],
+      recorded: [row],
+      linked: linked(t),
+      rules: [textRule('1', 'Tankstelle Nord', GROCERIES)],
+    })
+    const line = lineOf(review, refOf(CSV_FILE_2, done))
+    expect(line).toMatchObject({
+      group: 'new',
+      merged: [refOf(CSV_FILE, pending)],
+      proposal: { action: 'create' },
+    })
+    expect(line.preselected).toBeNull()
+  })
+
+  it('MATCH-12.9 MATCH-12.14 a staged pending line listed again beside another payment’s completed line goes in by itself', () => {
+    // Export 1: payment 1 pending. Export 2: payment 1 still pending, payment 2 completed 28 s later.
+    const first = csv(0, '2026-11-07 07:55:12', -3800, 'Tankstelle Nord', { state: 'pending' })
+    const copy = csv(1, '2026-11-07 07:55:12', -3800, 'Tankstelle Nord', { state: 'pending' })
+    const second = csv(2, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
+    const review = build({
+      files: [csvFile(), csvFile({ id: CSV_FILE_2 })],
+      lines: [staged(CSV_FILE, first), staged(CSV_FILE_2, copy), staged(CSV_FILE_2, second)],
+      rules: [textRule('1', 'Tankstelle Nord', GROCERIES)],
+    })
+    const payment1 = lineOf(review, refOf(CSV_FILE, first))
+    expect(payment1).toMatchObject({ group: 'new', proposal: { action: 'create' } })
+    expect(lineOf(review, refOf(CSV_FILE_2, second))).toMatchObject({
+      group: 'new',
+      proposal: { action: 'create' },
+    })
+    expect(allAsIsRefs(review)).toEqual(
+      expect.arrayContaining([refOf(CSV_FILE, first), refOf(CSV_FILE_2, second)]),
+    )
+  })
+
+  it('MATCH-12.14 a pending line waiting for a near completed line can be a transaction of its own', () => {
+    const pending = csv(0, '2026-11-07 07:55:12', -3800, 'Tankstelle Nord', { state: 'pending' })
+    const done = csv(0, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
+    const ref = refOf(CSV_FILE, pending)
+    const base = {
+      files: [csvFile(), csvFile({ id: CSV_FILE_2 })],
+      rules: [textRule('1', 'Tankstelle Nord', GROCERIES)],
+    }
+    const waits = lineOf(
+      build({ ...base, lines: [staged(CSV_FILE, pending), staged(CSV_FILE_2, done)] }),
+      ref,
+    )
+    expect(waits.choices).toEqual([
+      { kind: 'completed_by', ref: refOf(CSV_FILE_2, done) },
+      { kind: 'separate' },
+      { kind: 'ignore' },
+    ])
+    const own = lineOf(
+      build({
+        ...base,
+        lines: [staged(CSV_FILE, pending, decide({ kind: 'separate' })), staged(CSV_FILE_2, done)],
+      }),
+      ref,
+    )
+    expect(own).toMatchObject({ group: 'new', proposal: { action: 'create' } })
+    expect(own.why).toBe('Two separate transactions, as you chose.')
+    expect(
+      allAsIsRefs(
+        build({
+          ...base,
+          lines: [
+            staged(CSV_FILE, pending, decide({ kind: 'separate' })),
+            staged(CSV_FILE_2, done),
+          ],
+        }),
+      ),
+    ).toEqual(expect.arrayContaining([ref, refOf(CSV_FILE_2, done)]))
   })
 
   /** A wall-clock moment `s` seconds after 07:55:00 on 7 Nov (made up). */
@@ -834,21 +940,27 @@ describe('buildReview: pending lines', () => {
       refOf(CSV_FILE, far),
     )
     expect(farLine.why ?? '').not.toMatch(/started \d+ s/)
-    // Seeded gaps both ways.
+    // Seeded gaps both ways, over the whole 1–60 s, from a pending row at 07:56:10.
+    const base = pendingAt(at(70), -3800, 'Tankstelle Nord')
+    const whyFrom = (started: string) => {
+      const done = csv(0, started, -3800, 'Tankstelle Nord')
+      const lines = [staged(CSV_FILE, done)]
+      const review = build({ recorded: [base.row], linked: linked(base.t), lines })
+      return lineOf(review, refOf(CSV_FILE, done)).why
+    }
+    expect(whyFrom(at(10))).toBe('Your pending row may be it: it started 60 s later.')
+    expect(whyFrom(at(130))).toBe('Your pending row may be it: it started 60 s earlier.')
     const rng = seededRandom(1214)
     const cases = distinctCases()
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) {
       const gap = rng.int(1, 60)
-      const later = rng.pick([true, false])
-      cases.add(`${gap}${later}`)
-      const started = later ? at(12 + gap) : at(12 - gap < 0 ? 0 : 12 - gap)
-      const real = later ? gap : Math.min(gap, 12)
-      if (!later && gap > 12) continue
-      expect(why(started)).toBe(
-        `Your pending row may be it: it started ${real} s ${later ? 'earlier' : 'later'}.`,
+      const after = rng.pick([true, false])
+      cases.add(`${gap}${after}`)
+      expect(whyFrom(at(after ? 70 + gap : 70 - gap))).toBe(
+        `Your pending row may be it: it started ${gap} s ${after ? 'earlier' : 'later'}.`,
       )
     }
-    expect(cases.count).toBeGreaterThan(20)
+    expect(cases.count).toBeGreaterThan(30)
   })
 
   it('MATCH-12.14 a pending line with no started moment is not near; it goes by its day', () => {

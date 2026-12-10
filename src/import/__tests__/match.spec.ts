@@ -1200,8 +1200,7 @@ describe('matchPair: a pair the import found meets a transfer typed further away
     const five = typed('t5', '2026-11-12 09:12:30')
     expect(added(matchPair(out, into, [five], context(), 'identifier'))).toBe('t5')
     const six = typed('t6', '2026-11-13 09:12:30')
-    const result = matchPair(out, into, [six], context(), 'identifier')
-    expect(result.kind).not.toBe('added')
+    expect(matchPair(out, into, [six], context(), 'identifier')).toEqual({ kind: 'none' })
     // With one of 5 days and one of 6, only the 5-day one counts: it is the one candidate.
     expect(added(matchPair(out, into, [six, five], context(), 'identifier'))).toBe('t5')
   })

@@ -1156,15 +1156,30 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         if (line.state === 'reverted') {
           push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
         } else if (replacedBy.has(ref) && !notReplaced(ref)) replacedLine(ref, replacedBy.get(ref)!)
-        else if (keys.maybeHeld.has(ref) && !replacedBy.has(ref))
+        else if (keys.maybeHeld.has(ref) && !replacedBy.has(ref) && !ownPayment(ref))
           pendingCompleted(ref, keys.maybeHeld.get(ref)!)
-        else open.push(ref)
+        else open.push(ref) // also Pavel's "Two separate transactions" (`ownPayment`)
         break
     }
   }
 
-  /** The choices of a pending line several completed lines may be: each of them, and Ignore. */
-  function completedByChoices(candidates: readonly HoldCandidate[]): Decision[] {
+  /**
+   * Whether every completed line a pending line may be started near it, not at its second
+   * (MATCH-12.14): only the moments speak for them, so it may be a payment of its own.
+   */
+  function onlyNear(ref: string): boolean {
+    return (keys.maybeHeld.get(ref) ?? []).every((c) => startedNear(ref, c) !== null)
+  }
+  /** A pending line Pavel made a transaction of its own ("Two separate transactions", `onlyNear`). */
+  function ownPayment(ref: string): boolean {
+    return choiceOf(ref)?.decision?.kind === 'separate' && onlyNear(ref)
+  }
+
+  /**
+   * The choices of a pending line several completed lines may be: each of them, "Two separate
+   * transactions" where only the moments speak for them (`onlyNear`), and Ignore.
+   */
+  function completedByChoices(ref: string, candidates: readonly HoldCandidate[]): Decision[] {
     return [
       ...candidates.map(
         (c): Decision =>
@@ -1172,6 +1187,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             ? { kind: 'completed_by', ref: c.ref }
             : { kind: 'completed_by', line_id: c.line.id },
       ),
+      ...(onlyNear(ref) ? [{ kind: 'separate' } as Decision] : []),
       { kind: 'ignore' },
     ]
   }
@@ -1180,10 +1196,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * A pending line that one of several completed lines, staged or recorded, may complete (design
    * §9.4, 2026-12-01): one payment, so it is never imported by itself. It waits, locked, until
    * Pavel says which completed line it is (it then shows as that line's, or is recorded replaced
-   * by it) or ignores it.
+   * by it) or ignores it; where only the moments speak for them (`onlyNear`), he may also make it
+   * a transaction of its own.
    */
   function pendingCompleted(ref: string, candidates: readonly HoldCandidate[]) {
-    const choices = completedByChoices(candidates)
+    const choices = completedByChoices(ref, candidates)
     if (choiceOf(ref)?.decision?.kind === 'ignore') {
       push(
         make(ref, {
@@ -1291,7 +1308,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             : 'Pending at the bank; its completed line was imported earlier.',
         default_text: 'Default: records it with its completed line',
         choices: candidates
-          ? completedByChoices(candidates)
+          ? completedByChoices(ref, candidates)
           : [{ kind: 'separate' }, { kind: 'ignore' }],
         proposal: { action: 'replace', transaction_id: row.transaction_id, line_id: row.id },
       }),

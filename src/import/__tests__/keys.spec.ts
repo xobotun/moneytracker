@@ -14,6 +14,7 @@ import {
   lineAt,
   lineKeyOf,
   lookUp,
+  lookUpReview,
   pocketAccountsOf,
   rawOf,
   type KeyInput,
@@ -29,6 +30,7 @@ import {
   HOLIDAY,
   RAINY,
   NO_POCKETS,
+  PDF_FILE,
   byRef,
   csvInterest,
   input,
@@ -1146,6 +1148,20 @@ describe('a completed line started near its pending line (MATCH-12.14)', () => {
     })
   })
 
+  it('MATCH-02.5 MATCH-12.14 a line with no time of day is never measured by its time against a pending row', () => {
+    // 01:00:00 in Berlin on 3 Mar is 00:00:00 UTC: a direct debit's synthetic time, a date only.
+    const row = recordOne(held({ started: '2026-03-03 01:00:30' }))
+    expect(lookOne(booked('01:00:00'), [row])).toEqual({ kind: 'new' })
+    // A pending row at that synthetic time is not near a line 30 s later either.
+    const dated = recordOne(held({ started: '2026-03-03 01:00:00' }))
+    expect(lookOne(booked('01:00:30'), [dated])).toEqual({ kind: 'new' })
+    // At the same synthetic second, it still completes, as before.
+    expect(lookOne(booked('01:00:00'), [dated])).toEqual({ kind: 'completes', pending: dated })
+    // An hour later, both with a time of day, it waits.
+    const timed = recordOne(held({ started: '2026-03-03 02:00:30' }))
+    expect(lookOne(booked('02:00:00'), [timed])).toEqual(waits([timed], 'moment'))
+  })
+
   it('MATCH-12.14 a hold known to the CSV near and to the PDF by its day waits, never completes', () => {
     // The CSV's and the PDF's pending rows of one hold, on one transaction.
     const csvRow = recordOne(held())
@@ -1205,7 +1221,7 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       }),
       { file_id: file },
     )
-  const fileOf = (ref: string) => ref.slice(0, ref.indexOf(':'))
+  const filesOf = (ref: string) => new Set([ref.slice(0, ref.indexOf(':'))])
   const holds = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
     const { keyed } = assignOccurrences(inputs)
     const lines = byRef(inputs)
@@ -1215,9 +1231,30 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       lines,
       new Set(),
       DEFAULT_TOLERANCES,
-      fileOf,
+      filesOf,
       found,
       recorded,
+      () => new Set(),
+    )
+  }
+  /** `lookUpReview` over the inputs, each file's lines and the copies of a line in other files told apart as the review tells them. */
+  const review = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
+    const { keyed, copies } = assignOccurrences(inputs)
+    const files = new Map(keyed.map((k) => [k.ref, filesOf(k.ref)]))
+    for (const copy of copies) {
+      const line = inputs.find((i) => i.ref === copy)!
+      const key = lineKeyOf(line.line, line.zone)
+      const keeper = keyed.find((k) => k.line_key === key && k.account_id === line.account_id)!
+      files.get(keeper.ref)!.add(line.file_id)
+    }
+    return lookUpReview(
+      keyed,
+      byRef(inputs),
+      recorded,
+      DEFAULT_TOLERANCES,
+      NO_POCKETS,
+      new Set(),
+      (ref) => files.get(ref) ?? new Set(),
       () => new Set(),
     )
   }
@@ -1247,5 +1284,94 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
     const same = completedIn(CSV_FILE_2, '2026-03-03 07:55:12')
     const sameRow = recordedAs(assignOccurrences([same]).keyed[0]!, same.line)
     expect(holds([pending], [sameRow]).replacedBy.get(pending.ref)).toBe(sameRow)
+  })
+  it('MATCH-12.9 MATCH-12.14 a completed line is no candidate for a hold its own file still lists as pending', () => {
+    // Export 2 lists the 07:55:12 hold still pending, and another payment completed 28 s later.
+    const held = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const row = recordedAs(assignOccurrences([held]).keyed[0]!, held.line)
+    const again = pendingIn(CSV_FILE_2, '2026-03-03 07:55:12')
+    const other = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { found } = review([again, other], [row])
+    expect(found.get(again.ref)).toEqual({ kind: 'seen', row })
+    expect(found.get(other.ref)).toEqual({ kind: 'new' })
+    // Nor at its own second, nor by its day: a statement lists each payment once.
+    const same = completedIn(CSV_FILE_2, '2026-03-03 07:55:12')
+    expect(review([again, same], [row]).found.get(same.ref)).toEqual({ kind: 'new' })
+    // Without its file listing the hold, the line still waits for it.
+    expect(review([other], [row]).found.get(other.ref)).toMatchObject({
+      kind: 'pending_ambiguous',
+      reason: 'moment',
+    })
+  })
+
+  it('MATCH-12.9 a PDF that lists a hold still pending does not complete it by the day with another line', () => {
+    const pdfHeld = (file: typeof PDF_FILE) =>
+      input(
+        pdfLine({
+          position: 0,
+          state: 'pending',
+          date: '2026-03-03',
+          amount: eur(-3800),
+          fee: eur(0),
+          balance: null,
+          text: 'Tankstelle Nord',
+        }),
+        { file_id: file },
+      )
+    const PDF_FILE_2 = asUuid('0194a000-0000-7000-8000-0000000000d2')
+    const first = pdfHeld(PDF_FILE)
+    const row = recordedAs(assignOccurrences([first]).keyed[0]!, first.line)
+    const booked = input(
+      pdfLine({
+        position: 1,
+        date: '2026-03-04',
+        amount: eur(-3800),
+        fee: eur(0),
+        balance: eur(50000),
+        text: 'Tankstelle Nord',
+      }),
+      { file_id: PDF_FILE_2 },
+    )
+    const still = pdfHeld(PDF_FILE_2)
+    expect(review([still, booked], [row]).found.get(booked.ref)).toEqual({ kind: 'new' })
+    expect(review([booked], [row]).found.get(booked.ref)).toEqual({
+      kind: 'completes',
+      pending: row,
+    })
+  })
+
+  it('MATCH-12.14 a completed line that holds a staged pending line at its own second proposes no row near it', () => {
+    const recordedHold = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const row = recordedAs(assignOccurrences([recordedHold]).keyed[0]!, recordedHold.line)
+    // Export 1, left staged: a pending line at 07:55:40; export 2: its completed line.
+    const staged = pendingIn(CSV_FILE, '2026-03-03 07:55:40')
+    const done = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { found, holds: out } = review([staged, done], [row])
+    expect(out.held.get(staged.ref)).toBe(done.ref)
+    expect(found.get(done.ref)).toEqual({ kind: 'new' })
+    // Without the staged pending line, it waits for the recorded row near it.
+    expect(review([done], [row]).found.get(done.ref)).toMatchObject({ reason: 'moment' })
+  })
+
+  it('MATCH-12.9 MATCH-12.14 a staged pending line whose copy sits in the completed line’s file is not waiting for it', () => {
+    // Export 1: payment 1 pending. Export 2: payment 1 still pending, payment 2 completed 28 s later.
+    const first = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const copy = input({ ...first.line, position: 1 }, { file_id: CSV_FILE_2 })
+    const second = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { holds: out } = review([first, copy, second])
+    expect(out.maybe.size).toBe(0)
+    expect(out.held.size).toBe(0)
+    // Without the copy, payment 1 waits for the near line.
+    expect(review([first, second]).holds.maybe.get(first.ref)).toEqual([{ ref: second.ref }])
+  })
+
+  it('MATCH-12.14 a staged pending line is not near a completed line that completes a recorded row at its own second', () => {
+    const recordedHold = pendingIn(CSV_FILE, '2026-03-03 07:55:40')
+    const row = recordedAs(assignOccurrences([recordedHold]).keyed[0]!, recordedHold.line)
+    const staged = input({ ...pendingIn(CSV_FILE, '2026-03-03 07:55:12').line, position: 2 })
+    const done = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { found, holds: out } = review([staged, done], [row])
+    expect(found.get(done.ref)).toEqual({ kind: 'completes', pending: row })
+    expect(out.maybe.size).toBe(0)
   })
 })

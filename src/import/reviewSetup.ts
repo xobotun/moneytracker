@@ -21,10 +21,9 @@ import { bridgeInReview, bridgesOf, compareText } from './bridges'
 import { readerOf } from './detect'
 import {
   assignOccurrences,
-  holdsInReview,
   lineAt,
   lineKeyOf,
-  lookUp,
+  lookUpReview,
   pocketAccountsOf,
   type HoldCandidate,
   type KeyInput,
@@ -540,9 +539,17 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
   }
 
   const bridged = bridgeInReview(keyed, original)
-  // What the table of lines holds for each line: a line naming no pocket is also looked up under
-  // the pocket accounts its file answered.
-  const found = lookUp(
+  const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
+  // The files each line is in: its own, and those of its copies (MATCH-12.9).
+  const filesOfRef = new Map(keyed.map((k) => [k.ref, new Set([fileOfRef.get(k.ref)!])]))
+  for (const [copy, keeper] of copyOf) filesOfRef.get(keeper)?.add(fileOfRef.get(copy)!)
+  const leftLines = new Map(
+    s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]),
+  )
+  const none = new Set<string>()
+  // What the table of lines holds for each line (a line naming no pocket is also looked up under
+  // the pocket accounts its file answered), and the staged lines of one hold.
+  const { found, holds } = lookUpReview(
     keyed,
     original,
     s.recorded,
@@ -552,20 +559,8 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
         .filter((x) => x.line.pocket === null)
         .map((x) => [x.ref, pocketAccountsOf(parts.get(x.file.id)?.answers ?? {}, x.line)]),
     ),
-  )
-  const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
-  const leftLines = new Map(
-    s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]),
-  )
-  const none = new Set<string>()
-  const holds = holdsInReview(
-    keyed,
-    original,
     new Set(bridged.keys()),
-    DEFAULT_TOLERANCES,
-    (ref) => fileOfRef.get(ref)!,
-    found,
-    s.recorded,
+    (ref) => filesOfRef.get(ref) ?? none,
     (ref) => leftLines.get(fileOfRef.get(ref)!) ?? none,
   )
   return {
