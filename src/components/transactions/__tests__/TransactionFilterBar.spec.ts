@@ -528,6 +528,20 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('jump')).toEqual([['2026-09-09']])
   })
 
+  it('TXLIST-11.7 closing the panel from the keyboard takes a typed day', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    // Shift+Tab to the Filter button takes the focus off the field (its text is committed), then
+    // Enter on the button clicks it with no pointer: a click whose `detail` is 0.
+    dayField().blur()
+    const filter = document.querySelector<HTMLButtonElement>('button[aria-label="Filter"]')!
+    filter.focus()
+    filter.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    await panelClosesByItself(w)
+    expect(w.emitted('jump')).toEqual([['2026-09-09']])
+  })
+
   it('TXLIST-11.7 Escape after a partly typed day moves nothing', async () => {
     const w = mountBar()
     await openPanel(w)

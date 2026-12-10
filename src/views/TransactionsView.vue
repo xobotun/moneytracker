@@ -906,6 +906,7 @@ watch(
     rewritten = repairUrl()
       .catch(reportLoadError)
       .then(() => refreshInPlace(target?.mode === 'edit' ? target.id : null))
+      .then(dropRestoredUndos)
   },
 )
 
@@ -940,6 +941,8 @@ function openCorrection(row: CorrectionListRow) {
  */
 interface UndoEntry {
   id: UUID
+  /** Told apart per delete, not per row: a row deleted again gets a toast that counts from the start. */
+  serial: number
   /** What the row is: a transaction, or a balance correction. */
   kind: 'transaction' | 'correction'
   /** Why its last Undo failed, said in its toast in place of what happened. */
@@ -960,9 +963,30 @@ function dropUndo(id: UUID) {
 }
 
 /** A delete: its toast joins the others, the newest. */
+let deleteSerial = 0
 function onDeleted(id: UUID, kind: 'transaction' | 'correction' = 'transaction') {
   dropUndo(id)
-  undoable.value.push({ id, kind, error: null, attempts: 0 })
+  undoable.value.push({ id, serial: ++deleteSerial, kind, error: null, attempts: 0 })
+}
+
+/**
+ * After a re-read (another tab's merge brought a deleted row back): the toasts of rows that are
+ * live again go, as their Undo would do nothing. One whose Undo runs here ends by itself.
+ */
+async function dropRestoredUndos(): Promise<void> {
+  for (const entry of undoable.value) {
+    if (undoing.has(entry.id)) continue
+    try {
+      const live =
+        entry.kind === 'correction'
+          ? await getBalanceCorrectionsRepository().findById(entry.id)
+          : await getTransactionsRepository().findById(entry.id)
+      // Still the same entry: not one that a new delete of the row put there meanwhile.
+      if (live !== null && undoEntry(entry.id) === entry && !undoing.has(entry.id)) dropUndo(entry.id)
+    } catch (e) {
+      console.warn('Could not check whether a deleted row is back.', e)
+    }
+  }
 }
 
 /** Its time ran out: the toast goes — but not under an Undo still running, which says how it ended. */
@@ -1164,10 +1188,10 @@ const isDev = import.meta.env.DEV
         data-add-corner
       >
         <!-- One toast per delete, the newest at the bottom; only it takes Ctrl/⌘+Z. -->
-        <div v-if="undoable.length" class="flex min-w-0 flex-col items-start gap-2">
+        <div v-if="undoable.length" class="flex min-w-0 flex-col items-stretch gap-2">
           <div
             v-for="(entry, i) in undoable"
-            :key="entry.id"
+            :key="entry.serial"
             class="flex max-w-full"
             :data-undo="entry.id"
           >

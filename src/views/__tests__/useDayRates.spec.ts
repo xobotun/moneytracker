@@ -301,7 +301,7 @@ describe('useDayRates', () => {
       expect(ensureCalls).toHaveLength(2)
     })
 
-    it('RATES-08.4 a pair that fails again is asked again on the next online', async () => {
+    it('RATES-08.4 a pair whose ask on online gave only an earlier day\'s rate is not asked on later online events', async () => {
       const { need } = useDayRates()
       need('2026-10-27', PAIR)
       await flush()
@@ -313,10 +313,58 @@ describe('useDayRates', () => {
       call(1).d.resolve(0)
       await flush()
       online()
+      online()
+      await flush()
+      // One ask per visit: the page asked again on the first online, and is done.
+      expect(ensureCalls).toHaveLength(2)
+      expect(fakeService.forgetFailures).toHaveBeenCalledTimes(3)
+    })
+
+    it('RATES-08.4 a pair that fails again on online is asked again on the next online', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.reject(new Error('offline'))
+      await flush()
+      online()
+      await flush()
+      call(1).d.reject(new Error('offline'))
+      await flush()
+      online()
       await flush()
       expect(ensureCalls).toHaveLength(3)
       expect(call(2).pairs).toEqual(PAIR)
-      expect(fakeService.forgetFailures).toHaveBeenCalledTimes(2)
+    })
+
+    it('RATES-08.4 a pair a partly written batch resolved counts as resolved', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', [...PAIR, ['EUR', 'KZT']])
+      await flush()
+      // The batch wrote EUR to USD, then threw on EUR to KZT.
+      stored['2026-10-27'] = [eurUsd(1.2, '2026-10-27')]
+      call(0).d.reject(new Error('rate service down'))
+      await flush()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      expect(call(1).pairs).toEqual([['EUR', 'KZT']])
+    })
+
+    it('RATES-08.4 the day changing asks a pair with an earlier day\'s rate again', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+      online()
+      await flush()
+      call(1).d.resolve(0)
+      await flush()
+      // The list now shows another day: its header asks on its own.
+      need('2026-10-28', PAIR)
+      await flush()
+      expect(ensureCalls).toHaveLength(3)
+      expect(call(2).day).toBe('2026-10-28')
     })
   })
 })

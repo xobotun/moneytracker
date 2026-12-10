@@ -29,6 +29,7 @@ import { useLayoutStore } from '@/stores/layout'
 import { useTransactionsStore } from '@/stores/transactions'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { DialogTarget } from '../useTransactionDialog'
+import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import TransactionsView from '../TransactionsView.vue'
 
 // The dialog's URL on the Transactions page (design §4): real stores and repositories over an
@@ -1404,6 +1405,48 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(await deleted(b)).toBe(false)
       expect(await deleted(a)).toBe(true)
       expect(toasts()).toHaveLength(0)
+    })
+
+    it("TXN-13.8 deleting a row again while its toast shows drops the old toast and adds the new one at the end", async () => {
+      const { a, b } = await threeRows(true)
+      // The dialog tells the page that A was deleted again (as after an Undo another tab undid, then
+      // a new delete): A's toast (4 s left) goes and a new one with 10 s comes after B's.
+      const dialog = wrapper!.findComponent(TransactionDialog)
+      dialog.vm.$emit('deleted', a)
+      await settle()
+
+      const shown = toasts()
+      expect(shown).toHaveLength(2)
+      expect(shown.map((t) => t.closest('[data-undo]')!.getAttribute('data-undo'))).toEqual([b, a])
+      expect(shown.map(secondsOf)).toEqual(['10 s', '10 s'])
+      // A's 4 s run out on the old toast's clock only: after 6 s B's toast has 4 s left, A's 4 s.
+      await pass(6000)
+      expect(shown.map(secondsOf)).toEqual(['4 s', '4 s'])
+      // The newest, A's, takes the key.
+      expect(undoIn(shown[1]!).getAttribute('aria-keyshortcuts')).toBe('Control+Z')
+      expect(undoIn(shown[0]!).getAttribute('aria-keyshortcuts')).toBeNull()
+    })
+
+    it('TXN-13.8 stacked toasts stretch to one width, the key hint of the newest included', async () => {
+      await threeRows(true)
+      const stack = toasts()[0]!.closest('[data-undo]')!.parentElement!
+      expect(stack.classList.contains('items-stretch')).toBe(true)
+      expect(stack.classList.contains('items-start')).toBe(false)
+      expect(toasts().every((t) => t.classList.contains('w-full'))).toBe(true)
+    })
+
+    it("TXN-13.8 a row another tab brought back loses its toast on the re-read, and the other toasts stay", async () => {
+      const { a, b, stays } = await threeRows(true)
+      // Another tab's merge restores A: the list re-reads (`markChanged`), and Undo would do nothing.
+      await transactionsRepo.restore(a)
+      useTransactionsStore(pinia).markChanged()
+      await settleUntil(() => toasts().length === 1)
+
+      expect(rowIds()).toEqual([a, stays])
+      const left = toasts()
+      expect(left).toHaveLength(1)
+      expect(left[0]!.closest('[data-undo]')!.getAttribute('data-undo')).toBe(b)
+      expect(await deleted(b)).toBe(true)
     })
 
     it('TXN-13.8 three deletes in a row keep three toasts; Ctrl/⌘+Z restores the newest first, each time', async () => {
