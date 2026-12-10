@@ -5,6 +5,7 @@ import { localMoment } from '@/db/LocalMoment'
 import type { Account, CategoryPart, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { byId, merged, tag } from '@/tags/__tests__/fixtures'
+import { accountDayFlow } from '../dayTotals'
 import {
   amountCells,
   categorySummary,
@@ -257,6 +258,32 @@ describe('categorySummary', () => {
       extra: 1,
       part: moneyAmount(6000, 2, 'EUR'),
     })
+  })
+})
+
+describe('TXLIST-07.8 a split row under a category filter', () => {
+  const food = txn({
+    account_id__from: id('Cash'),
+    amount__from: moneyAmount(2500, 2, 'EUR'),
+    amount__to: moneyAmount(2500, 2, 'EUR'),
+    categories: [part('Groceries', 1200), part('Cafe', 800), part('Fun', 500)],
+  })
+
+  it('TXLIST-07.8 a split\'s chip shows the sum of its parts in the picked category', () => {
+    // Filter Food: Groceries and Cafe are in it, Fun is not.
+    const summary = categorySummary(food, new Set([id('Groceries'), id('Cafe')]))
+    expect(summary).toEqual({
+      categoryId: id('Groceries'),
+      extra: 2,
+      part: moneyAmount(2000, 2, 'EUR'),
+    })
+  })
+
+  it('TXLIST-07.8 the chip and the day header count the same parts', () => {
+    const focus = new Set([id('Groceries'), id('Cafe')])
+    const chip = categorySummary(food, focus)!.part!
+    const header = accountDayFlow([food], food.account_id__from!, 'EUR', focus).outgoing
+    expect(chip).toEqual(header)
   })
 })
 

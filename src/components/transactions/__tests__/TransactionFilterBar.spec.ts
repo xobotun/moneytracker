@@ -7,11 +7,10 @@ import Aura from '@primevue/themes/aura'
 import MultiSelect from 'primevue/multiselect'
 import Popover from 'primevue/popover'
 import { moneyAmount } from '@/db/MoneyAmount'
-import { multiOptionsOf, stubBrowser, tick } from '@/components/tags/__tests__/dom'
+import { multiOptionsOf, settle, stubBrowser, tick } from '@/components/tags/__tests__/dom'
 import { PAGE_ACTIONS_ID, PAGE_BAR } from '@/components/pageBar'
 import { formatMoney } from '@/format/currency'
 import { setDateTimeDisplay } from '@/format/date'
-import DatePicker from 'primevue/datepicker'
 import type { Tag } from '@/db/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore } from '@/stores/layout'
@@ -259,17 +258,6 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('density')!.slice(-1)[0]).toEqual(['compact'])
   })
 
-  it("sets the date picker's format from the preference", async () => {
-    setDateTimeDisplay({ time: 'system', date: 'day-first' })
-    const w = mountBar()
-    ;(document.querySelector('button[aria-label="Filter"]') as HTMLButtonElement).click()
-    await nextTick()
-    await nextTick()
-    w.findComponent(Popover).vm.$emit('show')
-    await nextTick()
-    expect(w.findComponent(DatePicker).props('dateFormat')).toBe('dd M yy')
-  })
-
   /** Opens the Filter panel (jsdom runs no transitions: its show event is played). */
   async function openPanel(w: VueWrapper, label = 'Filter') {
     ;(document.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click()
@@ -292,10 +280,9 @@ describe('TransactionFilterBar', () => {
     expect(back.closest('[data-chip-row]')).not.toBeNull()
     expect(back.closest('ul')).toBeNull()
 
-    // The picker shows the day jumped to; a pick asks for a jump, not a filter change.
+    // The field shows the day jumped to; a pick asks for a jump, not a filter change.
     await openPanel(w)
-    const picker = w.findComponent(DatePicker)
-    expect(picker.props('modelValue')).toEqual(new Date(2026, 8, 1))
+    expect(dayField().value).toBe('2026-09-01')
     await pickInCalendar('15')
     expect(w.emitted('jump')).toEqual([['2026-09-15']])
     expect(w.emitted('change')).toBeUndefined()
@@ -305,13 +292,14 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('change')).toBeUndefined()
   })
 
+  const dayField = () => document.querySelector<HTMLInputElement>('#transactions-filter-date')!
   /** Clicks day `day` of the month the open calendar shows, as the reader does. */
   async function pickInCalendar(day: string) {
-    document.querySelector<HTMLInputElement>('#transactions-filter-date')!.focus()
-    await nextTick()
+    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
+    await settle()
     const cell = [
       ...document.querySelectorAll<HTMLElement>(
-        '.p-datepicker-panel td:not(.p-datepicker-other-month) .p-datepicker-day',
+        '.p-popover .p-datepicker td:not([data-p-other-month=true]) > span',
       ),
     ].find((c) => c.textContent?.trim() === day)
     if (!cell) throw new Error(`no day ${day} in the calendar`)
@@ -346,21 +334,12 @@ describe('TransactionFilterBar', () => {
   it('waits for Enter or the panel closing before a typed day moves the list', async () => {
     const w = mountBar()
     await openPanel(w)
-    const picker = w.findComponent(DatePicker)
-    const field = document.querySelector<HTMLInputElement>('#transactions-filter-date')!
     // Typing "2026-10-15" passes through "2026-10-1", which reads as 1 Oct: no move yet.
-    picker.vm.$emit('update:modelValue', new Date(2026, 9, 1))
-    picker.vm.$emit('update:modelValue', new Date(2026, 9, 15))
-    await nextTick()
+    await typeDay('2026-10-1')
+    await typeDay('2026-10-15')
     expect(w.emitted('jump')).toBeUndefined()
     expect(filtersDialog()).not.toBeNull()
-    const enter = new KeyboardEvent('keydown', {
-      key: 'Enter',
-      code: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    })
-    field.dispatchEvent(enter)
+    const enter = pressKey(dayField(), 'Enter')
     await nextTick()
     // Taken: the key does no more — else it would press the Filter button, which has the
     // focus by then, and open the panel again.
@@ -370,11 +349,12 @@ describe('TransactionFilterBar', () => {
     expect(filtersDialog()).toBeNull()
     expect(document.activeElement).toBe(filterButton())
 
-    // Typed, then the panel closed by a tap outside: the list moves then.
+    // Typed, then the panel closed by a tap outside (the field blurs): the list moves then.
     await openPanel(w, 'Filter')
-    const again = w.findComponent(DatePicker)
-    again.vm.$emit('update:modelValue', new Date(2026, 8, 3))
+    const again = await typeDay('2026-09-03')
     expect(w.emitted('jump')).toHaveLength(1)
+    again.blur()
+    await nextTick()
     const popover = w.findComponent(Popover)
     ;(popover.vm as unknown as { hide(): void }).hide()
     popover.vm.$emit('hide')
@@ -383,10 +363,7 @@ describe('TransactionFilterBar', () => {
 
     // Typed, then Escape: the panel closes and the typed day goes with it — no move.
     await openPanel(w, 'Filter')
-    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2026, 8, 20))
-    document
-      .querySelector<HTMLInputElement>('#transactions-filter-date')!
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+    pressKey(await typeDay('2026-09-20'), 'Escape')
     await nextTick()
     expect(filtersDialog()).toBeNull()
     expect(w.emitted('panel')!.slice(-1)[0]).toEqual([false])
@@ -400,6 +377,115 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('jump')).toHaveLength(2)
   })
 
+  it('TXLIST-11.7 text that is no date moves nothing on Enter, and says why', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    pressKey(await typeDay('15 oct'), 'Enter')
+    await nextTick()
+    expect(w.emitted('jump')).toBeUndefined()
+    expect(filtersDialog()).not.toBeNull()
+    expect(dayField().getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('TXLIST-11.7 an emptied field takes the list back to today on Enter', async () => {
+    const w = mountBar({}, {}, '2026-09-01')
+    await openPanel(w)
+    pressKey(await typeDay(''), 'Enter')
+    await nextTick()
+    expect(w.emitted('jump')).toEqual([[null]])
+  })
+
+  /** Types `text` into Jump to a date's field as keystrokes do: an input event, no blur. */
+  async function typeDay(text: string) {
+    const field = document.querySelector<HTMLInputElement>('#transactions-filter-date')!
+    field.focus()
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    return field
+  }
+  const pressKey = (field: HTMLElement, key: string) => {
+    const event = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true })
+    field.dispatchEvent(event)
+    return event
+  }
+
+  it('TXLIST-11.7 a typed ISO day moves the list on Enter', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    const field = await typeDay('2026-10-15')
+    pressKey(field, 'Enter')
+    await nextTick()
+    expect(w.emitted('jump')).toEqual([['2026-10-15']])
+    expect(w.emitted('panel')).toEqual([[true], [false]])
+  })
+
+  it('TXLIST-11.7 Escape drops a typed day', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    const field = await typeDay('2026-10-15')
+    pressKey(field, 'Escape')
+    await nextTick()
+    expect(w.emitted('panel')!.slice(-1)[0]).toEqual([false])
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a day passed through while typing does not jump', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-10-1')
+    expect(w.emitted('jump')).toBeUndefined()
+    // The panel closing without Enter or a blur takes nothing either: the text was never committed.
+    expect(document.querySelector<HTMLInputElement>('#transactions-filter-date')!.value).toBe(
+      '2026-10-1',
+    )
+  })
+
+  it('TXLIST-11.7 Escape with the calendar open drops a day typed before it', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    // The click on the calendar Button blurs the field, which commits the typed day.
+    dayField().blur()
+    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
+    await settle()
+    // The calendar is drawn outside the panel: the key lands on the document, not in the panel.
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
+    )
+    // PrimeVue's Escape closes the panel too.
+    const popover = w.findComponent(Popover)
+    ;(popover.vm as unknown as { hide(): void }).hide()
+    popover.vm.$emit('hide')
+    await settle()
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 Escape after a partly typed day moves nothing', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    pressKey(await typeDay('2026-10-1'), 'Escape')
+    await nextTick()
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a day picked in the calendar still jumps after text was typed', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    // Reaching for the calendar button takes the focus off the field: its text is committed, not
+    // yet taken, and the pick that follows replaces it.
+    ;(await typeDay('2026-10-1')).blur()
+    await nextTick()
+    expect(w.emitted('jump')).toBeUndefined()
+    await pickInCalendar('9')
+    const jumps = w.emitted('jump')!
+    expect(jumps).toHaveLength(1)
+    expect(jumps[0]![0]).toMatch(/^\d{4}-\d{2}-09$/)
+    expect(filtersDialog()).toBeNull()
+  })
+
   it('keeps the filters beside a jump, and shows no way back without one', async () => {
     const w = mountBar({ accountIds: [id('Kaspi')] }, {}, '2026-09-01')
     expect(document.querySelector('[aria-label="Remove filter Account: Kaspi"]')).not.toBeNull()
@@ -409,7 +495,7 @@ describe('TransactionFilterBar', () => {
     await w.setProps({ jumpedTo: null })
     expect(backToToday()).toBeUndefined()
     await openPanel(w, 'Filter, 1 active')
-    expect(w.findComponent(DatePicker).props('modelValue')).toBeNull()
+    expect(dayField().value).toBe('')
   })
 
   it('keeps Back to today and the chips on one sideways-scrolling row on a phone', () => {

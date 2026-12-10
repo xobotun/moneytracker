@@ -1,6 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, watchEffect } from 'vue'
-import { useDayRates } from '../useDayRates'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, watchEffect, type EffectScope } from 'vue'
+import { useDayRates as useRealDayRates } from '../useDayRates'
+
+// Every instance lives in a scope of its own, stopped after each test: an instance listens to
+// `online` until then, and one left behind would ask for rates in a later test.
+const scopes: EffectScope[] = []
+function useDayRates(): ReturnType<typeof useRealDayRates> {
+  const scope = effectScope()
+  scopes.push(scope)
+  return scope.run(useRealDayRates)!
+}
 
 type Row = Record<string, unknown>
 interface Deferred<T> {
@@ -21,6 +30,7 @@ function deferred<T>(): Deferred<T> {
 let stored: Record<string, Row[]> = {}
 const ensureCalls: { day: string; pairs: unknown; d: Deferred<number> }[] = []
 const fakeService = {
+  forgetFailures: vi.fn(),
   ensure: vi.fn((day: string, pairs: unknown) => {
     const d = deferred<number>()
     ensureCalls.push({ day, pairs, d })
@@ -52,6 +62,10 @@ describe('useDayRates', () => {
     ensureCalls.length = 0
     vi.clearAllMocks()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    for (const scope of scopes.splice(0)) scope.stop()
   })
 
   it('serves the stored table before the network answers', async () => {
@@ -166,5 +180,109 @@ describe('useDayRates', () => {
     await flush()
     expect(console.warn).toHaveBeenCalled()
     expect(tableFor('2026-10-27').convert(1, 'EUR', 'USD')).toBe(1.1)
+  })
+
+  describe('RATES-08.4', () => {
+    const online = () => window.dispatchEvent(new Event('online'))
+
+    it('RATES-08.4 asks a failed pair again when the browser comes back online', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.reject(new Error('offline'))
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      expect(call(1).day).toBe('2026-10-27')
+      expect(call(1).pairs).toEqual(PAIR)
+    })
+
+    it('RATES-08.4 asks again when only some pairs of a day wrote rows', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', [...PAIR, ['EUR', 'KZT']])
+      await flush()
+      call(0).d.resolve(1) // one row for two pairs
+      await flush()
+
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      expect(call(1).pairs).toEqual([...PAIR, ['EUR', 'KZT']])
+    })
+
+    it('RATES-08.4 a resolved pair is not asked again', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.resolve(1)
+      await flush()
+
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+    })
+
+    it('RATES-08.4 stops listening once disposed', async () => {
+      const addSpy = vi.spyOn(window, 'addEventListener')
+      const scope = effectScope()
+      const { need } = scope.run(() => useDayRates())!
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.reject(new Error('offline'))
+      await flush()
+
+      const removed = vi.spyOn(window, 'removeEventListener')
+      scope.stop()
+      // The listener it added is the one removed: none is left on the window.
+      const added = addSpy.mock.calls.filter(([type]) => type === 'online').map(([, fn]) => fn)
+      const gone = removed.mock.calls.filter(([type]) => type === 'online').map(([, fn]) => fn)
+      expect(added).toHaveLength(1)
+      expect(gone).toEqual(added)
+
+      online()
+      await flush()
+      expect(fakeService.forgetFailures).not.toHaveBeenCalled()
+      expect(ensureCalls).toHaveLength(1)
+    })
+
+    it('RATES-08.4 online asks only the unresolved pairs again, and again on a second online', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', [...PAIR, ['EUR', 'KZT']])
+      await flush()
+      // One ensure for both pairs of the day: it throws, so both are unresolved.
+      call(0).d.reject(new Error('offline'))
+      await flush()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      expect(call(1).pairs).toEqual([...PAIR, ['EUR', 'KZT']])
+      // This time the ask resolves: a second online has nothing to ask.
+      call(1).d.resolve(2)
+      await flush()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+    })
+
+    it('RATES-08.4 a pair that fails again is asked again on the next online', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      call(1).d.resolve(0)
+      await flush()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(3)
+      expect(call(2).pairs).toEqual(PAIR)
+      expect(fakeService.forgetFailures).toHaveBeenCalledTimes(2)
+    })
   })
 })

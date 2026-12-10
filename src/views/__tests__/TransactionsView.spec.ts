@@ -4,8 +4,8 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
-import Popover from 'primevue/popover'
 import DatePicker from 'primevue/datepicker'
+import Popover from 'primevue/popover'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Database } from '@/db/Database'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
@@ -1075,16 +1075,21 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['crisps'])
   })
 
-  /** A day ('YYYY-MM-DD') as the DatePicker gives it: a Date at local midnight. */
+  /** A day ('YYYY-MM-DD') as the calendar's DatePicker gives it: a Date at local midnight. */
   const pickerDate = (day: string) => {
     const [y, m, d] = day.split('-').map(Number)
     return new Date(y!, m! - 1, d!)
   }
-  /** Picks `day` in Jump to a date's calendar, in the open Filter panel (as PrimeVue reports a pick). */
-  const pickDay = (day: string) => {
-    const picker = wrapper!.findComponent(DatePicker)
-    picker.vm.$emit('update:modelValue', pickerDate(day))
-    picker.vm.$emit('date-select', pickerDate(day))
+  /**
+   * Picks `day` in Jump to a date's calendar (the `DateInput`'s Pick a date Button, then a day as
+   * PrimeVue reports it), in the open Filter panel: the pick closes the panel and moves the list
+   * at once.
+   */
+  const pickDay = async (day: string) => {
+    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
+    await settle()
+    const calendars = wrapper!.findAllComponents(DatePicker)
+    calendars[calendars.length - 1]!.vm.$emit('update:modelValue', pickerDate(day))
   }
   /** Closes the open Filter panel (jsdom runs no transitions: its hide event is played). */
   async function closePanel() {
@@ -1098,7 +1103,7 @@ describe('TransactionsView', () => {
     button('Filter').click()
     await settle()
     wrapper!.findComponent(Popover).vm.$emit('show')
-    pickDay(day)
+    await pickDay(day)
     await settle()
     await closePanel()
   }
@@ -1162,7 +1167,7 @@ describe('TransactionsView', () => {
     const popover = wrapper!.findComponent(Popover)
     popover.vm.$emit('show')
     main.scrollTop = 300
-    pickDay(addDays(today, -6))
+    await pickDay(addDays(today, -6))
     await settle()
     expect(document.querySelector('[role=dialog][aria-label=Filters]')).toBeNull()
     expect(query()).toEqual({ account: eur, at: addDays(today, -6) })
@@ -1222,7 +1227,7 @@ describe('TransactionsView', () => {
     expect(openingScrolls()).toHaveLength(1)
 
     // Then a day: the jump wins over the waiting opening — one move, to the day, none to today first.
-    pickDay(addDays(today, -3))
+    await pickDay(addDays(today, -3))
     await settle()
     expect(query()).toEqual({ account: eur, at: addDays(today, -3) })
     expect(openingScrolls()).toEqual([openedAt(today), openedAt(addDays(today, -5))])
@@ -1250,7 +1255,7 @@ describe('TransactionsView', () => {
     button('Filter').click()
     await settle()
     wrapper!.findComponent(Popover).vm.$emit('show')
-    pickDay(addDays(today, -6))
+    await pickDay(addDays(today, -6))
     await settle()
     expect(query()).toEqual({ at: addDays(today, -6) })
     // The way back would grow the pinned area over the old list, a frame before the move.
@@ -1757,7 +1762,7 @@ describe('TransactionsView', () => {
       button('Filter, 1 active').click()
       await settle()
       wrapper!.findComponent(Popover).vm.$emit('show')
-      pickDay(addDays(today, -20))
+      await pickDay(addDays(today, -20))
       await settle()
       expect(query()).toEqual({ account: eur, at: addDays(today, -20) })
       button('Remove filter Account: Revolut EUR').click()
@@ -2519,7 +2524,7 @@ describe('TransactionsView', () => {
 
       // A day picked: the jump's opening is the one move (nothing lies on or before the
       // day but today's rows, so the list opens at its top), with no stop at the kept row.
-      pickDay(addDays(today, -1))
+      await pickDay(addDays(today, -1))
       await settle()
       expect(query()).toEqual({ at: addDays(today, -1) })
       expect(offsets).toEqual([0])

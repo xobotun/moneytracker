@@ -9,18 +9,16 @@ import {
   type ComponentPublicInstance,
 } from 'vue'
 import Button from 'primevue/button'
-import DatePicker from 'primevue/datepicker'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
+import DateInput from '@/components/DateInput.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import PageTitle from '@/components/PageTitle.vue'
 import { PAGE_ACTIONS_ID, usePageBar } from '@/components/pageBar'
 import { focusScrollerOf } from '@/components/focusScroller'
 import type { MoneyAmount } from '@/db/MoneyAmount'
-import { pickerDateFormat } from '@/format/date'
-import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
 import { activeFilterCount, statementAccountId, type ListFilterState } from '@/transactions/filter'
@@ -165,6 +163,7 @@ function onPanel(open: boolean) {
   if (open) {
     // The fields are new: the last panel's typed day went with it.
     typedDay = undefined
+    cancelled = false
     emit('panel', true)
     return
   }
@@ -177,33 +176,48 @@ function onPanel(open: boolean) {
 /** Escape closed the panel: a day typed and not yet taken goes with it (Enter, or a tap outside, takes it). */
 function onPanelCancel() {
   typedDay = undefined
+  // Closing takes the focus off the field, which commits its text: that one is dropped too.
+  cancelled = true
 }
-
-// Jump to a date: the DatePicker works in Dates at local midnight; the jump is 'YYYY-MM-DD'.
-// It shows the day the list is moved to until it goes back to today; a filter change moves it to
-// the day on screen (or back to today, from today's position).
-const date = computed<Date | null>(() => {
-  if (props.jumpedTo === null) return null
-  const [y, m, d] = props.jumpedTo.split('-').map(Number)
-  return new Date(y!, m! - 1, d!)
-})
 
 /**
  * The day in Jump to a date not yet taken: undefined while there is none, null
  * for an emptied field (today). A jump is one move, not a filter: a day picked
- * in the calendar closes the panel and moves the list at once (`pickDay`). A
+ * in the calendar closes the panel and moves the list at once (`dayCommitted`). A
  * typed one waits for Enter or a tap outside the panel (Escape drops it), as
  * typing passes through days that read as dates ("2026-10-1" is 1 Oct, on the
  * way to "2026-10-15").
  */
 let typedDay: string | null | undefined
-// One day at a time: the picker is in single mode (PrimeVue's type also allows its other modes' lists).
-function dayTyped(value: Date | Date[] | (Date | null)[] | null | undefined) {
-  typedDay = value instanceof Date ? todayLocal(value) : null
+/** Escape closed the panel: what the field commits as it loses the focus is not taken. */
+let cancelled = false
+/** Whether Jump to a date's calendar is open (`DateInput`'s `v-model:open`): a day it commits then is a pick. */
+const calendarOpen = ref(false)
+/** Why the field's text is no date (`DateInput`'s `error`), null while it reads as one. */
+const dayError = ref<string | null>(null)
+/**
+ * The calendar is drawn outside the panel, so the panel never hears an Escape pressed in it, while
+ * PrimeVue's own Escape closes the calendar and the panel both: a day typed before the calendar
+ * was opened (the click on its Button commits it) is dropped here, in the capture phase, before
+ * the closing reads it (TXLIST-11.7).
+ */
+function onCalendarKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') onPanelCancel()
 }
-function pickDay(value: Date) {
-  dayTyped(value)
-  filterPanel.value?.close()
+watch(calendarOpen, (open) => {
+  if (open) document.addEventListener('keydown', onCalendarKeydown, true)
+  else document.removeEventListener('keydown', onCalendarKeydown, true)
+})
+onBeforeUnmount(() => document.removeEventListener('keydown', onCalendarKeydown, true))
+/**
+ * `DateInput` commits a day on Enter, on blur or by a pick in its calendar, never while it is
+ * typed (TXLIST-11.7); a pick closes the panel at once.
+ */
+function dayCommitted(day: string | null) {
+  // Text that is no date commits as none, with its reason: it moves nothing (the field says why).
+  if (dayError.value !== null || cancelled) return
+  typedDay = day
+  if (calendarOpen.value) filterPanel.value?.close()
 }
 /**
  * Enter in the date's field takes a typed day (a day picked with Enter in the
@@ -211,7 +225,7 @@ function pickDay(value: Date) {
  * by then, and the key's press would open the panel again.
  */
 function takeTypedDay(event: KeyboardEvent) {
-  if (typedDay === undefined) return
+  if (typedDay === undefined || event.isComposing) return
   event.preventDefault()
   filterPanel.value?.close()
 }
@@ -313,17 +327,15 @@ function pickDensity(style: TransactionRowStyle | null) {
           @cancel="onPanelCancel"
         >
           <!-- A move, not a filter: a day picked in the calendar (a new value, then
-               date-select) closes the panel; a typed one (a new value only) waits for Enter. -->
+               date-select) closes the panel; a typed one waits for Enter. -->
           <div class="flex flex-col gap-1" @keydown.enter="takeTypedDay">
             <label for="transactions-filter-date" class="text-sm font-medium">Jump to a date</label>
-            <DatePicker
-              :model-value="date"
+            <DateInput
+              v-model:open="calendarOpen"
+              :model-value="jumpedTo"
               input-id="transactions-filter-date"
-              :date-format="pickerDateFormat()"
-              placeholder="Today"
-              fluid
-              @update:model-value="dayTyped"
-              @date-select="pickDay"
+              @update:model-value="dayCommitted"
+              @error="dayError = $event"
             />
           </div>
           <!-- The toolbar's own switch is hidden on a phone: it lives here. -->

@@ -171,9 +171,9 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 - **RATES-08.3** (screen) A pair that has never had a rate is named as missing, also when offline, and the total shown becomes a bound (RATES-07.4).
   Example: a fresh install offline with a KZT account: its group total names "no KZT → EUR rate".
   Source: TASKS Done "Account balances (cache)"; transactions-list-design §14 (browser check: "offline, the headers name 'no KZT → EUR rate'").
-- **RATES-08.4** (screen) A pair that failed to download is tried again by itself on the Accounts page (the rates store forgets failures on the browser's online event, and the service retries after 5 minutes) but not on the Transactions list's day headers, which ask each pair once until the page is opened again. Each record holds for its own page.
-  Example: Online again after a failed fetch: the Accounts page's total fixes itself; a Transactions day header still saying "no KZT → EUR rate" stays until the page is reopened.
-  Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)", Rates; TASKS To Do "CRUD UI" (Follow-ups from the list's build). app (2026-12-10): `src/views/useDayRates.ts:13,99-124`; `src/stores/rates.ts:76-89`; `src/components/transactions/rowShared.ts:128-142`.
+- **RATES-08.4** (screen) A pair that failed to download, or that no ensure wrote a rate for, is tried again when the browser comes back online, on the Transactions list's day headers as on the Accounts page (the rates store forgets failures on the online event, `useDayRates` forgets its unresolved pairs and asks them again; the service also retries after 5 minutes). A pair that resolved is not asked again, and a closed page stops listening.
+  Example: Online again after a failed fetch: a Transactions day header saying "no KZT → EUR rate" asks again and fixes itself, without reopening the page.
+  Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)", Rates; TASKS To Do "CRUD UI" (Follow-ups from the list's build); stories-build-design §2.3 (2026-12-10). app (2026-12-10): `src/views/useDayRates.ts:107-116`; `src/stores/rates.ts:76-89`; `src/components/transactions/rowShared.ts:128-142`.
 
 ## Decided, not built yet
 
