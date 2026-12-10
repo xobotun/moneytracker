@@ -1,4 +1,4 @@
-import { onScopeDispose, shallowReactive } from 'vue'
+import { getCurrentScope, onScopeDispose, shallowReactive } from 'vue'
 import { getAppliedRatesRepository, getRateService } from '@/db/init'
 import { RateTable } from '@/money/rates'
 
@@ -27,7 +27,7 @@ interface DayState {
  * most two days are resolved at a time; the rest wait their turn. A failure is
  * logged and leaves the stored table. Offline needs no special case: the
  * service downloads nothing then. A pair whose ensure threw or wrote nothing
- * is asked again when the browser comes back online (RATES-08.4: the rates
+ * is asked again when the browser comes back online, inside a scope (RATES-08.4: the rates
  * store does the same for the rest of the app); a resolved one never is.
  *
  * `tableFor` is reactive per day: a reader wakes only when its own day's table
@@ -73,7 +73,8 @@ export function useDayRates(): {
       try {
         const written = await getRateService().ensure(day, pairs)
         if (written > 0 && !disposed) await load(day)
-        else if (written === 0) state.unresolved.push(...pairs)
+        // One count for the batch: fewer rows than pairs, and any of them may be the one missing.
+        if (written < pairs.length) state.unresolved.push(...pairs)
       } catch (e) {
         state.unresolved.push(...pairs)
         console.warn(`Could not resolve the exchange rates for ${day}.`, e)
@@ -113,7 +114,8 @@ export function useDayRates(): {
       if (again.length > 0) add(day, state, again, Promise.resolve())
     }
   }
-  if (typeof window !== 'undefined') window.addEventListener('online', onOnline)
+  // Without a scope nothing would remove it: such a use (a plain test) retries nothing.
+  if (getCurrentScope() && typeof window !== 'undefined') window.addEventListener('online', onOnline)
 
   function need(day: string, pairs: Pairs): void {
     if (disposed) return

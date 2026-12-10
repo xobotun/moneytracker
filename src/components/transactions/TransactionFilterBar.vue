@@ -196,6 +196,20 @@ const calendarOpen = ref(false)
 /** Why the field's text is no date (`DateInput`'s `error`), null while it reads as one. */
 const dayError = ref<string | null>(null)
 /**
+ * The calendar is drawn outside the panel, so the panel never hears an Escape pressed in it, while
+ * PrimeVue's own Escape closes the calendar and the panel both: a day typed before the calendar
+ * was opened (the click on its Button commits it) is dropped here, in the capture phase, before
+ * the closing reads it (TXLIST-11.7).
+ */
+function onCalendarKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') onPanelCancel()
+}
+watch(calendarOpen, (open) => {
+  if (open) document.addEventListener('keydown', onCalendarKeydown, true)
+  else document.removeEventListener('keydown', onCalendarKeydown, true)
+})
+onBeforeUnmount(() => document.removeEventListener('keydown', onCalendarKeydown, true))
+/**
  * `DateInput` commits a day on Enter, on blur or by a pick in its calendar, never while it is
  * typed (TXLIST-11.7); a pick closes the panel at once.
  */

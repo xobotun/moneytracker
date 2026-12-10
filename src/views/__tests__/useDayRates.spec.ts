@@ -200,6 +200,19 @@ describe('useDayRates', () => {
       expect(call(1).pairs).toEqual(PAIR)
     })
 
+    it('RATES-08.4 asks again when only some pairs of a day wrote rows', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', [...PAIR, ['EUR', 'KZT']])
+      await flush()
+      call(0).d.resolve(1) // one row for two pairs
+      await flush()
+
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      expect(call(1).pairs).toEqual([...PAIR, ['EUR', 'KZT']])
+    })
+
     it('RATES-08.4 a resolved pair is not asked again', async () => {
       const { need } = useDayRates()
       need('2026-10-27', PAIR)

@@ -442,6 +442,26 @@ describe('TransactionFilterBar', () => {
     )
   })
 
+  it('TXLIST-11.7 Escape with the calendar open drops a day typed before it', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    // The click on the calendar Button blurs the field, which commits the typed day.
+    dayField().blur()
+    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
+    await settle()
+    // The calendar is drawn outside the panel: the key lands on the document, not in the panel.
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
+    )
+    // PrimeVue's Escape closes the panel too.
+    const popover = w.findComponent(Popover)
+    ;(popover.vm as unknown as { hide(): void }).hide()
+    popover.vm.$emit('hide')
+    await settle()
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
   it('TXLIST-11.7 Escape after a partly typed day moves nothing', async () => {
     const w = mountBar()
     await openPanel(w)
