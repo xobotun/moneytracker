@@ -1390,6 +1390,109 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(toasts()).toHaveLength(0)
     })
 
+    it('TXN-13.8 after the first toast expires, the second still offers Undo and takes Ctrl/⌘+Z', async () => {
+      const { a, b, stays } = await threeRows(true)
+
+      await pass(4000)
+      expect(toasts().map(secondsOf)).toEqual(['6 s'])
+      const left = toasts()[0]!
+      expect(undoIn(left).getAttribute('aria-keyshortcuts')).toBe('Control+Z')
+
+      ctrlZ(document.body)
+      await settleUntil(() => rowIds().includes(b))
+      expect(rowIds()).toEqual([b, stays])
+      expect(await deleted(b)).toBe(false)
+      expect(await deleted(a)).toBe(true)
+      expect(toasts()).toHaveLength(0)
+    })
+
+    it('TXN-13.8 three deletes in a row keep three toasts; Ctrl/⌘+Z restores the newest first, each time', async () => {
+      const ids = [
+        await savedExpense('2026-10-04'),
+        await savedExpense('2026-10-03'),
+        await savedExpense('2026-10-02'),
+        await savedExpense('2026-10-01'),
+      ]
+      await mountView()
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await deleteRow(ids[0]!)
+      await pass(1000)
+      await deleteRow(ids[1]!)
+      await pass(1000)
+      await deleteRow(ids[2]!)
+
+      const shown = toasts()
+      expect(shown).toHaveLength(3)
+      expect(shown.map((t) => undoIn(t).getAttribute('aria-keyshortcuts'))).toEqual([
+        null,
+        null,
+        'Control+Z',
+      ])
+      ctrlZ(document.body)
+      await settleUntil(() => toasts().length === 2)
+      expect(toasts().map((t) => undoIn(t).getAttribute('aria-keyshortcuts'))).toEqual([
+        null,
+        'Control+Z',
+      ])
+      ctrlZ(document.body)
+      await settleUntil(() => toasts().length === 1)
+      ctrlZ(document.body)
+      await settleUntil(() => toasts().length === 0)
+      expect(rowIds()).toEqual(ids)
+      for (const id of ids) expect(await deleted(id)).toBe(false)
+    })
+
+    it('TXN-13.8 a transaction deleted, then a correction: Ctrl/⌘+Z restores the correction, then the transaction', async () => {
+      const t = await savedExpense('2026-10-02')
+      const c = await correctionsRepo.create({
+        account_id: revolut,
+        balance: moneyAmount(5000, 2, 'EUR'),
+        corrected_at: localMoment('2026-10-01T15:00:00.000+00:00', 'UTC'),
+      })
+      await mountView()
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await deleteRow(t)
+      rowButton(c.id).click()
+      await settleUntil(() => dialogEl()?.textContent?.includes('Edit balance correction') ?? false)
+      button('Delete the correction').click()
+      await settle()
+      button('Delete correction').click()
+      await settleUntil(() => !rowIds().includes(c.id))
+      expect(toasts()).toHaveLength(2)
+
+      ctrlZ(document.body)
+      await settleUntil(() => rowIds().includes(c.id))
+      expect(await correctionsRepo.findById(c.id)).not.toBeNull()
+      expect(await deleted(t)).toBe(true)
+      expect(toasts()).toHaveLength(1)
+
+      ctrlZ(document.body)
+      await settleUntil(() => rowIds().includes(t))
+      expect(await deleted(t)).toBe(false)
+      expect(toasts()).toHaveLength(0)
+    })
+
+    it("TXN-13.8 a failed Ctrl/⌘+Z Undo of the newest is retried with the key while the first's toast stays live", async () => {
+      const { a, b, stays } = await threeRows(true)
+      vi.spyOn(transactionsRepo, 'restore').mockRejectedValueOnce(new Error('disk full'))
+
+      ctrlZ(document.body)
+      await settle()
+      const [first, second] = toasts()
+      expect(toasts()).toHaveLength(2)
+      expect(second!.textContent).toContain('Could not undo. disk full')
+      expect(secondsOf(second!)).toBe('10 s')
+      expect(first!.textContent).not.toContain('Could not undo')
+      expect(secondsOf(first!)).toBe('4 s')
+
+      // The key still belongs to the newest toast: pressed again, B comes back.
+      ctrlZ(document.body)
+      await settleUntil(() => rowIds().includes(b))
+      expect(rowIds()).toEqual([b, stays])
+      expect(await deleted(a)).toBe(true)
+      expect(toasts()).toEqual([first])
+    })
+
     it('TXN-13.8 leaving the page takes every toast away', async () => {
       const { a, b, stays } = await threeRows(true)
 
