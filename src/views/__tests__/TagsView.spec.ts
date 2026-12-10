@@ -758,7 +758,7 @@ describe('TagsView', () => {
     })
 
     it('TZ-04.7 the current-journey bar moves at midnight', async () => {
-      // The device's date moves at its local midnight; the clock is faked from 23:59 on the first journey's last day (a journey ends the day its end date names).
+      // The device's date moves at its local midnight; the clock is faked from 23:59 on 15 June, the last day of Lisbon, whose end date (the 16th) is the day it has ended.
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
       try {
         vi.setSystemTime(new Date(2026, 5, 15, 23, 59, 0))

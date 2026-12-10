@@ -57,7 +57,7 @@ describe('startAppWide', () => {
   /** A closed Select inside a dialog; Escape typed in it, with the document's own listener counting. */
   function escapeInClosedSelect(): number {
     document.body.innerHTML =
-      '<div role="dialog"><div data-pc-name="select"><span role="combobox" aria-expanded="false"></span></div></div>'
+      '<div role="dialog" data-pc-name="dialog"><div data-pc-name="select"><span role="combobox" aria-expanded="false"></span></div></div>'
     let heard = 0
     const count = () => heard++
     document.addEventListener('keydown', count)
@@ -86,6 +86,16 @@ describe('startAppWide', () => {
     first()
     expect(escapeInClosedSelect()).toBe(0)
     const second = startAppWide()
+    expect(escapeInClosedSelect()).toBe(1)
+    second()
+    expect(escapeInClosedSelect()).toBe(0)
+  })
+
+  it('startAppWide: overlapping calls keep the Escape handling until the last stop, and a stop runs once', () => {
+    const first = startAppWide()
+    const second = startAppWide()
+    first()
+    first() // again: must not end the second's install
     expect(escapeInClosedSelect()).toBe(1)
     second()
     expect(escapeInClosedSelect()).toBe(0)

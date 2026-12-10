@@ -161,6 +161,32 @@ describe('installSelectEscape', () => {
     expect(w.emitted('closed')).toHaveLength(1)
   })
 
+  it('APP-08.5 overlapping installs on one document keep the listener until the last stop', async () => {
+    const w = await mountHost()
+    const second = installSelectEscape()
+    stop!()
+    stop = null
+    pressEscape(combobox('inside'))
+    await settle()
+    expect(w.emitted('closed')).toHaveLength(1) // the second install still works
+    second()
+    second() // a repeated stop does not take the count below zero
+    const third = installSelectEscape()
+    third()
+  })
+
+  it('APP-08.5 a Select in a popover (role dialog, not a Dialog) is left alone', () => {
+    document.body.innerHTML =
+      '<div role="dialog" data-pc-name="popover"><div data-pc-name="select"><span role="combobox" aria-expanded="false"></span></div></div>'
+    const heard = vi.fn()
+    document.addEventListener('keydown', heard)
+    document
+      .querySelector('[role="combobox"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+    document.removeEventListener('keydown', heard)
+    expect(heard).toHaveBeenCalledTimes(1) // the original event, not stopped and not repeated
+  })
+
   it('APP-08.5 each document has its own install', () => {
     const other = document.implementation.createHTMLDocument('other')
     const stopOther = installSelectEscape(other)

@@ -50,7 +50,10 @@ export async function afterFirstPage(router: Pick<Router, 'isReady'>): Promise<v
  */
 export function startAppWide(): () => void {
   const stops = [installSelectEscape()]
+  let active = true
   return () => {
+    if (!active) return
+    active = false
     for (const stop of stops) stop()
   }
 }

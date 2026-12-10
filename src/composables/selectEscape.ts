@@ -8,13 +8,15 @@
 // key and sends a fresh Escape to the document, which the Dialog hears. An open
 // list still closes first (its combobox is expanded, so the listener leaves it).
 
-const installed = new WeakMap<Document, (event: KeyboardEvent) => void>()
+/** Per document: how many installs have not been stopped yet. The listener stays until the last stop. */
+const live = new WeakMap<Document, number>()
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' && event.code !== 'Escape') return
   if (!(event.target instanceof Element)) return
   const select = event.target.closest('[data-pc-name="select"]')
-  if (!select || !select.closest('[role="dialog"]')) return
+  // A Dialog only: a Popover also has role="dialog" but closes by its own rules.
+  if (!select || !select.closest('[data-pc-name="dialog"]')) return
   const combobox = select.querySelector('[role="combobox"]')
   if (!combobox || combobox.getAttribute('aria-expanded') === 'true') return
   event.stopPropagation()
@@ -23,16 +25,25 @@ function onKeydown(event: KeyboardEvent): void {
   doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
 }
 
-/** Installs the listener once per document (a second call does nothing); the returned function removes it. */
+/**
+ * Installs the listener on the document, or joins the one already there. The
+ * returned function ends this install only, and does nothing when called again;
+ * the listener goes when the last install has been stopped.
+ */
 export function installSelectEscape(doc: Document = document): () => void {
-  if (!installed.has(doc)) {
-    installed.set(doc, onKeydown)
-    doc.addEventListener('keydown', onKeydown, true)
-  }
+  const count = live.get(doc) ?? 0
+  if (count === 0) doc.addEventListener('keydown', onKeydown, true)
+  live.set(doc, count + 1)
+  let active = true
   return () => {
-    const handler = installed.get(doc)
-    if (!handler) return
-    doc.removeEventListener('keydown', handler, true)
-    installed.delete(doc)
+    if (!active) return
+    active = false
+    const left = (live.get(doc) ?? 1) - 1
+    if (left > 0) {
+      live.set(doc, left)
+      return
+    }
+    live.delete(doc)
+    doc.removeEventListener('keydown', onKeydown, true)
   }
 }
