@@ -148,7 +148,7 @@ describe('TransactionRow', () => {
     ])
   })
 
-  it('TZ-08.1 TZ-08.4 shows ≈ under non-base cells only, faint, with the rate’s date', () => {
+  it('TZ-08.4 shows ≈ under non-base cells only, faint, with the rate’s date', () => {
     const t = txn({ account_id__from: id('Revolut'), amount__from: moneyAmount(2340, 2, 'EUR') })
     const approx = row(t).findAll('[data-approx]')
     expect(approx).toHaveLength(1)
@@ -662,7 +662,7 @@ describe('TransactionRow', () => {
     elsewhere.remove()
   })
 
-  it('looks up the rates of the day it happened, not its override', () => {
+  it('TZ-08.1 looks up the rates of the day it happened, not its override', () => {
     const asked: string[] = []
     const t = txn({ date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi') })
     wrapper = mountWith(

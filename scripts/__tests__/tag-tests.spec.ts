@@ -27,7 +27,9 @@ function story(rules: [number, string][]): string {
 
 /** Rows are [rule, status, tests cell]. */
 function coverage(rows: [string, string, string][]): string {
-  const body = rows.map(([id, status, tests]) => `| ${id} | ${status} | calc | ${tests} | src/x.ts:1 |  |`).join('\n')
+  const body = rows
+    .map(([id, status, tests]) => `| ${id} | ${status} | calc | ${tests} | src/x.ts:1 |  |`)
+    .join('\n')
   return `# THG coverage\n\n| Rule | Status | Level | Tests | Code | Note |\n|---|---|---|---|---|---|\n${body}\n`
 }
 
@@ -57,7 +59,10 @@ const cite = (title: string) => `\`src/a.spec.ts\` › "${title}"`
 
 describe('tag-tests', () => {
   it('tags a cited test with its rule', () => {
-    const root = repo([['THG-01.1', 'tested', cite('does a')]], `it('does a', () => {})\nit('other', () => {})\n`)
+    const root = repo(
+      [['THG-01.1', 'tested', cite('does a')]],
+      `it('does a', () => {})\nit('other', () => {})\n`,
+    )
     const r = tagTests(root, { areas: ['THG'] })
     expect(r.tagged).toBe(1)
     expect(read(root)).toBe(`it('THG-01.1 does a', () => {})\nit('other', () => {})\n`)
@@ -140,5 +145,100 @@ describe('tag-tests', () => {
     expect(tagTests(root, { areas: ['THG'], exclude: ['src/'] }).tagged).toBe(0)
     expect(tagTests(root, { areas: ['THG'], dryRun: true }).tagged).toBe(1)
     expect(read(root)).toBe(`it('does a', () => {})\n`)
+  })
+  it('leaves a title that already has the ID alone and merges a new one into it', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'tested', cite('does a')],
+        ['THG-01.2', 'tested', cite('does b')],
+      ],
+      `it('THG-01.1 does a', () => {})\nit('THG-01.1 does b', () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(1)
+    expect(r.notFound).toEqual([])
+    expect(read(root)).toBe(
+      `it('THG-01.1 does a', () => {})\nit('THG-01.1 THG-01.2 does b', () => {})\n`,
+    )
+  })
+
+  it('tags it.each and test.each titles, and a template literal with a substitution', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'tested', `${cite('adds %s')}, "subtracts %s"`],
+        ['THG-01.2', 'tested', cite('works for ${x}')],
+      ],
+      `it.each([1, 2])('adds %s', () => {})\ntest.each([1])("subtracts %s", () => {})\nit(\`works for \${x}\`, () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.notFound).toEqual([])
+    expect(read(root)).toBe(
+      `it.each([1, 2])('THG-01.1 adds %s', () => {})\ntest.each([1])("THG-01.1 subtracts %s", () => {})\nit(\`THG-01.2 works for \${x}\`, () => {})\n`,
+    )
+  })
+
+  it('ignores a citation that names a line and no title, tagging nothing and not failing', () => {
+    const root = repo(
+      [['THG-01.1', 'tested', '`src/a.spec.ts` (lines 1-2); `src/a.spec.ts:999`']],
+      `it('does a', () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(0)
+    expect(r.notFound).toEqual([])
+    expect(read(root)).toBe(`it('does a', () => {})\n`)
+  })
+
+  it('writes the IDs of several citations of one test once, in catalogue order, single-spaced', () => {
+    const root = repo(
+      [
+        ['THG-01.5', 'tested', `${cite('does a')}, "does a"`],
+        ['THG-01.1', 'partly', cite('does a')],
+        ['THG-01.4', 'defect fixed', cite('does a')],
+      ],
+      `it('does a', () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(1)
+    expect(read(root)).toBe(`it('THG-01.1 THG-01.4 THG-01.5 does a', () => {})\n`)
+  })
+
+  it('never edits a file under an excluded prefix and still tags the others', () => {
+    const root = repo(
+      [['THG-01.1', 'tested', `${cite('does a')}; \`src/skip/b.spec.ts\` › "does b"`]],
+      `it('does a', () => {})\n`,
+    )
+    mkdirSync(join(root, 'src/skip'), { recursive: true })
+    writeFileSync(join(root, 'src/skip/b.spec.ts'), `it('does b', () => {})\n`)
+    const r = tagTests(root, { areas: ['THG'], exclude: ['src/skip'] })
+    expect(r.tagged).toBe(1)
+    expect(r.excluded).toBe(1)
+    expect(read(root)).toBe(`it('THG-01.1 does a', () => {})\n`)
+    expect(readFileSync(join(root, 'src/skip/b.spec.ts'), 'utf8')).toBe(`it('does b', () => {})\n`)
+    expect(tagTests(root, { areas: ['THG'], include: ['src/a'] }).tagged).toBe(0)
+  })
+
+  it('a dry run counts what it would tag and writes nothing', () => {
+    const rows: [string, string, string][] = [['THG-01.1', 'tested', cite('does a')]]
+    const root = repo(rows, `it('does a', () => {})\n`)
+    const dry = tagTests(root, { areas: ['THG'], dryRun: true })
+    expect(dry.files).toEqual(['src/a.spec.ts'])
+    expect(read(root)).toBe(`it('does a', () => {})\n`)
+    expect(tagTests(root, { areas: ['THG'] }).tagged).toBe(dry.tagged)
+  })
+
+  it('tags the one test whose title starts with a citation cut short, and reports a short one that fits two', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'tested', cite('does a long')],
+        ['THG-01.2', 'tested', cite('does b')],
+      ],
+      `it('does a long thing', () => {})\nit('does b one', () => {})\nit('does b two', () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(1)
+    expect(r.ambiguous.map((n) => n.title)).toEqual(['does b'])
+    expect(read(root)).toBe(
+      `it('THG-01.1 does a long thing', () => {})\nit('does b one', () => {})\nit('does b two', () => {})\n`,
+    )
   })
 })
