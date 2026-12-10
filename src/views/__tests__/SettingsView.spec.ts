@@ -295,6 +295,54 @@ describe('SettingsView', () => {
     }
   })
 
+  /** Storage that refuses every write from now on; returns the undo. */
+  function refuseWrites(): () => void {
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    return () => refuse.mockRestore()
+  }
+
+  it('SYNC-01.11 a refused pick of the active provider leaves only the stored provider checked', async () => {
+    wrapper = mountSettings()
+    const restore = refuseWrites()
+    try {
+      await wrapper.find('#provider-github').trigger('change')
+      await flushPromises()
+
+      const checked = (id: string) => wrapper!.find<HTMLInputElement>(id).element.checked
+      expect(checked('#provider-none')).toBe(true)
+      expect(checked('#provider-github')).toBe(false)
+      const drawn = wrapper
+        .findAll('[data-p-checked="true"]')
+        .map((r) => r.find('input').attributes('id'))
+      expect(drawn).toEqual(['provider-none'])
+      expect(wrapper.text()).toContain(REFUSED)
+    } finally {
+      restore()
+    }
+  })
+
+  it('SYNC-01.11 a refused provider save shows its message beside the field that failed', async () => {
+    wrapper = mountSettings()
+    const restore = refuseWrites()
+    try {
+      const token = wrapper.find<HTMLInputElement>('#gh-token')
+      await token.setValue('ghp_typed')
+      await token.trigger('blur')
+      await flushPromises()
+
+      // Right under the token's row, with the field showing what is stored.
+      const row = token.element.closest('div.gap-1')!
+      expect(row.nextElementSibling!.textContent!.trim()).toBe(REFUSED)
+      expect(token.element.value).toBe('')
+      // Once, there: not under the other fields or the provider choice.
+      expect(wrapper.findAll('p[role="alert"]').map((a) => a.text())).toEqual([REFUSED])
+    } finally {
+      restore()
+    }
+  })
+
   it('SYNC-02.4 the name field says each device needs its own name', () => {
     wrapper = mountSettings()
     const help = wrapper.find('#device-name').element.parentElement!.parentElement!.textContent

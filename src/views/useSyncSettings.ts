@@ -1,4 +1,12 @@
-import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter, type Ref } from 'vue'
+import {
+  computed,
+  nextTick,
+  ref,
+  toValue,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  type Ref,
+} from 'vue'
 import type { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import type { SyncBackend } from '@/sync/SyncBackend'
@@ -163,9 +171,13 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       saveProviderConfig(providerConfig.value)
     } catch {
       // The browser refused to store it (SYNC-01.11): the form shows what is
-      // stored again, and the provider in use stays as it is.
-      providerConfig.value = loadProviderConfig()
+      // stored again, and the provider in use stays as it is. Put back after
+      // the refused value has been drawn: a radio that drew the refused pick
+      // unchecks only when its model changes after that render.
       providerConfigError.value = STORAGE_REFUSED
+      void nextTick(() => {
+        providerConfig.value = loadProviderConfig()
+      })
       return
     }
     providerConfigError.value = null
@@ -177,8 +189,12 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
 
   function recordSyncError(message: string): void {
     const err: SyncError = { atUtc: new Date().toISOString(), message }
-    saveSyncError(err)
     lastSyncError.value = err
+    try {
+      saveSyncError(err)
+    } catch {
+      // The browser refuses to store it: shown now, only not kept for the next visit.
+    }
   }
 
   async function recomputeLocalHash(): Promise<void> {
@@ -254,7 +270,15 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         now: () => new Date(),
         migrate: (remote) => runMigrations(remote, ALL_MIGRATIONS),
         loadLastKnown: loadLastKnownRemoteState,
-        saveLastKnown: saveLastKnownRemoteState,
+        saveLastKnown: (state) => {
+          try {
+            saveLastKnownRemoteState(state)
+          } catch {
+            // The upload landed, but this device cannot record it (SYNC-01.11);
+            // its next sync merges the remote it does not know as its own.
+            throw new Error(STORAGE_REFUSED)
+          }
+        },
         onMerged: () => {
           merged = true
         },
@@ -266,7 +290,11 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         )
         return
       }
-      clearSyncError()
+      try {
+        clearSyncError()
+      } catch {
+        // The browser refuses storage: nothing it holds can be cleared either.
+      }
       lastSyncError.value = null
       lastSyncOutcome.value = {
         atUtc: new Date().toISOString(),

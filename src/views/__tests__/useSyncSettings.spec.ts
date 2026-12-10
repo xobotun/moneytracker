@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { shallowRef } from 'vue'
+import { nextTick, shallowRef } from 'vue'
 import { useSyncSettings } from '../useSyncSettings'
 import { Database } from '../../db/Database'
 import type { SyncBackend } from '../../sync/SyncBackend'
@@ -149,7 +149,7 @@ describe('useSyncSettings', () => {
   describe('storage that refuses writes', () => {
     const REFUSED = 'Could not save: this browser does not let the app store settings.'
 
-    it('SYNC-01.11 a refused save shows the message and puts the old value back', () => {
+    it('SYNC-01.11 a refused save shows the message and puts the old value back', async () => {
       saveProviderConfig({
         ...EMPTY_PROVIDER_CONFIG,
         active: 'github',
@@ -170,6 +170,8 @@ describe('useSyncSettings', () => {
         s.providerConfig.value.github.token = 'ghp_new'
         expect(() => s.saveProviderConfig()).not.toThrow()
         expect(s.providerConfigError.value).toBe(REFUSED)
+        // Put back once the refused pick has been drawn (see the SettingsView radio test).
+        await nextTick()
         expect(s.providerConfig.value.active).toBe('github')
         expect(s.providerConfig.value.github.token).toBe('ghp_old')
         expect(saved).not.toHaveBeenCalled() // the old provider stays active
@@ -193,6 +195,50 @@ describe('useSyncSettings', () => {
       s.saveProviderConfig()
       expect(s.providerConfigError.value).toBeNull()
       expect(saved).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('syncing under the stored name', () => {
+    it('SYNC-02.2 a sync runs under the stored name, not under text still in the field', async () => {
+      setDeviceName('Office laptop')
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      try {
+        const s = useSyncSettings({ db, backend })
+        s.deviceName.value = 'Phone (half-typ' // typed, not saved yet
+
+        await s.syncNow()
+
+        expect(backend.peekMeta()?.device).toBe('Office laptop')
+      } finally {
+        await db.close()
+        await backend.close()
+      }
+    })
+  })
+
+  describe('a sync while storage refuses writes', () => {
+    it('SYNC-01.11 a sync whose record the browser refuses to store says it could not save', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      const s = useSyncSettings({ db, backend })
+      // The browser stops storing anything (a full quota) after Settings opened.
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      })
+      try {
+        await expect(s.syncNow()).resolves.toBeUndefined()
+
+        expect(backend.peekMeta()).not.toBeNull() // the upload itself landed
+        expect(s.lastSyncError.value?.message).toBe(
+          'Could not save: this browser does not let the app store settings.',
+        )
+        expect(s.syncing.value).toBe(false)
+      } finally {
+        refuse.mockRestore()
+        await db.close()
+        await backend.close()
+      }
     })
   })
 

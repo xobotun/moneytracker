@@ -101,10 +101,12 @@ describe('two devices with one name', () => {
   )
 })
 
-// Cases where no other device has this device's name, yet the device's one
-// last-known slot does not describe the remote it syncs with. The note says
-// "another device", so it must not show here.
-describe('SYNC-02.4 a device alone under its name gets no name clash', () => {
+// Cases where no other device has this device's name, yet what the device
+// recorded of its last sync does not describe the remote it syncs with. The
+// sync merges (harmless) and shows the name-clash note, as design §4.2 row 5
+// decides; the provider switch is a known limit of SYNC-02.4: the device keeps
+// one last-known state for all remotes (manager's ruling, F5 fix round 1).
+describe('SYNC-02.4 a device alone under its name, with a last-known state of another upload', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
@@ -127,7 +129,7 @@ describe('SYNC-02.4 a device alone under its name gets no name clash', () => {
     }
   }
 
-  it('SYNC-02.4 a provider switched away and back gives no name clash', async () => {
+  it('SYNC-02.4 a provider switched away and back gives one name-clash note, on the first sync back (known limit)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     at(T0)
     const db = await newMigratedDb()
@@ -146,9 +148,16 @@ describe('SYNC-02.4 a device alone under its name gets no name clash', () => {
       at(minute(2))
       await tags.create({ kind: 'category', name: 'Drinks' })
       at(minute(3))
-      const outcome = await device.sync(db, a)
+      // What the device knows is its upload to b: a's upload looks foreign.
+      expect(await device.sync(db, a)).toMatchObject({ decision: 'merge', nameClash: true })
 
-      expect(outcome.nameClash).toBeUndefined()
+      // That merge recorded a's upload: the next sync is the device's own again.
+      at(minute(4))
+      await tags.create({ kind: 'category', name: 'Rent' })
+      at(minute(5))
+      const next = await device.sync(db, a)
+      expect(next.decision).toBe('upload-local')
+      expect(next.nameClash).toBeUndefined()
     } finally {
       await db.close()
       await a.close()
@@ -156,7 +165,7 @@ describe('SYNC-02.4 a device alone under its name gets no name clash', () => {
     }
   })
 
-  it('SYNC-02.4 an upload that landed but whose last-known save failed gives no name clash', async () => {
+  it('SYNC-02.4 row 5: an upload that landed but whose last-known save failed is merged with the name-clash note', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     at(T0)
     const db = await newMigratedDb()
@@ -193,7 +202,8 @@ describe('SYNC-02.4 a device alone under its name gets no name clash', () => {
       at(minute(4))
       const outcome = await device.sync(db, remote)
 
-      expect(outcome.nameClash).toBeUndefined()
+      // The remote is not the upload the device recorded: merged, never uploaded over.
+      expect(outcome).toMatchObject({ decision: 'merge', uploaded: true, nameClash: true })
     } finally {
       await db.close()
       await remote.close()

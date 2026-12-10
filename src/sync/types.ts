@@ -60,7 +60,7 @@ export interface SyncConflict {
 export type SyncOutcomeDecision =
   | 'none' // scenario 1 — databases identical
   | 'first-sync-upload' // remote was empty
-  | 'upload-local' // scenario 2.1 — this device was the last uploader
+  | 'upload-local' // scenario 2.1 — the remote is this device's own last upload, as it recorded it
   | 'merge' // scenario 2.2 — merged a foreign upload
   | 'aborted-app-outdated' // remote schema newer than this app
 
