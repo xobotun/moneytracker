@@ -219,7 +219,7 @@ Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
   Source: tags-page-design §6 (Deleting and restoring); category-vs-tag-decisions §2.5 (Deleting). app (2026-12-10): `src/components/tags/TagEditDialog.vue:1084-1087`; the wording is "transactions or accounts: they keep it", not "…and accounts. They keep it…".
 - **TAGS-07.2** (data) Deleting is a soft delete. A deleted tag is no longer shown on its transactions and is not suggested, but the transactions keep the reference, so restoring the tag brings it back everywhere.
   Example: the merchant Corner Café is deleted: its 12 transactions show no merchant; after Restore they show Corner Café again.
-  Source: category-vs-tag-decisions §2.5 (Deleting). See also SYNC-07.3 for a category in use that another device deleted.
+  Source: category-vs-tag-decisions §2.5 (Deleting). See also SYNC-07.3 and TAGS-07.7 for a tag that another device deleted while it was in use.
 - **TAGS-07.3** (data) The children of a deleted tag move up one level, to its parent or, with none, to the top level.
   Example: deleting Food › Everyday leaves its sub-category "Lunch" directly under Food; deleting a top-level Food leaves it at the top level.
   Source: category-vs-tag-decisions §2.5 (Deleting); TASKS Done "Tags and categories — data layer" (repairs lift children).
@@ -232,9 +232,9 @@ Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
 - **TAGS-07.6** (data) Restore returns the tag under its old parent when that parent is live, else at the top level.
   Example: Everyday is restored: it returns under Food; had Food been deleted too, it returns at the top level.
   Source: tags-page-design §6.
-- **TAGS-07.7** (data) [gap] What the user sees when one device deletes a merchant, place or journey while another, offline, puts it on new transactions is not recorded as a rule: only categories are restored by the sync (SYNC-07.3). Pavel declined the repair for accounts; the ideas note says "decide whether 'hidden on the transaction' is acceptable there", and no record decides it.
-  Example: the laptop deletes the merchant "Corner Café"; the phone, offline, saves two transactions with it; after both sync, the records do not say whether the merchant stays hidden on them or comes back.
-  Source: ideas must-have 3 ("The same gap exists for a merchant, location or journey"), decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); category-vs-tag-decisions §2.5. App today (2026-12-10): a deleted merchant, place or journey stays deleted and hidden on the transactions; only categories in use are restored, `src/sync/repairTags.ts:45-64`.
+- **TAGS-07.7** (sync) A merchant, place or journey deleted on one device comes back after a sync when another device, offline, put it on a transaction the deleting device never had: it comes back as that device had it, under its old parent, or the parent's nearest live ancestor, or at the top level. A delete made with its uses in view stands (TAGS-07.1): the rows keep it, hidden (TAGS-07.2). Only the device whose sync brings the delete and the new row together counts the restore among its conflicts; the other device takes it back with no note. It stays deleted when both devices deleted it, and when the deleting device undid a transaction's delete after deleting it (it had that row in view). Only a transaction's merchant, place or journey counts: an import rule, a journey period, a budget's rule or a place's merchant brings nothing back.
+  Example: the laptop deletes the merchant "Corner Café", which 3 transactions use; the phone, offline, adds a 4th with it: after both sync, "Corner Café" is back on both devices and shows on all 4 rows. Had the phone added nothing, "Corner Café" would stay deleted on both, hidden on the 3 rows.
+  Source: ideas must-have 3 ("The same gap exists for a merchant, location or journey"), decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); category-vs-tag-decisions §2.5; Pavel, 2026-12-10 (decisions record): pick A; stories-build-design §8.3; part 2 pre-flight ruling B2 (only a use the deleting device had not seen restores; a delete with its uses in view stands); part 2 plan, Task A4 (the restore is reported once, by the merge that restores it: a departure from the task's rows 1 and 18, which asked for a note on each device; manager, 2026-12-10); app (2026-12-10): `src/sync/repairTags.ts:195`.
 
 ## TAGS-08 Put away a tag I no longer use
 The user archives a closed shop, a finished journey or an old category so it stops cluttering pickers, without losing its history.
@@ -425,7 +425,6 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 - Marking a category as for spending, income, transfers or any, with the pickers ordering by it: declined by Pavel ("10, 11, 12 — no"); the income flag of TAGS-09 is a different, built thing. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 12: "no").
 - Suggesting a journey when far from home, and automatic new journeys: declined ("13 — no automatic new journeys"); offering to join an ongoing one, once, was decided and belongs to TXN. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 13).
 - Merchant logos fetched from the web: "not a priority: picking the right logo needs complex rules, a picker UI or an LLM search, and small shops are hard to find online"; logos are uploads (TAGS-04). Source: ideas decisions (Pavel, 2026-10-28, group 3: "7").
-- A repair that restores an account, merchant, place or journey deleted on one device while another, offline, used it: declined for accounts ("3 — no: a rare case people settle among themselves"); for the tag kinds other than categories no record decides (see TAGS-07.7, a [gap]). Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); ideas must-have 3.
 - A merge keeping the target's own income flag, and a lifted child losing an inherited flag: calls made while building and left for Pavel's call, standing as made (TAGS-06.12, TAGS-09.5). Source: budgets-step1-plan "Calls made" 75, 76; TASKS To Do "Budgets (next)".
 - An archived tag's main name beating an active tag's other name in a lookup by name: the second half of a call, left for Pavel's call, standing as made (TAGS-08.7). Source: budgets-step1-plan "Calls made" 59.
 - Whether the same SVG uploaded in two different browsers may make two rows: named as a limit, no decision (TAGS-04.11). Source: icons-design "As built (step 2)" (Not done / limits).
@@ -434,7 +433,6 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 
 ## Gaps and conflicts
 
-- TAGS-07.7 [gap] What the user sees of a merchant, place or journey deleted on one device and used offline on another.
 - TAGS-11.9 [conflict] A merchant's name finding its stores (Pavel, 2026-10-28) against the Merchant dropdown that was built instead (TASKS "Link dropdowns").
 
 ## Boundary notes

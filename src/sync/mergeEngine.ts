@@ -1,5 +1,5 @@
 import type { Database, SqlExecutor } from '../db/Database'
-import type { SyncConflict, SyncRow } from './types'
+import type { MergeSide, SyncConflict, SyncRow } from './types'
 import type { SyncTable } from './syncTables'
 import type { ChangeDetector } from './changeDetection'
 import { readRows, rowsEqual, upsertRow } from './rows'
@@ -9,6 +9,8 @@ import { EQUALITY_IGNORED_COLUMNS, RECOMPUTED_TABLES, ROW_RANK } from './syncCol
 import { snapshotDatabase, writeSyncBase, type BaseSource } from './syncBase'
 import { recalculateBalances } from '../db/balances'
 import { repairTags } from './repairTags'
+import { deletedAccountsInUse, repairAccounts } from './repairAccounts'
+import { deletedTagsInUse } from '../db/tagReferences'
 
 /** Index a list of rows by the value of their primary key column. */
 function indexByPk(rows: SyncRow[], pk: string): Map<string, SyncRow> {
@@ -19,6 +21,16 @@ function indexByPk(rows: SyncRow[], pk: string): Map<string, SyncRow> {
     map.set(row[pk] as string, row)
   }
   return map
+}
+
+/** What one side had before the merge, for the repairs (see `MergeSide`). */
+async function sideBefore(db: SqlExecutor): Promise<MergeSide> {
+  return {
+    tags: indexByPk(await readRows(db, 'tags'), 'id'),
+    accounts: indexByPk(await readRows(db, 'accounts'), 'id'),
+    tagUses: await deletedTagsInUse(db),
+    accountUses: await deletedAccountsInUse(db),
+  }
 }
 
 /**
@@ -102,11 +114,12 @@ export async function mergeTable(
 
 /**
  * Reconcile every domain table from `remote` into `local` (algorithm steps
- * 6–7), then repair the tags (`repairTags`; its `loop-undone` and
- * `delete-undone` conflicts are returned with the merge's). Tables are merged
- * parents-before-children, and
- * all writes run inside one transaction so a crash or failure cannot leave a
- * half-merged database. Foreign keys are checked when it commits.
+ * 6–7), then repair the tags (`repairTags`) and restore the accounts another
+ * device used unseen by the deleting one (`repairAccounts`); their
+ * `loop-undone` and `delete-undone` conflicts are returned with the merge's.
+ * Tables are merged parents-before-children, and all writes run inside one
+ * transaction so a crash or failure cannot leave a half-merged database.
+ * Foreign keys are checked when it commits.
  *
  * With a `source`, the remote's rows become the new sync base in the same
  * transaction: the downloaded database is what the merged one and anything
@@ -131,18 +144,19 @@ export async function mergeDatabases(
     // line before the line that replaced it (no table order settles a table's
     // references to itself): check foreign keys at COMMIT only.
     await tx.run('PRAGMA defer_foreign_keys = ON')
-    // What each side had, so the repair can undo a change to the other side's version.
-    const tagsBefore = {
-      local: indexByPk(await readRows(tx, 'tags'), 'id'),
-      remote: indexByPk(await readRows(remote, 'tags'), 'id'),
-    }
+    // What each side had, so the repairs can undo a change to the other
+    // side's version, and tell a use the deleting side never saw from one it
+    // had in view.
+    const before = { local: await sideBefore(tx), remote: await sideBefore(remote) }
     const conflicts: SyncConflict[] = []
     for (const table of SYNC_TABLES) {
       conflicts.push(...(await mergeTable(tx, remote, table, changes)))
     }
     // Merging row by row can combine changes into states no device produced:
     // references to merged tags, orphaned children, parent loops, merge cycles.
-    conflicts.push(...(await repairTags(tx, tagsBefore)))
+    conflicts.push(...(await repairTags(tx, before)))
+    // An account deleted on one side and used on the other, unseen (ACCT-11.6).
+    conflicts.push(...(await repairAccounts(tx, before)))
     // The derived columns were not merged: rebuild them from the merged rows,
     // so every device ends up with the same values (and the same hash).
     await recalculateBalances(tx)

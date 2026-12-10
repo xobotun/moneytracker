@@ -716,4 +716,123 @@ describe('mergeDatabases', () => {
       ])
     })
   })
+
+  // Ruling B2: an account, merchant, place or journey comes back only for a
+  // use the side holding its tombstone did not have before the merge, so each
+  // side's uses are read before the tables merge.
+  describe('restores', () => {
+    const T1 = '2026-05-05T00:00:00.000Z'
+    const T2 = '2026-05-06T00:00:00.000Z'
+
+    beforeEach(async () => {
+      local = await newMigratedDb()
+      remote = await newMigratedDb()
+    })
+
+    /** Seeds the same rows on both devices: the state they last synced. */
+    async function common(seed: (db: Database) => Promise<void>): Promise<void> {
+      await seed(local)
+      await seed(remote)
+    }
+
+    async function softDelete(db: Database, table: string, id: string, at: string) {
+      await db.run(`UPDATE ${table} SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?`, [
+        at,
+        at,
+        id,
+      ])
+    }
+
+    const rowOf = async (table: string, id: string) =>
+      (await local.exec(`SELECT * FROM ${table} WHERE id = ?`, [id]))[0]!
+
+    it('ACCT-11.6 restores an account the remote recorded on, unseen by the local delete, before the balances are rebuilt', async () => {
+      await common(async (db) => {
+        await seedAccount(db, { id: 'cash', name: 'Cash', created: CUTOFF, updated: CUTOFF })
+        await seedTransaction(db, { id: 't0', accountFrom: 'cash', created: CUTOFF, updated: CUTOFF })
+        await db.run("UPDATE accounts SET balance_value = -100 WHERE id = 'cash'")
+      })
+      // This device deleted t0, then the account; the remote spent from it again.
+      await softDelete(local, 'transactions', 't0', T1)
+      await softDelete(local, 'accounts', 'cash', T1)
+      await seedTransaction(remote, { id: 't1', accountFrom: 'cash', created: T1, updated: T1 })
+      await remote.run("UPDATE accounts SET balance_value = -200 WHERE id = 'cash'")
+
+      const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+      // Only t1 counts: the restored row's cached −2.00 was rebuilt after the restore.
+      expect(await rowOf('accounts', 'cash')).toMatchObject({
+        deleted_at_utc: null,
+        updated_at_utc: '2026-05-05T00:00:00.001Z',
+        balance_value: -100,
+      })
+      expect(conflicts).toEqual([
+        expect.objectContaining({
+          table: 'accounts',
+          primaryKey: 'cash',
+          winner: 'remote',
+          resolution: 'delete-undone',
+        }),
+      ])
+    })
+
+    it('TAGS-07.7 restores a merchant the remote recorded a row with, unseen by the local delete', async () => {
+      await common(async (db) => {
+        await seedTag(db, { id: 'cafe', name: 'Cafe', kind: 'merchant', created: CUTOFF, updated: CUTOFF })
+        await seedAccount(db, { id: 'acc', name: 'Wallet', created: CUTOFF, updated: CUTOFF })
+        await seedTransaction(db, {
+          id: 't1',
+          accountFrom: 'acc',
+          merchantId: 'cafe',
+          created: CUTOFF,
+          updated: CUTOFF,
+        })
+      })
+      await softDelete(local, 'tags', 'cafe', T1)
+      await seedTransaction(remote, {
+        id: 't2',
+        accountFrom: 'acc',
+        merchantId: 'cafe',
+        created: T2,
+        updated: T2,
+      })
+
+      const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+      expect(await rowOf('tags', 'cafe')).toMatchObject({ deleted_at_utc: null })
+      expect(conflicts).toEqual([
+        expect.objectContaining({ table: 'tags', primaryKey: 'cafe', resolution: 'delete-undone' }),
+      ])
+    })
+
+    it.each([
+      ['this device', 'local'],
+      ['the remote', 'remote'],
+    ] as const)(
+      'TAGS-07.7 TAGS-07.1 keeps a merchant deleted on %s with its use in view',
+      async (_name, deleter) => {
+        await common(async (db) => {
+          await seedTag(db, { id: 'cafe', name: 'Cafe', kind: 'merchant', created: CUTOFF, updated: CUTOFF })
+          await seedAccount(db, { id: 'acc', name: 'Wallet', created: CUTOFF, updated: CUTOFF })
+          await seedTransaction(db, {
+            id: 't1',
+            accountFrom: 'acc',
+            merchantId: 'cafe',
+            created: CUTOFF,
+            updated: CUTOFF,
+          })
+        })
+        await softDelete(deleter === 'local' ? local : remote, 'tags', 'cafe', T1)
+
+        const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+        expect(conflicts).toEqual([])
+        expect(await rowOf('tags', 'cafe')).toMatchObject({ deleted_at_utc: T1 })
+        expect(await rowOf('transactions', 't1')).toMatchObject({
+          merchant_id: 'cafe',
+          deleted_at_utc: null,
+        })
+      },
+    )
+  })
 })

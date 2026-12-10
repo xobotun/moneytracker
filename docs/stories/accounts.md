@@ -289,12 +289,12 @@ Where: the account dialog (phone and PC)
 - **ACCT-11.4** (data) Deleting an account is refused while a budget's rule or the accounts its money goes into, or a named period's salary rule, names it in any history entry, archived budgets included; the refusal names them, and archiving stays possible.
   Example: "Joint EUR" is named in the budget Food's rule and in the salary rule of the period "Payday month": Delete is refused, and the refusal names Food and Payday month (the step 2 plan gives the error the words "It is named in the rules of Food, Payday month."); Archive still works.
   Source: budgets-design §12 (References from JSON: "my call, as with transactions"); budgets-step2-plan Task 6 (`AccountInBudgetsError` and its message), "Calls made" 20; CLAUDE.md "Tags" (an account a budget names cannot be deleted; it can be archived).
-- **ACCT-11.5** (screen) A deleted account cannot be brought back: the page has no list of deleted accounts and no Restore.
+- **ACCT-11.5** (screen) A deleted account cannot be brought back from the page: it has no list of deleted accounts and no Restore. Only a sync brings one back, when another device used it unseen (ACCT-11.6).
   Example: after deleting "Test", nothing on the Accounts page shows it or offers to restore it.
   Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no: a rare case people settle among themselves"), declining must-have 3 (b), "a 'Show deleted accounts' list with Restore".
-- **ACCT-11.6** (sync) [gap] What the user sees when one device deletes an account while another, offline, records transactions on it is not recorded. Pavel declined a repair that would restore such an account, so it is not restored, but the records do not say what happens to those transactions' money in the balances and totals.
-  Example: the laptop deletes the unused "Cash AMD"; the phone, offline, records two cash expenses on it; after both sync, whether the expenses still show, under which account, and whether their money counts anywhere is not in the records.
-  Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); ideas must-have 3 (the case, as a proposal). App today (2026-12-10): the account is soft-deleted on both devices; the offline transactions stay live and point at a deleted account with no repair; their money is in the account's cache but in no page total (AccountsView lists live accounts only), `src/sync/repairTags.ts` (tags only); `src/stores/accounts.ts:56`.
+- **ACCT-11.6** (sync) An account deleted on one device comes back after a sync when another device, offline, recorded transactions or a balance correction on it that the deleting device never had: it comes back as that device had it, and its balance counts those rows. Only the device whose sync brings the delete and those rows together counts the restore among its conflicts; the other device takes the account back with no note, so the deleting device sees none when it synced its delete before the other device synced its rows. It stays deleted when both devices deleted it, and when the deleting device had every row using it in view (a transaction's delete undone there after the account's delete).
+  Example: the laptop deletes the unused "Cash AMD" and syncs; the phone, offline, records two cash expenses of 1,500.00 AMD and 2,500.00 AMD on it, then syncs: "Cash AMD" is back on both devices, holding −4,000.00 AMD; the phone's sync counts one conflict, and the laptop's next sync shows none.
+  Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); ideas must-have 3 (the case, as a proposal); Pavel, 2026-12-10 (decisions record): pick A; stories-build-design §8.3; part 2 pre-flight ruling B2 (only a use the deleting device had not seen restores); part 2 plan, Task A4 (the restore is reported once, by the merge that restores it: a departure from the task's rows 1 and 18, which asked for a note on each device; manager, 2026-12-10); app (2026-12-10): `src/sync/repairAccounts.ts:64`, `src/sync/mergeEngine.ts:159`.
 
 ## ACCT-12 See my money by currency
 The user wants a quick look at how much he holds in each currency, cash and bank side by side, without changing his groups.
@@ -349,11 +349,9 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 - A "checked on 12 Oct" marker on the Accounts page: named as not built, no decision either way. Source: balance-corrections-design §7, "Calls made" (Not built); TASKS Done "Balance corrections" (Not built).
 - A report line for a period's corrections outside spending and income: named as not built, no decision either way. Source: balance-corrections-design §7, "Calls made" (Not built); TASKS Done "Balance corrections" (Not built).
-- A repair that would restore an account deleted on one device while another, offline, recorded transactions on it: Pavel declined it (see ACCT-11.6, which is also a [gap]). Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); ideas must-have 3.
 
 ## Gaps and conflicts
 
-- ACCT-11.6 [gap] What happens to transactions recorded offline on an account deleted on another device.
 
 ## Boundary notes
 

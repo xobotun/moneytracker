@@ -374,3 +374,37 @@ export async function deletedCategoriesInUse(db: SqlExecutor): Promise<ShortId[]
   )
   return rows.map((row) => row.id)
 }
+
+/** A transaction's columns naming a merchant, a place and a journey, with the kind each names. */
+const KIND_COLUMNS = [
+  ['merchant_id', 'merchant'],
+  ['location_id', 'location'],
+  ['journey_id', 'journey'],
+] as const
+
+/**
+ * The deleted, unmerged merchants, places and journeys that live transactions
+ * use (as their merchant, place or journey), each with its users as
+ * `transactions:<id>`. Unlike a category, one of these may be deleted while
+ * transactions use it: they keep it, hidden (decisions §2.5). Sync reads this
+ * on each side before a merge and on the merged rows after it, to tell a use
+ * the deleting side never saw from one it had in view.
+ */
+export async function deletedTagsInUse(db: SqlExecutor): Promise<Map<ShortId, Set<string>>> {
+  const rows = await db.exec<{ id: ShortId; used_by: string }>(
+    KIND_COLUMNS.map(
+      ([column, kind]) =>
+        `SELECT g.id AS id, 'transactions:' || t.id AS used_by
+         FROM tags g JOIN transactions t ON t.${column} = g.id
+         WHERE g.kind = '${kind}' AND g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL
+           AND t.deleted_at_utc IS NULL`,
+    ).join(' UNION ALL ') + ' ORDER BY id, used_by',
+  )
+  const uses = new Map<ShortId, Set<string>>()
+  for (const row of rows) {
+    const users = uses.get(row.id) ?? new Set<string>()
+    users.add(row.used_by)
+    uses.set(row.id, users)
+  }
+  return uses
+}
