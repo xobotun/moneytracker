@@ -964,6 +964,64 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     expect(h.store.lastFailure).toBeNull()
   })
 
+  it('STAGE-16.10 STAGE-16.4 a held-back Import keeps the failed record in staging too when its Undo is blocked', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const failed = h.store.lastFailure
+    // A written row is deleted since: the Undo is blocked, the record still stands.
+    await held.transactions!.softDelete((await held.transactions!.list())[0]!.id)
+    const ref = h.store.staged[0]!.ref
+    await h.store.setTicked(
+      h.store.staged.map((l) => l.ref).filter((r) => r !== ref),
+      false,
+    )
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const b = useImportStore()
+    await b.load()
+    setActivePinia(h.pinia)
+    const shownInB = b.review!.lines.find((l) => l.ref === ref)!
+    await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
+      applyToOthers: false,
+      always: false,
+    })
+
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.changedSince).toEqual([ref])
+    expect(h.store.lastFailure).toEqual(failed)
+    expect(await held.staging!.value('failed_import')).toEqual(failed)
+    expect((await held.staging!.lastCommitSummary())?.stamp).toBe(failed!.stamp)
+  })
+
+  it('STAGE-16.10 a retry after a batch whose staging step failed takes the lines seen before out of the review', async () => {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+    const file = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-01 08:00:00', '-1.00'),
+        cardPayment('Lidl', '2026-11-01 09:00:00', '-2.00'),
+      ),
+      'two.csv',
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    vi.spyOn(held.staging!, 'transaction').mockRejectedValueOnce(new Error('quota exceeded'))
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('quota exceeded')
+    expect(await held.transactions!.list()).toHaveLength(2)
+    expect(h.store.staged).toHaveLength(2)
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.staged).toEqual([])
+    expect(await held.transactions!.list()).toHaveLength(2)
+  })
+
   it('STAGE-16.10 Undo after Remove file says which lines could not be put back', async () => {
     await bigReview()
     refuseTheSecondBatch()

@@ -614,6 +614,7 @@ export const useImportStore = defineStore('import', () => {
   function say(words: string | null, ofUndo = false): void {
     error.value = words
     undoError.value = ofUndo ? words : null
+    failureReason.value = null // only the commit that failed sets it again, after its words
   }
   /** The snapshot the held review was built from; `planCommit` takes this pair. */
   const snapshot = shallowRef<ReviewSnapshot | null>(null)
@@ -656,7 +657,7 @@ export const useImportStore = defineStore('import', () => {
    * Why the last commit that failed did (`failureWords` puts it after its counts), for this session
    * only: the page says the counts once, in the failed Import's section, and the bar says this.
    */
-  const failureReason = ref<string | null>(null)
+  const failureReason = ref<{ reason: string; written: number; stuck: boolean } | null>(null)
   /** Holds `failed` as `lastFailure` and keeps it in staging; a staging write that fails is only reported. */
   async function keepFailure(failed: FailedImport | null): Promise<void> {
     lastFailure.value = failed
@@ -1487,8 +1488,8 @@ export const useImportStore = defineStore('import', () => {
     const keepsRecord =
       units.length === 0 &&
       o.scope === 'review' &&
-      canUndo.value &&
       standing !== null &&
+      standing.written < standing.planned &&
       standing.stamp === (await staging().lastCommitSummary())?.stamp
     const { written, error: failed } = keepsRecord
       ? { written: [], error: null }
@@ -1545,7 +1546,6 @@ export const useImportStore = defineStore('import', () => {
     }
 
     if (failed !== null) {
-      failureReason.value = failed.message
       const writtenRefs = written.flatMap((u) => u.refs)
       try {
         await refreshAll()
@@ -1556,6 +1556,12 @@ export const useImportStore = defineStore('import', () => {
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
       say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
+      if (failed.message !== '')
+        failureReason.value = {
+          reason: failed.message,
+          written: writtenRefs.length,
+          stuck: stuck > 0,
+        }
       throw failed
     }
 
@@ -2612,6 +2618,7 @@ export const useImportStore = defineStore('import', () => {
       readErrors.clear()
       result.value = null
       undoError.value = null // what an Undo said is about a review that is gone
+      failureReason.value = null
       lastFailure.value = null // `clear` took it out of staging with the other values
       unkept = null
       refused.value = []

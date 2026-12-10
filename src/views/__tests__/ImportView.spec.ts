@@ -922,7 +922,7 @@ describe('ImportView', () => {
 
   it('STAGE-16.10 after a reload the failure reason of the session is gone: the section says its counts and the bar no reason', async () => {
     const first = await failedAtTheSecondBatch()
-    expect(h.store.failureReason).toBe('the disk is full')
+    expect(h.store.failureReason).toEqual({ reason: 'the disk is full', written: 151, stuck: false })
     first.unmount()
     h.store.lastFailure = null
     h.store.failureReason = null

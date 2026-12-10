@@ -151,17 +151,16 @@ function refusal(e: unknown): string {
   // The failed Import's counts are the page's section's ("Imported N of M lines", STAGE-16.10), so
   // the bar says only why and what stays, never the counts again. An error that also tells of
   // lines stuck in the review keeps all its words.
+  const said = store.failureReason
   const failed = store.lastFailure
   if (
+    said !== null &&
+    !said.stuck &&
+    said.written > 0 &&
     failed !== null &&
-    store.failureReason !== null &&
-    failed.written > 0 &&
-    failed.stamp === store.undoStamp &&
-    store.error?.endsWith(`: ${store.failureReason}`) &&
-    !store.error.startsWith('Nothing was imported') &&
-    !store.error.includes('could not be taken out of the review')
+    failed.stamp === store.undoStamp
   )
-    return `The other lines stay in the review: ${store.failureReason}`
+    return `The other lines stay in the review: ${said.reason}`
   return store.error ?? (e instanceof Error ? e.message : String(e))
 }
 
