@@ -1086,3 +1086,149 @@ test.describe('group', () => {
     }
   })
 })
+
+// The test-writer's edge cases of the R1 fixes: Playwright's group forms, a nested skip, and a retitle
+// that also moves or swaps IDs.
+describe('edge cases of the R1 fixes', { timeout: 30_000 }, () => {
+  const PW = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+    await test.step('fills the name', async () => {
+      await page.getByLabel('Name').fill('Ann')
+    })
+  })
+})
+`
+  const GROUP = "test.describe('group', () => {\n"
+  const CONFIGURE = (arg: string) => `  test.describe.configure(${arg})\n`
+
+  it("a describe.configure's mode counts, its timeout and retries do not, and a mode beside a timeout counts", () => {
+    const root = repo({ 'e2e/pw.spec.ts': PW })
+    write(root, { 'e2e/pw.spec.ts': PW.replace(GROUP, GROUP + CONFIGURE("{ mode: 'serial' }")) })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, { 'e2e/pw.spec.ts': PW.replace(GROUP, GROUP + CONFIGURE("{ mode: 'serial', timeout: 20_000 }")) })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, { 'e2e/pw.spec.ts': PW.replace(GROUP, GROUP + CONFIGURE('{ timeout: 20_000 }')) })
+    expectNoCount(root)
+    // Taking a mode away counts as well, and so does changing it.
+    const serial = PW.replace(GROUP, GROUP + CONFIGURE("{ mode: 'serial' }"))
+    const was = repo({ 'e2e/pw.spec.ts': serial })
+    write(was, { 'e2e/pw.spec.ts': PW })
+    expectNeeds(was, ['THG-01.1'], 'modified')
+    write(was, { 'e2e/pw.spec.ts': serial.replace("'serial'", "'parallel'") })
+    expectNeeds(was, ['THG-01.1'], 'modified')
+  })
+
+  it('test.describe becoming test.describe.serial or .parallel counts; wrapping tests in one does too, in a plain one does not', () => {
+    const root = repo({ 'e2e/pw.spec.ts': PW })
+    for (const to of ['test.describe.serial', 'test.describe.parallel']) {
+      write(root, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${to}('group', () => {\n`) })
+      expectNeeds(root, ['THG-01.1'], 'modified')
+    }
+    const tail = (outer: string) => PW.replace("  test('THG-01.1", `  ${outer}('inner', () => {\n  test('THG-01.1`).replace(/\}\)\n$/, '})\n})\n')
+    write(root, { 'e2e/pw.spec.ts': tail('test.describe.serial') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, { 'e2e/pw.spec.ts': tail('test.describe') })
+    expectNoCount(root)
+  })
+
+  it('test.step: a reworded step title or an edited call in its body counts for the test, a whole step added does not', () => {
+    const root = repo({ 'e2e/pw.spec.ts': PW })
+    write(root, { 'e2e/pw.spec.ts': PW.replace("'fills the name'", "'fills the first name'") })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, { 'e2e/pw.spec.ts': PW.replace("getByLabel('Name')", "getByLabel('Surname')") })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    // A step with a skip inside it is still a skip call added to the body.
+    write(root, { 'e2e/pw.spec.ts': PW.replace("      await page.getByLabel('Name').fill('Ann')\n", "      test.skip()\n      await page.getByLabel('Name').fill('Ann')\n") })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, {
+      'e2e/pw.spec.ts': PW.replace('    await expect(page).toHaveTitle(/Money/)\n', "    await expect(page).toHaveTitle(/Money/)\n    await test.step('looks around', async () => {\n      await page.mouse.move(1, 1)\n    })\n"),
+    })
+    expectNoCount(root)
+  })
+
+  it('test.use at the file level changed or removed counts for every tagged test of the file, one inside a describe only for its own', () => {
+    const used = PW.replace("import { expect, test } from './helpers'\n", "import { expect, test } from './helpers'\n\ntest.use({ locale: 'de-DE' })\n")
+    const root = repo({ 'e2e/pw.spec.ts': used })
+    write(root, { 'e2e/pw.spec.ts': used.replace('de-DE', 'en-GB') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, { 'e2e/pw.spec.ts': PW })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    // A tagged test outside the describe is not touched by a use() inside it.
+    const two = `${PW}\ntest('THG-01.5 opens the settings', async ({ page }) => {\n  await page.goto('/settings')\n})\n`
+    const both = repo({ 'e2e/pw.spec.ts': two })
+    write(both, { 'e2e/pw.spec.ts': two.replace(GROUP, `${GROUP}  test.use({ locale: 'de-DE' })\n`) })
+    expectNeeds(both, ['THG-01.1'], 'modified')
+  })
+
+  it('a describe skipped two levels above a tagged test counts for it, and so does a Playwright one', () => {
+    const nested = `import { describe, expect, it } from 'vitest'
+
+describe('outer', () => {
+  describe('middle', () => {
+    describe('inner', () => {
+      it('THG-01.1 adds two numbers', () => {
+        expect(1 + 2).toBe(3)
+      })
+    })
+  })
+})
+`
+    const root = repo({ 'src/n.spec.ts': nested })
+    write(root, { 'src/n.spec.ts': nested.replace("describe('outer'", "describe.skip('outer'") })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    write(root, { 'src/n.spec.ts': nested.replace("describe('middle'", "describe.todo('middle'") })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+    const pw = `import { expect, test } from './helpers'
+
+test.describe('outer', () => {
+  test.describe('middle', () => {
+    test.describe('inner', () => {
+      test('THG-01.1 opens the page', async ({ page }) => {
+        await expect(page).toHaveTitle(/Money/)
+      })
+    })
+  })
+})
+`
+    const pwRoot = repo({ 'e2e/n.spec.ts': pw })
+    write(pwRoot, { 'e2e/n.spec.ts': pw.replace("test.describe('outer'", "test.describe.fixme('outer'") })
+    expectNeeds(pwRoot, ['THG-01.1'], 'modified')
+    write(pwRoot, { 'e2e/n.spec.ts': pw.replace("test.describe('outer'", "test.describe.skip('outer'") })
+    expectNeeds(pwRoot, ['THG-01.1'], 'modified')
+  })
+
+  it('a title that gains an ID and loses another counts for both old IDs, as retitled with the body unchanged and as deleted with it changed', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    const swapped = A.replace("'THG-01.2 THG-01.3 adds three numbers'", "'THG-01.2 THG-01.4 adds three numbers'")
+    write(root, { 'src/a.spec.ts': swapped })
+    expectNeeds(root, ['THG-01.2', 'THG-01.3'], 'retitled')
+    write(root, { 'src/a.spec.ts': swapped.replace('toBe(6)', 'toBe(7)') })
+    expectNeeds(root, ['THG-01.2', 'THG-01.3'], 'deleted')
+  })
+
+  it('a tagged test moved to another file while it gains an ID counts as deleted, with its body unchanged or edited; moved alone it does not', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A_WITHOUT_011, 'src/b.spec.ts': adding(true) })
+    expectNoCount(root)
+    const gained = adding(true).replace("'THG-01.1 adds", "'THG-01.1 THG-01.4 adds")
+    write(root, { 'src/b.spec.ts': gained })
+    expectNeeds(root, ['THG-01.1'], 'deleted')
+    write(root, { 'src/b.spec.ts': gained.replace('toBe(3)', 'toBe(4)') })
+    expectNeeds(root, ['THG-01.1'], 'deleted')
+  })
+
+  it("a number after an it.each table's callback is Vitest's timeout and does not count", () => {
+    const each = `import { expect, it } from 'vitest'
+
+it.each([[1, 2]])('THG-01.1 adds %i and %i', (a, b) => {
+  expect(a + b).toBe(3)
+})
+`
+    const root = repo({ 'src/each.spec.ts': each })
+    write(root, { 'src/each.spec.ts': each.replace('toBe(3)\n})', 'toBe(3)\n}, 5000)') })
+    expectNoCount(root)
+  })
+})
