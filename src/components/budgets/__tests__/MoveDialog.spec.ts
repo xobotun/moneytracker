@@ -95,6 +95,39 @@ describe('MoveDialog', () => {
     useLayoutStore().hideAmounts = false
   })
 
+  it('PILE-07.4 an edited move has its own saved amount added back, so no note up to that sum', async () => {
+    h.tick()
+    const [made] = await h.store.createMoves([
+      {
+        made_on: '2026-11-14',
+        from_budget_id: h.ids.foodBudget,
+        from_date: '2026-11-10',
+        to_budget_id: travel,
+        to_date: '2026-12-01',
+        amount: moneyAmount(5000, 2, 'EUR'),
+        note: '',
+        spread_of: null,
+      },
+    ])
+    await settle()
+    await open({ move: made })
+    // The gauge already counts the 50.00 as given: what the period holds with it back is 50 more.
+    const holds = h.store.view(h.ids.foodBudget)!.shown!.ledger.available + 50
+    await type('move-amount', String(holds))
+    expect(note()).toBeNull()
+    await type('move-amount', String(holds + 1))
+    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(formatMoney(EUR(holds)))
+    expect(button('Save').disabled).toBe(false)
+  })
+
+  it('PILE-07.4 no note while Outside gives, however large the amount', async () => {
+    await open()
+    await type('move-amount', '99999')
+    expect(note()).not.toBeNull()
+    await choose('move-from', 'Outside')
+    expect(note()).toBeNull()
+  })
+
   it("moves 50 € from Food's November to Travel's December", async () => {
     const w = await open()
     expect(pageText()).toContain('Move money')
