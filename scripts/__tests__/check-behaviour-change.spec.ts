@@ -512,3 +512,65 @@ describe('gitBase', { timeout: 30_000 }, () => {
     expect(branchMessages(root, mode, base)).toEqual(['first\n\nwith a body'])
   })
 })
+
+describe('records and changes beyond the table', { timeout: 30_000 }, () => {
+  /** THG-01.1 and THG-01.5 both change. */
+  function changedTwo(): string {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)').replace('toBe(5)', 'toBe(6)') })
+    return root
+  }
+
+  it('one record line naming several IDs covers each; two lines naming one each do too', () => {
+    const root = changedTwo()
+    expect(check(root, 'Behaviour-change: THG-01.1, THG-01.5 both expectations moved (a made-up call)').status).toBe('passed')
+    const two = 'Behaviour-change: THG-01.1 first moved (a made-up call)\nBehaviour-change: THG-01.5 second moved (a made-up call)'
+    expect(check(root, two).status).toBe('passed')
+    const partial = check(root, 'Behaviour-change: THG-01.1 first moved (a made-up call)')
+    expect(partial.status).toBe('failed')
+    expect(partial.missing).toEqual(['THG-01.5'])
+  })
+
+  it('records spread over several commits of the branch all count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    commitAll(root, 'one\n\nBehaviour-change: THG-01.1 the sum is four (a made-up call)')
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)').replace('toBe(5)', 'toBe(6)') })
+    commitAll(root, 'two\n\nBehaviour-change: THG-01.5 half is six (a made-up call)')
+    expect(check(root).status).toBe('passed')
+  })
+
+  it('odd spacing: a double space, a tab or a missing space after the colon is no record, with a warning', () => {
+    const root = changedTwo()
+    for (const line of [
+      'Behaviour-change: THG-01.1,  THG-01.5 moved (a made-up call)',
+      'Behaviour-change: THG-01.1, THG-01.5\tmoved',
+      'Behaviour-change:THG-01.1, THG-01.5 moved',
+    ]) {
+      const r = check(root, line)
+      expect(r.status, JSON.stringify(line)).toBe('failed')
+      expect(r.warnings.join('\n'), JSON.stringify(line)).toContain('malformed')
+    }
+    // IDs without a comma: the second one is part of the reason, so only the first is named.
+    const spaced = check(root, 'Behaviour-change: THG-01.1 THG-01.5 moved')
+    expect(spaced.status).toBe('failed')
+    expect(spaced.missing).toEqual(['THG-01.5'])
+  })
+
+  it('a tagged test moved to another file and edited counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A_WITHOUT_011, 'src/b.spec.ts': adding(true).replace('toBe(3)', 'toBe(4)') })
+    const r = check(root)
+    expect(r.status).toBe('failed')
+    expect(changedIds(r)).toEqual(['THG-01.1'])
+  })
+
+  it('a tagged test only renamed (its ID kept) does not count, and one that loses its ID does', () => {
+    const renamed = repo({ 'src/a.spec.ts': A })
+    write(renamed, { 'src/a.spec.ts': A.replace('THG-01.1 adds two numbers', 'THG-01.1 sums two numbers') })
+    expectNoCount(renamed)
+    const lost = repo({ 'src/a.spec.ts': A })
+    write(lost, { 'src/a.spec.ts': A.replace('THG-01.1 adds two numbers', 'adds two numbers') })
+    expectNeeds(lost, ['THG-01.1'], 'retitled')
+  })
+})
