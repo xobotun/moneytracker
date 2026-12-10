@@ -488,8 +488,8 @@ Each row is one test.
 | Accounts | ACCT-04.2 | `src/stores/accounts.ts` |
 | Transactions | TXLIST-07.8, TXLIST-11.7, TXN-13.8, RATES-08.4 | `TransactionsView.vue`, `TransactionFilterBar.vue`, `rowModel.ts`, `useDayRates.ts` |
 | Sync | SYNC-03.2, SYNC-02.4, SYNC-01.11, SYNC-02.2, SYNC-01.13, TXLIST-17.4 | `useSyncSettings.ts`, `SettingsView.vue`, `syncOrchestrator.ts`, `src/sync/localState/`, `src/syncRefresh.ts`, `src/startupWork.ts` (the broadcast listener) |
-| Budgets, engine | GAUGE-12.1, GAUGE-17.3 | `src/budgets/engine.ts` |
-| Budgets, store and pages | GAUGE-02.7, PILE-07.4, PILE-08.10 | `src/stores/budgets.ts`, `tagHistory.ts`, `TagEditDialog.vue`, `moveForm.ts`, `CountedRowItem.vue` |
+| Budgets, GAUGE | GAUGE-12.1, GAUGE-17.3, GAUGE-02.7 | `src/budgets/engine.ts`, `src/stores/budgets.ts`, `tagHistory.ts`, `TagEditDialog.vue` |
+| Budgets, PILE | PILE-07.4, PILE-08.10 | `moveForm.ts`, `MoveDialog`, `CountedRowItem.vue` |
 | Import | STAGE-06.9, STAGE-16.10, STMT-05.8, MATCH-14.5, MATCH-14.11 | `memory.ts`, `review.ts`, the readers |
 | T1 zones in tests | §3.7 | `vitest*.config.ts`, the six spec files, `src/test-utils/zones.ts` |
 | T2 parsers and report | §3.2, §3.3 | `scripts/stories/`, `check-stories.mjs` |
