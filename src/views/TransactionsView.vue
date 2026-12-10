@@ -929,58 +929,72 @@ function openCorrection(row: CorrectionListRow) {
 
 // --- After a delete: Undo for a few seconds (design §9, UX19) ---
 
-/** The row the dialog deleted last, while its Undo toast shows. */
-const undoable = ref<UUID | null>(null)
-/** What that row is: a transaction, or a balance correction. */
-const undoKind = ref<'transaction' | 'correction'>('transaction')
-/** Why the last Undo failed, said in the toast in place of what happened. */
-const undoError = ref<string | null>(null)
-/** Undos that failed for this toast: each one gives it the whole time again. */
-const undoAttempts = ref(0)
+/**
+ * A row the dialogs deleted, while its Undo toast shows. Each delete has a toast of its own
+ * (stories-build design §2.3, §4.3): a second delete leaves the first one's Undo, each counts
+ * its own time, and the newest takes Ctrl/⌘+Z.
+ */
+interface UndoEntry {
+  id: UUID
+  /** What the row is: a transaction, or a balance correction. */
+  kind: 'transaction' | 'correction'
+  /** Why its last Undo failed, said in its toast in place of what happened. */
+  error: string | null
+  /** Its Undos that failed: each one gives its toast the whole time again. */
+  attempts: number
+}
+/** The rows deleted, oldest first, while their toasts show. */
+const undoable = ref<UndoEntry[]>([])
 const UNDO_SECONDS = 10
-/** The row an Undo is restoring right now. */
-let undoing: UUID | null = null
+/** The rows an Undo is restoring right now. */
+const undoing = new Set<UUID>()
 
-function onDeleted(id: UUID, kind: 'transaction' | 'correction' = 'transaction') {
-  undoable.value = id
-  undoKind.value = kind
-  undoError.value = null
-  undoAttempts.value = 0
+/** The entry of row `id`, from the list as it is now (the reactive one), while it shows. */
+const undoEntry = (id: UUID) => undoable.value.find((e) => e.id === id)
+function dropUndo(id: UUID) {
+  undoable.value = undoable.value.filter((e) => e.id !== id)
 }
 
-/** The time ran out: the toast goes — but not under an Undo still running, which says how it ended. */
-function onUndoExpired() {
-  if (undoing === null || undoing !== undoable.value) undoable.value = null
+/** A delete: its toast joins the others, the newest. */
+function onDeleted(id: UUID, kind: 'transaction' | 'correction' = 'transaction') {
+  dropUndo(id)
+  undoable.value.push({ id, kind, error: null, attempts: 0 })
+}
+
+/** Its time ran out: the toast goes — but not under an Undo still running, which says how it ended. */
+function onUndoExpired(id: UUID) {
+  if (!undoing.has(id)) dropUndo(id)
 }
 
 /**
- * Undo (its Button, or Ctrl/⌘+Z) restores the row as a normal edit (it syncs); its re-read rides
- * the store's `revision`, in place like a save's. A tap while one runs writes nothing. Once it
- * landed the toast goes, and its Button with it: the page's scroller takes the focus it had. One
- * that fails says why in the toast, which stays, the whole time again to try again with it.
+ * Undo (its Button, or Ctrl/⌘+Z on the newest toast) restores the row as a normal edit (it
+ * syncs); its re-read rides the store's `revision`, in place like a save's. A tap while that
+ * row's Undo runs writes nothing; another toast's Undo runs meanwhile. Once it landed its toast
+ * goes, and its Button with it: the page's scroller takes the focus that Button had. One that
+ * fails says why in its toast, which stays, the whole time again to try again with it.
  */
-async function undoDelete() {
-  const id = undoable.value
-  if (id === null || undoing !== null) return
-  undoing = id
+async function undoDelete(id: UUID) {
+  const entry = undoEntry(id)
+  if (!entry || undoing.has(id)) return
+  undoing.add(id)
   try {
-    if (undoKind.value === 'correction') await transactions.restoreCorrection(id)
+    if (entry.kind === 'correction') await transactions.restoreCorrection(id)
     else await transactions.restore(id)
   } catch (e) {
-    if (undoable.value === id) {
-      undoError.value = `Could not undo. ${(e as Error).message}`
-      undoAttempts.value++
+    const shown = undoEntry(id)
+    if (shown) {
+      shown.error = `Could not undo. ${(e as Error).message}`
+      shown.attempts++
     }
     return
   } finally {
-    undoing = null
+    undoing.delete(id)
   }
-  // A toast another delete put up meanwhile stays.
-  if (undoable.value !== id) return
-  // The focus on Undo (not elsewhere, as for the key) goes to the scroller before the Button goes.
-  if (document.activeElement?.closest('[data-add-corner]')) focusScrollerOf(pinned.value)
-  undoable.value = null
-  undoError.value = null
+  if (!undoEntry(id)) return
+  // The focus on this toast's Undo (not elsewhere, as for the key, nor on another toast) goes to
+  // the scroller before the Button goes.
+  if (document.activeElement?.closest(`[data-undo="${id}"]`)) focusScrollerOf(pinned.value)
+  dropUndo(id)
 }
 
 const isDev = import.meta.env.DEV
@@ -1145,17 +1159,27 @@ const isDev = import.meta.env.DEV
         class="pointer-events-none sticky bottom-4 z-10 mt-auto flex items-center gap-3"
         data-add-corner
       >
-        <UndoToast
-          v-if="undoable"
-          :key="undoable"
-          :text="
-            undoError ?? (undoKind === 'correction' ? 'Correction deleted' : 'Transaction deleted')
-          "
-          :seconds="UNDO_SECONDS"
-          :attempt="undoAttempts"
-          @undo="undoDelete"
-          @expire="onUndoExpired"
-        />
+        <!-- One toast per delete, the newest at the bottom; only it takes Ctrl/⌘+Z. -->
+        <div v-if="undoable.length" class="flex min-w-0 flex-col items-start gap-2">
+          <div
+            v-for="(entry, i) in undoable"
+            :key="entry.id"
+            class="flex max-w-full"
+            :data-undo="entry.id"
+          >
+            <UndoToast
+              :text="
+                entry.error ??
+                (entry.kind === 'correction' ? 'Correction deleted' : 'Transaction deleted')
+              "
+              :seconds="UNDO_SECONDS"
+              :attempt="entry.attempts"
+              :keys="i === undoable.length - 1"
+              @undo="undoDelete(entry.id)"
+              @expire="onUndoExpired(entry.id)"
+            />
+          </div>
+        </div>
         <div class="ml-auto shrink-0 md:hidden">
           <Button
             icon="pi pi-plus"

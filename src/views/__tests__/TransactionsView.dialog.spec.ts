@@ -1142,6 +1142,272 @@ describe('TransactionsView: the dialog in the URL', () => {
     expect(toast()).toBeNull()
   })
 
+  // --- Two deletes: each keeps its own Undo (stories-build design §4.3) ---
+
+  describe('two deletes', () => {
+    // Only the countdowns' timers are fake: settle() and the database keep the real ones. Nothing
+    // here waits with vi.waitFor, which moves fake timers on at each try.
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** Every Undo toast, oldest first. */
+    const toasts = () => [
+      ...document.querySelectorAll<HTMLElement>('[data-add-corner] [role=status]'),
+    ]
+    const secondsOf = (t: HTMLElement) =>
+      t.querySelector('[data-seconds-left]')?.textContent?.trim()
+    const undoIn = (t: HTMLElement) =>
+      t.querySelector<HTMLButtonElement>('button[aria-label=Undo]')!
+    const ctrlZ = (at: EventTarget) =>
+      at.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'z',
+          code: 'KeyZ',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    /** The faked countdowns `ms` on. */
+    async function pass(ms: number) {
+      vi.advanceTimersByTime(ms)
+      await settle()
+    }
+    /** settle() until `done` holds, or a few rounds went by. */
+    async function settleUntil(done: () => boolean) {
+      for (let i = 0; i < 10 && !done(); i++) await settle()
+    }
+    /** Opens row `id` in its dialog and deletes it there. */
+    async function deleteRow(id: UUID) {
+      rowButton(id).click()
+      await settleUntil(() => title() === 'Edit expense')
+      expect(title()).toBe('Edit expense')
+      await deleteInDialog()
+      await settleUntil(() => !rowIds().includes(id) && dialogEl() === null)
+      expect(rowIds()).not.toContain(id)
+    }
+    const deleted = async (id: UUID) => (await transactionsRepo.findById(id)) === null
+
+    /**
+     * A (the older delete), B and a row that stays, on the page with its countdowns faked. With
+     * `twice`, A is deleted, then B 6 s later: A's toast has 4 s left, B's 10.
+     */
+    async function threeRows(twice = false, attachTo: Element = document.body) {
+      const a = await savedExpense('2026-10-03')
+      const b = await savedExpense('2026-10-02')
+      const stays = await savedExpense('2026-10-01')
+      await mountView('', attachTo)
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      if (twice) {
+        await deleteRow(a)
+        await pass(6000)
+        await deleteRow(b)
+        expect(toasts()).toHaveLength(2)
+      }
+      return { a, b, stays }
+    }
+
+    it('TXN-13.8 one delete shows its own toast for 10 seconds', async () => {
+      const { a } = await threeRows()
+      await deleteRow(a)
+
+      expect(toasts()).toHaveLength(1)
+      expect(toasts()[0]!.textContent).toContain('Transaction deleted')
+      expect(secondsOf(toasts()[0]!)).toBe('10 s')
+      await pass(9000)
+      expect(secondsOf(toasts()[0]!)).toBe('1 s')
+      await pass(1000)
+      expect(toasts()).toHaveLength(0)
+      expect(await deleted(a)).toBe(true)
+    })
+
+    it("TXN-13.8 a second delete 6 s later keeps the first toast, 4 s left, beside the second's 10 s", async () => {
+      const { a, b, stays } = await threeRows(true)
+
+      const [first, second] = toasts()
+      expect(first!.textContent).toContain('Transaction deleted')
+      expect(secondsOf(first!)).toBe('4 s')
+      expect(second!.textContent).toContain('Transaction deleted')
+      expect(secondsOf(second!)).toBe('10 s')
+      expect(rowIds()).toEqual([stays])
+      expect(await deleted(a)).toBe(true)
+      expect(await deleted(b)).toBe(true)
+    })
+
+    it("TXN-13.8 Undo on the first toast brings the first row back and leaves the second's toast", async () => {
+      const { a, b, stays } = await threeRows(true)
+
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(a))
+
+      expect(rowIds()).toEqual([a, stays])
+      expect(await deleted(a)).toBe(false)
+      expect(await deleted(b)).toBe(true)
+      expect(toasts()).toHaveLength(1)
+      expect(secondsOf(toasts()[0]!)).toBe('10 s')
+      // The toast left is B's: its Undo brings B back.
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(b))
+      expect(rowIds()).toEqual([a, b, stays])
+      expect(toasts()).toHaveLength(0)
+    })
+
+    it('TXN-13.8 Ctrl/⌘+Z with two toasts open restores the newest', async () => {
+      const main = scroller()
+      const { a, b, stays } = await threeRows(true, main)
+      // Only the newest toast names the key.
+      const [first, second] = toasts()
+      expect(undoIn(first!).getAttribute('aria-keyshortcuts')).toBeNull()
+      expect(undoIn(second!).getAttribute('aria-keyshortcuts')).toBe('Control+Z')
+
+      // Pressed with the focus on A's Undo: A's toast stays, and so does the focus.
+      undoIn(first!).focus()
+      ctrlZ(document.activeElement!)
+      await settleUntil(() => rowIds().includes(b))
+
+      expect(rowIds()).toEqual([b, stays])
+      expect(await deleted(b)).toBe(false)
+      expect(await deleted(a)).toBe(true)
+      expect(toasts()).toEqual([first])
+      expect(secondsOf(first!)).toBe('4 s')
+      expect(document.activeElement).toBe(undoIn(first!))
+
+      // A's toast is the newest now: the key is its.
+      expect(undoIn(first!).getAttribute('aria-keyshortcuts')).toBe('Control+Z')
+      ctrlZ(document.activeElement!)
+      await settleUntil(() => rowIds().includes(a))
+      expect(rowIds()).toEqual([a, b, stays])
+      expect(toasts()).toHaveLength(0)
+      // Its Button went with it: the page's scroller takes the focus.
+      expect(document.activeElement).toBe(main)
+    })
+
+    it("TXN-13.8 the first toast goes when its time runs out, and the second's stays", async () => {
+      const { a, b } = await threeRows(true)
+
+      await pass(3000)
+      expect(toasts().map(secondsOf)).toEqual(['1 s', '7 s'])
+      await pass(1000)
+      expect(toasts().map(secondsOf)).toEqual(['6 s'])
+      expect(await deleted(a)).toBe(true)
+
+      // The toast left is B's.
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(b))
+      expect(await deleted(b)).toBe(false)
+      expect(await deleted(a)).toBe(true)
+      expect(toasts()).toHaveLength(0)
+    })
+
+    it("TXN-13.8 a failed Undo of the first says why in its own toast, which gets 10 s again; the second's is untouched", async () => {
+      const { a, b } = await threeRows(true)
+      await pass(2000)
+      vi.spyOn(transactionsRepo, 'restore').mockRejectedValueOnce(new Error('disk full'))
+
+      undoIn(toasts()[0]!).click()
+      await settle()
+
+      const [first, second] = toasts()
+      expect(toasts()).toHaveLength(2)
+      expect(first!.textContent).toContain('Could not undo. disk full')
+      expect(secondsOf(first!)).toBe('10 s')
+      expect(second!.textContent).toContain('Transaction deleted')
+      expect(second!.textContent).not.toContain('Could not undo')
+      expect(secondsOf(second!)).toBe('8 s')
+      await pass(1000)
+      expect(toasts().map(secondsOf)).toEqual(['9 s', '7 s'])
+      expect(await deleted(a)).toBe(true)
+      expect(await deleted(b)).toBe(true)
+
+      // Again, and it holds: A comes back, B's toast stays.
+      undoIn(first!).click()
+      await settleUntil(() => rowIds().includes(a))
+      expect(await deleted(a)).toBe(false)
+      expect(toasts()).toEqual([second])
+    })
+
+    it("TXN-13.8 the second toast's Undo works while the first's still runs", async () => {
+      const { a, b, stays } = await threeRows(true)
+      const restore = transactionsRepo.restore.bind(transactionsRepo)
+      let go: () => void = () => {}
+      const held = new Promise<void>((resolve) => {
+        go = resolve
+      })
+      vi.spyOn(transactionsRepo, 'restore').mockImplementationOnce(async (id) => {
+        await held
+        await restore(id)
+      })
+
+      undoIn(toasts()[0]!).click()
+      await settle()
+      undoIn(toasts()[1]!).click()
+      await settleUntil(() => rowIds().includes(b))
+      expect(rowIds()).toEqual([b, stays])
+      expect(toasts().map(secondsOf)).toEqual(['4 s'])
+
+      go()
+      await settleUntil(() => rowIds().includes(a))
+      expect(rowIds()).toEqual([a, b, stays])
+      expect(toasts()).toHaveLength(0)
+    })
+
+    it('TXN-13.8 a transaction deleted, then a correction: each Undo restores its own kind', async () => {
+      const t = await savedExpense('2026-10-02')
+      const c = await correctionsRepo.create({
+        account_id: revolut,
+        balance: moneyAmount(5000, 2, 'EUR'),
+        corrected_at: localMoment('2026-10-01T15:00:00.000+00:00', 'UTC'),
+      })
+      await mountView()
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await deleteRow(t)
+      rowButton(c.id).click()
+      await settleUntil(() => dialogEl()?.textContent?.includes('Edit balance correction') ?? false)
+      button('Delete the correction').click()
+      await settle()
+      button('Delete correction').click()
+      await settleUntil(() => !rowIds().includes(c.id))
+
+      expect(toasts()).toHaveLength(2)
+      const [first, second] = toasts()
+      expect(first!.textContent).toContain('Transaction deleted')
+      expect(second!.textContent).toContain('Correction deleted')
+      expect(await correctionsRepo.findById(c.id)).toBeNull()
+
+      // The transaction's Undo brings the transaction back, and leaves the correction deleted.
+      undoIn(first!).click()
+      await settleUntil(() => rowIds().includes(t))
+      expect(await deleted(t)).toBe(false)
+      expect(await correctionsRepo.findById(c.id)).toBeNull()
+      expect(toasts()).toEqual([second])
+
+      // The correction's brings the correction back.
+      undoIn(second!).click()
+      await settleUntil(() => rowIds().includes(c.id))
+      expect(await correctionsRepo.findById(c.id)).not.toBeNull()
+      expect(rowIds()).toEqual([t, c.id])
+      expect(toasts()).toHaveLength(0)
+    })
+
+    it('TXN-13.8 leaving the page takes every toast away', async () => {
+      const { a, b, stays } = await threeRows(true)
+
+      await router.push('/accounts')
+      await settle()
+      expect(toasts()).toHaveLength(0)
+      await router.push('/transactions')
+      await settleUntil(() => rowIds().length > 0)
+      expect(rowIds()).toEqual([stays])
+      expect(toasts()).toHaveLength(0)
+      // No Undo is left to take the key either.
+      ctrlZ(document.body)
+      await settle()
+      expect(await deleted(a)).toBe(true)
+      expect(await deleted(b)).toBe(true)
+    })
+  })
+
   it('closing gives the focus back to what opened it', async () => {
     const id = await savedExpense()
     await mountView()
