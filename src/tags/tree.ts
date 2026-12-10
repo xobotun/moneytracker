@@ -119,6 +119,38 @@ export function tagMatches(tag: Tag, query: string, merged: readonly string[]): 
   return [tag.name, ...tag.synonyms, ...merged].some((name) => foldCase(name).includes(q))
 }
 
+/**
+ * How a place matches `query`: 'own' by its name, a synonym or a merged name,
+ * 'merchant' by one of its merchant's names (`merchantNames`: the live
+ * merchant's name, synonyms and merged names; empty for none or a deleted one),
+ * null when neither. A blank query matches as 'own'.
+ */
+export function placeMatch(
+  tag: Tag,
+  query: string,
+  merged: readonly string[],
+  merchantNames: readonly string[],
+): 'own' | 'merchant' | null {
+  if (tagMatches(tag, query, merged)) return 'own'
+  const q = foldCase(query.trim())
+  return merchantNames.some((name) => foldCase(name).includes(q)) ? 'merchant' : null
+}
+
+/**
+ * The siblings in order of `rank` (lower first, ties keep their order, so by
+ * name); a node ranks as the best of itself and its descendants (Infinity for a tag kept only as an ancestor). Applied while
+ * a Places filter is typed: own matches, then those found through the merchant.
+ */
+export function orderByMatch(nodes: readonly TagNode[], rank: (tag: Tag) => number): TagNode[] {
+  const ordered = nodes.map((n) => ({ tag: n.tag, children: orderByMatch(n.children, rank) }))
+  const best = (n: TagNode): number =>
+    Math.min(rank(n.tag), ...n.children.map(best))
+  return ordered
+    .map((n, i) => ({ n, i, r: best(n) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map(({ n }) => n)
+}
+
 /** A link dropdown's choice: every tag, those linked to none, or those linked to one tag. */
 export type LinkChoice = 'any' | 'none' | ShortId
 
