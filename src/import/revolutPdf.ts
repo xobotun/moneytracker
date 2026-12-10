@@ -21,9 +21,10 @@ import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { FormatReader, ReadFile } from './detect'
 import { compareRuns } from './pdfText'
 import { inferDateStyle, parseDate, type DateStyle } from './parse/dates'
-import { inferNumberStyle, parseAmount, type NumberStyle } from './parse/numbers'
+import { parseAmount, type NumberStyle } from './parse/numbers'
 import { POCKET_PRODUCTS, REVOLUT_BALANCE_MODELS, pocketOf } from './revolutCsv'
 import type { BankState, LineKind, ParsedFile, ParsedLine, PdfExtras, TextRun } from './types'
+import { RowUnreadable, inferStyleLeavingUnreadable, unreadNote } from './unreadRows'
 
 /**
  * The currency symbols en-US formatting writes (`Intl.NumberFormat('en-US',
@@ -434,18 +435,38 @@ function toLines(
   currency: string,
   dates: DateStyle,
   numbers: NumberStyle,
-): ParsedLine[] {
-  return rows.map((row, position) => {
+): { lines: ParsedLine[]; unread: { row: number; reason: string }[] } {
+  const unread: { row: number; reason: string }[] = []
+  const lines: ParsedLine[] = []
+  rows.forEach((row, position) => {
+    try {
+      lines.push(lineOf(row, position))
+    } catch (e) {
+      if (!(e instanceof RowUnreadable)) throw e
+      unread.push({ row: position + 1, reason: e.message })
+    }
+  })
+  return { lines, unread }
+
+  function lineOf(row: RowDraft, position: number): ParsedLine {
     const where = `Revolut PDF: page ${row.page}: the row "${row.title.join(' ')}" of ${row.date}`
-    const read = (text: string) => {
+    /** `optional` names the field of an optional one: its row is left out, not the file refused. */
+    const read = (text: string, optional?: string) => {
       const parsed = parseAmount(text, numbers, SYMBOLS)
-      if (!parsed) throw new Error(`${where}: cannot read the number "${text}".`)
+      if (!parsed) {
+        if (optional !== undefined) {
+          throw new RowUnreadable(
+            `page ${row.page}: the row "${row.title.join(' ')}" of ${row.date}: cannot read the ${optional} "${text}"`,
+          )
+        }
+        throw new Error(`${where}: cannot read the number "${text}".`)
+      }
       const code = parsed.currency === null ? null : codeOf(parsed.currency)
       return { ...parsed, code }
     }
     /** An amount of the account's currency, as written (its sign too). */
-    const accountMoney = (text: string): MoneyAmount => {
-      const parsed = read(text)
+    const accountMoney = (text: string, optional?: string): MoneyAmount => {
+      const parsed = read(text, optional)
       if (parsed.code !== null && parsed.code !== currency) {
         throw new Error(`${where}: the amount "${text}" is not in ${currency}.`)
       }
@@ -478,7 +499,7 @@ function toLines(
     const original = rateLine ? Object.values(rateLine.amounts)[0] : undefined
     let purchase: MoneyAmount | null = null
     if (original !== undefined) {
-      const parsed = read(original)
+      const parsed = read(original, 'original amount')
       // A symbol not in CURRENCY_SYMBOLS names no currency: the line keeps it in `raw` only.
       if (parsed.code !== null) purchase = moneyAmount(parsed.value, parsed.scale, parsed.code)
     }
@@ -489,7 +510,7 @@ function toLines(
       ...(party ? counterparty(party.text) : { to: null, city: null, iban: null }),
       card: sub('Card')?.text || null,
       reference: sub('Reference')?.text || null,
-      fee: feeLine ? accountMoney(feeLine.text) : null,
+      fee: feeLine ? accountMoney(feeLine.text, 'fee') : null,
       area: {
         page: row.page,
         top: Math.max(...row.runs.map((r) => r.y + r.size)),
@@ -523,7 +544,7 @@ function toLines(
       // The amount already holds the fee, so the line's fee is zero: amount − fee is
       // the account side for every source, as for the CSV. The fee is in `pdf.fee`.
       fee: moneyAmount(0, amount.scale, currency),
-      balance: balanceText === undefined ? null : accountMoney(balanceText),
+      balance: balanceText === undefined ? null : accountMoney(balanceText, 'balance'),
       kind: kindOf(
         text,
         out,
@@ -538,7 +559,7 @@ function toLines(
       pdf,
       raw,
     }
-  })
+  }
 }
 
 /** The currency a symbol or code names; null for a symbol not listed. */
@@ -580,15 +601,24 @@ export const revolutPdf: FormatReader = {
           )
         : DEFAULT_DATES
     if ('error' in dates) throw new Error(`Revolut PDF: ${dates.error}`)
-    const samples = rows.flatMap((r) => [
-      ...Object.values(r.values),
+    // The amounts decide the style; a balance, a fee or an original amount that is no number at
+    // all leaves its row out (STMT-05.8) and does not decide.
+    const required = rows.flatMap((r) =>
+      Object.entries(r.values)
+        .filter(([column]) => column !== BALANCE)
+        .map(([, text]) => text),
+    )
+    const optional = rows.flatMap((r) => [
+      ...(r.values[BALANCE] === undefined ? [] : [r.values[BALANCE]]),
       ...r.subs.flatMap((s) => [
         ...Object.values(s.amounts),
         ...(s.label === 'Fee' ? [s.text] : []),
       ]),
     ])
     const numbers: NumberStyle | { error: string } =
-      samples.length > 0 ? inferNumberStyle(samples, SYMBOLS) : { decimal: '.', group: ',' }
+      required.length + optional.length > 0
+        ? inferStyleLeavingUnreadable(required, optional, SYMBOLS)
+        : { decimal: '.', group: ',' }
     if ('error' in numbers) throw new Error(`Revolut PDF: ${numbers.error}`)
 
     const header = readRevolutPdfHeader(runs)
@@ -600,7 +630,7 @@ export const revolutPdf: FormatReader = {
     }
     if (currency === null) throw new Error("Revolut PDF: cannot tell the statement's currency.")
 
-    const lines = toLines(rows, currency, dates, numbers)
+    const { lines, unread } = toLines(rows, currency, dates, numbers)
 
     // The period the sections' headings state.
     const days = periods.flat().map((text) => {
@@ -615,7 +645,7 @@ export const revolutPdf: FormatReader = {
     return {
       format: 'revolut-pdf',
       lines,
-      note: null,
+      note: unreadNote(unread),
       period: days.length > 0 ? { from: days[0]!, to: days[days.length - 1]! } : null,
       hints: {
         iban: header.iban,

@@ -2,8 +2,9 @@ import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { FormatReader } from './detect'
 import { inferDateStyle, parseDate } from './parse/dates'
 import { MONTH_NAMES, foldMonth } from './parse/months'
-import { inferNumberStyle, readAmount, type NumberStyle } from './parse/numbers'
+import { readAmount, type NumberStyle } from './parse/numbers'
 import type { BalanceModel, LineKind, ParsedFile, ParsedLine, TextRun } from './types'
+import { RowUnreadable, inferStyleLeavingUnreadable, unreadNote } from './unreadRows'
 
 // The Revolut savings statement: one pocket's deposits, withdrawals and daily net interest
 // (design §7.3). Columns: Date | Description | Gross interest | Money in | Money out | Balance.
@@ -211,16 +212,22 @@ export const revolutSavings: FormatReader = {
       'MDY',
     )
     if ('error' in dateStyle) throw new Error(`Revolut savings statement: ${dateStyle.error}`)
-    const amountTexts = rows.flatMap((r) =>
-      [r['Money in'], r['Money out'], r['Balance']].filter((t) => t !== ''),
+    const dates = dateStyle
+    // The amounts decide the style; a Balance that is no number at all leaves its row out and
+    // does not decide (STMT-05.8).
+    const numberStyle: NumberStyle | { error: string } = inferStyleLeavingUnreadable(
+      rows.flatMap((r) => [r['Money in'], r['Money out']].filter((t) => t !== '')),
+      rows.map((r) => r['Balance']).filter((t) => t !== ''),
     )
-    const numberStyle: NumberStyle | { error: string } = inferNumberStyle(amountTexts)
     if ('error' in numberStyle) throw new Error(`Revolut savings statement: ${numberStyle.error}`)
 
     let currency: string | null = null
     const money = (text: string, number: number, what: string, negate = false): MoneyAmount => {
       const read = readAmount(text, numberStyle)
-      if ('error' in read) return fail(number, `${what}: ${read.error}`)
+      if ('error' in read) {
+        if (what === 'Balance') throw new RowUnreadable(`${what}: ${read.error}`)
+        return fail(number, `${what}: ${read.error}`)
+      }
       // Money out is written unsigned (its column says the direction); the others cannot be negative.
       if (read.amount.negative && !negate) return fail(number, `${what} "${text}" is negative`)
       const code =
@@ -236,9 +243,25 @@ export const revolutSavings: FormatReader = {
       return moneyAmount(negate && value !== 0 ? -value : value, scale, code)
     }
 
-    const lines: ParsedLine[] = rows.map((cells, position) => {
+    const unread: { row: number; reason: string }[] = []
+    const lines: ParsedLine[] = []
+    rows.forEach((cells, position) => {
+      try {
+        lines.push(lineOf(cells, position))
+      } catch (e) {
+        if (!(e instanceof RowUnreadable)) throw e
+        unread.push({ row: position + 1, reason: e.message })
+      }
+    })
+    if (lines.length === 0) {
+      throw new Error(
+        `Revolut savings statement: no row could be read: ${unreadNote(unread) ?? 'the table has no rows'}`,
+      )
+    }
+
+    function lineOf(cells: Cells, position: number): ParsedLine {
       const number = position + 1
-      const date = parseDate(cells['Date'], dateStyle)
+      const date = parseDate(cells['Date'], dates)
       if (date === null) return fail(number, `the date "${cells['Date']}" is not readable`)
       const hasIn = cells['Money in'] !== ''
       const hasOut = cells['Money out'] !== ''
@@ -246,7 +269,7 @@ export const revolutSavings: FormatReader = {
       const amount = hasIn
         ? money(cells['Money in'], number, 'Money in')
         : money(cells['Money out'], number, 'Money out', true)
-      if (cells['Balance'] === '') return fail(number, 'it has no Balance')
+      if (cells['Balance'] === '') throw new RowUnreadable('it has no Balance')
       const balance = money(cells['Balance'], number, 'Balance')
       const text = cells['Description']
       const { kind, type, pocket } = describe(text)
@@ -271,7 +294,7 @@ export const revolutSavings: FormatReader = {
         pdf: null,
         raw,
       }
-    })
+    }
 
     const pockets: string[] = []
     for (const l of lines) if (l.pocket && !pockets.includes(l.pocket)) pockets.push(l.pocket)
@@ -288,7 +311,7 @@ export const revolutSavings: FormatReader = {
     return {
       format: 'revolut-savings-pdf',
       lines,
-      note: null,
+      note: unreadNote(unread),
       period: { from: days[0]!, to: days[days.length - 1]! },
       hints: {
         iban: null,

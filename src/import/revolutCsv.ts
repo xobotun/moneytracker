@@ -1,6 +1,7 @@
 import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { FormatReader, ReadFile } from './detect'
 import type { BalanceModel, BankState, LineKind, ParsedFile, ParsedLine } from './types'
+import { RowUnreadable, unreadNote } from './unreadRows'
 
 // papaparse is loaded on first use (dynamic import), like src/sync/csvCodec.ts.
 async function loadPapa() {
@@ -61,9 +62,6 @@ export function kindOf(type: string, text: string): LineKind {
   }
 }
 
-/** A row of the file that cannot be read: it is left out of the lines and named in the file's note. */
-class RowUnreadable extends Error {}
-
 /** An exact decimal ('-12.34') as an amount; its scale is the digits written after the point. */
 function decimal(text: string, currency: string, what: string): MoneyAmount {
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text.trim())
@@ -109,22 +107,6 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
     pdf: null,
     raw,
   }
-}
-
-/** How many unread rows the file's note lists by name; the rest are counted. */
-const NOTE_LISTS = 5
-
-/**
- * The file's note for the rows it could not read ("1 row not read: row 3 (unknown state "X")"):
- * the review's file list shows it, so those rows are not lost without a word. The rows are not
- * lines of the review and cannot be imported. It may quote the statement, like a read error, and
- * is kept with the file in the staging database.
- */
-function unreadNote(unread: { row: number; reason: string }[]): string | null {
-  if (unread.length === 0) return null
-  const named = unread.slice(0, NOTE_LISTS).map((u) => `row ${u.row} (${u.reason})`)
-  if (unread.length > NOTE_LISTS) named.push(`and ${unread.length - NOTE_LISTS} more`)
-  return `${unread.length} ${unread.length === 1 ? 'row' : 'rows'} not read: ${named.join('; ')}`
 }
 
 function headerOf(text: string): string {
