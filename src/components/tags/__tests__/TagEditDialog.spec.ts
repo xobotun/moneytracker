@@ -1601,6 +1601,22 @@ describe('TagEditDialog', () => {
         expect(copy).toMatchObject({ parent_id: leisure.id, is_income: true })
       })
 
+      it('GAUGE-02.7 parent and flag changed together, changing no closed period, save at once', async () => {
+        // Leisure has no transactions: under Food, and as income, it changes no total.
+        const w = await open('category', leisure)
+        await choose('tag-parent', 'Food')
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialogs()).toHaveLength(0)
+        expect(await tagsRepo.findById(leisure.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: true,
+          archived_at_utc: null,
+        })
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      })
+
       it('GAUGE-02.7 parent and flag changed together, the move changing no past: a warning only', async () => {
         // Moving Gifts under Leisure changes no budget (none counts Leisure);
         // marking it income changes Joint card's October.
