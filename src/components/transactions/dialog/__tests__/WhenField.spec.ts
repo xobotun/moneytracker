@@ -150,7 +150,7 @@ describe('WhenField', () => {
     expect(() => button('Reset the date and time')).toThrow()
   })
 
-  it('a typed date keeps the time shown', async () => {
+  it('TZ-01.2 a typed date keeps the time shown', async () => {
     await mountField(newDraft('expense', OPENED))
 
     await typeAndLeave('transaction-date', '2026-10-15')
@@ -193,7 +193,7 @@ describe('WhenField', () => {
     const labelOf = (inputId: string) =>
       document.querySelector(`label[for="${inputId}"]`)?.textContent?.trim()
 
-    it('ticked, the time goes and the draft has a date only; unticked, the time is back, typed', async () => {
+    it('TZ-13.1 ticked, the time goes and the draft has a date only; unticked, the time is back, typed', async () => {
       await mountField(newDraft('expense', OPENED))
       expect(labelOf(DATE_ONLY)).toBe('No exact time')
       expect(input(DATE_ONLY).checked).toBe(false)
@@ -213,7 +213,7 @@ describe('WhenField', () => {
       expect(input('transaction-time').className).not.toContain(DERIVED_CLASS)
     })
 
-    it('a saved row with a date only opens ticked, with no time', async () => {
+    it('TZ-13.2 a saved row with a date only opens ticked, with no time', async () => {
       await mountEdit(
         txn({
           transaction_at: momentFromWall('2026-10-26', '12:00', 'Europe/Berlin'),
@@ -248,7 +248,7 @@ describe('WhenField', () => {
     expect(input('transaction-time').value).toBe('02:45 PM')
   })
 
-  it('names the zone of an edited row from elsewhere', async () => {
+  it('TZ-03.1 TZ-03.2 names the zone of an edited row from elsewhere', async () => {
     const { zone, words } = otherZone(new Date('2026-10-26T10:00:00Z'))
     // 26 Oct, 14:30 in that zone.
     await mountEdit(txn({ transaction_at: momentFromWall('2026-10-26', '14:30', zone) }))
@@ -266,13 +266,13 @@ describe('WhenField', () => {
     expect(document.body.textContent).toContain(`${words}, kept as saved`)
   })
 
-  it("an edited row from the device's zone names none", async () => {
+  it("TZ-03.1 an edited row from the device's zone names none", async () => {
     await mountEdit(txn({ transaction_at: momentFromWall('2026-10-26', '14:30', deviceZone()) }))
 
     expect(document.body.textContent).not.toContain('kept as saved')
   })
 
-  it('a row saved in the hour a fall-back repeats keeps the offset it was saved at', async () => {
+  it('TZ-14.3 a row saved in the hour a fall-back repeats keeps the offset it was saved at', async () => {
     expect(deviceZone()).not.toBe('Europe/Lisbon')
     // 01:30 on 25 Oct happens twice in Lisbon: first at +01:00 (summer time), then at +00:00.
     // Worked out again from the wall clock, it is the second; the row was saved at the first.
@@ -313,7 +313,7 @@ describe('WhenField', () => {
     expect(removed).toBe(1)
   })
 
-  it('an emptied override is none; a bad one keeps the last good day', async () => {
+  it('TZ-06.1 an emptied override is none; a bad one keeps the last good day', async () => {
     await mountField(setOverride(newDraft('expense', OPENED), '2026-11-03'), 'override')
 
     await typeAndLeave('transaction-override', '2026-11-31')

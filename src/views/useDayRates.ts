@@ -73,8 +73,14 @@ export function useDayRates(): {
       try {
         const written = await getRateService().ensure(day, pairs)
         if (written > 0 && !disposed) await load(day)
-        // One count for the batch: fewer rows than pairs, and any of them may be the one missing.
-        if (written < pairs.length) state.unresolved.push(...pairs)
+        // `ensure` counts the rows it wrote, and writes none for a pair that already holds its
+        // rate: so a pair is resolved when the day's table holds a rate dated that day.
+        if (!disposed) {
+          const table = tableFor(day)
+          for (const pair of pairs) {
+            if (table.source(pair[0], pair[1])?.date !== day) state.unresolved.push(pair)
+          }
+        }
       } catch (e) {
         state.unresolved.push(...pairs)
         console.warn(`Could not resolve the exchange rates for ${day}.`, e)

@@ -22,7 +22,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
-import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
+import type { BudgetImpact, IncomeEdit, TagEdit } from '@/budgets/tagHistory'
 import { CategoryInUseError, DuplicateTagNameError, TagLoopError } from '@/db/errors'
 import { DEFAULT_LOCATION_RADIUS_METRES, noDetails } from '@/db/repositories/TagDetailsRepository'
 import LocationMap from './LocationMap.vue'
@@ -444,36 +444,45 @@ const shownCurrency = computed({
 })
 const currencySource = computed(() => `from ${inheritedCur.value.from?.name ?? ''}`)
 
-// --- Budgets' past: a move or a delete may change it (design §7.2) ---
+// --- Budgets' past: a move, a delete or a category's income flag may change it (design §7.2) ---
 
 const budgets = useBudgetsStore()
 const historyVisible = ref(false)
-/** The edit the history dialog asks about, and what each answer does. */
+/** The edit the history dialog asks about, and what each answer does; `keep` null: none to keep. */
 const asking = shallowRef<{
   edit: TagEdit
+  income: IncomeEdit | null
   impacts: BudgetImpact[]
+  twoSaves: boolean
   rewrite: () => Promise<void>
-  keep: () => Promise<void>
+  keep: (() => Promise<void>) | null
   failed: (e: unknown) => string
 } | null>(null)
 
 /**
- * Does `edit` as asked (`rewrite`) when it changes no budget's past, and
- * says whether it did; otherwise opens the history dialog, whose answer runs
- * `rewrite` or `keep` ("Keep history").
+ * Does the edit as asked (`rewrite`) when `impacts` (the budgets' past it
+ * changes) is empty, and says whether it did; otherwise opens the history
+ * dialog about `edit` (with `income`, a flag change saved along with a move),
+ * whose answer runs `rewrite` or `keep` ("Keep history"). With `keep` null
+ * there is no Keep history: an income-flag change keeps none (GAUGE-02.7).
+ * `twoSaves`: the move could keep its history in a save of its own.
  */
 async function unlessPastChanges(
-  edit: TagEdit,
+  question: {
+    edit: TagEdit
+    income?: IncomeEdit | null
+    impacts: BudgetImpact[]
+    twoSaves?: boolean
+  },
   rewrite: () => Promise<void>,
-  keep: () => Promise<void>,
+  keep: (() => Promise<void>) | null,
   failed: (e: unknown) => string,
 ): Promise<boolean> {
-  const impacts = await budgets.impactOfTagEdit(edit)
-  if (impacts.length === 0) {
+  if (question.impacts.length === 0) {
     await rewrite()
     return true
   }
-  asking.value = { edit, impacts, rewrite, keep, failed }
+  asking.value = { income: null, twoSaves: false, ...question, rewrite, keep, failed }
   historyVisible.value = true
   return false
 }
@@ -481,10 +490,12 @@ async function unlessPastChanges(
 async function answer(choice: 'keep' | 'rewrite') {
   const a = asking.value
   if (!a) return
+  const run = choice === 'keep' ? a.keep : a.rewrite
+  if (run === null) return
   saving.value = true
   error.value = null
   try {
-    await (choice === 'keep' ? a.keep() : a.rewrite())
+    await run()
     visible.value = false
   } catch (e) {
     error.value = a.failed(e)
@@ -537,21 +548,50 @@ async function save() {
       if (renamed.value && keepOldName.value) {
         input.otherNames.kept = withOtherName(input.otherNames.kept, tag.name)
       }
-      const parentNow = (store.byId.get(tag.id) ?? tag).parent_id
+      const now = store.byId.get(tag.id) ?? tag
+      const parentNow = now.parent_id
+      // A category's own flag as stored (null: inherited), not the one it shows.
+      const income: IncomeEdit | null =
+        tag.kind === 'category' && input.is_income !== now.is_income
+          ? { kind: 'income', id: tag.id, is_income: input.is_income }
+          : null
+      const rewrite = () => store.save(tag.id, input)
+      let done = true
       if (input.parent_id !== parentNow) {
         const move: TagEdit = { kind: 'move', id: tag.id, parent_id: input.parent_id }
-        const done = await unlessPastChanges(
-          move,
-          () => store.save(tag.id, input),
-          // The other changes go to the tag where it is; the copy takes them along.
-          async () => {
-            await store.save(tag.id, { ...input, parent_id: parentNow })
-            await budgets.keepHistory(move)
-          },
-          saveError,
-        )
-        if (!done) return
-      } else await store.save(tag.id, input)
+        // The other changes go to the tag where it is; the copy takes them along.
+        const keep = async () => {
+          await store.save(tag.id, { ...input, parent_id: parentNow })
+          await budgets.keepHistory(move)
+        }
+        if (income === null) {
+          const impacts = await budgets.impactOfTagEdit(move)
+          done = await unlessPastChanges({ edit: move, impacts }, rewrite, keep, saveError)
+        } else {
+          // One question for both (GAUGE-02.7), listing what the two do together.
+          // Keep history saves the flag on the tag where it is: it is offered
+          // when the move itself changes the past and the flag there changes
+          // none, since a change of a closed period needs "rewrite history"
+          // typed. When the flag would, the dialog says to save the two apart.
+          const [impacts, moveAlone, flagHere] = await budgets.impactsOfTagEdits([
+            [move, income],
+            [move],
+            [income],
+          ])
+          const moves = moveAlone!.length > 0
+          const flags = flagHere!.length > 0
+          done = await unlessPastChanges(
+            { edit: move, income, impacts: impacts!, twoSaves: moves && flags },
+            rewrite,
+            moves && !flags ? keep : null,
+            saveError,
+          )
+        }
+      } else if (income !== null) {
+        const impacts = await budgets.impactOfTagEdit(income)
+        done = await unlessPastChanges({ edit: income, impacts }, rewrite, null, saveError)
+      } else await rewrite()
+      if (!done) return
     } else if (props.continues) {
       await store.continueJourney(props.continues.id, createInputFromDraft(props.kind, draft.value))
       await turnOnJourney()
@@ -593,10 +633,11 @@ async function remove() {
   saving.value = true
   error.value = null
   try {
+    const edit = { kind: 'delete', id } as const
     const done = await unlessPastChanges(
-      { kind: 'delete', id },
+      { edit, impacts: await budgets.impactOfTagEdit(edit) },
       () => store.remove(id),
-      () => budgets.keepHistory({ kind: 'delete', id }),
+      () => budgets.keepHistory(edit),
       deleteError,
     )
     if (done) visible.value = false
@@ -1178,6 +1219,9 @@ async function setArchived(archived: boolean) {
       v-if="asking"
       v-model:visible="historyVisible"
       :edit="asking.edit"
+      :income="asking.income"
+      :can-keep="asking.keep !== null"
+      :two-saves="asking.twoSaves"
       :impacts="asking.impacts"
       @keep="answer('keep')"
       @rewrite="answer('rewrite')"

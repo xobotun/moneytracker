@@ -214,7 +214,7 @@ describe('countInCandidates', () => {
     ])
   })
 
-  it('goes by the counting date the budget uses', () => {
+  it('TZ-07.8 goes by the counting date the budget uses', () => {
     const overridden = spend('2026-10-30', 20, 'office', {
       date_override: { local: '2026-11-02T00:00:00.000+01:00', zone: 'Europe/Berlin' },
     } as Partial<Transaction>)

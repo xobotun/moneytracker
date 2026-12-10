@@ -108,7 +108,7 @@ describe('AccountsRepository', () => {
     expect(found?.tags).toEqual([savings, emergency])
   })
 
-  it('is not cash unless told, and round-trips is_cash', async () => {
+  it('ACCT-03.10 is not cash unless told, and round-trips is_cash', async () => {
     const input = {
       name: 'Wallet',
       balance: moneyAmount(0, 2, 'EUR'),
@@ -336,7 +336,7 @@ describe('AccountsRepository', () => {
       expect(await repo.findById(savings.id)).not.toBeNull()
     })
 
-    it("refuses to delete an account a named period's salary rule names", async () => {
+    it("ACCT-11.4 refuses to delete an account a named period's salary rule names", async () => {
       const salaryAccount = await account('Salary account')
       await insertPeriod('payday', 'Payday month', [
         { from: '2026-10-01', set: payday(tagRule('salary')) },
@@ -353,7 +353,7 @@ describe('AccountsRepository', () => {
       })
     })
 
-    it('names every budget and period naming it, sorted', async () => {
+    it('ACCT-11.4 names every budget and period naming it, sorted', async () => {
       const card = await account('Card')
       await insertBudget('rent', 'Rent', budgetHistory({ rule: accountRule(card.id) }))
       await insertBudget('food', 'Food', budgetHistory({ into_accounts: [card.id] }))
@@ -402,7 +402,7 @@ describe('AccountsRepository', () => {
       })
     }
 
-    it('stamps archived_at_utc and updated_at_utc, keeping the group and place', async () => {
+    it('ACCT-06.3 stamps archived_at_utc and updated_at_utc, keeping the group and place', async () => {
       const trip = await groupings.create({ name: 'Trip', colour: '#000', icon: primeIcon('car') })
       const account = await card(trip.id)
       expect(account.archived_at_utc).toBeNull()
@@ -424,7 +424,7 @@ describe('AccountsRepository', () => {
       })
     })
 
-    it('changes nothing when it is already in that state', async () => {
+    it('ACCT-06.5 changes nothing when it is already in that state', async () => {
       const account = await card()
       await repo.unarchive(account.id)
       expect((await repo.findById(account.id))!.updated_at_utc).toEqual(account.updated_at_utc)
@@ -436,7 +436,7 @@ describe('AccountsRepository', () => {
       expect(await repo.findById(account.id)).toEqual(once)
     })
 
-    it('takes live accounts only', async () => {
+    it('ACCT-06.5 takes live accounts only', async () => {
       const account = await card()
       await repo.softDelete(account.id)
       await expect(repo.archive(account.id)).rejects.toThrow(/deleted/)
@@ -462,7 +462,7 @@ describe('AccountsRepository', () => {
     const namesIn = async (groupingId: ShortId | null) =>
       (await repo.list()).filter((a) => a.grouping_id === groupingId).map((a) => a.name)
 
-    it('appends a new account after the existing ones', async () => {
+    it('ACCT-03.4 appends a new account after the existing ones', async () => {
       const first = await createNamed('Zeta')
       const second = await createNamed('Alpha')
       expect(first.sort_order).toBe(0)
@@ -479,7 +479,7 @@ describe('AccountsRepository', () => {
       expect(c.sort_order).toBe(2)
     })
 
-    it('appends within the account’s own group', async () => {
+    it('ACCT-03.4 appends within the account’s own group', async () => {
       const trip = await createGrouping('Trip')
       await createNamed('Loose 1')
       await createNamed('Loose 2')
@@ -501,7 +501,7 @@ describe('AccountsRepository', () => {
       expect(await namesIn(null)).toEqual(['C', 'A', 'B'])
     })
 
-    it('arrange() bumps updated_at_utc only on accounts whose place changed', async () => {
+    it('ACCT-05.7 arrange() bumps updated_at_utc only on accounts whose place changed', async () => {
       const a = await createNamed('A')
       const b = await createNamed('B')
       const c = await createNamed('C')

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   getDeviceName,
   setDeviceName,
@@ -70,5 +70,22 @@ describe('getDeviceName / setDeviceName', () => {
     getDeviceName() // mint a default
     setDeviceName('My laptop')
     expect(getDeviceName()).toBe('My laptop')
+  })
+
+  it('SYNC-01.11 getDeviceName returns the minted name when the save throws', () => {
+    // The browser refuses to store anything (blocked site data, a full quota).
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    try {
+      const minted = getDeviceName()
+      expect(minted).toMatch(/^.+ on .+ · [0-9a-f]{8}$/)
+      expect(refuse).toHaveBeenCalled()
+      expect(localStorage.getItem('moneytracker.sync.deviceName')).toBeNull()
+      // The same name for the rest of the session, not a new one per read.
+      expect(getDeviceName()).toBe(minted)
+    } finally {
+      refuse.mockRestore()
+    }
   })
 })

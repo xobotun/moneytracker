@@ -533,7 +533,7 @@ describe('BudgetView', () => {
     expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
   })
 
-  it("the page's rows are the Transactions page's row, under day headers", async () => {
+  it("TZ-07.9 the page's rows are the Transactions page's row, under day headers", async () => {
     const office = await category('Office')
     const t = await split('2026-11-09', [
       [h.ids.food, 60],

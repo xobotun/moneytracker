@@ -15,7 +15,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Total } from '@/aggregation/types'
 import { setBudgetRepositories } from '@/budgets/init'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
-import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
+import type { BudgetImpact, IncomeEdit, TagEdit } from '@/budgets/tagHistory'
 import type { PeriodRange } from '@/budgets/types'
 import { CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
 import { periodLabel } from '@/components/budgets/periodLabel'
@@ -121,13 +121,18 @@ describe('TagHistoryDialog', () => {
     await db.close()
   })
 
-  async function open(impacts: BudgetImpact[], edit?: TagEdit) {
+  async function open(
+    impacts: BudgetImpact[],
+    edit?: TagEdit,
+    more: { income?: IncomeEdit; canKeep?: boolean; twoSaves?: boolean } = {},
+  ) {
     wrapper = mount(TagHistoryDialog, {
       attachTo: document.body,
       props: {
         edit: edit ?? { kind: 'move', id: coffee, parent_id: leisure },
         impacts,
         visible: true,
+        ...more,
       },
       global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
     })
@@ -266,6 +271,134 @@ describe('TagHistoryDialog', () => {
     await open(impacts(), { kind: 'delete', id: coffee })
     expect(pageText()).toContain('Deleting “Coffee”')
     expect(pageText()).toContain('“Coffee” is archived instead of deleted')
+  })
+
+  describe('GAUGE-02.7 an income-flag change', () => {
+    const buttons = () =>
+      [...document.querySelectorAll('[role=dialog] button')]
+        .map((b) => (b.textContent ?? '').trim())
+        .filter((t) => t !== '')
+
+    it('GAUGE-02.7 the question names the income change and the affected budgets, with confirm and cancel only', async () => {
+      const w = await open(impacts(), { kind: 'income', id: coffee, is_income: true })
+      expect(pageText()).toContain(
+        'Marking “Coffee” as an income category changes what these budgets counted in periods that have ended',
+      )
+      expect(rows().map((r) => r.split(':')[0])).toEqual(['Food', 'Leisure'])
+      // No Keep history: Rewrite history, once typed (as for a move), or Cancel.
+      expect(pageText()).not.toContain('Keep history')
+      expect(pageText()).toContain('The old counts are not kept')
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
+      button('Cancel').click()
+      await settle()
+      expect(w.emitted('rewrite')).toBeUndefined()
+      expect(w.emitted('keep')).toBeUndefined()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      await w.setProps({ visible: false })
+      await settle()
+      await w.setProps({ visible: true })
+      await settle()
+      const rewrite = () => button('Rewrite history')
+      expect(rewrite().disabled).toBe(true)
+      for (const almost of ['Rewrite history', 'rewrite']) {
+        await type('tag-history-confirm', almost)
+        expect(rewrite().disabled).toBe(true)
+      }
+      await type('tag-history-confirm', 'rewrite history')
+      expect(rewrite().disabled).toBe(false)
+      rewrite().click()
+      await settle()
+      expect(w.emitted('rewrite')).toEqual([[]])
+      expect(w.emitted('keep')).toBeUndefined()
+    })
+
+    it('GAUGE-02.7 names a flag turned off, or inherited, by what it does', async () => {
+      const earnings = (
+        await tagsRepo.create({ kind: 'category', name: 'Earnings', is_income: true })
+      ).id
+      const salary = (
+        await tagsRepo.create({
+          kind: 'category',
+          name: 'Salary',
+          parent_id: earnings,
+          is_income: false,
+        })
+      ).id
+      await useTagsStore().load()
+      await open(impacts(), { kind: 'income', id: salary, is_income: null })
+      expect(pageText()).toContain(
+        'Letting “Salary” inherit its income flag from “Earnings” changes',
+      )
+      wrapper!.unmount()
+      document.body.innerHTML = ''
+      await open(impacts(), { kind: 'income', id: coffee, is_income: false })
+      expect(pageText()).toContain('Marking “Coffee” as not an income category changes')
+      wrapper!.unmount()
+      document.body.innerHTML = ''
+      await open(impacts(), { kind: 'income', id: coffee, is_income: null })
+      expect(pageText()).toContain(
+        'Letting “Coffee” inherit its income flag (not an income category) changes',
+      )
+    })
+
+    it('GAUGE-02.7 a move saved with a flag change names both, and keeping history says the flag goes along', async () => {
+      await open(
+        impacts(),
+        { kind: 'move', id: coffee, parent_id: leisure },
+        {
+          income: { kind: 'income', id: coffee, is_income: true },
+        },
+      )
+      expect(pageText()).toContain(
+        'Moving “Coffee” under “Leisure” and marking it as an income category changes',
+      )
+      // Keep history is offered only when the flag where the tag is changes no closed period.
+      expect(pageText()).toContain(
+        'The archived “Coffee” takes the new income flag too, which changes no period that has ended.',
+      )
+      expect(pageText()).not.toContain('as listed above')
+      expect(pageText()).not.toContain('in two saves')
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history', 'Keep history'])
+    })
+
+    it('GAUGE-02.7 a move saved with a flag change, the move changing no past, is a warning only', async () => {
+      await open(
+        impacts(),
+        { kind: 'move', id: coffee, parent_id: leisure },
+        {
+          income: { kind: 'income', id: coffee, is_income: true },
+          canKeep: false,
+        },
+      )
+      expect(pageText()).toContain(
+        'Moving “Coffee” under “Leisure” and marking it as an income category changes',
+      )
+      expect(pageText()).not.toContain('Keep history')
+      expect(pageText()).not.toContain('in two saves') // the move has no history to keep
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
+      expect(button('Rewrite history').disabled).toBe(true)
+    })
+
+    it('GAUGE-02.7 a move saved with a flag that changes the past where the tag is: Rewrite or Cancel, and two saves suggested', async () => {
+      await open(
+        impacts(),
+        { kind: 'move', id: coffee, parent_id: leisure },
+        {
+          income: { kind: 'income', id: coffee, is_income: true },
+          canKeep: false,
+          twoSaves: true,
+        },
+      )
+      expect(pageText()).toContain(
+        'Moving “Coffee” under “Leisure” and marking it as an income category changes',
+      )
+      expect(pageText()).toContain(
+        'To keep the history of the move, change the parent and the income flag in two saves.',
+      )
+      expect(pageText()).not.toContain('Keep history:')
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
+      expect(button('Rewrite history').disabled).toBe(true)
+    })
   })
 
   it('names a total with no number', async () => {

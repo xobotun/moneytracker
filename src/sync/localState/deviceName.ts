@@ -8,9 +8,10 @@ import { stringStore } from './storage'
 //     Settings can display "Office iMac" instead of "019432bc-…". The trade-off
 //     is documented in docs/plans/2026-05-27-sync-settings-design.md:
 //     renaming triggers one harmless re-merge; un-renamed devices rely on the
-//     8-char random suffix to stay distinguishable. Names must stay unique:
-//     sync treats a remote upload under this device's name as its own, so a
-//     duplicate name skips the merge (see TASKS.md, known sync defects).
+//     8-char random suffix to stay distinguishable. Names should stay unique:
+//     a remote upload under this device's name that is not the upload this
+//     device saved as its own is merged and reported as a name clash in
+//     Settings (`decideSync`, SYNC-02.4), never uploaded over.
 //
 //  2. Identity lives in localStorage, not in the SQLite database, because the
 //     whole database is uploaded as one blob — anything inside it would be
@@ -18,20 +19,44 @@ import { stringStore } from './storage'
 
 const slot = stringStore('deviceName')
 
-/** Returns the device name, minting and persisting a default on first call. */
+/**
+ * A name minted while the browser refused to store it (blocked site data, a
+ * full quota): kept for the rest of the session, so the device does not get a
+ * new name on every read, and stored once storage takes writes again.
+ */
+let unsaved: string | null = null
+
+/**
+ * Returns the device name, minting and persisting a default on first call.
+ * When the browser refuses to store it, the minted name is returned anyway
+ * (SYNC-01.11): `isDeviceNameUnsaved()` tells.
+ */
 export function getDeviceName(): string {
-  let name = slot.load()
-  if (!name) {
-    name = defaultDeviceName()
+  const stored = slot.load()
+  if (stored) {
+    unsaved = null
+    return stored
+  }
+  const name = unsaved ?? defaultDeviceName()
+  try {
     slot.save(name)
+    unsaved = null
+  } catch {
+    unsaved = name
   }
   return name
 }
 
+/** True while the name `getDeviceName` returns could not be stored: it lasts until the page closes. */
+export function isDeviceNameUnsaved(): boolean {
+  return unsaved !== null
+}
+
 /** Overwrites the stored device name. The change is visible to `getDeviceName`
- *  on the next call. */
+ *  on the next call. Throws when the browser refuses to store it. */
 export function setDeviceName(name: string): void {
   slot.save(name)
+  unsaved = null
 }
 
 /** Builds a default device name. Exported for testing; production code should

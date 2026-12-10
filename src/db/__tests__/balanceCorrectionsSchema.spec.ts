@@ -24,7 +24,7 @@ describe('migration 009: balance corrections', () => {
       [id, accountId, AT, AT],
     )
 
-  it('creates the table at version 9, with the affinity-keyword types', async () => {
+  it('ACCT-07.2 creates the table at version 9, with the affinity-keyword types', async () => {
     const versions = await db.exec<{ version: number }>(
       'SELECT version FROM migrations WHERE version = 9',
     )

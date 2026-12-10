@@ -55,7 +55,7 @@ const hoursAway = (h: number) =>
 describe('zoneFor', () => {
   const journeys = new Map([[TRIP, { start: '2026-11-01', end: '2026-11-10' }]])
 
-  it('a journey covering the moment gives its rows zone', () => {
+  it('TZ-12.1 a journey covering the moment gives its rows zone', () => {
     const yerevan = row('2026-11-05T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     const berlin = row(hoursAway(2), 'Europe/Berlin')
     const z = zoneFor(AT, ctx({ rows: [berlin, yerevan], journeys }))
@@ -66,7 +66,7 @@ describe('zoneFor', () => {
     const old = row('2026-11-05T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [old], journeys: j })).source.kind).toBe('typed_row')
   })
-  it('an imported row of the journey does not give its zone', () => {
+  it('TZ-12.4 an imported row of the journey does not give its zone', () => {
     const bank = row('2026-11-05T09:00:00.000+01:00', 'Europe/Berlin', {
       journey_id: TRIP,
       transaction_at_source: 'bank',
@@ -74,7 +74,7 @@ describe('zoneFor', () => {
     const mine = row('2026-11-03T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [bank, mine], journeys })).value).toBe('Asia/Yerevan')
   })
-  it('a row of the journey with a date only does not give its zone: its time is made up', () => {
+  it('TZ-12.4 a row of the journey with a date only does not give its zone: its time is made up', () => {
     const dated = row('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin', {
       journey_id: TRIP,
       transaction_at_source: 'date',
@@ -82,13 +82,13 @@ describe('zoneFor', () => {
     const mine = row('2026-11-03T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [dated, mine], journeys })).value).toBe('Asia/Yerevan')
   })
-  it('a journey with no start is skipped', () => {
+  it('TZ-12.2 TZ-12.4 a journey with no start is skipped', () => {
     const j = new Map([[TRIP, { start: null, end: '2026-11-10' }]])
     // A typed row of the journey, more than 36 hours away: only the journey rule could give its zone.
     const r = row(hoursAway(-60), 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [r], journeys: j })).source).toEqual({ kind: 'statement' })
   })
-  it('else the nearest typed row within 36 hours', () => {
+  it('TZ-12.1 TZ-12.2 else the nearest typed row within 36 hours', () => {
     const r = row(hoursAway(-35), 'Asia/Almaty')
     expect(zoneFor(AT, ctx({ rows: [r] }))).toEqual({
       value: 'Asia/Almaty',
@@ -100,12 +100,12 @@ describe('zoneFor', () => {
       source: { kind: 'statement' },
     })
   })
-  it('takes the nearest of the typed rows', () => {
+  it('TZ-12.1 takes the nearest of the typed rows', () => {
     const a = row(hoursAway(-20), 'Asia/Almaty')
     const b = row(hoursAway(5), 'Asia/Tbilisi')
     expect(zoneFor(AT, ctx({ rows: [a, b] })).value).toBe('Asia/Tbilisi')
   })
-  it('coordinates beat the stored zone', () => {
+  it('TZ-12.3 coordinates beat the stored zone', () => {
     const r = row(hoursAway(-2), 'Europe/Berlin', { location_lat: 40.18, location_lon: 44.51 })
     const seen: number[][] = []
     const zoneAt = (lat: number, lon: number) => (seen.push([lat, lon]), 'Asia/Yerevan')
@@ -116,7 +116,7 @@ describe('zoneFor', () => {
     expect(seen).toEqual([[40.18, 44.51]])
     expect(r.transaction_at.zone).toBe('Europe/Berlin')
   })
-  it('keeps the stored zone when the lookup fails or is not loaded', () => {
+  it('TZ-12.3 keeps the stored zone when the lookup fails or is not loaded', () => {
     const r = row(hoursAway(-2), 'Asia/Almaty', { location_lat: 40.18, location_lon: 44.51 })
     const boom = () => {
       throw new Error('bad')
@@ -124,7 +124,7 @@ describe('zoneFor', () => {
     expect(zoneFor(AT, ctx({ rows: [r], zoneAt: boom })).value).toBe('Asia/Almaty')
     expect(zoneFor(AT, ctx({ rows: [r] })).source.kind).toBe('typed_row')
   })
-  it('an imported row is no typed row; a row typed as now is', () => {
+  it('TZ-12.4 an imported row is no typed row; a row typed as now is', () => {
     const bank = row(hoursAway(-1), 'Asia/Almaty', { transaction_at_source: 'bank' })
     const legacy = row(hoursAway(-1), 'Asia/Almaty', { transaction_at_source: null })
     expect(zoneFor(AT, ctx({ rows: [bank, legacy] })).source).toEqual({ kind: 'statement' })
@@ -138,7 +138,7 @@ describe('zoneFor', () => {
 })
 
 describe('loadZoneLookup', () => {
-  it('places Yerevan offline, and loads once', async () => {
+  it('TZ-12.3 places Yerevan offline, and loads once', async () => {
     const zoneAt = await loadZoneLookup()
     expect(zoneAt(40.18, 44.51)).toBe('Asia/Yerevan')
     expect(await loadZoneLookup()).toBe(zoneAt)

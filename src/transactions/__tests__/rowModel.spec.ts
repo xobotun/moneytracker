@@ -294,7 +294,7 @@ describe('overrideMarker', () => {
   })
   const day = (d: string) => d
 
-  it('marks an override in both orders', () => {
+  it('TZ-06.2 TZ-06.3 marks an override in both orders', () => {
     const title = 'Date override: accounted for 2026-11-01, paid on 2026-10-28'
     expect(overrideMarker(t, 'transaction_at', day)).toEqual({
       text: 'accounted for 2026-11-01',
@@ -309,7 +309,7 @@ describe('overrideMarker', () => {
 })
 
 describe('notYetHappened', () => {
-  it('fades only rows that have not happened', () => {
+  it('TZ-04.3 fades only rows that have not happened', () => {
     const now = new Date('2026-10-28T10:30:00.000Z') // 14:30 at +04:00
     expect(notYetHappened(txn(), now)).toBe(false)
     expect(notYetHappened(txn(), new Date('2026-10-28T10:29:59.000Z'))).toBe(true)
@@ -319,7 +319,7 @@ describe('notYetHappened', () => {
     expect(notYetHappened(counted, now)).toBe(false)
   })
 
-  it('a row with a date only has happened all its day, and not yet only on a later day', () => {
+  it('TZ-04.4 a row with a date only has happened all its day, and not yet only on a later day', () => {
     const dated = txn({
       transaction_at: localMoment('2026-10-28T12:00:00.000+04:00', 'Asia/Tbilisi'),
       transaction_at_source: 'date',

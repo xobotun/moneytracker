@@ -418,7 +418,7 @@ describe('loneLegFor', () => {
     expect(loneLegFor(later, [l], tol, null)).toBeNull()
   })
 
-  it('counts days at the bank place, not in UTC', () => {
+  it('TZ-11.5 counts days at the bank place, not in UTC', () => {
     // Almaty 02:00 on 19 Nov is 21:00Z on 18 Nov: 6 local days after 13 Nov, 5 in UTC.
     const l = leg({ amount: money(20000), at: '2026-11-13T10:00:00Z' })
     const late = idb({

@@ -147,7 +147,7 @@ describe('one-off periods', () => {
     expect(periodAt(c, '2027-01-06')).toBeNull()
   })
 
-  it("takes a journey's dates", () => {
+  it("TZ-09.3 takes a journey's dates", () => {
     const j = (dates: JourneyDates) =>
       ctx({ kind: 'journey', journey_id: asShortId('lisbon') }, { journeyDates: () => dates })
     expect(periodAt(j({ start: '2026-06-01', end: '2026-06-10' }), '2026-06-05')).toEqual(
@@ -410,7 +410,7 @@ describe('manual starts', () => {
       r('2026-11-25', '2026-12-24'),
     ]))
 
-  it('a later manual start cuts a full period short, which keeps its own length', () =>
+  it('TZ-07.7 a later manual start cuts a full period short, which keeps its own length', () =>
     expect(
       periodsBetween(
         ctx(CALENDAR_MONTH, {

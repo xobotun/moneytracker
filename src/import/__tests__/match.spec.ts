@@ -191,7 +191,7 @@ describe('matchLines: lines with a time of day', () => {
     expect(only(match([line()], [expense('r1', 1242, '2026-11-07 09:12:30')])).kind).toBe('none')
   })
 
-  it('matches across zones by the instant', () => {
+  it('TZ-11.6 matches across zones by the instant', () => {
     const almaty = expense('r1', 790, localMoment('2026-11-07T22:30:20.000+05:00', 'Asia/Almaty'))
     const result = only(
       match([line({ at: berlin('2026-11-07 18:30:20'), amount: eur(-790) })], [almaty]),
@@ -201,7 +201,7 @@ describe('matchLines: lines with a time of day', () => {
     expect(candidate.gap_seconds).toBe(0)
   })
 
-  it('never pairs rows whole hours apart', () => {
+  it('TZ-11.6 never pairs rows whole hours apart', () => {
     const l = line({ at: berlin('2026-11-07 18:30:20'), amount: eur(-790) })
     // The same wall clock in Yerevan is three hours earlier as an instant.
     const yerevan = expense('r1', 790, localMoment('2026-11-07T18:30:20.000+04:00', 'Asia/Yerevan'))
@@ -439,7 +439,7 @@ describe('matchLines: lines with a time of day', () => {
     expect(only(match([l], [expense('r1', 2300, '2026-11-07 09:12:10')])).kind).toBe('none')
   })
 
-  it('proposes a receipt an hour off as the same payment', () => {
+  it('TZ-11.7 proposes a receipt an hour off as the same payment', () => {
     const l = line({ at: berlin('2026-07-15 14:04:10'), day: '2026-07-15' })
     const receipt = expense('r1', 1240, '2026-07-15 13:04:20', { transaction_at_source: 'receipt' })
     const result = waiting(only(match([l], [receipt])))
@@ -452,7 +452,7 @@ describe('matchLines: lines with a time of day', () => {
     expect(result.candidates[0]?.reasons).toContain('exactly one hour off')
   })
 
-  it('a row typed as now the same day waits as likely', () => {
+  it('TZ-01.4 a row typed as now the same day waits as likely', () => {
     const l = line({ at: berlin('2026-11-07 12:40:00') })
     const now = expense('r1', 1240, '2026-11-07 20:15:00', { transaction_at_source: 'now' })
     const result = waiting(only(match([l], [now])))
@@ -794,7 +794,7 @@ describe('matchLines: lines with a time of day', () => {
     }
   })
 
-  it('the same day is the bank’s day against the row’s own date', () => {
+  it('TZ-11.5 the same day is the bank’s day against the row’s own date', () => {
     // 23:30 in Berlin on the 7th; the row typed 02:00 on the 8th in Yerevan, half an hour earlier.
     const l = line({ at: berlin('2026-11-07 23:30:00') })
     expect(l.day).toBe('2026-11-07')
@@ -1084,7 +1084,7 @@ describe('matchLines: a row of Pavel’s with a date only', () => {
   const dateOnly = (id: string, cents: number, day: string, over: Partial<Transaction> = {}) =>
     expense(id, cents, `${day} 12:00:00`, { transaction_at_source: 'date', ...over })
 
-  it('a timed line adds to it on its own date, whatever the clock', () => {
+  it('TZ-13.6 a timed line adds to it on its own date, whatever the clock', () => {
     const l = line({ at: berlin('2026-11-07 18:30:20') })
     const candidate = chosen(only(match([l], [dateOnly('r1', 1240, '2026-11-07')])))
     expect(candidate.transaction.id).toBe('r1')
@@ -1109,7 +1109,7 @@ describe('matchLines: a row of Pavel’s with a date only', () => {
     }
   })
 
-  it('is never an hour off, nor seconds away from the bank’s time', () => {
+  it('TZ-13.6 is never an hour off, nor seconds away from the bank’s time', () => {
     const l = line({ at: berlin('2026-11-07 13:00:20') })
     const candidate = chosen(only(match([l], [dateOnly('r1', 1240, '2026-11-07')])))
     expect(candidate.reasons).not.toContain('exactly one hour off')

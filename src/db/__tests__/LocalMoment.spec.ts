@@ -31,13 +31,13 @@ describe('zone helpers', () => {
     )
   })
 
-  it('momentFromWall writes the wall time with the zone offset then', () => {
+  it('TZ-14.1 momentFromWall writes the wall time with the zone offset then', () => {
     expect(momentFromWall('2026-07-01', '14:32', 'Europe/Berlin').local).toBe(
       '2026-07-01T14:32:00.000+02:00',
     )
   })
 
-  it('keeps a wall time in the spring gap: east of UTC the offset before the jump, west after', () => {
+  it('TZ-14.2 keeps a wall time in the spring gap: east of UTC the offset before the jump, west after', () => {
     expect(momentFromWall('2026-03-29', '02:30', 'Europe/Berlin').local).toBe(
       '2026-03-29T02:30:00.000+01:00',
     )
@@ -63,7 +63,7 @@ describe('zone helpers', () => {
     )
   })
 
-  it('momentAt reads an instant as the zone wall clock, keeping seconds and ms', () => {
+  it('TZ-14.1 momentAt reads an instant as the zone wall clock, keeping seconds and ms', () => {
     expect(momentAt(new Date('2026-11-01T13:32:00Z'), 'Europe/Berlin').local).toBe(
       '2026-11-01T14:32:00.000+01:00',
     )

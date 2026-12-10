@@ -208,7 +208,7 @@ describe('AccountsView', () => {
     expect(tagChips().map((c) => c.label)).toEqual(['everyday'])
   })
 
-  it('shows the tags as chips with their icon, a nested one by its path, archived ones faint', async () => {
+  it('ACCT-01.6 shows the tags as chips with their icon, a nested one by its path, archived ones faint', async () => {
     const family = await tagsRepo.create({
       kind: 'tag',
       name: 'family',
@@ -279,7 +279,7 @@ describe('AccountsView', () => {
     expect(await tagsRepo.listAll()).toHaveLength(1)
   })
 
-  it('keeps a nested tag when the account is saved', async () => {
+  it('ACCT-04.5 keeps a nested tag when the account is saved', async () => {
     // A top-level namesake that is clearly older: a lookup by name alone would pick it.
     const at = '2020-01-01T00:00:00.000Z'
     await db.run(
@@ -328,7 +328,7 @@ describe('AccountsView', () => {
       await settle()
     }
 
-    it('suggests live, active plain tags by a name or another name, by path with their icon', async () => {
+    it('ACCT-03.5 suggests live, active plain tags by a name or another name, by path with their icon', async () => {
       const family = await tagsRepo.create({
         kind: 'tag',
         name: 'family',
@@ -353,7 +353,7 @@ describe('AccountsView', () => {
       expect(suggestions()[1]!.querySelector('.pi-heart')).not.toBeNull()
     })
 
-    it('adds a picked tag and saves that very tag, with no new one', async () => {
+    it('ACCT-03.5 adds a picked tag and saves that very tag, with no new one', async () => {
       // A top-level namesake that is clearly older: a lookup by name alone would pick it.
       const at = '2020-01-01T00:00:00.000Z'
       await db.run(
@@ -415,7 +415,7 @@ describe('AccountsView', () => {
     })
   })
 
-  it('shows an empty state with a way to add the first account', async () => {
+  it('ACCT-01.8 shows an empty state with a way to add the first account', async () => {
     const w = await mountView()
     expect(w.text()).toContain('No accounts yet')
     expect(buttonByText('Add your first account')).toBeTruthy()
@@ -429,7 +429,7 @@ describe('AccountsView', () => {
     expect(w.text()).toContain('EUR')
   })
 
-  it('adds an account through the dialog', async () => {
+  it('ACCT-03.1 ACCT-03.2 adds an account through the dialog', async () => {
     const w = await mountView()
     buttonByText('Add your first account').click()
     await settle()
@@ -450,7 +450,7 @@ describe('AccountsView', () => {
     expect(saved!.balance).toEqual(zeroMoney('GBP'))
   })
 
-  it('shows validation errors instead of saving an empty account', async () => {
+  it('ACCT-03.7 shows validation errors instead of saving an empty account', async () => {
     const w = await mountView()
     buttonByText('Add your first account').click()
     await settle()
@@ -482,7 +482,7 @@ describe('AccountsView', () => {
     expect((await accountsRepo.list()).map((a) => a.name)).toEqual(['B', 'C', 'A'])
   })
 
-  it('opens the editor with the account filled in and saves changes', async () => {
+  it('ACCT-04.1 opens the editor with the account filled in and saves changes', async () => {
     await seed('Cash')
     const w = await mountView()
     await w.find('button[aria-label="Edit Cash"]').trigger('click')
@@ -499,7 +499,7 @@ describe('AccountsView', () => {
     expect(listedNames(w)).toEqual(['Pocket money'])
   })
 
-  it('marks an account as cash in the editor', async () => {
+  it('ACCT-03.10 marks an account as cash in the editor', async () => {
     await seed('Wallet')
     const w = await mountView()
     await w.find('button[aria-label="Edit Wallet"]').trigger('click')
@@ -519,7 +519,7 @@ describe('AccountsView', () => {
     expect((document.getElementById('account-is-cash') as HTMLInputElement).checked).toBe(true)
   })
 
-  it('has a real Edit button whose text hides on narrow screens', async () => {
+  it('ACCT-01.10 has a real Edit button whose text hides on narrow screens', async () => {
     await seed('Cash')
     const w = await mountView()
     const edit = w.find('button[aria-label="Edit Cash"]')
@@ -574,7 +574,7 @@ describe('AccountsView', () => {
     expect(accountDialog().props('closeOnEscape')).toBe(true)
   })
 
-  it('shows the symbol and name of each currency in the suggestions', async () => {
+  it('ACCT-03.3 shows the symbol and name of each currency in the suggestions', async () => {
     await mountView()
     buttonByText('Add your first account').click()
     await settle()
@@ -619,7 +619,7 @@ describe('AccountsView', () => {
       await settle()
     }
 
-    it('keeps group controls behind Reorder', async () => {
+    it('ACCT-05.1 keeps group controls behind Reorder', async () => {
       await seed('Cash')
       const w = await mountView()
       expect(w.text()).not.toContain('Add group')
@@ -629,7 +629,7 @@ describe('AccountsView', () => {
       expect(w.text()).not.toContain('Add account')
     })
 
-    it('creates a group and moves an account into it with the arrows', async () => {
+    it('ACCT-05.3 creates a group and moves an account into it with the arrows', async () => {
       await seed('Cash')
       await seed('Card')
       const w = await mountView()
@@ -649,7 +649,7 @@ describe('AccountsView', () => {
       expect(cash!.grouping_id).toBe((await groupingsRepo.list())[0]!.id)
     })
 
-    it('shows groups outside reorder mode, without their controls', async () => {
+    it('ACCT-01.1 ACCT-05.1 shows groups outside reorder mode, without their controls', async () => {
       const trip = await groupingsRepo.create({
         name: 'Trip',
         colour: '#000000',
@@ -682,7 +682,7 @@ describe('AccountsView', () => {
       expect(Object.keys(layout(w))).toEqual(['Home', 'Trip', 'Accounts in no group'])
     })
 
-    it('deletes a group and keeps its accounts below the groups', async () => {
+    it('ACCT-05.4 deletes a group and keeps its accounts below the groups', async () => {
       const trip = await groupingsRepo.create({
         name: 'Trip',
         colour: '#000000',
@@ -755,7 +755,7 @@ describe('AccountsView', () => {
       return w
     }
 
-    it('moves an account after the finger rests on the grip and slides', async () => {
+    it('ACCT-05.2 moves an account after the finger rests on the grip and slides', async () => {
       const w = await reorderView()
       pointer('pointerdown', gripOf('C'), { y: 100 })
       await wait(150) // past the hold
@@ -870,7 +870,7 @@ describe('AccountsView', () => {
         .find((li) => li.text().includes(name))!
         .text()
 
-    it('shows each balance natively, and ≈ EUR for another currency', async () => {
+    it('ACCT-01.2 shows each balance natively, and ≈ EUR for another currency', async () => {
       await eurRates({ USD: 2 })
       const cash = await accountIn('Cash', 'EUR')
       const card = await accountIn('Card', 'USD')
@@ -890,7 +890,7 @@ describe('AccountsView', () => {
       expect(rowText(w, 'Card')).toContain('no USD → EUR rate')
     })
 
-    it('totals a one-currency group natively, a mixed page in EUR only', async () => {
+    it('ACCT-01.3 totals a one-currency group natively, a mixed page in EUR only', async () => {
       await eurRates({ USD: 2 })
       const trip = await groupingsRepo.create({
         name: 'Trip',
@@ -914,7 +914,7 @@ describe('AccountsView', () => {
       expect(total).toContain(`≈ ${formatApprox({ value: 12, currency: 'EUR' })}`)
     })
 
-    it('shows a partial total as a bound, naming the currencies without a rate', async () => {
+    it('ACCT-01.5 shows a partial total as a bound, naming the currencies without a rate', async () => {
       await eurRates({ USD: 2 })
       const cash = await accountIn('Cash', 'EUR')
       const dubai = await accountIn('Dubai', 'AED')
@@ -987,7 +987,7 @@ describe('AccountsView', () => {
       )
     })
 
-    it('rebuilds stale balances with the page button and says so', async () => {
+    it('ACCT-13.1 rebuilds stale balances with the page button and says so', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 1250, 'EUR')
       await db.run('UPDATE accounts SET balance_value = 1 WHERE id = ?', [cash.id])
@@ -1001,7 +1001,7 @@ describe('AccountsView', () => {
       expect(w.text()).toContain('1 balance was off and is fixed now.')
     })
 
-    it('shows the currency read-only, with the transaction count, once transactions use it', async () => {
+    it('ACCT-04.3 shows the currency read-only, with the transaction count, once transactions use it', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 1250, 'EUR')
       await income(cash.id, 500, 'EUR')
@@ -1017,7 +1017,7 @@ describe('AccountsView', () => {
       expect(document.body.textContent).not.toContain('Locked')
     })
 
-    it('locks the currency of an account a balance correction uses', async () => {
+    it('ACCT-04.4 locks the currency of an account a balance correction uses', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await correctionsRepo.create({
         account_id: cash.id,
@@ -1034,7 +1034,7 @@ describe('AccountsView', () => {
       )
     })
 
-    it('"Correct" sets what an account holds: 150 € in the app, 123.79 € found', async () => {
+    it('ACCT-07.3 "Correct" sets what an account holds: 150 € in the app, 123.79 € found', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 15000, 'EUR')
       const w = await mountView()
@@ -1075,7 +1075,7 @@ describe('AccountsView', () => {
       expect(document.getElementById('account-currency-value')).toBeNull()
     })
 
-    it('rebuilds one balance from the account dialog', async () => {
+    it('ACCT-13.1 rebuilds one balance from the account dialog', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 1250, 'EUR')
       await db.run('UPDATE accounts SET balance_value = 1 WHERE id = ?', [cash.id])
@@ -1125,7 +1125,7 @@ describe('AccountsView', () => {
         await settle()
       }
 
-      it('leaves the rows after today out of every balance by default', async () => {
+      it('ACCT-02.1 ACCT-12.4 leaves the rows after today out of every balance by default', async () => {
         await seedLater()
         const w = await mountSettled()
 
@@ -1145,7 +1145,7 @@ describe('AccountsView', () => {
         expect(rowText(w, 'Cash')).toContain(eur(1000))
       })
 
-      it('counts them too with "Including later rows"', async () => {
+      it('ACCT-02.2 ACCT-12.4 counts them too with "Including later rows"', async () => {
         await seedLater()
         const w = await mountSettled()
         useLayoutStore(pinia).balanceRows = 'including-later'
@@ -1169,7 +1169,7 @@ describe('AccountsView', () => {
 
       // The dialog speaks of the cache, every live row counted, under either setting:
       // planned rows are still money the account holds.
-      it('says in the account dialog what the account holds, rows still to come included', async () => {
+      it('ACCT-13.2 says in the account dialog what the account holds, rows still to come included', async () => {
         const cash = await accountIn('Cash', 'EUR')
         await income(cash.id, 1250, 'EUR')
         await income(cash.id, 500, 'EUR', tomorrow)
@@ -1199,7 +1199,7 @@ describe('AccountsView', () => {
         expect(dialog()).toContain(`It still holds ${eur(1750)}. Archive it anyway?`)
       })
 
-      it('still asks before archiving an account at zero today with a row still to come', async () => {
+      it('ACCT-06.4 still asks before archiving an account at zero today with a row still to come', async () => {
         const cash = await accountIn('Cash', 'EUR')
         await income(cash.id, 500, 'EUR', tomorrow)
         const w = await mountSettled()
@@ -1215,7 +1215,7 @@ describe('AccountsView', () => {
         expect((await accountsRepo.findById(cash.id))!.archived_at_utc).toBeNull()
       })
 
-      it('says when the rows after today could not be read again for a new day', async () => {
+      it('ACCT-02.5 says when the rows after today could not be read again for a new day', async () => {
         const cash = await accountIn('Cash', 'EUR')
         await income(cash.id, 1250, 'EUR')
         const w = await mountSettled()
@@ -1248,7 +1248,7 @@ describe('AccountsView', () => {
           .findAll('li .font-medium')
           .map((n) => n.text())
 
-      it('are listed apart, collapsed, out of the page and group totals, with their own', async () => {
+      it('ACCT-01.1 ACCT-01.4 ACCT-06.2 are listed apart, collapsed, out of the page and group totals, with their own', async () => {
         const trip = await groupingsRepo.create({
           name: 'Trip',
           colour: '#000000',
@@ -1289,7 +1289,7 @@ describe('AccountsView', () => {
         expect(rowText(w, 'Wallet')).toContain(formatMoney(moneyAmount(50, 2, 'EUR')))
       })
 
-      it('are left out of reorder mode', async () => {
+      it('ACCT-05.6 are left out of reorder mode', async () => {
         const old = await accountIn('Old card', 'EUR')
         await accountIn('Cash', 'EUR')
         await accountsRepo.archive(old.id)
@@ -1308,7 +1308,7 @@ describe('AccountsView', () => {
       const dialogButton = (label: string) =>
         document.querySelector<HTMLButtonElement>(`.p-dialog button[aria-label="${label}"]`)
 
-      it('archives an empty account from its dialog at once', async () => {
+      it('ACCT-06.1 ACCT-06.4 archives an empty account from its dialog at once', async () => {
         const cash = await accountIn('Cash', 'EUR')
         const w = await mountSettled()
         await openEdit(w, 'Cash')
@@ -1321,7 +1321,7 @@ describe('AccountsView', () => {
         expect(disclosure(w).text()).toBe('Archived accounts (1)')
       })
 
-      it('asks before archiving an account that still holds money', async () => {
+      it('ACCT-06.4 asks before archiving an account that still holds money', async () => {
         const cash = await accountIn('Cash', 'EUR')
         await income(cash.id, 1250, 'EUR')
         const w = await mountSettled()
@@ -1345,7 +1345,7 @@ describe('AccountsView', () => {
         expect((await accountsRepo.findById(cash.id))!.archived_at_utc).not.toBeNull()
       })
 
-      it('unarchives from the dialog, back into its group', async () => {
+      it('ACCT-06.1 ACCT-06.3 unarchives from the dialog, back into its group', async () => {
         const trip = await groupingsRepo.create({
           name: 'Trip',
           colour: '#000000',
@@ -1504,7 +1504,7 @@ describe('AccountsView', () => {
         await accountsRepo.archive(accounts[5][0].id)
       }
 
-      it('regroups the active accounts by currency, then cash and bank, with subtotals', async () => {
+      it('ACCT-12.1 ACCT-12.2 ACCT-12.3 ACCT-12.6 regroups the active accounts by currency, then cash and bank, with subtotals', async () => {
         await seedCurrencies()
         const w = await mountSettled()
         const pageTotal = w.find('[aria-label="Total of all accounts"]').text()
@@ -1563,7 +1563,7 @@ describe('AccountsView', () => {
         expect(toggle(w).exists()).toBe(false)
       })
 
-      it('is kept nowhere: the page starts grouped again', async () => {
+      it('ACCT-12.1 is kept nowhere: the page starts grouped again', async () => {
         await seedCurrencies()
         let w = await mountSettled()
         await toggle(w).trigger('click')

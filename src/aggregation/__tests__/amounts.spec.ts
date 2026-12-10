@@ -20,7 +20,7 @@ import {
 } from './fixtures'
 
 describe('countingDate', () => {
-  it('counts by the override date unless told otherwise, never by _utc', () => {
+  it('TZ-02.1 TZ-07.1 TZ-07.3 counts by the override date unless told otherwise, never by _utc', () => {
     const t = tx({
       transaction_at: localMoment('2025-11-01T00:30:00.000+04:00', 'Asia/Tbilisi'),
       date_override: localMoment('2025-12-01T00:30:00.000+04:00', 'Asia/Tbilisi'),
@@ -34,7 +34,7 @@ describe('countingDate', () => {
 })
 
 describe('countPart', () => {
-  it("counts an overridden row in its override's period at the rate of the day it happened", () => {
+  it("TZ-07.1 TZ-07.5 TZ-08.1 counts an overridden row in its override's period at the rate of the day it happened", () => {
     const t = tx({
       account_id__from: id('gel-card'),
       amount__from: gel(30),
@@ -63,7 +63,7 @@ describe('countPart', () => {
     })
   })
 
-  it('counts by the day it happened when told so', () => {
+  it('TZ-07.3 counts by the day it happened when told so', () => {
     const t = tx({ date_override: localMoment('2025-12-01T12:00:00.000+01:00', 'Europe/Berlin') })
     const options = { ...OPTIONS, date: 'happened' as const }
     expect(countPart(t, 0, 'spending', new Set(), options, EUR_CTX)!.counting_date).toBe(

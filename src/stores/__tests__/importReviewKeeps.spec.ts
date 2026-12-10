@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import {
   CURRENT_PART,
@@ -8,8 +9,11 @@ import {
   teardownImportHarness,
   type ImportHarness,
 } from '@/components/import/__tests__/harness'
+import { moneyAmount } from '@/db/MoneyAmount'
+import { asShortId } from '@/db/shortId'
 import { csv, row } from '@/import/__tests__/csvFixtures'
-import type { ReviewLine } from '@/import/types'
+import type { Decision, ReviewLine } from '@/import/types'
+import { useImportStore } from '@/stores/importReview'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -272,5 +276,509 @@ describe('a partial Import keeps the answers a file part was given', () => {
     expect(h.store.staged.map((l) => l.ref)).toEqual([`${file.id}:1`])
     expect(h.store.phase).toBe('accounts')
     expect(partsShown()).toEqual([[['revolut-csv|Savings|EUR|', 1, null]]])
+  })
+})
+
+describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () => {
+  const keep: Decision = { kind: 'update_pending', overwrite: false }
+  const update: Decision = { kind: 'update_pending', overwrite: true }
+  /** A Lidl card payment started 20 Nov 18:41:07 in Berlin. */
+  const lidl = (amount: string, over: Record<string, string> = {}) =>
+    cardPayment('Lidl', '2026-11-20 18:41:07', amount, over)
+  async function lidlInGroceries(): Promise<void> {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+  }
+  /** Drops a CSV whose Current part goes to Revolut EUR. */
+  async function dropAnswered(text: string, name: string) {
+    const file = await h.drop(text, name)
+    if (file.parts.some((p) => p.answer === null))
+      await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    return file
+  }
+  /** The review line holding `ref` in a store opened afresh over the same databases: the page opened again. */
+  async function afterReload(ref: string): Promise<ReviewLine> {
+    setActivePinia(createPinia())
+    const fresh = useImportStore()
+    await fresh.load()
+    const line = fresh.review?.lines.find((l) => l.refs.includes(ref) || l.merged.includes(ref))
+    setActivePinia(h.pinia)
+    await h.store.load()
+    if (line === undefined) throw new Error(`No review line for ${ref}`)
+    return line
+  }
+
+  it('STAGE-06.9 a kept edit survives a later file and the line waits', async () => {
+    await lidlInGroceries()
+    const first = await dropAnswered(
+      csv(lidl('-12.40', { State: 'PENDING', 'Completed Date': '', Balance: '' })),
+      'pending.csv',
+    )
+    const pending = `${first.id}:0`
+    // Pavel keeps an edit of the pending line: a merchant he makes in the dialog, Household, a note.
+    const merchant = asShortId('cornerLidl01')
+    const edit = h.editOf(h.lineOf(pending), h.ids.household, {
+      merchant_id: merchant,
+      description__user: 'mine',
+    })
+    await h.store.keep(
+      pending,
+      { ...edit, newTags: [{ id: merchant, input: { kind: 'merchant', name: 'Corner Lidl' } }] },
+      { applyToOthers: false, always: false },
+    )
+    // The export of five days later has the payment completed, 6 cents less.
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const done = `${second.id}:0`
+
+    const waiting = await afterReload(done)
+    expect(waiting).toMatchObject({
+      ref: done,
+      merged: [pending],
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+    })
+    expect(waiting.choices.slice(0, 2)).toEqual([keep, update])
+
+    // Keep mine: the edit is kept on the completed line, and Import writes it, the merchant with it.
+    await h.store.decide(done, keep)
+    expect(h.lineOf(done)).toMatchObject({
+      group: 'new',
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: {
+          merchant_id: merchant,
+          description__user: 'mine',
+          categories: [{ category_id: h.ids.household }],
+        },
+      },
+    })
+    h.tick()
+    await h.store.importSelected()
+    const made = (await held.transactions!.list()).filter((t) => t.description__user === 'mine')
+    expect(made).toHaveLength(1)
+    expect(made[0]).toMatchObject({
+      merchant_id: merchant,
+      amount__from: moneyAmount(1240, 2, 'EUR'),
+    })
+    expect((await held.tags!.list('merchant')).map((t) => [t.id, t.name])).toContainEqual([
+      merchant,
+      'Corner Lidl',
+    ])
+    expect(h.store.staged).toEqual([])
+  })
+
+  it('STAGE-06.9 removing the file of the line that holds the edit keeps the waiting line asking', async () => {
+    await lidlInGroceries()
+    const first = await dropAnswered(
+      csv(lidl('-12.40', { State: 'PENDING', 'Completed Date': '', Balance: '' })),
+      'pending.csv',
+    )
+    const pending = `${first.id}:0`
+    await h.store.keep(
+      pending,
+      h.editOf(h.lineOf(pending), h.ids.household, { description__user: 'mine' }),
+      { applyToOthers: false, always: false },
+    )
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const done = `${second.id}:0`
+    expect(h.lineOf(done)).toMatchObject({ merged: [pending], reason: 'pending_edited' })
+
+    // The pending export goes, with the line the edit was kept on: the completed line still asks.
+    await h.store.removeFile(first.id)
+    expect(h.lineOf(done)).toMatchObject({
+      ref: done,
+      merged: [],
+      group: 'waits',
+      reason: 'pending_edited',
+      proposal: null,
+    })
+    await h.store.decide(done, keep)
+    expect(h.lineOf(done)).toMatchObject({
+      group: 'new',
+      proposal: {
+        input: { description__user: 'mine', categories: [{ category_id: h.ids.household }] },
+      },
+    })
+  })
+
+  it('STAGE-06.9 Remove file carries the kept edit to the line’s copy, which waits; Update it takes the bank’s line', async () => {
+    await lidlInGroceries()
+    const first = await dropAnswered(csv(lidl('-12.34')), 'october.csv')
+    const ref = `${first.id}:0`
+    await h.store.keep(
+      ref,
+      h.editOf(h.lineOf(ref), h.ids.household, { description__user: 'mine' }),
+      { applyToOthers: false, always: false },
+    )
+    // A later export has the same line: the copy merges into it, which keeps its edit (STAGE-06.8).
+    const second = await dropAnswered(
+      csv(lidl('-12.34'), cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00')),
+      'november.csv',
+    )
+    const copy = `${second.id}:0`
+    expect(h.lineOf(ref)).toMatchObject({
+      ref,
+      merged: [copy],
+      group: 'new',
+      proposal: { input: { description__user: 'mine' } },
+    })
+
+    await h.store.removeFile(first.id)
+    expect(h.lineOf(copy)).toMatchObject({
+      ref: copy,
+      merged: [],
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+    })
+    expect(await afterReload(copy)).toMatchObject({ group: 'waits', reason: 'pending_edited' })
+
+    // Update it: the bank's line as the review proposes it, without the edit.
+    await h.store.decide(copy, update)
+    expect(h.lineOf(copy)).toMatchObject({
+      group: 'new',
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: { description__user: null, categories: [{ category_id: h.ids.groceries }] },
+      },
+    })
+  })
+
+  /** A pending Lidl line with a kept edit, in its own file. */
+  async function pendingWithEdit() {
+    await lidlInGroceries()
+    const first = await dropAnswered(
+      csv(lidl('-12.40', { State: 'PENDING', 'Completed Date': '', Balance: '' })),
+      'pending.csv',
+    )
+    const pending = `${first.id}:0`
+    await h.store.keep(
+      pending,
+      h.editOf(h.lineOf(pending), h.ids.household, { description__user: 'mine' }),
+      { applyToOthers: false, always: false },
+    )
+    return { first, pending }
+  }
+
+  it('STAGE-06.9 two later files that both show the completed line leave it waiting on the kept edit', async () => {
+    const { pending } = await pendingWithEdit()
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const third = await dropAnswered(
+      csv(
+        lidl('-12.34', { Balance: '100.00' }),
+        cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00'),
+      ),
+      'again.csv',
+    )
+    const all = [pending, `${second.id}:0`, `${third.id}:0`]
+    const waiting = await afterReload(`${third.id}:0`)
+    expect(waiting).toMatchObject({
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+    })
+    expect(waiting.choices.slice(0, 2)).toEqual([keep, update])
+    // One line asks, and it holds all three.
+    const asking = h.store.review!.lines.filter((l) => l.reason === 'pending_edited')
+    expect(asking).toHaveLength(1)
+    const shown = asking[0]!
+    expect(all.every((r) => shown.refs.includes(r) || shown.merged.includes(r))).toBe(true)
+
+    // Keep mine still writes the edit once, whole.
+    await h.store.decide(shown.ref, keep)
+    h.tick()
+    await h.store.importSelected()
+    const made = (await held.transactions!.list()).filter((t) => t.description__user === 'mine')
+    expect(made).toHaveLength(1)
+    expect(made[0]!.amount__from).toEqual(moneyAmount(1240, 2, 'EUR'))
+    expect(h.store.staged.map((l) => l.ref).filter((r) => all.includes(r))).toEqual([])
+  })
+
+  it('STAGE-06.9 Import all as is never takes the bank’s line over a kept edit that waits', async () => {
+    await pendingWithEdit()
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const done = `${second.id}:0`
+    expect(h.lineOf(done)).toMatchObject({ reason: 'pending_edited' })
+    const before = (await held.transactions!.list()).length
+    h.tick()
+    await h.store.importAllAsIs().catch(() => undefined)
+    // Nothing of the completed line went in, and the line still asks.
+    expect(await held.transactions!.list()).toHaveLength(before)
+    expect(h.store.staged.map((l) => l.ref)).toContain(done)
+    expect(h.lineOf(done)).toMatchObject({ group: 'waits', reason: 'pending_edited' })
+  })
+
+  it('STAGE-06.9 after Keep mine, removing the completing file leaves the pending line proposing its own edit', async () => {
+    const { pending } = await pendingWithEdit()
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const done = `${second.id}:0`
+    await h.store.decide(done, keep)
+    expect(h.lineOf(done)).toMatchObject({ proposal: { input: { description__user: 'mine' } } })
+    // Its own edit stays its own: Remove file hands nothing over it.
+    await h.store.removeFile(second.id)
+    expect(h.lineOf(pending)).toMatchObject({
+      ref: pending,
+      group: 'new',
+      reason: null,
+      proposal: { input: { description__user: 'mine' } },
+    })
+  })
+
+  it('STAGE-06.9 an edit carried by Remove file onto a pending line whose completed line is recorded still asks', async () => {
+    await lidlInGroceries()
+    // The completed line is imported first (on this device, or on another and synced).
+    await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    h.tick()
+    await h.store.importSelected()
+    h.store.dismissResult()
+    // An older export holds the payment pending: recorded replaced by the completed line's row.
+    const pendingRow = lidl('-12.40', { State: 'PENDING', 'Completed Date': '', Balance: '' })
+    const older = await dropAnswered(csv(pendingRow), 'older.csv')
+    const pending = `${older.id}:0`
+    expect(h.lineOf(pending)).toMatchObject({ group: 'seen', proposal: { action: 'replace' } })
+    // An edit kept of it (as the dialog keeps one), then another export with the same pending line.
+    const input = h.store.draftInputOf(pending)!
+    await h.store.keep(
+      pending,
+      { input: { ...input, description__user: 'mine' }, newTags: [] },
+      { applyToOthers: false, always: false },
+    )
+    expect(h.lineOf(pending)).toMatchObject({ group: 'waits', reason: 'pending_edited' })
+    const again = await dropAnswered(
+      csv(pendingRow, cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00')),
+      'older-again.csv',
+    )
+    const copy = `${again.id}:0`
+    expect(h.lineOf(pending).merged).toEqual([copy])
+
+    // The first older export goes: its copy takes the edit over and asks, as the line did.
+    await h.store.removeFile(older.id)
+    expect(h.lineOf(copy)).toMatchObject({
+      ref: copy,
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+    })
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.staged.map((l) => l.ref)).toContain(copy)
+  })
+
+  it('STAGE-06.9 an edit carried onto a line seen before whose transaction was deleted asks, and Keep mine imports it again with the edit', async () => {
+    await lidlInGroceries()
+    const imported = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'first.csv')
+    h.tick()
+    await h.store.importSelected()
+    h.store.dismissResult()
+    await h.store.discard()
+    // Pavel deletes the transaction; two later exports still list the line.
+    const [made] = await held.transactions!.list()
+    h.tick()
+    await held.transactions!.softDelete(made!.id)
+    const again = await dropAnswered(
+      csv(lidl('-12.34', { Balance: '100.00' }), cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00')),
+      'again.csv',
+    )
+    const ref = `${again.id}:0`
+    const third = await dropAnswered(
+      csv(lidl('-12.34', { Balance: '100.00' }), cardPayment('Bakery', '2026-11-23 08:00:00', '-4.00')),
+      'third.csv',
+    )
+    const copy = `${third.id}:0`
+    expect(h.lineOf(ref)).toMatchObject({ transaction_deleted: true, merged: [copy] })
+    const input = h.store.draftInputOf(ref)!
+    await h.store.keep(
+      ref,
+      { input: { ...input, description__user: 'mine' }, newTags: [] },
+      { applyToOthers: false, always: false },
+    )
+    await h.store.removeFile(again.id)
+    expect(h.lineOf(copy)).toMatchObject({
+      ref: copy,
+      group: 'waits',
+      reason: 'pending_edited',
+      transaction_deleted: true,
+      proposal: null,
+    })
+    await h.store.decide(copy, keep)
+    expect(h.lineOf(copy)).toMatchObject({
+      reason: null,
+      ticked: true,
+      proposal: { action: 'revive', input: { description__user: 'mine' } },
+    })
+    expect(imported.id).not.toBe(third.id)
+  })
+
+  it('STAGE-06.9 after Update it the edit stays on its line: with the completing file removed it is proposed again', async () => {
+    const { pending } = await pendingWithEdit()
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const done = `${second.id}:0`
+    await h.store.decide(done, update)
+    expect(h.lineOf(done)).toMatchObject({
+      group: 'new',
+      proposal: { input: { description__user: null } },
+    })
+    await h.store.removeFile(second.id)
+    expect(h.lineOf(pending)).toMatchObject({
+      group: 'new',
+      proposal: { input: { description__user: 'mine' } },
+    })
+  })
+})
+
+describe('a failed Import and its Undo (STAGE-16.10)', () => {
+  /** 302 complete Lidl lines in review: two batches of 151. */
+  async function bigReview(): Promise<void> {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+    const start = new Date('2026-11-01T08:00:00.000Z').getTime()
+    const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+    const rows = Array.from({ length: 302 }, (_, i) =>
+      cardPayment('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`),
+    )
+    const file = await h.drop(csv(...rows), 'big.csv')
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+  }
+  /** The second of the two batches is refused in the app's database. */
+  function refuseTheSecondBatch() {
+    const real = held.transactions!.writePlannedBatch.bind(held.transactions!)
+    let calls = 0
+    return vi.spyOn(held.transactions!, 'writePlannedBatch').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('disk full')
+      return real(...args)
+    })
+  }
+
+  it('STAGE-16.10 a failed commit keeps its stamp and counts, and the next commit clears them', async () => {
+    await bigReview()
+    expect(h.store.lastFailure).toBeNull()
+    const write = refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    expect(h.store.undoStamp).not.toBeNull()
+    expect(h.store.lastFailure).toEqual({ stamp: h.store.undoStamp, written: 151, planned: 302 })
+    expect(h.store.canUndo).toBe(true)
+
+    write.mockRestore()
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.lastFailure).toBeNull()
+  })
+
+  it('STAGE-16.10 a second Import that succeeds after a failed one writes the rest and clears the failure', async () => {
+    await bigReview()
+    const write = refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const failedStamp = h.store.undoStamp
+    expect(h.store.staged).toHaveLength(151)
+    expect(await held.transactions!.list()).toHaveLength(151)
+
+    write.mockRestore()
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.lastFailure).toBeNull()
+    expect(h.store.undoStamp).not.toBeNull()
+    expect(h.store.undoStamp).not.toBe(failedStamp)
+    expect(h.store.staged).toEqual([])
+    expect(await held.transactions!.list()).toHaveLength(302)
+  })
+
+  it('STAGE-16.10 Undo after a partial failure takes back exactly the written lines and puts them back in the review', async () => {
+    await bigReview()
+    const before = new Set((await held.transactions!.list()).map((t) => t.id))
+    const reviewed = h.store.staged.map((l) => l.ref).sort()
+    expect(reviewed).toHaveLength(302)
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const stamp = h.store.lastFailure!.stamp
+    expect(h.store.staged).toHaveLength(151)
+    expect((await held.transactions!.list()).length).toBe(before.size + 151)
+
+    await h.store.undoLast(stamp)
+    expect(new Set((await held.transactions!.list()).map((t) => t.id))).toEqual(before)
+    expect(h.store.staged.map((l) => l.ref).sort()).toEqual(reviewed)
+    expect(h.store.canUndo).toBe(false)
+    expect(h.store.lastFailure).toBeNull()
+  })
+
+  it('STAGE-16.10 after a reload the failed Import still holds its Undo, with the lines it left in the review', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const stamp = h.store.undoStamp
+
+    // The page opened afresh: the failed Import's counts are kept in staging, and so is its Undo.
+    setActivePinia(createPinia())
+    const fresh = useImportStore()
+    await fresh.load()
+    expect(fresh.lastFailure).toEqual({ stamp, written: 151, planned: 302 })
+    expect(fresh.undoStamp).toBe(stamp)
+    expect(fresh.canUndo).toBe(true)
+    expect(fresh.staged).toHaveLength(151)
+    await fresh.undoLast(stamp!)
+    expect(fresh.staged).toHaveLength(302)
+    expect(await held.transactions!.list()).toHaveLength(0)
+    setActivePinia(h.pinia)
+  })
+
+  it('STAGE-16.10 STAGE-16.4 a retry that writes nothing keeps the first failed Import’s counts and Undo', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const first = h.store.lastFailure
+    expect(first).toMatchObject({ written: 151, planned: 302 })
+    // Pressed again, the disk still full: its first batch is refused, nothing is written.
+    vi.mocked(held.transactions!.writePlannedBatch).mockRejectedValue(new Error('disk still full'))
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk still full')
+    expect(h.store.error).toBe('Nothing was imported: disk still full')
+    expect(h.store.undoStamp).toBe(first!.stamp)
+    expect(h.store.canUndo).toBe(true)
+    expect(h.store.lastFailure).toEqual(first)
+    expect(await held.transactions!.list()).toHaveLength(151)
+  })
+
+  it('STAGE-16.10 Discard forgets the failed Import’s counts, also after a reload', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    expect(h.store.lastFailure).not.toBeNull()
+    await h.store.discard()
+    expect(h.store.lastFailure).toBeNull()
+    setActivePinia(createPinia())
+    const fresh = useImportStore()
+    await fresh.load()
+    expect(fresh.lastFailure).toBeNull()
+    setActivePinia(h.pinia)
+  })
+
+  it('STAGE-16.10 a failed Ignore selected is no Import to undo beside its error', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.ignoreSelected()).rejects.toThrow('disk full')
+    expect(h.store.error).toContain('151 lines of 302')
+    expect(h.store.lastFailure).toBeNull()
   })
 })

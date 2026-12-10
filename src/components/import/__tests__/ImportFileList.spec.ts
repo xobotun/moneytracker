@@ -282,7 +282,7 @@ describe('ImportFileList', () => {
     expect(await saved.text()).toBe(text)
   })
 
-  it('changing the zone keys the file again', async () => {
+  it('TZ-11.3 changing the zone keys the file again', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
     expect(pageText()).toContain(`Times are read as ${file.zone} time`)
@@ -315,7 +315,7 @@ describe('ImportFileList', () => {
     }
   })
 
-  it('the file actions are outlined Buttons', async () => {
+  it('TZ-11.3 the file actions are outlined Buttons', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
     for (const label of [`Download ${file.name}`, `Remove ${file.name}`]) {

@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { shallowRef } from 'vue'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { nextTick, shallowRef } from 'vue'
 import { useSyncSettings } from '../useSyncSettings'
+import { announceMerge } from '../../syncRefresh'
 import { Database } from '../../db/Database'
 import type { SyncBackend } from '../../sync/SyncBackend'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
@@ -12,10 +13,17 @@ import {
   saveLastFetchedRemoteSnapshot,
   EMPTY_PROVIDER_CONFIG,
   loadProviderConfig,
+  saveProviderConfig,
   getDeviceName,
+  setDeviceName,
   saveSyncError,
   loadSyncError,
 } from '../../sync/localState'
+
+vi.mock('../../syncRefresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../syncRefresh')>()),
+  announceMerge: vi.fn(),
+}))
 
 async function migratedDb(): Promise<Database> {
   const db = new Database()
@@ -55,6 +63,32 @@ describe('useSyncSettings', () => {
       s.deviceName.value = 'My laptop'
       s.saveDeviceName()
       expect(getDeviceName()).toBe('My laptop')
+    })
+
+    it('SYNC-02.2 an emptied name puts the stored name back and saves nothing', () => {
+      setDeviceName('Office laptop')
+      const s = useSyncSettings({ db: NO_DB, backend: null })
+      const setItem = vi.spyOn(Storage.prototype, 'setItem')
+      try {
+        for (const emptied of ['', '   ']) {
+          s.deviceName.value = emptied
+          s.saveDeviceName()
+          expect(s.deviceName.value).toBe('Office laptop')
+        }
+        expect(setItem).not.toHaveBeenCalled()
+      } finally {
+        setItem.mockRestore()
+      }
+      expect(getDeviceName()).toBe('Office laptop')
+      expect(s.deviceNameError.value).toBeNull()
+    })
+
+    it('SYNC-02.2 a typed name is saved trimmed', () => {
+      const s = useSyncSettings({ db: NO_DB, backend: null })
+      s.deviceName.value = '  Office laptop  '
+      s.saveDeviceName()
+      expect(getDeviceName()).toBe('Office laptop')
+      expect(s.deviceName.value).toBe('Office laptop')
     })
   })
 
@@ -115,6 +149,102 @@ describe('useSyncSettings', () => {
       })
       const s = useSyncSettings({ db: NO_DB, backend: null })
       expect(s.lastFetchedRemoteSnapshot.value?.device).toBe('Office iMac · 7b22ee01')
+    })
+  })
+
+  describe('storage that refuses writes', () => {
+    const REFUSED = 'Could not save: this browser does not let the app store settings.'
+
+    it('SYNC-01.11 a refused save shows the message and puts the old value back', async () => {
+      saveProviderConfig({
+        ...EMPTY_PROVIDER_CONFIG,
+        active: 'github',
+        github: { repo: 'me/money', branch: 'main', token: 'ghp_old' },
+      })
+      setDeviceName('Office laptop')
+      const saved = vi.fn()
+      const s = useSyncSettings({ db: NO_DB, backend: null, onProviderConfigSaved: saved })
+      expect(s.providerConfigError.value).toBeNull()
+      expect(s.deviceNameError.value).toBeNull()
+
+      // The browser stops storing anything (site data blocked meanwhile).
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      })
+      try {
+        s.providerConfig.value.active = 's3'
+        s.providerConfig.value.github.token = 'ghp_new'
+        expect(() => s.saveProviderConfig()).not.toThrow()
+        expect(s.providerConfigError.value).toBe(REFUSED)
+        // Put back once the refused pick has been drawn (see the SettingsView radio test).
+        await nextTick()
+        expect(s.providerConfig.value.active).toBe('github')
+        expect(s.providerConfig.value.github.token).toBe('ghp_old')
+        expect(saved).not.toHaveBeenCalled() // the old provider stays active
+
+        s.deviceName.value = 'Phone'
+        expect(() => s.saveDeviceName()).not.toThrow()
+        expect(s.deviceNameError.value).toBe(REFUSED)
+        expect(s.deviceName.value).toBe('Office laptop')
+      } finally {
+        refuse.mockRestore()
+      }
+      expect(loadProviderConfig().github.token).toBe('ghp_old')
+      expect(getDeviceName()).toBe('Office laptop')
+
+      // Once storage takes writes again, a save clears the message.
+      s.deviceName.value = 'Phone'
+      s.saveDeviceName()
+      expect(s.deviceNameError.value).toBeNull()
+      expect(getDeviceName()).toBe('Phone')
+      s.providerConfig.value.active = 's3'
+      s.saveProviderConfig()
+      expect(s.providerConfigError.value).toBeNull()
+      expect(saved).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('syncing under the stored name', () => {
+    it('SYNC-02.2 a sync runs under the stored name, not under text still in the field', async () => {
+      setDeviceName('Office laptop')
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      try {
+        const s = useSyncSettings({ db, backend })
+        s.deviceName.value = 'Phone (half-typ' // typed, not saved yet
+
+        await s.syncNow()
+
+        expect(backend.peekMeta()?.device).toBe('Office laptop')
+      } finally {
+        await db.close()
+        await backend.close()
+      }
+    })
+  })
+
+  describe('a sync while storage refuses writes', () => {
+    it('SYNC-01.11 a sync whose record the browser refuses to store says it could not save', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      const s = useSyncSettings({ db, backend })
+      // The browser stops storing anything (a full quota) after Settings opened.
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      })
+      try {
+        await expect(s.syncNow()).resolves.toBeUndefined()
+
+        expect(backend.peekMeta()).not.toBeNull() // the upload itself landed
+        expect(s.lastSyncError.value?.message).toBe(
+          'Could not save: this browser does not let the app store settings.',
+        )
+        expect(s.syncing.value).toBe(false)
+      } finally {
+        refuse.mockRestore()
+        await db.close()
+        await backend.close()
+      }
     })
   })
 
@@ -486,5 +616,230 @@ describe('useSyncSettings — sync outcome, live backend, shared guard', () => {
     await running
     expect(second.syncing.value).toBe(false)
     await db.close()
+  })
+})
+
+/** navigator.locks as the browser keeps them for all of its tabs (only `ifAvailable` requests). */
+function fakeLocks() {
+  const requests: [string, LockOptions][] = []
+  const events: string[] = []
+  let heldElsewhere = false
+  let held = false
+  const manager = {
+    async request(
+      name: string,
+      options: LockOptions,
+      callback: (lock: Lock | null) => Promise<unknown>,
+    ): Promise<unknown> {
+      requests.push([name, options])
+      if (held || heldElsewhere) return callback(null)
+      held = true
+      events.push('acquired')
+      try {
+        return await callback({ name, mode: 'exclusive' } as Lock)
+      } finally {
+        held = false
+        events.push('released')
+      }
+    },
+  }
+  return {
+    manager,
+    requests,
+    events,
+    /** Tab A starts a sync and holds the lock. */
+    holdInAnotherTab: () => {
+      heldElsewhere = true
+    },
+    /** Tab A closed or reloaded: the browser released its lock. */
+    releaseInAnotherTab: () => {
+      heldElsewhere = false
+    },
+  }
+}
+
+function installLocks(manager: unknown): () => void {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: manager })
+  return () => {
+    delete (navigator as { locks?: unknown }).locks
+  }
+}
+
+// Two tabs of one browser: design §4.4 of the stories build, one test per row
+// (row 4, a tab closed while syncing, is a Playwright journey).
+describe('useSyncSettings — SYNC-03.2 one sync across tabs', () => {
+  const ANOTHER_TAB = 'Another tab is syncing. Try again when it finishes.'
+  let db: Database | null = null
+  let backend: FakeSyncBackend | null = null
+  let uninstall: (() => void) | null = null
+
+  beforeEach(async () => {
+    localStorage.clear()
+    db = await migratedDb()
+    backend = new FakeSyncBackend()
+  })
+
+  afterEach(async () => {
+    uninstall?.()
+    uninstall = null
+    await db?.close()
+    await backend?.close()
+  })
+
+  it('SYNC-03.2 row 1: with no other tab syncing, Sync now syncs and holds the lock until the upload is done', async () => {
+    const locks = fakeLocks()
+    uninstall = installLocks(locks.manager)
+    const upload = backend!.tryUpload.bind(backend!)
+    backend!.tryUpload = async (...args) => {
+      locks.events.push('upload')
+      return upload(...args)
+    }
+    const s = useSyncSettings({ db, backend })
+
+    await s.syncNow()
+
+    expect(locks.requests).toEqual([['moneytracker-sync', { ifAvailable: true }]])
+    expect(locks.events).toEqual(['acquired', 'upload', 'released'])
+    expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
+    expect(s.syncNotice.value).toBeNull()
+  })
+
+  it('SYNC-03.2 row 2: while another tab syncs, Sync now does not sync and says another tab is syncing', async () => {
+    const locks = fakeLocks()
+    uninstall = installLocks(locks.manager)
+    locks.holdInAnotherTab()
+    const getMetadata = vi.spyOn(backend!, 'getMetadata')
+    const hashDatabase = vi.spyOn(backend!, 'hashDatabase')
+    const s = useSyncSettings({ db, backend })
+
+    await s.syncNow()
+
+    expect(locks.requests).toEqual([['moneytracker-sync', { ifAvailable: true }]])
+    expect(getMetadata).not.toHaveBeenCalled()
+    expect(hashDatabase).not.toHaveBeenCalled()
+    expect(backend!.peekMeta()).toBeNull()
+    expect(s.syncNotice.value).toBe(ANOTHER_TAB)
+    // Not a failed sync: nothing is recorded as one.
+    expect(s.lastSyncError.value).toBeNull()
+    expect(loadSyncError()).toBeNull()
+    expect(s.lastSyncOutcome.value).toBeNull()
+    expect(s.syncing.value).toBe(false)
+  })
+
+  it('SYNC-03.2 row 3: pressing Sync now again while this tab syncs starts nothing', async () => {
+    const locks = fakeLocks()
+    uninstall = installLocks(locks.manager)
+    let release!: () => void
+    const reached = new Promise<void>((resolve) => {
+      const getMetadata = backend!.getMetadata.bind(backend!)
+      backend!.getMetadata = async () => {
+        resolve()
+        await new Promise<void>((r) => (release = r))
+        return getMetadata()
+      }
+    })
+    const s = useSyncSettings({ db, backend })
+
+    const running = s.syncNow()
+    await reached
+    await s.syncNow() // the second press
+
+    expect(locks.requests).toHaveLength(1)
+    expect(s.syncNotice.value).toBeNull()
+    expect(s.syncing.value).toBe(true)
+    release()
+    await running
+    expect(locks.events).toEqual(['acquired', 'released'])
+    expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
+    expect(s.syncing.value).toBe(false)
+  })
+
+  it('SYNC-03.2 row 4: once the other tab releases the lock, the second tab presses Sync now again and syncs', async () => {
+    const locks = fakeLocks()
+    uninstall = installLocks(locks.manager)
+    locks.holdInAnotherTab()
+    const s = useSyncSettings({ db, backend })
+
+    await s.syncNow()
+    expect(s.syncNotice.value).toBe(ANOTHER_TAB)
+    expect(backend!.peekMeta()).toBeNull()
+
+    // Tab A closed or reloaded mid-sync: the browser released its lock.
+    locks.releaseInAnotherTab()
+    await s.syncNow()
+
+    expect(s.syncNotice.value).toBeNull()
+    expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
+    expect(backend!.peekMeta()).not.toBeNull()
+    expect(locks.events).toEqual(['acquired', 'released'])
+  })
+
+  it('SYNC-03.2 row 5: with no navigator.locks, the in-tab flag alone applies and Sync now syncs', async () => {
+    expect('locks' in navigator).toBe(false)
+    const s = useSyncSettings({ db, backend })
+
+    await s.syncNow()
+
+    expect(backend!.peekMeta()).not.toBeNull()
+    expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
+    expect(s.syncNotice.value).toBeNull()
+  })
+})
+
+describe('useSyncSettings — TXLIST-17.4 other tabs read a merge', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(announceMerge).mockClear()
+  })
+
+  async function remoteWithATag(backend: FakeSyncBackend) {
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+  }
+
+  it('TXLIST-17.4 a merge is announced to other tabs', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    await remoteWithATag(backend)
+
+    await useSyncSettings({ db, backend }).syncNow()
+
+    expect(announceMerge).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 a merge whose upload failed is announced too', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    await remoteWithATag(backend)
+    backend.tryUpload = async () => {
+      throw new Error('offline')
+    }
+
+    await useSyncSettings({ db, backend }).syncNow()
+
+    expect(announceMerge).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 an upload alone is not announced', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+
+    await useSyncSettings({ db, backend }).syncNow() // the first upload: nothing merged
+
+    expect(backend.peekMeta()).not.toBeNull()
+    expect(announceMerge).not.toHaveBeenCalled()
+    await db.close()
+    await backend.close()
   })
 })

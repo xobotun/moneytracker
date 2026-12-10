@@ -2,7 +2,7 @@
 
 Prefix: SYNC
 Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/sync.md). Rules sourced to the app say so in Source.
-Sources: docs/scenarios/2026-05-22-database-sync-scenarios.md; docs/plans/2026-05-27-sync-settings-design.md; docs/plans/2026-05-28-sync-backends-design.md; docs/plans/2026-10-26-sync-change-detection.md (§6 "As built"); docs/plans/2026-10-27-sync-base-hashes-plan.md; docs/plans/2026-05-28-sync-settings-plan.md and 2026-05-28-sync-backends-plan.md (grepped); docs/plans/2026-11-28-import-page-plan.md Task P9 and import-design §13; docs/plans/2026-10-26-category-vs-tag-decisions.md; docs/plans/2026-10-25-exchange-rates-decisions.md; docs/plans/2026-10-28-transactions-list-design.md §14; TASKS.md Done "Database sync — merge engine & orchestration core", "… settings UI, identity, and provider credentials", "… GitHub-CSV and SQLite-blob backends", "Review fixes (2026-10-18, before the first live sync)", "Sync — change detection", and To Do "Settings refactor (next)", "External sync — automatic flows and full UI" (with its known defects); CLAUDE.md "Per-device state", "Sync tables", "Cached (derived) columns"; REQUIREMENTS.md "Sync".
+Sources: docs/scenarios/2026-05-22-database-sync-scenarios.md; docs/plans/2026-05-27-sync-settings-design.md; docs/plans/2026-05-28-sync-backends-design.md; docs/plans/2026-10-26-sync-change-detection.md (§6 "As built"); docs/plans/2026-10-27-sync-base-hashes-plan.md; docs/plans/2026-05-28-sync-settings-plan.md and 2026-05-28-sync-backends-plan.md (grepped); docs/plans/2026-11-28-import-page-plan.md Task P9 and import-design §13; docs/plans/2026-10-26-category-vs-tag-decisions.md; docs/plans/2026-10-25-exchange-rates-decisions.md; docs/plans/2026-10-28-transactions-list-design.md §14; TASKS.md Done "Database sync — merge engine & orchestration core", "… settings UI, identity, and provider credentials", "… GitHub-CSV and SQLite-blob backends", "Review fixes (2026-10-18, before the first live sync)", "Sync — change detection", and To Do "Settings refactor (next)", "External sync — automatic flows and full UI" (with its known defects); CLAUDE.md "Per-device state", "Sync tables", "Cached (derived) columns"; REQUIREMENTS.md "Sync"; docs/plans/2026-12-10-stories-build-design.md (§1d, §2.4, §4.2, §4.4, §7.1); docs/plans/2026-12-10-stories-build-decisions.md (Pavel's answers of 2026-12-10).
 
 The only way a sync starts today is the "Sync now" button in Settings. Everything the scenarios doc says about syncing at app open, on a metered network or behind a blocking overlay is decided but not built (see "Decided, not built yet").
 
@@ -40,15 +40,15 @@ Where: Settings, "Sync provider" section (phone and PC)
 - **SYNC-01.10** (data) Unreadable or malformed stored sync settings do not stop the app: it starts with defaults for what it cannot read.
   Example: the stored provider settings are damaged text: the app opens, and Settings shows empty provider blocks with provider None.
   Source: TASKS Done "Review fixes (2026-10-18, before the first live sync)" ("Startup survives unreadable/malformed sync settings"); CLAUDE.md "Per-device state".
-- **SYNC-01.11** (data) When the browser refuses to store a setting, the save throws with no message: the form shows the new value, nothing is saved and the old provider stays active; with storage blocked on the first visit the device name cannot be read and the Settings page does not render. An error message is planned (TASKS "Settings refactor").
-  Example: The user types a token with the browser's site storage blocked: the field shows it, but after a reload it is gone and no message says so.
-  Source: TASKS To Do "Settings refactor (next)" (the item is a plan to show an error, not yet built; the wording of that error is not recorded). app (2026-12-10): `src/sync/localState/storage.ts:63-67`; `src/sync/localState/deviceName.ts:27-33`; `src/views/useSyncSettings.ts:100`.
+- **SYNC-01.11** (data) When the browser refuses to store sync settings, the Settings page still opens, with a device name kept for as long as the page stays open, and a setting the browser refuses shows "Could not save: this browser does not let the app store settings." right under that setting's field: the device name, the provider choice, or the provider field that was left. The form shows the stored value again, a refused pick of the provider included, and the provider in use does not change. A sync whose upload landed but which the browser does not let record it ends with the same message as its error.
+  Example: the user opens Settings with the browser's site data blocked: the page shows "Chrome on Windows · 5c19e0a2" with the message under it. He types a GitHub token and tabs away: the message shows under the token field, which is empty again, and the active provider stays None; picking GitHub as the active provider shows the message under the choice, with None still picked.
+  Source: TASKS To Do "Settings refactor (next)" (a failed write shows an error instead of failing silently or blocking the page); stories-build-design §2.4 (2026-12-10); stories-build-plan "Global Constraints" (the wording). app (2026-12-10): `src/sync/localState/deviceName.ts:34`; `src/views/useSyncSettings.ts:135,149,169,190,279`; `src/views/SettingsView.vue:408,598` and under each provider field (`:805`, the token).
 - **SYNC-01.12** (screen) A change of the active provider or of its credentials takes effect for the next sync without reloading the app.
   Example: the user switches from None to GitHub, fills the block and presses Sync now at once: it syncs with GitHub.
   Source: sync-backends-design "Provider-config reshape" (the factory re-invoked, "No reload needed"); TASKS Done "Review fixes (2026-10-18…)" ("the backend follows provider changes without a reload").
-- **SYNC-01.13** (screen) [gap] Whether a user who never uses the GitHub provider sees any hint that the bank's lines are synced unmasked elsewhere (Supabase, S3) is not recorded: the note of SYNC-01.6 and the warning of SYNC-01.7 are under the GitHub provider only.
-  Example: the user syncs to an S3-compatible bucket: whether any note says the bank lines are stored unmasked there is not recorded.
-  Source: design §13 (the note is under the GitHub provider's fields); decisions Round 7. App today (2026-12-10): no note about unmasked bank lines under the Supabase or S3 blocks; the note and the warning exist for GitHub only, `src/views/SettingsView.vue:575-700` (no text); `712,748`. Claude's call 2026-12-10: the unmasked-lines note also under Supabase and S3; to build, see TASKS.md "Testing".
+- **SYNC-01.13** (screen) Under the bucket field of the Supabase block and of the S3-compatible block, a note always says to keep the bucket private, and why: it holds all the data in one database file and imports add the bank's lines as they came, with names, IBANs, card and ID numbers, as GitHub's note does (SYNC-01.6). The public-repository warning of SYNC-01.7 stays GitHub's alone.
+  Example: the user who syncs to an S3-compatible bucket opens Settings: the note is under the Bucket field. Validate on the GitHub block of a public repository shows the warning there and nowhere else.
+  Source: design §13 (the note is under the GitHub provider's fields); decisions Round 7; Claude's call 2026-12-10 (the unmasked-lines note under every provider); stories-build-design §2.4 (2026-12-10). app (2026-12-10): `src/views/SettingsView.vue:645,731` (the notes), `822` (GitHub's warning).
 
 ## SYNC-02 Name this device
 The user gives each device a name he recognises, so sync records say who uploaded last.
@@ -57,16 +57,15 @@ Where: Settings, "This device" section (phone and PC)
 - **SYNC-02.1** (data) A device starts with a name built from its browser and system plus an 8-character random suffix, minted once and then kept across sessions.
   Example: a first visit on Chrome under Windows gives a name like "Chrome on Windows · a3f4b7e1"; reopening the app shows the same name.
   Source: sync-settings-design "Replace deviceId with deviceName" and "Per-concern modules"; REQUIREMENTS "Sync".
-- **SYNC-02.2** (screen) The name is an editable field, saved when it loses focus, with help text that it identifies the device when syncing and that renaming causes one harmless re-merge on the next sync.
-  Example: the user changes "Chrome on Windows · a3f4b7e1" to "Office laptop" and tabs away; the field keeps "Office laptop".
-  Source: sync-settings-design "Settings UI" (This device).
+- **SYNC-02.2** (screen) The name is an editable field, saved without its leading and trailing spaces when it loses focus; a name left empty is not saved, and the field shows the stored name again. Help text says that the name identifies the device when syncing, that each device needs a name of its own, and that renaming causes one harmless re-merge on the next sync.
+  Example: the user changes "Chrome on Windows · a3f4b7e1" to " Office laptop " and tabs away; the field keeps "Office laptop". He clears the field and tabs away: it shows "Office laptop" again, and a reload shows the same.
+  Source: sync-settings-design "Settings UI" (This device); stories-build-design §2.4 and §7.1 call 6 (2026-12-10). app (2026-12-10): `src/views/useSyncSettings.ts:149-167`; `src/views/SettingsView.vue:412`.
 - **SYNC-02.3** (sync) After a rename, the next sync merges instead of simply uploading, changes no data, and the sync after it is back to normal.
   Example: "Office laptop" was the last to upload and nothing changed since; the user renames it to "Work PC" and presses Sync now: the sync merges the device's own data with itself and uploads, and the data on both sides is the same as before.
   Source: sync-settings-design "Replace deviceId with deviceName" (trade-offs accepted on purpose).
-- **SYNC-02.4** (data) [known defect] Each device has a name no other device has; renaming a device to another's name is unsupported. Two devices with the same name are treated as one device and skip merging each other's changes, which can drop data and leave stale trailing CSV files. Whether Settings should refuse or warn is not decided.
-  Example: the phone is renamed "Office laptop" like the laptop, the phone has a smaller database and the laptop uploaded last: the phone's sync uploads its smaller copy over the laptop's, and the laptop's newer rows are lost.
-  Source: sync-settings-design "Two user-renamed devices can collide" ("the user's call"); TASKS To Do "External sync" ("Device names must be unique").
-  Defect: TASKS To Do "External sync" (GitHub REST path limits: a device with a duplicate name and a smaller or empty database takes `upload-local`, "can drop data and leave stale trailing CSV files").
+- **SYNC-02.4** (data) Each device should have a name no other device has, and a shared name loses no data: a sync that finds the remote last written under this device's name, but not as the upload this device recorded after its own last sync, merges instead of uploading over it. Settings then says "The remote was last written under this device's name by another device. Give each device its own name." Settings does not refuse a name another device has. The same note shows, with no other device involved, after this device lost its sync records (cleared site data, or an upload the browser did not let it record) and kept or was given its old name again, since these cases look alike. Known limit: the device keeps one record of its last sync for all providers, so the first sync after switching to another provider and back shows the note once, and the sync after it is normal.
+  Example: the phone is renamed "Office laptop" like the laptop; the phone holds 3 transactions, and the laptop, which uploaded last, 40. The phone's Sync now merges: the phone and the remote hold all 43, and Settings shows the note. The laptop's next sync merges the phone's upload the same way.
+  Source: sync-settings-design "Two user-renamed devices can collide" ("the user's call"); TASKS To Do "External sync" ("Device names must be unique"); stories-build-design §2.4, §4.2 and §7.1 call 4 (2026-12-10: warn at sync time, no refusal in Settings). app (2026-12-10): `src/sync/syncOrchestrator.ts:35-50`; `src/views/SettingsView.vue:543-550`. The provider-switch limit: the manager's ruling of 2026-12-10 (stories build, F5 fix round 1; the record of the last sync is one slot, `src/sync/localState/remoteSnapshots.ts:20`).
 - **SYNC-02.5** (data) The device name stays on the device; it is not synced and a second device does not take it over.
   Example: renaming the phone "Anna's phone" leaves the laptop's name as it was after both sync.
   Source: REQUIREMENTS "Sync" (the last bullet: device name per device, never synced); CLAUDE.md "Per-device state".
@@ -78,10 +77,9 @@ Where: Settings, "Sync status" section (phone and PC)
 - **SYNC-03.1** (screen) "Sync now" is always in Settings; it is disabled while the active provider is None and while a sync is running.
   Example: with provider None the button is disabled; with GitHub set it works, and during a running sync it is disabled again.
   Source: sync-backends-design "Settings UI — additions" (Sync now disabled when); scenarios "When sync runs" (always present in Settings).
-- **SYNC-03.2** (sync) [known defect] Only one sync runs at a time, even when the app is open in two tabs.
-  Example: the user presses Sync now in one tab, then in another tab of the same browser: the second does not start a second sync alongside the first.
-  Source: TASKS Done "Review fixes (2026-10-18…)" ("one sync at a time across page instances").
-  Defect: coverage 2026-12-10, the guard is a module-scope ref (`src/views/useSyncSettings.ts:58,112-113`), so it covers page instances of one tab only; two tabs run two scripts, no Web Lock or storage lock exists, and both can run a merge on the same local database (the remote's compare-and-swap still protects the remote).
+- **SYNC-03.2** (sync) Only one sync runs at a time, even when the app is open in two tabs: Sync now pressed while another tab of the same browser syncs starts nothing and says "Another tab is syncing. Try again when it finishes." A tab closed or reloaded in the middle of a sync does not hold up the next one. In a browser that cannot coordinate its tabs, only the guard within one tab applies.
+  Example: the user presses Sync now in one tab, then in another tab of the same browser while the first is still syncing: the second shows the message and does not sync. Once the first has finished, Sync now in the second tab syncs.
+  Source: TASKS Done "Review fixes (2026-10-18…)" ("one sync at a time across page instances"); stories-build-design §2.4 and §4.4 (2026-12-10); stories-build-plan "Global Constraints" (the wording). app (2026-12-10): `src/views/useSyncSettings.ts:224-251`; `src/views/SettingsView.vue:514`.
 - **SYNC-03.3** (sync) When the remote's database is the same as this device's, a sync changes nothing.
   Example: the laptop synced a minute ago and nothing changed anywhere; Sync now finishes with nothing uploaded and nothing merged.
   Source: scenarios §1 (same hash: don't sync).
@@ -94,9 +92,9 @@ Where: Settings, "Sync status" section (phone and PC)
 - **SYNC-03.6** (sync) The first sync into an empty remote uploads this device's data as it is; no conflict handling applies.
   Example: the user points the laptop at a new empty repository and presses Sync now: the repository gets all of the laptop's rows.
   Source: scenarios §1 ("First sync").
-- **SYNC-03.7** (sync) [gap] What the first sync of a device that already holds data does against a remote that already holds another device's data is not recorded. The scenarios treat the first sync as "download the remote wholesale", which fits a device with no data; a device that has its own rows also meets scenario 2.2 (merge), and with no base the merge counts a row as changed when it is newer than the epoch.
-  Example: the laptop holds 300 transactions entered on its own, and the user sets it up against a repository the phone filled with 500 others: whether the laptop ends with 800 rows, or with the phone's 500, is not in the records.
-  Source: scenarios §1 ("First sync") and §2.2; sync-change-detection §6.3 (no base: the merge uses the cutoff, the epoch when there is none). App today (2026-12-10): the device merges (another device uploaded last), the rows of both sides are kept with the cutoff at the epoch since there is no base; both sides holding one id with different content are reported as conflicts, `src/sync/syncOrchestrator.ts:150,166-181`.
+- **SYNC-03.7** (sync) The first sync of a device that already holds data, against a remote that already holds another device's data, merges the two without asking: the rows of both sides are kept, and a row both sides hold with different content is settled by the conflict rules and reported as a conflict.
+  Example: the laptop holds 300 transactions entered on its own, and the user sets it up against a repository the phone filled with 500 others: after Sync now the laptop and the repository hold all 800.
+  Source: scenarios §1 ("First sync") and §2.2; sync-change-detection §6.3 (no base: the merge uses the cutoff, the epoch when there is none); stories-build-decisions "SYNC-03.7 The first sync of a device that already holds its own data" (Pavel, 2026-12-10: pick B, keep merging without asking; "independently created entries are highly unlikely to have uuids collided", and devices normally start empty and connect to the existing repo); stories-build-design §1d (2026-12-10). app (2026-12-10): `src/sync/syncOrchestrator.ts:202-222`.
 - **SYNC-03.8** (screen) After a sync, the "Sync status" rows refresh: when this device last synced, who uploaded, the hashes.
   Example: right after Sync now the "Last sync" row shows the time just now and this device's name as the uploader.
   Source: sync-backends-design "Settings UI — additions" ("The existing rows … refresh").
@@ -113,7 +111,7 @@ Where: Settings, "Sync status" section (phone and PC)
   Source: sync-settings-design "Settings UI" (Sync status) and "useSyncSettings"; REQUIREMENTS "Sync".
 - **SYNC-04.2** (screen) The "Last seen remote" row says "No remote connection" until a snapshot of the remote has been cached; today nothing caches one, so it keeps saying so even after a successful Sync now.
   Example: a device that has synced ten times shows "No remote connection" under "Last seen remote".
-  Source: sync-settings-design "Cache the remote snapshot"; TASKS To Do "Settings refactor (next)" (item 3: "nothing writes `lastFetchedRemoteSnapshot` today"). app (2026-12-10): `src/views/SettingsView.vue:484`; `src/sync/localState/remoteSnapshots.ts:39`.
+  Source: sync-settings-design "Cache the remote snapshot"; TASKS To Do "Settings refactor (next)" (item 3: "nothing writes `lastFetchedRemoteSnapshot` today"). app (2026-12-10): `src/views/SettingsView.vue:498`; `src/sync/localState/remoteSnapshots.ts:39`.
 - **SYNC-04.3** (screen) The sync times in Settings are written in the user's time and date format setting (CONF).
   Example: with the 24-hour time setting the "Last sync" row reads a 24-hour time.
   Source: TASKS Done "Navigation & layout" (the format settings apply to "sync times"); transactions-list-design §14 (Pavel's additions, 7B: "Settings sync times").
@@ -122,10 +120,10 @@ Where: Settings, "Sync status" section (phone and PC)
   Source: sync-backends-design "Settings UI — additions" and "New localState slot" (`lastSyncError`: time and message, cleared on the next successful sync).
 - **SYNC-04.5** (screen) After a sync, a summary shows, with the number of conflicts the merge met.
   Example: the phone and the laptop both edited the same transaction; the laptop's Sync now shows a summary that counts one conflict.
-  Source: TASKS Done "Review fixes (2026-10-18…)" ("'Sync now' reports an aborted sync … and shows a summary incl. conflicts"). app (2026-12-10): `src/views/SettingsView.vue:520-524`; the summary shows a count, it does not name the conflicts.
+  Source: TASKS Done "Review fixes (2026-10-18…)" ("'Sync now' reports an aborted sync … and shows a summary incl. conflicts"). app (2026-12-10): `src/views/SettingsView.vue:537-541`; the summary shows a count, it does not name the conflicts.
 - **SYNC-04.6** (screen) The sync summary shows the decision label and a count of conflicts; tag repairs are inside that count; there is no per-row text.
   Example: The sync undid one tag merge and settled two conflicts: the summary shows its decision label and a count of three.
-  Source: category-vs-tag-decisions "Loops" ("the later move is undone and the sync result says so"); TASKS Done "Review fixes (2026-10-18…)". app (2026-12-10): `src/views/SettingsView.vue:85-90,520-524`.
+  Source: category-vs-tag-decisions "Loops" ("the later move is undone and the sync result says so"); TASKS Done "Review fixes (2026-10-18…)". app (2026-12-10): `src/views/SettingsView.vue:96-101,537-541`.
 - **SYNC-04.7** (sync) A conflict is reported once, by the device whose merge meets it; the other device later takes the settled row as a one-sided change.
   Example: the phone and the laptop edited the same budget; the laptop syncs first and reports the conflict; when the phone syncs next, it takes the laptop's winner and reports nothing.
   Source: sync-change-detection §6 "Effects on the outcomes".
@@ -171,7 +169,7 @@ Where: Settings, "Sync now" (phone and PC)
   Source: CLAUDE.md "Budgets" ("So a row syncs as a whole, latest wins"). See also ACCT-08.6, ACCT-08.7 and ACCT-10.6 (corrections), ACCT-05.8 (an account's deleted group) and ACCT-11.6 (a deleted account used offline on another device).
 - **SYNC-06.8** (sync) [gap] Two edits to different fields of the same row (the phone changes a transaction's amount, the laptop its category) cannot be told from a true overwrite: one edit is lost, and the conflict email that was meant as the safety net is not built, so the user has no record of what was discarded other than the sync summary.
   Example: the phone changes the amount to 20.00 € and the laptop sets the category Food, both offline; after the sync one of the two is gone on both devices. Whether the user can find out what was lost, after the summary is closed, is not recorded.
-  Source: scenarios "Conflict resolution" (the quote on field granularity; the email "is deferred"); TASKS To Do "External sync" (conflict-notification email). App today (2026-12-10): row-level latest-wins; the lost edit is only in the conflict list the summary counts; no email, no viewer, `src/sync/resolveConflict.ts`; `src/views/SettingsView.vue:520`. Claude's call 2026-12-10: the losing edit of a row conflict stays listed in the sync summary; to build, see TASKS.md "Testing".
+  Source: scenarios "Conflict resolution" (the quote on field granularity; the email "is deferred"); TASKS To Do "External sync" (conflict-notification email). App today (2026-12-10): row-level latest-wins; the lost edit is only in the conflict list the summary counts; no email, no viewer, `src/sync/resolveConflict.ts`; `src/views/SettingsView.vue:537`. Claude's call 2026-12-10: the losing edit of a row conflict stays listed in the sync summary; to build, see TASKS.md "Testing".
 
 ## SYNC-07 Tags changed on two devices
 The user merges, moves, deletes or renames tags on two devices, and the app has to end with a tag tree that makes sense on both.
@@ -229,7 +227,7 @@ Where: the whole app; Settings for the sync (phone and PC)
   Source: scenarios "Sync algorithm" step 8; TASKS Done "Database sync — merge engine…" (at most 5 attempts with backoff).
 - **SYNC-08.7** (screen) When all attempts to upload lose to other devices, the sync rejects with "runSync: the remote kept changing during sync; gave up after 5 attempts", shown as the sync error.
   Example: Three devices sync at the same moment and the laptop loses five times: the laptop shows that sync error.
-  Source: TASKS Done "Database sync — merge engine…" ("lost races retried from scratch, at most 5 attempts"); sync-backends-design (silent on the message). app (2026-12-10): `src/sync/syncOrchestrator.ts:101-107`.
+  Source: TASKS Done "Database sync — merge engine…" ("lost races retried from scratch, at most 5 attempts"); sync-backends-design (silent on the message). app (2026-12-10): `src/sync/syncOrchestrator.ts:117-123`.
 
 ## SYNC-09 One device runs an older or newer app
 The user updates the app on the laptop but not yet on the phone, and the databases have different table layouts.
@@ -246,7 +244,7 @@ Where: Settings, "Sync now" (phone and PC)
   Source: scenarios "Sync algorithm" step 3; TASKS Done "Database sync — merge engine…" (`abort-app-outdated`) and "Review fixes (2026-10-18…)" ("'Sync now' reports an aborted sync (remote from a newer app)").
 - **SYNC-09.4** (screen) When the remote was written by a newer version of the app, the sync stops with "Sync stopped: the remote database was written by a newer version of the app. Update this app (reload the page) and sync again."; there is no update button.
   Example: The phone syncs against a remote written by a newer app: it shows that error and offers no button.
-  Source: scenarios step 3 ("prompt the user to update the app"); TASKS To Do "Polish & operational gaps" (PWA update UX). app (2026-12-10): `src/views/useSyncSettings.ts:132-136`.
+  Source: scenarios step 3 ("prompt the user to update the app"); TASKS To Do "Polish & operational gaps" (PWA update UX). app (2026-12-10): `src/views/useSyncSettings.ts:286-291`.
 
 ## SYNC-10 Move to another provider, or start with a device that lost its sync memory
 The user switches from GitHub to S3, clears the browser's site data, or reinstalls the app, and syncs again.
@@ -260,10 +258,10 @@ Where: Settings (phone and PC)
   Source: sync-change-detection §6.3 ("After a migration every row's line changes").
 - **SYNC-10.3** (sync) [gap] That one fallback sync can report conflicts that are not real (over-including rows is harmless when only one side changed them, but a delete made long ago meets a later restore on the other device and the delete wins), and a device that lost its memory cannot be told from one that never had it; the records call this a known limit and do not say what the user is shown.
   Example: the laptop deleted a transaction last month and the phone restored it from a copy; after the phone clears its site data and syncs, the delete wins and the restore is lost, with a conflict reported that the user did not cause.
-  Source: sync-change-detection §4D (over-including creates false conflicts) and §6 "What is left" (No base: "one sync uses the cutoff and has its known gap"). App today (2026-12-10): the fallback sync uses the cutoff and reports what it finds as ordinary conflicts, with no mark that the sync had no base, `src/sync/changeDetection.ts`; `src/views/SettingsView.vue:520`. Claude's call 2026-12-10: the sync summary says when a sync ran without a base; to build, see TASKS.md "Testing".
+  Source: sync-change-detection §4D (over-including creates false conflicts) and §6 "What is left" (No base: "one sync uses the cutoff and has its known gap"). App today (2026-12-10): the fallback sync uses the cutoff and reports what it finds as ordinary conflicts, with no mark that the sync had no base, `src/sync/changeDetection.ts`; `src/views/SettingsView.vue:537`. Claude's call 2026-12-10: the sync summary says when a sync ran without a base; to build, see TASKS.md "Testing".
 - **SYNC-10.4** (sync) [gap] A remote that was emptied and seeded again, or rolled back to an older version, with the same address and layout, looks to every device like a remote-side change: rows this device did not touch since its last upload take the remote's older copies, silently. Whether that is wanted is not decided; the record calls a deliberate rollback "arguably what was meant".
   Example: the user restores the repository to last week's commit; the laptop's next sync takes last week's rows over this week's unedited ones with no conflict reported.
-  Source: sync-change-detection §6 "What is left" (a remote that keeps its id but not its history). App today (2026-12-10): a remote changed under a base this device holds is read as a remote-side change; its rows are taken with no report, `src/sync/changeDetection.ts`; `src/sync/syncOrchestrator.ts:47-58`. Claude's call 2026-12-10: the sync summary says when the remote went back in history; to build, see TASKS.md "Testing".
+  Source: sync-change-detection §6 "What is left" (a remote that keeps its id but not its history). App today (2026-12-10): a remote changed under a base this device holds is read as a remote-side change; its rows are taken with no report, `src/sync/changeDetection.ts`; `src/sync/syncOrchestrator.ts:59-69`. Claude's call 2026-12-10: the sync summary says when the remote went back in history; to build, see TASKS.md "Testing".
 - **SYNC-10.5** (sync) The sync memory belongs to one remote: a base agreed with another remote, or at another table layout, is never used.
   Example: the laptop's memory describes GitHub "example-owner/money-data" on branch main; pointing it at another branch starts without that memory.
   Source: sync-change-detection §6.3 and §6.5 (the remote's identity: repository and branch, or endpoint, bucket and object).
@@ -317,7 +315,6 @@ Where: the provider's own site; Settings for the choice
 - App-launch fetch that fills the "Last seen remote" row, and "Sync now" filling it too. Source: TASKS To Do "External sync" and "Settings refactor (next)" item 3.
 - Conflict-notification email carrying every discarded row off the device (needs a Supabase Edge Function). Source: scenarios "Conflict resolution"; TASKS To Do "External sync".
 - Settings sync sections made accessible: the provider choice as a real radio group, distinct names for the three Validate buttons, results announced. Source: TASKS To Do "Settings refactor (next)".
-- A failed browser-storage write in Settings shows an error instead of failing silently or blocking the page. Source: TASKS To Do "Settings refactor (next)".
 - The first real sync against a dedicated GitHub data repository once migrations stop changing, with a browser CORS check; live verification of all three providers. Source: TASKS To Do "External sync" (follow-up items); "Settings refactor (next)" item 1.
 - Fixing the Supabase/S3 lost-race and compare-and-swap defects (see SYNC-12.6). Source: TASKS To Do "External sync" (known sync defects).
 - Not counting machine-written applied rates, resolved on two devices at different times of day, as conflicts in the sync result. Source: TASKS To Do "Exchange rates".
@@ -329,15 +326,9 @@ Where: the provider's own site; Settings for the choice
 - Per-row version counters (option C), a full copy of the base (option B) and a moved-back cutoff (option D) as ways to tell which side changed a row: not chosen; Pavel's record is "Decided 2026-10-27: option A". Source: sync-change-detection §4 and §5.
 - Clock skew: "latest wins" compares edit times from different devices' clocks; accepted for now, concurrent edits "expected to be rare". Source: TASKS To Do "External sync" (known sync defects, "Clock skew").
 - Encrypting stored tokens at rest: considered pointless against the realistic threat. Source: sync-settings-design "Secrets stored plaintext in localStorage".
-- Whether a device that syncs for the first time with data of its own downloads, replaces or merges is undecided (see SYNC-03.7). Source: scenarios §1.
-- Whether the Settings refuses a device name that another device already has is undecided (see SYNC-02.4). Source: sync-settings-design.
 
 ## Gaps and conflicts
 
-- SYNC-01.13 [gap] Whether a user of Supabase or S3 sees any hint that the bank's lines are synced unmasked.
-- SYNC-02.4 [known defect] Two devices with the same name: unsupported and can drop data; whether Settings refuses or warns is not decided.
-- SYNC-03.2 [known defect] Two browser tabs can run a sync at once.
-- SYNC-03.7 [gap] The first sync of a device that has data into a remote that has other data.
 - SYNC-06.8 [gap] Different fields of one row edited on two devices: one edit is lost, and no email exists to say which.
 - SYNC-10.3 [gap] The fallback sync after a provider change or cleared site data can report conflicts the user did not cause.
 - SYNC-10.4 [gap] A remote emptied or rolled back at the same address: older rows win silently; whether that is wanted is not decided.

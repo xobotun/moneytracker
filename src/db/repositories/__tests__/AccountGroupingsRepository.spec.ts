@@ -95,7 +95,7 @@ describe('AccountGroupingsRepository', () => {
     expect(after.updated_at_utc > grouping.updated_at_utc).toBe(true)
   })
 
-  it('reorder() stores the given order, writing only moved groupings', async () => {
+  it('ACCT-05.7 reorder() stores the given order, writing only moved groupings', async () => {
     const a = await createNamed('A')
     const b = await createNamed('B')
     const c = await createNamed('C')
@@ -115,7 +115,7 @@ describe('AccountGroupingsRepository', () => {
     expect(await repo.list()).toHaveLength(0)
   })
 
-  it('softDelete() moves its accounts to the end of the ungrouped ones, keeping their order', async () => {
+  it('ACCT-05.4 softDelete() moves its accounts to the end of the ungrouped ones, keeping their order', async () => {
     const trip = await createNamed('Trip')
     const other = await createNamed('Other')
     await createAccount('Loose', null)
