@@ -28,7 +28,8 @@ function zoneAfterLoading(config: string, mtTestTz: string | undefined, runnerTz
   return /TZ=(.*)/.exec(run.stdout)?.[1] ?? ''
 }
 
-describe('the three Vitest configs pin the zone', () => {
+// Each test starts a child node process; a loaded gate machine needs more than Vitest's 5 s.
+describe('the three Vitest configs pin the zone', { timeout: 30_000 }, () => {
   for (const config of ['vitest.config.ts', 'vitest.live.config.ts', 'vitest.samples.config.ts']) {
     it(`${config} follows MT_TEST_TZ`, () => {
       expect(zoneAfterLoading(config, 'Asia/Tokyo', 'UTC')).toBe('Asia/Tokyo')

@@ -1835,6 +1835,8 @@ describe('TransactionDialog on the PC', () => {
     const named = (offset: string) =>
       deviceZone() === 'Europe/Berlin' ? '' : `Berlin time (${offset}), kept as saved`
     expect(pageText()).toContain(named('UTC+2'))
+    // In Berlin the row's zone is the device's: no note at all.
+    expect(pageText().includes('kept as saved')).toBe(deviceZone() !== 'Europe/Berlin')
 
     await focus('transaction-date')
     await typeInto('transaction-date', '2026-10-26')

@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { ZONES, isZoneSensitive, runZones, zoneSensitiveFiles } from '../test-zones.mjs'
+import { ZONES, ZONE_INDEPENDENT, isZoneSensitive, runZones, zoneSensitiveFiles } from '../test-zones.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -29,28 +29,32 @@ describe('test-zones', () => {
     const files = zoneSensitiveFiles(root)
     expect(files.length).toBeGreaterThan(0)
     expect(files.every((f) => f.endsWith('.spec.ts'))).toBe(true)
-  })
+  }, 30_000)
 
   it('no files prints skipped', () => {
     const run = spawnSync(process.execPath, ['scripts/test-zones.mjs', '--files'], { cwd: root, encoding: 'utf8' })
     expect(run.status).toBe(0)
     expect(run.stdout).toContain('skipped')
-  })
+  }, 30_000)
 
   const cli = (...args: string[]) =>
     spawnSync(process.execPath, ['scripts/test-zones.mjs', ...args], { cwd: root, encoding: 'utf8' })
 
-  it('an unknown flag is ignored: it does not make --files without files run anything', () => {
-    const run = cli('--bogus', '--files')
-    expect(run.status).toBe(0)
-    expect(run.stdout).toContain('skipped')
-  })
+  it('an unknown flag exits 2 with a usage line, alone or beside others, and runs nothing', () => {
+    for (const args of [['--bogus'], ['--bogus', '--files'], ['--files', '--bogus'], ['--changed']]) {
+      const run = cli(...args)
+      expect(run.status, args.join(' ')).toBe(2)
+      expect(run.stderr).toContain('unknown option')
+      expect(run.stderr).toContain('usage: node scripts/test-zones.mjs')
+      expect(run.stdout).toBe('')
+    }
+  }, 30_000)
 
-  it('--files with only flags after it names no files and is skipped', () => {
-    const run = cli('--files', '--bogus')
-    expect(run.status).toBe(0)
-    expect(run.stdout).toContain('skipped')
-  })
+  it('the spec files that spawn their own runs are left out of the zone-sensitive set', () => {
+    const files = zoneSensitiveFiles(root)
+    for (const f of ZONE_INDEPENDENT) expect(files).not.toContain(f)
+    expect(files).toContain('src/test-utils/__tests__/zones.spec.ts')
+  }, 30_000)
 
   it('the zones are the four of the design, in order', () => {
     expect(ZONES).toEqual(['Asia/Tbilisi', 'America/New_York', 'Pacific/Kiritimati', 'UTC'])
@@ -71,5 +75,8 @@ describe('test-zones', () => {
     expect(run.status).toBe(1)
     for (const zone of ZONES) expect(run.stdout).toMatch(new RegExp(`${zone}\\s+exit 1`))
     expect(run.stdout).toContain('1 spec files')
+    // The missing file is named, and the zone line carries Vitest's own words, not only "no summary".
+    expect(run.stdout).toContain('no such file: src/test-utils/__tests__/no-such-file.spec.ts')
+    expect(run.stdout).toMatch(/No test files found|no-such-file/)
   }, 90_000)
 })

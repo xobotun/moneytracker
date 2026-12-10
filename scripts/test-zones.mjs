@@ -6,7 +6,7 @@
 // With no files and no --all it runs the zone-sensitive spec files (`isZoneSensitive`); with no
 // files at all it prints "skipped" and exits 0. Exit 1 when any zone failed.
 import { spawn } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -15,6 +15,11 @@ export const ZONES = ['Asia/Tbilisi', 'America/New_York', 'Pacific/Kiritimati', 
 // The design's pattern, §3.7.
 const SENSITIVE =
   /zone|LocalMoment|localMoment|momentAt|momentFromWall|todayLocal|getTimezoneOffset|toLocale|new Date\(20\d\d, /
+
+// Spec files whose text matches the pattern (they spawn runs and name zones) but whose outcome
+// does not depend on the zone the run is in: they set the zone of each child run themselves.
+// Running them under four zones would only repeat their nested runs.
+export const ZONE_INDEPENDENT = ['scripts/__tests__/test-zones.spec.ts', 'src/test-utils/__tests__/zoneConfigs.spec.ts']
 
 /**
  * Does a spec file's text look as if its outcome could depend on the zone?
@@ -48,6 +53,7 @@ export function zoneSensitiveFiles(root) {
   return specFiles(join(root, 'src'))
     .filter((f) => isZoneSensitive(readFileSync(f, 'utf8')))
     .map((f) => relative(root, f))
+    .filter((f) => !ZONE_INDEPENDENT.includes(f))
     .sort()
 }
 
@@ -100,12 +106,21 @@ export async function runZones(files, zones = ZONES) {
   return results
 }
 
+const KNOWN_FLAGS = ['--all', '--files']
+const USAGE = 'usage: node scripts/test-zones.mjs [--all] [--files <spec file>…]'
+
 /**
  * @param {string[]} argv
  * @returns {Promise<number>}
  */
 async function main(argv) {
   const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
+  const unknown = argv.filter((a) => a.startsWith('--') && !KNOWN_FLAGS.includes(a))
+  if (unknown.length) {
+    console.error(`test-zones: unknown option ${unknown.join(' ')}`)
+    console.error(USAGE)
+    return 2
+  }
   const all = argv.includes('--all')
   const at = argv.indexOf('--files')
   const named = at === -1 ? null : argv.slice(at + 1).filter((a) => !a.startsWith('--'))
@@ -114,6 +129,7 @@ async function main(argv) {
     console.log('test-zones: skipped (no zone-sensitive spec files)')
     return 0
   }
+  for (const f of files) if (!existsSync(resolve(root, f))) console.log(`test-zones: no such file: ${f}`)
   console.log(all ? 'test-zones: the whole suite' : `test-zones: ${files.length} spec files`)
   let failed = 0
   for (const zone of ZONES) {
@@ -125,7 +141,9 @@ async function main(argv) {
         .replace(ANSI, '')
         .split('\n')
         .filter((l) => /^\s*(FAIL|×)/.test(l))
-      if (bad.length) console.log(bad.slice(0, 40).join('\n'))
+      const lines = r.output.replace(ANSI, '').split('\n').filter((l) => l.trim())
+      // Vitest failed before running a test (a missing file, a config error): show why.
+      console.log((bad.length ? bad.slice(0, 40) : lines.slice(-8)).join('\n'))
     }
   }
   return failed ? 1 : 0
