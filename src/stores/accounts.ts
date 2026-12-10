@@ -182,16 +182,23 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   /**
    * Updates the account. A currency change is refused while live
-   * transactions use it: their amounts are in the old currency, and the
-   * balance would silently stop counting them.
+   * transactions or balance corrections use it: their amounts are in the old
+   * currency, and the balance would silently stop counting them.
    */
   async function update(id: ShortId, patch: AccountUpdateInput): Promise<void> {
     const current = accounts.value.find((a) => a.id === id)
     if (patch.balance && current && patch.balance.currency !== current.balance.currency) {
-      const used = await getTransactionsRepository().countByAccountId(id)
-      if (used > 0) {
+      const [used, corrected] = await Promise.all([transactionCount(id), correctionCount(id)])
+      if (used > 0 || corrected > 0) {
+        const parts = [
+          ...(used > 0 ? [`${used} transaction${used === 1 ? '' : 's'}`] : []),
+          ...(corrected > 0
+            ? [`${corrected} balance correction${corrected === 1 ? '' : 's'}`]
+            : []),
+        ]
+        const verb = parts.length === 1 && used + corrected === 1 ? 'uses' : 'use'
         throw new Error(
-          `Its currency cannot change: ${used} transaction${used === 1 ? ' uses' : 's use'} it in ${current.balance.currency}.`,
+          `Its currency cannot change: ${parts.join(' and ')} ${verb} it in ${current.balance.currency}.`,
         )
       }
     }
