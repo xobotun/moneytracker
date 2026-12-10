@@ -809,7 +809,7 @@ describe('mergeDatabases', () => {
       ['this device', 'local'],
       ['the remote', 'remote'],
     ] as const)(
-      'TAGS-07.7 TAGS-07.1 keeps a merchant deleted on %s with its use in view',
+      'TAGS-07.7 keeps a merchant deleted on %s with its use in view',
       async (_name, deleter) => {
         await common(async (db) => {
           await seedTag(db, { id: 'cafe', name: 'Cafe', kind: 'merchant', created: CUTOFF, updated: CUTOFF })

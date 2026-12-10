@@ -667,7 +667,7 @@ describe('repairTags', () => {
     })
 
     it.each(KINDS)(
-      'TAGS-07.7 TAGS-07.1 leaves a %s deleted when the deleting side had every live use in view',
+      'TAGS-07.7 leaves a %s deleted when the deleting side had every live use in view (a delete in use, as TAGS-07.1 allows)',
       async (_name, kind) => {
         // Deleted on the other device while t1, t2 and t3 used it there: the
         // rows keep it, hidden (TAGS-07.2).
@@ -818,7 +818,7 @@ describe('repairTags', () => {
       expect(deleted.map((r) => r.id)).toEqual(['budgetShop', 'ruleShop', 'trip'])
     })
 
-    it('TAGS-07.7 TAGS-07.6 brings a restored merchant back under its parent’s nearest live ancestor, or at the top level', async () => {
+    it('TAGS-07.7 brings a restored merchant back under its parent’s nearest live ancestor, or at the top level', async () => {
       await tag('root', { kind: 'merchant' })
       await tag('mid', { kind: 'merchant', parent: 'root', deleted: T1 })
       await tag('leaf', { kind: 'merchant', parent: 'mid', deleted: T1 })

@@ -242,7 +242,7 @@ describe('repairAccounts', () => {
     expect(await accountRow('joint')).toMatchObject({ deleted_at_utc: T1 })
   })
 
-  it('ACCT-11.6 ACCT-05.8 restores an account whose group was deleted meanwhile; it keeps the group, which stays deleted', async () => {
+  it('ACCT-11.6 restores an account whose group was deleted meanwhile; it keeps the group, which stays deleted (shown ungrouped, ACCT-05.8)', async () => {
     await db.run(
       `INSERT INTO account_groupings (id, name, colour, icon, created_at_utc, updated_at_utc, deleted_at_utc)
        VALUES ('daily', 'Daily', '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?, ?)`,

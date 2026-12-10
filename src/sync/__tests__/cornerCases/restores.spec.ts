@@ -187,7 +187,7 @@ describe('restores after a sync', () => {
     ['place', 'location'],
     ['journey', 'journey'],
   ] as const)(
-    'TAGS-07.7 TAGS-07.1 keeps a %s deleted on A with its 3 rows in view, on both devices, with no conflict',
+    'TAGS-07.7 keeps a %s deleted on A with its 3 rows in view, on both devices, with no conflict',
     async (_name, kind: UsedKind & TagKind) => {
       const [a, b] = (world = await openPair()).devices
       let it!: ShortId
