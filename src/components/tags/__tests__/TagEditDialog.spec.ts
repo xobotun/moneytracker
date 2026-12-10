@@ -1573,6 +1573,33 @@ describe('TagEditDialog', () => {
         })
         expect(w.emitted('update:visible')).toEqual([[false]])
       })
+
+      it('GAUGE-02.7 parent and flag changed together list what Keep history would change too', async () => {
+        // Bonus says "not income" under Earnings (income) and holds a 20 € refund
+        // in October. Moved under Food and set to inherit: Rewrite counts it in
+        // Food (it inherits "not income" there); Keep history leaves it under
+        // Earnings, inheriting "income", which changes Joint card's October.
+        const earnings = await tagsRepo.create({
+          kind: 'category',
+          name: 'Earnings',
+          is_income: true,
+        })
+        const bonus = await tagsRepo.create({
+          kind: 'category',
+          name: 'Bonus',
+          parent_id: earnings.id,
+          is_income: false,
+        })
+        await refund(bonus.id, 2000, '2026-10-14')
+        await open('category', bonus)
+        await choose('tag-parent', 'Food')
+        button('Inherit the income flag').click()
+        await settle()
+        await save()
+        expect(historyDialogs()).toHaveLength(1)
+        expect(listed().sort()).toEqual(['Food', 'Joint card'])
+        expect(button('Keep history')).toBeDefined()
+      })
     })
 
     it("a delete that changes a budget's past asks first; keeping history archives instead", async () => {
