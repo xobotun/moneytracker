@@ -355,6 +355,7 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('jump')).toHaveLength(1)
     again.blur()
     await nextTick()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     const popover = w.findComponent(Popover)
     ;(popover.vm as unknown as { hide(): void }).hide()
     popover.vm.$emit('hide')
@@ -460,6 +461,71 @@ describe('TransactionFilterBar', () => {
     popover.vm.$emit('hide')
     await settle()
     expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  /** Closes only the Filter panel, as PrimeVue does when the list scrolls (the calendar gets no `hide`). */
+  async function panelClosesByItself(w: VueWrapper) {
+    const popover = w.findComponent(Popover)
+    ;(popover.vm as unknown as { hide(): void }).hide()
+    popover.vm.$emit('hide')
+    await settle()
+  }
+  const capturedKeydowns = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls
+      .filter(([type, , capture]) => type === 'keydown' && capture === true)
+      .map(([, fn]) => fn)
+
+  it('TXLIST-11.7 a panel that closes by itself with the calendar open resets the calendar', async () => {
+    const add = vi.spyOn(document, 'addEventListener')
+    const remove = vi.spyOn(document, 'removeEventListener')
+    const w = mountBar()
+    await openPanel(w)
+    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
+    await settle()
+    expect(document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded')).toBe('true')
+    await panelClosesByItself(w)
+    // The Escape listener is gone with the calendar, and the next opening starts closed.
+    for (const fn of capturedKeydowns(add)) expect(capturedKeydowns(remove)).toContain(fn)
+    await openPanel(w)
+    expect(document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded')).toBe('false')
+    // A day typed and Enter still moves the list.
+    pressKey(await typeDay('2026-07-07'), 'Enter')
+    await nextTick()
+    expect(w.emitted('jump')).toEqual([['2026-07-07']])
+    add.mockRestore()
+    remove.mockRestore()
+  })
+
+  it('TXLIST-11.7 a panel that closes by itself takes no typed day', async () => {
+    // The list scrolling, or an Undo toast ending, closes the panel: the reader pressed nothing.
+    const w = mountBar()
+    await openPanel(w)
+    dayField().focus()
+    await typeDay('2026-09-09')
+    dayField().blur()
+    await panelClosesByItself(w)
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a typed day waits through a calendar opened and a panel closed by itself', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    dayField().blur()
+    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
+    await settle()
+    await panelClosesByItself(w)
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a tap outside the panel takes a typed day', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    dayField().blur()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await panelClosesByItself(w)
+    expect(w.emitted('jump')).toEqual([['2026-09-09']])
   })
 
   it('TXLIST-11.7 Escape after a partly typed day moves nothing', async () => {

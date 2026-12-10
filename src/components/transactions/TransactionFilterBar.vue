@@ -164,13 +164,37 @@ function onPanel(open: boolean) {
     // The fields are new: the last panel's typed day went with it.
     typedDay = undefined
     cancelled = false
+    userClosing = false
+    document.addEventListener('pointerdown', onPointerDown, true)
     emit('panel', true)
     return
   }
+  document.removeEventListener('pointerdown', onPointerDown, true)
+  // The calendar goes with the panel, whichever way this closed (a wheel over the list, a toast
+  // ending): its own `hide` never comes when its panel is taken away.
+  calendarOpen.value = false
+  removeCalendarKeydown()
+  // A day typed and not yet taken moves the list only when the reader closed the panel: Enter or
+  // a pick (`taking`), or a tap outside it. A close that came by itself (the list scrolling, a toast
+  // ending) takes nothing (TXLIST-11.7).
   const day = typedDay
+  const taken = taking || userClosing
   typedDay = undefined
-  if (day !== undefined) emit('jump', day)
+  taking = false
+  userClosing = false
+  if (day !== undefined && taken) emit('jump', day)
   emit('panel', false)
+}
+
+/** Whether the reader closed the panel: set by a tap outside the panel and its calendar. */
+let userClosing = false
+/** Whether the panel is being closed by Enter or a pick, which take the typed day. */
+let taking = false
+function onPointerDown(event: Event) {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (target.closest('[role="dialog"][aria-label="Filters"], .p-popover, .p-datepicker-panel')) return
+  userClosing = true
 }
 
 /** Escape closed the panel: a day typed and not yet taken goes with it (Enter, or a tap outside, takes it). */
@@ -204,11 +228,17 @@ const dayError = ref<string | null>(null)
 function onCalendarKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') onPanelCancel()
 }
+function removeCalendarKeydown() {
+  document.removeEventListener('keydown', onCalendarKeydown, true)
+}
 watch(calendarOpen, (open) => {
   if (open) document.addEventListener('keydown', onCalendarKeydown, true)
-  else document.removeEventListener('keydown', onCalendarKeydown, true)
+  else removeCalendarKeydown()
 })
-onBeforeUnmount(() => document.removeEventListener('keydown', onCalendarKeydown, true))
+onBeforeUnmount(() => {
+  removeCalendarKeydown()
+  document.removeEventListener('pointerdown', onPointerDown, true)
+})
 /**
  * `DateInput` commits a day on Enter, on blur or by a pick in its calendar, never while it is
  * typed (TXLIST-11.7); a pick closes the panel at once.
@@ -217,7 +247,10 @@ function dayCommitted(day: string | null) {
   // Text that is no date commits as none, with its reason: it moves nothing (the field says why).
   if (dayError.value !== null || cancelled) return
   typedDay = day
-  if (calendarOpen.value) filterPanel.value?.close()
+  if (calendarOpen.value) {
+    taking = true
+    filterPanel.value?.close()
+  }
 }
 /**
  * Enter in the date's field takes a typed day (a day picked with Enter in the
@@ -227,6 +260,7 @@ function dayCommitted(day: string | null) {
 function takeTypedDay(event: KeyboardEvent) {
   if (typedDay === undefined || event.isComposing) return
   event.preventDefault()
+  taking = true
   filterPanel.value?.close()
 }
 

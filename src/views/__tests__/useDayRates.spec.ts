@@ -204,25 +204,55 @@ describe('useDayRates', () => {
       const { need } = useDayRates()
       need('2026-10-27', [...PAIR, ['EUR', 'KZT']])
       await flush()
-      call(0).d.resolve(1) // one row for two pairs
+      stored['2026-10-27'] = [eurUsd(1.2, '2026-10-27')] // one row for two pairs
+      call(0).d.resolve(1)
       await flush()
 
       online()
       await flush()
       expect(ensureCalls).toHaveLength(2)
-      expect(call(1).pairs).toEqual([...PAIR, ['EUR', 'KZT']])
+      expect(call(1).pairs).toEqual([['EUR', 'KZT']])
     })
 
     it('RATES-08.4 a resolved pair is not asked again', async () => {
       const { need } = useDayRates()
       need('2026-10-27', PAIR)
       await flush()
+      stored['2026-10-27'] = [eurUsd(1.2, '2026-10-27')]
       call(0).d.resolve(1)
       await flush()
 
       online()
       await flush()
       expect(ensureCalls).toHaveLength(1)
+    })
+
+    it('RATES-08.4 a pair whose rate was stored on an earlier visit is not asked again', async () => {
+      // The service writes nothing for a pair that holds its final rate: ensure answers 0.
+      stored['2026-10-27'] = [eurUsd(1.1, '2026-10-27')]
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+
+      online()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+    })
+
+    it('RATES-08.4 a pair with only an earlier day\'s rate is asked again', async () => {
+      stored['2026-10-27'] = [eurUsd(1.1, '2026-10-20')]
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
     })
 
     it('RATES-08.4 stops listening once disposed', async () => {
@@ -260,6 +290,10 @@ describe('useDayRates', () => {
       expect(ensureCalls).toHaveLength(2)
       expect(call(1).pairs).toEqual([...PAIR, ['EUR', 'KZT']])
       // This time the ask resolves: a second online has nothing to ask.
+      stored['2026-10-27'] = [
+        eurUsd(1.2, '2026-10-27'),
+        { ...eurUsd(500, '2026-10-27'), currency_b: 'KZT' },
+      ]
       call(1).d.resolve(2)
       await flush()
       online()
