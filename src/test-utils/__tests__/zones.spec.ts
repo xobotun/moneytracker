@@ -153,7 +153,8 @@ describe('dayIn, aheadZone and atRunZone around clock changes and the date line'
     ['Europe/Berlin', '2026-03-29T22:30:00Z', null], // Berlin has just reached 30 Mar as well
     ['Pacific/Auckland', '2026-06-01T09:59:59Z', null],
     ['Pacific/Auckland', '2026-06-01T10:00:00Z', 'Pacific/Kiritimati'],
-    ['Pacific/Pago_Pago', '2026-01-14T10:00:00Z', 'Pacific/Kiritimati'], // across the date line
+    ['Pacific/Pago_Pago', '2026-01-14T10:00:00Z', 'Pacific/Tongatapu'], // across the date line: Kiritimati is two days ahead, Tongatapu one
+    ['Etc/GMT+12', '2026-01-14T10:00:00Z', 'Pacific/Tongatapu'],
     ['Pacific/Kiritimati', '2026-01-14T10:00:00Z', null],
   ])('aheadZone from %s at %s gives %s', (run, iso, expected) => {
     expect(inZone(run, () => aheadZone(new Date(iso)))).toBe(expected)
