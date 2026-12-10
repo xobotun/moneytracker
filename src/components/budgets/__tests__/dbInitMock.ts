@@ -3,6 +3,7 @@ import type { AccountGroupingsRepository } from '@/db/repositories/AccountGroupi
 import type { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import type { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
+import type { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 import type { CurrencyFormatsRepository } from '@/db/repositories/CurrencyFormatsRepository'
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ImagesRepository } from '@/db/repositories/ImagesRepository'
@@ -37,6 +38,7 @@ export const held: {
   accountGroupings: AccountGroupingsRepository | null
   transactions: TransactionsRepository | null
   balanceCorrections: BalanceCorrectionsRepository | null
+  syncedSettings: SyncedSettingsRepository | null
   importLines: ImportLinesRepository | null
   importRules: ImportRulesRepository | null
   /**
@@ -60,6 +62,7 @@ export const held: {
   accountGroupings: null,
   transactions: null,
   balanceCorrections: null,
+  syncedSettings: null,
   importLines: null,
   importRules: null,
   stagingDb: null,
@@ -87,6 +90,7 @@ export const dbInit = {
   getTransactionsRepository: () => need(held.transactions, 'getTransactionsRepository'),
   getBalanceCorrectionsRepository: () =>
     need(held.balanceCorrections, 'getBalanceCorrectionsRepository'),
+  getSyncedSettingsRepository: () => need(held.syncedSettings, 'getSyncedSettingsRepository'),
   getImportLinesRepository: () => need(held.importLines, 'getImportLinesRepository'),
   getImportRulesRepository: () => need(held.importRules, 'getImportRulesRepository'),
   // The staging database is opened by the spec (`held.stagingDb`, `held.staging`): opening it

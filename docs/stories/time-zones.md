@@ -319,6 +319,20 @@ Where: every page after a sync; Settings (sync status)
   Example: the phone in Tbilisi and the laptop in Berlin each import the same CSV, both read as Europe/Berlin (no lines recorded yet): after both sync, the line "14 Jan 22:00:00" is one transaction, not two.
   Source: import-design §7.1 (keys from UTC instants computed from the file's zone); CLAUDE.md "Primary keys" (`importTransactionId` from the moment and the line's id, "so two devices importing a line make one row"); import-engine-plan call 306. See also STMT-06.12.
 
+## TZ-16 Set the home time zone
+The user tells the app which zone his own time is told in, once, and every device uses it.
+Where: Settings (the control comes with the Settings task); every device after a sync
+
+- **TZ-16.1** (sync) The home time zone is one setting for all the user's devices. Set on one, it shows on the others after a sync, and of two picks the later wins. Once set, it cannot be cleared, only changed to another zone.
+  Example: Pavel picks Asia/Tbilisi on the phone at 10:00 and, offline, America/New_York on the laptop at 10:30: after both sync, both hold America/New_York. Neither offers an empty choice.
+  Source: Pavel, 2026-12-10 (decisions record: "Let's make this setting synced, then."; "Make it unclearable?"; "Fall back to UTC+0 by default, I think. Or to the timezone of the first device that initialized the github repo, actually.").
+- **TZ-16.2** (data) While no home zone exists, or it is set to a zone this device cannot use, each device uses its own zone, and a device that cannot tell its zone uses UTC. Nothing is written for it.
+  Example: before any pick, the laptop in Berlin tells its time in Europe/Berlin and the phone in Tokyo in Asia/Tokyo; a stored "Mars/Base" is ignored with a warning, and the device uses its own zone; a device that reports no zone uses Etc/UTC.
+  Source: Pavel, 2026-12-10 (decisions record: "Let's make this setting synced, then."; "Make it unclearable?"; "Fall back to UTC+0 by default, I think. Or to the timezone of the first device that initialized the github repo, actually.").
+- **TZ-16.5** (sync) Before anyone picks a home zone, a device's sync to a remote that holds none sets it to that device's zone, and every device takes it from there. A pick on any device wins over it.
+  Example: the laptop in Berlin syncs first to a new repository: the home zone becomes Europe/Berlin and the phone in Tokyo shows it after its next sync. Had the phone picked Asia/Tbilisi offline at 10:00, before its first sync, the laptop's seed written at 10:05 would not beat it: both end on Asia/Tbilisi.
+  Source: Pavel, 2026-12-10 (decisions record: "Let's make this setting synced, then."; "Make it unclearable?"; "Fall back to UTC+0 by default, I think. Or to the timezone of the first device that initialized the github repo, actually.").
+
 ## Decided, not built yet
 
 - A receipt as a source of a transaction's time (`receipt`): a scanned receipt would refine a row's time as a bank line does; the value exists, nothing sets it yet. Source: import-design §6.6 ("imports set `bank` (later `receipt`)"), §9.7; TASKS To Do "Import" ("Later: scanning receipts").

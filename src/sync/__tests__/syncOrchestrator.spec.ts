@@ -1,5 +1,10 @@
-import { describe, it, expect, afterEach } from 'vitest'
-import type { Database } from '../../db/Database'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { Database } from '../../db/Database'
+import { runMigrations } from '../../db/migrations'
+import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '../../db/SyncedSettingKey'
+import { seedHomeZone } from '../seedSettings'
+import { EPOCH_UTC } from '../types'
 import type { RemoteState, SyncMetadata } from '../types'
 import { changeDetectorFor, decideSync, runSync } from '../syncOrchestrator'
 import { FakeSyncBackend } from './fakes'
@@ -692,5 +697,287 @@ describe('changeDetectorFor', () => {
 
     expect(changes.exact).toBe(false)
     expect(await changes.changed(TAGS, row)).toBe(true)
+  })
+})
+
+// The home zone's seed (design §8.1 rows 11-20): a sync that is about to upload to a
+// remote holding no home zone writes this device's zone first, stamped with the epoch.
+describe('runSync seeds the home zone', () => {
+  const opened: Database[] = []
+  const backends: FakeSyncBackend[] = []
+
+  afterEach(async () => {
+    for (const db of opened.splice(0)) await db.close()
+    for (const b of backends.splice(0)) await b.close()
+  })
+
+  async function newDb(version = CURRENT_SCHEMA): Promise<Database> {
+    const db = new Database()
+    await db.init()
+    await runMigrations(db, ALL_MIGRATIONS.slice(0, version))
+    opened.push(db)
+    return db
+  }
+
+  const newBackend = (): FakeSyncBackend => {
+    const b = new FakeSyncBackend()
+    backends.push(b)
+    return b
+  }
+
+  /** `seedHomeZone` as the device in `zone` runs it. */
+  const seedIn =
+    (zone: string) =>
+    async (db: Database): Promise<boolean> => {
+      const before = process.env.TZ
+      process.env.TZ = zone
+      try {
+        return await seedHomeZone(db)
+      } finally {
+        if (before === undefined) delete process.env.TZ
+        else process.env.TZ = before
+      }
+    }
+
+  /** One device's deps over a shared backend, keeping its last-known state across syncs. */
+  function device(
+    backend: SyncBackend,
+    over: Partial<Parameters<typeof runSync>[1]> = {},
+    name = 'dev-A',
+  ) {
+    const state: { lastKnown: RemoteState | null } = { lastKnown: null }
+    return {
+      backend,
+      deviceName: name,
+      now: () => new Date('2026-05-22T12:00:00.000Z'),
+      migrate: async (db: Database) => runMigrations(db, ALL_MIGRATIONS),
+      loadLastKnown: () => state.lastKnown,
+      saveLastKnown: (s: RemoteState) => {
+        state.lastKnown = s
+      },
+      sleep: async () => {},
+      ...over,
+    }
+  }
+
+  const homeZoneRows = (db: Database) =>
+    db.exec<Record<string, unknown>>('SELECT * FROM synced_settings')
+  const zoneOf = async (db: Database) => await new SyncedSettingsRepository(db).get(HOME_ZONE)
+
+  /** A remote database holding one tag, so its hash differs from an empty local one. */
+  async function remoteWithTag(version = CURRENT_SCHEMA): Promise<Database> {
+    const db = await newDb(version)
+    await seedTag(db, {
+      id: 'remote-tag',
+      name: 'Remote',
+      created: '2026-05-21T00:00:00.000Z',
+      updated: '2026-05-21T00:00:00.000Z',
+    })
+    return db
+  }
+
+  /** Hands `db` to the backend as the remote's database; the backend closes it. */
+  async function setRemote(
+    backend: FakeSyncBackend,
+    db: Database,
+    over: Partial<SyncMetadata> = {},
+  ): Promise<void> {
+    opened.splice(opened.indexOf(db), 1)
+    const version = await readSchemaVersion(db)
+    await backend.setRemote(
+      db,
+      META({
+        device: 'dev-B',
+        // An older database lacks tables this build hashes: its hash was the old app's.
+        hash: version === CURRENT_SCHEMA ? await hashDatabase(db) : 'old-remote-hash',
+        migrationVersion: version,
+        ...over,
+      }),
+    )
+  }
+
+  it('TZ-16.5 row 11: a first sync to an empty remote uploads the home zone of this device, stamped with the epoch', async () => {
+    const local = await newDb()
+    const backend = newBackend()
+
+    const outcome = await runSync(local, device(backend, { seedSettings: seedIn('Europe/Berlin') }))
+
+    expect(outcome.decision).toBe('first-sync-upload')
+    const remote = await backend.downloadDatabase()
+    opened.push(remote)
+    expect(await homeZoneRows(remote)).toMatchObject([
+      {
+        key: 'time.homeZone',
+        value: '"Europe/Berlin"',
+        created_at_utc: EPOCH_UTC,
+        updated_at_utc: EPOCH_UTC,
+      },
+    ])
+  })
+
+  it.each([
+    ['a remote at the current schema', CURRENT_SCHEMA],
+    ['a remote written at version 10, before the table existed', 10],
+  ])(
+    "TZ-16.5 row 12: a merge with %s that holds no home zone seeds this device's before the upload",
+    async (_name, version) => {
+      const local = await newDb()
+      await seedTag(local, {
+        id: 'local-tag',
+        name: 'Local',
+        created: '2026-05-22T00:00:00.000Z',
+        updated: '2026-05-22T00:00:00.000Z',
+      })
+      const backend = newBackend()
+      await setRemote(backend, await remoteWithTag(version))
+
+      const outcome = await runSync(
+        local,
+        device(backend, { seedSettings: seedIn('Asia/Tbilisi') }),
+      )
+
+      expect(outcome.decision).toBe('merge')
+      expect(outcome.uploaded).toBe(true)
+      expect(await zoneOf(local)).toEqual({ value: 'Asia/Tbilisi', seeded: true })
+      const remote = await backend.downloadDatabase()
+      opened.push(remote)
+      expect(await zoneOf(remote)).toEqual({ value: 'Asia/Tbilisi', seeded: true })
+    },
+  )
+
+  it('TZ-16.5 row 13: an upload-local with no home-zone row seeds it before the upload', async () => {
+    const local = await newDb()
+    const backend = newBackend()
+    const d = device(backend)
+    await runSync(local, d) // the remote is now this device's own upload, with no home zone
+    await seedTag(local, {
+      id: 'later',
+      name: 'Later',
+      created: '2026-05-23T00:00:00.000Z',
+      updated: '2026-05-23T00:00:00.000Z',
+    })
+
+    const outcome = await runSync(local, { ...d, seedSettings: seedIn('Europe/Berlin') })
+
+    expect(outcome.decision).toBe('upload-local')
+    const remote = await backend.downloadDatabase()
+    opened.push(remote)
+    expect(await zoneOf(remote)).toEqual({ value: 'Europe/Berlin', seeded: true })
+  })
+
+  it('TZ-16.5 row 14: on none, with no row on either side, the seed is written and uploaded', async () => {
+    const local = await newDb()
+    const backend = newBackend()
+    const d = device(backend)
+    await runSync(local, d)
+
+    const outcome = await runSync(local, { ...d, seedSettings: seedIn('Europe/Berlin') })
+
+    expect(outcome).toMatchObject({ decision: 'none', uploaded: true })
+    const remote = await backend.downloadDatabase()
+    opened.push(remote)
+    expect(await zoneOf(remote)).toEqual({ value: 'Europe/Berlin', seeded: true })
+    // The upload is the base: the next sync finds nothing to do and uploads nothing.
+    expect(await runSync(local, { ...d, seedSettings: seedIn('Europe/Berlin') })).toMatchObject({
+      decision: 'none',
+      uploaded: false,
+    })
+  })
+
+  it.each([
+    [
+      'a seed',
+      async (db: Database) => new SyncedSettingsRepository(db).seed(HOME_ZONE, 'Asia/Tbilisi'),
+      true,
+    ],
+    [
+      'a pick',
+      async (db: Database) => new SyncedSettingsRepository(db).set(HOME_ZONE, 'Asia/Tbilisi'),
+      false,
+    ],
+  ])(
+    'TZ-16.5 row 15: a remote holding %s of the home zone is taken, and nothing is seeded',
+    async (_name, write, seeded) => {
+      const local = await newDb()
+      const backend = newBackend()
+      const remoteDb = await remoteWithTag()
+      await write(remoteDb)
+      await setRemote(backend, remoteDb)
+      const seed = vi.fn(seedIn('Europe/Berlin'))
+
+      const outcome = await runSync(local, device(backend, { seedSettings: seed }))
+
+      expect(outcome.decision).toBe('merge')
+      expect(seed).toHaveBeenCalled()
+      expect(await seed.mock.results[0]!.value).toBe(false)
+      expect(await zoneOf(local)).toEqual({ value: 'Asia/Tbilisi', seeded })
+    },
+  )
+
+  it('TZ-16.5 row 16: a remote written by a newer app is neither seeded nor written to', async () => {
+    const local = await newDb()
+    const backend = newBackend()
+    await setRemote(backend, await remoteWithTag(), { migrationVersion: 99 })
+    const seed = vi.fn(seedIn('Europe/Berlin'))
+
+    const outcome = await runSync(local, device(backend, { seedSettings: seed }))
+
+    expect(outcome.decision).toBe('aborted-app-outdated')
+    expect(seed).not.toHaveBeenCalled()
+    expect(await homeZoneRows(local)).toEqual([])
+  })
+
+  it('TZ-16.5 row 17: two devices that first sync in one race, the second losing the compare-and-swap, end on the same zone', async () => {
+    const a = await newDb()
+    const b = await newDb()
+    const backend = newBackend()
+    const depsA = device(backend, { seedSettings: seedIn('Europe/Berlin') }, 'dev-A')
+    // B's first upload is attempted after A's has landed: it loses and retries.
+    let raced = false
+    const racing: SyncBackend = {
+      remoteId: backend.remoteId,
+      getMetadata: () => backend.getMetadata(),
+      downloadDatabase: () => backend.downloadDatabase(),
+      hashDatabase: (db) => backend.hashDatabase(db),
+      tryUpload: async (db, meta, expected) => {
+        if (!raced) {
+          raced = true
+          await runSync(a, depsA)
+        }
+        return backend.tryUpload(db, meta, expected)
+      },
+    }
+
+    const onB = await runSync(b, device(racing, { seedSettings: seedIn('Asia/Tbilisi') }, 'dev-B'))
+    expect(raced).toBe(true)
+    expect(onB.uploaded).toBe(true)
+    await runSync(a, depsA)
+
+    const zoneA = await zoneOf(a)
+    const zoneB = await zoneOf(b)
+    expect(zoneA).toEqual(zoneB)
+    expect(['Europe/Berlin', 'Asia/Tbilisi']).toContain(zoneA!.value)
+    expect(await hashDatabase(a)).toBe(await hashDatabase(b))
+  })
+
+  it('TZ-16.5 row 20: without seedSettings nothing is seeded in any branch', async () => {
+    const local = await newDb()
+    const backend = newBackend()
+    const d = device(backend)
+    expect((await runSync(local, d)).decision).toBe('first-sync-upload')
+    expect((await runSync(local, d)).decision).toBe('none')
+    await seedTag(local, {
+      id: 'later',
+      name: 'Later',
+      created: '2026-05-23T00:00:00.000Z',
+      updated: '2026-05-23T00:00:00.000Z',
+    })
+    expect((await runSync(local, d)).decision).toBe('upload-local')
+    await setRemote(backend, await remoteWithTag())
+    expect((await runSync(local, d)).decision).toBe('merge')
+    expect(await homeZoneRows(local)).toEqual([])
+    const remote = await backend.downloadDatabase()
+    opened.push(remote)
+    expect(await homeZoneRows(remote)).toEqual([])
   })
 })

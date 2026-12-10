@@ -177,6 +177,15 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
   ],
 
+  synced_settings: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'key', sqlType: 'TEXT', nullable: false },
+    { name: 'value', sqlType: 'TEXT', nullable: false },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
   account_groupings: [
     { name: 'id', sqlType: 'TEXT', nullable: true },
     { name: 'name', sqlType: 'TEXT', nullable: false },

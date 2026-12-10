@@ -63,8 +63,10 @@ describe('migration 010: the import tables', () => {
     )
     // The review in progress lives in the staging database (stagingSchema.spec.ts).
     expect(tables.map((t) => t.name)).toEqual(['import_lines', 'import_rules'])
-    const [version] = await db.exec<{ v: number }>('SELECT MAX(version) AS v FROM migrations')
-    expect(version!.v).toBe(10)
+    const versions = await db.exec<{ version: number }>(
+      'SELECT version FROM migrations WHERE version = 10',
+    )
+    expect(versions).toEqual([{ version: 10 }])
   })
 
   it('indexes the lines by key, by bank text, by transaction and by account and moment', async () => {
