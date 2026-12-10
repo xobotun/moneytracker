@@ -92,7 +92,7 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
    - Behaviour that is built but in no doc gets a story marked with source `app`.
    - Then the `[gap]` and `[conflict]` markers are triaged. Most gaps found from the docs alone will be answered by the app. Only the business-logic ones that stay open go on Pavel's calls page, following the global calls rules.
 3. **Rule IDs in tests, and journey tests (built by the stories build, 2026-12-10; docs/plans/2026-12-10-stories-build-design.md §3.1 to §3.5).**
-   - Built: `npm run stories:coverage`, the journey helper `src/test-utils/journey.ts` with `src/journeys/`, and the rule in CLAUDE.md that a test names its ID. The existing tests get their IDs area by area (design §3.1): ACCT and TZ first, the other areas as tasks touch them, so most rules still show as unnamed in the matrix.
+   - Built: `npm run stories:coverage`, the journey helper `src/test-utils/journey.ts` with `src/journeys/`, and the rule in CLAUDE.md that a test names its ID. The existing tests of ACCT and TZ are tagged (G1, G2; as of 2026-12-10 `npm run stories:coverage` shows ACCT 84 of 90 live rules named and TZ 73 of 80); the other areas get IDs as tasks touch them, so most of their rules still show as unnamed.
    - Tests that check a rule name its ID (`describe('ACCT-07 …')` or `it('ACCT-07.1 …')`), and a script builds the rule-to-test matrix from the names: uncovered rules, and tests naming a retired or unknown ID.
    - New journey tests mount a page over a real in-memory database and drive it step by step through shared helpers, checking what the user sees. That is the level where most escaped bugs lived.
 4. **Noticing behaviour changes (built by the stories build, 2026-12-10; design §3.4).**
