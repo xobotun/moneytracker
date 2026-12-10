@@ -787,8 +787,9 @@ test('THG-01.1 opens the page', async ({ page }) => {
   })
 
   it("Playwright's test.info().skip() and test.fail() count", () => {
+    // One repository: each write replaces the last, and the check compares the working tree with main.
+    const root = repo({ 'e2e/home.spec.ts': E2E })
     for (const call of ["test.info().skip(true, 'later')", 'test.fail()']) {
-      const root = repo({ 'e2e/home.spec.ts': E2E })
       write(root, { 'e2e/home.spec.ts': E2E.replace(FIRST, `${FIRST}  ${call}\n`) })
       expectNeeds(root, ['THG-01.1'], 'modified')
     }
@@ -828,21 +829,20 @@ test('THG-01.5 opens the settings', async ({ page }) => {
   const ALL = ['THG-01.1', 'THG-01.2', 'THG-01.5']
 
   it('row 31: a title-less test.skip, test.fixme or test.fail added at the file level counts for every tagged test of the file', () => {
+    const root = repo({ 'e2e/pw.spec.ts': PW })
     for (const call of ["test.skip(({ isMobile }) => isMobile, 'phones later')", "test.skip(true, 'later')", 'test.fixme()', 'test.fail()']) {
-      const root = repo({ 'e2e/pw.spec.ts': PW })
       write(root, { 'e2e/pw.spec.ts': PW.replace(IMPORT, `${IMPORT}\n${call}\n`) })
       expectNeeds(root, ALL, 'modified')
     }
   })
 
   it('row 32: a test.skip() or test.skip(condition, …) added in a test.describe counts for its tagged tests, also those above it', () => {
+    const root = repo({ 'e2e/pw.spec.ts': PW })
     for (const call of ['test.skip()', "test.skip(process.env.CI === 'true', 'later')"]) {
-      const root = repo({ 'e2e/pw.spec.ts': PW })
       write(root, { 'e2e/pw.spec.ts': PW.replace('  })\n})\n', `  })\n  ${call}\n})\n`) })
       expectNeeds(root, ['THG-01.1', 'THG-01.2'], 'modified')
     }
     // A tagged test wrapped in a new describe that starts with a bare test.skip() (R1's probe 12).
-    const root = repo({ 'e2e/pw.spec.ts': PW })
     write(root, {
       'e2e/pw.spec.ts': PW.replace("test('THG-01.5", "test.describe('later', () => {\ntest.skip()\ntest('THG-01.5").replace(/\}\)\n$/, '})\n})\n'),
     })
@@ -850,8 +850,8 @@ test('THG-01.5 opens the settings', async ({ page }) => {
   })
 
   it('row 33: test.describe becoming test.describe.skip or test.describe.fixme counts for its tagged tests', () => {
+    const root = repo({ 'e2e/pw.spec.ts': PW })
     for (const to of ['test.describe.skip', 'test.describe.fixme']) {
-      const root = repo({ 'e2e/pw.spec.ts': PW })
       write(root, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${to}('group', () => {\n`) })
       expectNeeds(root, ['THG-01.1', 'THG-01.2'], 'modified')
     }
@@ -874,9 +874,8 @@ test('THG-01.5 opens the settings', async ({ page }) => {
     write(pw, { 'e2e/pw.spec.ts': PW.replace("    await page.goto('/')\n", "    await page.goto('/')\n    test.skip()\n") })
     expectNeeds(pw, ['THG-01.1', 'THG-01.2'], 'hook')
     // A new hook holding a skip call counts too.
-    const added = repo({ 'e2e/pw.spec.ts': PW })
-    write(added, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${GROUP}  test.beforeAll(() => {\n    test.fixme()\n  })\n`) })
-    expectNeeds(added, ['THG-01.1', 'THG-01.2'], 'hook')
+    write(pw, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${GROUP}  test.beforeAll(() => {\n    test.fixme()\n  })\n`) })
+    expectNeeds(pw, ['THG-01.1', 'THG-01.2'], 'hook')
     const vitest = A.replace('  beforeEach(() => {\n', '  beforeEach((ctx) => {\n')
     const vt = repo({ 'src/a.spec.ts': vitest })
     write(vt, { 'src/a.spec.ts': vitest.replace('    base = 0\n', '    base = 0\n    ctx.skip()\n') })
@@ -884,12 +883,11 @@ test('THG-01.5 opens the settings', async ({ page }) => {
   })
 
   it('row 37: test.use or test.describe.configure added at the file or describe level counts for each tagged test there', () => {
-    const use = repo({ 'e2e/pw.spec.ts': PW })
-    write(use, { 'e2e/pw.spec.ts': PW.replace(IMPORT, `${IMPORT}\ntest.use({ viewport: { width: 400, height: 800 } })\n`) })
-    expectNeeds(use, ALL, 'modified')
-    const configure = repo({ 'e2e/pw.spec.ts': PW })
-    write(configure, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${GROUP}  test.describe.configure({ mode: 'serial', retries: 2 })\n`) })
-    expectNeeds(configure, ['THG-01.1', 'THG-01.2'], 'modified')
+    const root = repo({ 'e2e/pw.spec.ts': PW })
+    write(root, { 'e2e/pw.spec.ts': PW.replace(IMPORT, `${IMPORT}\ntest.use({ viewport: { width: 400, height: 800 } })\n`) })
+    expectNeeds(root, ALL, 'modified')
+    write(root, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${GROUP}  test.describe.configure({ mode: 'serial', retries: 2 })\n`) })
+    expectNeeds(root, ['THG-01.1', 'THG-01.2'], 'modified')
   })
 
   it("row 38: a line changed in a test.step charges the test's IDs, not the step title's", () => {
@@ -938,8 +936,8 @@ describe('IDs added while the body changes', { timeout: 30_000 }, () => {
   })
 
   it('row 41: a second ID added, before or after the old one, while lines are only added does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
     for (const title of ["'THG-01.1 THG-01.4 adds two numbers'", "'THG-01.4 THG-01.1 adds two numbers'"]) {
-      const root = repo({ 'src/a.spec.ts': A })
       write(root, {
         'src/a.spec.ts': A.replace(TITLE, title).replace('    expect(sum).toBe(3)\n', '    expect(sum).toBe(3)\n    expect(sum).toBeGreaterThan(2)\n'),
       })
@@ -948,14 +946,13 @@ describe('IDs added while the body changes', { timeout: 30_000 }, () => {
   })
 
   it('an ID dropped while the body changes still counts for every old ID; a reworded title is no such pairing', () => {
-    const dropped = repo({ 'src/a.spec.ts': A })
-    write(dropped, { 'src/a.spec.ts': A.replace("'THG-01.2 THG-01.3 adds three numbers'", "'THG-01.2 adds three numbers'").replace('toBe(6)', 'toBe(7)') })
-    expectNeeds(dropped, ['THG-01.2', 'THG-01.3'], 'deleted')
-    const reworded = repo({ 'src/a.spec.ts': A })
-    write(reworded, {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("'THG-01.2 THG-01.3 adds three numbers'", "'THG-01.2 adds three numbers'").replace('toBe(6)', 'toBe(7)') })
+    expectNeeds(root, ['THG-01.2', 'THG-01.3'], 'deleted')
+    write(root, {
       'src/a.spec.ts': A.replace(TITLE, "'THG-01.1 THG-01.4 sums two numbers'").replace('    expect(sum).toBe(3)\n', '    expect(sum).toBe(3)\n    expect(sum).toBeGreaterThan(2)\n'),
     })
-    expectNeeds(reworded, ['THG-01.1'], 'deleted')
+    expectNeeds(root, ['THG-01.1'], 'deleted')
   })
 })
 
@@ -967,18 +964,17 @@ describe('options that change no expectation', { timeout: 30_000 }, () => {
   const ADDING = "it('THG-01.1 adds two numbers', () => {"
 
   it("row 42: a describe's timeout, retry or repeats, added or changed, does not count", () => {
+    const root = repo({ 'src/a.spec.ts': A })
     for (const header of [
       "describe('halving', { timeout: 20_000 }, () => {",
       "describe('halving', { retry: 2, repeats: 3 }, () => {",
     ]) {
-      const root = repo({ 'src/a.spec.ts': A })
       write(root, { 'src/a.spec.ts': A.replace(HALVING, header) })
       expectNoCount(root)
     }
     // Vitest's timeout as a number after the callback.
-    const number = repo({ 'src/a.spec.ts': A })
-    write(number, { 'src/a.spec.ts': A.replace(/\}\)\n$/, '}, 20_000)\n') })
-    expectNoCount(number)
+    write(root, { 'src/a.spec.ts': A.replace(/\}\)\n$/, '}, 20_000)\n') })
+    expectNoCount(root)
     const timed = A.replace(HALVING, "describe('halving', { timeout: 10_000 }, () => {")
     const changed = repo({ 'src/a.spec.ts': timed })
     write(changed, { 'src/a.spec.ts': timed.replace('10_000', '20_000') })
@@ -986,14 +982,13 @@ describe('options that change no expectation', { timeout: 30_000 }, () => {
   })
 
   it("row 43: a tagged test's own timeout, retry or repeats, added or changed, does not count", () => {
+    const root = repo({ 'src/a.spec.ts': A })
     for (const call of ["it('THG-01.1 adds two numbers', { timeout: 5000 }, () => {", "it('THG-01.1 adds two numbers', { retry: 2, repeats: 1 }, () => {"]) {
-      const root = repo({ 'src/a.spec.ts': A })
       write(root, { 'src/a.spec.ts': A.replace(ADDING, call) })
       expectNoCount(root)
     }
-    const number = repo({ 'src/a.spec.ts': A })
-    write(number, { 'src/a.spec.ts': A.replace('    expect(sum).toBe(3)\n  })\n', '    expect(sum).toBe(3)\n  }, 5000)\n') })
-    expectNoCount(number)
+    write(root, { 'src/a.spec.ts': A.replace('    expect(sum).toBe(3)\n  })\n', '    expect(sum).toBe(3)\n  }, 5000)\n') })
+    expectNoCount(root)
     const opts = `import { expect, it } from 'vitest'
 
 it(
@@ -1014,16 +1009,16 @@ it(
   const COUNTED = ['skip: true', 'todo: true', 'only: true', 'fails: true', 'concurrent: true', 'sequential: true', '...slow']
 
   it("skip, todo, only, fails, concurrent, sequential or a spread in a describe's options counts, beside a timeout too", () => {
+    const root = repo({ 'src/a.spec.ts': A })
     for (const key of COUNTED) {
-      const root = repo({ 'src/a.spec.ts': A })
       write(root, { 'src/a.spec.ts': A.replace(HALVING, `describe('halving', { timeout: 20_000, ${key} }, () => {`) })
       expectNeeds(root, ['THG-01.5'], 'modified')
     }
   })
 
   it("skip, todo, only, fails, concurrent, sequential or a spread in a tagged test's options counts, beside a timeout too", () => {
+    const root = repo({ 'src/a.spec.ts': A })
     for (const key of COUNTED) {
-      const root = repo({ 'src/a.spec.ts': A })
       write(root, { 'src/a.spec.ts': A.replace(ADDING, `it('THG-01.1 adds two numbers', { timeout: 5000, ${key} }, () => {`) })
       expectNeeds(root, ['THG-01.1'], 'modified')
     }
@@ -1038,8 +1033,8 @@ test.describe('group', () => {
   })
 })
 `
+    const root = repo({ 'e2e/pw.spec.ts': pw })
     for (const call of ['test.slow()', 'test.describe.configure({ timeout: 20_000, retries: 2 })']) {
-      const root = repo({ 'e2e/pw.spec.ts': pw })
       write(root, { 'e2e/pw.spec.ts': pw.replace("test.describe('group', () => {\n", `test.describe('group', () => {\n  ${call}\n`) })
       expectNoCount(root)
     }

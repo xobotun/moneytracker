@@ -22,17 +22,19 @@
 // does not count when the tokens apart from the title match (TypeScript's tokens, from its parser:
 // comments and layout skipped, a string literal by its value whatever its quotes, no semicolons, no
 // comma before a closing bracket), nor when everything outside its callback's body (the callee,
-// options) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
+// options; a `timeout`, `retry` or `repeats` option, or a number argument, is left out as it changes
+// no expectation) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
 // (rows added are new checks), and the body's old trimmed lines are a subsequence of the new ones with
 // no added line starting with `return` and no skip call added (`test.skip(…)`, `test.fixme()`,
 // `test.fail()`, `test.info().skip()`, `<parameter>.skip()` such as Vitest's `ctx.skip()` or
 // Playwright's `testInfo.skip()`, a destructured `skip()`); else it counts as modified. It also counts as
 // modified when the headers of its enclosing describes change (`describe` → `describe.skip`, `.todo`,
-// `.skipIf(…)`, `.each(…)`, an options argument; `test.describe` → `test.describe.skip`, `.fixme`,
-// `.serial`; a plain `describe` or `test.describe` added or removed around it does not count), and when
-// Playwright's title-less annotations of its file and enclosing describes change (`test.skip()`,
-// `test.skip(condition, …)`, `test.fixme()`, `test.fail()`, `test.slow()`, `test.use(…)`,
-// `test.describe.configure(…)`, added, changed or removed): disabling a tagged test is a change too. A
+// `.skipIf(…)`, `.each(…)`, an options argument other than `timeout`, `retry`, `repeats`;
+// `test.describe` → `test.describe.skip`, `.fixme`, `.serial`; a plain `describe` or `test.describe`
+// added or removed around it does not count), and when Playwright's title-less annotations of its file
+// and enclosing describes change (`test.skip()`, `test.skip(condition, …)`, `test.fixme()`, `test.fail()`,
+// `test.use(…)`, `test.describe.configure(…)` but for its `timeout` and `retries`, added, changed or
+// removed; `test.slow()` does not count): disabling a tagged test is a change too. A
 // hook (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`, Vitest's or Playwright's `test.beforeEach`
 // …) of a describe holding the test, or of the file's top level, counts for it when no hook of the same
 // name that applies to the counterpart keeps all its old lines, or when the hooks that apply to it hold
@@ -547,7 +549,8 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     const newText = match.textWithoutTitle
     if (c.how !== 'retitled' && newText !== oldText && tokenKey(newText) !== tokenKey(oldText)) {
       // Lines added count as no change only inside the callback's body, and rows only added to an
-      // `.each` table; elsewhere (options) any change counts, so `skip: true` on a line of its own does.
+      // `.each` table; elsewhere (options) any change counts, so `skip: true` on a line of its own does,
+      // except a `timeout`, `retry` or `repeats` option, which `splitBody` leaves out.
       const old = splitBody(oldText)
       const now = splitBody(newText)
       const kept = tokenKey(old.rest) === tokenKey(now.rest) && keepsRows(old.rows, now.rows)
