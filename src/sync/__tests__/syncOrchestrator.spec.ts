@@ -7,7 +7,11 @@ import { seedHomeZone } from '../seedSettings'
 import { EPOCH_UTC } from '../types'
 import type { RemoteState, SyncMetadata } from '../types'
 import { changeDetectorFor, decideSync, runSync } from '../syncOrchestrator'
-import { FakeSyncBackend } from './fakes'
+import { FakeBlobTransport, FakeGitHubRemote, FakeSyncBackend } from './fakes'
+import { GitHubCsvBackend } from '../GitHubCsvBackend'
+import { SqliteBlobBackend } from '../SqliteBlobBackend'
+import { exportTableToCsvFiles } from '../csvCodec'
+import { SYNC_TABLES } from '../syncTables'
 import { readRows } from '../rows'
 import { newMigratedDb, nonEmpty, seedAccount, seedTag, seedTransaction } from './helpers'
 import type { SyncBackend } from '../SyncBackend'
@@ -951,7 +955,9 @@ describe('runSync seeds the home zone', () => {
     const onB = await runSync(b, device(racing, { seedSettings: seedIn('Asia/Tbilisi') }, 'dev-B'))
     expect(raced).toBe(true)
     expect(onB.uploaded).toBe(true)
-    await runSync(a, depsA)
+    // A seed that loses is not a conflict to report.
+    expect(onB.conflicts).toEqual([])
+    expect((await runSync(a, depsA)).conflicts).toEqual([])
 
     const zoneA = await zoneOf(a)
     const zoneB = await zoneOf(b)
@@ -979,5 +985,178 @@ describe('runSync seeds the home zone', () => {
     const remote = await backend.downloadDatabase()
     opened.push(remote)
     expect(await homeZoneRows(remote)).toEqual([])
+  })
+
+  it('TZ-16.5 row 17 (1d): a seed whose upload failed, then another device seed, is settled without a report', async () => {
+    const a = await newDb()
+    const b = await newDb()
+    const backend = newBackend()
+    let failNext = true
+    const flaky: SyncBackend = {
+      remoteId: backend.remoteId,
+      getMetadata: () => backend.getMetadata(),
+      downloadDatabase: () => backend.downloadDatabase(),
+      hashDatabase: (db) => backend.hashDatabase(db),
+      tryUpload: async (db, meta, expected) => {
+        if (failNext) {
+          failNext = false
+          throw new Error('network drop')
+        }
+        return backend.tryUpload(db, meta, expected)
+      },
+    }
+    const depsB = device(flaky, { seedSettings: seedIn('Asia/Tbilisi') }, 'dev-B')
+    await expect(runSync(b, depsB)).rejects.toThrow('network drop')
+    expect(await zoneOf(b)).toEqual({ value: 'Asia/Tbilisi', seeded: true })
+    await runSync(a, device(backend, { seedSettings: seedIn('Europe/Berlin') }, 'dev-A'))
+
+    const onB = await runSync(b, depsB)
+
+    expect(onB.decision).toBe('merge')
+    expect(onB.conflicts).toEqual([])
+    expect(await zoneOf(b)).toEqual(await zoneOf(a))
+  })
+
+  it('TZ-16.5 a pick that beats a seed with a base reports no conflict', async () => {
+    const a = await newDb()
+    const b = await newDb()
+    await seedTag(a, {
+      id: 'shared',
+      name: 'Shared',
+      created: '2026-05-21T00:00:00.000Z',
+      updated: '2026-05-21T00:00:00.000Z',
+    })
+    const backend = newBackend()
+    const depsA = device(backend, {}, 'dev-A')
+    const depsB = device(backend, {}, 'dev-B')
+    await runSync(a, depsA)
+    await runSync(b, depsB)
+    await runSync(a, depsA)
+    await new SyncedSettingsRepository(b).set(HOME_ZONE, 'Asia/Tbilisi')
+    await runSync(a, { ...depsA, seedSettings: seedIn('Europe/Berlin') })
+
+    const onB = await runSync(b, depsB)
+
+    expect(onB.decision).toBe('merge')
+    expect(onB.conflicts).toEqual([])
+    expect(await zoneOf(b)).toEqual({ value: 'Asia/Tbilisi', seeded: false })
+  })
+
+  it.each([
+    ['reports no zone', undefined],
+    ['reports a zone Intl cannot use', 'Mars/Base'],
+  ])(
+    'TZ-16.2 TZ-16.5 row 5: a device that %s seeds nothing, and a first sync uploads no row',
+    async (_name, reported) => {
+      const local = await newDb()
+      const backend = newBackend()
+      const spy = vi
+        .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+        .mockReturnValue({ timeZone: reported } as Intl.ResolvedDateTimeFormatOptions)
+      try {
+        expect(await seedHomeZone(local)).toBe(false)
+        expect(await homeZoneRows(local)).toEqual([])
+        const outcome = await runSync(local, device(backend, { seedSettings: seedHomeZone }))
+        expect(outcome.decision).toBe('first-sync-upload')
+      } finally {
+        spy.mockRestore()
+      }
+      expect(await homeZoneRows(local)).toEqual([])
+      const remote = await backend.downloadDatabase()
+      opened.push(remote)
+      expect(await homeZoneRows(remote)).toEqual([])
+    },
+  )
+
+  it('TZ-16.5 row 16: on none, a remote written by a newer app is not seeded over', async () => {
+    const local = await newDb()
+    const backend = newBackend()
+    await setRemote(backend, await newDb(), { migrationVersion: CURRENT_SCHEMA + 1 })
+    const seed = vi.fn(seedIn('Europe/Berlin'))
+
+    const outcome = await runSync(local, device(backend, { seedSettings: seed }))
+
+    expect(outcome).toMatchObject({ decision: 'none', uploaded: false })
+    expect(seed).not.toHaveBeenCalled()
+    expect(await homeZoneRows(local)).toEqual([])
+    expect(backend.peekMeta()!.migrationVersion).toBe(CURRENT_SCHEMA + 1)
+  })
+
+  it('TZ-16.1 TZ-16.5 row 12: a full sync over a version-10 GitHub CSV remote migrates, merges, seeds and uploads version 11', async () => {
+    const remote = new FakeGitHubRemote()
+    const transport = () =>
+      remote.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' })
+    const src = await newDb()
+    await seedTag(src, {
+      id: 'shared',
+      name: 'Shared',
+      created: '2026-05-21T00:00:00.000Z',
+      updated: '2026-05-21T00:00:00.000Z',
+    })
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content:
+          JSON.stringify(META({ device: 'old', hash: 'sha256:old', migrationVersion: 10 })) + '\n',
+      },
+      ...(await Promise.all(
+        SYNC_TABLES.filter((t) => t.name !== 'synced_settings').map(async (t) => ({
+          path: `data/${t.name}-0001.csv`,
+          content: (await exportTableToCsvFiles(src, t))[0]!,
+        })),
+      )),
+    ])
+    const local = await newDb()
+
+    const outcome = await runSync(
+      local,
+      device(new GitHubCsvBackend(transport()), { seedSettings: seedIn('Asia/Tbilisi') }),
+    )
+
+    expect(outcome).toMatchObject({ decision: 'merge', uploaded: true })
+    expect(await zoneOf(local)).toEqual({ value: 'Asia/Tbilisi', seeded: true })
+    const next = new GitHubCsvBackend(transport())
+    expect((await next.getMetadata())!.migrationVersion).toBe(CURRENT_SCHEMA)
+    const got = await next.downloadDatabase()
+    opened.push(got)
+    expect(await zoneOf(got)).toEqual({ value: 'Asia/Tbilisi', seeded: true })
+    expect(remote.blobAt('data/synced_settings-0001.csv')).toContain('time.homeZone')
+  })
+
+  it('TZ-16.1 row 6: a full sync over a version-10 SQLite blob keeps a local pick and uploads version 11', async () => {
+    const transport = new FakeBlobTransport()
+    const v10 = await newDb(10)
+    await seedTag(v10, {
+      id: 'shared',
+      name: 'Shared',
+      created: '2026-05-21T00:00:00.000Z',
+      updated: '2026-05-21T00:00:00.000Z',
+    })
+    expect(await readSchemaVersion(v10)).toBe(10)
+    const old = new SqliteBlobBackend(transport)
+    await old.getMetadata()
+    expect(
+      await old.tryUpload(
+        v10,
+        META({ device: 'old', hash: 'sha256:old', migrationVersion: 10 }),
+        null,
+      ),
+    ).toBe(true)
+    const local = await newDb()
+    await new SyncedSettingsRepository(local).set(HOME_ZONE, 'America/New_York')
+
+    const outcome = await runSync(
+      local,
+      device(new SqliteBlobBackend(transport), { seedSettings: seedIn('Asia/Tbilisi') }),
+    )
+
+    expect(outcome.decision).toBe('merge')
+    expect(await zoneOf(local)).toEqual({ value: 'America/New_York', seeded: false })
+    const next = new SqliteBlobBackend(transport)
+    expect((await next.getMetadata())!.migrationVersion).toBe(CURRENT_SCHEMA)
+    const got = await next.downloadDatabase()
+    opened.push(got)
+    expect(await zoneOf(got)).toEqual({ value: 'America/New_York', seeded: false })
+    expect(await got.exec("SELECT 1 FROM tags WHERE id = 'shared'")).toHaveLength(1)
   })
 })

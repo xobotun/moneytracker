@@ -4,6 +4,7 @@ import { EPOCH_UTC } from './types'
 import type { SyncBackend } from './SyncBackend'
 import { readSchemaVersion, decideSchemaAction } from './schemaVersion'
 import { mergeDatabases } from './mergeEngine'
+import { isSeedRow } from './syncColumns'
 import { baseDetector, cutoffDetector, type ChangeDetector } from './changeDetection'
 import {
   hashRows,
@@ -198,7 +199,8 @@ async function attemptSync(
   // Scenario 1 — databases already identical.
   if (decision === 'none') {
     // Neither side holds a home zone: seed one, and upload it (a seed changes the hash).
-    if (await deps.seedSettings?.(localDb)) {
+    // (Not over a remote a newer app wrote: its version would go down.)
+    if (remoteMeta.migrationVersion <= localVersion && (await deps.seedSettings?.(localDb))) {
       if (!(await upload(remoteMeta))) return CAS_MISS
       return { decision: 'none', conflicts: [], uploaded: true }
     }
@@ -229,7 +231,10 @@ async function attemptSync(
     const changes = await changeDetectorFor(localDb, source, lastKnown)
     // The merge also makes the remote's rows the base: should the upload
     // lose the race, the next attempt compares with the remote it merged.
-    const conflicts = await mergeDatabases(localDb, remoteDb, changes, source)
+    // A seed that lost loses nobody's change: settled, not reported (isSeedRow).
+    const conflicts = (await mergeDatabases(localDb, remoteDb, changes, source)).filter(
+      (c) => !isSeedRow(c.table, c.winner === 'remote' ? c.local : c.remote),
+    )
     deps.onMerged?.()
     await deps.seedSettings?.(localDb)
 
