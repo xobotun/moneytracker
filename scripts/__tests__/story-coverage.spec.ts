@@ -114,6 +114,14 @@ describe('story-coverage', () => {
     expect(run.stderr).toBe('')
   })
 
+  it("reads past Playwright's screenshot folders, which are named like their spec file", () => {
+    const root = repo({ ...SPECS, 'e2e/__screenshots__/darwin/phone/c.spec.ts/accounts.png': 'png' })
+    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    expect(run.stderr).toBe('')
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain('read 8 tests in 3 spec files; 0 dynamic titles; 0 parse errors')
+  })
+
   it('counts dynamic titles', () => {
     const c = coverage(repo({ 'src/d.spec.ts': `const n = 'x'\nit(n, () => {})` }))
     expect(c.dynamic).toEqual([{ file: 'src/d.spec.ts', line: 2 }])

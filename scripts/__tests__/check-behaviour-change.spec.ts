@@ -451,6 +451,16 @@ it('counts nothing', () => {
     expectNeeds(root, ['THG-01.1', 'THG-01.2', 'THG-01.3', 'THG-01.5'], 'deleted')
   })
 
+  it("Playwright's screenshot folders, named like their spec file, are no spec files", () => {
+    const root = repo({ 'src/a.spec.ts': A, 'e2e/looks.spec.ts': `import { test } from '@playwright/test'\n\ntest('looks', async () => {})\n` })
+    write(root, { 'e2e/__screenshots__/darwin/phone/looks.spec.ts/accounts.png': 'png' })
+    commitAll(root, 'screenshots')
+    expect(check(root).status).toBe('skipped')
+    // A spec file replaced by a folder of its name: its tagged tests are gone, and nothing throws.
+    write(root, { 'src/a.spec.ts': null, 'src/a.spec.ts/shot.png': 'png' })
+    expectNeeds(root, ['THG-01.1', 'THG-01.2', 'THG-01.3', 'THG-01.5'], 'deleted')
+  })
+
   it('the CLI takes no arguments', () => {
     const root = repo({ 'src/a.spec.ts': A })
     const run = cli(root, '--base', 'main')

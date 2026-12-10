@@ -184,9 +184,12 @@ describe('test-zones', () => {
   }, 30_000)
 
   it('--changed ignores e2e, live, samples and deleted spec files', () => {
-    const dir = repo({ 'src/gone.spec.ts': zoneSpec(true) })
+    const dir = repo({ 'src/gone.spec.ts': zoneSpec(true), 'src/folder.spec.ts': zoneSpec(true) })
     write(dir, {
       'src/gone.spec.ts': null,
+      // a spec file replaced by a folder of its name (as Playwright names its screenshot folders)
+      'src/folder.spec.ts': null,
+      'src/folder.spec.ts/shot.png': 'png',
       'e2e/x.spec.ts': zoneSpec(true),
       'src/y.live.spec.ts': zoneSpec(true),
       'src/z.samples.spec.ts': zoneSpec(true),

@@ -10,7 +10,7 @@
 // main), read in the git working tree that holds the current directory. The last line sums up.
 // Exit 1 when any zone failed, 2 on bad use.
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedFiles, diffBase, shortName, topLevel } from './lib/gitBase.mjs'
@@ -73,7 +73,8 @@ export function changedZoneFiles(root) {
   return changedFiles(root, diffBase(root).base)
     .filter((f) => /^(?:src|scripts)\//.test(f) && f.endsWith('.spec.ts'))
     .filter((f) => !f.endsWith('.live.spec.ts') && !f.endsWith('.samples.spec.ts'))
-    .filter((f) => !ZONE_INDEPENDENT.includes(f) && existsSync(join(root, f)))
+    // a file on disk: not deleted, and not replaced by a folder of its name
+    .filter((f) => !ZONE_INDEPENDENT.includes(f) && (statSync(join(root, f), { throwIfNoEntry: false })?.isFile() ?? false))
     .filter((f) => isZoneSensitive(readFileSync(join(root, f), 'utf8')))
 }
 

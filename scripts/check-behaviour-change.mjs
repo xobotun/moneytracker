@@ -34,7 +34,7 @@
 // review must), nor are constants and helper functions elsewhere in a spec file, nor an `it.each` table
 // held in a variable.
 
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -99,6 +99,14 @@ export function tokenKey(text) {
     .map((t) => `${t.kind}:${t.text}`)
     .join('\u0001')
 }
+
+/**
+ * Is there a regular file at `path`? A spec path git reports can be a folder on disk (a spec file
+ * replaced by a folder of its name, as Playwright names its screenshot folders).
+ * @param {string} path
+ * @returns {boolean}
+ */
+const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
 
 /** @param {string} text @returns {string[]} */
 const linesOf = (text) =>
@@ -203,7 +211,7 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       for (const e of read.parseErrors) result.warnings.push(`at the base ${short}: ${e}`)
       before.set(file, read)
     }
-    if (existsSync(join(root, file))) {
+    if (isFile(join(root, file))) {
       const read = readSpec(readFileSync(join(root, file), 'utf8'), file, catalogue.prefixes)
       if (read.parseErrors.length > 0) result.errors.push(...read.parseErrors)
       after.set(file, read)

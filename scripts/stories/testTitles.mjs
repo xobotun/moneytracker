@@ -43,7 +43,9 @@ export function idsAtStart(title, prefixes) {
 
 /**
  * The spec files (`*.spec.ts`) under `src/`, `scripts/` and `e2e/` of `root`, sorted, as paths
- * relative to `root`. `node_modules`, `dist` and `.claude` are skipped.
+ * relative to `root`. `node_modules`, `dist` and `.claude` are skipped. Only files count: Playwright
+ * keeps screenshots in folders named after their spec file (`e2e/__screenshots__/<platform>/<project>/
+ * looks.spec.ts/`), which are walked like any folder.
  * @param {string} root
  * @returns {string[]}
  */
@@ -62,8 +64,15 @@ export function listSpecFiles(root) {
     for (const name of names) {
       if (SKIP_DIRS.has(name)) continue
       const path = `${rel}/${name}`
-      if (name.endsWith('.spec.ts')) found.push(path)
-      else if (statSync(join(root, path)).isDirectory()) walk(path)
+      /** @type {import('node:fs').Stats} */
+      let stats
+      try {
+        stats = statSync(join(root, path))
+      } catch {
+        continue // a link to nothing
+      }
+      if (stats.isDirectory()) walk(path)
+      else if (stats.isFile() && name.endsWith('.spec.ts')) found.push(path)
     }
   }
   for (const top of ['src', 'scripts', 'e2e']) walk(top)

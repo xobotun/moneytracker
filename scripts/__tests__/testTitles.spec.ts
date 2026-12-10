@@ -204,4 +204,22 @@ describe(name, () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it("lists only files: a folder named like a spec file (Playwright's screenshots) is none", () => {
+    const root = mkdtempSync(join(tmpdir(), 'specs-'))
+    try {
+      for (const f of [
+        'e2e/looks.spec.ts',
+        'e2e/__screenshots__/darwin/phone/looks.spec.ts/accounts.png',
+        'e2e/__screenshots__/darwin/pc/looks.spec.ts/accounts.png',
+        'src/odd.spec.ts/inner.spec.ts',
+      ]) {
+        mkdirSync(dirname(join(root, f)), { recursive: true })
+        writeFileSync(join(root, f), '')
+      }
+      expect(listSpecFiles(root)).toEqual(['e2e/looks.spec.ts', 'src/odd.spec.ts/inner.spec.ts'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
