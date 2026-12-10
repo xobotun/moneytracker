@@ -330,7 +330,7 @@ Where: the review; the transaction dialog of a line
   Source: import-design §1 ("what one device imports and learns reaches the others"), §6.1, §6.2, §10.
 - **MATCH-14.11** (calc) A merchant whose automatic matching is off is not guessed from examples either: earlier lines whose transactions carry it give no merchant guess, as a name lookup finds none (MATCH-14.6). An archived merchant is also not guessed from examples (MATCH-14.5), though a name can still find it.
   Example: three earlier "Shop" lines' transactions carry the merchant Kiosk Mitte, whose automatic matching is off; the next "Shop" line gets no merchant guess from them.
-  Source: import-design §10 (item 3); TASKS "Import" ("a merchant with it off is not matched by itself"); CLAUDE.md "Tags" ("keeps one out of automatic matching when off"); stories-build-design §2.6 (2026-12-10). App (2026-12-10): the examples' merchant vote skips a merchant with `auto_match` off, `src/import/memory.ts:408-411`.
+  Source: import-design §10 (item 3); TASKS "Import" ("a merchant with it off is not matched by itself"); CLAUDE.md "Tags" ("keeps one out of automatic matching when off"); stories-build-design §2.6 (2026-12-10). App (2026-12-10): the examples' merchant vote skips a merchant with `auto_match` off, `src/import/memory.ts:410`.
 
 ## MATCH-15 Give a refund the category of what was refunded
 Money coming back for a purchase should land in that purchase's category, so it lowers that spending instead of looking like income (how a refund counts in budgets is GAUGE's).
