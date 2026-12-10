@@ -2182,6 +2182,27 @@ describe('useBudgetsStore', () => {
       expect(listed(impacts)).toEqual([['Food', '2026-10-01', 10, 0]])
     })
 
+    // Review M3: two-month periods from October make the closed October part of the running
+    // 1 Oct – 30 Nov, which counts its 10.00 € and 4 Nov's 10.00 €.
+    it('BUDGET-05.9 a definition change that makes a closed period part of the running one names that period and its total (parity)', async () => {
+      await useTransactionsStore().create(expense(EUR(10), food, '2026-10-20'))
+      await vi.waitFor(() => expect(store.transactions).toHaveLength(2))
+      const october = store.namedPeriodAt(month, '2026-10-15')!
+      const twoMonths = (d: PeriodDefinition): PeriodDefinition =>
+        ({ ...d, every: 2, anchor: '2026-10' }) as PeriodDefinition
+      const impacts = await listedThenWritten(
+        { kind: 'period', id: month, change: twoMonths, scope: 'from_this', shown: october },
+        () => store.changePeriod(month, twoMonths, 'from_this', october),
+      )
+      const [change] = impacts.find((i) => i.budget_id === foodBudget)!.periods
+      expect([change!.period.start, change!.before.value, change!.after.value]).toEqual([
+        '2026-10-01',
+        10,
+        20,
+      ])
+      expect(change!.open).toMatchObject({ start: '2026-10-01', end: '2026-11-30' })
+    })
+
     it("BUDGET-05.9 the form's settings and group in one save list what the two writes change (parity)", async () => {
       const groceries = await inTop('Groceries', '2026-10-01')
       const patch = { limit: EUR(500) }
