@@ -910,13 +910,102 @@ describe('useSyncSettings — TXLIST-17.4 the merge is announced after this tab 
   })
 })
 
-describe('useSyncSettings — TXLIST-17.4 a receiving tab follows another tab\'s sync', () => {
+describe('useSyncSettings — TXLIST-17.4 two instances, a merging tab and a receiving tab', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(announceMerge).mockReset()
+    vi.mocked(listenForMerges).mockReset()
+  })
+
+  it('TXLIST-17.4 a merge whose upload failed reaches the receiving instance with its sync error, once afterSync has settled', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const callbacks: (() => Promise<void>)[] = []
+    vi.mocked(listenForMerges).mockImplementation((cb) => {
+      callbacks.push(cb as () => Promise<void>)
+      return () => {}
+    })
+    const scope = effectScope()
+    const receiving = scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))!
+
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    backend.tryUpload = async () => {
+      throw new Error('offline')
+    }
+    const seenByReceiver: (string | undefined)[] = []
+    let afterSyncDone = false
+    const afterSync = async () => {
+      await Promise.resolve()
+      afterSyncDone = true
+    }
+    vi.mocked(announceMerge).mockImplementation(() => {
+      expect(afterSyncDone).toBe(true)
+      void callbacks[0]!().then(() => seenByReceiver.push(receiving.lastSyncError.value?.message))
+    })
+
+    await useSyncSettings({ db, backend, afterSync }).syncNow()
+    await vi.waitFor(() => expect(seenByReceiver).toHaveLength(1))
+
+    expect(seenByReceiver[0]).toBeTruthy()
+    scope.stop()
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 an upload with no merge announces nothing, with afterSync given', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const afterSync = vi.fn(async () => {})
+
+    await useSyncSettings({ db, backend, afterSync }).syncNow()
+
+    expect(backend.peekMeta()).not.toBeNull()
+    expect(announceMerge).not.toHaveBeenCalled()
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 a receiving instance that is syncing itself keeps its own last sync line', async () => {
+    const callbacks: (() => Promise<void>)[] = []
+    vi.mocked(listenForMerges).mockImplementation((cb) => {
+      callbacks.push(cb as () => Promise<void>)
+      return () => {}
+    })
+    const scope = effectScope()
+    const receiving = scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))!
+    receiving.lastSyncOutcome.value = {
+      atUtc: '2026-05-01T00:00:00.000Z',
+      decision: 'merge',
+      conflicts: 0,
+      uploaded: true,
+      nameClash: false,
+    }
+    receiving.syncing.value = true
+
+    await callbacks[0]!()
+
+    expect(receiving.lastSyncOutcome.value).not.toBeNull()
+    receiving.syncing.value = false // module-level state, shared by every instance
+    scope.stop()
+  })
+})
+
+describe("useSyncSettings — TXLIST-17.4 a receiving tab follows another tab's sync", () => {
   beforeEach(() => {
     localStorage.clear()
     vi.mocked(listenForMerges).mockClear()
   })
 
-  it('TXLIST-17.4 another tab\'s merge makes the last-known state, the sync error and the last sync line current', async () => {
+  it("TXLIST-17.4 another tab's merge makes the last-known state, the sync error and the last sync line current", async () => {
     const callbacks: (() => Promise<void>)[] = []
     vi.mocked(listenForMerges).mockImplementation((cb) => {
       callbacks.push(cb as () => Promise<void>)
@@ -935,7 +1024,12 @@ describe('useSyncSettings — TXLIST-17.4 a receiving tab follows another tab\'s
     expect(receiving.lastKnownRemoteState.value).toBeNull()
 
     // The other tab ran a sync that wrote these.
-    const state = { device: 'phone', uploadedAtUtc: '2026-06-01T00:00:00.000Z', hash: 'abc', migrationVersion: 1 }
+    const state = {
+      device: 'phone',
+      uploadedAtUtc: '2026-06-01T00:00:00.000Z',
+      hash: 'abc',
+      migrationVersion: 1,
+    }
     saveLastKnownRemoteState(state)
     saveSyncError({ atUtc: '2026-06-01T00:00:01.000Z', message: 'upload failed' })
     await callbacks[0]!()
