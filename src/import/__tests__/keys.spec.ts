@@ -6,6 +6,7 @@ import {
   DEFAULT_ZONE,
   assignOccurrences,
   chooseZone,
+  holdsInReview,
   importLineId,
   importTransactionId,
   instantOfWall,
@@ -13,6 +14,7 @@ import {
   lineAt,
   lineKeyOf,
   lookUp,
+  lookUpReview,
   pocketAccountsOf,
   rawOf,
   type KeyInput,
@@ -315,16 +317,20 @@ describe('keys', () => {
     ).toEqual({
       kind: 'new',
     })
-    // Another second, or the other sign, is another line.
-    const later = input(line({ ...near.line, started: '2026-01-28 08:03:30' }), {
-      file_id: CSV_FILE_2,
+    // Another second only proposes it (MATCH-12.14); more than 60 s away, or the other sign, is
+    // another line.
+    const at = (started: string) => {
+      const l = input(line({ ...near.line, started }), { file_id: CSV_FILE_2 })
+      const { keyed } = assignOccurrences([l])
+      return lookUp(keyed, byRef([l]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(l.ref)
+    }
+    expect(at('2026-01-28 08:03:30')).toEqual({
+      kind: 'pending_ambiguous',
+      pending: [row],
+      reverted: false,
+      reason: 'moment',
     })
-    const { keyed: lKeyed } = assignOccurrences([later])
-    expect(
-      lookUp(lKeyed, byRef([later]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(later.ref),
-    ).toEqual({
-      kind: 'new',
-    })
+    expect(at('2026-01-28 08:04:30')).toEqual({ kind: 'new' })
     const refund = completed(810)
     const { keyed: rKeyed } = assignOccurrences([refund])
     expect(
@@ -955,5 +961,434 @@ describe('a pending line completed in another source', () => {
     // Only a completed line at the hold's own second still completes it: the reverted line the
     // PDF listed was then a twin's, never pending in the CSV.
     expect(lookOne(csvDone(), rows)).toEqual({ kind: 'completes', pending: pendingRow })
+  })
+})
+
+describe('a completed line started near its pending line (MATCH-12.14)', () => {
+  // A fuel payment of −38.00 € held on 3 Mar 2026 at 07:55:12; every moment and amount is made up.
+  const held = (over: Partial<ParsedLine> = {}, account = CURRENT) =>
+    input(
+      line({
+        position: 0,
+        started: '2026-03-03 07:55:12',
+        completed: null,
+        amount: eur(-3800),
+        balance: null,
+        state: 'pending',
+        text: 'Tankstelle Nord',
+        ...over,
+      }),
+      { account_id: account },
+    )
+  /** The completed line of a later export, started at `time` on 3 Mar. */
+  const booked = (time: string, over: Partial<ParsedLine> = {}) =>
+    input(
+      line({
+        position: 5,
+        started: `2026-03-03 ${time}`,
+        completed: '2026-03-04 10:00:00',
+        amount: eur(-3800),
+        balance: eur(50000),
+        text: 'Tankstelle Nord',
+        ...over,
+      }),
+      { file_id: CSV_FILE_2 },
+    )
+  const recordOne = (i: KeyInput, over: Partial<ImportLine> = {}) =>
+    recordedAs(assignOccurrences([i]).keyed[0]!, i.line, over)
+  const lookAll = (inputs: readonly KeyInput[], rows: readonly ImportLine[]) =>
+    lookUp(assignOccurrences(inputs).keyed, byRef(inputs), rows, DEFAULT_TOLERANCES, NO_POCKETS)
+  const lookOne = (i: KeyInput, rows: readonly ImportLine[]) => lookAll([i], rows).get(i.ref)
+  const waits = (pending: ImportLine[], reason: string, reverted = false) => ({
+    kind: 'pending_ambiguous',
+    pending,
+    reverted,
+    reason,
+  })
+
+  it('MATCH-12.14 the 60 s are the matching’s same-moment window', () => {
+    expect(DEFAULT_TOLERANCES.sameMomentSeconds).toBe(60)
+  })
+
+  it('MATCH-12.14 row 1: started at the same second, it completes the pending row', () => {
+    const row = recordOne(held())
+    expect(lookOne(booked('07:55:12'), [row])).toEqual({ kind: 'completes', pending: row })
+  })
+
+  it('MATCH-12.14 row 2: started 28 s later, it waits with the pending row proposed', () => {
+    const row = recordOne(held())
+    expect(lookOne(booked('07:55:40'), [row])).toEqual(waits([row], 'moment'))
+    // Another text changes nothing: a near moment never completes by itself.
+    expect(lookOne(booked('07:55:40', { text: 'Kiosk' }), [row])).toEqual(waits([row], 'moment'))
+  })
+
+  it('MATCH-12.14 row 3: started 60 s later, it still waits', () => {
+    const row = recordOne(held())
+    expect(lookOne(booked('07:56:12'), [row])).toEqual(waits([row], 'moment'))
+  })
+
+  it('MATCH-12.14 row 4: started 61 s later, it is new', () => {
+    const row = recordOne(held())
+    expect(lookOne(booked('07:56:13'), [row])).toEqual({ kind: 'new' })
+  })
+
+  it('MATCH-12.14 row 5: started 28 s before the pending line, it waits', () => {
+    const row = recordOne(held({ started: '2026-03-03 07:55:40' }))
+    expect(lookOne(booked('07:55:12'), [row])).toEqual(waits([row], 'moment'))
+    // 61 s before is another payment.
+    expect(lookOne(booked('07:54:39'), [row])).toEqual({ kind: 'new' })
+  })
+
+  it('MATCH-12.14 row 6: two pending rows within 60 s wait together, neither proposed', () => {
+    const first = recordOne(held())
+    const second = recordOne(held({ position: 1, started: '2026-03-03 07:55:30' }))
+    expect(lookOne(booked('07:55:40'), [second, first])).toEqual(waits([first, second], 'several'))
+  })
+
+  it('MATCH-12.14 row 7: a row at the same second completes; the near row stays for another line', () => {
+    const near = recordOne(held({ started: '2026-03-03 07:55:20' }))
+    const same = recordOne(held({ position: 1, started: '2026-03-03 07:55:40' }))
+    const done = booked('07:55:40')
+    expect(lookOne(done, [near, same])).toEqual({ kind: 'completes', pending: same })
+    // A second line 15 s from the near row (and 35 s from the one taken) waits for it alone.
+    const other = booked('07:55:05', { position: 6, balance: eur(46200) })
+    const found = lookAll([done, other], [near, same])
+    expect(found.get(done.ref)).toEqual({ kind: 'completes', pending: same })
+    expect(found.get(other.ref)).toEqual(waits([near], 'moment'))
+  })
+
+  it('MATCH-12.14 row 8: two lines each 20 s from one pending row both wait, neither proposed', () => {
+    const row = recordOne(held())
+    const before = booked('07:54:52')
+    const after = booked('07:55:32', { position: 6, balance: eur(46200) })
+    const found = lookAll([before, after], [row])
+    expect(found.get(before.ref)).toEqual(waits([row], 'several'))
+    expect(found.get(after.ref)).toEqual(waits([row], 'several'))
+  })
+
+  it('MATCH-12.14 row 9: a pending row already completed is no candidate', () => {
+    const row = recordOne(held())
+    const replaced = { ...row, state: 'replaced' as const }
+    expect(lookOne(booked('07:55:40'), [replaced])).toEqual({ kind: 'new' })
+    // Completed at its own second by a line of this review: another line 18 s away is new.
+    const same = booked('07:55:12')
+    const near = booked('07:55:30', { position: 6, balance: eur(46200) })
+    const found = lookAll([same, near], [row])
+    expect(found.get(same.ref)).toEqual({ kind: 'completes', pending: row })
+    expect(found.get(near.ref)).toEqual({ kind: 'new' })
+  })
+
+  it('MATCH-12.14 row 10: within 60 s on another account, it is new', () => {
+    const row = recordOne(held({}, HOLIDAY))
+    expect(lookOne(booked('07:55:40'), [row])).toEqual({ kind: 'new' })
+  })
+
+  it('MATCH-12.14 row 11: within 60 s, an amount beyond pendingPercent is new', () => {
+    const row = recordOne(held())
+    // −42.00 € is 10.5 % from −38.00 €; −41.00 € (7.9 %) still waits.
+    expect(lookOne(booked('07:55:40', { amount: eur(-4200) }), [row])).toEqual({ kind: 'new' })
+    expect(lookOne(booked('07:55:40', { amount: eur(-4100) }), [row])).toEqual(
+      waits([row], 'moment'),
+    )
+  })
+
+  it('MATCH-12.14 row 12: within 60 s, another product is new', () => {
+    const row = recordOne(held())
+    expect(lookOne(booked('07:55:40', { product: 'Deposit' }), [row])).toEqual({ kind: 'new' })
+  })
+
+  it('MATCH-12.14 row 13: a pending row with no started time goes by its day, as before', () => {
+    const row = recordOne(
+      input(
+        pdfLine({
+          position: 0,
+          state: 'pending',
+          date: '2026-03-03',
+          amount: eur(-3800),
+          fee: eur(0),
+          balance: null,
+          text: 'Tankstelle Nord',
+        }),
+      ),
+    )
+    expect(lookOne(booked('07:55:40'), [row])).toEqual({ kind: 'completes', pending: row })
+  })
+
+  it('MATCH-12.14 row 14: a reverted line 30 s from a pending row waits, proposing to undo it', () => {
+    const row = recordOne(held())
+    const undone = input(
+      { ...held({ position: 3, started: '2026-03-03 07:55:42' }).line, state: 'reverted' },
+      { file_id: CSV_FILE_2 },
+    )
+    expect(lookOne(undone, [row])).toEqual(waits([row], 'moment', true))
+  })
+
+  it('MATCH-12.14 row 15: a pending row whose hold a day-only revert may be is left to its own second', () => {
+    const row = recordOne(held())
+    // The PDF lists the hold reverted, by its day only: it may be this hold's or a twin's.
+    const revertedRow = recordOne(
+      input(
+        pdfLine({
+          position: 3,
+          state: 'reverted',
+          date: '2026-03-03',
+          amount: eur(-3800),
+          fee: eur(0),
+          balance: null,
+          text: 'Tankstelle Nord',
+        }),
+      ),
+      { state: 'skipped', transaction_id: null },
+    )
+    expect(lookOne(booked('07:55:32'), [row, revertedRow])).toEqual({ kind: 'new' })
+    expect(lookOne(booked('07:55:12'), [row, revertedRow])).toEqual({
+      kind: 'completes',
+      pending: row,
+    })
+  })
+
+  it('MATCH-02.5 MATCH-12.14 a line with no time of day is never measured by its time against a pending row', () => {
+    // 01:00:00 in Berlin on 3 Mar is 00:00:00 UTC: a direct debit's synthetic time, a date only.
+    const row = recordOne(held({ started: '2026-03-03 01:00:30' }))
+    expect(lookOne(booked('01:00:00'), [row])).toEqual({ kind: 'new' })
+    // A pending row at that synthetic time is not near a line 30 s later either.
+    const dated = recordOne(held({ started: '2026-03-03 01:00:00' }))
+    expect(lookOne(booked('01:00:30'), [dated])).toEqual({ kind: 'new' })
+    // At the same synthetic second, it still completes, as before.
+    expect(lookOne(booked('01:00:00'), [dated])).toEqual({ kind: 'completes', pending: dated })
+    // An hour later, both with a time of day, it waits.
+    const timed = recordOne(held({ started: '2026-03-03 02:00:30' }))
+    expect(lookOne(booked('02:00:00'), [timed])).toEqual(waits([timed], 'moment'))
+  })
+
+  it('MATCH-12.14 a hold known to the CSV near and to the PDF by its day waits, never completes', () => {
+    // The CSV's and the PDF's pending rows of one hold, on one transaction.
+    const csvRow = recordOne(held())
+    const pdfRow = recordOne(
+      input(
+        pdfLine({
+          position: 0,
+          state: 'pending',
+          date: '2026-03-03',
+          amount: eur(-3800),
+          fee: eur(0),
+          balance: null,
+          text: 'Tankstelle Nord',
+        }),
+      ),
+      { transaction_id: csvRow.transaction_id },
+    )
+    expect(lookOne(booked('07:55:40'), [csvRow, pdfRow])).toEqual(waits([csvRow], 'moment'))
+  })
+
+  it('MATCH-12.14 a reverted and a completed line near one pending row both wait for it', () => {
+    const row = recordOne(held())
+    const undone = input(
+      { ...held({ position: 3, started: '2026-03-03 07:55:42' }).line, state: 'reverted' },
+      { file_id: CSV_FILE_2 },
+    )
+    const done = booked('07:55:40')
+    const found = lookAll([undone, done], [row])
+    expect(found.get(undone.ref)).toEqual(waits([row], 'moment', true))
+    expect(found.get(done.ref)).toEqual(waits([row], 'moment'))
+  })
+})
+
+describe('holdsInReview: a pending line and a completed line started near (MATCH-12.14)', () => {
+  const pendingIn = (file: typeof CSV_FILE, started: string) =>
+    input(
+      line({
+        position: 0,
+        started,
+        completed: null,
+        amount: eur(-3800),
+        balance: null,
+        state: 'pending',
+        text: 'Tankstelle Nord',
+      }),
+      { file_id: file },
+    )
+  const completedIn = (file: typeof CSV_FILE, started: string) =>
+    input(
+      line({
+        position: 4,
+        started,
+        completed: '2026-03-04 10:00:00',
+        amount: eur(-3800),
+        balance: eur(50000),
+        text: 'Tankstelle Nord',
+      }),
+      { file_id: file },
+    )
+  const fileOf = (ref: string) => ref.slice(0, ref.indexOf(':'))
+  const holds = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
+    const { keyed } = assignOccurrences(inputs)
+    const lines = byRef(inputs)
+    const found = lookUp(keyed, lines, recorded, DEFAULT_TOLERANCES, NO_POCKETS)
+    return holdsInReview(
+      keyed,
+      lines,
+      new Set(),
+      DEFAULT_TOLERANCES,
+      fileOf,
+      found,
+      recorded,
+      () => new Set(),
+    )
+  }
+  /** `lookUpReview` over the inputs, each file's lines and the copies of a line in other files told apart as the review tells them. */
+  const review = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
+    const { keyed, copies } = assignOccurrences(inputs)
+    const copiesIn = new Map<string, Set<string>>()
+    for (const copy of copies) {
+      const line = inputs.find((i) => i.ref === copy)!
+      const key = lineKeyOf(line.line, line.zone)
+      const keeper = keyed.find((k) => k.line_key === key && k.account_id === line.account_id)!
+      copiesIn.set(keeper.ref, (copiesIn.get(keeper.ref) ?? new Set()).add(line.file_id))
+    }
+    return lookUpReview(
+      keyed,
+      byRef(inputs),
+      recorded,
+      DEFAULT_TOLERANCES,
+      NO_POCKETS,
+      new Set(),
+      fileOf,
+      (ref) => copiesIn.get(ref) ?? new Set(),
+      () => new Set(),
+    )
+  }
+
+  it('MATCH-12.14 row 16: a staged pending line 28 s from a staged completed line waits for it', () => {
+    const pending = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const done = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const out = holds([pending, done])
+    expect(out.maybe.get(pending.ref)).toEqual([{ ref: done.ref }])
+    expect(out.held.size).toBe(0)
+    expect(out.replacedBy.size).toBe(0)
+    // At the same second, it is surely that line's.
+    const same = completedIn(CSV_FILE_2, '2026-03-03 07:55:12')
+    const sure = holds([pending, same])
+    expect(sure.held.get(pending.ref)).toBe(same.ref)
+    expect(sure.maybe.size).toBe(0)
+  })
+
+  it('MATCH-12.11 MATCH-12.14 a pending line 28 s from a recorded completed line waits, never recorded replaced', () => {
+    const pending = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const done = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const row = recordedAs(assignOccurrences([done]).keyed[0]!, done.line)
+    const out = holds([pending], [row])
+    expect(out.maybe.get(pending.ref)).toEqual([{ line: row }])
+    expect(out.replacedBy.size).toBe(0)
+    // At the same second, it is recorded replaced by it.
+    const same = completedIn(CSV_FILE_2, '2026-03-03 07:55:12')
+    const sameRow = recordedAs(assignOccurrences([same]).keyed[0]!, same.line)
+    expect(holds([pending], [sameRow]).replacedBy.get(pending.ref)).toBe(sameRow)
+  })
+  it('MATCH-12.9 MATCH-12.14 a completed line is no candidate for a hold its own file still lists as pending', () => {
+    // Export 2 lists the 07:55:12 hold still pending, and another payment completed 28 s later.
+    const held = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const row = recordedAs(assignOccurrences([held]).keyed[0]!, held.line)
+    const again = pendingIn(CSV_FILE_2, '2026-03-03 07:55:12')
+    const other = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { found } = review([again, other], [row])
+    expect(found.get(again.ref)).toEqual({ kind: 'seen', row })
+    expect(found.get(other.ref)).toEqual({ kind: 'new' })
+    // The rule is the 60 s window's only: at its own second the line completes it, as before.
+    const same = completedIn(CSV_FILE_2, '2026-03-03 07:55:12')
+    expect(review([again, same], [row]).found.get(same.ref)).toEqual({
+      kind: 'completes',
+      pending: row,
+    })
+    // Without its file listing the hold, the line still waits for it.
+    expect(review([other], [row]).found.get(other.ref)).toMatchObject({
+      kind: 'pending_ambiguous',
+      reason: 'moment',
+    })
+  })
+
+  it('MATCH-12.3 MATCH-12.9 a PDF listing one of two equal holds still pending leaves both to its other line, as before', () => {
+    // Two coffees of −2.80 € on 3 Mar, each recorded pending from the CSV.
+    const coffee = (position: number, started: string) =>
+      input(
+        line({
+          position,
+          started,
+          completed: null,
+          amount: eur(-280),
+          balance: null,
+          state: 'pending',
+          text: 'Coffee Bar',
+        }),
+      )
+    const rows = [coffee(0, '2026-03-03 08:00:00'), coffee(1, '2026-03-03 15:00:00')].map((i) =>
+      recordedAs(assignOccurrences([i]).keyed[0]!, i.line),
+    )
+    // A later PDF lists one of them still pending, and the other completed or reverted.
+    const pdfCoffee = (position: number, over: Partial<ParsedLine>) =>
+      input(
+        pdfLine({
+          position,
+          date: '2026-03-03',
+          amount: eur(-280),
+          fee: eur(0),
+          balance: null,
+          text: 'Coffee Bar',
+          ...over,
+        }),
+      )
+    const still = pdfCoffee(0, { state: 'pending' })
+    const booked = pdfCoffee(1, { date: '2026-03-04', balance: eur(50000) })
+    const undone = pdfCoffee(2, { state: 'reverted' })
+    const done = review([still, booked], rows).found
+    expect(done.get(still.ref)?.kind).toBe('bridged')
+    // Which hold the PDF still lists is told only by order: both stay offered, none completed.
+    expect(done.get(booked.ref)).toEqual({
+      kind: 'pending_ambiguous',
+      pending: rows,
+      reverted: false,
+      reason: 'several',
+    })
+    expect(review([still, undone], rows).found.get(undone.ref)).toEqual({
+      kind: 'pending_ambiguous',
+      pending: rows,
+      reverted: true,
+      reason: 'several',
+    })
+  })
+
+  it('MATCH-12.14 a completed line that holds a staged pending line at its own second proposes no row near it', () => {
+    const recordedHold = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const row = recordedAs(assignOccurrences([recordedHold]).keyed[0]!, recordedHold.line)
+    // Export 1, left staged: a pending line at 07:55:40; export 2: its completed line.
+    const staged = pendingIn(CSV_FILE, '2026-03-03 07:55:40')
+    const done = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { found, holds: out } = review([staged, done], [row])
+    expect(out.held.get(staged.ref)).toBe(done.ref)
+    expect(found.get(done.ref)).toEqual({ kind: 'new' })
+    // Without the staged pending line, it waits for the recorded row near it.
+    expect(review([done], [row]).found.get(done.ref)).toMatchObject({ reason: 'moment' })
+  })
+
+  it('MATCH-12.9 MATCH-12.14 a staged pending line whose copy sits in the completed line’s file is not waiting for it', () => {
+    // Export 1: payment 1 pending. Export 2: payment 1 still pending, payment 2 completed 28 s later.
+    const first = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const copy = input({ ...first.line, position: 1 }, { file_id: CSV_FILE_2 })
+    const second = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { holds: out } = review([first, copy, second])
+    expect(out.maybe.size).toBe(0)
+    expect(out.held.size).toBe(0)
+    // Without the copy, payment 1 waits for the near line.
+    expect(review([first, second]).holds.maybe.get(first.ref)).toEqual([{ ref: second.ref }])
+  })
+
+  it('MATCH-12.14 a staged pending line is not near a completed line that completes a recorded row at its own second', () => {
+    const recordedHold = pendingIn(CSV_FILE, '2026-03-03 07:55:40')
+    const row = recordedAs(assignOccurrences([recordedHold]).keyed[0]!, recordedHold.line)
+    const staged = input({ ...pendingIn(CSV_FILE, '2026-03-03 07:55:12').line, position: 2 })
+    const done = completedIn(CSV_FILE_2, '2026-03-03 07:55:40')
+    const { found, holds: out } = review([staged, done], [row])
+    expect(found.get(done.ref)).toEqual({ kind: 'completes', pending: row })
+    expect(out.maybe.size).toBe(0)
   })
 })
