@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
 
 /** 14 Nov 2026, 12:00 in Berlin (11:00 UTC): the fixed "now" of every journey. */
 export const NOW = new Date('2026-11-14T11:00:00Z')
@@ -112,7 +112,7 @@ async function addEntry(page: Page, kind: 'Expense' | 'Income', input: EntryInpu
   // One run in four on a loaded machine lost the typed text to the autocomplete: type again.
   await expect(async () => {
     await dialog.getByRole('combobox', { name: 'Category' }).fill(category)
-    await page.getByRole('option', { name: new RegExp(category) }).click({ timeout: 4000 })
+    await page.getByRole('option', { name: new RegExp(`^(Create “)?${category}(”|,|$)`) }).click({ timeout: 4000 })
   }).toPass({ timeout: 30_000 })
   if (input.day !== undefined) {
     // A phone shows the date and time fields only after the When chip is pressed.
@@ -130,3 +130,47 @@ export const addExpense = (page: Page, input: EntryInput) => addEntry(page, 'Exp
 
 /** Adds an income the same way: a new account starts at zero (ACCT-03.2), so this puts money on it. */
 export const addIncome = (page: Page, input: EntryInput) => addEntry(page, 'Income', input)
+
+/** A GET to `api.github.com` that the stub received, for a journey to look at. */
+export interface StubbedGitHubRequest {
+  method: string
+  path: string
+}
+
+/**
+ * Makes the GitHub sync provider answer as an empty repository would, with no network: routes
+ * `api.github.com` on the context (so every tab of it), answering the branch as missing, and a
+ * blob, tree, commit and branch creation as made. Returns the requests it has seen, in order.
+ * Pair it with `selectStubGitHub` on the Settings page, which types invented credentials.
+ */
+export async function useStubGitHub(context: BrowserContext): Promise<StubbedGitHubRequest[]> {
+  const seen: StubbedGitHubRequest[] = []
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': '*',
+    'access-control-allow-methods': '*',
+    'content-type': 'application/json',
+  }
+  await context.route('https://api.github.com/**', async (route) => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    const { pathname } = new URL(request.url())
+    seen.push({ method: request.method(), path: pathname })
+    const json = (status: number, body: unknown) =>
+      route.fulfill({ status, headers: cors, body: JSON.stringify(body) })
+    if (request.method() === 'GET') return json(404, { message: 'Not Found' }) // no branch yet
+    // POST blobs, trees, commits and refs: each is made, with an invented sha.
+    return json(201, { sha: '0123456789abcdef0123456789abcdef01234567' })
+  })
+  return seen
+}
+
+/** Goes to Settings, picks GitHub and types invented credentials (the stub answers for them). */
+export async function selectStubGitHub(page: Page): Promise<void> {
+  await page.goto('/settings') // a phone has no Settings link in its menu, only in the header
+  await page.getByLabel('GitHub', { exact: true }).check()
+  await page.getByLabel('Repository').fill('example/stub-data')
+  await page.getByLabel('Repository').blur()
+  await page.getByLabel('Token (PAT)').fill('stub-token-not-real')
+  await page.getByLabel('Token (PAT)').blur()
+}
