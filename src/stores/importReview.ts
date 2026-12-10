@@ -633,10 +633,11 @@ export const useImportStore = defineStore('import', () => {
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
   const takenTwice = shallowRef<RowTakenTwice | null>(null)
   /**
-   * The last commit that failed (STAGE-16.10): its stamp, how many of its lines the batches written
-   * before the failure took (`written`) and how many it planned (`planned`), the counts its error
-   * words (`failureWords`). The page offers that Import's Undo beside the error while `stamp` is
-   * `undoStamp` and `written` is above 0. The next commit clears it.
+   * The last Import (Import selected, Import all as is) that failed (STAGE-16.10): its stamp, how
+   * many of its lines the batches written before the failure took (`written`) and how many it
+   * planned (`planned`), the counts its error words (`failureWords`). The page offers that Import's
+   * Undo beside the error while `stamp` is `undoStamp` and `written` is above 0. The next commit of
+   * any kind clears it.
    */
   const lastFailure = shallowRef<{ stamp: string; written: number; planned: number } | null>(null)
   /**
@@ -1496,7 +1497,10 @@ export const useImportStore = defineStore('import', () => {
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
       say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
-      lastFailure.value = { stamp, written: writtenRefs.length, planned: committed.length }
+      // An Import's (Import selected, Import all as is): Save now says its failure in the dialog,
+      // and Ignore selected imported nothing.
+      if (o.scope === 'review')
+        lastFailure.value = { stamp, written: writtenRefs.length, planned: committed.length }
       throw failed
     }
 
@@ -1845,35 +1849,41 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * The edits Remove file of `id` hands on (STAGE-06.9): for each review line of the file shown
-   * alone with an edit of its own made for it, or one carried to it, that edit, onto each line of
-   * another file shown as it that holds no edit of its own, as an edit made for lines no longer
-   * staged (`edit_refs: []`). The review then makes the line that becomes the shown one wait
-   * (`inheritedEdit`); the empty `edit_refs` names no removed line, so neither this removal nor
-   * Undo's restore takes it out as made with a line gone (`withoutKeptEdit`).
+   * The edits Remove file of `id` hands on (STAGE-06.9), each as an edit made for lines no longer
+   * staged (`edit_refs: []`), onto a line that holds no edit of its own:
+   * - a review line of the file shown alone with an edit of its own made for it, or one carried to
+   *   it: its edit, onto each line of another file shown as it;
+   * - a review line of another file that takes over the edit of a line of the file
+   *   (`inheritedEdit`: the pending line of its hold, its copy): that edit, onto the line itself.
+   * The review then makes the line shown in the end wait (`inheritedEdit`); the empty `edit_refs`
+   * names no removed line, so neither this removal nor Undo's restore takes it out as made with a
+   * line gone (`withoutKeptEdit`).
    */
   function carriedOnRemoval(id: UUID): ChoiceUpdate[] {
     const r = review.value
     if (r === null) return []
     const inFile = (ref: string) => stagedByRef.get(ref)?.file_id === id
+    const carry = (ref: string, edit: KeptEdit): ChoiceUpdate => ({
+      ref,
+      update: (now) =>
+        now?.edit !== undefined && now.edit_refs?.length !== 0
+          ? now
+          : withChoice(now, { edit, edit_refs: [] }),
+    })
     const out: ChoiceUpdate[] = []
     for (const l of r.lines) {
-      if (!inFile(l.ref) || l.refs.length !== 1) continue
+      if (l.refs.length !== 1) continue
+      if (!inFile(l.ref)) {
+        const inherited = inheritedEdit(l, choiceOf)
+        if (inherited !== null && inFile(inherited.from)) out.push(carry(l.ref, inherited.edit))
+        continue
+      }
       const own = choiceOf(l.ref)
       const edit =
         keptEditFor(own, l.ref, l.refs) ??
         (own?.edit_refs?.length === 0 ? own.edit : undefined)
       if (edit === undefined) continue
-      for (const ref of l.merged) {
-        if (inFile(ref)) continue
-        out.push({
-          ref,
-          update: (now) =>
-            now?.edit !== undefined && now.edit_refs?.length !== 0
-              ? now
-              : withChoice(now, { edit, edit_refs: [] }),
-        })
-      }
+      for (const ref of l.merged) if (!inFile(ref)) out.push(carry(ref, edit))
     }
     return out
   }

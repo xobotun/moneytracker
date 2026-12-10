@@ -3040,6 +3040,42 @@ describe('buildReview: a kept edit when another line becomes the shown one (STAG
     )
   })
 
+  it('STAGE-06.9 a staged pending line with a kept edit whose completed line is recorded asks before it is recorded replaced', () => {
+    // The completed line was imported earlier (another export, another device): its row exists.
+    const [row] = recorded([{ line: done, account: REVOLUT }])
+    const t = expense(-1234, started, { id: row!.transaction_id!, transaction_at_source: 'bank' })
+    const base = { recorded: [row!], linked: linked(t), rules }
+    const edited = { edit: pendingEdit(), edit_refs: [pendingRef], ticked: true }
+    const waiting = lineOf(build({ ...base, lines: [staged(CSV_FILE, pending, edited)] }), pendingRef)
+    expect(waiting).toMatchObject({
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      ticked: false,
+      bridged: false,
+      proposal: null,
+      recorded: row,
+    })
+    expect(waiting.why).toBe(
+      'Pending at the bank; its completed line was imported earlier, and you kept an edit of this line: update it with the completed line (your edit is not used), or keep it as a transaction of its own?',
+    )
+    expect(waiting.choices).toEqual([update, { kind: 'separate' }, { kind: 'ignore' }])
+    // Update it: recorded replaced by the completed line, as a line with no edit is.
+    const replaced = lineOf(
+      build({
+        ...base,
+        lines: [staged(CSV_FILE, pending, { ...edited, decision: update })],
+      }),
+      pendingRef,
+    )
+    expect(replaced).toMatchObject({
+      group: 'seen',
+      bridged: true,
+      ticked: true,
+      proposal: { action: 'replace', transaction_id: t.id, line_id: row!.id },
+    })
+  })
+
   it('STAGE-06.9 an edit the pending line kept for other lines is dropped as today (R5), and the completed line does not wait', () => {
     const other = csv(1, '2026-11-20 19:00:00', -500, 'Lidl')
     const otherRef = refOf(CSV_FILE, other)

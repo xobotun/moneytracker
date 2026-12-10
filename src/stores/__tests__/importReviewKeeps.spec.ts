@@ -374,6 +374,40 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     expect(h.store.staged).toEqual([])
   })
 
+  it('STAGE-06.9 removing the file of the line that holds the edit keeps the waiting line asking', async () => {
+    await lidlInGroceries()
+    const first = await dropAnswered(
+      csv(lidl('-12.40', { State: 'PENDING', 'Completed Date': '', Balance: '' })),
+      'pending.csv',
+    )
+    const pending = `${first.id}:0`
+    await h.store.keep(
+      pending,
+      h.editOf(h.lineOf(pending), h.ids.household, { description__user: 'mine' }),
+      { applyToOthers: false, always: false },
+    )
+    const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
+    const done = `${second.id}:0`
+    expect(h.lineOf(done)).toMatchObject({ merged: [pending], reason: 'pending_edited' })
+
+    // The pending export goes, with the line the edit was kept on: the completed line still asks.
+    await h.store.removeFile(first.id)
+    expect(h.lineOf(done)).toMatchObject({
+      ref: done,
+      merged: [],
+      group: 'waits',
+      reason: 'pending_edited',
+      proposal: null,
+    })
+    await h.store.decide(done, keep)
+    expect(h.lineOf(done)).toMatchObject({
+      group: 'new',
+      proposal: {
+        input: { description__user: 'mine', categories: [{ category_id: h.ids.household }] },
+      },
+    })
+  })
+
   it('STAGE-06.9 Remove file carries the kept edit to the line’s copy, which waits; Update it takes the bank’s line', async () => {
     await lidlInGroceries()
     const first = await dropAnswered(csv(lidl('-12.34')), 'october.csv')
@@ -421,7 +455,8 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
 })
 
 describe('a failed Import and its Undo (STAGE-16.10)', () => {
-  it('STAGE-16.10 a failed commit keeps its stamp and counts, and the next commit clears them', async () => {
+  /** 302 complete Lidl lines in review: two batches of 151. */
+  async function bigReview(): Promise<void> {
     await h.store.saveRule({
       source: null,
       account_id: null,
@@ -435,17 +470,22 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     )
     const file = await h.drop(csv(...rows), 'big.csv')
     await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
-    expect(h.store.lastFailure).toBeNull()
-    // The second of the two batches is refused in the app's database.
+  }
+  /** The second of the two batches is refused in the app's database. */
+  function refuseTheSecondBatch() {
     const real = held.transactions!.writePlannedBatch.bind(held.transactions!)
     let calls = 0
-    const write = vi
-      .spyOn(held.transactions!, 'writePlannedBatch')
-      .mockImplementation(async (...args) => {
-        calls += 1
-        if (calls === 2) throw new Error('disk full')
-        return real(...args)
-      })
+    return vi.spyOn(held.transactions!, 'writePlannedBatch').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('disk full')
+      return real(...args)
+    })
+  }
+
+  it('STAGE-16.10 a failed commit keeps its stamp and counts, and the next commit clears them', async () => {
+    await bigReview()
+    expect(h.store.lastFailure).toBeNull()
+    const write = refuseTheSecondBatch()
     h.tick()
     await expect(h.store.importSelected()).rejects.toThrow('disk full')
     expect(h.store.undoStamp).not.toBeNull()
@@ -455,6 +495,15 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     write.mockRestore()
     h.tick()
     await h.store.importSelected()
+    expect(h.store.lastFailure).toBeNull()
+  })
+
+  it('STAGE-16.10 a failed Ignore selected is no Import to undo beside its error', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.ignoreSelected()).rejects.toThrow('disk full')
+    expect(h.store.error).toContain('151 lines of 302')
     expect(h.store.lastFailure).toBeNull()
   })
 })

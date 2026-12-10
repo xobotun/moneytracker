@@ -1184,6 +1184,33 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    */
   function replacedLine(ref: string, row: ImportLine) {
     const candidates = keys.maybeHeld.get(ref)
+    const d = choiceOf(ref)?.decision
+    // Pavel kept an edit of this line, paired by the app with a completed line recorded since:
+    // recorded replaced, the edit would go unused without a word (STAGE-06.9). It waits, locked,
+    // until he says: "Update it" records it with its completed line, as a line with no edit is;
+    // "Two separate transactions" keeps his edit as a transaction of its own.
+    const answered = d?.kind === 'update_pending' && d.overwrite
+    if (candidates === undefined && editOf(ref) !== undefined && !answered) {
+      push(
+        make(ref, {
+          group: 'waits',
+          reason: 'pending_edited',
+          locked: true,
+          recorded: row,
+          why:
+            (row.transaction_id === null
+              ? 'Pending at the bank; its completed line was ignored earlier'
+              : 'Pending at the bank; its completed line was imported earlier') +
+            ', and you kept an edit of this line: update it with the completed line (your edit is not used), or keep it as a transaction of its own?',
+          choices: [
+            { kind: 'update_pending', overwrite: true },
+            { kind: 'separate' },
+            { kind: 'ignore' },
+          ],
+        }),
+      )
+      return
+    }
     push(
       make(ref, {
         group: 'seen',
@@ -1199,7 +1226,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           : [{ kind: 'separate' }, { kind: 'ignore' }],
         proposal: { action: 'replace', transaction_id: row.transaction_id, line_id: row.id },
       }),
-      candidates !== undefined,
+      candidates !== undefined || answered,
     )
   }
 
