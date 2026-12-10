@@ -816,7 +816,8 @@ export interface StagedHolds {
   replacedBy: Map<string, ImportLine>
   /**
    * A staged pending line, not recorded → the completed lines, staged or recorded, that may be
-   * its hold's, none surely (several want it, or the one that does has another text): it waits.
+   * its hold's, none surely (several want it, or the one that does has another text or started
+   * near it, not at its second: MATCH-12.14): it waits.
    */
   maybe: Map<string, HoldCandidate[]>
 }

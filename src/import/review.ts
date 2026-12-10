@@ -1797,7 +1797,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * `null`, so that a pair added to a row only on its evidence, beyond the add window, settles
    * with the pairs that look within `transferDays`, after those within the window took their rows.
    */
-  const pairMatchOf = (pair: Pair, evidence: Pair['evidence'] | null = pair.evidence): MatchResult =>
+  const pairMatchOf = (
+    pair: Pair,
+    evidence: Pair['evidence'] | null = pair.evidence,
+  ): MatchResult =>
     matchPair(
       matchLineOf(pair.out),
       matchLineOf(pair.in),
