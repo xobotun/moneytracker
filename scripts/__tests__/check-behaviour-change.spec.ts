@@ -666,11 +666,26 @@ it(
     expectNeeds(skipped, ['THG-01.5'], 'modified')
   })
 
-  it('a case added to a tagged it.each table counts: only lines added inside the callback are exempt', () => {
-    const each = `import { expect, it } from 'vitest'\n\nit.each([\n  [1, 2],\n  [2, 4],\n])('THG-01.6 doubles %i', (n, twice) => {\n  expect(n * 2).toBe(twice)\n})\n`
-    const root = repo({ 'src/each.spec.ts': each })
-    write(root, { 'src/each.spec.ts': each.replace('  [2, 4],\n', '  [2, 4],\n  [3, 6],\n') })
+  // Manager's ruling (fix round 1): a row added to a tagged .each table adds a check and needs no
+  // record; a row changed or removed does, like any other change to a tagged expectation.
+  const EACH = `import { expect, it, test } from 'vitest'\n\nit.each([\n  [1, 2],\n  [2, 4],\n])('THG-01.6 doubles %i', (n, twice) => {\n  expect(n * 2).toBe(twice)\n})\n\ntest.each([\n  [4, 2],\n  [6, 3],\n])('THG-01.5 halves %i', (n, half) => {\n  expect(n / 2).toBe(half)\n})\n`
+
+  it('a row added to a tagged it.each table needs no record', () => {
+    const root = repo({ 'src/each.spec.ts': EACH })
+    write(root, { 'src/each.spec.ts': EACH.replace('  [2, 4],\n', '  [2, 4],\n  [3, 6],\n') })
+    expectNoCount(root)
+  })
+
+  it('a row whose values change in a tagged it.each table needs a record', () => {
+    const root = repo({ 'src/each.spec.ts': EACH })
+    write(root, { 'src/each.spec.ts': EACH.replace('  [2, 4],\n', '  [2, 5],\n') })
     expectNeeds(root, ['THG-01.6'], 'modified')
+  })
+
+  it('a row removed from a tagged test.each table needs a record, even beside an added one', () => {
+    const root = repo({ 'src/each.spec.ts': EACH })
+    write(root, { 'src/each.spec.ts': EACH.replace('  [6, 3],\n', '  [8, 4],\n') })
+    expectNeeds(root, ['THG-01.5'], 'modified')
   })
 
   it('the failure names the describe header that changed', () => {

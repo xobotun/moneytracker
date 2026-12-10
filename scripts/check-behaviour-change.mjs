@@ -20,8 +20,9 @@
 // lost an ID). With one, it does not count when the tokens match (TypeScript's tokens, from its parser:
 // comments and layout skipped, a string literal by its value whatever its quotes, no semicolons, no
 // comma before a closing bracket), nor when everything outside its callback's body (the callee, title,
-// options, an `.each` table) keeps its tokens and the body's old trimmed lines are a subsequence of the
-// new ones with no added line starting with `return`; else it counts as modified. It also counts as
+// options) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
+// (rows added are new checks), and the body's old trimmed lines are a subsequence of the new ones with
+// no added line starting with `return`; else it counts as modified. It also counts as
 // modified when the headers of its enclosing describes change (`describe` → `describe.skip`, `.todo`,
 // `.skipIf(…)`, `.each(…)`, an options argument; a plain `describe` added or removed around it does
 // not count): disabling a tagged test is a change too. A hook (`beforeEach`, `beforeAll`,
@@ -158,21 +159,64 @@ function keepsLines(oldText, newText) {
 }
 
 /**
- * A test call split into its callback's body and the rest (the callee, title, options and any
- * `.each` table, with the body replaced by `{}`). The callback is the call's last function argument;
- * with none the whole call is the rest.
+ * A test call split into its callback's body, the rows of its `.each`/`.for` table when that is an
+ * array literal (each row's token key), and the rest (the callee, title and options, with the body
+ * replaced by `{}` and the table by `[]`). The callback is the call's last function argument; with
+ * none, the body is empty. A table that is no array literal (a variable, a tagged template) stays
+ * in the rest.
  * @param {string} text a test call
- * @returns {{ rest: string, body: string }}
+ * @returns {{ rest: string, body: string, rows: string[] | null }}
  */
 export function splitBody(text) {
   const sf = ts.createSourceFile('call.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const first = sf.statements[0]
   const call = first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) ? first.expression : null
+  /** @type {{ start: number, end: number, with: string }[]} the spans to cut out, in order */
+  const cuts = []
+  /** @type {string[] | null} */
+  let rows = null
+  const maker = call && ts.isCallExpression(call.expression) ? call.expression : null
+  const table = maker?.arguments[0]
+  if (
+    maker &&
+    ts.isPropertyAccessExpression(maker.expression) &&
+    (maker.expression.name.text === 'each' || maker.expression.name.text === 'for') &&
+    table &&
+    ts.isArrayLiteralExpression(table)
+  ) {
+    rows = table.elements.map((e) => tokenKey(e.getText(sf)))
+    cuts.push({ start: table.getStart(sf), end: table.getEnd(), with: '[]' })
+  }
   const fn = call ? [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a)) : undefined
-  if (!fn || !(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) return { rest: text, body: '' }
-  const start = fn.body.getStart(sf)
-  const end = fn.body.getEnd()
-  return { rest: `${text.slice(0, start)}{}${text.slice(end)}`, body: text.slice(start, end) }
+  let body = ''
+  if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
+    const start = fn.body.getStart(sf)
+    body = text.slice(start, fn.body.getEnd())
+    cuts.push({ start, end: fn.body.getEnd(), with: '{}' })
+  }
+  let rest = text
+  for (const cut of [...cuts].sort((a, b) => b.start - a.start))
+    rest = `${rest.slice(0, cut.start)}${cut.with}${rest.slice(cut.end)}`
+  return { rest, body, rows }
+}
+
+/**
+ * Does the new table keep every old row unchanged (rows added are new checks)?
+ * @param {string[] | null} oldRows
+ * @param {string[] | null} newRows
+ * @returns {boolean}
+ */
+function keepsRows(oldRows, newRows) {
+  if (oldRows === null || newRows === null) return oldRows === newRows
+  /** @type {Map<string, number>} */
+  const pool = new Map()
+  for (const r of newRows) pool.set(r, (pool.get(r) ?? 0) + 1)
+  for (const r of oldRows) {
+    const n = pool.get(r) ?? 0
+    if (n === 0) return false
+    pool.set(r, n - 1)
+  }
+  return true
 }
 
 /** A plain `describe` header: adding or removing one around a test changes nothing it runs. */
@@ -334,11 +378,12 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       continue
     }
     if (c.how !== 'retitled' && match.text !== c.test.text && tokenKey(match.text) !== tokenKey(c.test.text)) {
-      // Lines added count only inside the callback's body; outside it (options, an `.each` table)
-      // any change does, so `skip: true` on a line of its own is a change.
+      // Lines added count as no change only inside the callback's body, and rows only added to an
+      // `.each` table; elsewhere (options) any change counts, so `skip: true` on a line of its own does.
       const old = splitBody(c.test.text)
       const now = splitBody(match.text)
-      const added = tokenKey(old.rest) === tokenKey(now.rest) ? addedLines(old.body, now.body) : null
+      const kept = tokenKey(old.rest) === tokenKey(now.rest) && keepsRows(old.rows, now.rows)
+      const added = kept ? addedLines(old.body, now.body) : null
       if (added === null || added.some((l) => /^return(?![\w$])/.test(l))) {
         count('modified')
         continue
