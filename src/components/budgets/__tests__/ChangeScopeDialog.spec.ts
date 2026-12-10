@@ -211,6 +211,42 @@ describe('ChangeScopeDialog', () => {
       expect(w.emitted('confirm')).toEqual([['from_this']])
     })
 
+    it.each([
+      'Rewrite history',
+      'REWRITE HISTORY',
+      'rewrite history ',
+      ' rewrite history',
+      'rewrite  history',
+      'rewrite histor',
+    ])(
+      'BUDGET-05.9 the typed step accepts only "rewrite history" exactly, not %j',
+      async (near) => {
+        const w = await askWithImpact()
+        button('Apply').click()
+        await settle()
+        await type('rewrite-history', near)
+        expect(button('Rewrite history').disabled).toBe(true)
+        button('Rewrite history').click()
+        await settle()
+        expect(w.emitted('confirm')).toBeUndefined()
+        await type('rewrite-history', 'rewrite history')
+        expect(button('Rewrite history').disabled).toBe(false)
+      },
+    )
+
+    it('BUDGET-05.9 Back from the typed step, then Cancel, emit nothing', async () => {
+      const w = await askWithImpact()
+      button('Apply').click()
+      await settle()
+      await type('rewrite-history', 'rewrite history')
+      button('Back').click()
+      await settle()
+      expect(w.emitted('confirm')).toBeUndefined()
+      button('Cancel').click()
+      await settle()
+      expect(w.emitted('confirm')).toBeUndefined()
+    })
+
     it('BUDGET-05.9 a choice with no changes saves as picked', async () => {
       const w = await askWithImpact()
       radio('from_next').click()

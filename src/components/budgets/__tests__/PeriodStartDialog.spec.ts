@@ -127,6 +127,32 @@ describe('PeriodStartDialog', () => {
     expect(w.emitted('done')).toHaveLength(1)
   })
 
+  // Row 16 again: only "rewrite history" exactly lets the start go, and Cancel writes nothing.
+  it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
+    'BUDGET-05.9 a start that re-cuts a closed period accepts only "rewrite history" exactly, not %j; Cancel starts nothing (row 16)',
+    async (near) => {
+      await h.store.startPeriod(h.ids.month, h.ids.foodBudget, '2026-11-10')
+      const w = await h.mount(PeriodStartDialog, {
+        props: {
+          visible: true,
+          budget: h.store.budgets.find((b) => b.id === h.ids.eatingOut)!,
+          periodId: h.ids.month,
+        },
+      })
+      await onDate('2026-11-05', 'all')
+      await type('period-start-rewrite', near)
+      expect(button('Start').disabled).toBe(true)
+      button('Start').click()
+      await settle()
+      expect(starts()).toEqual([[h.ids.foodBudget, '2026-11-10']])
+      expect(w.emitted('done')).toBeUndefined()
+      button('Cancel').click()
+      await settle()
+      expect(starts()).toEqual([[h.ids.foodBudget, '2026-11-10']])
+      expect(w.emitted('done')).toBeUndefined()
+    },
+  )
+
   // Z1 fix, item 2: on a day no period of the budget holds, Start reported success and did nothing.
   it('refuses at once a day no period of the budget holds, and Start stays refused', async () => {
     h.tick()

@@ -438,9 +438,7 @@ describe('BudgetsView', () => {
       // Wide chips wrap inside the box instead of overflowing it.
       expect(rules.classList.contains('min-w-0')).toBe(true)
       expect(rules.classList.contains('flex-wrap')).toBe(true)
-      expect(
-        section('Personal').querySelector('h2')!.classList.contains('flex-1'),
-      ).toBe(true)
+      expect(section('Personal').querySelector('h2')!.classList.contains('flex-1')).toBe(true)
     }
     check()
     await enterReorder()
@@ -562,8 +560,15 @@ describe('BudgetsView', () => {
   describe('another date shows the page as it was, or will be', () => {
     /** A budget in no group that counted from 1 Sep and was archived (stopped) on `until`. */
     async function endedBudget(name: string, until: string) {
-      const s = settings({ rule: allOf(tagCondition(h.ids.food)), limit: moneyAmount(100, 0, 'EUR') })
-      const created = await h.repos.budgets.create({ name, colour: null, icon: null }, '2026-09-01', s)
+      const s = settings({
+        rule: allOf(tagCondition(h.ids.food)),
+        limit: moneyAmount(100, 0, 'EUR'),
+      })
+      const created = await h.repos.budgets.create(
+        { name, colour: null, icon: null },
+        '2026-09-01',
+        s,
+      )
       await h.repos.budgets.setArchived(created.id, true, [
         { from: '2026-09-01', value: s, follows: false },
         { from: until, value: null, follows: false },
@@ -599,10 +604,7 @@ describe('BudgetsView', () => {
       )
       await endedBudget('Old', '2026-10-01')
       await h.mount(BudgetsView, { path: '/budgets?date=2026-10-20' })
-      expect(sections()).toEqual([
-        'Personal: Work money',
-        'Household: Food, Eating out',
-      ])
+      expect(sections()).toEqual(['Personal: Work money', 'Household: Food, Eating out'])
       expect(rowNames()).not.toContain('Old')
       expect(pageText()).not.toContain('Archived budgets')
       expect(pageText()).not.toContain('start after')
@@ -1042,6 +1044,33 @@ describe('BudgetsView', () => {
         expect(weeklyWeek()).toBe(300)
       })
 
+      it('BUDGET-05.9 a group added at the bottom, with no budget below it, asks no "rewrite history"', async () => {
+        await h.mount(BudgetsView)
+        await enterReorder()
+        await addGroup('Trips')
+        await click(button('Done'))
+        expect(listedLines()).toEqual([])
+        await click(button('Apply'))
+        expect(document.getElementById('rewrite-history')).toBeNull()
+        expect(h.store.arrangement.groups.map((g) => g.group_id)).toHaveLength(3)
+        expect(weeklyWeek()).toBe(300)
+      })
+
+      it('BUDGET-05.9 the typed step of a page edit accepts only "rewrite history" exactly (row 9)', async () => {
+        await h.mount(BudgetsView)
+        const before = h.store.arrangements
+        await enterReorder()
+        await click(button('Move Food up'))
+        await click(button('Done'))
+        await click(button('Apply'))
+        for (const near of ['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite']) {
+          await type('rewrite-history', near)
+          expect(button('Rewrite history').disabled, near).toBe(true)
+        }
+        expect(h.store.arrangements).toBe(before)
+        expect(weeklyWeek()).toBe(300)
+      })
+
       it('BUDGET-05.9 Cancel on the typed step writes nothing, and from the next period on asks nothing (rows 6, 13)', async () => {
         await h.mount(BudgetsView)
         const before = h.store.arrangements
@@ -1331,4 +1360,3 @@ describe('BudgetsView opened at startup', () => {
     expect(rowNames()).toContain('Food')
   })
 })
-

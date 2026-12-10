@@ -242,7 +242,12 @@ describe('ArchiveChoiceDialog', () => {
         )
       ).id
       h.tick()
-      await h.store.arrange((a) => placeInGroup(a, weekly, h.ids.household), 'all_history', nov(), h.ids.month)
+      await h.store.arrange(
+        (a) => placeInGroup(a, weekly, h.ids.household),
+        'all_history',
+        nov(),
+        h.ids.month,
+      )
       h.tick()
       groceries = (
         await h.store.createBudget(
@@ -283,6 +288,21 @@ describe('ArchiveChoiceDialog', () => {
       expect(weeklyWeek()).toBe(300)
     })
 
+    it.each(['Rewrite history', 'rewrite history ', ' rewrite history', 'rewrite'])(
+      'BUDGET-05.9 "drop this period" accepts only "rewrite history" exactly, not %j (row 14)',
+      async (near) => {
+        await open(groceries, 'archive')
+        choice('drop_current').click()
+        await settle()
+        await type('archive-rewrite-history', near)
+        expect(button('Archive').disabled).toBe(true)
+        button('Archive').click()
+        await settle()
+        expect(h.store.budgets.find((b) => b.id === groceries)?.archived_at_utc).toBeNull()
+        expect(weeklyWeek()).toBe(0)
+      },
+    )
+
     it('BUDGET-05.9 "stop today" or "stop at the next period" archives with no question (row 15)', async () => {
       await open(groceries, 'archive')
       for (const ending of ['stop_today', 'stop_next']) {
@@ -298,7 +318,11 @@ describe('ArchiveChoiceDialog', () => {
     })
 
     it('BUDGET-05.9 unarchiving from the start of the period lists the closed week it keeps out again; from the next period asks nothing (row 17)', async () => {
-      await h.store.archive(groceries, 'drop_current', h.store.periodsOf(groceries, '2026-11-14', '2026-11-14')[0]!)
+      await h.store.archive(
+        groceries,
+        'drop_current',
+        h.store.periodsOf(groceries, '2026-11-14', '2026-11-14')[0]!,
+      )
       expect(weeklyWeek()).toBe(300)
       await open(groceries, 'unarchive')
       choice('next_start').click()

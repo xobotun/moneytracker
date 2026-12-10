@@ -272,6 +272,36 @@ describe('TagHistoryDialog', () => {
     expect(w.emitted('keep')).toEqual([[]])
   })
 
+  it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite'])(
+    'BUDGET-05.9 Keep with changes accepts only "rewrite history" exactly, not %j; Cancel emits neither (row 18)',
+    async (near) => {
+      const keepChanges: BudgetImpact[] = [
+        {
+          budget_id: leisureBudget,
+          periods: [
+            {
+              period: month('2026-11-02', '2026-11-08'),
+              currency: 'EUR',
+              before: total(10),
+              after: total(0),
+            },
+          ],
+        },
+      ]
+      vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue(keepChanges)
+      const w = await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+      await type('tag-history-confirm', near)
+      expect(button('Keep history').disabled).toBe(true)
+      button('Keep history').click()
+      await settle()
+      expect(w.emitted('keep')).toBeUndefined()
+      button('Cancel').click()
+      await settle()
+      expect(w.emitted('keep')).toBeUndefined()
+      expect(w.emitted('rewrite')).toBeUndefined()
+    },
+  )
+
   it('BUDGET-05.9 a Keep that changes no closed period needs nothing typed', async () => {
     vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue([])
     await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })

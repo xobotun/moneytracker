@@ -984,7 +984,12 @@ describe('BudgetEditDialog', () => {
         )
       ).id
       h.tick()
-      await h.store.arrange((a) => placeInGroup(a, id, h.ids.personal), 'from_this', nov(), h.ids.month)
+      await h.store.arrange(
+        (a) => placeInGroup(a, id, h.ids.personal),
+        'from_this',
+        nov(),
+        h.ids.month,
+      )
       return id
     }
 
@@ -1139,6 +1144,81 @@ describe('BudgetEditDialog', () => {
       await type('rewrite-history', 'rewrite history')
       await press('Rewrite history')
       expect(weeklyWeek()).toBe(0)
+    })
+
+    it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
+      'BUDGET-05.9 the confirmation of a start moved earlier accepts only "rewrite history" exactly, not %j (row 2)',
+      async (near) => {
+        await weeklyBelow()
+        await groceriesInPersonal('2026-11-10')
+        await moveGroceriesStart('2026-11-01')
+        await type('budget-rewrite-history', near)
+        expect(button('Save').disabled).toBe(true)
+        await press('Save')
+        expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-10')
+        expect(weeklyWeek()).toBe(300)
+      },
+    )
+
+    it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
+      'BUDGET-05.9 the confirmation of a new budget accepts only "rewrite history" exactly, not %j (row 4)',
+      async (near) => {
+        await weeklyBelow()
+        const w = await newGroceries(null)
+        await type('budget-rewrite-history', near)
+        expect(button('Save').disabled).toBe(true)
+        await press('Save')
+        expect(groceries()).toBeUndefined()
+        expect(w.emitted('saved')).toBeUndefined()
+      },
+    )
+
+    it('BUDGET-05.9 the scope question of a start moved before its period accepts only "rewrite history" exactly, and Cancel there saves nothing (rows 1, 13)', async () => {
+      await weeklyBelow()
+      await groceriesInPersonal('2026-11-14')
+      const orders = h.store.arrangements
+      await moveGroceriesStart('2026-10-01')
+      await press('Apply')
+      await type('rewrite-history', 'Rewrite history')
+      expect(button('Rewrite history').disabled).toBe(true)
+      await press('Rewrite history')
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-14')
+      expect(weeklyWeek()).toBe(300)
+      await press('Back')
+      await press('Cancel')
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-14')
+      expect(weeklyWeek()).toBe(300)
+      expect(h.store.arrangements).toBe(orders)
+    })
+
+    it('BUDGET-05.9 a Cancel at the settings question keeps the start an earlier question of the same save confirmed, and writes no settings (row 13, as the ROUTE says)', async () => {
+      await weeklyBelow()
+      const id = await groceriesInPersonal('2026-11-10')
+      const was = h.store.settingsAt(id)!.limit
+      await open(budgetOf(id))
+      await type('budget-limit', '999')
+      await press('More')
+      await type('budget-start', '2026-11-01')
+      await press('Save')
+      expect(headers()).toEqual(['Edit budget', "This changes budgets' past"])
+      await typeAndSave()
+      // The start is written; the settings question is open and nothing of it is.
+      expect(h.store.versionsOf(id)[0]!.from).toBe('2026-11-01')
+      expect(headers()[1]).toContain('Limit')
+      await press('Cancel')
+      expect(headers()).toEqual(['Edit budget'])
+      expect(h.store.settingsAt(id)!.limit).toEqual(was)
+      expect(h.store.versionsOf(id)).toHaveLength(1)
+    })
+
+    it('BUDGET-05.9 a budget moved into a group with no budget below it for it to keep money from asks no "rewrite history"', async () => {
+      // No Weekly food: Household holds the only budgets below Personal, and Food's own days
+      // overlap none of them once Eating out and Work money are left out of the rule.
+      await open(budgetOf(h.ids.workMoney))
+      await choose('budget-group', 'Household')
+      await press('Save')
+      expect(listedLines()).toEqual([])
+      expect(pageText()).not.toContain('Type rewrite history')
     })
   })
 

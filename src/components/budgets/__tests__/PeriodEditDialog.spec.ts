@@ -271,6 +271,53 @@ describe('PeriodEditDialog', () => {
     expect(w.emitted('saved')).toHaveLength(1)
   })
 
+  it.each(['Rewrite history', 'rewrite history ', 'rewrite histor'])(
+    'BUDGET-05.9 a definition change that moves a closed period accepts only "rewrite history" exactly, not %j; Back and Cancel write nothing (row 10)',
+    async (near) => {
+      await h.expense(10, h.ids.food, '2026-10-20')
+      h.store.shownDate = '2026-10-15'
+      await settle()
+      const w = await edit(periodOf(h.ids.month))
+      await typeNumber('period-day', '10')
+      button('Save').click()
+      await settle()
+      button('Apply').click()
+      await settle()
+      await type('rewrite-history', near)
+      expect(button('Rewrite history').disabled).toBe(true)
+      button('Rewrite history').click()
+      await settle()
+      expect(versionsOf(h.ids.month)).toHaveLength(1)
+      expect(w.emitted('saved')).toBeUndefined()
+      button('Back').click()
+      await settle()
+      button('Cancel').click()
+      await settle()
+      expect(versionsOf(h.ids.month)).toHaveLength(1)
+      expect(w.emitted('saved')).toBeUndefined()
+    },
+  )
+
+  it('BUDGET-05.9 the same change from the next period on lists nothing and saves with no typed step (row 6)', async () => {
+    await h.expense(10, h.ids.food, '2026-10-20')
+    h.store.shownDate = '2026-10-15'
+    await settle()
+    const w = await edit(periodOf(h.ids.month))
+    await typeNumber('period-day', '10')
+    button('Save').click()
+    await settle()
+    expect(document.querySelector('[aria-label="Budgets whose past changes"]')).not.toBeNull()
+    input('change-scope-from_next').click()
+    await settle()
+    expect(document.querySelector('[aria-label="Budgets whose past changes"]')).toBeNull()
+    button('Apply').click()
+    await settle()
+    expect(document.getElementById('rewrite-history')).toBeNull()
+    expect(versionsOf(h.ids.month).map((v) => v.from)).not.toContain('2026-10-01')
+    expect(versionsOf(h.ids.month)).toHaveLength(2)
+    expect(w.emitted('saved')).toHaveLength(1)
+  })
+
   it("counts from the named period's start, not a budget's", async () => {
     h.tick()
     const spare = await h.repos.periods.create('Own month', '2020-01-01', CALENDAR_MONTH)
