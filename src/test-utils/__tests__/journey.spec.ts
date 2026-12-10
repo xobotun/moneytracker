@@ -342,6 +342,24 @@ describe('the journey helper', { timeout: 20_000 }, () => {
       await j.back() // the detour left no entry of its own: Back reaches the page before
       expect(j.address()).toBe('/transactions')
     })
+
+    it('goTo with remount leaves and re-enters the page, also for another query; without it the page is reused', async () => {
+      j = await startJourney()
+      await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+      await j.goTo('/accounts')
+      j.see('Wallet')
+      await j.seed.account({ name: 'Savings', currency: 'EUR' })
+      await j.goTo('/accounts?view=1') // the same page with another query: reused, its stores not read again
+      j.notSee('Savings')
+      await j.goTo('/accounts?view=2', { remount: true })
+      j.see('Savings')
+      expect(j.address()).toBe('/accounts?view=2')
+      await j.seed.account({ name: 'Cash box', currency: 'EUR' })
+      await j.goTo('/accounts?view=2', { remount: true }) // the very address: as without the option
+      j.see('Cash box')
+      await j.back() // the detour left no entry of its own
+      expect(j.address()).toBe('/accounts?view=1')
+    })
   })
   describe('the Budget page and budgets across journeys', () => {
     /** A Food budget with one counted expense of 12.00 on Tue 10 Nov 2026, as a journey seeds it. */
@@ -382,6 +400,35 @@ describe('the journey helper', { timeout: 20_000 }, () => {
       expect(rows).toHaveLength(1)
       expect(rows[0]).toContain(formatMoney(moneyAmount(1200, 2, 'EUR')).replace(/\s+/g, ' '))
       expect(() => j!.rowsUnder(header.replace(/ 10/, ' 1'))).toThrow(/no day/)
+    })
+
+    it('rowsUnder searches the topmost open dialog, not the Budget page behind it', async () => {
+      j = await startJourney({ path: '/tags' })
+      const id = await seedFoodBudget(j)
+      const wallet = (await held.accounts!.list())[0]!
+      const rent = (await held.tags!.create({ kind: 'category', name: 'Rent' })).id
+      const amount = moneyAmount(500, 2, 'EUR')
+      await j.seed.transaction({
+        account_id__from: wallet.id,
+        account_id__to: null,
+        amount__from: amount,
+        amount__to: amount,
+        transaction_at: localMoment('2026-11-11T08:00:00.000+01:00', 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: rent, amount__from: amount, amount__to: amount }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      })
+      await j.goTo(`/budgets/${id}?date=2026-11-10`)
+      const counted = formatDayHeader('2026-11-10', '2026-11-14')
+      const other = formatDayHeader('2026-11-11', '2026-11-14')
+      expect(j.rowsUnder(counted)).toHaveLength(1) // no dialog: the page
+      await j.click('Count a transaction in…')
+      j.see('Count a transaction in')
+      expect(j.rowsUnder(other)).toHaveLength(1) // the dialog's list
+      expect(() => j!.rowsUnder(counted)).toThrow(/no day/) // the page's counted row is behind the dialog
     })
 
     it('a second budgets journey in one file starts with its own budget repositories', async () => {
