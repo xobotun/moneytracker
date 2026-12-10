@@ -7,7 +7,7 @@
 //
 // Whose calls count: `it`, `test`, `describe` (`suite`) and the four hooks as Vitest exports them
 // or Playwright's `test`: imported from `vitest`, `@playwright/test` or a module of the project (a
-// relative import, such as the e2e helpers' `test`), aliased, made with `<runner>.extend(…)`, or
+// relative import, such as the e2e helpers' `test`, or one through the `@/` alias), aliased, made with `<runner>.extend(…)`, or
 // used as a global (no import or declaration of the name in the file). A function, variable,
 // parameter or another package's export of that name, in the file or in a nested scope, is none.
 //
@@ -254,7 +254,7 @@ function redeclare(runners, names) {
 
 /**
  * The runners of a file's top level, by local name: the imports from `vitest`, `@playwright/test`
- * (its `test` only) or a relative module; the `<runner>.extend(…)` variables; and each runner
+ * (its `test` only) or a module of the project (relative, or `@/…`); the `<runner>.extend(…)` variables; and each runner
  * name the file neither imports nor declares (a global).
  * @param {ts.SourceFile} sf
  * @returns {Map<string, string>}
@@ -280,7 +280,9 @@ function topLevelRunners(sf) {
       imported.add(el.name.text)
       const exported = (el.propertyName ?? el.name).text
       const runner = RUNNERS.get(exported)
-      const fromRunner = from === 'vitest' || from.startsWith('.') || (from === '@playwright/test' && exported === 'test')
+      // A module of the project: a relative path, or `@/…` (the alias for `src/` in vite.config.ts and tsconfig.app.json).
+      const fromProject = from.startsWith('.') || from.startsWith('@/')
+      const fromRunner = from === 'vitest' || fromProject || (from === '@playwright/test' && exported === 'test')
       if (runner && fromRunner) runners.set(el.name.text, runner)
     }
   }

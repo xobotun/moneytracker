@@ -416,6 +416,9 @@ helpers('five', async () => {})
         ['five', 'test', []],
       ])
       expect(r.dynamic).toEqual([])
+      // A module of the project through the `@/` alias (src/) is one too; another package is not.
+      const alias = read("import { it } from '@/test-utils/runner'\nimport { test } from '@other/package'\nit('seven', () => {})\ntest('eight', () => {})\n")
+      expect(alias.tests.map((t) => t.title)).toEqual(['seven'])
       // With no import of it, test or describe, they are the runner's globals.
       expect(read("describe('d', () => {\n  it('six', () => {})\n})").tests.map((t) => t.title)).toEqual(['six'])
     })

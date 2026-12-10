@@ -222,7 +222,7 @@ No import session is running (checked 2026-12-10); these fixes run in wave 1.
     - the text and line range of the call;
     - the hooks (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`) of each enclosing `describe`;
     - the header of each enclosing `describe`: its callee with its modifiers, and the arguments besides its title and callback (`describe`, `describe.skip`, `describe.each([…])`, `describe({ timeout: 10 })`).
-  - Only Vitest's and Playwright's `it` and `test` count: imported from `vitest`, `@playwright/test` or a module of the project (`e2e/helpers.ts`), made with `.extend(…)`, or used as globals. A function, variable or parameter of that name is none (R1, 2026-12-10).
+  - Only Vitest's and Playwright's `it` and `test` count: imported from `vitest`, `@playwright/test` or a module of the project (a relative or `@/` import, such as `e2e/helpers.ts`), made with `.extend(…)`, or used as globals. A function, variable or parameter of that name is none (R1, 2026-12-10).
   - Playwright's calls are read for what they are: `test.describe` and its `.skip`, `.fixme`, `.only`, `.serial` and `.parallel` are describes; `test.beforeEach` and the other three are hooks; `test.step` is no test. A title-less `test.skip(…)`, `test.fixme()`, `test.fail()`, `test.slow()`, `test.use(…)` or `test.describe.configure(…)` at file or describe level is an annotation of every test there.
   - The suite has 4,854 `it(` and 39 `it.each(` calls; all must parse.
 - **Tests:** `scripts/__tests__/catalogue.spec.ts` and `testTitles.spec.ts`, beside the existing `check-precache.spec.ts`.
