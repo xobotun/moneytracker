@@ -162,36 +162,23 @@ function holds(period: PeriodRange, day: string): boolean {
  * into the salary's category), so that the rows between the two starts
  * changed periods. A period with none holding its start after the edit
  * counts as having counted nothing.
- *
- * `others` are other outcomes the user may pick instead (Keep history of a
- * save that also changes the income flag): a period any of them changes is
- * listed too, with the numbers of the first outcome, `after` first, that
- * changes it.
  */
-export function pastDifferences(
-  before: EngineResult,
-  after: EngineResult,
-  ...others: EngineResult[]
-): BudgetImpact[] {
-  const outcomes = [after, ...others]
+export function pastDifferences(before: EngineResult, after: EngineResult): BudgetImpact[] {
   const impacts: BudgetImpact[] = []
   for (const [budgetId, view] of before.budgets) {
-    const laters = outcomes.map((o) => o.budgets.get(budgetId)?.history ?? [])
+    const later = after.budgets.get(budgetId)?.history ?? []
     const periods: PastChange[] = []
     for (const p of view.history) {
       const currency = p.settings.currency
-      for (const later of laters) {
-        const q = later.find((v) => holds(v.period, p.period.start))
-        const afterTotal: Total = q?.by_end ?? {
-          value: 0,
-          exact: zeroMoney(currency),
-          relation: '≈',
-          missing_rates: [],
-        }
-        if (sameTotal(p.by_end, afterTotal)) continue
-        periods.push({ period: p.period, currency, before: p.by_end, after: afterTotal })
-        break
+      const q = later.find((v) => holds(v.period, p.period.start))
+      const afterTotal: Total = q?.by_end ?? {
+        value: 0,
+        exact: zeroMoney(currency),
+        relation: '≈',
+        missing_rates: [],
       }
+      if (sameTotal(p.by_end, afterTotal)) continue
+      periods.push({ period: p.period, currency, before: p.by_end, after: afterTotal })
     }
     if (periods.length > 0) impacts.push({ budget_id: budgetId, periods })
   }

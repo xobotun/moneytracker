@@ -124,7 +124,7 @@ describe('TagHistoryDialog', () => {
   async function open(
     impacts: BudgetImpact[],
     edit?: TagEdit,
-    more: { income?: IncomeEdit; canKeep?: boolean } = {},
+    more: { income?: IncomeEdit; canKeep?: boolean; twoSaves?: boolean } = {},
   ) {
     wrapper = mount(TagHistoryDialog, {
       attachTo: document.body,
@@ -352,7 +352,12 @@ describe('TagHistoryDialog', () => {
       expect(pageText()).toContain(
         'Moving “Coffee” under “Leisure” and marking it as an income category changes',
       )
-      expect(pageText()).toContain('The archived “Coffee” takes the new income flag too')
+      // Keep history is offered only when the flag where the tag is changes no closed period.
+      expect(pageText()).toContain(
+        'The archived “Coffee” takes the new income flag too, which changes no period that has ended.',
+      )
+      expect(pageText()).not.toContain('as listed above')
+      expect(pageText()).not.toContain('in two saves')
       expect(buttons()).toEqual(['Cancel', 'Rewrite history', 'Keep history'])
     })
 
@@ -369,6 +374,28 @@ describe('TagHistoryDialog', () => {
         'Moving “Coffee” under “Leisure” and marking it as an income category changes',
       )
       expect(pageText()).not.toContain('Keep history')
+      expect(pageText()).not.toContain('in two saves') // the move has no history to keep
+      expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
+      expect(button('Rewrite history').disabled).toBe(true)
+    })
+
+    it('GAUGE-02.7 a move saved with a flag that changes the past where the tag is: Rewrite or Cancel, and two saves suggested', async () => {
+      await open(
+        impacts(),
+        { kind: 'move', id: coffee, parent_id: leisure },
+        {
+          income: { kind: 'income', id: coffee, is_income: true },
+          canKeep: false,
+          twoSaves: true,
+        },
+      )
+      expect(pageText()).toContain(
+        'Moving “Coffee” under “Leisure” and marking it as an income category changes',
+      )
+      expect(pageText()).toContain(
+        'To keep the history of the move, change the parent and the income flag in two saves.',
+      )
+      expect(pageText()).not.toContain('Keep history:')
       expect(buttons()).toEqual(['Cancel', 'Rewrite history'])
       expect(button('Rewrite history').disabled).toBe(true)
     })

@@ -1769,14 +1769,15 @@ describe('the budget engine', () => {
         ['2026-07-10', 480],
         ['2026-08-10', 560],
         ['2026-09-10', 600],
-        ['2026-10-10', 300],
+        ['2026-10-10', 900],
       ]
       const s = snapshot({
         tags: TAGS,
         transactions: [...months.map(([d, u]) => spend(d, u, 'Food')), spendKzt('2026-10-12', 5000)],
       })
       // April to September: 400, 480, 500, 520, 560, 600; the median 510.
-      // (Without April the five left would give 520.)
+      // (Without April the five left would give 520; October counted at its
+      // partial 900 € instead of April, 540.)
       expect(suggestionOf(s, FOOD, null)).toEqual({ value: 510, periods: 6 })
     })
 

@@ -1544,7 +1544,9 @@ describe('TagEditDialog', () => {
       it('GAUGE-02.7 parent and flag changed together show one list', async () => {
         // A 3 € coffee refund in October: moving Coffee changes Food's July and
         // October; marking it income changes Joint card's October, which the
-        // move alone does not.
+        // move alone does not. The flag would change Food's and Joint card's
+        // October where Coffee is too, so Keep history (which keeps the flag
+        // there) is not offered: Rewrite history, typed, or Cancel.
         await refund(coffee.id, 300, '2026-10-12')
         const w = await open('category', coffee)
         await choose('tag-parent', 'Leisure')
@@ -1556,23 +1558,36 @@ describe('TagEditDialog', () => {
           'Moving “Coffee” under “Leisure” and marking it as an income category changes',
         )
         expect(listed().sort()).toEqual(['Food', 'Joint card'])
-        expect(button('Keep history')).toBeDefined() // the move's choice stays
+        expect(() => button('Keep history')).toThrow()
+        expect(pageText()).toContain(
+          'To keep the history of the move, change the parent and the income flag in two saves.',
+        )
+        expect(button('Rewrite history').disabled).toBe(true)
         button('Cancel').click()
         await settle()
         expect(await tagsRepo.findById(coffee.id)).toMatchObject({
           parent_id: food.id,
           is_income: null,
+          archived_at_utc: null,
         })
         expect(w.emitted('update:visible')).toBeUndefined()
       })
 
       it('GAUGE-02.7 parent and flag changed together, Keep history: the archived tag takes the new flag, and so does the copy', async () => {
-        await refund(coffee.id, 300, '2026-10-12')
+        // Coffee holds only July's 5 € expense: as income where it is, it changes
+        // no closed period, so Keep history stays on offer for the move.
         await open('category', coffee)
         await choose('tag-parent', 'Leisure')
         switchEl().click()
         await settle()
         await save()
+        expect(listed()).toEqual(['Food'])
+        expect(pageText()).toContain(
+          'The archived “Coffee” takes the new income flag too, which changes no period that has ended.',
+        )
+        expect(pageText()).not.toContain(
+          'To keep the history of the move, change the parent and the income flag in two saves.',
+        )
         button('Keep history').click()
         await settle()
         // As built (ruled 2026-12-10): the other changes, the flag among them,
@@ -1614,11 +1629,12 @@ describe('TagEditDialog', () => {
         expect(w.emitted('update:visible')).toEqual([[false]])
       })
 
-      it('GAUGE-02.7 parent and flag changed together list what Keep history would change too', async () => {
+      it('GAUGE-02.7 parent and flag changed together, the flag changing the past where the tag is: no Keep history, two saves suggested', async () => {
         // Bonus says "not income" under Earnings (income) and holds a 20 € refund
         // in October. Moved under Food and set to inherit: Rewrite counts it in
-        // Food (it inherits "not income" there); Keep history leaves it under
-        // Earnings, inheriting "income", which changes Joint card's October.
+        // Food (it inherits "not income" there). Keep history would leave it
+        // under Earnings, inheriting "income", which changes Joint card's
+        // October untyped: so only Rewrite history, typed, or Cancel.
         const earnings = await tagsRepo.create({
           kind: 'category',
           name: 'Earnings',
@@ -1631,14 +1647,26 @@ describe('TagEditDialog', () => {
           is_income: false,
         })
         await refund(bonus.id, 2000, '2026-10-14')
-        await open('category', bonus)
+        const w = await open('category', bonus)
         await choose('tag-parent', 'Food')
         button('Inherit the income flag').click()
         await settle()
         await save()
         expect(historyDialogs()).toHaveLength(1)
-        expect(listed().sort()).toEqual(['Food', 'Joint card'])
-        expect(button('Keep history')).toBeDefined()
+        expect(listed()).toEqual(['Food'])
+        expect(() => button('Keep history')).toThrow()
+        expect(pageText()).toContain(
+          'To keep the history of the move, change the parent and the income flag in two saves.',
+        )
+        await type('tag-history-confirm', 'rewrite history')
+        button('Rewrite history').click()
+        await settle()
+        expect(await tagsRepo.findById(bonus.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: null,
+          archived_at_utc: null,
+        })
+        expect(w.emitted('update:visible')).toEqual([[false]])
       })
     })
 

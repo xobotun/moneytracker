@@ -2708,10 +2708,15 @@ describe('useBudgetsStore', () => {
         const move = { kind: 'move', id: gifts, parent_id: null } as const
         expect(store.tagEditImpact([move, flag(null)])).toEqual([])
         expect(rows(store.tagEditImpact(flag(null)))).toEqual([[joint, '2026-10-01', 30, 80]])
-        // What Keep history of that save would leave (the flag where Gifts is) joins the list.
-        expect(rows(store.tagEditImpact([move, flag(null)], [flag(null)]))).toEqual([
-          [joint, '2026-10-01', 30, 80],
+        // Several outcomes of one save, each against the same tags as they are now.
+        const [together, flagHere, moveAlone] = store.tagEditImpacts([
+          [move, flag(null)],
+          [flag(null)],
+          [move],
         ])
+        expect(together).toEqual([])
+        expect(rows(flagHere!)).toEqual([[joint, '2026-10-01', 30, 80]])
+        expect(moveAlone).toEqual([])
       })
 
       it('GAUGE-02.7 keep history refuses an income-flag change: nothing is archived', async () => {

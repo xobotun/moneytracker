@@ -4,7 +4,7 @@ import type { Tag, Transaction } from '@/db/types'
 import { applied, part } from '@/aggregation/__tests__/fixtures'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { RateHistory } from '@/money/rateHistory'
-import { byId, merged, tag } from '@/tags/__tests__/fixtures'
+import { byId, tag } from '@/tags/__tests__/fixtures'
 import { createBudgetEngine, type EngineSnapshot } from '../engine'
 import {
   historyNote,
@@ -347,23 +347,33 @@ describe('GAUGE-02.7 the income flag', () => {
   })
 
   it('GAUGE-02.7 a sub-category with its own flag, or merged into another, keeps its counts', () => {
-    // Birthday says "not income" itself. Old was under Gifts until merged into
-    // Presents: its rows are Presents' now, and Presents is not under Gifts.
-    const s = gifts({
+    // Birthday says "not income" itself. Old, a sub-category of Gifts that
+    // inherits, was merged into Presents (top level), which pointed its 20 €
+    // refund at Presents: it counts by Presents' flag now, not Gifts'.
+    const own = (s: EngineSnapshot) => ({
+      ...s,
+      tags: s.tags.map((t) => (t.id === 'birthday' ? { ...t, is_income: false } : t)),
+    })
+    const unmerged = gifts({
       tags: [
         tag('presents', { name: 'Presents' }),
-        merged('old', 'presents', { name: 'Old', parent_id: id('gifts') }),
+        tag('old', { name: 'Old', parent_id: id('gifts') }),
       ],
       transactions: [
         spend('2026-10-05', 80, 'groceries'),
         earn('2026-10-12', 50, 'birthday'),
-        earn('2026-10-14', 20, 'presents'),
+        earn('2026-10-14', 20, 'old'),
       ],
     })
-    const own = s.tags.map((t) => (t.id === 'birthday' ? { ...t, is_income: false } : t))
-    expect(changed({ ...s, tags: own }, flag(true))).toEqual([])
-    // The same rows under an inheriting Birthday do change: the test can tell.
+    const merge: TagEdit = { kind: 'merge', source_id: id('old'), target_id: id('presents') }
+    const s = edited(unmerged, [merge])
+    expect(s.tags.find((t) => t.id === 'old')).toMatchObject({ merged_into_id: 'presents' })
+    // October: 80 € less the two refunds, 50 € and 20 €.
+    expect(changed(own(s), flag(true))).toEqual([])
+    // The test can tell: under an inheriting Birthday the 50 € turns into earnings,
     expect(changed(s, flag(true))).toEqual([['joint', '2026-10-01', 10, 60]])
+    // and before the merge Old's 20 € followed Gifts too.
+    expect(changed(own(unmerged), flag(true))).toEqual([['joint', '2026-10-01', 10, 30]])
   })
 
   it('GAUGE-02.7 a sub-category set back to inherited follows a parent that is income', () => {
@@ -412,35 +422,6 @@ describe('GAUGE-02.7 the income flag', () => {
     const move: TagEdit = { kind: 'move', id: id('gifts'), parent_id: null }
     expect(changed(s, move, flag(null))).toEqual([])
     expect(changed(s, flag(null))).toEqual([['joint', '2026-10-01', 30, 80]])
-  })
-
-  it('GAUGE-02.7 pastDifferences also lists what another outcome changes, the first one winning', () => {
-    // A: Gifts becomes income (October's 50 € refund). B: Bonus too (September's
-    // 40 € and October's 10 € refunds). October changes in both, September in B only.
-    const s = gifts({
-      tags: [tag('bonus', { name: 'Bonus' })],
-      transactions: [
-        earn('2026-09-12', 40, 'bonus'),
-        spend('2026-10-05', 80, 'groceries'),
-        earn('2026-10-12', 50, 'gifts'),
-        earn('2026-10-14', 10, 'bonus'),
-      ],
-    })
-    const engine = createBudgetEngine()
-    const before = engine.compute(s)
-    const a = engine.compute(edited(s, [flag(true)]))
-    const b = engine.compute(edited(s, [flag(true), flag(true, 'bonus')]))
-    const rows = (impacts: ReturnType<typeof pastDifferences>) =>
-      impacts.flatMap((i) => i.periods.map((p) => [p.period.start, p.before.value, p.after.value]))
-    expect(rows(pastDifferences(before, a))).toEqual([['2026-10-01', 20, 70]])
-    expect(rows(pastDifferences(before, a, b))).toEqual([
-      ['2026-10-01', 20, 70],
-      ['2026-09-01', -40, 0],
-    ])
-    expect(rows(pastDifferences(before, b, a))).toEqual([
-      ['2026-10-01', 20, 80],
-      ['2026-09-01', -40, 0],
-    ])
   })
 })
 

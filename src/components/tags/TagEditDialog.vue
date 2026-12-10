@@ -453,6 +453,7 @@ const asking = shallowRef<{
   edit: TagEdit
   income: IncomeEdit | null
   impacts: BudgetImpact[]
+  twoSaves: boolean
   rewrite: () => Promise<void>
   keep: (() => Promise<void>) | null
   failed: (e: unknown) => string
@@ -463,11 +464,16 @@ const asking = shallowRef<{
  * changes) is empty, and says whether it did; otherwise opens the history
  * dialog about `edit` (with `income`, a flag change saved along with a move),
  * whose answer runs `rewrite` or `keep` ("Keep history"). With `keep` null
- * the dialog is a warning only: an income-flag change keeps no history
- * (GAUGE-02.7).
+ * there is no Keep history: an income-flag change keeps none (GAUGE-02.7).
+ * `twoSaves`: the move could keep its history in a save of its own.
  */
 async function unlessPastChanges(
-  question: { edit: TagEdit; income?: IncomeEdit | null; impacts: BudgetImpact[] },
+  question: {
+    edit: TagEdit
+    income?: IncomeEdit | null
+    impacts: BudgetImpact[]
+    twoSaves?: boolean
+  },
   rewrite: () => Promise<void>,
   keep: (() => Promise<void>) | null,
   failed: (e: unknown) => string,
@@ -476,7 +482,7 @@ async function unlessPastChanges(
     await rewrite()
     return true
   }
-  asking.value = { income: null, ...question, rewrite, keep, failed }
+  asking.value = { income: null, twoSaves: false, ...question, rewrite, keep, failed }
   historyVisible.value = true
   return false
 }
@@ -562,18 +568,22 @@ async function save() {
           const impacts = await budgets.impactOfTagEdit(move)
           done = await unlessPastChanges({ edit: move, impacts }, rewrite, keep, saveError)
         } else {
-          // One question for both (GAUGE-02.7): Keep history is offered when the
-          // move itself changes the past. It saves the flag on the tag where it
-          // is, so what that changes joins the list.
-          const keepable = (await budgets.impactOfTagEdit(move)).length > 0
-          const impacts = await budgets.impactOfTagEdit(
+          // One question for both (GAUGE-02.7), listing what the two do together.
+          // Keep history saves the flag on the tag where it is: it is offered
+          // when the move itself changes the past and the flag there changes
+          // none, since a change of a closed period needs "rewrite history"
+          // typed. When the flag would, the dialog says to save the two apart.
+          const [impacts, moveAlone, flagHere] = await budgets.impactsOfTagEdits([
             [move, income],
-            keepable ? [income] : undefined,
-          )
+            [move],
+            [income],
+          ])
+          const moves = moveAlone!.length > 0
+          const flags = flagHere!.length > 0
           done = await unlessPastChanges(
-            { edit: move, income, impacts },
+            { edit: move, income, impacts: impacts!, twoSaves: moves && flags },
             rewrite,
-            keepable ? keep : null,
+            moves && !flags ? keep : null,
             saveError,
           )
         }
@@ -1211,6 +1221,7 @@ async function setArchived(archived: boolean) {
       :edit="asking.edit"
       :income="asking.income"
       :can-keep="asking.keep !== null"
+      :two-saves="asking.twoSaves"
       :impacts="asking.impacts"
       @keep="answer('keep')"
       @rewrite="answer('rewrite')"

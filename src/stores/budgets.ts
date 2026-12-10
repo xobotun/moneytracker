@@ -1921,20 +1921,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * stays memoized on what the pages show), as the tags and transactions are
    * and as the edit would leave them, with all history, seen from today
    * whatever date the pages show. Reads only the lists as held now: see
-   * `impactOfTagEdit`.
-   *
-   * A list of edits is one save, worked out with all of them applied in
-   * order (a category moved and its income flag changed: the flag it
-   * inherits is the new parent's). `instead`, when given, is what another
-   * answer to the same question would do (Keep history of such a save, which
-   * leaves the flag change on the tag where it is): the periods it changes
-   * join the list, with `edit`'s numbers where both change one.
+   * `impactOfTagEdit`. A list of edits is one save, worked out with all of
+   * them applied in order (a category moved and its income flag changed: the
+   * flag it inherits is the new parent's).
    */
-  function tagEditImpact(
-    edit: TagEdit | readonly TagEdit[],
-    instead?: readonly TagEdit[],
-  ): BudgetImpact[] {
-    if (lists.value.budgets.length === 0) return []
+  function tagEditImpact(edit: TagEdit | readonly TagEdit[]): BudgetImpact[] {
+    return tagEditImpacts(['kind' in edit ? [edit] : edit])[0]!
+  }
+
+  /**
+   * `tagEditImpact` for several outcomes of one save at once (each a list of
+   * edits applied in order), each against the tags and transactions as they
+   * are now, which are worked out once.
+   */
+  function tagEditImpacts(outcomes: readonly (readonly TagEdit[])[]): BudgetImpact[][] {
+    if (lists.value.budgets.length === 0) return outcomes.map(() => [])
     const now = {
       ...snapshotNow(),
       shownDate: today.value,
@@ -1943,32 +1944,36 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     const stamp = new Date()
     const engine = createBudgetEngine()
-    const outcome = (edits: readonly TagEdit[]) => {
+    const before = engine.compute(now)
+    return outcomes.map((edits) => {
       let edited: { tags: readonly Tag[]; transactions: readonly Transaction[] } = now
       for (const e of edits) edited = simulateTagEdit(edited.tags, edited.transactions, e, stamp)
-      return engine.compute({ ...now, ...edited })
-    }
-    const before = engine.compute(now)
-    const after = outcome('kind' in edit ? [edit] : edit)
-    return instead === undefined
-      ? pastDifferences(before, after)
-      : pastDifferences(before, after, outcome(instead))
+      return pastDifferences(before, engine.compute({ ...now, ...edited }))
+    })
   }
 
   /**
-   * `tagEditImpact` for the Tags page, which may come before any budget page:
-   * the budgets are read first when they are not loaded yet. With no budget
-   * at all nothing else is read (no transactions), and nothing changes.
+   * Reads the budgets first when they are not loaded yet, for the Tags page,
+   * which may come before any budget page; false when there is no budget at
+   * all (nothing else is read then, no transactions).
    */
-  async function impactOfTagEdit(
-    edit: TagEdit | readonly TagEdit[],
-    instead?: readonly TagEdit[],
-  ): Promise<BudgetImpact[]> {
-    if (!loaded.value) {
-      if ((await getBudgetRepositories().budgets.list()).length === 0) return []
-      await load()
-    }
-    return tagEditImpact(edit, instead)
+  async function budgetsForTagEdit(): Promise<boolean> {
+    if (loaded.value) return true
+    if ((await getBudgetRepositories().budgets.list()).length === 0) return false
+    await load()
+    return true
+  }
+
+  /** `tagEditImpact` for the Tags page: with no budget at all, nothing changes. */
+  async function impactOfTagEdit(edit: TagEdit | readonly TagEdit[]): Promise<BudgetImpact[]> {
+    return (await budgetsForTagEdit()) ? tagEditImpact(edit) : []
+  }
+
+  /** `tagEditImpacts` for the Tags page: with no budget at all, nothing changes. */
+  async function impactsOfTagEdits(
+    outcomes: readonly (readonly TagEdit[])[],
+  ): Promise<BudgetImpact[][]> {
+    return (await budgetsForTagEdit()) ? tagEditImpacts(outcomes) : outcomes.map(() => [])
   }
 
   /**
@@ -2187,7 +2192,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
     force,
     spread,
     tagEditImpact,
+    tagEditImpacts,
     impactOfTagEdit,
+    impactsOfTagEdits,
     keepHistory,
   }
 })

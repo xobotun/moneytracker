@@ -22,9 +22,10 @@ import { KIND_PLURALS } from './tagForm'
  *
  * `income` is an income-flag change saved together with a move (`edit`). An
  * income-flag change keeps no history (GAUGE-02.7), so for one alone, or with
- * `canKeep` off (a move saved with a flag change, the move itself changing no
- * past), the dialog offers no "Keep history": only "Rewrite history", typed
- * as always, or Cancel.
+ * `canKeep` off (a move saved with a flag change, where the move changes no
+ * past or the flag changes some where the tag is), the dialog offers no
+ * "Keep history": only "Rewrite history", typed as always, or Cancel. With
+ * `twoSaves` it says how to keep the move's history: save the two apart.
  */
 const props = withDefaults(
   defineProps<{
@@ -32,8 +33,9 @@ const props = withDefaults(
     impacts: BudgetImpact[]
     income?: IncomeEdit | null
     canKeep?: boolean
+    twoSaves?: boolean
   }>(),
-  { income: null, canKeep: true },
+  { income: null, canKeep: true, twoSaves: false },
 )
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ keep: []; rewrite: [] }>()
@@ -99,10 +101,12 @@ const keepText = computed(() => {
   if (e.kind === 'move') {
     const where = e.parent_id === null ? 'at the top level' : `under ${quoted(e.parent_id)}`
     const text = `${quoted(e.id)} is archived where it is, with what it counted so far, and a copy of it ${where} takes what comes next. Budgets that count ${quoted(e.id)} count the copy too from their current period.`
-    // The keep path saves the other changes on the tag where it is (TagEditDialog).
+    // The keep path saves the other changes on the tag where it is, and Keep
+    // history is offered with a flag change only when that changes no closed
+    // period there (TagEditDialog).
     return props.income === null
       ? text
-      : `${text} The archived ${quoted(e.id)} takes the new income flag too, so its past counts by it, as listed above.`
+      : `${text} The archived ${quoted(e.id)} takes the new income flag too, which changes no period that has ended.`
   }
   if (e.kind === 'merge') {
     return `${quoted(e.source_id)} is archived instead of merged, with what it counted so far; new transactions go to ${quoted(e.target_id)}. Budgets that count ${quoted(e.source_id)} count ${quoted(e.target_id)} too from their current period.`
@@ -167,6 +171,10 @@ function rewrite() {
       </ul>
       <p v-if="keepable" class="text-sm">
         <span class="font-medium">Keep history:</span> {{ keepText }}
+      </p>
+      <p v-else-if="twoSaves" class="text-sm">
+        The new income flag would change the past where the tag is now, so history cannot be kept.
+        To keep the history of the move, change the parent and the income flag in two saves.
       </p>
       <p v-else class="text-sm">
         The old counts are not kept. To undo this, change the income flag back.
