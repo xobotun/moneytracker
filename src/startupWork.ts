@@ -1,5 +1,6 @@
 import { nextTick } from 'vue'
 import type { Router } from 'vue-router'
+import { installSelectEscape } from './composables/selectEscape'
 
 // Background work the app starts at startup (the budgets' first load, main.ts)
 // waits until the page it opened on has shown its content, so its reads queue
@@ -39,4 +40,17 @@ export async function afterFirstPage(router: Pick<Router, 'isReady'>): Promise<v
   await nextTick() // the page opened on is mounted: one that holds the work holds it now
   if (holds.size > 0) await new Promise<void>((resolve) => waiting.push(resolve))
   await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/**
+ * Installs the wiring that belongs to the whole app, not to a page: Escape on a
+ * closed Select closes its dialog (`installSelectEscape`, APP-08.5). `main.ts`
+ * calls it after mounting, and the journey tests call it too, so they run the
+ * same wiring. The returned function undoes it all.
+ */
+export function startAppWide(): () => void {
+  const stops = [installSelectEscape()]
+  return () => {
+    for (const stop of stops) stop()
+  }
 }

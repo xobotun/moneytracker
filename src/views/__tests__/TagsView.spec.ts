@@ -757,6 +757,26 @@ describe('TagsView', () => {
       expect(bar()).toBeUndefined()
     })
 
+    it('TZ-04.7 the current-journey bar moves at midnight', async () => {
+      // The device's date moves at its local midnight; the clock is faked from 23:59 on the first journey's last day (a journey ends the day its end date names).
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+      try {
+        vi.setSystemTime(new Date(2026, 5, 15, 23, 59, 0))
+        await journey('Lisbon', { start: '2026-06-01', end: '2026-06-16' })
+        await journey('Porto', { start: '2026-06-16' })
+        await mountView('/tags?kind=journey')
+        expect(bar()).toContain('Current journey: Lisbon')
+        expect(bar()).not.toContain('Porto')
+
+        await vi.advanceTimersByTimeAsync(2 * 60_000) // 00:01 on the 16th
+        await settle()
+        expect(bar()).toContain('Current journey: Porto')
+        expect(bar()).not.toContain('Lisbon')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('shows nothing when no journey is under way, or on other tabs', async () => {
       await journey('Lisbon', { start: daysAgo(100), end: daysAgo(90) })
       await journey('Someday')

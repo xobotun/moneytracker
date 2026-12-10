@@ -40,10 +40,9 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.10** (screen) Only the content area scrolls; the navigation stays where it is. A control reached with Tab is scrolled clear of a pinned bar or a sticky header.
   Example: on a long Transactions list the sidebar or top bar stays in place while rows scroll; tabbing to a row's menu button never leaves it hidden under the pinned filter row.
   Source: TASKS Done "Transactions list (read-only)" (App shell; `usePinnedHeader`).
-- **APP-01.11** (screen) [known defect] A collapsed sidebar, which shows icons only, shows which page is current. Today the current item is marked only by a bold label and `aria-current`, which icons alone do not show.
-  Example: with "Always collapsed" on Accounts, the Accounts icon should look different from the others; today no icon does.
-  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass).
-  Defect: TASKS To Do "Known defects / open decisions" ("The collapsed sidebar shows no active page").
+- **APP-01.11** (screen) A collapsed sidebar, which shows icons only, shows which page is current: the current item has a background and an icon in sky blue, which the others do not.
+  Example: with "Always collapsed" on Accounts, the Accounts icon sits on a grey tile and is drawn in sky blue; the other icons have neither.
+  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass); stories-build-design §2.1 (2026-12-10); app (2026-12-10): `src/components/AppSidebar.vue`.
 - **APP-01.12** (screen) A new page keeps whatever scroll offset the content area had: the content area is one element for every page, the router does not reset scroll, and focus moves to it without scrolling.
   Example: The user scrolls the Tags page down and opens Settings: Settings opens at the offset the browser leaves, not necessarily at its top.
   Source: TASKS To Do "Polish & operational gaps" (App shell). app (2026-12-10): `src/components/AppLayout.vue:30-36`; `src/router/index.ts:77-80`.
@@ -55,9 +54,9 @@ Where: every route (phone and PC)
 - **APP-02.1** (screen) A link to any page of the app, or a reload on it, opens that page, not a "not found" page, on the hosted app.
   Example: the user reloads on the Accounts page and sees Accounts again; a bookmark to the Tags page opens Tags.
   Source: CLAUDE.md "CI/CD & Hosting" (the build copies `index.html` to `404.html` so deep links work); TASKS Done "Project scaffolding".
-- **APP-02.2** (screen) An address that no page has shows an empty content area: there is no catch-all route and no message.
-  Example: The user opens `/accounts-old`: the navigation shows and the content area is empty.
-  Source: CLAUDE.md "CI/CD & Hosting" (comes closest: deep links through the 404 copy). app (2026-12-10): `src/router/index.ts:12-76`.
+- **APP-02.2** (screen) An address that no page has shows the page "Page not found": "There is no page at this address." and a button "Go to Transactions".
+  Example: The user opens `/accounts-old`: the navigation shows, the content area says "Page not found", and "Go to Transactions" leads to the list.
+  Source: CLAUDE.md "CI/CD & Hosting" (comes closest: deep links through the 404 copy); stories-build-design §2.1 (2026-12-10). app (2026-12-10): `src/router/index.ts` (the last route), `src/views/NotFoundView.vue`.
 
 ## APP-03 Open the app and trust what I see
 The user opens the app and sees their data and preferences at once, with nothing flashing or changing under their hands.
@@ -157,10 +156,9 @@ Where: every page and dialog (phone and PC)
 - **APP-08.4** (screen) A dialog with fields refuses a save only after the first Save attempt, and then goes to the first refused field; closing it with changes asks "Discard your changes?". The budgets, tags, accounts and account-group dialogs share this.
   Example: the user presses Escape on an account dialog after typing a name: "Discard your changes?" asks; an empty dialog closes at once (ACCT-03.8, ACCT-03.9).
   Source: TASKS To Do "Budgets (next)" (UX review fixes: one pattern for refused saves, the "Discard your changes?" question); ACCT-03.8, ACCT-03.9.
-- **APP-08.5** (screen) [known defect] Escape on a focused, closed select of a dialog closes the dialog like Escape anywhere else in it. Today the select swallows the key and nothing closes.
-  Example: in a dialog the user focuses a Select, leaves it closed and presses Escape: the dialog should close (today nothing closes); elsewhere in the dialog Escape closes it.
-  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass).
-  Defect: TASKS To Do "Known defects / open decisions" ("A PrimeVue `Select` swallows Escape").
+- **APP-08.5** (screen) Escape on a focused, closed select of a dialog closes the dialog like Escape anywhere else in it; an open list closes first and the dialog stays.
+  Example: in a dialog the user focuses a Select, leaves it closed and presses Escape: the dialog closes (or asks "Discard your changes?" when it holds changes); with the list open, the first Escape closes the list only.
+  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass); stories-build-design §2.1 (2026-12-10); app (2026-12-10): `src/composables/selectEscape.ts`, installed by `startAppWide()` in `src/startupWork.ts`.
 
 ## Decided, not built yet
 
@@ -179,8 +177,7 @@ Where: every page and dialog (phone and PC)
 
 ## Gaps and conflicts
 
-- APP-01.11 [known defect] A collapsed sidebar shows no current page.
-- APP-08.5 [known defect] Escape on a focused closed Select in a dialog does not close the dialog.
+- None open.
 
 ## Boundary notes
 

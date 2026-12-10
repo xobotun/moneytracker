@@ -132,6 +132,21 @@ describe('navigation links and accessible names', () => {
       expect(wrapper.find('a[href="/transactions"]').attributes('aria-current')).toBeUndefined()
     })
 
+    it("APP-01.11 the collapsed sidebar marks the current page's item", async () => {
+      useLayoutStore().collapseMode = 'always-collapsed'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/accounts'))
+
+      const current = wrapper.find('a[href="/accounts"]')
+      expect(current.text()).toBe('') // icons only
+      expect(current.classes()).toContain('bg-gray-200')
+      expect(current.find('span').classes()).toContain('text-sky-700')
+      for (const other of ['/transactions', '/import', '/budgets', '/tags']) {
+        const link = wrapper.find(`a[href="${other}"]`)
+        expect(link.classes()).not.toContain('bg-gray-200')
+        expect(link.find('span').classes()).not.toContain('text-sky-700')
+      }
+    })
+
     it('has no Home: the app opens on Transactions', async () => {
       useLayoutStore().collapseMode = 'always-expanded'
       const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))

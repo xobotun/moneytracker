@@ -33,7 +33,7 @@ import { setIconClass } from '@/icons/sets'
 import { mergedNamesByTag } from '@/tags/otherNames'
 import { mapLocations } from '@/tags/locationsMap'
 import { byJourneyDate, currentJourney, effectiveCurrency } from '@/tags/journeys'
-import { todayLocal } from '@/money/dates'
+import { useToday } from '@/composables/useToday'
 import {
   buildTree,
   filterTree,
@@ -335,8 +335,11 @@ function toggle(id: ShortId) {
 
 // --- The journey under way today, at the top of the Journeys tab ---
 
+// The device's date, moved on at midnight (TZ-04.7).
+const { today } = useToday()
+
 const current = computed(() =>
-  kind.value === 'journey' ? currentJourney(tree.value, journeyDates.value, todayLocal()) : null,
+  kind.value === 'journey' ? currentJourney(tree.value, journeyDates.value, today.value) : null,
 )
 const currentChip = computed(() =>
   current.value
