@@ -100,6 +100,7 @@ import {
   type Decision,
   type Guess,
   type GuessSource,
+  type KeptEdit,
   type KeyedLine,
   type LineChoice,
   type Missing,
@@ -265,8 +266,11 @@ function money(m: MoneyAmount): string {
 }
 const rowDay = (t: Transaction) => wallOf(t.transaction_at).day
 const rowTime = (t: Transaction) => wallOf(t.transaction_at).time
-/** The row's amount on the account as the account saw it: negative when it left. */
-function legOn(t: Transaction, account: ShortId | null): MoneyAmount {
+/** The row's (or a transaction's to create) amount on the account as the account saw it: negative when it left. */
+function legOn(
+  t: Pick<Transaction, 'account_id__from' | 'account_id__to' | 'amount__from' | 'amount__to'>,
+  account: ShortId | null,
+): MoneyAmount {
   if (account !== null && t.account_id__from === account && t.account_id__to !== account) {
     return { ...t.amount__from, value: -t.amount__from.value }
   }
@@ -337,6 +341,39 @@ export interface ReviewHolds {
    * that adds to no row (under Seen before), or adds to another row.
    */
   refused: ReadonlyMap<string, string>
+}
+
+/**
+ * The kept edit a review line takes over from a line it now shows in place of (STAGE-06.9;
+ * stories-build design §2.6, §4.5): another line became the shown one, and Pavel's edit was
+ * kept on the line it replaced. Only a line shown alone with no edit of its own made for it
+ * (`keptEditFor`) takes one, from, in order:
+ * - its own choice, an edit carried to it when the file of the line it showed as was removed
+ *   (`edit_refs: []`: the lines it was made for are gone; the store's `removeFile` writes it);
+ * - a line shown as it (`ReviewLine.merged`: a pending line of its hold, a copy in another file, a
+ *   PDF line of its CSV line) whose edit was made for that line alone, or carried to it.
+ * An edit made for other lines (a group, a pair) is none: `choiceFor` drops it, as always (R5).
+ * `carried`: the edit came with a removed file's line. Null when the line takes none.
+ */
+export function inheritedEdit(
+  line: Pick<ReviewLine, 'ref' | 'refs' | 'merged'>,
+  choiceOf: (ref: string) => LineChoice | null,
+): { from: string; edit: KeptEdit; carried: boolean } | null {
+  if (line.refs.length !== 1 || line.refs[0] !== line.ref) return null
+  if (keptEditFor(choiceOf(line.ref), line.ref, line.refs) !== undefined) return null
+  const carriedOn = (ref: string): KeptEdit | undefined => {
+    const c = choiceOf(ref)
+    return c?.edit !== undefined && c.edit_refs?.length === 0 ? c.edit : undefined
+  }
+  const own = carriedOn(line.ref)
+  if (own !== undefined) return { from: line.ref, edit: own, carried: true }
+  for (const ref of line.merged) {
+    const made = keptEditFor(choiceOf(ref), ref, [ref])
+    if (made !== undefined) return { from: ref, edit: made, carried: false }
+    const carried = carriedOn(ref)
+    if (carried !== undefined) return { from: ref, edit: carried, carried: true }
+  }
+  return null
 }
 
 export function buildReview(s: ReviewSnapshot): Review {
@@ -2340,6 +2377,18 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
     const { match, lone } = settled.get(ref) ?? { match: null, lone: null }
     const note = refused.has(ref) ? ` ${refusedWhy.get(ref)}` : ''
+    // A kept edit of the line this one now shows in place of: asked about, never dropped silently
+    // (STAGE-06.9). "Update it" (`update_pending`, overwrite) takes the bank's line as it is; the
+    // store keeps "Keep mine" as the edit kept on this line itself.
+    const inherited = inheritedEdit({ ref, refs: [ref], merged: mergedOf([ref]) }, choiceOf)
+    const tookBank = (() => {
+      const d = decisionOf(ref)
+      return d?.kind === 'update_pending' && d.overwrite
+    })()
+    if (inherited !== null && !tookBank) {
+      pushInherited(ref, inherited, note)
+      continue
+    }
     const edit = editOf(ref)
     const rowFound =
       match?.kind === 'add' ||
@@ -2405,6 +2454,46 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         { note },
       )
     }
+  }
+
+  /**
+   * A line that shows in place of a line Pavel kept an edit of (`inheritedEdit`, STAGE-06.9): it
+   * waits, locked with no default, as a completion of a pending row he edited does (design §9.4):
+   * "Keep mine" keeps his edit, "Update it" takes the bank's line; the line's own choices follow.
+   */
+  function pushInherited(
+    ref: string,
+    inherited: NonNullable<ReturnType<typeof inheritedEdit>>,
+    note: string,
+  ) {
+    const account = keyOf(ref).account_id
+    const line = lineOf(ref)
+    const theirs = legOn(inherited.edit.input, account)
+    const bank = accountSide(line)
+    const differs = theirs.currency !== bank.currency || !sameNumber(theirs, bank)
+    const holds = differs ? ` (it holds ${money(theirs)})` : ''
+    const wasPending =
+      !inherited.carried &&
+      line.state !== 'pending' &&
+      stagedByRef.get(inherited.from)?.line.state === 'pending'
+    const why = wasPending
+      ? `Completed at the bank; you kept an edit of it while it was pending${holds}: keep your edit, or update it with the bank's completed line?`
+      : `You kept an edit of this line ${inherited.carried ? 'in a file you removed since' : 'in another file'}${holds}: keep your edit, or update it with the bank's line?`
+    push(
+      make(ref, {
+        group: 'waits',
+        reason: 'pending_edited',
+        locked: true,
+        highlight: differs,
+        why: why + note,
+        choices: [
+          { kind: 'update_pending', overwrite: false },
+          { kind: 'update_pending', overwrite: true },
+          ...choicesOf(ref, account, {}),
+        ],
+        guess: guessOf(ref),
+      }),
+    )
   }
 
   function pushLone(ref: string, leg: LoneLeg, decidedByPavel: boolean) {

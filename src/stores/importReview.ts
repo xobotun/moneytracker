@@ -47,6 +47,7 @@ import {
   balancesAfter,
   buildReview,
   importable,
+  inheritedEdit,
   missingPocketStatements,
   partViews,
   PICK_DAYS,
@@ -631,6 +632,13 @@ export const useImportStore = defineStore('import', () => {
   const refused = shallowRef<readonly string[]>([])
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
   const takenTwice = shallowRef<RowTakenTwice | null>(null)
+  /**
+   * The last commit that failed (STAGE-16.10): its stamp, how many of its lines the batches written
+   * before the failure took (`written`) and how many it planned (`planned`), the counts its error
+   * words (`failureWords`). The page offers that Import's Undo beside the error while `stamp` is
+   * `undoStamp` and `written` is above 0. The next commit clears it.
+   */
+  const lastFailure = shallowRef<{ stamp: string; written: number; planned: number } | null>(null)
   /**
    * The lines an Import left staged because their proposal changed since Pavel saw it (a row he
    * picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed since you
@@ -1395,6 +1403,7 @@ export const useImportStore = defineStore('import', () => {
     const r = review.value
     if (s === null || r === null) throw new Error('The import is not loaded yet.')
     takenTwice.value = null
+    lastFailure.value = null
     // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
     // They are named, and unticked (in staging and in the held review) whatever their new default
     // until Pavel ticks them, whether the plan then goes ahead or refuses the Import. The lines
@@ -1487,6 +1496,7 @@ export const useImportStore = defineStore('import', () => {
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
       say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
+      lastFailure.value = { stamp, written: writtenRefs.length, planned: committed.length }
       throw failed
     }
 
@@ -1816,14 +1826,56 @@ export const useImportStore = defineStore('import', () => {
    * group or a pair across the two files) goes, in the same staging transaction, with the tick
    * keeping it gave (`withoutKeptEdit`): it can never be used again, and the lines left are
    * proposed afresh, as after Split up.
+   *
+   * A line of the file shown alone with Pavel's edit, whose lines in other files show as it (a copy
+   * in another export, its pending line, its PDF line), hands the edit to them first
+   * (`carriedOnRemoval`, STAGE-06.9): the one that becomes the shown line waits, asking whether to
+   * keep the edit or take the bank's line, instead of proposing without it. Written before the
+   * removal, so a removal that fails leaves a copy the shown line's own edit still overrides.
    */
   function removeFile(id: UUID): Promise<void> {
     return exclusive(async () => {
+      const carried = carriedOnRemoval(id)
+      if (carried.length > 0) await writeChoices(carried)
       await staging().removeFile(id, withoutKeptEdit)
       readErrors.delete(id)
       await rebuild()
       await readDeviceFiles()
     })
+  }
+
+  /**
+   * The edits Remove file of `id` hands on (STAGE-06.9): for each review line of the file shown
+   * alone with an edit of its own made for it, or one carried to it, that edit, onto each line of
+   * another file shown as it that holds no edit of its own, as an edit made for lines no longer
+   * staged (`edit_refs: []`). The review then makes the line that becomes the shown one wait
+   * (`inheritedEdit`); the empty `edit_refs` names no removed line, so neither this removal nor
+   * Undo's restore takes it out as made with a line gone (`withoutKeptEdit`).
+   */
+  function carriedOnRemoval(id: UUID): ChoiceUpdate[] {
+    const r = review.value
+    if (r === null) return []
+    const inFile = (ref: string) => stagedByRef.get(ref)?.file_id === id
+    const out: ChoiceUpdate[] = []
+    for (const l of r.lines) {
+      if (!inFile(l.ref) || l.refs.length !== 1) continue
+      const own = choiceOf(l.ref)
+      const edit =
+        keptEditFor(own, l.ref, l.refs) ??
+        (own?.edit_refs?.length === 0 ? own.edit : undefined)
+      if (edit === undefined) continue
+      for (const ref of l.merged) {
+        if (inFile(ref)) continue
+        out.push({
+          ref,
+          update: (now) =>
+            now?.edit !== undefined && now.edit_refs?.length !== 0
+              ? now
+              : withChoice(now, { edit, edit_refs: [] }),
+        })
+      }
+    }
+    return out
   }
 
   /** The kept bytes as a File under the original name, saved by the browser (`saveFile`). */
@@ -1914,6 +1966,7 @@ export const useImportStore = defineStore('import', () => {
         await setAccountOf(ref, decision.account_id)
         return
       }
+      if (await keptInherited(ref, decision)) return
       if (isRowDecision(decision)) await rebuild()
       const line = lineOfRef.get(ref)
       // Gone meanwhile (Discard in another tab, an Import): nothing to decide on.
@@ -1931,6 +1984,42 @@ export const useImportStore = defineStore('import', () => {
       await writeChoices([{ ref: target, update: patchOf({ decision, ticked: true }) }])
       await rebuild()
     })
+  }
+
+  /**
+   * "Keep mine" on a line that waits because it shows in place of a line Pavel kept an edit of
+   * (`inheritedEdit`, STAGE-06.9): the edit is kept on this line itself, made for it alone and
+   * ticked, as Keep for import would keep it, so the review, the dialog and the commit (its new
+   * tags among them) use it as his edit of this line. The edit stays stored where it was. True
+   * when it did so; false for any other decision, or a line that no longer waits so.
+   */
+  async function keptInherited(ref: string, decision: Decision): Promise<boolean> {
+    if (decision.kind !== 'update_pending' || decision.overwrite || decision.transaction_id)
+      return false
+    await rebuild()
+    const line = lineOfRef.get(ref)
+    if (line === undefined || line.reason !== 'pending_edited' || line.recorded !== null)
+      return false
+    const inherited = inheritedEdit(line, choiceOf)
+    if (inherited === null) return false
+    const target = line.ref
+    await writeChoices([
+      {
+        ref: target,
+        // An edit of its own kept since (in another tab) stays.
+        update: (now) =>
+          keptEditFor(now, target, [target]) !== undefined
+            ? now
+            : withChoice(now, {
+                edit: inherited.edit,
+                edit_refs: [target],
+                ticked: true,
+                decision: undefined,
+              }),
+      },
+    ])
+    await rebuild()
+    return true
   }
 
   /** The snapshot `s` with `changes` (ref → choice) in place of those staged lines' choices. */
@@ -2577,6 +2666,7 @@ export const useImportStore = defineStore('import', () => {
     refused,
     changedSince,
     takenTwice,
+    lastFailure,
     allAsIsCounts,
     newTags,
     toSortIds,

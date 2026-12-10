@@ -2880,3 +2880,191 @@ describe('buildReview: a kept edit applies only to the lines it was made for (R5
     expect(paired.proposal).toMatchObject({ action: 'create', input: { description__user: null } })
   })
 })
+
+describe('buildReview: a kept edit when another line becomes the shown one (STAGE-06.9)', () => {
+  // A Lidl payment pending at −12.40 € in the 20 Nov export, completed at −12.34 € in a later one.
+  const started = '2026-11-20 18:41:07'
+  const pending = csv(0, started, -1240, 'Lidl', { state: 'pending' })
+  const done = csv(0, started, -1234, 'Lidl')
+  const pendingRef = refOf(CSV_FILE, pending)
+  const doneRef = refOf(CSV_FILE_2, done)
+  const later = csvFile({ id: CSV_FILE_2, name: 'later.csv' })
+  const rules = [textRule('1', 'Lidl', GROCERIES)]
+  const keep: Decision = { kind: 'update_pending', overwrite: false }
+  const update: Decision = { kind: 'update_pending', overwrite: true }
+
+  /** Pavel's edit of the pending line alone, as the dialog keeps it: Household, the note "mine". */
+  function pendingEdit(): KeptEdit {
+    const alone = lineOf(build({ lines: [staged(CSV_FILE, pending)], rules }), pendingRef)
+    const p = alone.proposal
+    if (p === null || p.action !== 'create') throw new Error('no create proposal')
+    const parts = [{ category_id: HOUSEHOLD, amount__from: eur(1240), amount__to: eur(1240) }]
+    return { input: { ...p.input, categories: parts, description__user: 'mine' }, newTags: [] }
+  }
+
+  it('STAGE-06.9 a staged pending line with a kept edit makes its completed line from a later file wait: keep the edit or take the bank’s', () => {
+    const review = build({
+      files: [csvFile(), later],
+      lines: [
+        staged(CSV_FILE, pending, { edit: pendingEdit(), edit_refs: [pendingRef], ticked: true }),
+        staged(CSV_FILE_2, done),
+      ],
+      rules,
+    })
+    expect(review.lines).toHaveLength(1)
+    const line = lineOf(review, doneRef)
+    expect(line).toMatchObject({
+      ref: doneRef,
+      merged: [pendingRef],
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      ticked: false,
+      highlight: true,
+      default_text: null,
+      proposal: null,
+    })
+    expect(line.why).toBe(
+      "Completed at the bank; you kept an edit of it while it was pending (it holds −12.40 €): keep your edit, or update it with the bank's completed line?",
+    )
+    expect(line.choices.slice(0, 2)).toEqual([keep, update])
+    expect(allAsIsRefs(review)).toEqual([])
+    expect(tickedRefs(review)).toEqual([])
+  })
+
+  it('STAGE-06.9 without a kept edit the completed line from a later file completes as today', () => {
+    const review = build({
+      files: [csvFile(), later],
+      lines: [staged(CSV_FILE, pending), staged(CSV_FILE_2, done)],
+      rules,
+    })
+    expect(review.lines).toHaveLength(1)
+    expect(lineOf(review, doneRef)).toMatchObject({
+      ref: doneRef,
+      merged: [pendingRef],
+      group: 'new',
+      reason: null,
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: {
+          amount__from: eur(1234),
+          categories: [{ category_id: GROCERIES }],
+          description__user: null,
+        },
+      },
+    })
+  })
+
+  it('STAGE-06.9 Update it takes the bank’s line; Keep mine, kept on the line itself, writes the edit', () => {
+    const edited = staged(CSV_FILE, pending, {
+      edit: pendingEdit(),
+      edit_refs: [pendingRef],
+      ticked: true,
+    })
+    const bank = lineOf(
+      build({
+        files: [csvFile(), later],
+        lines: [edited, staged(CSV_FILE_2, done, { decision: update, ticked: true })],
+        rules,
+      }),
+      doneRef,
+    )
+    expect(bank).toMatchObject({
+      group: 'new',
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: { amount__from: eur(1234), categories: [{ category_id: GROCERIES }] },
+      },
+    })
+    // The store keeps "Keep mine" as the edit kept on the completed line itself.
+    const mine = lineOf(
+      build({
+        files: [csvFile(), later],
+        lines: [
+          edited,
+          staged(CSV_FILE_2, done, { edit: pendingEdit(), edit_refs: [doneRef], ticked: true }),
+        ],
+        rules,
+      }),
+      doneRef,
+    )
+    expect(mine).toMatchObject({
+      group: 'new',
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: {
+          amount__from: eur(1240),
+          categories: [{ category_id: HOUSEHOLD }],
+          description__user: 'mine',
+        },
+      },
+    })
+  })
+
+  it('STAGE-06.9 the shown line’s file removed, its copy in another file becomes the line and waits with the edit made on the removed copy', () => {
+    // Lidl −12.34 € was in both exports, kept edited in the first; the first was removed, and Remove
+    // file carried the edit to the copy (`edit_refs: []`: the lines it was made for are gone).
+    const copy = staged(CSV_FILE_2, done, { edit: pendingEdit(), edit_refs: [] })
+    const line = lineOf(build({ files: [later], lines: [copy], rules }), doneRef)
+    expect(line).toMatchObject({
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+    })
+    expect(line.why).toBe(
+      "You kept an edit of this line in a file you removed since (it holds −12.40 €): keep your edit, or update it with the bank's line?",
+    )
+    expect(line.choices.slice(0, 2)).toEqual([keep, update])
+    // A copy that still merges into the line it shows as hands it its edit the same way.
+    const first = staged(CSV_FILE, done)
+    const shown = lineOf(
+      build({
+        files: [csvFile(), later],
+        lines: [first, { ...copy, choice: { edit: pendingEdit(), edit_refs: [doneRef] } }],
+        rules,
+      }),
+      refOf(CSV_FILE, done),
+    )
+    expect(shown).toMatchObject({
+      merged: [doneRef],
+      group: 'waits',
+      reason: 'pending_edited',
+      proposal: null,
+    })
+    expect(shown.why).toBe(
+      "You kept an edit of this line in another file (it holds −12.40 €): keep your edit, or update it with the bank's line?",
+    )
+  })
+
+  it('STAGE-06.9 an edit the pending line kept for other lines is dropped as today (R5), and the completed line does not wait', () => {
+    const other = csv(1, '2026-11-20 19:00:00', -500, 'Lidl')
+    const otherRef = refOf(CSV_FILE, other)
+    const review = build({
+      files: [csvFile(), later],
+      lines: [
+        staged(CSV_FILE, pending, {
+          edit: pendingEdit(),
+          edit_refs: [pendingRef, otherRef],
+          ticked: true,
+        }),
+        staged(CSV_FILE, other),
+        staged(CSV_FILE_2, done),
+      ],
+      rules,
+    })
+    expect(lineOf(review, doneRef)).toMatchObject({
+      ref: doneRef,
+      merged: [pendingRef],
+      group: 'new',
+      reason: null,
+      proposal: {
+        action: 'create',
+        input: { amount__from: eur(1234), categories: [{ category_id: GROCERIES }] },
+      },
+    })
+  })
+})
