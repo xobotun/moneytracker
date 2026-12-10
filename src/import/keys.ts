@@ -350,13 +350,15 @@ export type Recorded =
    * version), but not surely, so it waits for Pavel with that proposed; it is never `new`.
    * `several`: it has more than one candidate, or its one candidate is wanted by another line too
    * (`pending` holds one row per transaction). `text`: its one candidate was found by its day,
-   * and the texts differ.
+   * and the texts differ. `moment`: its one candidate has a Started time near the line's, within
+   * `sameMomentSeconds` but not the same second (MATCH-12.14); whatever the texts, it never
+   * completes by itself.
    */
   | {
       kind: 'pending_ambiguous'
       pending: ImportLine[]
       reverted: boolean
-      reason: 'several' | 'text'
+      reason: 'several' | 'text' | 'moment'
     }
 
 /**
@@ -434,7 +436,12 @@ function addDays(day: string, days: number): string {
  *    completed line at its own Started second. Then: the same product (the PDF's Pending and
  *    Reverted lines are Current's), the same sign and the account side within `pendingPercent`
  *    of the row's, and
- *    - both with a Started time: the same second; these pair first, the closest amounts first;
+ *    - both with a Started time: the same second; these pair first, the closest amounts first.
+ *      Started within `sameMomentSeconds` of each other but not the same second (`near`,
+ *      MATCH-12.14), a row is a candidate as one found by its day is, except that it never
+ *      completes by itself: a line whose one candidate it is, wanted by no other line, waits
+ *      (`pending_ambiguous`, `moment`) and takes no row; a row of one transaction found so counts
+ *      for the whole transaction. A `dayBlocked` row pairs only at its own second;
  *    - else by day: a line with a Started time against a PDF pending row, its Started day is
  *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
  *      day to `pendingDays` after it; a reverted PDF line, dated by its start, on the start day.
@@ -650,19 +657,23 @@ export function lookUp(
       compareText(a.row.id, b.row.id),
   )
   type Searching = (typeof ordered)[number]
-  const how = (s: Searching, p: Pending): 'second' | 'day' | null => {
+  /** How a line pairs with a pending row: at its Started second, near it (MATCH-12.14), or by the day. */
+  type Pairing = 'second' | 'near' | 'day'
+  const how = (s: Searching, p: Pending): Pairing | null => {
     if (!canComplete(s.k.ref, p.row)) return null
     const match = pairing(s, p)
     if (!p.dayBlocked) return match
     return match === 'second' && s.l.state === 'completed' ? 'second' : null
   }
-  const pairing = ({ k, l, net }: Searching, p: Pending): 'second' | 'day' | null => {
+  const nearMs = tolerances.sameMomentSeconds * 1000
+  const pairing = ({ k, l, net }: Searching, p: Pending): Pairing | null => {
     if (!accountsOf.get(k.ref)!.includes(p.row.account_id)) return null
     if (p.fields.product !== l.product) return null
     if (!nearPending(net, p.net, tolerances.pendingPercent)) return null
     if (l.started !== null) {
       if (p.fields.started !== null) {
-        return p.row.line_at_utc.getTime() === k.line_at.getTime() ? 'second' : null
+        const apart = Math.abs(p.row.line_at_utc.getTime() - k.line_at.getTime())
+        return apart === 0 ? 'second' : apart <= nearMs ? 'near' : null
       }
       return dayOf(l.started) === p.startDay ? 'day' : null
     }
@@ -707,7 +718,8 @@ export function lookUp(
     found.set(s.k.ref, sure(s.l, p.row))
   }
 
-  // By the day: reverted lines first, then completed ones.
+  // By the day, and near the Started second (never completing by itself): reverted lines first,
+  // then completed ones.
   const rank = (source: string) => STATEMENT_SOURCES.indexOf(source as ImportSource)
   const representative = (rows: readonly Pending[], source: string): Pending =>
     [...rows].sort(
@@ -719,18 +731,24 @@ export function lookUp(
     )[0]!
   for (const phase of ['reverted', 'completed'] as const) {
     const candidates = new Map<string, Map<string, Pending[]>>() // ref → group → rows
+    const nearOnes = new Map<string, Map<string, Pending[]>>() // ref → group → its rows found near
     const wanted = new Map<string, number>() // group → lines of this phase wanting it
     for (const s of searching) {
       if (s.l.state !== phase || found.has(s.k.ref)) continue
       const groups = new Map<string, Pending[]>()
+      const near = new Map<string, Pending[]>()
       for (const p of pendingRows) {
-        if (claimed.has(p.group) || how(s, p) !== 'day') continue
+        if (claimed.has(p.group)) continue
+        const match = how(s, p)
+        if (match !== 'day' && match !== 'near') continue
+        if (match === 'near') near.set(p.group, [...(near.get(p.group) ?? []), p])
         const rows = groups.get(p.group)
         if (rows) rows.push(p)
         else groups.set(p.group, [p])
       }
       if (groups.size === 0) continue
       candidates.set(s.k.ref, groups)
+      nearOnes.set(s.k.ref, near)
       for (const g of groups.keys()) wanted.set(g, (wanted.get(g) ?? 0) + 1)
     }
     for (const { k, l } of searching) {
@@ -744,6 +762,17 @@ export function lookUp(
           pending: reps,
           reverted: phase === 'reverted',
           reason: 'several',
+        })
+        continue
+      }
+      // A row near the line's Started second is only proposed, itself: the line waits without it.
+      const near = nearOnes.get(k.ref)!.get(only!)
+      if (near) {
+        found.set(k.ref, {
+          kind: 'pending_ambiguous',
+          pending: [representative(near, l.source).row],
+          reverted: phase === 'reverted',
+          reason: 'moment',
         })
         continue
       }

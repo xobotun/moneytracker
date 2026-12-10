@@ -26,7 +26,7 @@ import type {
 import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
-import { compareText } from './bridges'
+import { compareText, recordedFieldsOf } from './bridges'
 import { choiceFor, keptEditFor } from './keptEdit'
 import {
   hasTimeOfDay,
@@ -263,6 +263,11 @@ const dayText = (day: string) =>
 function money(m: MoneyAmount): string {
   const digits = decimalString(Math.abs(m.value), m.scale)
   return `${m.value < 0 ? '−' : ''}${digits} ${currencySymbol(m.currency) ?? m.currency}`
+}
+/** How a moment `it` started from `from`, in seconds: "it started 28 s earlier" (MATCH-12.14). */
+function startedApart(it: Date, from: Date): string {
+  const seconds = Math.round((from.getTime() - it.getTime()) / 1000)
+  return `it started ${Math.abs(seconds)} s ${seconds > 0 ? 'earlier' : 'later'}`
 }
 const rowDay = (t: Transaction) => wallOf(t.transaction_at).day
 const rowTime = (t: Transaction) => wallOf(t.transaction_at).time
@@ -1191,18 +1196,35 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       )
       return
     }
+    // One completed line started near it, not at its second (MATCH-12.14), is said so.
+    const near = candidates.length === 1 ? startedNear(ref, candidates[0]!) : null
     push(
       make(ref, {
         group: 'waits',
         reason: 'pending_completed',
         locked: true,
         why:
-          candidates.length === 1
-            ? 'Pending at the bank; a completed line may be it, but its text differs.'
-            : `Pending at the bank; ${candidates.length} completed lines may be it.`,
+          candidates.length > 1
+            ? `Pending at the bank; ${candidates.length} completed lines may be it.`
+            : near !== null
+              ? `Pending at the bank; a completed line may be it: ${near}.`
+              : 'Pending at the bank; a completed line may be it, but its text differs.',
         choices,
       }),
     )
+  }
+
+  /**
+   * How the completed line `c` started from the staged pending line `ref` ("it started 28 s
+   * later"), when both have a Started time and they differ; else null.
+   */
+  function startedNear(ref: string, c: HoldCandidate): string | null {
+    if (lineOf(ref).started === null) return null
+    const started = 'ref' in c ? lineOf(c.ref).started : recordedFieldsOf(c.line)?.started
+    if (started === null || started === undefined) return null
+    const at = 'ref' in c ? keyOf(c.ref).line_at : c.line.line_at_utc
+    const from = keyOf(ref).line_at
+    return at.getTime() === from.getTime() ? null : startedApart(at, from)
   }
 
   /**
@@ -1559,6 +1581,14 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
+    const also = contested ? ', and another line may be it too' : ''
+    // Found near its Started second (MATCH-12.14), it says how far apart the two started.
+    const which =
+      options.length > 1
+        ? `${options.length} of your pending rows may be it`
+        : found.reason === 'moment'
+          ? `your pending row may be it: ${startedApart(options[0]!.line_at_utc, keyOf(ref).line_at)}${also}`
+          : `your pending row of that day may be it${found.reverted || contested ? also : ', but its text differs'}`
     push(
       make(ref, {
         group: 'waits',
@@ -1567,8 +1597,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         recorded: one,
         locked: one === null || (completed?.missing.length ?? 0) > 0,
         why: found.reverted
-          ? `Reverted at the bank; ${options.length === 1 ? `your pending row of that day may be it${contested ? ', and another line may be it too' : ''}` : `${options.length} of your pending rows may be it`}.`
-          : `${options.length === 1 ? `Your pending row of that day may be it${contested ? ', and another line may be it too' : ', but its text differs'}` : `${options.length} of your pending rows may be it`}.`,
+          ? `Reverted at the bank; ${which}.`
+          : `${which.charAt(0).toUpperCase()}${which.slice(1)}.`,
         default_text: t
           ? found.reverted
             ? 'Default: deletes your pending row'
@@ -1762,8 +1792,19 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       (holderOf(account, id) ?? pair.out) !== pair.out ||
       pendingTakenOn(account, id),
   })
-  const pairMatchOf = (pair: Pair): MatchResult =>
-    matchPair(matchLineOf(pair.out), matchLineOf(pair.in), s.transactions, pairContext(pair))
+  /**
+   * A pair's fit among Pavel's transfers, on its evidence (MATCH-10.8); the first look passes
+   * `null`, so that a pair added to a row only on its evidence, beyond the add window, settles
+   * with the pairs that look within `transferDays`, after those within the window took their rows.
+   */
+  const pairMatchOf = (pair: Pair, evidence: Pair['evidence'] | null = pair.evidence): MatchResult =>
+    matchPair(
+      matchLineOf(pair.out),
+      matchLineOf(pair.in),
+      s.transactions,
+      pairContext(pair),
+      evidence,
+    )
   // A pair's lines that Pavel decided something for take part when it is the pair's own: ignored,
   // "A new transfer, not my row", "Two separate transactions" or one of his transfers on its head
   // (2026-12-01, R1). Any other decision keeps a line out of the pairs, as does "Two separate
@@ -1826,7 +1867,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   }
   for (const pair of pairs) {
     if (decided.get(pair.out)?.kind !== 'ignore' && decided.get(pair.in)?.kind !== 'ignore') {
-      pairFates.set(pair, pairMatchOf(pair))
+      pairFates.set(pair, pairMatchOf(pair, null))
     }
   }
   /** An undecided pair's rows: those it was found to fit. */
@@ -1834,7 +1875,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const m = pairFates.get(pair)
     return decided.has(pair.out) || m === undefined || m.kind === 'none' ? [] : m.candidates
   }
-  const settlePairs = (these: readonly Pair[]) => {
+  /** `fallback`: the reason of a pair whose row was to be added to, once another wants it too. */
+  const settlePairs = (
+    these: readonly Pair[],
+    fallback: Extract<MatchResult, { kind: 'wait' }>['reason'],
+  ) => {
     const earlier = new Set(pairListed)
     const wantedBy = new Map<string, number>()
     for (const pair of these) {
@@ -1848,7 +1893,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         listed.some((c) => wantedBy.get(c.transaction.id)! > 1 || earlier.has(c.transaction.id))
       ) {
         const m = pairFates.get(pair)!
-        const reason = m.kind === 'wait' ? m.reason : 'ambiguous'
+        const reason = m.kind === 'wait' ? m.reason : fallback
         pairFates.set(pair, { kind: 'wait', reason, candidates: listed, preselected: null })
       }
       for (const c of listed) pairListed.add(c.transaction.id)
@@ -1861,10 +1906,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const m = pairFates.get(pair)
     return m?.kind === 'wait' && m.reason === 'transfer_suggested'
   }
-  settlePairs(pairs.filter((pair) => !near(pair)))
+  settlePairs(
+    pairs.filter((pair) => !near(pair)),
+    'ambiguous',
+  )
   const later = pairs.filter((pair) => near(pair) && !decided.has(pair.out))
   for (const pair of later) pairFates.set(pair, pairMatchOf(pair))
-  settlePairs(later)
+  settlePairs(later, 'transfer_suggested')
 
   const undecided = open.filter((r) => !inCombined.has(r) && !inPair.has(r) && !decided.has(r))
   const matched = matchLines(undecided.map(matchLineOf), s.transactions, context(true))

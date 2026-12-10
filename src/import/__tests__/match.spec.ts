@@ -6,7 +6,13 @@ import { asUuid, type UUID } from '@/db/uuid'
 import type { TimeSource, Transaction } from '@/db/types'
 import type { Candidate } from '../types'
 import { tolerancesFor, type Tolerances } from '../tolerances'
-import { matchLines, type MatchContext, type MatchLine, type MatchResult } from '../match'
+import {
+  matchLines,
+  matchPair,
+  type MatchContext,
+  type MatchLine,
+  type MatchResult,
+} from '../match'
 
 // Every value is made up (never copied from a real statement).
 
@@ -1145,5 +1151,56 @@ describe('matchLines: a row of Pavel’s with a date only', () => {
     expect(result.reason).toBe('transfer_suggested')
     expect(result.candidates[0]?.gap_seconds).toBeNull()
     expect(result.candidates[0]?.reasons).toContain('3 days later')
+  })
+})
+
+describe('matchPair: a pair the import found meets a transfer typed further away (MATCH-10.8)', () => {
+  // Revolut EUR → Joint EUR, 200.00 €, both legs at 09:12:30 on 7 Nov 2026.
+  const out = line({ ref: 'OUT', amount: eur(-20000), kind: 'transfer' })
+  const into = line({ ref: 'IN', account_id: JOINT, amount: eur(20000), kind: 'transfer' })
+  /** Pavel's transfer Revolut EUR → Joint EUR of 200.00 €, typed at `at`. */
+  const typed = (id: string, at: string) => transfer(id, [REV, eur(20000)], [JOINT, eur(20000)], at)
+  // Two days later: beyond the window a single line adds in, within `transferDays`.
+  const later = typed('t1', '2026-11-09 10:00:00')
+
+  it('MATCH-10.8 row 1: on identifier evidence, the one transfer within transferDays is added to', () => {
+    const result = matchPair(out, into, [later], context(), 'identifier')
+    expect(added(result)).toBe('t1')
+    expect(chosen(result).reasons).toContain('2 days later')
+  })
+
+  it('MATCH-10.8 row 2: on identifier evidence, two transfers within transferDays wait, none proposed', () => {
+    const result = waiting(
+      matchPair(out, into, [later, typed('t2', '2026-11-10 10:00:00')], context(), 'identifier'),
+    )
+    expect(result.reason).toBe('transfer_suggested')
+    expect(result.preselected).toBeNull()
+    expect(result.candidates.map((c) => c.transaction.id).sort()).toEqual(['t1', 't2'])
+  })
+
+  it('MATCH-10.8 row 3: a same-second pair waits with the one transfer proposed', () => {
+    const proposed = { kind: 'add', transaction_id: 't1', use_bank_amount: false }
+    const result = waiting(matchPair(out, into, [later], context(), 'same_second'))
+    expect(result.reason).toBe('transfer_suggested')
+    expect(result.preselected).toEqual(proposed)
+    // So does a pair looked at without its evidence (the review's first look).
+    const first = waiting(matchPair(out, into, [later], context(), null))
+    expect(first.reason).toBe('transfer_suggested')
+    expect(first.preselected).toEqual(proposed)
+  })
+
+  it('MATCH-10.8 row 4: a transfer within the add window is added to, whatever the evidence', () => {
+    const same = typed('t3', '2026-11-07 09:12:00')
+    for (const evidence of ['identifier', 'same_second', null] as const) {
+      expect(added(matchPair(out, into, [same, later], context(), evidence))).toBe('t3')
+    }
+  })
+
+  it('MATCH-10.8 row 5: a transfer another line claimed is no candidate', () => {
+    const ctx = context({ claimed: (_account, id) => id === 't1' })
+    expect(matchPair(out, into, [later], ctx, 'identifier')).toEqual({ kind: 'none' })
+    // The other one within transferDays is added to.
+    const other = typed('t2', '2026-11-10 10:00:00')
+    expect(added(matchPair(out, into, [later, other], ctx, 'identifier'))).toBe('t2')
   })
 })
