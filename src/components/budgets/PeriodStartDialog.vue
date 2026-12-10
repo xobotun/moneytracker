@@ -2,7 +2,6 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
 import DateInput from '@/components/DateInput.vue'
@@ -17,7 +16,7 @@ import type { Budget, PeriodRange, PeriodStart, StartRuns } from '@/budgets/type
 import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useCloseOnEscape } from './closeOnEscape'
-import PastChangesList from './PastChangesList.vue'
+import RewriteHistoryField, { rewriteTyped } from './RewriteHistoryField.vue'
 import { periodLabel } from './periodLabel'
 
 /**
@@ -45,7 +44,6 @@ const props = defineProps<{ budget: Budget; periodId: ShortId }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ done: [start: PeriodStart] }>()
 
-const CONFIRM_TEXT = 'rewrite history'
 
 const store = useBudgetsStore()
 const when = ref<'now' | 'date'>('now')
@@ -174,7 +172,7 @@ async function confirm() {
     await revealRefusal('period-start-date')
     return
   }
-  if (noPeriod.value !== null || (asking.value && typed.value !== CONFIRM_TEXT)) return
+  if (noPeriod.value !== null || (asking.value && !rewriteTyped(typed.value))) return
   saving.value = true
   refusal.value = null
   try {
@@ -319,12 +317,12 @@ async function confirm() {
           {{ shortDay(start!) }} is before this period, which started on {{ shortDay(floor) }}: the
           periods before it have closed, and their verdicts would change.
         </Message>
-        <template v-if="impact.length > 0">
-          <p class="text-sm">This changes what these budgets counted in periods that have ended:</p>
-          <PastChangesList :impacts="impact" />
-        </template>
-        <label for="period-start-rewrite">Type rewrite history to start it anyway.</label>
-        <InputText id="period-start-rewrite" v-model="typed" autocomplete="off" />
+        <RewriteHistoryField
+          v-model:typed="typed"
+          input-id="period-start-rewrite"
+          label="Type rewrite history to start it anyway."
+          :impacts="impact"
+        />
       </div>
       <div data-form-footer :class="STICKY_FOOTER">
         <div class="flex flex-wrap items-center justify-end gap-2">
@@ -333,8 +331,9 @@ async function confirm() {
           <Button
             type="submit"
             label="Start"
+            :severity="asking ? 'danger' : undefined"
             :loading="saving"
-            :disabled="scope === null || noPeriod !== null || (asking && typed !== CONFIRM_TEXT)"
+            :disabled="scope === null || noPeriod !== null || (asking && !rewriteTyped(typed))"
           />
         </div>
       </div>

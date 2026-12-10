@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import PastChangesList from '@/components/budgets/PastChangesList.vue'
+import RewriteHistoryField, {
+  REWRITE_HISTORY,
+  rewriteTyped,
+} from '@/components/budgets/RewriteHistoryField.vue'
 import type { BudgetImpact, IncomeEdit, TagEdit } from '@/budgets/tagHistory'
 import type { ShortId } from '@/db/shortId'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -46,7 +49,7 @@ const props = withDefaults(
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ keep: []; rewrite: [] }>()
 
-const CONFIRM = 'rewrite history'
+const CONFIRM = REWRITE_HISTORY
 
 const tags = useTagsStore()
 const budgets = useBudgetsStore()
@@ -122,7 +125,7 @@ const keepText = computed(() => {
   return `${quoted(e.id)} is archived instead of deleted, and its ${children} stay under it.`
 })
 
-const confirmed = computed(() => typed.value === CONFIRM)
+const confirmed = computed(() => rewriteTyped(typed.value))
 
 /** The closed periods "Keep history" would change; none where keeping is refused. */
 const keepImpacts = computed<BudgetImpact[]>(() => {
@@ -179,20 +182,16 @@ function rewrite() {
       <p v-else class="text-sm">
         The old counts are not kept. To undo this, change the income flag back.
       </p>
-      <div class="flex flex-col gap-1">
-        <label for="tag-history-confirm" class="text-sm">
-          <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods above
-          change. Type “{{ CONFIRM }}” to do it.
-        </label>
-        <InputText id="tag-history-confirm" v-model="typed" autocomplete="off" />
-      </div>
+      <RewriteHistoryField v-model:typed="typed" input-id="tag-history-confirm">
+        <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods above
+        change. Type “{{ CONFIRM }}” to do it.
+      </RewriteHistoryField>
       <div class="flex flex-wrap justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button
           type="submit"
           label="Rewrite history"
           severity="danger"
-          outlined
           :disabled="!confirmed"
         />
         <Button

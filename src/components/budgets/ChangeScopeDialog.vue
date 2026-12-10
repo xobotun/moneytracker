@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
 import type { BudgetImpact } from '@/budgets/tagHistory'
@@ -13,6 +12,7 @@ import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import NoteParts from './NoteParts.vue'
 import PastChangesList from './PastChangesList.vue'
+import RewriteHistoryField, { rewriteTyped } from './RewriteHistoryField.vue'
 import type { NotePart } from './budgetForm'
 import { periodLabel } from './periodLabel'
 
@@ -53,7 +53,6 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
 
 const NO_NEXT = 'This period has no end, so there is no next period.'
-const CONFIRM_TEXT = 'rewrite history'
 
 const { today } = useToday()
 const scope = ref<ChangeScope>('from_this')
@@ -151,7 +150,7 @@ function apply() {
 }
 
 function rewrite() {
-  if (typed.value === CONFIRM_TEXT) finish(scope.value)
+  if (rewriteTyped(typed.value)) finish(scope.value)
 }
 
 // One dialog at a time: the choices hide while the second one asks. Closing
@@ -249,18 +248,21 @@ const asking = computed({
       <p v-else>
         Periods that have ended change with it: what these budgets counted, and their verdicts.
       </p>
-      <PastChangesList v-if="impact.length > 0" :impacts="impact" />
-      <div class="flex flex-col gap-1">
-        <label for="rewrite-history">Type rewrite history to go on.</label>
-        <InputText id="rewrite-history" v-model="typed" autocomplete="off" autofocus />
-      </div>
+      <RewriteHistoryField
+        v-model:typed="typed"
+        input-id="rewrite-history"
+        label="Type rewrite history to go on."
+        :impacts="impact"
+        :intro="null"
+        autofocus
+      />
       <div class="flex justify-end gap-2">
         <Button type="button" label="Back" severity="secondary" text @click="rewriting = false" />
         <Button
           type="submit"
           label="Rewrite history"
           severity="danger"
-          :disabled="typed !== CONFIRM_TEXT"
+          :disabled="!rewriteTyped(typed)"
         />
       </div>
     </form>

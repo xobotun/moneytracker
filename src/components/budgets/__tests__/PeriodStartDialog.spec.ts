@@ -119,6 +119,7 @@ describe('PeriodStartDialog', () => {
     expect(listed[0]).toContain('Food')
     expect(pageText()).not.toContain('before this period')
     expect(button('Start').disabled).toBe(true)
+    expect(button('Start').classList).toContain('p-button-danger')
     await type('period-start-rewrite', 'rewrite history')
     button('Start').click()
     await settle()

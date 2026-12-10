@@ -1083,6 +1083,28 @@ describe('BudgetEditDialog', () => {
       expect(w.emitted('saved')).toHaveLength(1)
     })
 
+    // Review M5: the check is not only for budgets in a group. An ungrouped budget from 1 Oct sends
+    // its leftover to Weekly food; October's closes on 31 Oct and lands in the closed week 26 Oct – 1 Nov.
+    it('BUDGET-05.9 a new budget in no group whose leftover reaches a closed week asks to confirm; Cancel makes nothing', async () => {
+      await weeklyBelow()
+      await open()
+      await type('budget-name', 'Spare')
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '100')
+      await press('More')
+      await type('budget-start', '2026-10-01')
+      await choose('carry-both-to', 'Send it to another budget')
+      await choose('carry-both-budget', 'Weekly food')
+      await press('Add budget')
+      expect(headers()).toEqual(['New budget', "This changes budgets' past"])
+      expect(listedLines()).toEqual([expect.stringContaining('Weekly food')])
+      await press('Cancel')
+      expect(madeHere().find((b) => b.name === 'Spare')).toBeUndefined()
+      await press('Add budget')
+      await typeAndSave()
+      expect(madeHere().find((b) => b.name === 'Spare')).toBeDefined()
+    })
+
     it('BUDGET-05.9 a new budget whose start reaches nothing closed is made with no question (row 5)', async () => {
       await weeklyBelow()
       const w = await newGroceries('2026-11-14')

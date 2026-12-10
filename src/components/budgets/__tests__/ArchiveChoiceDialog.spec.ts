@@ -272,6 +272,8 @@ describe('ArchiveChoiceDialog', () => {
       await settle()
       expect(listed()).toEqual([expect.stringContaining('Weekly food')])
       expect(button('Archive').disabled).toBe(true)
+      // The one style of a button that waits for the typed words (review M4).
+      expect(button('Archive').classList).toContain('p-button-danger')
       button('Cancel').click()
       await settle()
       expect(w.emitted('done')).toBeUndefined()

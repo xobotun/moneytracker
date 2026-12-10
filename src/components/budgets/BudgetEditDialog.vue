@@ -37,7 +37,7 @@ import ArchiveChoiceDialog from './ArchiveChoiceDialog.vue'
 import CarryOverFields from './CarryOverFields.vue'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import PeriodEditDialog from './PeriodEditDialog.vue'
-import PastChangesList from './PastChangesList.vue'
+import RewriteHistoryField, { rewriteTyped } from './RewriteHistoryField.vue'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
@@ -143,7 +143,6 @@ let startAnswer: { start: string; scope: ChangeScope } | null = null
  */
 const pastConfirm = ref<{ impacts: BudgetImpact[]; go: () => Promise<void> } | null>(null)
 const pastTyped = ref('')
-const PAST_CONFIRM = 'rewrite history'
 const pastOpen = computed({
   get: () => pastConfirm.value !== null,
   set: (open: boolean) => {
@@ -706,7 +705,7 @@ function confirmPast(impacts: BudgetImpact[], go: () => Promise<void>): boolean 
 /** The confirmation's Save: the save it held, as `save` runs one. */
 async function savePast() {
   const held = pastConfirm.value
-  if (held === null || pastTyped.value !== PAST_CONFIRM || saving.value) return
+  if (held === null || !rewriteTyped(pastTyped.value) || saving.value) return
   pastConfirm.value = null
   saving.value = true
   error.value = null
@@ -1528,19 +1527,20 @@ async function onScope(scope: ChangeScope) {
       class="w-[30rem] max-w-[calc(100vw-2rem)]"
     >
       <form class="flex flex-col gap-4" novalidate @submit.prevent="savePast">
-        <p>Saving changes what these budgets counted in periods that have ended:</p>
-        <PastChangesList :impacts="pastConfirm?.impacts ?? []" />
-        <div class="flex flex-col gap-1">
-          <label for="budget-rewrite-history">Type rewrite history to save it anyway.</label>
-          <InputText id="budget-rewrite-history" v-model="pastTyped" autocomplete="off" autofocus />
-        </div>
+        <RewriteHistoryField
+          v-model:typed="pastTyped"
+          input-id="budget-rewrite-history"
+          intro="Saving changes what these budgets counted in periods that have ended:"
+          :impacts="pastConfirm?.impacts ?? []"
+          autofocus
+        />
         <div class="flex justify-end gap-2">
           <Button type="button" label="Cancel" severity="secondary" text @click="pastOpen = false" />
           <Button
             type="submit"
             label="Save"
             severity="danger"
-            :disabled="pastTyped !== PAST_CONFIRM"
+            :disabled="!rewriteTyped(pastTyped)"
           />
         </div>
       </form>
