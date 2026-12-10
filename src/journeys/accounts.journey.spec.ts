@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { startJourney, type Journey } from '@/test-utils/journey'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { localMoment } from '@/db/LocalMoment'
-import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
+import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { formatMoney } from '@/format/currency'
@@ -48,7 +48,7 @@ describe('the accounts journeys', () => {
     j = null
   })
 
-  it('ACCT-04.2 the account dialog keeps EUR for Wallet with one correction, and the store refuses USD', async () => {
+  it('ACCT-04.2 the account dialog shows EUR read-only for Wallet with one correction', async () => {
     j = await startJourney()
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     await j.seed.correction({
@@ -62,11 +62,28 @@ describe('the accounts journeys', () => {
     j.see('EUR')
     j.see('(1 correction)')
     j.notSee('Show currencies')
+  })
 
-    await expect(
-      useAccountsStore().update(wallet.id, { balance: zeroMoney('USD') }),
-    ).rejects.toThrow('Its currency cannot change: 1 balance correction uses it in EUR.')
-    expect((await held.accounts!.list()).find((a) => a.id === wallet.id)?.balance.currency).toBe('EUR')
+  it('ACCT-04.2 the dialog refuses USD when a correction arrived after it opened', async () => {
+    j = await startJourney()
+    const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+    await j.goTo('/accounts')
+    await j.click('Edit Wallet')
+    j.notSee('(1 correction)') // nothing uses Wallet yet: the picker is there
+    // Another device's correction syncs in while the dialog is open.
+    await j.seed.correction({
+      account_id: wallet.id,
+      balance: eur(15000),
+      corrected_at: localMoment('2026-11-13T09:00:00.000+01:00', 'Europe/Berlin'),
+    })
+    await j.fill('Currency', 'USD')
+    await j.click('Save')
+    j.see(
+      'Could not save the account. Its currency cannot change: 1 balance correction uses it in EUR.',
+    )
+    expect((await held.accounts!.list()).find((a) => a.id === wallet.id)?.balance.currency).toBe(
+      'EUR',
+    )
   })
 
   it('ACCT-04.2 an account nothing uses can still change its currency', async () => {
@@ -109,8 +126,10 @@ describe('the accounts journeys', () => {
 
     // From the statement: the same dialog, on the same account.
     await j.click('Correct balance')
-    j.see('Correct the balance')
-    j.see('Wallet')
+    const dialog = document.querySelector('[role=dialog]')?.textContent ?? ''
+    expect(dialog).toContain('Correct the balance')
+    expect(dialog).toContain('Wallet')
+    expect(dialog).toContain(`The app has ${shown(12379)} then`)
   })
 
   it('ACCT-01.9 shows an error message box when the accounts cannot be loaded', async () => {

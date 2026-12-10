@@ -64,6 +64,14 @@ import {
 // (in `afterEach`). Every journey starts from an empty database, a fresh Pinia and
 // its own app-wide listeners, and `unmount` leaves none of them behind.
 //
+// Conventions that keep a journey honest:
+//  - Seed before the first `goTo` (or start on a `path` away from the page under test): a page
+//    reads its data when it mounts. `goTo` to the address the journey is on leaves and re-enters it.
+//  - Every `notSee` comes after a positive `see` of the same render or a database check, so a page
+//    that has not read yet cannot pass it.
+//  - Dates read day first on a 24-hour clock whatever the machine's locale (the weekday and month
+//    names still follow it).
+//
 // Only Date is faked (`toFake: ['Date']`): the async SQLite build and `settle()`
 // need real timers. A rate is never fetched (`fetch` fails) unless a test seeds
 // applied rates through `held.appliedRates`.
@@ -110,14 +118,18 @@ function fieldId(label: string): string {
 }
 
 /**
- * `settle()`, then until the page's text has stayed the same for 20 ms (at most 1 s): a
+ * `settle()`, then until the page's text has stayed the same for 20 ms (an error after 1 s): a
  * dialog that a click closed leaves the page on an animation frame after the click's own
  * tasks (jsdom runs them every 16 ms, a loaded machine later).
  */
-async function settleFrame(): Promise<void> {
+async function settleFrame(what: string): Promise<void> {
   await settle()
   let last = pageText()
-  for (let waited = 0, still = 0; still < 2 && waited < 1000; waited += 20) {
+  let still = 0
+  for (let waited = 0; still < 2; waited += 20) {
+    if (waited >= 1000) {
+      throw new Error(`the page text kept changing for 1 s after ${what}:\n${pageText()}`)
+    }
     await new Promise((resolve) => setTimeout(resolve, 20))
     const now = pageText()
     still = now === last ? still + 1 : 0
@@ -128,27 +140,92 @@ async function settleFrame(): Promise<void> {
 
 export async function startJourney(options: JourneyOptions = {}): Promise<Journey> {
   const { now = '2026-11-14T11:00:00Z', path = '/' } = options
+  // Cleanup steps, in the order they ran; `teardown` runs them in reverse and does not stop at a
+  // step that throws, so a failed start or unmount leaves nothing behind.
+  const undo: (() => void | Promise<void>)[] = []
+  const teardown = async (): Promise<void> => {
+    let failure: unknown = null
+    for (const step of undo.splice(0).reverse()) {
+      try {
+        await step()
+      } catch (e) {
+        failure ??= e
+      }
+    }
+    if (failure !== null) throw failure
+  }
+  try {
+    return await build(now, path, undo, teardown)
+  } catch (e) {
+    await teardown().catch(() => undefined)
+    throw e
+  }
+}
+
+/** The globals a journey stubs: only these are put back at the end, never the spec's own other stubs. */
+const STUBBED_GLOBALS = ['matchMedia', 'ResizeObserver', 'IntersectionObserver', 'fetch'] as const
+
+async function build(
+  now: string,
+  path: string,
+  undo: (() => void | Promise<void>)[],
+  unmount: () => Promise<void>,
+): Promise<Journey> {
+  const savedGlobals = STUBBED_GLOBALS.map(
+    (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  undo.push(() => {
+    for (const [name, descriptor] of savedGlobals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else delete (globalThis as Record<string, unknown>)[name]
+    }
+  })
   vi.useFakeTimers({ toFake: ['Date'] })
+  undo.push(() => {
+    vi.useRealTimers()
+  })
   vi.setSystemTime(new Date(now))
   stubBrowser()
-  vi.stubGlobal('IntersectionObserver', class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  })
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   vi.stubGlobal('fetch', async () => {
     throw new TypeError('Failed to fetch')
   })
   Element.prototype.scrollIntoView = function () {} as Element['scrollIntoView']
-  // Dates read "1 Nov" whatever the machine's locale orders them as.
-  setDateTimeDisplay({ time: '24h', date: 'day-first' })
+  undo.push(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+  })
+  undo.push(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
+  // Per-device state (the sync's identity, credentials) lives in the browser's storage.
+  const clearStorage = () => {
+    for (const store of [() => window.localStorage, () => window.sessionStorage]) {
+      try {
+        store().clear()
+      } catch {
+        // storage blocked: nothing to clear
+      }
+    }
+  }
+  clearStorage()
+  undo.push(clearStorage)
 
   const pinia = createPinia()
   setActivePinia(pinia)
   const db = await newMigratedDb()
+  undo.push(() => db.close())
   const stagingDb = new Database()
+  undo.push(() => stagingDb.close())
   await stagingDb.init()
   await runMigrations(stagingDb, STAGING_MIGRATIONS)
+  undo.push(() => {
+    for (const key of Object.keys(held) as (keyof typeof held)[]) held[key] = null
+  })
   held.db = db
   held.settings = new SettingsRepository(db)
   held.tags = new TagsRepository(db)
@@ -172,14 +249,31 @@ export async function startJourney(options: JourneyOptions = {}): Promise<Journe
   await router.isReady()
 
   // What main.ts hydrates before it mounts.
+  const layout = useLayoutStore(pinia)
   await Promise.all([
-    useLayoutStore(pinia).hydrate(),
+    layout.hydrate(),
     useMoneySettingsStore(pinia).hydrate(),
     useCurrencyFormatsStore(pinia).load(),
   ])
+  // Dates read "1 Nov" and times "09:00" whatever the machine's locale: the layout's own settings
+  // (hydration writes them over anything set before it), the way a person picks them in Settings.
+  await layout.setTimeFormat('24h')
+  await layout.setDateFormat('day-first')
+
+  // Stop this journey's stores: their watchers would read through the next one's repositories.
+  undo.push(async () => {
+    for (const s of [useTransactionsStore(pinia), useAccountsStore(pinia), useTagsStore(pinia)])
+      s.$dispose()
+    // Reads still running in the background finish before the databases close.
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
 
   const host = document.createElement('div')
   document.body.appendChild(host)
+  undo.push(() => {
+    host.remove()
+    document.body.innerHTML = ''
+  })
   const wrapper: VueWrapper = mount(App, {
     attachTo: host,
     global: {
@@ -188,6 +282,10 @@ export async function startJourney(options: JourneyOptions = {}): Promise<Journe
     },
   })
   const stopAppWide = startAppWide()
+  undo.push(() => {
+    if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
+    stopAppWide()
+  })
   await settle()
 
   /** Each seeded write one millisecond after the one before, so lists come in seed order. */
@@ -195,17 +293,19 @@ export async function startJourney(options: JourneyOptions = {}): Promise<Journe
 
   return {
     async goTo(to) {
+      // The address the journey is on: leave it and come back, so the page reads again.
+      if (router.currentRoute.value.fullPath === to) await router.push('/journey-reload-detour')
       await router.push(to)
-      await settleFrame()
+      await settleFrame(`going to ${to}`)
     },
     async back() {
       router.back()
-      await settleFrame()
+      await settleFrame('Back')
     },
     address: () => router.currentRoute.value.fullPath,
     async click(name) {
       button(name).click()
-      await settleFrame()
+      await settleFrame(`clicking "${name}"`)
     },
     async fill(label, value) {
       const field = document.getElementById(fieldId(label)) as HTMLInputElement
@@ -219,16 +319,25 @@ export async function startJourney(options: JourneyOptions = {}): Promise<Journe
       await chooseIn(fieldId(label), option)
     },
     see(text) {
-      if (!pageText().includes(text)) throw new Error(`"${text}" is not on the page:\n${pageText()}`)
+      if (!pageText().includes(text))
+        throw new Error(`"${text}" is not on the page:\n${pageText()}`)
     },
     notSee(text) {
       if (pageText().includes(text)) throw new Error(`"${text}" is on the page:\n${pageText()}`)
     },
     rowsUnder(dayHeader) {
-      const header = [...document.querySelectorAll('[data-day-header]')].find((h) =>
-        h.textContent?.includes(dayHeader),
+      // The day's own date as the header writes it ("Thu, 1 Oct"), or its ISO day: the whole
+      // text, never a part of it ("Thu, 1 Oct" is not "Thu, 15 Oct").
+      const section = [...document.querySelectorAll<HTMLElement>('section[data-day]')].find(
+        (day) =>
+          day.dataset.day === dayHeader ||
+          [...(day.querySelector('[data-day-header] h3')?.children ?? [])].some(
+            (part) => part.textContent?.trim() === dayHeader,
+          ) ||
+          (day.querySelector('[data-day-header] h3')?.textContent ?? '')
+            .replace(/\s+/g, ' ')
+            .trim() === dayHeader,
       )
-      const section = header?.closest('section[data-day]')
       if (!section) throw new Error(`no day "${dayHeader}"\n${pageText()}`)
       return [...section.querySelectorAll('li')].map((li) =>
         (li.textContent ?? '').replace(/\s+/g, ' ').trim(),
@@ -256,27 +365,6 @@ export async function startJourney(options: JourneyOptions = {}): Promise<Journe
         return held.balanceCorrections!.create(input)
       },
     },
-    async unmount() {
-      if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
-      host.remove()
-      stopAppWide()
-      // Stop this journey's stores: their watchers would read through the next one's repositories.
-      for (const s of [
-        useTransactionsStore(pinia),
-        useAccountsStore(pinia),
-        useTagsStore(pinia),
-      ])
-        s.$dispose()
-      // Reads still running in the background finish before the databases close.
-      await new Promise((resolve) => setTimeout(resolve, 10))
-      document.body.innerHTML = ''
-      setDateTimeDisplay({ time: 'system', date: 'system' })
-      vi.useRealTimers()
-      vi.unstubAllGlobals()
-      delete (Element.prototype as Partial<Element>).scrollIntoView
-      for (const key of Object.keys(held) as (keyof typeof held)[]) held[key] = null
-      await db.close()
-      await stagingDb.close()
-    },
+    unmount,
   }
 }

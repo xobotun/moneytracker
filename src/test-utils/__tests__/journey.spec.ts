@@ -2,6 +2,14 @@ import { describe, it, expect, afterEach, vi, type MockInstance } from 'vitest'
 import { startJourney, type Journey } from '../journey'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { pageText, settle } from '@/components/tags/__tests__/dom'
+import { installSelectEscape } from '@/composables/selectEscape'
+import { Database } from '@/db/Database'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
+import { formatMoney } from '@/format/currency'
+import type { ShortId } from '@/db/shortId'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import { formatDayHeader, effectiveClock, pickerDateFormat } from '@/format/date'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -39,9 +47,7 @@ describe('the journey helper', () => {
     const capturing = (spy: typeof added) =>
       spy.mock.calls.filter(
         ([type, fn, options]) =>
-          type === 'keydown' &&
-          options === true &&
-          (fn as { name?: string }).name === 'onKeydown', // selectEscape.ts's handler
+          type === 'keydown' && options === true && (fn as { name?: string }).name === 'onKeydown', // selectEscape.ts's handler
       ).length
     const listening = () => capturing(added) - capturing(removed)
     const before = listening()
@@ -84,7 +90,9 @@ describe('the journey helper', () => {
       const count = (spy: typeof added) =>
         spy.mock.calls.filter(
           ([type, fn, options]) =>
-            type === 'keydown' && options === true && (fn as { name?: string }).name === 'onKeydown', // selectEscape.ts's handler
+            type === 'keydown' &&
+            options === true &&
+            (fn as { name?: string }).name === 'onKeydown', // selectEscape.ts's handler
         ).length
       return () => count(added) - count(removed)
     }
@@ -114,6 +122,20 @@ describe('the journey helper', () => {
       expect(held.stagingDb).toBeNull()
       added.mockRestore()
       removed.mockRestore()
+      // From a known zero, whatever ran before: a fresh install adds the listener only when no
+      // earlier install is left over.
+      const probe = vi.spyOn(document, 'addEventListener')
+      const stopProbe = installSelectEscape()
+      expect(
+        probe.mock.calls.filter(
+          ([type, fn, options]) =>
+            type === 'keydown' &&
+            options === true &&
+            (fn as { name?: string }).name === 'onKeydown',
+        ),
+      ).toHaveLength(1)
+      stopProbe()
+      probe.mockRestore()
 
       j = await startJourney()
       expect(j.address()).toBe('/transactions') // the default start ('/' redirects), not the first one's address
@@ -121,7 +143,7 @@ describe('the journey helper', () => {
       expect(new Date().toISOString().slice(0, 10)).toBe('2026-11-14') // not 2031
     })
 
-    it('APP-08.5 a Date set in one journey does not leak into the next, nor after the last', async () => {
+    it('a Date set in one journey does not leak into the next, nor after the last', async () => {
       const first = await startJourney({ now: '2040-01-01T00:00:00Z' })
       expect(new Date().getUTCFullYear()).toBe(2040)
       await first.unmount()
@@ -133,7 +155,7 @@ describe('the journey helper', () => {
       expect(new Date().toISOString().slice(0, 10)).toBe('2026-11-14')
     })
 
-    it('APP-08.5 a journey that changed the address leaves the next at its own start address', async () => {
+    it('a journey that changed the address leaves the next at its own start address', async () => {
       const first = await startJourney({ path: '/accounts' })
       await first.goTo('/tags')
       expect(first.address()).toBe('/tags')
@@ -145,7 +167,7 @@ describe('the journey helper', () => {
       expect(j.address()).toBe('/tags')
     })
 
-    it('APP-08.5 a seeded clock advances one millisecond per seeded row, so lists come in seed order', async () => {
+    it('a seeded clock advances one millisecond per seeded row, so lists come in seed order', async () => {
       j = await startJourney()
       const before = Date.now()
       const a = await j.seed.account({ name: 'First', currency: 'EUR' })
@@ -165,14 +187,18 @@ describe('the journey helper', () => {
     it('fill names the field, and shows the page', async () => {
       j = await startJourney()
       await j.goTo('/accounts')
-      await expect(j.fill('Nonexistent field', 'x')).rejects.toThrow(/no field labelled "Nonexistent field"/)
+      await expect(j.fill('Nonexistent field', 'x')).rejects.toThrow(
+        /no field labelled "Nonexistent field"/,
+      )
     })
 
     it('choose names the option, and rowsUnder the day', async () => {
       j = await startJourney()
       await j.goTo('/tags')
       await j.click('Add your first category')
-      await expect(j.choose('Under', 'No such option')).rejects.toThrow('no option "No such option"')
+      await expect(j.choose('Under', 'No such option')).rejects.toThrow(
+        'no option "No such option"',
+      )
       expect(() => j!.rowsUnder('Mon, 1 Jan')).toThrow(/no day "Mon, 1 Jan"/)
     })
 
@@ -184,6 +210,132 @@ describe('the journey helper', () => {
       await j.back()
       expect(j.address()).toBe('/accounts')
       expect(Date.now() - started).toBeLessThan(5000)
+    })
+  })
+  describe('dates read the same whatever the machine locale', () => {
+    const shown = (cents: number) => formatMoney(moneyAmount(cents, 2, 'EUR')).replace(/\s+/g, ' ')
+    /** An expense of `cents` EUR at `time` Berlin on `day`. */
+    function expense(
+      account: ShortId,
+      category: ShortId,
+      day: string,
+      time: string,
+      cents: number,
+    ) {
+      const amount = moneyAmount(cents, 2, 'EUR')
+      return {
+        account_id__from: account,
+        account_id__to: null,
+        amount__from: amount,
+        amount__to: amount,
+        transaction_at: localMoment(`${day}T${time}:00.000+02:00`, 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      } satisfies TransactionCreateInput
+    }
+
+    it('after startJourney the display is day first on a 24-hour clock, past the layout hydration', async () => {
+      j = await startJourney()
+      expect(pickerDateFormat()).toBe('dd M yy')
+      expect(effectiveClock()).toBe('24h')
+    })
+
+    it('rowsUnder takes a day by its whole header: Thu 1 Oct never gives Thu 15 Oct', async () => {
+      j = await startJourney({ path: '/tags' })
+      const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+      const food = (await held.tags!.create({ kind: 'category', name: 'Food' })).id
+      await j.seed.transaction(expense(wallet.id, food, '2026-10-01', '09:00', 111))
+      await j.seed.transaction(expense(wallet.id, food, '2026-10-15', '15:30', 222))
+      await j.goTo('/transactions')
+      const first = formatDayHeader('2026-10-01', '2026-11-14')
+      const fifteenth = formatDayHeader('2026-10-15', '2026-11-14')
+      expect(first).toMatch(/^\S+, 1 \S+$/) // day first: "Thu, 1 Oct" in the machine's names
+      const rows1 = j.rowsUnder(first)
+      const rows15 = j.rowsUnder(fifteenth)
+      expect(rows1).toHaveLength(1)
+      expect(rows1[0]).toContain(shown(111))
+      expect(rows1[0]).not.toContain(shown(222))
+      expect(rows15).toHaveLength(1)
+      expect(rows15[0]).toContain(shown(222))
+      expect(rows15[0]).toContain('15:30') // a 24-hour clock
+      expect(rows15[0]).not.toMatch(/PM|AM/)
+      expect(j.rowsUnder('2026-10-01')).toEqual(rows1) // the ISO day names it too
+      expect(() => j!.rowsUnder('Thu, 1')).toThrow(/no day "Thu, 1"/) // a part of a header is no day
+    })
+  })
+
+  describe('a step that cannot settle, a start that fails, and what a journey does not touch', () => {
+    it('click, goTo and back throw naming the step when the page keeps changing', async () => {
+      j = await startJourney()
+      await j.goTo('/tags')
+      let n = 0
+      const noise = setInterval(() => document.body.append(` ${n++}`), 5)
+      try {
+        await expect(j.goTo('/accounts')).rejects.toThrow(
+          /the page text kept changing for 1 s after going to \/accounts/,
+        )
+      } finally {
+        clearInterval(noise)
+      }
+    })
+
+    it('a startJourney that throws midway restores the clock, the stubs and the databases', async () => {
+      const realFetch = globalThis.fetch
+      vi.spyOn(Database.prototype, 'init').mockRejectedValueOnce(new Error('no database today'))
+      await expect(startJourney({ now: '2031-05-05T10:00:00Z' })).rejects.toThrow(
+        'no database today',
+      )
+      expect(vi.isFakeTimers()).toBe(false)
+      expect(new Date().getUTCFullYear()).toBeLessThan(2031)
+      expect(globalThis.fetch).toBe(realFetch)
+      expect(held.db).toBeNull()
+      expect(held.stagingDb).toBeNull()
+    })
+
+    it("a global the spec stubbed itself survives the journey's unmount", async () => {
+      class Counting {
+        addEventListener() {}
+        removeEventListener() {}
+        postMessage() {}
+        close() {}
+      }
+      vi.stubGlobal('BroadcastChannel', Counting)
+      try {
+        const first = await startJourney()
+        await first.unmount()
+        expect(globalThis.BroadcastChannel).toBe(Counting)
+        const second = await startJourney()
+        await second.unmount()
+        expect(globalThis.BroadcastChannel).toBe(Counting)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it("the browser's storage is empty at the start of each journey", async () => {
+      const first = await startJourney()
+      localStorage.setItem('moneytracker.sync.deviceName', 'Laptop')
+      sessionStorage.setItem('a', 'b')
+      await first.unmount()
+      expect(localStorage.length).toBe(0)
+      j = await startJourney()
+      expect(localStorage.getItem('moneytracker.sync.deviceName')).toBeNull()
+      expect(sessionStorage.length).toBe(0)
+    })
+
+    it('goTo to the address the journey is on reads the page again, seeds included', async () => {
+      j = await startJourney() // starts on /transactions
+      await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+      await j.goTo('/accounts')
+      j.see('Wallet')
+      await j.seed.account({ name: 'Savings', currency: 'EUR' })
+      await j.goTo('/accounts') // the very address it is on
+      j.see('Savings')
+      expect(j.address()).toBe('/accounts')
     })
   })
 })
