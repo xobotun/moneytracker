@@ -153,6 +153,20 @@ describe('placeMatch', () => {
   })
 })
 
+describe('placeMatch names', () => {
+  const place = tag('p', { kind: 'location', name: 'Alexanderplatz' })
+
+  it('TAGS-11.9 TAGS-01.5 matches a merchant\u2019s name ignoring case, with accents as typed, as own names do', () => {
+    expect(placeMatch(place, 'CAF\u00c9', [], ['Caf\u00e9 Kranz'])).toBe('merchant')
+    expect(placeMatch(place, 'cafe', [], ['Caf\u00e9 Kranz'])).toBeNull()
+    expect(tagMatches(tag('c', { name: 'Caf\u00e9' }), 'cafe', [])).toBe(false)
+  })
+
+  it('TAGS-11.9 takes the place\u2019s own merged names as own matches', () => {
+    expect(placeMatch(place, 'platz alt', ['Platz Alt'], ['Rewe'])).toBe('own')
+  })
+})
+
 describe('orderByMatch', () => {
   it('TAGS-11.9 lists own matches before merchant matches, each by name, and ranks a parent by its best child', () => {
     const tags = [
@@ -165,6 +179,18 @@ describe('orderByMatch', () => {
     const rank = (t: Tag) => (t.name === 'Rewe online' ? 0 : t.name === 'Zoo' ? 2 : 1)
     const ordered = orderByMatch(buildTree(tags, 'category'), rank)
     expect(ordered.map((n) => n.tag.name)).toEqual(['Rewe online', 'Alexanderplatz', 'Berlin', 'Zoo'])
+  })
+
+  it('TAGS-11.9 puts a parent kept only for a matching child after own matches, by that child\u2019s rank', () => {
+    const tags = [
+      tag('b', { name: 'Berlin' }),
+      tag('m', { name: 'Mitte', parent_id: asShortId('b') }),
+      tag('z', { name: 'Zoo' }),
+    ]
+    const rank = (t: Tag) => (t.name === 'Zoo' ? 0 : t.name === 'Mitte' ? 1 : Infinity)
+    const ordered = orderByMatch(buildTree(tags, 'category'), rank)
+    expect(ordered.map((n) => n.tag.name)).toEqual(['Zoo', 'Berlin'])
+    expect(ordered[1]!.children.map((n) => n.tag.name)).toEqual(['Mitte'])
   })
 })
 

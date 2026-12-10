@@ -1054,6 +1054,95 @@ describe('TagsView', () => {
       expect(treeRows()).toEqual([])
     })
 
+    /** A place named `name` under `parent`, linked to `merchant`, at `at` when placed. */
+    async function placeOf(
+      name: string,
+      merchant: { id: ShortId } | null,
+      parent: ShortId | null = null,
+      at: { latitude: number; longitude: number } | null = null,
+    ) {
+      const t = await tagsRepo.create({ kind: 'location', name, parent_id: parent })
+      await detailsRepo.setLocation(t.id, {
+        address: null,
+        latitude: at?.latitude ?? null,
+        longitude: at?.longitude ?? null,
+        merchant_id: merchant?.id ?? null,
+      })
+      return t
+    }
+    const placedAt = { latitude: 52.5, longitude: 13.4 }
+
+    it('TAGS-11.9 finds a place by its merchant\u2019s other name or merged name, though its own name does not match', async () => {
+      const rewe = await tagsRepo.create({
+        kind: 'merchant',
+        name: 'Rewe',
+        synonyms: ['REWE Markt'],
+      })
+      const old = await tagsRepo.create({ kind: 'merchant', name: 'Reve' })
+      await tagsRepo.merge(old.id, rewe.id)
+      await placeOf('Alexanderplatz', rewe)
+      await placeOf('Kiosk', null)
+      await mountView('/tags?kind=location')
+      await find('markt')
+      expect(treeRows()).toEqual(['Alexanderplatz'])
+      await find('reve')
+      expect(treeRows()).toEqual(['Alexanderplatz'])
+      // A place with no merchant is found by its own names only.
+      await find('rewe')
+      expect(treeRows()).toEqual(['Alexanderplatz'])
+    })
+
+    it('TAGS-11.9 TAGS-01.5 matches a merchant\u2019s name ignoring case, with accents as typed, as own names match', async () => {
+      const cafe = await tagsRepo.create({ kind: 'merchant', name: 'Caf\u00e9 Kranz' })
+      await placeOf('Hauptbahnhof', cafe)
+      await mountView('/tags?kind=location')
+      await find('CAF\u00c9 kr')
+      expect(treeRows()).toEqual(['Hauptbahnhof'])
+      await find('cafe')
+      expect(treeRows()).toEqual([])
+    })
+
+    it('TAGS-11.9 still finds a place through an archived merchant', async () => {
+      const rewe = await tagsRepo.create({ kind: 'merchant', name: 'Rewe' })
+      await placeOf('Alexanderplatz', rewe)
+      await tagsRepo.archive(rewe.id)
+      await mountView('/tags?kind=location')
+      await find('rewe')
+      expect(treeRows()).toEqual(['Alexanderplatz'])
+    })
+
+    it('TAGS-11.9 lists a place found both ways once, as an own match, and a parent kept for a merchant match after own matches', async () => {
+      const rewe = await tagsRepo.create({ kind: 'merchant', name: 'Rewe' })
+      const berlin = await placeOf('Berlin', null)
+      await placeOf('Mitte', rewe, berlin.id)
+      await placeOf('Aaa', rewe)
+      await placeOf('Zoo Rewe', rewe)
+      await placeOf('Rewe Mitte', rewe)
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      expect(treeRows()).toEqual(['Rewe Mitte', 'Zoo Rewe', 'Aaa', 'Berlin', '  Mitte'])
+    })
+
+    it('TAGS-11.9 shows on the map exactly the places the list shows', async () => {
+      const rewe = await tagsRepo.create({ kind: 'merchant', name: 'Rewe' })
+      const lidl = await tagsRepo.create({ kind: 'merchant', name: 'Lidl' })
+      await placeOf('Rewe online', null, null, placedAt)
+      await placeOf('Alexanderplatz', rewe, null, placedAt)
+      await placeOf('Kiosk', lidl, null, placedAt)
+      await placeOf('Unplaced', rewe)
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      const listed = treeRows().map((n) => n.trim())
+      expect(listed).toEqual(['Rewe online', 'Alexanderplatz', 'Unplaced'])
+      await useLayoutStore().setLocationsView('map')
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      const map = document.querySelector('[data-map]')!
+      const names = [...map.querySelectorAll('button')].map((b) => b.textContent!.trim())
+      expect(names.sort()).toEqual(listed.filter((n) => n !== 'Unplaced').sort())
+      expect(pageText()).toContain('1 location has no position, so it is not on the map.')
+    })
+
     it('keep the placed locations of the merchant on the map', async () => {
       await stores()
       await useLayoutStore().setLocationsView('map')
