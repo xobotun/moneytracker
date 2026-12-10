@@ -415,6 +415,47 @@ describe('guessLine: examples and kept-out tags', () => {
   })
 })
 
+describe('guessLine: kept-out tags beside others', () => {
+  it('MATCH-14.5 examples of an archived category do not outvote a live one', () => {
+    const tags = [
+      tag(FOOD, 'category', 'Food', { archived_at_utc: D }),
+      ...TAGS.filter((t) => t.id !== FOOD),
+    ]
+    const examples = [
+      ...days(3).map((d) => example({ day: d, category: FOOD })),
+      ...days(2, 10).map((d) => example({ day: d, category: HOUSEHOLD })),
+    ]
+    const g = guessLine(LINE, ctx({ tags, examples }))
+    expect(g.category?.value).not.toBe(FOOD)
+  })
+  it('MATCH-14.11 examples of a merchant kept out do not outvote a live merchant', () => {
+    const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe'), tag(AMAZON, 'merchant', 'Amazon')]
+    const examples = [
+      ...days(3).map((d) => example({ day: d, category: FOOD, merchant: REWE })),
+      ...days(2, 10).map((d) => example({ day: d, category: FOOD, merchant: AMAZON })),
+    ]
+    const d = new Map([[REWE, details({ auto_match: false })]])
+    expect(guessLine(LINE, ctx({ tags, examples, details: d })).merchant.value).not.toBe(REWE)
+  })
+  it('MATCH-14.5 a deleted merchant in earlier examples still gives no merchant guess', () => {
+    const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe', { deleted_at_utc: D })]
+    const examples = days(3).map((d) => example({ day: d, category: FOOD, merchant: REWE }))
+    expect(guessLine(LINE, ctx({ tags, examples })).merchant.value).toBeNull()
+  })
+  it('MATCH-14.5 a merchant default category that is archived behaves as before', () => {
+    const tags = [
+      ...TAGS.filter((t) => t.id !== FOOD),
+      tag(FOOD, 'category', 'Food', { archived_at_utc: D }),
+      tag(REWE, 'merchant', 'Rewe'),
+    ]
+    const d = new Map([[REWE, details({ default_category_id: FOOD })]])
+    const l = { ...LINE, text: 'Rewe', text_match: 'rewe' }
+    const g = guessLine(l, ctx({ tags, details: d }))
+    expect(g.merchant.value).toBe(REWE)
+    expect(g.category?.value).toBe(FOOD)
+  })
+})
+
 describe('merchant names', () => {
   const tags = [
     ...TAGS,
