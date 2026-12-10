@@ -29,7 +29,8 @@ test('SYNC-03.2 a second tab does not sync while the first holds the lock', asyn
   await selectStubGitHub(tabB)
   await tabB.getByRole('button', { name: 'Sync now' }).click()
   await expect(tabB.getByText(ANOTHER_TAB)).toBeVisible()
-  expect(requests).toEqual([]) // nothing reached the repository
+  expect([...requests]).toEqual([]) // nothing reached the repository
+  expect(requests.unexpected).toEqual([])
 })
 
 test('SYNC-03.2 closing the tab that held the lock lets the other sync', async ({
@@ -49,5 +50,6 @@ test('SYNC-03.2 closing the tab that held the lock lets the other sync', async (
   await page.close() // the browser releases the lock of a closed tab
   await tabB.getByRole('button', { name: 'Sync now' }).click()
   await expect.poll(() => requests.length).toBeGreaterThan(0)
-  await expect(tabB.getByText(ANOTHER_TAB)).toBeHidden()
+  await expect(tabB.getByText(ANOTHER_TAB)).toBeHidden() // the message goes away on the next press
+  expect(requests.unexpected).toEqual([])
 })
