@@ -44,11 +44,12 @@ export type ConflictResolution =
 
 /**
  * A row changed on both sides since the two sides last agreed (the base, or
- * the cutoff when there is none), or a tag whose change the post-merge repair
- * undid. `local` / `remote` are the row as each side had it before the merge
- * — an empty object when a side lacked it (only a repair can involve such a
- * row). `winner` is the side whose version was kept; for `loop-undone` and
- * `delete-undone`, the side whose parent or liveness the tag went back to.
+ * the cutoff when there is none), or a tag or an account whose change a
+ * post-merge repair undid. `local` / `remote` are the row as each side had it
+ * before the merge — an empty object when a side lacked it (only a repair can
+ * involve such a row). `winner` is the side whose version was kept; for
+ * `loop-undone` and `delete-undone`, the side whose parent or liveness the
+ * row went back to.
  */
 export interface SyncConflict {
   table: string
