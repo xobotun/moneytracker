@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { UUID } from '../../../db/uuid'
 import {
   at,
@@ -12,6 +12,11 @@ import {
   type World,
 } from '../devices'
 import { openAccount, part, record } from './fixtures'
+import type { RemoteState } from '../../types'
+import { runSync } from '../../syncOrchestrator'
+import { FakeSyncBackend } from '../fakes'
+import { newMigratedDb } from '../helpers'
+import { TagsRepository } from '../../../db/repositories/TagsRepository'
 
 // Two devices that share one name (SYNC-02.4). The remote carries only the
 // name of its last uploader, so a device cannot see a duplicate name up
@@ -94,4 +99,104 @@ describe('two devices with one name', () => {
       expect(outcome.nameClash).toBeUndefined()
     },
   )
+})
+
+// Cases where no other device has this device's name, yet the device's one
+// last-known slot does not describe the remote it syncs with. The note says
+// "another device", so it must not show here.
+describe('SYNC-02.4 a device alone under its name gets no name clash', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function lone() {
+    let lastKnown: RemoteState | null = null
+    return {
+      sync: (db: Awaited<ReturnType<typeof newMigratedDb>>, backend: FakeSyncBackend) =>
+        runSync(db, {
+          backend,
+          deviceName: 'Office laptop',
+          now: () => new Date(),
+          migrate: async () => {},
+          loadLastKnown: () => lastKnown,
+          saveLastKnown: (state) => {
+            lastKnown = state
+          },
+          sleep: async () => {},
+        }),
+    }
+  }
+
+  it('SYNC-02.4 a provider switched away and back gives no name clash', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    at(T0)
+    const db = await newMigratedDb()
+    const tags = new TagsRepository(db)
+    const a = new FakeSyncBackend('a')
+    const b = new FakeSyncBackend('b')
+    const device = lone()
+    try {
+      await tags.create({ kind: 'category', name: 'Food' })
+      at(C)
+      expect((await device.sync(db, a)).decision).toBe('first-sync-upload')
+      at(minute(1))
+      expect((await device.sync(db, b)).decision).toBe('first-sync-upload')
+
+      // Back to the first provider, whose last upload is this device's own.
+      at(minute(2))
+      await tags.create({ kind: 'category', name: 'Drinks' })
+      at(minute(3))
+      const outcome = await device.sync(db, a)
+
+      expect(outcome.nameClash).toBeUndefined()
+    } finally {
+      await db.close()
+      await a.close()
+      await b.close()
+    }
+  })
+
+  it('SYNC-02.4 an upload that landed but whose last-known save failed gives no name clash', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    at(T0)
+    const db = await newMigratedDb()
+    const tags = new TagsRepository(db)
+    const remote = new FakeSyncBackend()
+    const device = lone()
+    try {
+      await tags.create({ kind: 'category', name: 'Food' })
+      at(C)
+      expect((await device.sync(db, remote)).decision).toBe('first-sync-upload')
+
+      // The next upload lands, then storage refuses to record it (blocked storage).
+      at(minute(1))
+      await tags.create({ kind: 'category', name: 'Drinks' })
+      at(minute(2))
+      let slot: RemoteState | null = null
+      const refusing = {
+        backend: remote,
+        deviceName: 'Office laptop',
+        now: () => new Date(),
+        migrate: async () => {},
+        loadLastKnown: () => slot,
+        saveLastKnown: () => {
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        },
+        sleep: async () => {},
+      }
+      slot = (await remote.getMetadata()) as RemoteState
+      await runSync(db, refusing).catch(() => {})
+
+      // The device syncs once more, with its own upload on the remote.
+      at(minute(3))
+      await tags.create({ kind: 'category', name: 'Rent' })
+      at(minute(4))
+      const outcome = await device.sync(db, remote)
+
+      expect(outcome.nameClash).toBeUndefined()
+    } finally {
+      await db.close()
+      await remote.close()
+    }
+  })
 })
