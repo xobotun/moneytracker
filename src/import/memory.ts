@@ -405,10 +405,11 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
       sample,
       (e) => {
         const id = e.transaction.merchant_id
-        // The same merchants merchantByName may find: not archived, automatic matching not off.
-        const ok =
-          id && votableTag(ctx.tags, id, 'merchant') && ctx.details.get(id)?.auto_match !== false
-        return { value: ok ? id : null }
+        if (!id) return { value: null }
+        // A merchant kept out of matching abstains, as a category does (MATCH-14.5, MATCH-14.11):
+        // archived, deleted or with automatic matching off, its examples cast no vote at all.
+        const ok = votableTag(ctx.tags, id, 'merchant') && ctx.details.get(id)?.auto_match !== false
+        return ok ? { value: id } : null
       },
       ctx.tolerances.memory,
     )
