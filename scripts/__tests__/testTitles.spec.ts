@@ -204,4 +204,49 @@ describe(name, () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('gives each test the headers of its describes: callee, modifiers, and arguments besides title and callback', () => {
+    const src = `describe('a', () => {
+  describe.skip('b', () => {
+    it('one', () => {})
+  })
+  describe.skipIf(x)('c', () => {
+    it('two', () => {})
+  })
+  describe.each([[1], [2]])('d %i', () => {
+    it('three', () => {})
+  })
+  describe('e', { timeout: 10 }, () => {
+    it('four', () => {})
+  })
+})
+it('five', () => {})
+`
+    const r = readSpec(src, 'x.spec.ts', new Set())
+    expect(r.tests.map((t) => [t.title, t.describe, t.headers])).toEqual([
+      ['one', ['a', 'b'], ['describe', 'describe.skip']],
+      ['two', ['a', 'c'], ['describe', 'describe.skipIf(x)']],
+      ['three', ['a', 'd %i'], ['describe', 'describe.each([[1], [2]])']],
+      ['four', ['a', 'e'], ['describe', 'describe({ timeout: 10 })']],
+      ['five', [], []],
+    ])
+  })
+
+  it("lists only files: a folder named like a spec file (Playwright's screenshots) is none", () => {
+    const root = mkdtempSync(join(tmpdir(), 'specs-'))
+    try {
+      for (const f of [
+        'e2e/looks.spec.ts',
+        'e2e/__screenshots__/darwin/phone/looks.spec.ts/accounts.png',
+        'e2e/__screenshots__/darwin/pc/looks.spec.ts/accounts.png',
+        'src/odd.spec.ts/inner.spec.ts',
+      ]) {
+        mkdirSync(dirname(join(root, f)), { recursive: true })
+        writeFileSync(join(root, f), '')
+      }
+      expect(listSpecFiles(root)).toEqual(['e2e/looks.spec.ts', 'src/odd.spec.ts/inner.spec.ts'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

@@ -18,6 +18,8 @@
     "lint:oxlint": "oxlint . --fix --ignore-pattern node_modules --ignore-pattern dist --ignore-pattern .claude",
     "lint:eslint": "eslint . --fix --cache",
     "gate": "bash scripts/gate.sh",
+    "stories:coverage": "node scripts/story-coverage.mjs",
+    "test:zones": "node scripts/test-zones.mjs",
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {

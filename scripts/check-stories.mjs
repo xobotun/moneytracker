@@ -1,5 +1,5 @@
 // Format check of the user-story catalogue `docs/stories/` (contract: docs/stories/README.md,
-// "Areas", "A file", "Rules for writing"). Not part of the gate yet.
+// "Areas", "A file", "Rules for writing"). The gate's `stories` step.
 //
 //   node scripts/check-stories.mjs [file] [--dir <stories folder>] [--readme <README path>]
 //

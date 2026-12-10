@@ -2,26 +2,38 @@
 # Merge a task branch into main behind the gate, one merge at a time.
 # Run it from the main checkout, on main, with a clean working tree:
 #
-#   scripts/merge-task.sh <branch> [--trailer "<line>"] [-m "<subject>"]
+#   scripts/merge-task.sh <branch> [--trailer "<line>"]... [-m "<subject>"]
 #
 # It takes a lock (a directory, .git/merge-task.lock, holding the PID; a lock
 # whose process is gone is stale and is taken over), starts
 # `git merge --no-ff --no-commit <branch>`, runs the gate (`npm run gate`, or
-# $GATE_CMD, which tests use), and on success commits
-# "Merge <branch>: <subject>" (subject: -m, else the branch's last commit subject)
-# with the trailer line when given, then removes the branch's worktree (the
-# branch stays). On a failure the merge is aborted; when unit tests failed,
-# each failing spec file is first re-run alone on the merged tree, and the
-# summary says per file whether it passes alone (then it is flaky under load).
+# $GATE_CMD, which tests use) with the --trailer lines exported as MT_TRAILERS
+# (one per line), and on success commits "Merge <branch>: <subject>" (subject:
+# -m, else the branch's last commit subject), then removes the branch's
+# worktree (the branch stays). The commit's message is the subject, a blank
+# line, then the --trailer lines and every `Behaviour-change:` line of the
+# branch's commits (`git log HEAD..MERGE_HEAD`), each once, so the records land
+# on main's first-parent history. On a failure the merge is aborted; when unit
+# tests failed, each failing spec file is first re-run alone on the merged
+# tree, and the summary says per file whether it passes alone (then it is
+# flaky under load).
+#
+# --trailer may be given more than once. The gate's `behaviour` step
+# (scripts/check-behaviour-change.mjs) needs a `Behaviour-change: <ID>[, <ID>…]
+# <what changed> (<the decision behind it>)` line, in a commit of the branch or
+# a --trailer, for each rule ID of a tagged test the branch changed. Known
+# limit: helpers and fixture files outside spec files are not traced, so a
+# changed helper that changes what a tagged test means is not caught; review
+# must catch it (docs/plans/2026-12-10-stories-build-design.md §3.4).
 #
 # Exit codes: 0 merged (or nothing to merge), 1 refused or failed, 2 bad use.
 
 BRANCH=""
-TRAILER=""
+TRAILERS=()
 SUBJECT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --trailer) TRAILER="${2:?--trailer needs a line}"; shift 2 ;;
+    --trailer) TRAILERS+=("${2:?--trailer needs a line}"); shift 2 ;;
     -m) SUBJECT="${2:?-m needs a subject}"; shift 2 ;;
     -*) echo "merge-task: unknown option $1" >&2; exit 2 ;;
     *)
@@ -30,7 +42,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ -z "$BRANCH" ]; then
-  echo "usage: scripts/merge-task.sh <branch> [--trailer \"<line>\"] [-m \"<subject>\"]" >&2
+  echo "usage: scripts/merge-task.sh <branch> [--trailer \"<line>\"]... [-m \"<subject>\"]" >&2
   exit 2
 fi
 
@@ -107,6 +119,9 @@ MERGING=1
 # logs of an earlier run must not be read as this run's
 rm -f .gate/*.log 2>/dev/null
 GATE_CMD="${GATE_CMD:-npm run gate}"
+MT_TRAILERS=""
+if [ "${#TRAILERS[@]}" -gt 0 ]; then MT_TRAILERS=$(printf '%s\n' "${TRAILERS[@]}"); fi
+export MT_TRAILERS
 echo "merge-task: running the gate: $GATE_CMD"
 $GATE_CMD
 GATE_CODE=$?
@@ -140,11 +155,18 @@ if [ "$GATE_CODE" -ne 0 ]; then
   exit 1
 fi
 
+# the --trailer lines, then the branch's Behaviour-change lines; each line once
+RECORD_LINES=$(
+  {
+    if [ "${#TRAILERS[@]}" -gt 0 ]; then printf '%s\n' "${TRAILERS[@]}"; fi
+    git log --format=%B HEAD..MERGE_HEAD | grep -E '^Behaviour-change:'
+  } | sed -e 's/[[:space:]]*$//' -e '/^$/d' | awk '!seen[$0]++'
+)
 MSG="Merge $BRANCH: $SUBJECT"
-if [ -n "$TRAILER" ]; then
+if [ -n "$RECORD_LINES" ]; then
   MSG="$MSG
 
-$TRAILER"
+$RECORD_LINES"
 fi
 if ! git commit -q -m "$MSG"; then
   die "the commit failed (merge left for you to inspect)"

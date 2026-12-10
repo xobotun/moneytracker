@@ -1,14 +1,19 @@
 // Runs the unit tests once per time zone (docs/plans/2026-12-10-stories-build-design.md §3.7).
 // The suite is pinned to Europe/Berlin (vitest.config.ts); here `MT_TEST_TZ` moves it, one zone per run.
 //
-//   node scripts/test-zones.mjs [--all] [--files <file>…]
+//   node scripts/test-zones.mjs [--all | --changed | --files <file>…]
 //
 // With no files and no --all it runs the zone-sensitive spec files (`isZoneSensitive`); with no
-// files at all it prints "skipped" and exits 0. Exit 1 when any zone failed.
+// files at all it prints "skipped" and exits 0. `--changed` (the gate's `test-zones-changed` step)
+// runs only the zone-sensitive spec files under `src/` or `scripts/` that the branch changed or
+// added against its base (`scripts/lib/gitBase.mjs`: HEAD during a merge, else the merge base with
+// main), read in the git working tree that holds the current directory. The last line sums up.
+// Exit 1 when any zone failed, 2 on bad use.
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changedFiles, diffBase, shortName, topLevel } from './lib/gitBase.mjs'
 
 export const ZONES = ['Asia/Tbilisi', 'America/New_York', 'Pacific/Kiritimati', 'UTC']
 
@@ -57,6 +62,22 @@ export function zoneSensitiveFiles(root) {
     .sort()
 }
 
+/**
+ * The zone-sensitive spec files the working tree of `root` changed or added against its base
+ * (`diffBase`): on disk, under `src/` or `scripts/`, not live or samples specs (Vitest's config
+ * leaves those out, and an e2e spec is Playwright's), not `ZONE_INDEPENDENT`; sorted.
+ * @param {string} root the top of a git working tree
+ * @returns {string[]}
+ */
+export function changedZoneFiles(root) {
+  return changedFiles(root, diffBase(root).base)
+    .filter((f) => /^(?:src|scripts)\//.test(f) && f.endsWith('.spec.ts'))
+    .filter((f) => !f.endsWith('.live.spec.ts') && !f.endsWith('.samples.spec.ts'))
+    // a file on disk: not deleted, and not replaced by a folder of its name
+    .filter((f) => !ZONE_INDEPENDENT.includes(f) && (statSync(join(root, f), { throwIfNoEntry: false })?.isFile() ?? false))
+    .filter((f) => isZoneSensitive(readFileSync(join(root, f), 'utf8')))
+}
+
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 
 /**
@@ -76,13 +97,17 @@ function summarise(output) {
 
 /**
  * @typedef {{ zone: string, code: number, summary: string, output: string }} ZoneRun
+ * @typedef {{ passWithNoTests?: boolean, cwd?: string }} RunOptions
  * @param {string[]} files
  * @param {string} zone
+ * @param {RunOptions} options
  * @returns {Promise<ZoneRun>}
  */
-function runOne(files, zone) {
+function runOne(files, zone, options) {
+  const extra = options.passWithNoTests ? ['--passWithNoTests'] : []
   return new Promise((done) => {
-    const child = spawn('npx', ['vitest', 'run', ...files], {
+    const child = spawn('npx', ['vitest', 'run', ...extra, ...files], {
+      cwd: options.cwd ?? process.cwd(),
       env: { ...process.env, MT_TEST_TZ: zone },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -96,18 +121,22 @@ function runOne(files, zone) {
 
 /**
  * Runs `npx vitest run <files>` once per zone, one after the other (the machine's load matters).
+ * `passWithNoTests` (the `--changed` runs) adds Vitest's `--passWithNoTests`, so a set of files
+ * none of which Vitest's config includes passes; a file named with `--files` that does not exist
+ * still fails each zone.
  * @param {string[]} files
  * @param {string[]} [zones]
+ * @param {RunOptions} [options]
  * @returns {Promise<ZoneRun[]>}
  */
-export async function runZones(files, zones = ZONES) {
+export async function runZones(files, zones = ZONES, options = {}) {
   const results = []
-  for (const zone of zones) results.push(await runOne(files, zone))
+  for (const zone of zones) results.push(await runOne(files, zone, options))
   return results
 }
 
-const KNOWN_FLAGS = ['--all', '--files']
-const USAGE = 'usage: node scripts/test-zones.mjs [--all] [--files <spec file>…]'
+const KNOWN_FLAGS = ['--all', '--changed', '--files']
+const USAGE = 'usage: node scripts/test-zones.mjs [--all | --changed | --files <spec file>…]'
 
 /**
  * @param {string[]} argv
@@ -122,18 +151,42 @@ async function main(argv) {
     return 2
   }
   const all = argv.includes('--all')
+  const changed = argv.includes('--changed')
   const at = argv.indexOf('--files')
-  const named = at === -1 ? null : argv.slice(at + 1).filter((a) => !a.startsWith('--'))
-  const files = named ?? (all ? [] : zoneSensitiveFiles(root))
+  if (changed && (all || at !== -1)) {
+    console.error('test-zones: --changed takes no --all and no --files')
+    console.error(USAGE)
+    return 2
+  }
+  /** @type {string[]} */
+  let files
+  let base = root
+  if (changed) {
+    try {
+      base = topLevel(process.cwd())
+      files = changedZoneFiles(base)
+      if (files.length === 0) {
+        console.log(`test-zones: skipped (no zone-sensitive spec file changed since ${shortName(base, diffBase(base).base)})`)
+        return 0
+      }
+    } catch (e) {
+      console.log(`test-zones: failed (${e instanceof Error ? e.message : String(e)})`)
+      return 1
+    }
+  } else {
+    const named = at === -1 ? null : argv.slice(at + 1).filter((a) => !a.startsWith('--'))
+    files = named ?? (all ? [] : zoneSensitiveFiles(root))
+  }
   if (!all && files.length === 0) {
     console.log('test-zones: skipped (no zone-sensitive spec files)')
     return 0
   }
-  for (const f of files) if (!existsSync(resolve(root, f))) console.log(`test-zones: no such file: ${f}`)
-  console.log(all ? 'test-zones: the whole suite' : `test-zones: ${files.length} spec files`)
+  for (const f of files) if (!existsSync(resolve(base, f))) console.log(`test-zones: no such file: ${f}`)
+  const what = all ? 'the whole suite' : `${files.length} spec files`
+  console.log(`test-zones: ${what}`)
   let failed = 0
   for (const zone of ZONES) {
-    const [r] = await runZones(files, [zone])
+    const [r] = await runZones(files, [zone], changed ? { passWithNoTests: true, cwd: base } : {})
     console.log(`${zone.padEnd(20)} exit ${r.code}  ${r.summary}`)
     if (r.code !== 0) {
       failed++
@@ -146,6 +199,11 @@ async function main(argv) {
       console.log((bad.length ? bad.slice(0, 40) : lines.slice(-8)).join('\n'))
     }
   }
+  console.log(
+    failed
+      ? `test-zones: failed in ${failed} of ${ZONES.length} zones (${what})`
+      : `test-zones: passed in ${ZONES.length} zones (${what})`,
+  )
   return failed ? 1 : 0
 }
 
