@@ -1,0 +1,470 @@
+// @vitest-environment node
+// The behaviour-change check (docs/plans/2026-12-10-stories-build-design.md §3.4), one test per row
+// of its decision table (§4.1 rows 1–18, the plan's rows 19–27), each over a temporary git
+// repository with `main` and a branch `task`, the spec files written as text.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { checkBehaviourChange, formatResult } from '../check-behaviour-change.mjs'
+import { branchMessages, changedFiles, diffBase } from '../lib/gitBase.mjs'
+
+const SCRIPTS = fileURLToPath(new URL('..', import.meta.url))
+const CHECK = join(SCRIPTS, 'check-behaviour-change.mjs')
+const MERGE_TASK = join(SCRIPTS, 'merge-task.sh')
+
+const made: string[] = []
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+/**
+ * The environment of a child process: without the gate's own variables (the real gate exports
+ * `MT_TRAILERS` into Vitest) and without git's, plus `extra`.
+ */
+function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(process.env))
+    if (k !== 'MT_TRAILERS' && !k.startsWith('GATE_') && !k.startsWith('GIT_')) env[k] = v
+  return { ...env, ...extra }
+}
+
+function git(root: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd: root, env: childEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+/** Writes each file; `null` deletes it. */
+function write(root: string, files: Record<string, string | null>): void {
+  for (const [path, text] of Object.entries(files)) {
+    const at = join(root, path)
+    if (text === null) rmSync(at, { force: true })
+    else {
+      mkdirSync(dirname(at), { recursive: true })
+      writeFileSync(at, text)
+    }
+  }
+}
+
+function commitAll(root: string, message: string): void {
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', message)
+}
+
+const README = `| Prefix | File | Area | Holds | Not here |
+|---|---|---|---|---|
+| THG | [things.md](things.md) | Things | stuff | nothing |
+`
+
+const STORY = `# Things
+
+Prefix: THG
+Mined: 2026-12-10
+Sources: made up
+
+## THG-01 Story
+
+${[1, 2, 3, 4, 5, 6].map((n) => `- **THG-01.${n}** (calc) Rule ${n}.\n  Example: e.\n  Source: s.\n`).join('')}
+## Decided, not built yet
+
+## Declined or undecided
+
+## Gaps and conflicts
+
+## Boundary notes
+`
+
+/** A repository whose `main` holds a one-area catalogue and `files`, checked out on a new branch `task`. */
+function repo(files: Record<string, string>): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'behaviour-')))
+  made.push(root)
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'config', 'user.name', 'Test')
+  git(root, 'config', 'user.email', 'test@example.invalid')
+  git(root, 'config', 'commit.gpgsign', 'false')
+  write(root, { 'docs/stories/README.md': README, 'docs/stories/things.md': STORY, ...files })
+  commitAll(root, 'base')
+  git(root, 'switch', '-q', '-c', 'task')
+  return root
+}
+
+// Line 9: THG-01.1; line 14: THG-01.2 THG-01.3; line 18: untagged; line 24: THG-01.5.
+const A = `import { beforeEach, describe, expect, it } from 'vitest'
+
+describe('adding', () => {
+  let base = 0
+  beforeEach(() => {
+    base = 0
+  })
+
+  it('THG-01.1 adds two numbers', () => {
+    const sum = base + 1 + 2
+    expect(sum).toBe(3)
+  })
+
+  it('THG-01.2 THG-01.3 adds three numbers', () => {
+    expect(base + 1 + 2 + 3).toBe(6)
+  })
+
+  it('subtracts', () => {
+    expect(3 - 1).toBe(2)
+  })
+})
+
+describe('halving', () => {
+  it('THG-01.5 halves an even number', () => {
+    expect(10 / 2).toBe(5)
+  })
+})
+`
+
+const THG_011 = `  it('THG-01.1 adds two numbers', () => {
+    const sum = base + 1 + 2
+    expect(sum).toBe(3)
+  })
+
+`
+/** `A` without the THG-01.1 test. */
+const A_WITHOUT_011 = A.replace(THG_011, '')
+
+/** THG-01.1 alone in its describe, with or without the describe's beforeEach. */
+function adding(withHook: boolean): string {
+  const hook = withHook ? `  let base = 0\n  beforeEach(() => {\n    base = 0\n  })\n\n` : `  const base = 0\n\n`
+  return `import { beforeEach, describe, expect, it } from 'vitest'\n\ndescribe('adding', () => {\n${hook}${THG_011.trimEnd()}\n})\n`
+}
+
+const check = (root: string, trailers = '') => checkBehaviourChange({ root, trailers })
+const changedIds = (r: ReturnType<typeof check>) => [...new Set(r.changed.flatMap((c) => c.ids))].sort()
+
+/** Without a record the check fails on exactly `ids`, each counted as `kind`; a line naming them passes it. */
+function expectNeeds(root: string, ids: string[], kind: string): void {
+  const without = check(root)
+  expect(without.status).toBe('failed')
+  expect(changedIds(without)).toEqual([...ids].sort())
+  expect([...new Set(without.changed.map((c) => c.kind))]).toEqual([kind])
+  const named = check(root, `Behaviour-change: ${ids.join(', ')} the expectation moved (a made-up call)`)
+  expect(named.status).toBe('passed')
+}
+
+/** A spec file changed, and no tagged test counts. */
+function expectNoCount(root: string): void {
+  const r = check(root)
+  expect(r.status).toBe('passed')
+  expect(r.files.length).toBeGreaterThan(0)
+  expect(r.changed).toEqual([])
+}
+
+function cli(root: string, ...args: string[]) {
+  return spawnSync(process.execPath, [CHECK, ...args], { cwd: root, env: childEnv(), encoding: 'utf8' })
+}
+
+/** Runs `merge-task.sh task` from `main` in `root`, with the check alone as the gate. */
+function mergeTask(root: string, ...args: string[]) {
+  git(root, 'switch', '-q', 'main')
+  return spawnSync('bash', [MERGE_TASK, 'task', ...args], {
+    cwd: root,
+    env: childEnv({ GATE_CMD: `node ${CHECK}` }),
+    encoding: 'utf8',
+  })
+}
+
+// Each test runs a dozen git commands or more; a loaded machine (the gate) slows them down.
+describe('check-behaviour-change', { timeout: 30_000 }, () => {
+  it('row 1: lines only added inside a tagged test do not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('    expect(sum).toBe(3)\n', '    expect(sum).toBe(3)\n    expect(sum).toBeGreaterThan(2)\n') })
+    expectNoCount(root)
+  })
+
+  it('row 2: an added line that starts with return counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('    expect(sum).toBe(3)\n', '    return\n    expect(sum).toBe(3)\n') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it('row 3: an expected value edited in a tagged test counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it('row 4: a tagged test deleted counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A_WITHOUT_011 })
+    expectNeeds(root, ['THG-01.1'], 'deleted')
+  })
+
+  it('row 5: one of two IDs dropped from a title counts, and the record must name both', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("'THG-01.2 THG-01.3 adds three numbers'", "'THG-01.2 adds three numbers'") })
+    expectNeeds(root, ['THG-01.2', 'THG-01.3'], 'retitled')
+    const one = check(root, 'Behaviour-change: THG-01.3 no longer checked here (a made-up call)')
+    expect(one.status).toBe('failed')
+    expect(one.missing).toEqual(['THG-01.2'])
+  })
+
+  it('row 6: a second ID added to a tagged title does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("'THG-01.1 adds two numbers'", "'THG-01.1 THG-01.4 adds two numbers'") })
+    expectNoCount(root)
+  })
+
+  it('row 7: its first ID added to an untagged test does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("'subtracts'", "'THG-01.4 subtracts'") })
+    expectNoCount(root)
+  })
+
+  it('row 8: a tagged test moved unchanged to another file, with its beforeEach, does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A_WITHOUT_011, 'src/b.spec.ts': adding(true) })
+    expectNoCount(root)
+  })
+
+  it('row 8 (hooks): a tagged test moved away from its describe\'s beforeEach counts as a hook change', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A_WITHOUT_011, 'src/b.spec.ts': adding(false) })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+  })
+
+  it('row 9: a renamed spec file does not count, its tests found through the rename', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    git(root, 'mv', 'src/a.spec.ts', 'src/b.spec.ts')
+    // Another new file holds THG-01.1's describe and title too, so only the rename tells
+    // where THG-01.1 went (a move needs exactly one such file).
+    write(root, {
+      'src/c.spec.ts': `import { describe, expect, it } from 'vitest'\n\ndescribe('adding', () => {\n  it('THG-01.1 adds two numbers', () => {\n    expect(2 + 2).toBe(4)\n  })\n})\n`,
+    })
+    commitAll(root, 'renamed')
+    expectNoCount(root)
+  })
+
+  it('row 10: a lint-only reformat of a tagged test does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    const reformatted = `  it(\n    "THG-01.1 adds two numbers",\n    () => {\n      // the sum of the two\n      const sum = base + 1 + 2;\n      expect(sum).toBe(3,);\n    },\n  )\n\n`
+    write(root, { 'src/a.spec.ts': A.replace(THG_011, reformatted) })
+    expectNoCount(root)
+  })
+
+  it('row 11: it( becoming it.skip( counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("it('THG-01.5", "it.skip('THG-01.5") })
+    expectNeeds(root, ['THG-01.5'], 'modified')
+  })
+
+  it('row 12: an edited line of a beforeEach counts for each tagged test of its describe', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('    base = 0\n', '    base = 10\n') })
+    expectNeeds(root, ['THG-01.1', 'THG-01.2', 'THG-01.3'], 'hook')
+  })
+
+  it('row 13: a record naming other IDs fails, listing the changed test', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    const r = check(root, 'Behaviour-change: THG-01.5 halving changed (a made-up call)')
+    expect(r.status).toBe('failed')
+    expect(r.missing).toEqual(['THG-01.1'])
+    const text = formatResult(r)
+    expect(text).toContain("src/a.spec.ts:9 'THG-01.1 adds two numbers' [THG-01.1] modified")
+    expect(text.trim().split('\n').at(-1)).toMatch(/^behaviour: failed/)
+  })
+
+  it('row 14: a record naming the ID with no reason fails', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    for (const line of ['Behaviour-change: THG-01.1', 'Behaviour-change: THG-01.1   ']) {
+      const r = check(root, line)
+      expect(r.status, JSON.stringify(line)).toBe('failed')
+      expect(r.missing).toEqual(['THG-01.1'])
+      expect(r.warnings.join('\n')).toContain('malformed')
+    }
+  })
+
+  it('row 15: the branch commit carries the record: the merge passes and its commit gets the line', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    const line = 'Behaviour-change: THG-01.1 the sum is four now (a made-up call)'
+    commitAll(root, `the sum is four\n\n${line}`)
+    const run = mergeTask(root, '-m', 'the sum')
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(git(root, 'log', '-1', '--format=%B', 'main').trim()).toBe(`Merge task: the sum\n\n${line}`)
+  }, 30_000)
+
+  it('row 16: merge-task.sh --trailer, given twice, carries the records', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)').replace('toBe(5)', 'toBe(5.0)') })
+    commitAll(root, 'two expectations')
+    const before = git(root, 'rev-parse', 'main')
+    const refused = mergeTask(root)
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).toContain('THG-01.1')
+    expect(git(root, 'rev-parse', 'main')).toBe(before)
+    const one = 'Behaviour-change: THG-01.1 the sum is four now (a made-up call)'
+    const two = 'Behaviour-change: THG-01.5 halving writes 5.0 (a made-up call)'
+    const run = mergeTask(root, '--trailer', one, '--trailer', two, '-m', 'two')
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(git(root, 'log', '-1', '--format=%B', 'main').trim()).toBe(`Merge task: two\n\n${one}\n${two}`)
+  }, 30_000)
+
+  it('merge-task.sh writes each line once: the --trailer lines first, then the branch\'s records', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    const line = 'Behaviour-change: THG-01.1 the sum is four now (a made-up call)'
+    commitAll(root, `the sum is four\n\n${line}`)
+    write(root, { 'src/b.spec.ts': adding(true) })
+    commitAll(root, `a second file\n\n${line}`)
+    const run = mergeTask(root, '--trailer', 'Reviewed-by: someone', '--trailer', line, '-m', 'once')
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(git(root, 'log', '-1', '--format=%B', 'main').trim()).toBe(`Merge task: once\n\nReviewed-by: someone\n${line}`)
+  }, 30_000)
+
+  it('row 17: a record naming an ID the catalogue lacks, beside the right one, passes with a warning', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    const r = check(root, 'Behaviour-change: THG-01.1, THG-09.9 the sum is four now (a made-up call)')
+    expect(r.status).toBe('passed')
+    expect(r.warnings.filter((w) => w.includes('THG-09.9'))).toHaveLength(1)
+    expect(r.warnings.some((w) => w.includes('THG-01.1'))).toBe(false)
+  })
+
+  it('row 18: a helper outside the spec files changing is not seen (the known limit)', () => {
+    const root = repo({ 'src/a.spec.ts': A, 'src/sum.ts': 'export const two = 2\n' })
+    write(root, { 'src/sum.ts': 'export const two = 3\n' })
+    const r = check(root)
+    expect(r.status).toBe('skipped')
+    expect(r.changed).toEqual([])
+  })
+
+  it('row 19: a line deleted inside a tagged test counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('    expect(sum).toBe(3)\n', '') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it('row 20: a tagged title reworded, its IDs kept and its body unchanged, does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("'THG-01.1 adds two numbers'", "'THG-01.1 sums two numbers'") })
+    expectNoCount(root)
+  })
+
+  it('row 21: a change inside an untagged test does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('expect(3 - 1).toBe(2)', 'expect(3 - 1).toBe(5)') })
+    expectNoCount(root)
+  })
+
+  it('row 22: the describe around tagged tests (and its beforeEach) renamed does not count', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace("describe('adding'", "describe('summing'") })
+    expectNoCount(root)
+  })
+
+  it('row 23: a case removed from a tagged it.each table counts', () => {
+    const each = `import { expect, it } from 'vitest'\n\nit.each([\n  [1, 2],\n  [2, 4],\n  [3, 6],\n])('THG-01.6 doubles %i', (n, twice) => {\n  expect(n * 2).toBe(twice)\n})\n`
+    const root = repo({ 'src/each.spec.ts': each })
+    write(root, { 'src/each.spec.ts': each.replace('  [2, 4],\n', '') })
+    expectNeeds(root, ['THG-01.6'], 'modified')
+  })
+
+  it('row 24: a tagged test an earlier merge changed on main is not charged to the branch, on the branch or during its merge', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    // The branch leaves THG-01.1 alone and changes the untagged test of the same file.
+    write(root, { 'src/a.spec.ts': A.replace('expect(3 - 1).toBe(2)', 'expect(3 - 2).toBe(1)') })
+    commitAll(root, 'subtracts otherwise')
+    // main moves on: an earlier merge changed THG-01.1, with no record this branch can see.
+    git(root, 'switch', '-q', 'main')
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)') })
+    commitAll(root, 'an earlier merge')
+    git(root, 'switch', '-q', 'task')
+
+    const onBranch = check(root)
+    expect(onBranch.mode).toBe('branch')
+    expect(onBranch.files).toEqual(['src/a.spec.ts'])
+    expect(onBranch.status).toBe('passed')
+    expect(onBranch.changed).toEqual([])
+
+    git(root, 'switch', '-q', 'main')
+    git(root, 'merge', '-q', '--no-ff', '--no-commit', 'task')
+    const merging = check(root)
+    expect(merging.mode).toBe('merge')
+    expect(merging.base).toBe(git(root, 'rev-parse', 'HEAD').trim())
+    expect(merging.files).toEqual(['src/a.spec.ts'])
+    expect(merging.status).toBe('passed')
+    expect(merging.changed).toEqual([])
+  })
+
+  it('row 25: no change since the base is skipped', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    expect(check(root).status).toBe('skipped')
+    const run = cli(root)
+    expect(run.status).toBe(0)
+    const base = git(root, 'rev-parse', '--short', 'main').trim()
+    expect(run.stdout.trim()).toBe(`behaviour: skipped (no changes since ${base})`)
+  })
+
+  it('row 26: a changed spec file that does not parse fails, naming the file, with no stack trace', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A.replace('expect(10 / 2).toBe(5)', 'expect(10 / 2).toBe(5') })
+    const run = cli(root)
+    expect(run.status).toBe(1)
+    expect(run.stdout).toMatch(/^src\/a\.spec\.ts:\d+: /m)
+    expect(run.stdout.trim().split('\n').at(-1)).toBe('behaviour: failed (src/a.spec.ts does not parse)')
+    expect(run.stdout + run.stderr).not.toMatch(/\n\s+at /)
+  })
+
+  it('row 27: an edited top-level beforeEach counts for every tagged test of the file', () => {
+    const top = `import { beforeEach, describe, expect, it } from 'vitest'
+
+let start = 0
+beforeEach(() => {
+  start = 1
+})
+
+describe('counting', () => {
+  it('THG-01.1 counts from the start', () => {
+    expect(start + 1).toBe(2)
+  })
+})
+
+it('THG-01.5 starts at one', () => {
+  expect(start).toBe(1)
+})
+
+it('counts nothing', () => {
+  expect(0).toBe(0)
+})
+`
+    const root = repo({ 'src/top.spec.ts': top })
+    write(root, { 'src/top.spec.ts': top.replace('  start = 1\n', '  start = 2\n') })
+    expectNeeds(root, ['THG-01.1', 'THG-01.5'], 'hook')
+  })
+
+  it('a spec file deleted whole counts each of its tagged tests as deleted; a new one has no base side', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': null, 'src/new.spec.ts': `import { expect, it } from 'vitest'\n\nit('THG-01.4 is new', () => {\n  expect(1).toBe(1)\n})\n` })
+    expectNeeds(root, ['THG-01.1', 'THG-01.2', 'THG-01.3', 'THG-01.5'], 'deleted')
+  })
+
+  it('the CLI takes no arguments', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    const run = cli(root, '--base', 'main')
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain('usage: node scripts/check-behaviour-change.mjs')
+  })
+})
+
+describe('gitBase', { timeout: 30_000 }, () => {
+  it('changedFiles lists changed, deleted and untracked files; branchMessages reads the branch\'s commits', () => {
+    const root = repo({ 'src/a.spec.ts': A, 'src/gone.ts': 'export {}\n', 'src/same.ts': 'export {}\n' })
+    write(root, { 'src/a.spec.ts': A.replace('toBe(3)', 'toBe(4)'), 'src/gone.ts': null })
+    commitAll(root, 'first\n\nwith a body')
+    write(root, { 'src/b.spec.ts': adding(true), 'src/new.ts': 'export {}\n' })
+    git(root, 'add', 'src/b.spec.ts')
+    const { mode, base } = diffBase(root)
+    expect(mode).toBe('branch')
+    expect(base).toBe(git(root, 'rev-parse', 'main').trim())
+    expect(changedFiles(root, base)).toEqual(['src/a.spec.ts', 'src/b.spec.ts', 'src/gone.ts', 'src/new.ts'])
+    expect(branchMessages(root, mode, base)).toEqual(['first\n\nwith a body'])
+  })
+})

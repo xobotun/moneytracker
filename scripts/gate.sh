@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# The local merge gate: lint, type-check, unit tests, build (with its postbuild
-# check), the undefined-Tailwind-classes check, and the samples check when
-# there is something to read. Each step's whole output goes to .gate/<step>.log;
-# nothing is piped. Exit code is non-zero when any step failed.
+# The local merge gate: lint, the behaviour-change check (after lint, which may
+# reformat), the story catalogue's format check, type-check, unit tests, the
+# zone-sensitive spec files the branch changed under four time zones, build
+# (with its postbuild check), the undefined-Tailwind-classes check, and the
+# samples check when there is something to read. Each step's whole output goes
+# to .gate/<step>.log; nothing is piped. Exit code is non-zero when any step
+# failed.
 #
 #   bash scripts/gate.sh [--keep-going]
 #   GATE_ONLY=lint,type-check bash scripts/gate.sh     # a subset
 #
-# Steps: lint, type-check, test-unit, build, classes, test-samples.
+# Steps: lint, behaviour, stories, type-check, test-unit, test-zones-changed,
+# build, classes, test-samples.
+#   behaviour           node scripts/check-behaviour-change.mjs: a tagged test the
+#                       branch changed needs a `Behaviour-change:` line (a commit of
+#                       the branch, or merge-task.sh --trailer, via MT_TRAILERS)
+#   stories             node scripts/check-stories.mjs
+#   test-zones-changed  node scripts/test-zones.mjs --changed
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -47,6 +56,9 @@ key_count() {
       sed $'s/\033\\[[0-9;]*m//g' "$2" | grep -E '^ *(Tests|Test Files) ' | sed 's/^ *//' | tr '\n' ' '
       ;;
     classes) grep -E '^classes:' "$2" | tail -1 ;;
+    behaviour) grep -E '^behaviour:' "$2" | tail -1 ;;
+    stories) grep -E '^total:' "$2" | tail -1 ;;
+    test-zones-changed) grep -E '^test-zones:' "$2" | tail -1 ;;
     build) grep -E 'built in|precache' "$2" | tail -1 ;;
     *) echo "" ;;
   esac
@@ -57,7 +69,7 @@ run_step() {
   shift
   wanted "$name" || return 0
   if [ "$STOP" = 1 ]; then
-    SUMMARY+=("$(printf '%-13s %-8s %6s  %s' "$name" "not run" "-" "an earlier step failed")")
+    SUMMARY+=("$(printf '%-18s %-8s %6s  %s' "$name" "not run" "-" "an earlier step failed")")
     return 0
   fi
   local log="$LOG_DIR/$name.log" start end code status
@@ -72,15 +84,15 @@ run_step() {
     FAILED=1
     if [ "$KEEP_GOING" = 0 ]; then STOP=1; fi
   fi
-  SUMMARY+=("$(printf '%-13s %-8s %5ss  exit %s  %s' "$name" "$status" "$((end - start))" "$code" "$(key_count "$name" "$log")")")
+  SUMMARY+=("$(printf '%-18s %-8s %5ss  exit %s  %s' "$name" "$status" "$((end - start))" "$code" "$(key_count "$name" "$log")")")
 }
 
 skip_step() {
   wanted "$1" || return 0
-  SUMMARY+=("$(printf '%-13s %-8s %6s  %s' "$1" "skipped" "-" "$2")")
+  SUMMARY+=("$(printf '%-18s %-8s %6s  %s' "$1" "skipped" "-" "$2")")
 }
 
-STEPS="lint,type-check,test-unit,build,classes,test-samples"
+STEPS="lint,behaviour,stories,type-check,test-unit,test-zones-changed,build,classes,test-samples"
 if [ -n "$ONLY" ]; then
   matched=0
   for name in ${STEPS//,/ }; do wanted "$name" && matched=1; done
@@ -91,8 +103,11 @@ if [ -n "$ONLY" ]; then
 fi
 
 run_step lint npm run lint
+run_step behaviour node scripts/check-behaviour-change.mjs
+run_step stories node scripts/check-stories.mjs
 run_step type-check npm run type-check "${TC_FORCE[@]}"
 run_step test-unit npm run test:unit -- --run
+run_step test-zones-changed node scripts/test-zones.mjs --changed
 run_step build npm run build
 run_step classes node scripts/check-tailwind-classes.mjs
 if [ -d report-samples ] || [ -n "${MT_SAMPLES_DIR:-}" ]; then
