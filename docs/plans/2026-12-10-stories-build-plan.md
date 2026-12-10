@@ -1017,6 +1017,10 @@ Modify: `src/test-utils/journey.ts` (more `seed` helpers, if needed: a journey t
 - Each difference found is reported, with the app unchanged.
 - The CSV is invented.
 
+**Routed from earlier tasks:**
+- TZ-05.5's rule is "a transfer … both accounts' statements show it on the same day at the same time" (the ATM-withdrawal example). The journey uses that example: a Tbilisi transfer from Revolut EUR to Cash GEL, listed under one day and time in both accounts. It is not "the list's order and running balance when moments cross midnight", which comes from the coverage file's partly note (from scan M14).
+- `src/components/budgets/__tests__/dbInitMock.ts` still lacks `getSyncBackend` and `applyProviderConfig`, which `SettingsView.vue` imports: a journey that opens Settings adds both getters, and the file goes into Modify (from the J1 report).
+
 ### Task G2: Tag the ACCT and TZ tests of the import, and the rest
 
 Design §3.1. Slug `tags-import`. Model: Sonnet. Needs: G1, F8, F9, F10, F11.
@@ -1049,6 +1053,10 @@ Slug none: read-only, from the main checkout. Model: Opus. Needs: every wave-2 t
 - [ ] **Step 2: Report** findings in the shape CLAUDE.md asks for: file:line, a concrete trigger and the path to it. Each finding that needs code becomes a wave-4 task, R1a, R1b and so on, which the manager adds.
 
 **Acceptance:** each probe of Step 1 has been run and its result reported, "run" or "not run". No finding is a "could theoretically".
+
+**Routed from earlier tasks:**
+- The first probe as written stops at `test-unit`, because a changed expectation makes the tagged test fail. Run `GATE_ONLY=lint,behaviour bash scripts/gate.sh` for both halves, or delete an `expect` line (the behaviour table's row 19), which keeps the test green (from scan M9).
+- T2's `readSpec` reads Playwright's `test.describe` as a test and does not see `test.beforeEach`; no e2e spec used either when T3 was written (P2 may have). Check that the coverage report and the behaviour check count e2e specs right (from the T3 report).
 
 ### Task D1: The records
 
@@ -1083,6 +1091,13 @@ Modify: `CLAUDE.md`, `docs/stories/README.md`, `docs/stories/coverage/README.md`
 - Every command and file named in CLAUDE.md exists in the merged code.
 - No dated coverage file is edited.
 
+**Routed from earlier tasks:**
+- The design lags the plan's calls. Align §2.1's test file (`TagEditDialog.spec.ts`; plan call 6: `PeriodEditDialog.spec.ts`), §3.6's `npm run build` (call 23: `build-only`), §3.7's fallback "the npm scripts set TZ" (call 20: `test.env.TZ`), §2.5's engine/store split (call 7) and §6's three waves (call 13). Add `docs/plans/2026-12-10-stories-build-design.md` to Modify (from scan M12).
+- T3's fix round changes what design §3.2, §3.4 and §4.1 say about the behaviour check (describe headers counted; added lines exempt only inside the callback; skipped describes on main not charged; `it.each` added rows exempt). The replacement texts are under "Docs facts" in `reports/T3-impl.md`, fix round 1.
+- CLAUDE.md "Commands" gains: `node scripts/story-coverage.mjs [--root <dir>]` (the coverage report, T2); `npm run test:zones` and `npm run stories:coverage` (T3's npm scripts); the `npm run test:e2e` line (it builds and serves `vite preview` on port 4317 and needs Google Chrome, `channel: 'chrome'`, since Chromium 1208 failed to install; P1); the journey helper `startJourney` in `src/test-utils/journey.ts` (pages over a real database, the whole App shell in jsdom with `stubs: { transition: false }` and an IntersectionObserver stub) and the journey specs in `src/journeys/*.journey.spec.ts` (J1).
+- MATCH-14.5's and MATCH-14.11's Source lines in `docs/stories/import-matching.md` cite `src/import/memory.ts:442` and `:410`; after the import seam fix they are `:443` and `:411` (recheck on main). MATCH-15.2's Source line cites `src/import/memory.ts:343-348`; point it at the acceptor-reference path (357-359 at F10's head 4844b2b; recheck on main).
+- Merge 7ba8b41 (the Transactions seam fix) changed a RATES-08.4-tagged test's expectation (`useDayRates`, partial batch) with no `Behaviour-change:` line (only TXLIST-11.7 was recorded); the records note it once (from T3 review r1's replay of 15 merges).
+
 ## Wave 4
 
 ### Task V1: The final pass
@@ -1099,6 +1114,9 @@ Design §6 (the final pass). Slug none: from the main checkout once every other 
 - [ ] **Step 2: Report** each command's exit code and key count. Give the paths of the Playwright baselines for Pavel's look. Each failure becomes a task, V1a, V1b and so on, which the manager adds; V1 runs again once they merge.
 
 **Acceptance:** all four commands exit 0 on `main`, each reported with its own exit code and count.
+
+**Routed from earlier tasks:**
+- The import's "N lines could not be put back into the review, since their files were removed" note never shows when Undo is pressed on the result screen (two files imported, one removed): the page's phase watcher dismisses it once the restored lines return (seam-import fix review, probe P2). A small fix with a test, or a ledger ruling.
 
 ---
 

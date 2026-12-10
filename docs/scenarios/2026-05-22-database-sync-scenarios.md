@@ -58,7 +58,7 @@ that one device's own clock against itself — cross-device clock skew is irrele
 A 5-second epsilon covers minor clock drift; it does not need to cover long offline periods (e.g. a 4-hour
 flight), because the device's own clock stays internally consistent throughout.
 
-Rule: this device is the last uploader → no merge; upload local if it changed, otherwise do nothing.
+Rule: the remote carries this device's name and is the upload this device recorded after its own last sync (the same hash and upload time) → no merge; upload local if it changed, otherwise do nothing. A remote under this device's name that is not that upload is merged as in 2.2, and Settings says another device has this name (docs/plans/2026-12-10-stories-build-design.md §4.2).
 
 ### 2.2. The last device to modify the remote is a different device
 

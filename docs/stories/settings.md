@@ -97,7 +97,7 @@ Where: Settings (phone and PC)
   Source: TASKS Done "Persistence layer" ("Layout store hydrates from SQLite on bootstrap (invalid stored values fall back to defaults) and persists across reloads"); TASKS Done "Review fixes (2026-10-18…)" ("hydrated layout settings are validated").
 - **CONF-07.5** (screen) The Settings page holds the sections Visual, Money, Budgets, This device, Sync status and Sync provider in this order, and, in a development build only, a last section "Developer".
   Example: in the production app the page ends with "Sync provider"; in a development build "Developer" follows it.
-  Source: sync-settings-design "Settings UI" (three Divider sections appended after Visual); TASKS To Do "Settings refactor (next)" (the five sections); transactions-list-plan Task 10 (a last section "Developer"). app (2026-12-10): `src/views/SettingsView.vue:207-764` (the Budgets section, `:379-382`, belongs to GAUGE); the records list five sections without Budgets.
+  Source: sync-settings-design "Settings UI" (three Divider sections appended after Visual); TASKS To Do "Settings refactor (next)" (the five sections); transactions-list-plan Task 10 (a last section "Developer"). app (2026-12-10): `src/views/SettingsView.vue:213-831` (the Budgets section, `:385-388`, belongs to GAUGE); the records list five sections without Budgets.
 
 ## CONF-08 Try the app with made-up data (development builds)
 A developer adds demo transactions to see every case of the Transactions list.

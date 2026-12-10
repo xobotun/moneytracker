@@ -220,6 +220,7 @@ Pavel asked (11 Nov) how merging tags affects budget history. Rules name tags by
 - **Moving** a tag under another parent: Coffee moved from Food to Leisure leaves Food's past and joins Leisure's.
 - **Deleting** a tag that has sub-tags: they move up to its parent, out of its subtree. Deleting itself keeps the references (`TagsRepository.softDelete`), so a rule that names a deleted tag still matches the transactions that carry it; the editor shows it struck through. A deleted tag also keeps its parent, so a rule on the parent still counts its transactions: deleting a tag without sub-tags changes no budget's past (coordinator ruling, 14 Nov). A category in use cannot be deleted at all.
 - Renaming, recolouring, archiving and other names change nothing.
+- (2026-12-10, stories build §2.5, "I11 revised" and the F6 review: a category's income flag also changes the past; it asks "rewrite history" typed, without Keep history; a save that also moves the category keeps the move's Keep history only when the flag changes no closed period where the tag is.)
 
 Before such an edit, the Tags page works out which budgets' past periods change and by how much ("Food: October 612 → 655 €, and 4 earlier periods") and offers two ways (Pavel, 14 Nov: "I'd prefer that tag renames and merges wouldn't affect the historical budgets"; "add an option to enter 'rewrite history', or to archive the old one, and create a copy of the tag"; phase 1):
 - **Rewrite history:** the edit as asked, after typing "rewrite history".
