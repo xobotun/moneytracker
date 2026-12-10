@@ -1996,10 +1996,13 @@ export const useImportStore = defineStore('import', () => {
   async function keptInherited(ref: string, decision: Decision): Promise<boolean> {
     if (decision.kind !== 'update_pending' || decision.overwrite || decision.transaction_id)
       return false
+    const waitsSo = (l: ReviewLine | undefined): l is ReviewLine =>
+      l !== undefined && l.reason === 'pending_edited' && l.recorded === null
+    // A completion of a recorded pending row (`recorded` set) takes "Keep mine" as its decision.
+    if (!waitsSo(lineOfRef.get(ref))) return false
     await rebuild()
     const line = lineOfRef.get(ref)
-    if (line === undefined || line.reason !== 'pending_edited' || line.recorded !== null)
-      return false
+    if (!waitsSo(line)) return false
     const inherited = inheritedEdit(line, choiceOf)
     if (inherited === null) return false
     const target = line.ref
