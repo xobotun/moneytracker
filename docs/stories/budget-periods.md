@@ -311,15 +311,15 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
 - **PERIOD-13.2** (calc) A choice that names the next period while its start is only an estimate (a salary awaited) is saved on the expected payday; once the salary comes, early or late, it applies from the period's actual start. Anything dated on another day stays on its day.
   Example: expected payday Wed 25 Nov 2026; the user saves a limit "from the next period" on 14 Nov, the salary lands Fri 20 Nov: the limit applies from 20 Nov. "Stop counting today" saved on 25 Nov stays 25 Nov.
   Source: budgets-design §7.1; step1-plan call 47; step2-plan calls 31, 32, 37–39.
-- **PERIOD-13.3** (calc) A manual start never pulls a change back onto itself: a period start of its own that a range started by hand holds goes to the first start after the restart.
+- **PERIOD-13.3** (calc) A manual start never pulls a change back onto itself: a period start of its own that a range started by hand holds goes to the first start after the restart, except an expected payday that an early salary replaced, which stays on the salary's day (PERIOD-13.5).
   Example: Calendar month restarted on Wed 18 Nov 2026 with one full period; a limit change saved for 1 Dec starts on 18 Dec. Inside that full period, a change dated 2 Dec lands on 18 Nov, one dated 10 Dec on 18 Dec.
   Source: budgets-design §6.4; step1-plan call 47 (note of 18 Nov); ux-fixes-plan call 61.
 - **PERIOD-13.4** (screen) On a budget created on or after an expected payday whose salary has not come, "from the next period", "this period only" and "stop at the next" are refused with a message that names both days and the choice to make instead.
   Example: a budget created Thu 26 Nov 2026 with the salary still awaited, expected Wed 25 Nov: "from the next period" is refused, naming both days.
   Source: step2-plan call 34.
-- **PERIOD-13.5** (calc) [gap] When a restart is made soon after an early salary, what was saved for the payday is placed off the salary's day, which changes the past; the design owner has not settled which day it should land on.
-  Example: payday 25 Nov 2026, salary Fri 20 Nov, a limit "from the next period" saved for 25 Nov, then a whole-period restart on Thu 26 Nov: 20–25 Nov goes back to the old limit, and a budget stopped "at the next period" counts those days again.
-  Source: TASKS.md "Budgets (next)" ("For the design owner", parked in the E5 review); budgets-design §6.4 (the last rulings). App today (2026-12-10): a restart after an early salary moves what was saved for the payday off the salary's day, as this rule says (TASKS.md:710), `src/budgets/engine.ts:531-533`. On the calls page of 2026-12-10 (the night report): TASKS reserves the answer for the design owner.
+- **PERIOD-13.5** (calc) What was saved for an expected payday that an early salary replaced applies from the salary's day, also after a restart made after the salary's day, on the payday or later, of the whole period or of one budget's period: what already applied stays applied. A limit or other settings change, a definition, a page order or group change, an archive, an unarchive and a switch saved "from the next period" land the same way. A restart before the salary came keeps the landing PERIOD-13.3 gives, and a salary on time or late is PERIOD-13.2's.
+  Example: payday Wed 25 Nov 2026; a limit of 400.00 € (300.00 € before) saved "from the next period" for 25 Nov; the salary comes on Fri 20 Nov; a whole-period restart on Thu 26 Nov: 20–25 Nov and the period from 26 Nov both have 400.00 €. With a restart on Sun 22 Nov instead, 20–21 Nov and the period from 22 Nov both have 400.00 €. A budget stopped "at the next period" for 25 Nov counts nothing from 20 Nov.
+  Source: TASKS.md "Budgets (next)" ("For the design owner", parked in the E5 review); budgets-design §6.4 (the last rulings); the calls page of 2026-12-10 (the night report); Pavel, 2026-12-10 (decisions record, PERIOD-13.5: "new limits must apply on the 5-day period from 20th to 25th, and from 25th onwards too"; option A); stories-build-design §8.4; app (2026-12-10): `src/budgets/periods.ts:292`.
 
 ## Decided, not built yet
 
@@ -330,12 +330,11 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
 ## Declined or undecided
 
 - A weekend shift that also skips public holidays: Pavel picked "When the salary arrives" instead of "Working day and holidays"; the design says the app knows no public holidays. Source: budgets-decisions 2.4; budgets-design §6.2.
-- Where a salary that came early leaves what was saved for the payday after a restart: the design owner has not decided (see PERIOD-13.5, which is also a gap). Source: TASKS.md "Budgets (next)" ("For the design owner").
 - Whether picking a journey as the period offers to add it to the budget's rule (see PERIOD-06.5, also a gap). Source: budgets-design §6.3.
 
 ## Gaps and conflicts
 
-- PERIOD-13.5 [gap] Where a payday-dated change lands after an early salary and a later restart.
+- None open.
 
 ## Boundary notes
 

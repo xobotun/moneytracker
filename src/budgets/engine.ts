@@ -502,7 +502,9 @@ function periodListsOf(
  * Where a settings change made from `day`, inside the budget's stretch
  * `span`, applies (plan call 47): from its named period's start nearest to
  * `day` (`nearestPeriodStart`; periods.ts rule 4 for a day a restart
- * holds), or from the stretch's first day when that start comes before it.
+ * holds, and for an expected payday an early salary replaced, which stays
+ * on the salary's day after a later restart, PERIOD-13.5), or from the
+ * stretch's first day when that start comes before it.
  * A start at or past the stretch's end leaves it nowhere (null): past an
  * archive nothing counts, and wherever it would land later (in a later
  * stretch, or at the next stretch's first day after an archive), that

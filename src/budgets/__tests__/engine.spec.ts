@@ -1266,6 +1266,169 @@ describe('the budget engine', () => {
     })
   })
 
+  // PERIOD-13.5, option A (Pavel, 2026-12-10; stories-build design §8.4): payday Wed 25 Nov,
+  // 400 € (300 € before) saved "from the next period" for it. An early salary on Fri 20 Nov
+  // replaced the payday, so the 400 € applies from 20 Nov, and a restart after that day leaves
+  // it there: "new limits must apply on the 5-day period from 20th to 25th, and from 25th
+  // onwards too." The rows of the part 2 plan's Task A2; seen on Sat 28 Nov.
+  describe('PERIOD-13.5 a change saved for the payday after an early salary and a restart', () => {
+    const PAYDAY_FOOD = settings({
+      rule: tagRule('Food'),
+      period_id: id('payday'),
+      limit: EUR(300),
+      prorate_cut_short: false,
+    })
+    const was = version('food', '2026-10-01', PAYDAY_FOOD)
+    const next400 = [was, version('food', '2026-11-25', { ...PAYDAY_FOOD, limit: EUR(400) }, true)]
+    const stopNext = [was, version('food', '2026-11-25', null, true)]
+    const whole = (date: string, runs: StartRuns = 'to_period_end') =>
+      periodStart('payday', null, date, runs)
+    const TODAY = '2026-11-28'
+    /** 50 € on Sun 22 Nov, 30 € on Fri 27 Nov. */
+    const FOOD_SPENT = [spend('2026-11-22', 50, 'Food'), spend('2026-11-27', 30, 'Food')]
+    const snapshotAt = (versions: BudgetVersion[], salary: string, starts: PeriodStart[]) =>
+      snapshot({
+        tags: TAGS,
+        ...PAYDAY,
+        budgets: [budget('food')],
+        budgetVersions: versions,
+        periodStarts: starts,
+        transactions: [
+          earn('2026-10-23', 3000, 'Salary'),
+          earn(salary, 3000, 'Salary'),
+          ...FOOD_SPENT,
+        ],
+        today: TODAY,
+        shownDate: TODAY,
+        historyLength: Infinity,
+      })
+    /** Food's periods from October's salary on: start, end, limit, what is available, spent. */
+    const periodsAt = (s: EngineSnapshot) => {
+      const v = view(createBudgetEngine().compute(s), 'food')
+      const byStart = new Map<string, BudgetPeriodView>()
+      for (const p of [...v.history, v.previous, v.shown]) if (p) byStart.set(p.period.start, p)
+      return [...byStart.values()]
+        .filter((p) => p.period.start >= '2026-10-23')
+        .sort((a, b) => (a.period.start < b.period.start ? -1 : 1))
+        .map((p) => [
+          p.period.start,
+          p.period.end,
+          p.settings.limit,
+          p.ledger.available,
+          p.spent.value,
+        ])
+    }
+    const run = (versions: BudgetVersion[], salary: string, starts: PeriodStart[]) =>
+      periodsAt(snapshotAt(versions, salary, starts))
+    const OCTOBER = ['2026-10-23', '2026-11-19', EUR(300), 300, 0]
+    /** What an edit writes back computes as what is stored: `days` the versions' days written. */
+    const writtenBack = (versions: BudgetVersion[], starts: PeriodStart[], days: string[]) => {
+      const stored = snapshotAt(versions, '2026-11-20', starts)
+      const written = effectiveVersions(stored, id('food'))
+      expect(written.map((v) => v.from)).toEqual(days)
+      const rewritten = written.map((v) => version('food', v.from, v.value, v.follows === true))
+      expect(periodsAt({ ...stored, budgetVersions: rewritten })).toEqual(periodsAt(stored))
+    }
+
+    it('PERIOD-13.5 row 1: after a restart on Thu 26 Nov, 20–25 Nov keeps the 400 €', () => {
+      expect(run(next400, '2026-11-20', [whole('2026-11-26')])).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-11-25', EUR(400), 400, 50],
+        ['2026-11-26', '2026-12-24', EUR(400), 400, 30],
+      ])
+      writtenBack(next400, [whole('2026-11-26')], ['2026-10-01', '2026-11-20'])
+    })
+
+    it('PERIOD-13.5 row 2: with no restart the 400 € applies from 20 Nov, as before', () => {
+      expect(run(next400, '2026-11-20', [])).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-12-24', EUR(400), 400, 80],
+      ])
+    })
+
+    it('PERIOD-13.5 row 3: after a restart on Sun 22 Nov, both 20–21 Nov and the new period have 400 €', () => {
+      expect(run(next400, '2026-11-20', [whole('2026-11-22')])).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-11-21', EUR(400), 400, 0],
+        ['2026-11-22', '2026-12-24', EUR(400), 400, 80],
+      ])
+      writtenBack(next400, [whole('2026-11-22')], ['2026-10-01', '2026-11-20'])
+    })
+
+    it('PERIOD-13.5 row 4: a restart on Wed 18 Nov, before the salary came, keeps its landing', () => {
+      // To the period's end: the salary's day still starts the 400 € period.
+      expect(run(next400, '2026-11-20', [whole('2026-11-18')])).toEqual([
+        ['2026-10-23', '2026-11-17', EUR(300), 300, 0],
+        ['2026-11-18', '2026-11-19', EUR(300), 300, 0],
+        ['2026-11-20', '2026-12-24', EUR(400), 400, 80],
+      ])
+      // One full period holds the salary's day: the 400 € waits for the period after it.
+      expect(run(next400, '2026-11-20', [whole('2026-11-18', 'one_period')])).toEqual([
+        ['2026-10-23', '2026-11-17', EUR(300), 300, 0],
+        ['2026-11-18', '2026-12-17', EUR(300), 300, 80],
+      ])
+    })
+
+    it('PERIOD-13.5 row 5: a salary on the payday keeps the 400 € from 25 Nov after a restart', () => {
+      expect(run(next400, '2026-11-25', [whole('2026-11-26')])).toEqual([
+        ['2026-10-23', '2026-11-24', EUR(300), 300, 50],
+        ['2026-11-25', '2026-11-25', EUR(400), 400, 0],
+        ['2026-11-26', '2026-12-24', EUR(400), 400, 30],
+      ])
+    })
+
+    it('PERIOD-13.5 row 6: a late salary on Fri 27 Nov takes the 400 €, a restart after it too', () => {
+      expect(run(next400, '2026-11-27', [whole('2026-11-28')])).toEqual([
+        ['2026-10-23', '2026-11-26', EUR(300), 300, 50],
+        ['2026-11-27', '2026-11-27', EUR(400), 400, 30],
+        ['2026-11-28', '2026-12-24', EUR(400), 400, 0],
+      ])
+    })
+
+    it('PERIOD-13.5 row 7: "stop at the next period" stops on 20 Nov, leaving 20–25 Nov uncounted', () => {
+      expect(run(stopNext, '2026-11-20', [whole('2026-11-26')])).toEqual([OCTOBER])
+      writtenBack(stopNext, [whole('2026-11-26')], ['2026-10-01', '2026-11-20'])
+    })
+
+    it("PERIOD-13.5 row 8: after a restart of Food's own period on 26 Nov, 20–25 Nov keeps the 400 €", () => {
+      const own = [periodStart('payday', 'food', '2026-11-26')]
+      expect(run(next400, '2026-11-20', own)).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-11-25', EUR(400), 400, 50],
+        ['2026-11-26', '2026-12-24', EUR(400), 400, 30],
+      ])
+      writtenBack(next400, own, ['2026-10-01', '2026-11-20'])
+    })
+
+    it('PERIOD-13.5 row 9: a page order and group change saved for the payday applies from 20 Nov', () => {
+      // Max's money keeps out of the groups below from the next payday month: Max moves into
+      // its group, saved on 18 Nov for 25 Nov against the payday month.
+      const lunch = spend('2026-11-24', 12, 'Food', { tags: [id('max')] })
+      const r = compute({
+        ...grouped(),
+        periods: [namedPeriod('payday'), namedPeriod('month')],
+        periodVersions: [
+          periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+          periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+        ],
+        periodStarts: [whole('2026-11-26')],
+        arrangements: [
+          arrangementVersion('2026-01-01', { groups: [HOUSEHOLD, TRIPS], ungrouped: [id('max')] }),
+          arrangementVersion(
+            '2026-11-25',
+            { groups: [PERSONAL, HOUSEHOLD, TRIPS], ungrouped: [] },
+            'payday',
+          ),
+        ],
+        transactions: [earn('2026-10-23', 3000, 'Salary'), earn('2026-11-20', 3000, 'Salary'), lunch],
+        today: TODAY,
+        shownDate: TODAY,
+      })
+      expect(r.arrangements.map((a) => a.from)).toEqual(['2026-01-01', '2026-11-20'])
+      expect(placementOf(view(r, 'food'), lunch)?.reason).toMatchObject({ kind: 'kept_out' })
+    })
+  })
+
   // Design §2 and §10.5: archiving or switching periods never changes a period
   // that ran. The versions are those the store writes (versions.ts).
   describe('archiving or switching periods after a late salary', () => {
