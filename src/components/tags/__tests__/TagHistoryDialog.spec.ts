@@ -302,6 +302,38 @@ describe('TagHistoryDialog', () => {
     },
   )
 
+  // Review D2: the one typed field serves Keep too, so Enter in it must not mean Rewrite.
+  it('BUDGET-05.9 TAGS-14.2 Enter in the field rewrites nothing while Keep history is offered', async () => {
+    vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue([])
+    const w = await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    await type('tag-history-confirm', 'rewrite history')
+    document.querySelector('[role=dialog] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await settle()
+    expect(w.emitted('rewrite')).toBeUndefined()
+    expect(w.emitted('keep')).toBeUndefined()
+    // The buttons still do what they say.
+    button('Rewrite history').click()
+    await settle()
+    expect(w.emitted('rewrite')).toEqual([[]])
+  })
+
+  it('BUDGET-05.9 GAUGE-02.7 Enter rewrites when Rewrite history is the only choice', async () => {
+    const w = await open(impacts(), { kind: 'income', id: coffee, is_income: true })
+    await type('tag-history-confirm', 'rewrite history')
+    document.querySelector('[role=dialog] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await settle()
+    expect(w.emitted('rewrite')).toEqual([[]])
+  })
+
+  // Review N2: beside a filled "Keep history", the destructive choice stays outlined.
+  it('BUDGET-05.9 "Rewrite history" is outlined danger and "Keep history" filled', async () => {
+    await open(impacts())
+    const rewrite = button('Rewrite history')
+    expect(rewrite.classList).toContain('p-button-danger')
+    expect(rewrite.classList).toContain('p-button-outlined')
+    expect(button('Keep history').classList).not.toContain('p-button-outlined')
+  })
+
   it('BUDGET-05.9 a Keep that changes no closed period needs nothing typed', async () => {
     vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue([])
     await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })

@@ -151,6 +151,15 @@ function rewrite() {
   visible.value = false
   emit('rewrite')
 }
+
+/**
+ * Enter in the typed field: the words unlock Keep history too (BUDGET-05.9),
+ * so while Keep is offered Enter chooses nothing and the user presses the
+ * button meant; with Rewrite history the only choice, Enter is Rewrite.
+ */
+function onEnter() {
+  if (!keepable.value) rewrite()
+}
 </script>
 
 <template>
@@ -161,7 +170,7 @@ function rewrite() {
     :draggable="false"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
   >
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="rewrite">
+    <form class="flex flex-col gap-4" novalidate @submit.prevent="onEnter">
       <p>{{ what }} changes what these budgets counted in periods that have ended:</p>
       <PastChangesList :impacts="impacts" />
       <template v-if="keepable">
@@ -189,10 +198,12 @@ function rewrite() {
       <div class="flex flex-wrap justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button
-          type="submit"
+          type="button"
           label="Rewrite history"
           severity="danger"
+          outlined
           :disabled="!confirmed"
+          @click="rewrite"
         />
         <Button
           v-if="keepable"
