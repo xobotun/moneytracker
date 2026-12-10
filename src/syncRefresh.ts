@@ -19,7 +19,6 @@ const CHANNEL_NAME = 'moneytracker-sync'
  * fails to read is logged, the others still read.
  */
 export async function readAgainAfterSync(): Promise<void> {
-  useTransactionsStore().markChanged()
   const reads: [string, () => Promise<unknown>][] = [
     ['accounts', () => useAccountsStore().load()],
     ['tags', () => useTagsStore().load()],
@@ -27,7 +26,11 @@ export async function readAgainAfterSync(): Promise<void> {
     // Imported when needed, as main.ts does: the budgets store and its engine stay out of the first bundle.
     ['budgets', async () => (await import('./stores/budgets')).useBudgetsStore().loadIfAny()],
   ]
-  const results = await Promise.allSettled(reads.map(([, read]) => read()))
+  const started = reads.map(([, read]) => read())
+  // The list re-reads once the balances and tags it shows are in, so a row that came with a new tag does not flash without it.
+  await Promise.allSettled(started.slice(0, 2))
+  useTransactionsStore().markChanged()
+  const results = await Promise.allSettled(started)
   results.forEach((result, i) => {
     if (result.status === 'rejected') {
       console.warn(`Could not read the ${reads[i]![0]} again after the sync.`, result.reason)
@@ -42,7 +45,12 @@ let listeners = 0
 
 function channel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null
-  return (shared ??= new BroadcastChannel(CHANNEL_NAME))
+  try {
+    return (shared ??= new BroadcastChannel(CHANNEL_NAME))
+  } catch {
+    // The browser refuses one (a sandboxed page): the app works, its tabs just do not tell each other.
+    return null
+  }
 }
 
 function closeIfUnused(): void {

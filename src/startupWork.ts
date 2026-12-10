@@ -51,11 +51,25 @@ export async function afterFirstPage(router: Pick<Router, 'isReady'>): Promise<v
  * same wiring. The returned function undoes it all.
  */
 export function startAppWide(): () => void {
-  const stops = [installSelectEscape(), listenForMerges()]
+  // One install that fails must not skip the others or leave them without a stop.
+  const stops: (() => void)[] = []
+  for (const install of [installSelectEscape, listenForMerges]) {
+    try {
+      stops.push(install())
+    } catch (e) {
+      console.warn('An app-wide listener could not be installed.', e)
+    }
+  }
   let active = true
   return () => {
     if (!active) return
     active = false
-    for (const stop of stops) stop()
+    for (const stop of stops) {
+      try {
+        stop()
+      } catch (e) {
+        console.warn('An app-wide listener could not be stopped.', e)
+      }
+    }
   }
 }

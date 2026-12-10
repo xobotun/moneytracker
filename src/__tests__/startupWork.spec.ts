@@ -122,4 +122,46 @@ describe('startAppWide', () => {
       vi.unstubAllGlobals()
     }
   })
+  it('TXLIST-17.4 startAppWide keeps the Escape handling and stops it when the merge listener throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.resetModules()
+    vi.doMock('../syncRefresh', () => ({
+      listenForMerges: () => {
+        throw new Error('no channel')
+      },
+    }))
+    try {
+      const fresh = await import('../startupWork')
+      let stop: () => void = () => {}
+      expect(() => (stop = fresh.startAppWide())).not.toThrow()
+      expect(escapeInClosedSelect()).toBe(1)
+      stop()
+      expect(escapeInClosedSelect()).toBe(0)
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      vi.doUnmock('../syncRefresh')
+      vi.resetModules()
+      warn.mockRestore()
+    }
+  })
+
+  it('TXLIST-17.4 startAppWide installs when BroadcastChannel refuses to open', () => {
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        constructor() {
+          throw new Error('SecurityError')
+        }
+      },
+    )
+    try {
+      let stop: () => void = () => {}
+      expect(() => (stop = startAppWide())).not.toThrow()
+      expect(escapeInClosedSelect()).toBe(1)
+      stop()
+      expect(escapeInClosedSelect()).toBe(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

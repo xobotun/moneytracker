@@ -69,6 +69,25 @@ describe('syncRefresh', () => {
     expect(loadBudgets).toHaveBeenCalledOnce()
   })
 
+  it('TXLIST-17.4 readAgainAfterSync bumps the revision only once the accounts and tags are read', async () => {
+    let finish!: () => void
+    const slow = new Promise<void>((resolve) => (finish = resolve))
+    vi.spyOn(useAccountsStore(), 'load').mockReturnValue(slow)
+    vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    const budgets = await import('@/stores/budgets')
+    vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const transactions = useTransactionsStore()
+    const before = transactions.revision
+
+    const reading = readAgainAfterSync()
+    await drain()
+    expect(transactions.revision).toBe(before)
+    finish()
+    await reading
+    expect(transactions.revision).toBe(before + 1)
+  })
+
   it('TXLIST-17.4 readAgainAfterSync reads the other stores when one fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(useAccountsStore(), 'load').mockRejectedValue(new Error('boom'))
@@ -115,7 +134,7 @@ describe('syncRefresh', () => {
     expect(FakeChannel.open).toEqual([otherTab]) // the announcing channel is closed again
   })
 
-  it('the message carries no data', async () => {
+  it('TXLIST-17.4 the message carries no data', async () => {
     const heard = vi.fn()
     const otherTab = new FakeChannel('moneytracker-sync')
     otherTab.addEventListener('message', heard)
@@ -124,7 +143,7 @@ describe('syncRefresh', () => {
     expect(heard.mock.calls[0]![0].data).toEqual({ merged: true })
   })
 
-  it('listenForMerges does nothing without BroadcastChannel', () => {
+  it('TXLIST-17.4 listenForMerges does nothing without BroadcastChannel', () => {
     vi.stubGlobal('BroadcastChannel', undefined)
     const stop = listenForMerges(async () => {})
     expect(FakeChannel.created).toBe(0)
@@ -132,7 +151,7 @@ describe('syncRefresh', () => {
     expect(() => announceMerge()).not.toThrow()
   })
 
-  it('its stop closes the channel, once, and a second listener keeps it open', async () => {
+  it('TXLIST-17.4 its stop closes the channel, once, and a second listener keeps it open', async () => {
     const first = listenForMerges(async () => {})
     const onMerge = vi.fn(async () => {})
     const second = listenForMerges(onMerge)
