@@ -87,6 +87,12 @@ export interface Journey {
   click(name: string): Promise<void>
   /** Types `value` into the field named by the `<label>` that reads `label`, and leaves it. */
   fill(label: string, value: string): Promise<void>
+  /**
+   * Waits until a field labelled `label` is on the page (a page that reads before it draws, such as
+   * the Import page after a drop), polling every 20 ms for up to `timeoutMs` (10 s by default);
+   * throws naming the label, with the page's text, when it never appears.
+   */
+  waitForField(label: string, timeoutMs?: number): Promise<void>
   /** Picks `option` in the Select named by the `<label>` that reads `label`. */
   choose(label: string, option: string): Promise<void>
   /** Throws, with the page's text, when `text` is not on the page. */
@@ -325,6 +331,19 @@ async function build(
       // The person moves on to the next field: formatted amounts and dates take their value here.
       field.dispatchEvent(new Event('blur'))
       await settle()
+    },
+    async waitForField(label, timeoutMs = 10_000) {
+      // Counted in steps, not by the clock: only Date is faked, and the clock may be set far away.
+      for (let waited = 0; ; waited += 20) {
+        const found = [...document.querySelectorAll('label')].some(
+          (l) => l.textContent?.trim() === label && l.getAttribute('for'),
+        )
+        if (found) return
+        if (waited >= timeoutMs) {
+          throw new Error(`no field labelled "${label}" after ${timeoutMs} ms\n${pageText()}`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
     },
     async choose(label, option) {
       await chooseIn(fieldId(label), option)

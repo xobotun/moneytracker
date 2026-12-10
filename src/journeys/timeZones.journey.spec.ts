@@ -354,6 +354,8 @@ describe('the cross-zone journeys', () => {
       })
       picker.dispatchEvent(new Event('change'))
       await settle()
+      // The file is read asynchronously: wait for its question rather than guess how long it takes.
+      await journey.waitForField('Account in the app')
       await journey.choose('Account in the app', 'Revolut EUR')
       await journey.click('Review 1 line')
       await journey.click('Import all as is')

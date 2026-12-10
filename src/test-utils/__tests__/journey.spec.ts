@@ -437,3 +437,28 @@ describe('the journey helper and the sync channel', () => {
     expect(opened.filter((c) => !c.closed)).toEqual([])
   })
 })
+
+describe('the journey helper waiting for a field', () => {
+  let j: Journey | null = null
+  afterEach(async () => {
+    await j?.unmount()
+    j = null
+  })
+  const addLabel = (text: string) => {
+    const label = document.createElement('label')
+    label.textContent = text
+    label.htmlFor = 'late-field'
+    document.body.appendChild(label)
+  }
+
+  it('waitForField passes when the field appears late', async () => {
+    j = await startJourney()
+    setTimeout(() => addLabel('Late field'), 200)
+    await expect(j.waitForField('Late field', 3000)).resolves.toBeUndefined()
+  })
+
+  it('waitForField throws naming the label when the field never appears', async () => {
+    j = await startJourney()
+    await expect(j.waitForField('Never field', 100)).rejects.toThrow(/no field labelled "Never field"/)
+  })
+})
