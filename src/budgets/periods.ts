@@ -300,6 +300,17 @@ function earlierStartKept(
   return piecesBetween(ctx, stretches, bare.day, bare.day)[0]?.start === bare.day ? bare : null
 }
 
+/**
+ * The early salary's day that what was saved for `day` applies from, with
+ * restarts or none (PERIOD-13.5): `day` a regular expected start that an
+ * early salary replaced, while the salary's day still starts a range; else
+ * null. The engine ranks a budget's version moved there by that day
+ * (`rankedByLanding`).
+ */
+export function earlySalaryStart(ctx: PeriodContext, day: string): string | null {
+  return earlierStartKept(ctx, stretchesOf(ctx), day)?.day ?? null
+}
+
 /** The context with no manual starts: where things land had nothing been started by hand. */
 export function withoutManualStarts(ctx: PeriodContext): PeriodContext {
   if (ctx.starts.length === 0) return ctx

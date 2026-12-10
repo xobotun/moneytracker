@@ -17,10 +17,12 @@ import { countValuesOf } from './counts'
 import { groupsPolicy, placeInGroup } from './groupsPolicy'
 import {
   daysBetween,
+  earlySalaryStart,
   effectiveDefinitions,
   followedStart,
   nearestPeriodStart,
   nextPeriodDay,
+  periodAt,
   periodsBetween,
   withoutManualStarts,
   type PeriodContext,
@@ -49,7 +51,13 @@ import type {
   PeriodRange,
   PeriodStart,
 } from './types'
-import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } from './versions'
+import {
+  lastSettingsAt,
+  latestSaved,
+  latestSavedKeepingFollows,
+  rankedByLanding,
+  versionAt,
+} from './versions'
 
 // The budgets engine (design §13): every budget computed in one pass for the
 // date shown, kept until an input changes. One pass: each budget's periods
@@ -577,9 +585,15 @@ function spanDayOf(
  * Each budget's versions as they apply. The versions that start or end a
  * stretch (the start on its own day; archives, unarchives and switches by
  * `spanDayOf`) make the stretches; every settings change is placed in its
- * stretch by `landingOf` (or left out when it applies nowhere); then
- * `latestSaved`, each version keeping its `follows`, and, for computing, a
- * stretch with no period gets one limit (`oneLimitWithoutPeriod`).
+ * stretch by `landingOf` (or left out when it applies nowhere); one that
+ * an early salary moved from its payday back to the salary's day ranks by
+ * that day, so a change saved for a day between them keeps its days and its
+ * own fields (`rankedByLanding`, PERIOD-13.5: the result does not depend on
+ * when the salary was entered), except a change saved for a restart on the
+ * payday itself once the payday's change sits on the salary's day, which
+ * stays on the payday; then `latestSaved`, each version keeping its
+ * `follows`, and, for computing, a stretch with no period gets one limit
+ * (`oneLimitWithoutPeriod`).
  * `forWriting`: a marked version stays on its saved day while the start it
  * follows is an estimate, and any version where a manual start decides
  * where it lands (`spanDayOf`, `landingOf`); it also leaves each version's
@@ -617,20 +631,31 @@ function effectiveVersionsOf(
       open = entered
     })
     const own = budgetSpans(latestSaved(placed.filter((p) => p.span)))
+    const savedOn = new Set(list.map((v) => v.from))
     const landed = placed.flatMap((p) => {
-      if (p.span) return [p]
+      if (p.span) return [{ from: p.from, version: p.version, moved: false, fixed: true }]
       const v = p.version
       const span = own.find((s) => s.from <= v.from && (s.to === null || v.from < s.to))
-      const from =
-        span === undefined
-          ? v.from
-          : landingOf(v.from, span, ctxFor, forWriting && v.follows === true, forWriting)
-      return from === null ? [] : [{ from, version: v }]
+      if (span === undefined) return [{ from: v.from, version: v, moved: false, fixed: false }]
+      let from = landingOf(v.from, span, ctxFor, forWriting && v.follows === true, forWriting)
+      if (from === null) return []
+      // PERIOD-13.5: moved back from its payday to an early salary's day, it ranks by that day.
+      let moved = false
+      if (from < v.from && span.period_id !== null) {
+        const ctx = ctxFor(span.period_id)
+        if (earlySalaryStart(ctx, v.from) === from) {
+          // A restart on the payday itself, with the payday's change already written on the
+          // salary's day: what is saved for the payday was saved for the restart's period.
+          if (savedOn.has(from) && periodAt(ctx, v.from)?.start === v.from) from = v.from
+          else moved = true
+        }
+      }
+      return [{ from, version: v, moved, fixed: false }]
     })
     // One limit per stretch with no period is for computing only: a list written back, and
     // the one a page lists, keep each version's own settings, so the budget's page still lists
     // its changes (§7).
-    const applied = latestSavedKeepingFollows(landed)
+    const applied = latestSavedKeepingFollows(rankedByLanding(landed))
     out.set(id, ownSettings ? applied : oneLimitWithoutPeriod(applied, own))
   }
   return out

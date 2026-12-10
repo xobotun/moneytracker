@@ -95,6 +95,82 @@ export function latestSavedKeepingFollows<T>(
   ).map(({ from, value: version }) => (from === version.from ? version : { ...version, from }))
 }
 
+/**
+ * PERIOD-13.5 (option A, Pavel, 10 Dec; the manager's ruling on review I1:
+ * the result never depends on when the salary was entered). `placed` is in
+ * the order saved, each version on the day it lands on; `moved` marks one an
+ * early salary moved from the payday it was saved for back to the salary's
+ * day. Such a version ranks as if saved for the salary's day, so the
+ * versions saved for a day from then up to its payday (made after a restart
+ * while the salary was not known) follow it and win from their own days, as
+ * they would had the salary been entered first. Each of them, and the moved
+ * one, changes what it changed against the version saved just before it: a
+ * field a later edit copied into the payday's version (`applyFieldChange`)
+ * starts on the edit's own day, and the payday's own change on the salary's
+ * day. A field the edit set to the very value the payday's version has
+ * cannot be told from a copied one, and counts as the edit's. Left in the
+ * order saved when an archived (null) version or a stretch's edge (`fixed`)
+ * lies between. A value that does not change keeps its object, and one made
+ * anew is made once for the same objects, so the engine's stages see the
+ * same objects on every run.
+ */
+export function rankedByLanding<T extends object>(
+  placed: readonly {
+    from: string
+    version: FollowingVersion<T | null>
+    moved: boolean
+    fixed: boolean
+  }[],
+): { from: string; version: FollowingVersion<T | null> }[] {
+  let list = placed.map((p) => ({ ...p, rank: p.version.from }))
+  for (let c = 0; c < list.length; c++) {
+    const moved = list[c]!
+    if (!moved.moved || moved.from >= moved.rank) continue
+    // The versions saved for a day from the one it lands on: they rank after it now.
+    let k = c
+    while (k > 0 && list[k - 1]!.rank >= moved.from) k--
+    if (k === c || k === 0) continue
+    const chain = list.slice(k - 1, c + 1)
+    if (chain.some((p) => p.version.value === null) || chain.slice(1, -1).some((p) => p.fixed)) {
+      continue
+    }
+    const value = (i: number) => list[i]!.version.value as T
+    let state = changedFields(value(k - 1), value(c - 1), value(c))
+    const ranked = [{ ...moved, rank: moved.from, version: withValue(moved.version, state) }]
+    for (let j = k; j < c; j++) {
+      state = changedFields(state, value(j - 1), value(j))
+      ranked.push({ ...list[j]!, version: withValue(list[j]!.version, state) })
+    }
+    list = [...list.slice(0, k), ...ranked, ...list.slice(c + 1)]
+  }
+  return list.map(({ from, version }) => ({ from, version }))
+}
+
+function withValue<T>(version: FollowingVersion<T>, value: T): FollowingVersion<T> {
+  return version.value === value ? version : { ...version, value }
+}
+
+/** Each `changedFields` result, by its three objects (base, before, after). */
+const changedMade = new WeakMap<object, WeakMap<object, WeakMap<object, object>>>()
+
+/** `base` with each field that `after` changed against `before` set to `after`'s value. */
+function changedFields<T extends object>(base: T, before: T, after: T): T {
+  if (base === before) return after
+  let byBefore = changedMade.get(base)
+  if (byBefore === undefined) changedMade.set(base, (byBefore = new WeakMap()))
+  let byAfter = byBefore.get(before)
+  if (byAfter === undefined) byBefore.set(before, (byAfter = new WeakMap()))
+  const made = byAfter.get(after)
+  if (made !== undefined) return made as T
+  const out = { ...base } as Record<string, unknown>
+  const was = before as unknown as Record<string, unknown>
+  const now = after as unknown as Record<string, unknown>
+  for (const key of Object.keys(now)) if (!sameValue(was[key], now[key])) out[key] = now[key]
+  const result = sameValue(out, after) ? after : sameValue(out, base) ? base : (out as T)
+  byAfter.set(after, result)
+  return result
+}
+
 function sortedCopy<T>(versions: readonly VersionInput<T>[]): VersionInput<T>[] {
   return versions
     .map((v) => ({ ...v }))
