@@ -6,6 +6,8 @@ import { rowsEqual } from '../rows'
 import { SYNC_TABLES } from '../syncTables'
 import { newId } from '../../db/uuid'
 import { hashDatabase } from '../hashDatabase'
+import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '../../db/SyncedSettingKey'
 
 async function migratedDb(): Promise<Database> {
   const db = new Database()
@@ -63,6 +65,19 @@ describe('sqliteBlobCodec', () => {
         expect(rowsEqual(a[i]!, b[i]!), `${t.name}[${i}]`).toBe(true)
       }
     }
+  })
+
+  it('TZ-16.1 carries the synced settings along in a SQLite-blob upload', async () => {
+    const src = await migratedDb()
+    dbs.push(src)
+    await new SyncedSettingsRepository(src).set(HOME_ZONE, 'Asia/Tbilisi')
+    const dst = await openDatabaseFromBlob(await exportDatabaseToBlob(src))
+    dbs.push(dst)
+    expect(await new SyncedSettingsRepository(dst).get(HOME_ZONE)).toEqual({
+      value: 'Asia/Tbilisi',
+      seeded: false,
+    })
+    expect(await hashDatabase(dst)).toBe(await hashDatabase(src))
   })
 
   it('hashDatabase(roundTripped) === hashDatabase(original)', async () => {

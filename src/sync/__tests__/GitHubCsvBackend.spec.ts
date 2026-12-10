@@ -10,6 +10,9 @@ import { mergeDatabases } from '../mergeEngine'
 import { cutoffDetector } from '../changeDetection'
 import { SYNC_TABLES } from '../syncTables'
 import { newId } from '../../db/uuid'
+import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '../../db/SyncedSettingKey'
+import { EPOCH_UTC } from '../types'
 import type { SyncMetadata } from '../types'
 
 async function migratedDb(): Promise<Database> {
@@ -466,6 +469,7 @@ describe('GitHubCsvBackend', () => {
       (t) =>
         !t.name.startsWith('budget') &&
         t.name !== 'balance_corrections' &&
+        t.name !== 'synced_settings' &&
         !t.name.startsWith('import_'),
     )
     expect(older).toHaveLength(10)
@@ -506,7 +510,10 @@ describe('GitHubCsvBackend', () => {
     const src = await migratedDb()
     dbs.push(src)
     const older = SYNC_TABLES.filter(
-      (t) => t.name !== 'balance_corrections' && !t.name.startsWith('import_'),
+      (t) =>
+        t.name !== 'balance_corrections' &&
+        t.name !== 'synced_settings' &&
+        !t.name.startsWith('import_'),
     )
     remote.injectForeignCommit([
       {
@@ -568,7 +575,9 @@ describe('GitHubCsvBackend', () => {
        VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
       [tagId, CUTOFF, CUTOFF, CUTOFF],
     )
-    const older = SYNC_TABLES.filter((t) => !t.name.startsWith('import_'))
+    const older = SYNC_TABLES.filter(
+      (t) => t.name !== 'synced_settings' && !t.name.startsWith('import_'),
+    )
     expect(older).toHaveLength(17)
     remote.injectForeignCommit([
       {
@@ -603,5 +612,74 @@ describe('GitHubCsvBackend', () => {
     await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
     const merged = await readRows(local, 'tags')
     expect(merged.map((r) => [r.id, r.name])).toEqual([[tagId, 'Food']])
+  })
+
+  it('TZ-16.1 downloads a remote written before migration 011 and keeps the local home zone', async () => {
+    // A remote from the app before synced settings: schema 10, no file for the table.
+    const { backend, remote } = setup()
+    const src = await migratedDb()
+    dbs.push(src)
+    const older = SYNC_TABLES.filter((t) => t.name !== 'synced_settings')
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content: JSON.stringify(META({ migrationVersion: 10, hash: 'sha256:x' })) + '\n',
+      },
+      ...(await Promise.all(
+        older.map(async (t) => ({
+          path: `data/${t.name}-0001.csv`,
+          content: (await exportTableToCsvFiles(src, t))[0]!,
+        })),
+      )),
+    ])
+
+    await backend.getMetadata()
+    const downloaded = await backend.downloadDatabase()
+    dbs.push(downloaded)
+    expect(
+      await downloaded.exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'synced_settings'",
+      ),
+    ).toEqual([])
+
+    await runMigrations(downloaded, ALL_MIGRATIONS)
+    const local = await migratedDb()
+    dbs.push(local)
+    await new SyncedSettingsRepository(local).set(HOME_ZONE, 'Asia/Tbilisi')
+    await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
+    expect(await new SyncedSettingsRepository(local).get(HOME_ZONE)).toEqual({
+      value: 'Asia/Tbilisi',
+      seeded: false,
+    })
+  })
+
+  it("TZ-16.1 TZ-16.5 round-trips synced settings through the CSV files, a seed's epoch stamps included", async () => {
+    const { backend, remote } = setup()
+    const local = await migratedDb()
+    dbs.push(local)
+    const repo = new SyncedSettingsRepository(local)
+    await repo.seed(HOME_ZONE, 'Europe/Berlin')
+    const before = await readRows(local, 'synced_settings')
+    expect(before).toHaveLength(1)
+    expect(before[0]).toMatchObject({ created_at_utc: EPOCH_UTC, updated_at_utc: EPOCH_UTC })
+
+    const hash = await backend.hashDatabase(local)
+    await backend.getMetadata()
+    expect(await backend.tryUpload(local, META({ hash }), null)).toBe(true)
+    expect(remote.blobAt('data/synced_settings-0001.csv')).toContain('time.homeZone')
+
+    const other = new GitHubCsvBackend(
+      remote.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' }),
+    )
+    await other.getMetadata()
+    const downloaded = await other.downloadDatabase()
+    dbs.push(downloaded)
+    const after = await readRows(downloaded, 'synced_settings')
+    expect(rowsEqual(after[0]!, before[0]!)).toBe(true)
+    expect(after[0]).toEqual(before[0])
+    expect(await new SyncedSettingsRepository(downloaded).get(HOME_ZONE)).toEqual({
+      value: 'Europe/Berlin',
+      seeded: true,
+    })
   })
 })

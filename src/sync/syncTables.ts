@@ -21,7 +21,8 @@ export interface SyncTable {
  * `tags` also references itself (parent_id, merged_into_id), and so does
  * `import_lines` (a replaced pending line's `replaced_by`), which no table
  * order can settle: `mergeDatabases` and `importAllTables` check foreign keys
- * at COMMIT. `applied_rates` and `currency_formats` have no foreign keys and
+ * at COMMIT. `applied_rates`, `currency_formats` and `synced_settings`
+ * (migration 011, the settings every device shares) have no foreign keys and
  * sit with the other parent-free tables. `images` has none either; it comes first, as icons in
  * tags, accounts and groups refer to it (by JSON, not by a foreign key).
  * Likewise `tags` comes before accounts, which list their plain tags by JSON.
@@ -47,6 +48,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'journey_details', pk: 'tag_id' },
   { name: 'applied_rates', pk: 'id' },
   { name: 'currency_formats', pk: 'id' },
+  { name: 'synced_settings', pk: 'id' },
   { name: 'account_groupings', pk: 'id' },
   { name: 'accounts', pk: 'id' },
   { name: 'transactions', pk: 'id' },

@@ -4,6 +4,7 @@ import { EPOCH_UTC } from './types'
 import type { SyncBackend } from './SyncBackend'
 import { readSchemaVersion, decideSchemaAction } from './schemaVersion'
 import { mergeDatabases } from './mergeEngine'
+import { isSeedRow } from './syncColumns'
 import { baseDetector, cutoffDetector, type ChangeDetector } from './changeDetection'
 import {
   hashRows,
@@ -92,6 +93,15 @@ export interface SyncDeps {
    * by a newer app, or reject (a failure, or too many attempts).
    */
   onMerged?: () => void
+  /**
+   * Called before an upload, in every branch that uploads (the first sync,
+   * after a merge, an upload-local) and on `none`: writes this device's home
+   * zone as a seed when the local database holds none (`seedHomeZone`). In
+   * every such branch a local database with no home zone means the remote has
+   * none either. Without it nothing is seeded. Not called when the remote was
+   * written by a newer app. Resolves true when it wrote.
+   */
+  seedSettings?: (db: Database) => Promise<boolean>
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5
@@ -176,6 +186,7 @@ async function attemptSync(
 
   // First sync — the remote has no database yet. Nothing to merge; upload local.
   if (remoteMeta === null) {
+    await deps.seedSettings?.(localDb)
     // Another device's first upload may win the race; then there is a remote
     // to merge, and recording ours as the baseline would be a lie.
     if (!(await upload(null))) return CAS_MISS
@@ -187,6 +198,12 @@ async function attemptSync(
 
   // Scenario 1 — databases already identical.
   if (decision === 'none') {
+    // Neither side holds a home zone: seed one, and upload it (a seed changes the hash).
+    // (Not over a remote a newer app wrote: its version would go down.)
+    if (remoteMeta.migrationVersion <= localVersion && (await deps.seedSettings?.(localDb))) {
+      if (!(await upload(remoteMeta))) return CAS_MISS
+      return { decision: 'none', conflicts: [], uploaded: true }
+    }
     deps.saveLastKnown(remoteStateOf(remoteMeta))
     await adoptAsBase(localDb, source, remoteMeta.hash)
     return { decision: 'none', conflicts: [], uploaded: false }
@@ -195,6 +212,7 @@ async function attemptSync(
   // Scenario 2.1 — the remote is this device's own last upload; it has
   // nothing foreign, so just upload the local database.
   if (decision === 'upload-local') {
+    await deps.seedSettings?.(localDb)
     if (!(await upload(remoteMeta))) return CAS_MISS // remote moved underneath us; next attempt will merge it
     return { decision: 'upload-local', conflicts: [], uploaded: true }
   }
@@ -213,8 +231,12 @@ async function attemptSync(
     const changes = await changeDetectorFor(localDb, source, lastKnown)
     // The merge also makes the remote's rows the base: should the upload
     // lose the race, the next attempt compares with the remote it merged.
-    const conflicts = await mergeDatabases(localDb, remoteDb, changes, source)
+    // A seed that lost loses nobody's change: settled, not reported (isSeedRow).
+    const conflicts = (await mergeDatabases(localDb, remoteDb, changes, source)).filter(
+      (c) => !isSeedRow(c.table, c.winner === 'remote' ? c.local : c.remote),
+    )
     deps.onMerged?.()
+    await deps.seedSettings?.(localDb)
 
     if (!(await upload(remoteMeta))) return CAS_MISS // another device uploaded during our merge; re-merge next attempt
     return nameClash
