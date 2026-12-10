@@ -16,26 +16,34 @@
 // counterpart is, in this order: the test with the same describe chain and title in the same file
 // (following git's renames); the one in exactly one other changed spec file (a move); a test of the
 // same file with the same tokens apart from its title whose IDs keep all the old ones (a retitle, which
-// does not count). With no counterpart it counts as deleted (or retitled, when a test with its tokens
-// lost an ID). With one, it does not count when the tokens match (TypeScript's tokens, from its parser:
+// does not count); a test of the same file and describe chain whose title is the same once the IDs at
+// its start are removed and whose IDs keep all the old ones (IDs added while the body changed). With no
+// counterpart it counts as deleted (or retitled, when a test with its tokens lost an ID). With one, it
+// does not count when the tokens apart from the title match (TypeScript's tokens, from its parser:
 // comments and layout skipped, a string literal by its value whatever its quotes, no semicolons, no
-// comma before a closing bracket), nor when everything outside its callback's body (the callee, title,
+// comma before a closing bracket), nor when everything outside its callback's body (the callee,
 // options) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
 // (rows added are new checks), and the body's old trimmed lines are a subsequence of the new ones with
 // no added line starting with `return` and no skip call added (`test.skip(…)`, `test.fixme()`,
 // `test.fail()`, `test.info().skip()`, `<parameter>.skip()` such as Vitest's `ctx.skip()` or
 // Playwright's `testInfo.skip()`, a destructured `skip()`); else it counts as modified. It also counts as
 // modified when the headers of its enclosing describes change (`describe` → `describe.skip`, `.todo`,
-// `.skipIf(…)`, `.each(…)`, an options argument; a plain `describe` added or removed around it does
-// not count): disabling a tagged test is a change too. A hook (`beforeEach`, `beforeAll`,
-// `afterEach`, `afterAll`) of a describe holding the test, or of the file's top level, counts for it when
-// no hook of the same name that applies to the counterpart keeps all its old lines.
+// `.skipIf(…)`, `.each(…)`, an options argument; `test.describe` → `test.describe.skip`, `.fixme`,
+// `.serial`; a plain `describe` or `test.describe` added or removed around it does not count), and when
+// Playwright's title-less annotations of its file and enclosing describes change (`test.skip()`,
+// `test.skip(condition, …)`, `test.fixme()`, `test.fail()`, `test.slow()`, `test.use(…)`,
+// `test.describe.configure(…)`, added, changed or removed): disabling a tagged test is a change too. A
+// hook (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`, Vitest's or Playwright's `test.beforeEach`
+// …) of a describe holding the test, or of the file's top level, counts for it when no hook of the same
+// name that applies to the counterpart keeps all its old lines, or when the hooks that apply to it hold
+// more skip calls than before. `test.step(…)` is part of its test, and a call of a local function named
+// `it` or `test` is no test (`scripts/stories/testTitles.mjs` says whose calls are tests).
 //
 // It passes when every ID of every counted test is named in such a line; an ID the catalogue lacks is
 // a warning. A changed spec file that does not parse fails, naming the file. Exit 0 when skipped (no
 // spec file changed) or passed, 1 when failed, 2 on bad use.
 //
-// Known limit: only a test's own call, its describes' headers and the hooks above it are compared. Helpers and fixture files
+// Known limit: only a test's own call, its describes' headers and annotations and the hooks above it are compared. Helpers and fixture files
 // outside spec files are not traced (a changed seed value in
 // `src/components/budgets/__tests__/harness.ts` that changes what a tagged test means is not caught;
 // review must), nor are constants and helper functions elsewhere in a spec file, nor an `it.each` table
@@ -207,6 +215,9 @@ export function splitBody(text) {
 
 const SKIP_METHODS = new Set(['skip', 'fixme', 'fail'])
 
+/** @param {HookEntry[]} hooks @returns {number} the skip calls in their callbacks (see `skipCalls`) */
+const skipsIn = (hooks) => hooks.reduce((n, h) => n + splitBody(h.text).skips, 0)
+
 /**
  * The calls in a test callback's body that skip the test (or mark it as failing) from inside it:
  * `test.skip(…)`, `test.fixme(…)`, `test.fail(…)`, `it.skip(…)` and the like, `test.info().skip(…)`,
@@ -261,11 +272,20 @@ function keepsRows(oldRows, newRows) {
   return true
 }
 
-/** A plain `describe` header: adding or removing one around a test changes nothing it runs. */
-const PLAIN_DESCRIBE = 'describe'
+/** Plain describe headers (Vitest's, Playwright's): adding or removing one around a test changes nothing it runs. */
+const PLAIN_DESCRIBES = new Set(['describe', 'test.describe'])
 
 /** @param {TestEntry} t @returns {string[]} */
-const effectiveHeaders = (t) => t.headers.filter((h) => h !== PLAIN_DESCRIBE)
+const effectiveHeaders = (t) => t.headers.filter((h) => !PLAIN_DESCRIBES.has(h))
+
+/** @param {string[]} texts @returns {string} the token keys of some snippets, as one key */
+const keysOf = (texts) => texts.map(tokenKey).join('\u0002')
+
+/** @param {string[]} texts @param {string} none @returns {string} some snippets on one line each, for a report */
+const shown = (texts, none) => texts.map((t) => t.replace(/\s+/g, ' ')).join('; ') || none
+
+/** @param {TestEntry} t @returns {string} its title without the IDs at its start */
+const bareTitle = (t) => (t.ids.length > 0 ? t.title.slice(t.ids.join(' ').length).replace(/^ /, '') : t.title)
 
 /** @param {string[]} chain @param {string} title */
 const testKey = (chain, title) => JSON.stringify([...chain, title])
@@ -347,7 +367,7 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     return k
   }
 
-  /** @type {{ test: TestEntry, file: string, target: string, match: TestEntry | null, how: 'same' | 'moved' | 'retitled' | null }[]} */
+  /** @type {{ test: TestEntry, file: string, target: string, match: TestEntry | null, how: 'same' | 'moved' | 'retitled' | 'tagged' | null }[]} */
   const checked = []
   for (const [file, read] of before)
     for (const test of read.tests)
@@ -399,6 +419,20 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       taken.add(m)
     }
   }
+  // 4. IDs added while the body changed: the same file and describe chain, the same title once the
+  //    IDs at its start are removed, and all the old IDs kept. It is compared below like any other.
+  for (const c of checked) {
+    if (c.match) continue
+    const key = testKey(c.test.describe, bareTitle(c.test))
+    const m = after
+      .get(c.target)
+      ?.tests.find((t) => !taken.has(t) && testKey(t.describe, bareTitle(t)) === key && c.test.ids.every((id) => t.ids.includes(id)))
+    if (m) {
+      c.match = m
+      c.how = 'tagged'
+      taken.add(m)
+    }
+  }
 
   for (const c of checked) {
     /** @param {ChangeKind} kind @param {string | null} [detail] */
@@ -419,11 +453,14 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       count(lostAnId ? 'retitled' : 'deleted')
       continue
     }
-    if (c.how !== 'retitled' && match.text !== c.test.text && tokenKey(match.text) !== tokenKey(c.test.text)) {
+    // Compared without their titles, which pass 1 and 2 matched and pass 3 and 4 allow to differ.
+    const oldText = c.test.textWithoutTitle
+    const newText = match.textWithoutTitle
+    if (c.how !== 'retitled' && newText !== oldText && tokenKey(newText) !== tokenKey(oldText)) {
       // Lines added count as no change only inside the callback's body, and rows only added to an
       // `.each` table; elsewhere (options) any change counts, so `skip: true` on a line of its own does.
-      const old = splitBody(c.test.text)
-      const now = splitBody(match.text)
+      const old = splitBody(oldText)
+      const now = splitBody(newText)
       const kept = tokenKey(old.rest) === tokenKey(now.rest) && keepsRows(old.rows, now.rows)
       const added = kept ? addedLines(old.body, now.body) : null
       if (added === null || added.some((l) => /^return(?![\w$])/.test(l))) {
@@ -437,8 +474,14 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     }
     const oldHeaders = effectiveHeaders(c.test)
     const newHeaders = effectiveHeaders(match)
-    if (oldHeaders.map(tokenKey).join('\u0002') !== newHeaders.map(tokenKey).join('\u0002')) {
-      count('modified', `${oldHeaders.join(' > ') || PLAIN_DESCRIBE} → ${newHeaders.join(' > ') || PLAIN_DESCRIBE}`)
+    if (keysOf(oldHeaders) !== keysOf(newHeaders)) {
+      count('modified', `${oldHeaders.join(' > ') || 'describe'} → ${newHeaders.join(' > ') || 'describe'}`)
+      continue
+    }
+    // Playwright's title-less `test.skip(…)`, `test.use(…)` … of its file and describes, added,
+    // changed or removed.
+    if (keysOf(c.test.annotations) !== keysOf(match.annotations)) {
+      count('modified', `${shown(c.test.annotations, 'none')} → ${shown(match.annotations, 'none')}`)
       continue
     }
     const oldHooks = (before.get(c.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, c.test.describe))
@@ -450,6 +493,7 @@ export function checkBehaviourChange({ root, trailers = '' }) {
         ),
     )
     if (lost) count('hook', `${lost.name} at ${c.file}:${lost.startLine}`)
+    else if (skipsIn(newHooks) > skipsIn(oldHooks)) count('hook', 'a skip call added in a hook')
   }
 
   const { named, malformed } = readRecords([...branchMessages(root, mode, base), ...[trailers].flat()])
