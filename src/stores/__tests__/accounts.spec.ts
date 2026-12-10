@@ -489,6 +489,51 @@ describe('useAccountsStore', () => {
       expect(store.accounts[0]!.balance.currency).toBe('USD')
     })
 
+    it('ACCT-04.2 words several corrections and transactions in the plural', async () => {
+      const store = useAccountsStore()
+      const cash = await store.create(input('Cash'))
+      await income(cash.id, 1250)
+      await income(cash.id, 300, '2026-10-02')
+      for (const at of ['2026-11-29T11:00:00.000+01:00', '2026-11-30T11:00:00.000+01:00']) {
+        await correctionsRepo.create({
+          account_id: cash.id,
+          balance: moneyAmount(12379, 2, 'EUR'),
+          corrected_at: localMoment(at, 'Europe/Berlin'),
+        })
+      }
+      await expect(store.update(cash.id, { balance: moneyAmount(0, 2, 'USD') })).rejects.toThrow(
+        'Its currency cannot change: 2 transactions and 2 balance corrections use it in EUR.',
+      )
+    })
+
+    it('ACCT-04.2 two corrections alone are refused in the plural', async () => {
+      const store = useAccountsStore()
+      const cash = await store.create(input('Cash'))
+      for (const at of ['2026-11-29T11:00:00.000+01:00', '2026-11-30T11:00:00.000+01:00']) {
+        await correctionsRepo.create({
+          account_id: cash.id,
+          balance: moneyAmount(100, 2, 'EUR'),
+          corrected_at: localMoment(at, 'Europe/Berlin'),
+        })
+      }
+      await expect(store.update(cash.id, { balance: moneyAmount(0, 2, 'USD') })).rejects.toThrow(
+        'Its currency cannot change: 2 balance corrections use it in EUR.',
+      )
+    })
+
+    it('ACCT-04.2 an account with corrections still takes an edit that keeps its currency', async () => {
+      const store = useAccountsStore()
+      const cash = await store.create(input('Cash'))
+      await correctionsRepo.create({
+        account_id: cash.id,
+        balance: moneyAmount(100, 2, 'EUR'),
+        corrected_at: localMoment('2026-11-29T11:00:00.000+01:00', 'Europe/Berlin'),
+      })
+      await store.update(cash.id, { name: 'Purse', balance: moneyAmount(0, 2, 'EUR') })
+      expect(store.accounts[0]!.name).toBe('Purse')
+      expect(store.accounts[0]!.balance.currency).toBe('EUR')
+    })
+
     it('allows a currency change on an account without transactions', async () => {
       const store = useAccountsStore()
       const cash = await store.create(input('Cash'))
