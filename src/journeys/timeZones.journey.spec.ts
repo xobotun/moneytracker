@@ -25,6 +25,8 @@ vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/d
 // is parked). Each journey pins what the app does today. The device's zone is the run's (Berlin,
 // or MT_TEST_TZ); a row "from a zone ahead" takes its zone from `aheadZone`.
 
+/** The first import journey loads chunks (about 2.6 s alone); a gate under load needs headroom over vitest's 5 s. */
+const JOURNEY_TIMEOUT = 20_000
 const TBILISI = 'Asia/Tbilisi'
 const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
 const gel = (cents: number) => moneyAmount(cents, 2, 'GEL')
@@ -110,7 +112,7 @@ describe('the cross-zone journeys', () => {
       expect(rows[0]).toContain(`= balance ${account === revolut ? '−' + shown(eur(2000)) : shown(gel(6000))}`)
       expect(() => j!.rowsUnder('2026-01-14')).toThrow(/no day/)
     }
-  })
+  }, JOURNEY_TIMEOUT)
 
   describe('a budget and its period edges', () => {
     /** A Food budget over calendar months from 1 Jan 2026; its id. */
@@ -161,7 +163,7 @@ describe('the cross-zone journeys', () => {
       expect(j.rowsUnder(header('2026-02-01'))).toHaveLength(1)
       expect(j.rowsUnder(header('2026-02-01'))[0]).toContain(shown(eur(800)))
       expect(() => j!.rowsUnder(header('2026-01-31'))).toThrow(/no day/)
-    })
+    }, JOURNEY_TIMEOUT)
 
     it('TZ-09.3 a Tbilisi row on a journey\'s last day counts in its period, a Berlin one the day after does not', async () => {
       j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
@@ -208,7 +210,7 @@ describe('the cross-zone journeys', () => {
       const header = (day: string) => formatDayHeader(day, '2026-01-20')
       expect(j.rowsUnder(header('2026-01-15'))[0]).toContain(shown(eur(600)))
       expect(() => j!.rowsUnder(header('2026-01-16'))).toThrow(/no day/)
-    })
+    }, JOURNEY_TIMEOUT)
   })
 
   // A row from a zone ahead of the device's: an hour before the run zone's midnight on 14 Jan,
@@ -252,7 +254,13 @@ describe('the cross-zone journeys', () => {
         j.see('15 Jan')
         expect(() => j!.rowsUnder('2026-01-15')).toThrow(/no day/) // folded
         await j.click('Future transactions · 1 15 Jan')
-        expect(j.rowsUnder('2026-01-15')[0]).toContain(shown(eur(600)))
+        // Drawn in full: category, the row's own time in the zone ahead, account and the signed amount.
+        const unfolded = j.rowsUnder('2026-01-15')
+        expect(unfolded).toHaveLength(1)
+        const wall = sandwich.local.slice(11, 16)
+        for (const part of ['Food', wall, 'Joint EUR', '\u2212' + shown(eur(600))]) {
+          expect(unfolded[0]).toContain(part)
+        }
 
         // The device's own midnight passes and the page is shown again: the row's day is today.
         await j.goTo('/accounts')
@@ -263,6 +271,7 @@ describe('the cross-zone journeys', () => {
         await j.goTo('/transactions')
         j.notSee('Future transactions')
       },
+      JOURNEY_TIMEOUT,
     )
 
     it.skipIf(ahead === null)(
@@ -299,6 +308,7 @@ describe('the cross-zone journeys', () => {
         const cached = (await held.accounts!.list()).find((a) => a.id === joint.id)!.balance
         expect(shown(cached)).toBe(shown(eur(1600)))
       },
+      JOURNEY_TIMEOUT,
     )
   })
 
@@ -359,7 +369,7 @@ describe('the cross-zone journeys', () => {
       const written = await importLine(j, '2026-01-14')
       // 22:00 on 14 Jan in Berlin is 01:00 on 15 Jan in Tbilisi: the journey covers it by Berlin's day.
       expect(written.transaction_at).toEqual(localMoment('2026-01-15T01:00:00.000+04:00', TBILISI))
-    })
+    }, JOURNEY_TIMEOUT)
 
     it('TZ-12.5 a line the day after the journey ended in the statement\'s zone keeps the statement\'s zone', async () => {
       j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
@@ -367,6 +377,6 @@ describe('the cross-zone journeys', () => {
       expect(written.transaction_at).toEqual(
         localMoment('2026-01-14T22:00:00.000+01:00', 'Europe/Berlin'),
       )
-    })
+    }, JOURNEY_TIMEOUT)
   })
 })
