@@ -599,6 +599,10 @@ function fakeLocks() {
     holdInAnotherTab: () => {
       heldElsewhere = true
     },
+    /** Tab A closed or reloaded: the browser released its lock. */
+    releaseInAnotherTab: () => {
+      heldElsewhere = false
+    },
   }
 }
 
@@ -696,6 +700,26 @@ describe('useSyncSettings — SYNC-03.2 one sync across tabs', () => {
     expect(locks.events).toEqual(['acquired', 'released'])
     expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
     expect(s.syncing.value).toBe(false)
+  })
+
+  it('SYNC-03.2 row 4: once the other tab releases the lock, the second tab presses Sync now again and syncs', async () => {
+    const locks = fakeLocks()
+    uninstall = installLocks(locks.manager)
+    locks.holdInAnotherTab()
+    const s = useSyncSettings({ db, backend })
+
+    await s.syncNow()
+    expect(s.syncNotice.value).toBe(ANOTHER_TAB)
+    expect(backend!.peekMeta()).toBeNull()
+
+    // Tab A closed or reloaded mid-sync: the browser released its lock.
+    locks.releaseInAnotherTab()
+    await s.syncNow()
+
+    expect(s.syncNotice.value).toBeNull()
+    expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
+    expect(backend!.peekMeta()).not.toBeNull()
+    expect(locks.events).toEqual(['acquired', 'released'])
   })
 
   it('SYNC-03.2 row 5: with no navigator.locks, the in-tab flag alone applies and Sync now syncs', async () => {

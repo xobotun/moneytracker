@@ -257,6 +257,44 @@ describe('SettingsView', () => {
     expect(wrapper.text()).toContain(CLASH)
   })
 
+  it('SYNC-03.2 Settings says another tab is syncing, then syncs once that tab is done', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    let heldElsewhere = true
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async (
+          _name: string,
+          _options: LockOptions,
+          callback: (lock: Lock | null) => Promise<unknown>,
+        ) => callback(heldElsewhere ? null : ({ name: 'moneytracker-sync' } as Lock)),
+      },
+    })
+    try {
+      wrapper = mountSettings()
+      const press = async () => {
+        const syncNow = wrapper!.findAll('button').find((b) => b.text() === 'Sync now')!
+        await syncNow.trigger('click')
+        await vi.waitFor(() => expect(syncNow.attributes('disabled')).toBeUndefined())
+        await flushPromises()
+      }
+      const TAB = 'Another tab is syncing. Try again when it finishes.'
+
+      await press()
+      expect(wrapper.text()).toContain(TAB)
+      expect(wrapper.text()).not.toContain('Synced at')
+
+      // The other tab finished (or closed): the browser released its lock.
+      heldElsewhere = false
+      await press()
+      expect(wrapper.text()).not.toContain(TAB)
+      expect(wrapper.text()).toContain('first upload to the remote')
+    } finally {
+      delete (navigator as { locks?: unknown }).locks
+    }
+  })
+
   it('SYNC-02.4 the name field says each device needs its own name', () => {
     wrapper = mountSettings()
     const help = wrapper.find('#device-name').element.parentElement!.parentElement!.textContent
