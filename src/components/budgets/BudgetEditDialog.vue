@@ -24,10 +24,11 @@ import { isCalendarDate } from '@/money/dates'
 import type { CountedFlow } from '@/aggregation/types'
 import type { LimitSuggestion, RulePreview } from '@/budgets/engine'
 import type { BudgetCreateInput } from '@/budgets/repository'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type { Budget, BudgetPeriod, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { sameValue, type ChangeScope } from '@/budgets/versions'
 import { useAccountsStore } from '@/stores/accounts'
-import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
+import { useBudgetsStore, type ArchiveUndo, type BudgetEdit } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
@@ -36,6 +37,7 @@ import ArchiveChoiceDialog from './ArchiveChoiceDialog.vue'
 import CarryOverFields from './CarryOverFields.vue'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import PeriodEditDialog from './PeriodEditDialog.vue'
+import PastChangesList from './PastChangesList.vue'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
@@ -79,7 +81,11 @@ import {
  * setting still wins from its day, and the pop-up names it. A new
  * budget goes into its group from the period holding today, and asks the
  * same when its start was set earlier (§5); so does a start moved earlier
- * than its place may follow unasked, for a budget in a group then (call 51). A refusal
+ * than its place may follow unasked, for a budget in a group then (call 51).
+ * Whatever the save, a choice that would change a closed period of any
+ * budget (the store's `pastChangeOf`) lists those periods and saves only
+ * once "rewrite history" is typed (BUDGET-05.9): in the scope pop-up, or,
+ * for a save it does not ask, in a confirmation of its own. A refusal
  * shows in the footer and the form stays open with what was typed. An
  * archived budget keeps its settings: only its name, look and start change.
  */
@@ -131,6 +137,21 @@ const scopePeriod = ref<PeriodRange | null>(null)
 const askingStart = ref(false)
 /** The answer to that question, for the start it was asked about; cleared on open. */
 let startAnswer: { start: string; scope: ChangeScope } | null = null
+/**
+ * A save that asks no scope but would change closed periods (BUDGET-05.9): the periods, and the
+ * save to go on with once "rewrite history" is typed. Cancel writes nothing.
+ */
+const pastConfirm = ref<{ impacts: BudgetImpact[]; go: () => Promise<void> } | null>(null)
+const pastTyped = ref('')
+const PAST_CONFIRM = 'rewrite history'
+const pastOpen = computed({
+  get: () => pastConfirm.value !== null,
+  set: (open: boolean) => {
+    if (!open) pastConfirm.value = null
+  },
+})
+/** The start a typed confirmation saved, so the save asks it once. */
+let startConfirmed: string | null = null
 /** What the start question offers. */
 const START_SCOPES: readonly ChangeScope[] = ['from_this', 'all_history']
 // Closed (an answer, Cancel or Escape): a later Save asks afresh.
@@ -147,7 +168,8 @@ const stacked = computed(
     picking.value ||
     periodDialogOpen.value ||
     archiveOpen.value ||
-    scopeOpen.value,
+    scopeOpen.value ||
+    pastOpen.value,
 )
 const closeOnEscape = useCloseOnEscape(() => stacked.value)
 
@@ -197,6 +219,8 @@ function reset() {
   scopeOpen.value = false
   askingStart.value = false
   startAnswer = null
+  startConfirmed = null
+  pastConfirm.value = null
   archiveOpen.value = false
   startCalendarOpen.value = false
   const budget = current.value
@@ -643,11 +667,65 @@ function placementPeriod(d: BudgetDraft): PeriodRange {
 }
 
 /**
- * A new budget from its start, placed in its group from the period holding today: a budget
- * starting in it or later has no past for its group to change. One whose start was set
- * earlier could keep its money out of other budgets' closed periods, so saving asks the scope
- * first (from this period on by default; all history only after typing "rewrite history"),
- * and the budget is made only once one is picked (`onScope`).
+ * The edits that make the Calendar month a save makes (`resolvePeriodId`), for `pastChangeOf`:
+ * none when the draft names a period that exists.
+ */
+function periodMadeEdits(d: BudgetDraft): BudgetEdit[] {
+  if (d.period.kind !== 'new_calendar_month') return []
+  return [{ kind: 'new_period', id: MADE_ON_SAVE, definition: CALENDAR_MONTH, from: store.today }]
+}
+
+/** What making the new budget `d` and placing it by `scope` from `from` would change in closed periods. */
+function newBudgetImpact(d: BudgetDraft, scope: ChangeScope, from: PeriodRange): BudgetImpact[] {
+  const periodId = periodIdFor(d.period)
+  return store.pastChangeOf([
+    ...periodMadeEdits(d),
+    {
+      kind: 'new',
+      settings: settingsFromDraft(d, periodId),
+      start: d.start,
+      group_id: d.group_id,
+      scope,
+      from,
+      period_id: periodId,
+    },
+  ])
+}
+
+/**
+ * Asks to confirm a save that asks no scope but would change `impacts` (BUDGET-05.9): `go`
+ * saves once "rewrite history" is typed. True when it asks.
+ */
+function confirmPast(impacts: BudgetImpact[], go: () => Promise<void>): boolean {
+  if (impacts.length === 0) return false
+  pastTyped.value = ''
+  pastConfirm.value = { impacts, go }
+  return true
+}
+
+/** The confirmation's Save: the save it held, as `save` runs one. */
+async function savePast() {
+  const held = pastConfirm.value
+  if (held === null || pastTyped.value !== PAST_CONFIRM || saving.value) return
+  pastConfirm.value = null
+  saving.value = true
+  error.value = null
+  try {
+    await held.go()
+  } catch (e) {
+    error.value = reasonOf(e)
+  } finally {
+    saving.value = false
+  }
+}
+
+/**
+ * A new budget from its start, placed in its group from the period holding today. One whose
+ * start was set earlier, in a group, asks the scope first (from this period on by default;
+ * all history only after typing "rewrite history"), and the budget is made only once one is
+ * picked (`onScope`). Otherwise, when making it would still change a closed period of any
+ * budget (its group keeps money out of a shorter budget below, or what it carries reaches one),
+ * it asks for "rewrite history" first (BUDGET-05.9); Cancel makes nothing.
  */
 async function saveNew() {
   const d = plainDraft()
@@ -657,6 +735,8 @@ async function saveNew() {
     scopeOpen.value = true
     return
   }
+  if (confirmPast(newBudgetImpact(d, 'from_this', from), () => makeAndPlace(d, 'from_this', from)))
+    return
   await makeAndPlace(d, 'from_this', from)
 }
 
@@ -686,7 +766,10 @@ async function makeAndPlace(d: BudgetDraft, scope: ChangeScope, from: PeriodRang
  * its group counts it in the days before too (call 51:
  * from this period on by default; all history only after typing "rewrite
  * history"), as a new budget's does, and nothing is saved until one is
- * picked; then the save goes on, and may ask the settings' scope next.
+ * picked; then the save goes on, and may ask the settings' scope next. A
+ * start moved earlier that asks no scope but would change a closed period of
+ * another budget asks for "rewrite history" first (BUDGET-05.9). Cancel on a
+ * later question leaves the start a question before it saved (as before).
  */
 async function saveExisting(budget: Budget) {
   const id = budget.id
@@ -700,6 +783,17 @@ async function saveExisting(budget: Budget) {
       askingStart.value = true
       scopeOpen.value = true
       return
+    }
+    // Asked no scope: it still asks when it would change a closed period (BUDGET-05.9).
+    if (answer === null && startConfirmed !== d.start) {
+      const start = d.start
+      const impacts = store.pastChangeOf({ kind: 'start', id, from: start, scope: 'from_this' })
+      const go = async () => {
+        startConfirmed = start
+        saving.value = false
+        await save()
+      }
+      if (confirmPast(impacts, go)) return
     }
     await store.setStart(id, d.start, answer === 'all_history' ? 'all_history' : 'from_this')
   }
@@ -794,6 +888,44 @@ function scopeNotes(scope: ChangeScope): NotePart[][] {
   return store
     .laterChanges(budget.id, patch, scope, period)
     .map((change) => laterChangeNote(change, store.today))
+}
+
+/**
+ * What the save the scope pop-up asks about would change in closed periods for `scope`
+ * (BUDGET-05.9): the start moved (its group's question), the new budget made and placed, or
+ * the settings and group as changed. Throws the save's refusals (the pop-up lists nothing then).
+ */
+function scopeImpact(scope: ChangeScope): BudgetImpact[] {
+  const period = scopePeriod.value
+  if (period === null) return []
+  const budget = current.value
+  const d = plainDraft()
+  if (askingStart.value && budget !== null) {
+    const start = scope === 'all_history' ? 'all_history' : 'from_this'
+    return store.pastChangeOf({ kind: 'start', id: budget.id, from: d.start, scope: start })
+  }
+  if (budget === null) return newBudgetImpact(d, scope, period)
+  if (openedSettings === null) return []
+  const edits: BudgetEdit[] = periodMadeEdits(d)
+  const patch = settingsPatch(openedSettings, settingsFromDraft(d, periodIdFor(d.period)))
+  if (Object.keys(patch).length > 0) {
+    edits.push({ kind: 'settings', id: budget.id, patch, scope, period })
+  }
+  const groupId = d.group_id
+  if (groupId !== openedGroup) {
+    const periodId =
+      (patch.period_id !== undefined && scope !== 'from_next'
+        ? patch.period_id
+        : store.settingsAt(budget.id, period.start)?.period_id) ?? null
+    edits.push({
+      kind: 'arrange',
+      change: (a) => placeInGroup(a, budget.id, groupId),
+      scope,
+      period,
+      period_id: periodId,
+    })
+  }
+  return edits.length === 0 ? [] : store.pastChangeOf(edits)
 }
 
 /**
@@ -1385,8 +1517,34 @@ async function onScope(scope: ChangeScope) {
       :changes="scopeChanges"
       :subject="scopeSubject"
       :scopes="askingStart ? START_SCOPES : undefined"
+      :impact-of="scopeImpact"
       @confirm="onScope"
     />
+    <Dialog
+      v-model:visible="pastOpen"
+      modal
+      header="This changes budgets' past"
+      :draggable="false"
+      class="w-[30rem] max-w-[calc(100vw-2rem)]"
+    >
+      <form class="flex flex-col gap-4" novalidate @submit.prevent="savePast">
+        <p>Saving changes what these budgets counted in periods that have ended:</p>
+        <PastChangesList :impacts="pastConfirm?.impacts ?? []" />
+        <div class="flex flex-col gap-1">
+          <label for="budget-rewrite-history">Type rewrite history to save it anyway.</label>
+          <InputText id="budget-rewrite-history" v-model="pastTyped" autocomplete="off" autofocus />
+        </div>
+        <div class="flex justify-end gap-2">
+          <Button type="button" label="Cancel" severity="secondary" text @click="pastOpen = false" />
+          <Button
+            type="submit"
+            label="Save"
+            severity="danger"
+            :disabled="pastTyped !== PAST_CONFIRM"
+          />
+        </div>
+      </form>
+    </Dialog>
     <ArchiveChoiceDialog
       v-if="current"
       v-model:visible="archiveOpen"

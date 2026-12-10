@@ -19,6 +19,7 @@ import {
   earn,
   EUR,
   namedPeriod,
+  OWN,
   payday,
   periodVersion,
   settings,
@@ -262,6 +263,60 @@ describe('pastDifferences', () => {
     expect(changes.map((c) => [c.budget_id, c.periods[0]!.after.value])).toEqual([
       ['food', 50],
       ['leisure', 5],
+    ])
+  })
+
+  // Row 12 of A1's table: a period counting the same can still end differently, through what an
+  // earlier period carries into it. The carry-over then changes what is left.
+  it('BUDGET-05.9 GAUGE-02.7 lists a closed period whose total stays but whose result changes, with its result', () => {
+    const own = settings({
+      rule: tagRule('food'),
+      carry_over: { leftover: OWN, overspend: OWN, expiry: { kind: 'never' } },
+    })
+    const changes = impact(
+      world({
+        transactions: [
+          spend('2026-08-03', 7, 'coffee'),
+          spend('2026-09-03', 50, 'groceries'),
+          spend('2026-10-10', 5, 'coffee'),
+        ],
+        budgetVersions: [
+          version('food', '2026-08-01', own),
+          version('leisure', '2026-08-01', settings({ rule: tagRule('leisure') })),
+        ],
+      }),
+      { kind: 'move', id: id('coffee'), parent_id: id('leisure') },
+    )
+    const food = changes.find((c) => c.budget_id === id('food'))!
+    expect(
+      food.periods.map((p) => [p.period.start, p.before.value, p.after.value, p.result ?? null]),
+    ).toEqual([
+      // October counts 5 less, and its leftover takes September's 7 more.
+      ['2026-10-01', 5, 0, null],
+      // September still counts 50; August's 7 less leaves 7 more to carry into it.
+      ['2026-09-01', 50, 50, { before: 700 + 693 - 50, after: 700 + 700 - 50 }],
+      ['2026-08-01', 7, 0, null],
+    ])
+  })
+
+  it('BUDGET-05.9 lists no result for a period whose total and result both stay', () => {
+    // Nothing carried: September keeps its total and its result.
+    const changes = impact(
+      world({
+        transactions: [
+          spend('2026-08-03', 7, 'coffee'),
+          spend('2026-09-03', 50, 'groceries'),
+        ],
+        budgetVersions: [
+          version('food', '2026-08-01', settings({ rule: tagRule('food') })),
+          version('leisure', '2026-08-01', settings({ rule: tagRule('leisure') })),
+        ],
+      }),
+      { kind: 'move', id: id('coffee'), parent_id: id('leisure') },
+    )
+    const food = changes.find((c) => c.budget_id === id('food'))!
+    expect(food.periods.map((p) => [p.period.start, 'result' in p])).toEqual([
+      ['2026-08-01', false],
     ])
   })
 })

@@ -940,6 +940,127 @@ describe('BudgetsView', () => {
       expect(h.store.arrangement.groups[0]!.inside).toBe('once')
     })
 
+    // A1's table, row 9 (BUDGET-05.9): today 14 Nov; "Weekly food" (calendar weeks, Category
+    // Food) in Household counts the harness's 300.00 € in its closed week 2–8 Nov.
+    describe('BUDGET-05.9 a page edit that would change a closed period asks "rewrite history"', () => {
+      let weekly: ShortId
+      const weeklyWeek = () =>
+        h.store.view(weekly)!.history.find((p) => p.period.start === '2026-11-02')!.by_end.value
+      const listedLines = () =>
+        [
+          ...document.querySelectorAll('[aria-label="Budgets whose past changes"] [data-budget]'),
+        ].map((li) => text(li))
+
+      beforeEach(async () => {
+        h.tick()
+        const week = (await h.store.createPeriod('Calendar week', CALENDAR_WEEK, '2020-01-01')).id
+        h.tick()
+        weekly = (
+          await h.store.createBudget(
+            { name: 'Weekly food', colour: null, icon: null },
+            settings({ rule: allOf(tagCondition(h.ids.food)), period_id: week }),
+            '2026-10-05',
+          )
+        ).id
+        h.tick()
+        await h.store.arrange(
+          (a) => ({
+            ...a,
+            groups: a.groups.map((g) =>
+              g.group_id === h.ids.household ? { ...g, budget_ids: [...g.budget_ids, weekly] } : g,
+            ),
+          }),
+          'all_history',
+          h.store.namedPeriodAt(h.ids.month, '2026-11-14')!,
+          h.ids.month,
+        )
+      })
+
+      /** Done, from this period on: the pop-up lists Weekly food's week; typed, it saves. */
+      async function doneAndRewrite() {
+        const was = weeklyWeek()
+        await click(button('Done'))
+        expect(listedLines()).toEqual([expect.stringContaining('Weekly food')])
+        await click(button('Apply'))
+        expect(weeklyWeek()).toBe(was) // asked first
+        await type('rewrite-history', 'rewrite history')
+        await click(button('Rewrite history'))
+      }
+
+      it('BUDGET-05.9 a reorder moving a budget into a group that keeps money out (row 9)', async () => {
+        await h.mount(BudgetsView)
+        await enterReorder()
+        await click(button('Move Food up')) // into Personal, which keeps out every group below
+        await doneAndRewrite()
+        expect(weeklyWeek()).toBe(0)
+      })
+
+      it("BUDGET-05.9 a group's switch: counting once inside (row 9)", async () => {
+        await h.mount(BudgetsView)
+        await enterReorder()
+        await click(button('Edit group Household'))
+        await click(input('group-inside-once'))
+        await click(button('Save'))
+        await doneAndRewrite()
+        expect(weeklyWeek()).toBe(0) // Food, first in Household, takes them
+      })
+
+      it('BUDGET-05.9 a group added above that keeps money out (row 9)', async () => {
+        await h.mount(BudgetsView)
+        await enterReorder()
+        await addGroup('Trips')
+        await click(button('Move group Trips up'))
+        await click(button('Edit group Trips'))
+        await click(input('group-below-keep_out_all'))
+        await click(button('Save'))
+        await click(button('Move Food up')) // into Trips, right above Household
+        await doneAndRewrite()
+        expect(weeklyWeek()).toBe(0)
+      })
+
+      it('BUDGET-05.9 a group ended that kept money out (row 9)', async () => {
+        // Food is in Personal from October, keeping its money out of Weekly food.
+        await h.store.arrange(
+          (a) => ({
+            ...a,
+            groups: a.groups.map((g) =>
+              g.group_id === h.ids.personal
+                ? { ...g, budget_ids: [...g.budget_ids, h.ids.foodBudget] }
+                : { ...g, budget_ids: g.budget_ids.filter((id) => id !== h.ids.foodBudget) },
+            ),
+          }),
+          'all_history',
+          h.store.namedPeriodAt(h.ids.month, '2026-11-14')!,
+          h.ids.month,
+        )
+        expect(weeklyWeek()).toBe(0)
+        await h.mount(BudgetsView)
+        await enterReorder()
+        await click(button('Edit group Personal'))
+        await click(button('End group'))
+        await doneAndRewrite()
+        expect(weeklyWeek()).toBe(300)
+      })
+
+      it('BUDGET-05.9 Cancel on the typed step writes nothing, and from the next period on asks nothing (rows 6, 13)', async () => {
+        await h.mount(BudgetsView)
+        const before = h.store.arrangements
+        await enterReorder()
+        await click(button('Move Food up'))
+        await click(button('Done'))
+        await click(button('Apply'))
+        await click(button('Back'))
+        await click(button('Cancel'))
+        expect(h.store.arrangements).toBe(before)
+        await click(button('Done'))
+        await click(input('change-scope-from_next'))
+        expect(listedLines()).toEqual([])
+        await click(button('Apply'))
+        expect(weeklyWeek()).toBe(300)
+        expect(h.store.arrangements.map((v) => v.from)).toContain('2026-12-01')
+      })
+    })
+
     it('keeps a group out of chosen groups below, and asks for at least one', async () => {
       await h.mount(BudgetsView)
       await enterReorder()

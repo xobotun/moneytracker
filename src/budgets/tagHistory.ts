@@ -32,12 +32,19 @@ export type TagEdit =
 /** An income-flag change: confirmed or cancelled, never kept as history. */
 export type IncomeEdit = Extract<TagEdit, { kind: 'income' }>
 
-/** One closed period whose total an edit changes, in the budget's currency then. */
+/**
+ * One closed period whose total an edit changes, in the budget's currency then;
+ * or whose total stays while its result changes (`result`): what is left (+) or
+ * over (−), which what earlier periods carry into it feeds (the ledger's
+ * `result`, BUDGET-05.9 row 12).
+ */
 export interface PastChange {
   period: PeriodRange
   currency: string
   before: Total
   after: Total
+  /** Only when the total stays: the period's result before and after, in `currency`. */
+  result?: { before: number; after: number }
 }
 
 /** The closed periods of one budget that an edit changes, newest first. */
@@ -149,19 +156,27 @@ function sameTotal(a: Total, b: Total): boolean {
   return Math.abs(a.value - b.value) <= 1e-9 * Math.max(1, Math.abs(a.value), Math.abs(b.value))
 }
 
+/** Whether two ledger results are the same, to float noise (as `sameTotal`'s converted sums). */
+function sameResult(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+}
+
 function holds(period: PeriodRange, day: string): boolean {
   return period.start <= day && (period.end === null || day <= period.end)
 }
 
 /**
  * The closed periods whose totals differ between `before` and `after` (the
- * same budgets worked out before and after a tag edit, with all their history
+ * same budgets worked out before and after an edit, with all their history
  * and today shown), per budget in the engine's order, newest first. Each
  * period is compared with the one holding its start after the edit: the same
  * range, unless the edit moved a salary that starts a payday month (a merge
  * into the salary's category), so that the rows between the two starts
  * changed periods. A period with none holding its start after the edit
- * counts as having counted nothing.
+ * counts as having counted nothing. A period whose total stays is listed
+ * too when its result changes (`PastChange.result`): an earlier period
+ * carries more or less into it (BUDGET-05.9 row 12). A tag edit, an income
+ * flag and a budget's own edits (the store's `pastChangeOf`) all list them.
  */
 export function pastDifferences(before: EngineResult, after: EngineResult): BudgetImpact[] {
   const impacts: BudgetImpact[] = []
@@ -177,7 +192,12 @@ export function pastDifferences(before: EngineResult, after: EngineResult): Budg
         relation: '≈',
         missing_rates: [],
       }
-      if (sameTotal(p.by_end, afterTotal)) continue
+      if (sameTotal(p.by_end, afterTotal)) {
+        if (q === undefined || sameResult(p.ledger.result, q.ledger.result)) continue
+        const result = { before: p.ledger.result, after: q.ledger.result }
+        periods.push({ period: p.period, currency, before: p.by_end, after: afterTotal, result })
+        continue
+      }
       periods.push({ period: p.period, currency, before: p.by_end, after: afterTotal })
     }
     if (periods.length > 0) impacts.push({ budget_id: budgetId, periods })

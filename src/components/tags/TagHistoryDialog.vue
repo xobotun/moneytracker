@@ -3,12 +3,9 @@ import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
-import TotalText from '@/components/budgets/TotalText.vue'
-import { periodLabel } from '@/components/budgets/periodLabel'
+import PastChangesList from '@/components/budgets/PastChangesList.vue'
 import type { BudgetImpact, IncomeEdit, TagEdit } from '@/budgets/tagHistory'
 import type { ShortId } from '@/db/shortId'
-import { useToday } from '@/composables/useToday'
-import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { inheritedIncome } from '@/tags/income'
 import { KIND_PLURALS } from './tagForm'
@@ -16,7 +13,8 @@ import { KIND_PLURALS } from './tagForm'
 /**
  * Asks before a Tags-page edit that changes budgets' past (design §7.2): it
  * lists, per budget, the newest closed period the edit changes, before → after,
- * and how many earlier ones change too. "Keep history" (`keep`) archives the
+ * and how many earlier ones change too (PastChangesList, which the budgets'
+ * "rewrite history" questions show too). "Keep history" (`keep`) archives the
  * old tag instead; "Rewrite history" (`rewrite`) does the edit as asked, once
  * "rewrite history" is typed. Either closes the dialog; the caller does the work.
  *
@@ -42,9 +40,7 @@ const emit = defineEmits<{ keep: []; rewrite: [] }>()
 
 const CONFIRM = 'rewrite history'
 
-const budgets = useBudgetsStore()
 const tags = useTagsStore()
-const { today } = useToday()
 const typed = ref('')
 
 watch(
@@ -117,21 +113,6 @@ const keepText = computed(() => {
   return `${quoted(e.id)} is archived instead of deleted, and its ${children} stay under it.`
 })
 
-const rows = computed(() =>
-  props.impacts.flatMap((impact) => {
-    const [newest, ...earlier] = impact.periods
-    if (newest === undefined) return []
-    return [
-      {
-        id: impact.budget_id,
-        name: budgets.budgets.find((b) => b.id === impact.budget_id)?.name ?? '',
-        change: newest,
-        earlier: earlier.length,
-      },
-    ]
-  }),
-)
-
 const confirmed = computed(() => typed.value === CONFIRM)
 
 function keep() {
@@ -157,18 +138,7 @@ function rewrite() {
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="rewrite">
       <p>{{ what }} changes what these budgets counted in periods that have ended:</p>
-      <ul class="flex flex-col gap-1 text-sm" aria-label="Budgets whose past changes">
-        <li v-for="row in rows" :key="row.id" data-budget>
-          <span class="font-medium">{{ row.name }}</span
-          >: {{ periodLabel(row.change.period, today) }}:
-          <TotalText :total="row.change.before" :currency="row.change.currency" />
-          →
-          <TotalText :total="row.change.after" :currency="row.change.currency" />
-          <template v-if="row.earlier > 0"
-            >, and {{ row.earlier }} earlier period{{ row.earlier === 1 ? '' : 's' }}</template
-          >
-        </li>
-      </ul>
+      <PastChangesList :impacts="impacts" />
       <p v-if="keepable" class="text-sm">
         <span class="font-medium">Keep history:</span> {{ keepText }}
       </p>

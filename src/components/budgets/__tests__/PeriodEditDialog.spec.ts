@@ -5,6 +5,7 @@ import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { BudgetPeriod, PeriodDefinition } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { INVALID_RING } from '@/components/refusedSave'
+import { formatMoney } from '@/format/currency'
 import { DERIVED_CLASS } from '@/components/derived'
 import { installSelectEscape } from '@/composables/selectEscape'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
@@ -234,6 +235,40 @@ describe('PeriodEditDialog', () => {
     })
     expect(w.emitted('saved')).toHaveLength(1)
     expect(w.emitted('update:visible')?.slice(-1)[0]).toEqual([false])
+  })
+
+  // A1's table, row 10 (BUDGET-05.9): the date shown is in October, a closed month; Food counted
+  // a 10.00 € expense on 20 Oct. A month starting on the 10th from this period on (from 1 Oct)
+  // moves October's start: 1–9 Oct no longer counts it.
+  it('BUDGET-05.9 a definition change from this period on that moves a closed period lists it and needs rewrite history (row 10)', async () => {
+    await h.expense(10, h.ids.food, '2026-10-20')
+    h.store.shownDate = '2026-10-15'
+    await settle()
+    const w = await edit(periodOf(h.ids.month))
+    await typeNumber('period-day', '10')
+    button('Save').click()
+    await settle()
+    const listed = () =>
+      [...document.querySelectorAll('[aria-label="Budgets whose past changes"] [data-budget]')].map(
+        (li) => li.textContent!.replace(/\s+/g, ' '),
+      )
+    // Food counts less; Eating out and Work money count the same, but 1–9 Oct's prorated limit
+    // leaves less over (their result: row 12).
+    expect(listed()).toEqual([
+      expect.stringContaining(`${formatMoney(EUR(10))} → ${formatMoney(EUR(0))}`),
+      expect.stringContaining('left'),
+      expect.stringContaining('left'),
+    ])
+    expect(listed()[0]).toContain('Food')
+    expect(listed().slice(1).join()).toContain('Eating out')
+    button('Apply').click()
+    await settle()
+    expect(versionsOf(h.ids.month)).toHaveLength(1) // asked first
+    await type('rewrite-history', 'rewrite history')
+    button('Rewrite history').click()
+    await settle()
+    expect(versionsOf(h.ids.month).map((v) => v.from)).toEqual(['2020-01-01', '2026-10-01'])
+    expect(w.emitted('saved')).toHaveLength(1)
   })
 
   it("counts from the named period's start, not a budget's", async () => {

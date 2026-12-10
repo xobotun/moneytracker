@@ -5,12 +5,14 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type { PeriodRange } from '@/budgets/types'
 import type { ChangeScope } from '@/budgets/versions'
 import { useToday } from '@/composables/useToday'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import NoteParts from './NoteParts.vue'
+import PastChangesList from './PastChangesList.vue'
 import type { NotePart } from './budgetForm'
 import { periodLabel } from './periodLabel'
 
@@ -31,6 +33,12 @@ import { periodLabel } from './periodLabel'
  * 250.00 €"); without them the title is "Change `what`". One line after the
  * choices says what the one picked does, naming `subject`, what the periods
  * left out keep ("the old limit", "the old order"; "the old settings" by default).
+ *
+ * `impactOf` works out the closed periods of any budget a choice would change
+ * (the store's `pastChangeOf`, BUDGET-05.9): a choice that changes some lists
+ * them under the choices (PastChangesList) and, like all history, needs
+ * "rewrite history" typed in the second dialog, which lists them too. One
+ * whose save would be refused lists nothing (the save then says why).
  */
 const props = defineProps<{
   period: PeriodRange
@@ -39,6 +47,7 @@ const props = defineProps<{
   scopes?: readonly ChangeScope[]
   changes?: NotePart[][]
   subject?: string
+  impactOf?: (scope: ChangeScope) => BudgetImpact[]
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
@@ -116,6 +125,16 @@ const consequence = computed(() => {
 
 const shownNotes = computed(() => props.notes?.(scope.value) ?? [])
 
+/** The closed periods the choice picked would change; none where its save is refused. */
+const impact = computed<BudgetImpact[]>(() => {
+  if (!visible.value || props.impactOf === undefined) return []
+  try {
+    return props.impactOf(scope.value)
+  } catch {
+    return []
+  }
+})
+
 function finish(chosen: ChangeScope) {
   emit('confirm', chosen)
   rewriting.value = false
@@ -123,7 +142,7 @@ function finish(chosen: ChangeScope) {
 }
 
 function apply() {
-  if (scope.value === 'all_history') {
+  if (scope.value === 'all_history' || impact.value.length > 0) {
     typed.value = ''
     rewriting.value = true
   } else {
@@ -132,7 +151,7 @@ function apply() {
 }
 
 function rewrite() {
-  if (typed.value === CONFIRM_TEXT) finish('all_history')
+  if (typed.value === CONFIRM_TEXT) finish(scope.value)
 }
 
 // One dialog at a time: the choices hide while the second one asks. Closing
@@ -204,6 +223,10 @@ const asking = computed({
           <NoteParts :parts="note" />
         </p>
       </Message>
+      <div v-if="impact.length > 0" class="flex flex-col gap-1" data-past-changes>
+        <p class="text-sm">This changes what these budgets counted in periods that have ended:</p>
+        <PastChangesList :impacts="impact" />
+      </div>
       <div class="flex justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button type="submit" label="Apply" />
@@ -219,10 +242,14 @@ const asking = computed({
     class="w-[30rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="rewrite">
-      <p>
+      <p v-if="scope === 'all_history'">
         Every period, past ones included, will use the change, and their verdicts may change with
         it.
       </p>
+      <p v-else>
+        Periods that have ended change with it: what these budgets counted, and their verdicts.
+      </p>
+      <PastChangesList v-if="impact.length > 0" :impacts="impact" />
       <div class="flex flex-col gap-1">
         <label for="rewrite-history">Type rewrite history to go on.</label>
         <InputText id="rewrite-history" v-model="typed" autocomplete="off" autofocus />
