@@ -79,4 +79,15 @@ describe('startAppWide', () => {
     stop()
     expect(escapeInClosedSelect()).toBe(0)
   })
+
+  it('startAppWide starts again after a stop, and a repeated stop does nothing', () => {
+    const first = startAppWide()
+    first()
+    first()
+    expect(escapeInClosedSelect()).toBe(0)
+    const second = startAppWide()
+    expect(escapeInClosedSelect()).toBe(1)
+    second()
+    expect(escapeInClosedSelect()).toBe(0)
+  })
 })

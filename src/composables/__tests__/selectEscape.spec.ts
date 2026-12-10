@@ -139,4 +139,25 @@ describe('installSelectEscape', () => {
     expect(w.emitted('closed')).toBeUndefined()
     stop = null
   })
+
+  it('APP-08.5 a second install after the stop works again, and a repeated stop is harmless', async () => {
+    const w = await mountHost()
+    stop!()
+    stop!()
+    stop = installSelectEscape()
+    pressEscape(combobox('inside'))
+    await settle()
+    expect(w.emitted('closed')).toHaveLength(1)
+  })
+
+  it('APP-08.5 each document has its own install', () => {
+    const other = document.implementation.createHTMLDocument('other')
+    const stopOther = installSelectEscape(other)
+    const add = vi.spyOn(other, 'removeEventListener')
+    stop!()
+    expect(add).not.toHaveBeenCalled() // stopping the main document's install leaves the other's
+    stopOther()
+    expect(add).toHaveBeenCalledTimes(1)
+    stop = null
+  })
 })
