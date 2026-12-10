@@ -88,7 +88,7 @@ export async function repairAccounts(
     ends ??= await mergedTagEnds(tx)
     await upsertRow(tx, 'accounts', 'id', {
       ...row,
-      tags: redirectedTags(row.tags as string, ends) ?? row.tags,
+      tags: redirectedTags(id, row.tags as string, ends) ?? row.tags,
       deleted_at_utc: null,
       updated_at_utc: restoreStamp(
         tombstone.deleted_at_utc as string,
@@ -126,12 +126,13 @@ async function mergedTagEnds(tx: SqlExecutor): Promise<TagRedirects> {
  * written as the redirect writes it; null when it names no merged tag, or is
  * not a list (left as it is, as the redirect leaves it).
  */
-function redirectedTags(value: string, ends: TagRedirects): string | null {
+function redirectedTags(accountId: string, value: string, ends: TagRedirects): string | null {
   try {
     const ids = jsonArrayFromColumn<ShortId>(value)
     if (!ids.some((id) => ends.has(id))) return null
     return jsonArrayToColumn(redirectIds(ids, ends))
-  } catch {
+  } catch (e) {
+    console.warn(`Left accounts.tags of ${accountId} as it is: not a valid list.`, e)
     return null
   }
 }
