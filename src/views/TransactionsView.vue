@@ -901,7 +901,11 @@ watch(
   () => transactions.revision,
   () => {
     const target = dialogTarget.value
-    rewritten = refreshInPlace(target?.mode === 'edit' ? target.id : null)
+    // A sync's re-read has the tags and accounts in already: a filter naming a tag another device
+    // merged or deleted, or an account it deleted, is put right before the rows are read (TXLIST-09.10).
+    rewritten = repairUrl()
+      .catch(reportLoadError)
+      .then(() => refreshInPlace(target?.mode === 'edit' ? target.id : null))
   },
 )
 

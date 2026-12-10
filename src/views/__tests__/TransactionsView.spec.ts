@@ -300,6 +300,38 @@ describe('TransactionsView', () => {
     warn.mockRestore()
   })
 
+  it('TXLIST-17.4 a tag merged or deleted, or an account deleted, by a sync leaves the open filter put right: the live tag in the chip and the address, the rows shown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const eur = await account('Revolut EUR', 'EUR')
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const food = await tag('Food')
+    const groceries = await tag('Groceries')
+    const shop = await tag('Shop', 'merchant')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'crisps' })
+    await mountView(`?category=${food}&merchant=${shop}&account=${eur},${kaspi}`)
+    expect(button('Remove filter Category: Food')).toBeTruthy()
+    expect(button('Remove filter Merchant: Shop')).toBeTruthy()
+    expect(button('Remove filter Account: Kaspi KZT')).toBeTruthy()
+
+    // Another device merges Food into Groceries, deletes the merchant and the Kaspi account; a sync merges them here.
+    await tagsRepo.merge(food, groceries)
+    await tagsRepo.softDelete(shop)
+    await accountsRepo.softDelete(kaspi)
+    await readAgainAfterSync()
+    await settle()
+
+    expect(button('Remove filter Category: Groceries')).toBeTruthy()
+    expect(document.querySelector('[aria-label="Remove filter Merchant: Shop"]')).toBeNull()
+    expect(
+      [...document.querySelectorAll('button[aria-label^="Remove filter"]')].map((b) =>
+        b.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Remove filter Account: Revolut EUR', 'Remove filter Category: Groceries'])
+    expect(query()).toEqual({ account: eur, category: groceries })
+    expect(titles()).toEqual(['crisps'])
+    warn.mockRestore()
+  })
+
   it('TXLIST-17.4 a merge announced while the page is not open shows on the next visit', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const eur = await account('Revolut EUR', 'EUR')
