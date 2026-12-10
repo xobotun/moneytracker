@@ -300,7 +300,7 @@ describe('TransactionsView', () => {
     warn.mockRestore()
   })
 
-  it('TXLIST-17.4 a tag merged or deleted, or an account deleted, by a sync leaves the open filter put right: the live tag in the chip and the address, the rows shown', async () => {
+  it('TXLIST-17.4 TXLIST-09.10 a tag merged or deleted, or an account deleted, by a sync leaves the open filter put right: the live tag in the chip and the address, the rows shown', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const eur = await account('Revolut EUR', 'EUR')
     const kaspi = await account('Kaspi KZT', 'KZT')

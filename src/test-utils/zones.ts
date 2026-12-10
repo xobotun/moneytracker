@@ -1,7 +1,8 @@
-import { addDays } from '@/money/dates'
 // Zones for tests that need a zone other than the run's. The unit suite runs in Europe/Berlin
 // (vitest.config.ts; `MT_TEST_TZ` picks another, scripts/test-zones.mjs), so a test about "a row
 // recorded elsewhere" asks `otherZone(at)` instead of naming Tbilisi and hoping.
+
+import { addDays } from '@/money/dates'
 
 /** Zones without daylight saving; `words` is what `zoneNote` (src/transactions/entryInput.ts) writes, typed out literally. */
 export const OTHER_ZONES: readonly { zone: string; words: string }[] = [
