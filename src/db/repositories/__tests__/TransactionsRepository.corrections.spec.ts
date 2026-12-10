@@ -73,7 +73,7 @@ describe('TransactionsRepository.convertIncomeToCorrection', () => {
 
   const balanceOf = async (id: ShortId) => (await accounts.findById(id))!.balance
 
-  it('deletes the income and sets the balance to its amount at its moment', async () => {
+  it('TZ-10.3 deletes the income and sets the balance to its amount at its moment', async () => {
     const opening = await move(
       null,
       bank,

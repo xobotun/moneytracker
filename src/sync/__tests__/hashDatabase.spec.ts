@@ -122,7 +122,7 @@ describe('hashDatabase', () => {
     expect(await hashDatabase(db)).not.toBe(hashMissingTheRow)
   })
 
-  it('ignores cached balances: they are derived from the transactions', async () => {
+  it('ACCT-13.5 ignores cached balances: they are derived from the transactions', async () => {
     const a = await migratedDb()
     const b = await migratedDb()
     dbs.push(a, b)

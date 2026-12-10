@@ -38,7 +38,7 @@ describe('BalanceDisplay', () => {
     return wrapper.text()
   }
 
-  it('shows a partly-known total by the chosen style, in both directions', () => {
+  it('ACCT-01.5 shows a partly-known total by the chosen style, in both directions', () => {
     // A left-out negative balance: the true total is below the shown one.
     const expected: [BoundStyle, string, string][] = [
       ['at-least', '≥ −100.00€', '≤ −100.00€'],

@@ -122,7 +122,7 @@ describe('CountInDialog', () => {
     expect(rows()[0]!.textContent).toContain('drill')
   })
 
-  it('picking a row counts it in', async () => {
+  it('TZ-07.8 picking a row counts it in', async () => {
     const t = await h.expense(10, tools, '2026-11-10', { description__user: 'drill' })
     const w = await open()
     expect(

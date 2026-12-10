@@ -15,7 +15,7 @@ describe('usePointerDrag', () => {
     document.body.innerHTML = ''
   })
 
-  it("scrolls the layout's <main>, not the document, while the finger rests near its edge", async () => {
+  it("ACCT-05.2 scrolls the layout's <main>, not the document, while the finger rests near its edge", async () => {
     // The layout's <main>, 500 px high under a 60 px bar, with more content than fits.
     // jsdom has no layout: the sizes are given.
     const main = document.createElement('main')

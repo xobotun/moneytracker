@@ -112,7 +112,7 @@ describe('recalculateBalances', () => {
     expect(await balanceOf(btc.id)).toEqual(moneyAmount(150000001, 8, 'BTC'))
   })
 
-  it('leaves out deleted transactions and legs in another currency', async () => {
+  it('ACCT-10.7 leaves out deleted transactions and legs in another currency', async () => {
     const cash = await account('Cash')
     await tx(null, cash.id, moneyAmount(500, 2, 'EUR'), moneyAmount(500, 2, 'EUR'))
     await tx(null, cash.id, moneyAmount(700, 2, 'EUR'), moneyAmount(700, 2, 'EUR'), true)
@@ -153,7 +153,7 @@ describe('recalculateBalances', () => {
     const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
     const on = (day: string) => `${day}T12:00:00.000+01:00`
 
-    it("sums each account's legs dated after the day, in its own currency", async () => {
+    it("TZ-04.5 sums each account's legs dated after the day, in its own currency", async () => {
       const cash = await account('Cash')
       const bank = await account('Bank')
       await tx(cash.id, null, eur(2550), eur(2550), false, on('2026-10-31')) // rent tomorrow
@@ -194,7 +194,7 @@ describe('recalculateBalances', () => {
       expect((await sumsAfter(db, today)).get(btc.id)).toEqual(moneyAmount(150000001, 8, 'BTC'))
     })
 
-    it("takes each row's day where it happened, not in UTC", async () => {
+    it("TZ-04.5 TZ-04.6 takes each row's day where it happened, not in UTC", async () => {
       const cash = await account('Cash')
       // 20:00 UTC on the 30th, but already the 31st in Almaty: after today.
       await tx(cash.id, null, eur(100), eur(100), false, '2026-10-31T01:00:00.000+05:00')
@@ -203,7 +203,7 @@ describe('recalculateBalances', () => {
       expect(await sumsAfter(db, today)).toEqual(new Map([[cash.id, eur(-100)]]))
     })
 
-    it('counts a correction dated after the day: what the later rows change from the balance up to it', async () => {
+    it('ACCT-02.3 counts a correction dated after the day: what the later rows change from the balance up to it', async () => {
       const cash = await account('Cash')
       await tx(null, cash.id, eur(15000), eur(15000), false, on('2026-10-01')) // 150 by today
       await tx(cash.id, null, eur(1000), eur(1000), false, on('2026-10-31')) // −10 tomorrow
@@ -235,7 +235,7 @@ describe('recalculateBalances', () => {
   describe('with corrections', () => {
     const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
 
-    it("sets the balance to the last correction's amount plus the legs after it", async () => {
+    it("ACCT-10.1 sets the balance to the last correction's amount plus the legs after it", async () => {
       const cash = await account('Cash')
       await tx(null, cash.id, eur(15000), eur(15000), false, '2026-11-01T09:00:00.000+01:00')
       await correction(cash.id, eur(12379), '2026-11-10T20:00:00.000+01:00')
@@ -244,7 +244,7 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(12000))
     })
 
-    it('leaves out history inserted before the correction', async () => {
+    it('ACCT-07.1 ACCT-09.1 ACCT-09.2 leaves out history inserted before the correction', async () => {
       const cash = await account('Cash')
       await correction(cash.id, eur(10000), '2026-11-10T20:00:00.000+01:00')
       await recalculateBalances(db)
@@ -255,7 +255,7 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(10000))
     })
 
-    it('goes by the later of two corrections', async () => {
+    it('ACCT-10.5 goes by the later of two corrections', async () => {
       const cash = await account('Cash')
       await correction(cash.id, eur(5000), '2026-11-12T08:00:00.000+01:00')
       await correction(cash.id, eur(7000), '2026-11-10T08:00:00.000+01:00')
@@ -264,7 +264,7 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(5000))
     })
 
-    it('counts a leg at the same moment before the correction', async () => {
+    it('ACCT-10.3 counts a leg at the same moment before the correction', async () => {
       const cash = await account('Cash')
       const at = '2026-11-10T20:00:00.000+01:00'
       await correction(cash.id, eur(5000), at)
@@ -275,7 +275,7 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(5000))
     })
 
-    it('goes by the day at the place first, as the statement does', async () => {
+    it('ACCT-10.2 TZ-10.2 goes by the day at the place first, as the statement does', async () => {
       const cash = await account('Cash')
       // 01:00 on the 27th in Tbilisi is 22:00 on the 26th in Berlin: an earlier
       // instant, but a later day, so it comes after a correction on the 26th.
@@ -285,7 +285,7 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(4900))
     })
 
-    it('ignores a deleted correction and one in another currency', async () => {
+    it('ACCT-10.7 ignores a deleted correction and one in another currency', async () => {
       const cash = await account('Cash')
       await tx(null, cash.id, eur(15000), eur(15000), false, '2026-11-01T09:00:00.000+01:00')
       await correction(cash.id, eur(100), '2026-11-02T09:00:00.000+01:00', true)

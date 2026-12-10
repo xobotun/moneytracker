@@ -57,7 +57,7 @@ describe.each(['memory', 'github'] as const)(
       await world.close()
     })
 
-    it('two corrections made offline on two devices both stay; the later moment decides', async () => {
+    it('ACCT-10.6 two corrections made offline on two devices both stay; the later moment decides', async () => {
       await start(world, seed)
       at(minute(1))
       const onA = await corrections(a).create({
@@ -93,7 +93,7 @@ describe.each(['memory', 'github'] as const)(
       await expectConverged([a, b], minute(6))
     })
 
-    it('a correction deleted on one device and edited on the other: the delete wins', async () => {
+    it('ACCT-08.6 a correction deleted on one device and edited on the other: the delete wins', async () => {
       await start(world, seed)
       at(minute(1))
       const c = await corrections(a).create({

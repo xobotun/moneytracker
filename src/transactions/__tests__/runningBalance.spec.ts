@@ -101,7 +101,7 @@ describe('runningBalances', () => {
     }
   })
 
-  it('follows the list’s day-first order when moments cross midnight across zones', async () => {
+  it('TZ-05.3 TZ-05.5 follows the list’s day-first order when moments cross midnight across zones', async () => {
     const db = await newMigratedDb()
     try {
       const accounts = new AccountsRepository(db)
@@ -165,7 +165,7 @@ describe('runningBalances', () => {
 })
 
 describe('walkBalances with corrections', () => {
-  it('sets the balance at a correction and adds the legs after it', () => {
+  it('ACCT-10.5 sets the balance at a correction and adds the legs after it', () => {
     const { after, before } = walkBalances(
       [leg('a', 15000, 2), set('c', 12379, 2), leg('b', -379, 2)],
       'EUR',
@@ -196,7 +196,7 @@ describe('balanceBefore', () => {
   ]
   const at = (day: string, time: string) => `${day}T${time}:00.000+01:00`
 
-  it('counts every row before the moment, and the legs at the same moment', () => {
+  it('ACCT-07.8 TZ-05.4 counts every row before the moment, and the legs at the same moment', () => {
     expect(balanceBefore(legs, 'EUR', { at: at('2026-10-01', '08:00'), id: null }).value).toBe(0)
     expect(balanceBefore(legs, 'EUR', { at: at('2026-10-01', '10:00'), id: null }).value).toBe(
       15000,
@@ -210,7 +210,7 @@ describe('balanceBefore', () => {
     )
   })
 
-  it('leaves out a saved correction itself and what comes after it', () => {
+  it('ACCT-10.4 leaves out a saved correction itself and what comes after it', () => {
     expect(balanceBefore(legs, 'EUR', { at: at('2026-10-02', '12:00'), id: '0193c' as UUID })).toEqual(
       { value: 14000, scale: 2, currency: 'EUR' },
     )
@@ -243,7 +243,7 @@ describe('balanceBefore', () => {
 })
 
 describe('the cache and the walk agree', () => {
-  it('after the newest entry, and before each correction, through edits and deletes', async () => {
+  it('ACCT-10.2 ACCT-10.8 ACCT-13.4 TZ-10.2 after the newest entry, and before each correction, through edits and deletes', async () => {
     const db = await newMigratedDb()
     try {
       const accounts = new AccountsRepository(db)

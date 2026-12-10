@@ -43,7 +43,7 @@ describe('accountTagChips', () => {
 describe('tagForName', () => {
   const none = new Map()
 
-  it('prefers a known tag, then the oldest live one, by main name before a synonym', () => {
+  it('ACCT-03.6 prefers a known tag, then the oldest live one, by main name before a synonym', () => {
     const tags = [
       plain('top', { name: 'mia', created_at_utc: EARLY }),
       plain('nested', { name: 'mia', parent_id: asShortId('top') }),
