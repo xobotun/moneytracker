@@ -214,7 +214,7 @@ Where: the review, "Adds to your row" and waiting lines
   Source: import-design §9.3 (the manager's ruling in R1's fix round 1, "sensible, for Pavel"); engine calls 344, 355; page call 83; calls-wave6-night item 1 (sent to Pavel, not answered).
 - **MATCH-10.8** (calc) A pair made because a line names the other account (an identifier rule) that fits exactly one of his transfers only beyond the add window, within 5 days, adds to it without waiting, as a single line naming that account does. A pair made on the same second still waits with that transfer proposed (MATCH-10.2), several transfers within 5 days still wait with none proposed, and a transfer that a pair within the add window adds to is never another pair's.
   Example: a rule maps ****5520 to Card AMD; the Revolut line "Transfer to ****5520" −150.00 € of 3 Mar pairs with a Card AMD statement line of +60,000.00 AMD of 4 Mar; the user typed that transfer on 2 Mar: the pair adds to his transfer under "Adds to your row", with no tick asked.
-  Source: Pavel, 2026-12-10 (decisions record, MATCH-10.8: pick A, follow R1.23); review page R1.23; overrides engine call 339; import-design §8.5; stories-build-design §8.4; app (2026-12-10): `src/import/match.ts:403`, `src/import/review.ts:1870`.
+  Source: Pavel, 2026-12-10 (decisions record, MATCH-10.8: pick A, follow R1.23); review page R1.23; overrides engine call 339; import-design §8.5; stories-build-design §8.4; app (2026-12-10): `src/import/match.ts:403`, `src/import/review.ts:1873`.
 
 ## MATCH-11 Have cash withdrawals land in my cash account
 An ATM withdrawal moves money from the card into the user's wallet; it is a transfer into a cash account, never spending.
