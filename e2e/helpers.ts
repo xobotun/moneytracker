@@ -15,21 +15,24 @@ const JSON_HEADERS = { 'content-type': 'application/json', 'access-control-allow
  * journey depends on the network or leaves the machine.
  */
 export const test = base.extend({
-  page: async ({ page, context }, use) => {
+  page: async ({ page, context, baseURL }, use) => {
     const refused: string[] = []
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url())
-      if (url.origin === 'http://localhost:4317') return route.continue()
+      if (url.origin === new URL(baseURL!).origin) return route.continue()
       const answer = (file: string | null) =>
         file === null
           ? route.fulfill({ status: 404, headers: JSON_HEADERS, body: '{}' })
           : route.fulfill({ status: 200, headers: JSON_HEADERS, body: fixture(file) })
       // The rates repo: .../exchange-rates/main/v1/<bank>/<file>/currencies/<home>.json
       if (url.hostname === 'raw.githubusercontent.com' && url.pathname.includes('/exchange-rates/')) {
-        const [, , , , bank, kind, , ] = url.pathname.split('/')
-        const isEcb = bank === 'ecb' && url.pathname.endsWith('/currencies/eur.json')
-        if (!isEcb) return answer(null)
-        return answer(kind === 'years' ? 'eur-year.json' : 'eur-day.json')
+        const m = /^\/[^/]+\/exchange-rates\/main\/v1\/([a-z]+)\/(years\/\d{4}|latest|\d{4}-\d{2}-\d{2})\/currencies\/([a-z]+)\.json$/.exec(
+          url.pathname,
+        )
+        if (!m) throw new Error(`e2e fixture: unexpected rates-repo URL ${url.href}`)
+        const [, bank, file, home] = m
+        if (bank !== 'ecb' || home !== 'eur') return answer(null)
+        return answer(file!.startsWith('years/') ? 'eur-year.json' : 'eur-day.json')
       }
       // fawazahmed0: jsDelivr and the Pages mirror, both the EUR file.
       if (
@@ -41,10 +44,11 @@ export const test = base.extend({
       refused.push(url.href)
       return route.abort()
     })
-    await page.clock.install({ time: NOW })
+    // On the context, so a second tab (context.newPage()) has the same clock and the same seed.
+    await context.clock.install({ time: NOW })
     // The look of a new tag (icon, colour) is drawn with Math.random (src/tags/look.ts): seeded, so
     // a baseline picture is the same on every run (mulberry32, as src/test-utils/seededRandom.ts).
-    await page.addInitScript(() => {
+    await context.addInitScript(() => {
       let a = 20261114
       Math.random = () => {
         a = (a + 0x6d2b79f5) | 0
@@ -105,8 +109,11 @@ async function addEntry(page: Page, kind: 'Expense' | 'Income', input: EntryInpu
   await dialog.getByRole('combobox', { name: 'Account' }).click()
   await page.getByRole('option', { name: input.account, exact: true }).click()
   const category = input.category ?? 'Other'
-  await dialog.getByRole('combobox', { name: 'Category' }).fill(category)
-  await page.getByRole('option', { name: new RegExp(category) }).click()
+  // One run in four on a loaded machine lost the typed text to the autocomplete: type again.
+  await expect(async () => {
+    await dialog.getByRole('combobox', { name: 'Category' }).fill(category)
+    await page.getByRole('option', { name: new RegExp(category) }).click({ timeout: 4000 })
+  }).toPass({ timeout: 30_000 })
   if (input.day !== undefined) {
     // A phone shows the date and time fields only after the When chip is pressed.
     if (isPhone(page)) await dialog.getByRole('button', { name: /^When/ }).click()

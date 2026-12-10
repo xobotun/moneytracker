@@ -16,5 +16,18 @@ test('fixture: Math.random is seeded, so a new tag looks the same on every run',
   expect(first).toEqual(SEEDED)
 })
 
+test('fixture: a second tab of the same context has the same seed and the same clock', async ({
+  page,
+  context,
+}) => {
+  await page.goto('about:blank') // the setup runs with the page fixture
+  const second = await context.newPage()
+  await second.goto('about:blank')
+  expect(await second.evaluate(() => [Math.random(), Math.random(), Math.random()])).toEqual(
+    SEEDED,
+  )
+  expect(await second.evaluate(() => new Date().toISOString().slice(0, 13))).toBe('2026-11-14T11')
+})
+
 // mulberry32(20261114), the first three draws.
 const SEEDED = [0.12950722174718976, 0.38213343149982393, 0.757204532623291]

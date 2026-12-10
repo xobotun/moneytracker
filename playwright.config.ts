@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test'
 // The browser is the installed Google Chrome (`channel: 'chrome'`): the Chromium revision that
 // Playwright 1.58.2 wants downloaded on 2026-12-10 only as far as its first archive, and its
 // extraction never finished. With that revision installed, the channel lines can go.
+// The baselines are Chrome's rendering on macOS: a Chrome update can change them with no code
+// change; regenerate them then (`npx playwright test --update-snapshots`) and look at them.
 const PORT = 4317
 
 export default defineConfig({
@@ -23,7 +25,6 @@ export default defineConfig({
     locale: 'en-GB',
     headless: true,
     serviceWorkers: 'block',
-    trace: 'on-first-retry',
   },
   projects: [
     {
@@ -38,8 +39,11 @@ export default defineConfig({
     },
     {
       name: 'pc',
-      use: { ...devices['Desktop Chrome'],
-        channel: 'chrome', viewport: { width: 1440, height: 900 } },
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
     },
   ],
   webServer: {
