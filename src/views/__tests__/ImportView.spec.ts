@@ -807,6 +807,47 @@ describe('ImportView', () => {
     expect(pageText()).not.toContain('were imported')
   })
 
+  it('STAGE-16.10 the failure line counts with one line written and with all but one written', async () => {
+    const w = await failedAtTheSecondBatch()
+    const stamp = h.store.lastFailure!.stamp
+    // The batches are even (151 and 151); the counts the line reads are the store's.
+    for (const [written, planned] of [
+      [1, 2],
+      [301, 302],
+    ] as const) {
+      h.store.lastFailure = { stamp, written, planned }
+      await settle()
+      expect(failedUndo()!.textContent).toContain(`Imported ${written} of ${planned} lines`)
+      expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+    }
+    expect(w.exists()).toBe(true)
+  })
+
+  it('STAGE-16.10 a later Import that succeeds takes the failure line and its Undo away', async () => {
+    await failedAtTheSecondBatch()
+    expect(failedUndo()).not.toBeNull()
+    vi.mocked(held.transactions!.writePlannedBatch).mockRestore()
+    h.tick()
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.lastFailure).toBeNull())
+    await settle()
+    expect(failedUndo()).toBeNull()
+    expect(document.querySelector('[data-failure]')).toBeNull()
+    expect(pageText()).not.toMatch(/Imported \d+ of \d+ lines/)
+    expect(await held.transactions!.list()).toHaveLength(302)
+  })
+
+  it('STAGE-16.10 leaving the Import page and entering it again keeps the failed Import’s Undo', async () => {
+    const first = await failedAtTheSecondBatch()
+    first.unmount()
+    const again = await h.mount(ImportView, { stubs: { ...STUBS, ReviewList: true } })
+    await settle()
+    again.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+  })
+
   it('STAGE-16.10 a failed Import that wrote nothing says Nothing was imported and offers no Undo', async () => {
     await h.month()
     await inReview()
