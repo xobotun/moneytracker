@@ -1390,6 +1390,40 @@ describe('the budget engine', () => {
       writtenBack(stopNext, [whole('2026-11-26')], ['2026-10-01', '2026-11-20'])
     })
 
+    it('PERIOD-13.5 a definition saved "from the next period" is written back on 20 Nov and counts the same', () => {
+      /** A plain month from the 15th, saved for 25 Nov "from the next period". */
+      const FIFTEENTH: PeriodDefinition = {
+        kind: 'months',
+        every: 1,
+        day: 15,
+        anchor: '2020-01',
+        weekend_shift: 'none',
+        weekend: [6, 7],
+        salary: null,
+      }
+      const stored = {
+        ...snapshotAt([was], '2026-11-20', [whole('2026-11-26')]),
+        periodVersions: [
+          periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+          periodVersion('payday', '2026-11-25', FIFTEENTH, true),
+        ],
+      }
+      expect(periodsAt(stored)).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-11-25', EUR(300), 300, 50],
+        ['2026-11-26', '2026-12-14', EUR(300), 300, 30],
+      ])
+      const written = definitionsAsApplied(stored, id('payday'))
+      expect(written.map((v) => [v.from, v.follows])).toEqual([
+        ['2020-01-01', false],
+        ['2026-11-20', true],
+      ])
+      const rewritten = written.map((v) =>
+        periodVersion('payday', v.from, v.value, v.follows === true),
+      )
+      expect(periodsAt({ ...stored, periodVersions: rewritten })).toEqual(periodsAt(stored))
+    })
+
     it("PERIOD-13.5 row 8: after a restart of Food's own period on 26 Nov, 20–25 Nov keeps the 400 €", () => {
       const own = [periodStart('payday', 'food', '2026-11-26')]
       expect(run(next400, '2026-11-20', own)).toEqual([
