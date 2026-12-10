@@ -726,7 +726,7 @@ describe('ImportView', () => {
     w.unmount()
   })
 
-  it('STAGE-16.8 STAGE-16.7 the result screen\'s Undo, with one of two files removed, keeps the note on the page', async () => {
+  it("STAGE-16.8 STAGE-16.7 the result screen's Undo, with one of two files removed, keeps the note on the page", async () => {
     await h.store.saveRule({
       source: null,
       account_id: null,
@@ -918,6 +918,23 @@ describe('ImportView', () => {
     await vi.waitFor(async () => expect(await held.transactions!.list()).toHaveLength(0))
     await settle()
     expect(failedUndo()).toBeNull()
+  })
+
+  it('STAGE-16.10 after a reload the failure reason of the session is gone: the section says its counts and the bar no reason', async () => {
+    const first = await failedAtTheSecondBatch()
+    expect(h.store.failureReason).toBe('the disk is full')
+    first.unmount()
+    h.store.lastFailure = null
+    h.store.failureReason = null
+    h.store.error = null
+    await h.store.load()
+    const again = await h.mount(ImportView, { stubs: { ...STUBS, ReviewList: true } })
+    again.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    expect(document.querySelector('[data-failure]')).toBeNull()
+    expect(pageText()).not.toContain('the disk is full')
+    expect(pageText().match(/of 302/g)).toHaveLength(1)
   })
 
   it('STAGE-16.10 the page offers the failed Import’s Undo when its counts could not be kept in staging', async () => {

@@ -901,6 +901,69 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     expect(h.store.lastFailure).toEqual(failed)
   })
 
+  /** The held-back Import of the test above: seen-before lines staged, every picked line changed in tab B. */
+  async function heldBackWithSeenBefore(): Promise<{
+    failedStamp: string
+    ref: string
+    againId: string
+  }> {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const failed = h.store.lastFailure!
+    const again = await h.drop(
+      csv(cardPayment('Lidl', '2026-11-01 08:00:00', '-1.00')),
+      'again.csv',
+    )
+    await h.store.answerPart(again.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const ref = h.store.staged.find((l) => !l.ref.startsWith(again.id))!.ref
+    await h.store.setTicked(
+      h.store.staged.map((l) => l.ref).filter((r) => r !== ref),
+      false,
+    )
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const b = useImportStore()
+    await b.load()
+    setActivePinia(h.pinia)
+    const shownInB = b.review!.lines.find((l) => l.ref === ref)!
+    await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
+      applyToOthers: false,
+      always: false,
+    })
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.changedSince).toEqual([ref])
+    return { failedStamp: failed.stamp, ref, againId: again.id }
+  }
+
+  it('STAGE-16.10 STAGE-08.16 a held-back Import leaves the seen-before lines staged and the record in staging', async () => {
+    const { failedStamp, againId } = await heldBackWithSeenBefore()
+    expect(h.store.staged.some((l) => l.ref.startsWith(againId))).toBe(true)
+    expect(await held.staging!.value('failed_import')).toMatchObject({ stamp: failedStamp })
+  })
+
+  it('STAGE-16.10 STAGE-08.16 the next Import that writes takes the seen-before lines out of the review', async () => {
+    const { ref, againId } = await heldBackWithSeenBefore()
+    // Tab B's kept edit is shown now; the Import that follows writes the line it was held back for.
+    await h.store.load()
+    await h.store.setTicked([ref], true)
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.staged.some((l) => l.ref.startsWith(againId))).toBe(false)
+    expect(h.store.staged.some((l) => l.ref === ref)).toBe(false)
+    expect(await held.transactions!.list()).toHaveLength(152)
+  })
+
+  it('STAGE-16.10 STAGE-08.16 Undo still undoes the earlier partial Import after a held-back one', async () => {
+    const { failedStamp } = await heldBackWithSeenBefore()
+    expect(h.store.canUndo).toBe(true)
+    await h.store.undoLast(failedStamp)
+    expect(await held.transactions!.list()).toHaveLength(0)
+    expect(h.store.lastFailure).toBeNull()
+  })
+
   it('STAGE-16.10 Undo after Remove file says which lines could not be put back', async () => {
     await bigReview()
     refuseTheSecondBatch()
@@ -940,6 +1003,27 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     await h.store.saveNow(line.ref, null, { applyToOthers: false, always: false })
     expect(h.store.lastFailure).toBeNull()
     expect(await held.staging!.value('failed_import')).toBeNull()
+  })
+
+  it('STAGE-16.10 Discard clears the Undo error and the failed Import, and a tab that reads again finds neither', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const stamp = h.store.undoStamp!
+    await h.store.removeFile(h.store.files[0]!.id)
+    await h.store.undoLast(stamp)
+    expect(h.store.undoError).not.toBeNull()
+    await h.store.discard()
+    expect(h.store.undoError).toBeNull()
+    expect(h.store.lastFailure).toBeNull()
+    expect(await held.staging!.value('failed_import')).toBeNull()
+    setActivePinia(createPinia())
+    const fresh = useImportStore()
+    await fresh.load()
+    expect(fresh.lastFailure).toBeNull()
+    expect(fresh.undoError).toBeNull()
+    setActivePinia(h.pinia)
   })
 
   it('STAGE-16.10 Discard forgets the failed Import’s counts, also after a reload', async () => {

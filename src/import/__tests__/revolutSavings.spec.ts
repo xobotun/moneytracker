@@ -322,6 +322,26 @@ describe('revolutSavings', () => {
       await expect(read(savingsPage(1, [bad, fine]))).rejects.toThrow(/row 1: Balance is in GBP/)
     })
 
+    it('STMT-05.8 an unreadable Money in or Money out still refuses the file, it is not left out', async () => {
+      const badIn = row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€oops', balance: '€5.00' })
+      await expect(read(savingsPage(1, [badIn, fine]))).rejects.toThrow(/Cannot read the number/)
+      const badOut = row('Jul 3, 2026', `Withdrawal from "${POCKET}"`, {
+        out: '€oops',
+        balance: '€5.00',
+      })
+      await expect(read(savingsPage(1, [badOut, fine]))).rejects.toThrow(/Cannot read the number/)
+    })
+
+    it('STMT-05.8 a readable Balance in another number style than the amounts still refuses the file', async () => {
+      const bad = row('Jul 3, 2026', `Deposit to "${POCKET}"`, {
+        in: '€5.00',
+        balance: '€1.234,00',
+      })
+      await expect(read(savingsPage(1, [bad, fine]))).rejects.toThrow(
+        /more than one separator style/,
+      )
+    })
+
     it('STMT-05.8 a negative Balance still refuses the file', async () => {
       const bad = row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '-€10.00' })
       await expect(read(savingsPage(1, [bad, fine]))).rejects.toThrow(/row 1: Balance.*negative/)
