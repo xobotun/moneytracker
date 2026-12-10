@@ -297,7 +297,7 @@ describe('ArchiveChoiceDialog', () => {
       expect(weeklyWeek()).toBe(0)
     })
 
-    it('BUDGET-05.9 unarchiving from the start of the period lists the closed week it keeps out again; from the next period asks nothing', async () => {
+    it('BUDGET-05.9 unarchiving from the start of the period lists the closed week it keeps out again; from the next period asks nothing (row 17)', async () => {
       await h.store.archive(groceries, 'drop_current', h.store.periodsOf(groceries, '2026-11-14', '2026-11-14')[0]!)
       expect(weeklyWeek()).toBe(300)
       await open(groceries, 'unarchive')

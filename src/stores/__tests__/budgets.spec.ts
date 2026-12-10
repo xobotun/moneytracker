@@ -2084,7 +2084,46 @@ describe('useBudgetsStore', () => {
       )
     })
 
-    it('BUDGET-05.9 unarchiving from the start of the current period lists the closed week it keeps money out of again', async () => {
+    it('BUDGET-05.9 a settings change lists what the write then changes (parity)', async () => {
+      const groceries = await inTop('Groceries', '2026-10-01')
+      const patch = { rule: tagRule(furniture) }
+      const impacts = await listedThenWritten(
+        { kind: 'settings', id: groceries, patch, scope: 'from_this', period: nov() },
+        () => store.saveSettings(groceries, patch, 'from_this', nov()),
+      )
+      expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 0, 10]])
+    })
+
+    it("BUDGET-05.9 a named period's change lists what the write then changes (parity)", async () => {
+      await useTransactionsStore().create(expense(EUR(10), food, '2026-10-20'))
+      await vi.waitFor(() => expect(store.transactions).toHaveLength(2))
+      const october = store.namedPeriodAt(month, '2026-10-15')!
+      const tenth = (d: PeriodDefinition): PeriodDefinition => ({ ...d, day: 10 }) as PeriodDefinition
+      const impacts = await listedThenWritten(
+        { kind: 'period', id: month, change: tenth, scope: 'from_this', shown: october },
+        () => store.changePeriod(month, tenth, 'from_this', october),
+      )
+      expect(listed(impacts)).toEqual([['Food', '2026-10-01', 10, 0]])
+    })
+
+    it("BUDGET-05.9 the form's settings and group in one save list what the two writes change (parity)", async () => {
+      const groceries = await inTop('Groceries', '2026-10-01')
+      const patch = { limit: EUR(500) }
+      const toBelow = (a: Arrangement) => placeInGroup(a, groceries, below)
+      const impacts = await listedThenWritten(
+        [
+          { kind: 'settings', id: groceries, patch, scope: 'from_this', period: nov() },
+          { kind: 'arrange', change: toBelow, scope: 'from_this', period: nov(), period_id: month },
+        ],
+        async () => {
+          await store.saveSettings(groceries, patch, 'from_this', nov())
+          await store.arrange(toBelow, 'from_this', nov(), month)
+        },
+      )
+      expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 0, 10]])
+    })
+
+    it('BUDGET-05.9 unarchiving from the start of the current period lists the closed week it keeps money out of again (row 17)', async () => {
       const groceries = await inTop('Groceries', '2026-10-01')
       await store.archive(groceries, 'drop_current', shownOf(groceries))
       const shown = store.periodIfUnarchived(groceries)
