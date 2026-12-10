@@ -41,7 +41,6 @@ import {
   heldOption,
   linkFilter,
   pathLabel,
-  tagMatches,
   placeMatch,
   orderByMatch,
   tagOptions,
