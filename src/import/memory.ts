@@ -41,6 +41,14 @@ function liveTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean 
   const tag = tags.find((t) => t.id === id)
   return !!tag && tag.kind === kind && tag.deleted_at_utc === null
 }
+/**
+ * A tag the examples may vote for: live and not archived. Rule outcomes and a merchant's default
+ * category keep using `liveTag`, which accepts an archived tag (a rule names it on purpose).
+ */
+function votableTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean {
+  const tag = tags.find((t) => t.id === id)
+  return !!tag && tag.kind === kind && tag.deleted_at_utc === null && tag.archived_at_utc === null
+}
 function liveAccount(accounts: readonly Account[], id: ShortId): boolean {
   const account = accounts.find((a) => a.id === id)
   return !!account && account.deleted_at_utc === null
@@ -397,7 +405,10 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
       sample,
       (e) => {
         const id = e.transaction.merchant_id
-        return { value: id && liveTag(ctx.tags, id, 'merchant') ? id : null }
+        // The same merchants merchantByName may find: not archived, automatic matching not off.
+        const ok =
+          id && votableTag(ctx.tags, id, 'merchant') && ctx.details.get(id)?.auto_match !== false
+        return { value: ok ? id : null }
       },
       ctx.tolerances.memory,
     )
@@ -428,7 +439,7 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
       sample,
       (e) => {
         const id = mainCategory(e.transaction)
-        return id && liveTag(ctx.tags, id, 'category') ? { value: id } : null
+        return id && votableTag(ctx.tags, id, 'category') ? { value: id } : null
       },
       ctx.tolerances.memory,
     )
