@@ -741,6 +741,188 @@ describe('ImportView', () => {
     expect(pageText().split('Nothing was imported: the disk is full')).toHaveLength(2)
   })
 
+  // --- A failed Import that wrote some of its batches (STAGE-16.10) ------------------------------
+
+  /**
+   * 302 Lidl lines in review (two batches of 151), every one complete; the review list stubbed, so
+   * the lines are not drawn. Import selected then fails at the second batch: 151 lines are in.
+   */
+  async function failedAtTheSecondBatch(
+    error = 'the disk is full',
+    refuseSecondWrite = true,
+  ): Promise<VueWrapper> {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+    const start = new Date('2026-11-01T08:00:00.000Z').getTime()
+    const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+    const rows = Array.from({ length: 302 }, (_, i) =>
+      cardPayment('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`),
+    )
+    const file = await h.drop(csv(...rows), 'big.csv')
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const w = await h.mount(ImportView, { stubs: { ...STUBS, ReviewList: true } })
+    w.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    const real = held.transactions!.writePlannedBatch.bind(held.transactions!)
+    let calls = 0
+    vi.spyOn(held.transactions!, 'writePlannedBatch').mockImplementation(async (...args) => {
+      calls += 1
+      if (refuseSecondWrite && calls === 2) throw new Error('the disk is full')
+      return real(...args)
+    })
+    h.tick() // the clock is frozen: a stamp names its Import by its time
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.error).toContain(error))
+    await settle()
+    return w
+  }
+  const failedUndo = () => document.querySelector('[data-failed-import]')
+
+  it('STAGE-16.10 a failed Import that wrote batches offers Undo beside its error, saying Imported N of M lines', async () => {
+    await failedAtTheSecondBatch()
+    expect(document.querySelector('[data-failure]')?.textContent).toContain(
+      '151 lines of 302 were imported; the other 151 were not imported and stay in the review: the disk is full',
+    )
+    expect(failedUndo()).not.toBeNull()
+    expect(failedUndo()!.textContent).toContain('Imported 151 of 302 lines')
+    expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+    // Right above the action bar, which holds the error.
+    expect(failedUndo()?.nextElementSibling?.matches('[data-action-bar]')).toBe(true)
+    expect(await held.transactions!.list()).toHaveLength(151)
+  })
+
+  it('STAGE-16.10 Undo there undoes the written batches', async () => {
+    const before = (await held.transactions!.list()).length
+    await failedAtTheSecondBatch()
+    expect(await held.transactions!.list()).toHaveLength(before + 151)
+    expect(failedUndo()).not.toBeNull()
+    button('Undo this import').click()
+    await vi.waitFor(async () => expect(await held.transactions!.list()).toHaveLength(before))
+    await settle()
+    expect(h.store.staged).toHaveLength(302)
+    expect(failedUndo()).toBeNull()
+    // The error spoke of lines that are no longer in: it goes with them.
+    expect(document.querySelector('[data-failure]')).toBeNull()
+    expect(pageText()).not.toContain('were imported')
+  })
+
+  it('STAGE-16.10 the failure line counts with one line written and with all but one written', async () => {
+    const w = await failedAtTheSecondBatch()
+    const stamp = h.store.lastFailure!.stamp
+    // The batches are even (151 and 151); the counts the line reads are the store's.
+    for (const [written, planned] of [
+      [1, 2],
+      [301, 302],
+    ] as const) {
+      h.store.lastFailure = { stamp, written, planned }
+      await settle()
+      expect(failedUndo()!.textContent).toContain(`Imported ${written} of ${planned} lines`)
+      expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+    }
+    expect(w.exists()).toBe(true)
+  })
+
+  it('STAGE-16.10 a later Import that succeeds takes the failure line and its Undo away', async () => {
+    await failedAtTheSecondBatch()
+    expect(failedUndo()).not.toBeNull()
+    vi.mocked(held.transactions!.writePlannedBatch).mockRestore()
+    h.tick()
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.lastFailure).toBeNull())
+    await settle()
+    expect(failedUndo()).toBeNull()
+    expect(document.querySelector('[data-failure]')).toBeNull()
+    expect(pageText()).not.toMatch(/Imported \d+ of \d+ lines/)
+    expect(await held.transactions!.list()).toHaveLength(302)
+  })
+
+  it('STAGE-16.10 leaving the Import page and entering it again keeps the failed Import’s Undo', async () => {
+    const first = await failedAtTheSecondBatch()
+    first.unmount()
+    const again = await h.mount(ImportView, { stubs: { ...STUBS, ReviewList: true } })
+    await settle()
+    again.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+  })
+
+  it('STAGE-16.10 STAGE-16.4 a retry that writes nothing keeps the first failed Import’s Undo beside the error', async () => {
+    await failedAtTheSecondBatch()
+    expect(failedUndo()!.textContent).toContain('Imported 151 of 302 lines')
+    // Import selected again, the disk still full: its first batch is refused too.
+    vi.mocked(held.transactions!.writePlannedBatch).mockRejectedValue(
+      new Error('the disk is still full'),
+    )
+    h.tick()
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.error).toContain('the disk is still full'))
+    await settle()
+    expect(document.querySelector('[data-failure]')?.textContent).toContain(
+      'Nothing was imported: the disk is still full',
+    )
+    // The 151 lines written first can still be taken back, from beside the error.
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+    expect(await held.transactions!.list()).toHaveLength(151)
+  })
+
+  it('STAGE-16.10 after a reload the page still offers the failed Import’s Undo with its counts', async () => {
+    const first = await failedAtTheSecondBatch()
+    first.unmount()
+    // The app opened afresh: nothing of the failure is held in memory, the store reads staging.
+    h.store.lastFailure = null
+    await h.store.load()
+    const again = await h.mount(ImportView, { stubs: { ...STUBS, ReviewList: true } })
+    again.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    button('Undo this import').click()
+    await vi.waitFor(async () => expect(await held.transactions!.list()).toHaveLength(0))
+    await settle()
+    expect(failedUndo()).toBeNull()
+  })
+
+  it('STAGE-16.10 STAGE-16.5 a failed Import whose record could not be kept whole says why it cannot be undone', async () => {
+    // The second batch is written, but its staging step (its part of the Undo record) fails.
+    const real = held.staging!.addToLastCommitIn.bind(held.staging!)
+    let calls = 0
+    vi.spyOn(held.staging!, 'addToLastCommitIn').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('quota exceeded')
+      return real(...args)
+    })
+    await failedAtTheSecondBatch('quota exceeded', false)
+    expect(failedUndo()?.textContent).toContain('Imported 302 of 302 lines')
+    expect(failedUndo()?.textContent).toContain(
+      'This import cannot be undone: part of what it did could not be kept for Undo.',
+    )
+    expect(failedUndo()?.querySelector('button')).toBeNull()
+  })
+
+  it('STAGE-16.10 a failed Import that wrote nothing says Nothing was imported and offers no Undo', async () => {
+    await h.month()
+    await inReview()
+    vi.spyOn(held.transactions!, 'writePlannedBatch').mockRejectedValueOnce(
+      new Error('the disk is full'),
+    )
+    h.tick()
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.error).toContain('the disk is full'))
+    await settle()
+    expect(document.querySelector('[data-failure]')?.textContent).toContain(
+      'Nothing was imported: the disk is full',
+    )
+    expect(failedUndo()).toBeNull()
+    expect(pageText()).not.toMatch(/Imported \d+ of/)
+    const labels = [...document.querySelectorAll('button')].map((b) => b.textContent ?? '')
+    expect(labels.some((l) => l.includes('Undo this import'))).toBe(false)
+  })
+
   it('Save now and Ignore selected show their toasts in one place, the latest in it', async () => {
     const m = await h.month()
     const w = await withDialog()

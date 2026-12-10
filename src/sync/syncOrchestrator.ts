@@ -18,19 +18,35 @@ import {
 export type SyncDecision = 'none' | 'upload-local' | 'merge'
 
 /**
- * Pure scenario logic:
- *  - hashes equal                       → "none"      (scenario 1)
- *  - hashes differ, this device uploaded last → "upload-local" (scenario 2.1)
- *  - hashes differ, another device uploaded last → "merge"     (scenario 2.2)
+ * Pure scenario logic (the table: docs/plans/2026-12-10-stories-build-design.md §4.2):
+ *  - hashes equal → "none" (scenario 1)
+ *  - hashes differ, and the remote is this device's own last upload → "upload-local" (scenario 2.1)
+ *  - hashes differ otherwise → "merge" (scenario 2.2)
+ *
+ * The remote carries only its last uploader's name, so a name alone cannot
+ * tell this device from another one given the same name. The remote counts
+ * as this device's own upload only when it also is the upload this device
+ * saved after it (`lastKnown`: the same hash and upload time). A remote under
+ * this device's name that is not that upload is merged, never uploaded over,
+ * and `nameClash` says so: another device has the same name, or this device
+ * lost what it knew of its last sync. A remote under another name (another
+ * device, or this one before a rename) merges with no clash.
  */
 export function decideSync(
   localHash: string,
   remoteMeta: SyncMetadata,
   deviceName: string,
-): SyncDecision {
-  if (localHash === remoteMeta.hash) return 'none'
-  if (remoteMeta.device === deviceName) return 'upload-local'
-  return 'merge'
+  lastKnown: RemoteState | null,
+): { decision: SyncDecision; nameClash: boolean } {
+  if (localHash === remoteMeta.hash) return { decision: 'none', nameClash: false }
+  if (remoteMeta.device !== deviceName) return { decision: 'merge', nameClash: false }
+  const ownUpload =
+    lastKnown !== null &&
+    lastKnown.hash === remoteMeta.hash &&
+    lastKnown.uploadedAtUtc === remoteMeta.uploadedAtUtc
+  return ownUpload
+    ? { decision: 'upload-local', nameClash: false }
+    : { decision: 'merge', nameClash: true }
 }
 
 /**
@@ -166,7 +182,8 @@ async function attemptSync(
     return { decision: 'first-sync-upload', conflicts: [], uploaded: true }
   }
 
-  const decision = decideSync(localHash, remoteMeta, deps.deviceName)
+  const lastKnown = deps.loadLastKnown()
+  const { decision, nameClash } = decideSync(localHash, remoteMeta, deps.deviceName, lastKnown)
 
   // Scenario 1 — databases already identical.
   if (decision === 'none') {
@@ -175,8 +192,8 @@ async function attemptSync(
     return { decision: 'none', conflicts: [], uploaded: false }
   }
 
-  // Scenario 2.1 — this device was the last uploader; remote has nothing
-  // foreign, so just upload the local database.
+  // Scenario 2.1 — the remote is this device's own last upload; it has
+  // nothing foreign, so just upload the local database.
   if (decision === 'upload-local') {
     if (!(await upload(remoteMeta))) return CAS_MISS // remote moved underneath us; next attempt will merge it
     return { decision: 'upload-local', conflicts: [], uploaded: true }
@@ -193,14 +210,16 @@ async function attemptSync(
     if (schemaAction === 'migrate-remote-then-merge') {
       await deps.migrate(remoteDb)
     }
-    const changes = await changeDetectorFor(localDb, source, deps.loadLastKnown())
+    const changes = await changeDetectorFor(localDb, source, lastKnown)
     // The merge also makes the remote's rows the base: should the upload
     // lose the race, the next attempt compares with the remote it merged.
     const conflicts = await mergeDatabases(localDb, remoteDb, changes, source)
     deps.onMerged?.()
 
     if (!(await upload(remoteMeta))) return CAS_MISS // another device uploaded during our merge; re-merge next attempt
-    return { decision: 'merge', conflicts, uploaded: true }
+    return nameClash
+      ? { decision: 'merge', conflicts, uploaded: true, nameClash: true }
+      : { decision: 'merge', conflicts, uploaded: true }
   } finally {
     await remoteDb.close()
   }

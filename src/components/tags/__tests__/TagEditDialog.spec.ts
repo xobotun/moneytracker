@@ -14,6 +14,8 @@ import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { moneyAmount } from '@/db/MoneyAmount'
+import { localMoment } from '@/db/LocalMoment'
 import { getBudgetRepositories, setBudgetRepositories } from '@/budgets/init'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { CALENDAR_MONTH, settings, tagRule } from '@/budgets/__tests__/fixtures'
@@ -1282,6 +1284,22 @@ describe('TagEditDialog', () => {
     })
   })
 
+  it('GAUGE-02.7 a flag change on a category with no budgets at all saves at once', async () => {
+    const gifts = await tagsRepo.create({ kind: 'category', name: 'Gifts' })
+    await spend(db, await addAccount(db), gifts.id)
+    const w = await open('category', gifts)
+    input('tag-is-income').click()
+    await settle()
+    await save()
+    expect(
+      [...document.querySelectorAll('[role=dialog]')].find((d) =>
+        d.textContent?.includes("This changes budgets' past"),
+      ),
+    ).toBeUndefined()
+    expect((await tagsRepo.findById(gifts.id))!.is_income).toBe(true)
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
   it('offers a merge instead of deleting a category in use', async () => {
     const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
     await spend(db, await addAccount(db), food.id)
@@ -1301,6 +1319,7 @@ describe('TagEditDialog', () => {
     let food: Tag
     let coffee: Tag
     let leisure: Tag
+    let month: ShortId
 
     beforeEach(async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
@@ -1315,7 +1334,7 @@ describe('TagEditDialog', () => {
       })
       leisure = await tagsRepo.create({ kind: 'category', name: 'Leisure' })
       await spend(db, await addAccount(db), coffee.id) // 5 € on 1 Jul 2026
-      const month = (await repos.periods.create('Calendar month', '2020-01-01', CALENDAR_MONTH)).id
+      month = (await repos.periods.create('Calendar month', '2020-01-01', CALENDAR_MONTH)).id
       await repos.budgets.create(
         { name: 'Food', colour: null, icon: null },
         '2026-01-01',
@@ -1396,6 +1415,275 @@ describe('TagEditDialog', () => {
       expect((await tagsRepo.findById(leisure.id))!.parent_id).toBe(food.id)
       expect(w.emitted('update:visible')).toEqual([[false]])
       expect(useBudgetsStore().loaded).toBe(true) // it looked
+    })
+
+    // A category's income flag turns its incomes (and those of the sub-categories
+    // that inherit it) from refunds into earnings, or back, past periods included.
+    describe('GAUGE-02.7 the income flag', () => {
+      let gifts: Tag
+      let account: ShortId
+      let joint: ShortId
+      const switchEl = () => input('tag-is-income')
+      const historyDialogs = () =>
+        [...document.querySelectorAll('[role=dialog]')].filter((d) =>
+          d.textContent?.includes("This changes budgets' past"),
+        )
+      const listed = () =>
+        [...historyDialog()!.querySelectorAll('[data-budget]')].map(
+          (li) => li.textContent!.split(':')[0]!,
+        )
+
+      /** A refund of `cents` into the account on `day` at noon, in `categoryId`. */
+      async function refund(categoryId: ShortId, cents: number, day: string) {
+        const amount = moneyAmount(cents, 2, 'EUR')
+        await new TransactionsRepository(db).create({
+          account_id__from: null,
+          account_id__to: account,
+          amount__from: amount,
+          amount__to: amount,
+          categories: [{ category_id: categoryId, amount__from: amount, amount__to: amount }],
+          location_id: null,
+          location_lat: null,
+          location_lon: null,
+          tags: [],
+          transaction_at: localMoment(`${day}T12:00:00.000+02:00`, 'Europe/Berlin'),
+          date_override: null,
+        })
+      }
+
+      /** October of "Joint card", as the budgets store shows it now. */
+      const jointOctober = () =>
+        useBudgetsStore()
+          .view(joint)!
+          .history.find((p) => p.period.start === '2026-10-01')!.by_end.value
+
+      beforeEach(async () => {
+        // Gifts (not income) holds a 12.50 € refund on 10 Oct, which "Joint
+        // card" (all spending, calendar months) subtracts.
+        gifts = await tagsRepo.create({ kind: 'category', name: 'Gifts' })
+        account = await addAccount(db)
+        await refund(gifts.id, 1250, '2026-10-10')
+        joint = (
+          await getBudgetRepositories().budgets.create(
+            { name: 'Joint card', colour: null, icon: null },
+            '2026-01-01',
+            settings({ period_id: month }),
+          )
+        ).id
+      })
+
+      it('GAUGE-02.7 saving a changed income flag lists the budgets whose closed periods change', async () => {
+        const w = await open('category', gifts)
+        switchEl().click() // not income -> income
+        await settle()
+        await save()
+        expect(historyDialog()).toBeDefined()
+        expect(pageText()).toContain('Marking “Gifts” as an income category changes')
+        expect(listed()).toEqual(['Joint card'])
+        expect((await tagsRepo.findById(gifts.id))!.is_income).toBeNull() // not saved yet
+        expect(jointOctober()).toBe(-12.5)
+
+        // Rewrite history stays disabled until the words are typed, as for a move.
+        expect(input('tag-history-confirm')).not.toBeNull()
+        expect(button('Rewrite history').disabled).toBe(true)
+        expect(() => button('Keep history')).toThrow()
+        await type('tag-history-confirm', 'rewrite history')
+        button('Rewrite history').click()
+        await settle()
+        const saved = await tagsRepo.findById(gifts.id)
+        expect(saved).toMatchObject({ is_income: true, archived_at_utc: null, description: null })
+        // No copy: still one Gifts.
+        expect((await tagsRepo.list('category')).filter((t) => t.name === 'Gifts')).toHaveLength(1)
+        // Its past counts by the new flag: the refund is earnings, not counted.
+        expect(jointOctober()).toBe(0)
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      })
+
+      it('GAUGE-02.7 a flag change that alters no closed period saves at once', async () => {
+        // Leisure has no transactions: as income it changes no total.
+        const w = await open('category', leisure)
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialog()).toBeUndefined()
+        expect((await tagsRepo.findById(leisure.id))!.is_income).toBe(true)
+        expect(w.emitted('update:visible')).toEqual([[false]])
+        expect(useBudgetsStore().loaded).toBe(true) // it looked
+      })
+
+      it('GAUGE-02.7 a flag change whose only affected period is still open saves at once', async () => {
+        // A 4 € refund on 5 Nov (today is 14 Nov): November is open, so no closed
+        // period changes and nothing is asked, though Joint card's November does.
+        const open1 = await tagsRepo.create({ kind: 'category', name: 'Vouchers' })
+        await refund(open1.id, 400, '2026-11-05')
+        const w = await open('category', open1)
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialog()).toBeUndefined()
+        expect((await tagsRepo.findById(open1.id))!.is_income).toBe(true)
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      })
+
+      it('GAUGE-02.7 cancelling the list saves nothing', async () => {
+        const w = await open('category', gifts)
+        await type('tag-name', 'Presents')
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialog()).toBeDefined()
+        expect(input('tag-history-confirm')).not.toBeNull()
+        await type('tag-history-confirm', 'rewrite history') // typed, then cancelled
+        button('Cancel').click()
+        await settle()
+        expect(historyDialog()).toBeUndefined()
+        expect(await tagsRepo.findById(gifts.id)).toMatchObject({ name: 'Gifts', is_income: null })
+        expect(w.emitted('update:visible')).toBeUndefined() // the edit stays open
+      })
+
+      it('GAUGE-02.7 parent and flag changed together show one list', async () => {
+        // A 3 € coffee refund in October: moving Coffee changes Food's July and
+        // October; marking it income changes Joint card's October, which the
+        // move alone does not. The flag would change Food's and Joint card's
+        // October where Coffee is too, so Keep history (which keeps the flag
+        // there) is not offered: Rewrite history, typed, or Cancel.
+        await refund(coffee.id, 300, '2026-10-12')
+        const w = await open('category', coffee)
+        await choose('tag-parent', 'Leisure')
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialogs()).toHaveLength(1)
+        expect(pageText()).toContain(
+          'Moving “Coffee” under “Leisure” and marking it as an income category changes',
+        )
+        expect(listed().sort()).toEqual(['Food', 'Joint card'])
+        expect(() => button('Keep history')).toThrow()
+        expect(pageText()).toContain(
+          'To keep the history of the move, change the parent and the income flag in two saves.',
+        )
+        expect(button('Rewrite history').disabled).toBe(true)
+        button('Cancel').click()
+        await settle()
+        expect(await tagsRepo.findById(coffee.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: null,
+          archived_at_utc: null,
+        })
+        expect(w.emitted('update:visible')).toBeUndefined()
+      })
+
+      it('GAUGE-02.7 parent and flag changed together, Keep history: the archived tag takes the new flag, and so does the copy', async () => {
+        // Coffee holds only July's 5 € expense: as income where it is, it changes
+        // no closed period, so Keep history stays on offer for the move.
+        await open('category', coffee)
+        await choose('tag-parent', 'Leisure')
+        switchEl().click()
+        await settle()
+        await save()
+        expect(listed()).toEqual(['Food'])
+        expect(pageText()).toContain(
+          'The archived “Coffee” takes the new income flag too, which changes no period that has ended.',
+        )
+        expect(pageText()).not.toContain(
+          'To keep the history of the move, change the parent and the income flag in two saves.',
+        )
+        button('Keep history').click()
+        await settle()
+        // As built (ruled 2026-12-10): the other changes, the flag among them,
+        // go to the tag where it is, and the copy takes them along.
+        const old = await tagsRepo.findById(coffee.id)
+        expect(old).toMatchObject({ parent_id: food.id, is_income: true })
+        expect(old!.archived_at_utc).not.toBeNull()
+        const copy = (await tagsRepo.list('category')).find(
+          (t) => t.name === 'Coffee' && t.id !== coffee.id,
+        )
+        expect(copy).toMatchObject({ parent_id: leisure.id, is_income: true })
+      })
+
+      it('GAUGE-02.7 parent and flag changed together, changing no closed period, save at once', async () => {
+        // Leisure has no transactions: under Food, and as income, it changes no total.
+        const w = await open('category', leisure)
+        await choose('tag-parent', 'Food')
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialogs()).toHaveLength(0)
+        expect(await tagsRepo.findById(leisure.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: true,
+          archived_at_utc: null,
+        })
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      })
+
+      it('GAUGE-02.7 parent and flag changed together, the move changing no past: a warning only', async () => {
+        // Moving Gifts under Leisure changes no budget (none counts Leisure);
+        // marking it income changes Joint card's October.
+        const w = await open('category', gifts)
+        await choose('tag-parent', 'Leisure')
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialogs()).toHaveLength(1)
+        expect(pageText()).toContain(
+          'Moving “Gifts” under “Leisure” and marking it as an income category changes',
+        )
+        expect(listed()).toEqual(['Joint card'])
+        expect(() => button('Keep history')).toThrow()
+        expect(input('tag-history-confirm')).not.toBeNull()
+        expect(button('Rewrite history').disabled).toBe(true)
+        await type('tag-history-confirm', 'rewrite history')
+        button('Rewrite history').click()
+        await settle()
+        const saved = await tagsRepo.findById(gifts.id)
+        expect(saved).toMatchObject({
+          parent_id: leisure.id,
+          is_income: true,
+          archived_at_utc: null,
+        })
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      })
+
+      it('GAUGE-02.7 parent and flag changed together, the flag changing the past where the tag is: no Keep history, two saves suggested', async () => {
+        // Bonus says "not income" under Earnings (income) and holds a 20 € refund
+        // in October. Moved under Food and set to inherit: Rewrite counts it in
+        // Food (it inherits "not income" there). Keep history would leave it
+        // under Earnings, inheriting "income", which changes Joint card's
+        // October untyped: so only Rewrite history, typed, or Cancel.
+        const earnings = await tagsRepo.create({
+          kind: 'category',
+          name: 'Earnings',
+          is_income: true,
+        })
+        const bonus = await tagsRepo.create({
+          kind: 'category',
+          name: 'Bonus',
+          parent_id: earnings.id,
+          is_income: false,
+        })
+        await refund(bonus.id, 2000, '2026-10-14')
+        const w = await open('category', bonus)
+        await choose('tag-parent', 'Food')
+        button('Inherit the income flag').click()
+        await settle()
+        await save()
+        expect(historyDialogs()).toHaveLength(1)
+        expect(listed()).toEqual(['Food'])
+        expect(() => button('Keep history')).toThrow()
+        expect(pageText()).toContain(
+          'To keep the history of the move, change the parent and the income flag in two saves.',
+        )
+        await type('tag-history-confirm', 'rewrite history')
+        button('Rewrite history').click()
+        await settle()
+        expect(await tagsRepo.findById(bonus.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: null,
+          archived_at_utc: null,
+        })
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      })
     })
 
     it("a delete that changes a budget's past asks first; keeping history archives instead", async () => {

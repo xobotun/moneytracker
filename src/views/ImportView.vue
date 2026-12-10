@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import FormRefusal from '@/components/FormRefusal.vue'
@@ -347,6 +348,39 @@ async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Pro
   offerUndo(stamp, `Imported ${at?.mode === 'import' ? at.line.textLabel : ref}`)
 }
 
+// --- A failed Import that wrote some of its batches (STAGE-16.10) ---------------------------------
+
+/**
+ * The failed Import whose Undo the page offers beside its error (the action bar's): one whose
+ * batches wrote lines before a later one failed, while it is still the Import the store's Undo
+ * takes. "Imported N of M lines" counts what its error counts. None when the failure wrote nothing
+ * ("Nothing was imported" stays the only word) or another Import went in since.
+ */
+const failedImport = computed(() => {
+  const f = store.lastFailure
+  return f !== null && f.written > 0 && f.stamp === store.undoStamp ? f : null
+})
+const undoingFailed = ref(false)
+/**
+ * The action bar is mounted afresh once that Undo went through: its error said the lines were
+ * imported, and they are not any more. The bar keeps the error itself, until its next action.
+ */
+const barKey = ref(0)
+
+async function undoFailed(): Promise<void> {
+  const failed = failedImport.value
+  if (failed === null) return
+  undoingFailed.value = true
+  try {
+    await store.undoLast(failed.stamp)
+    barKey.value++
+  } catch {
+    // Refused or failed: the store words it (`undoError`), said once by `storeNote`.
+  } finally {
+    undoingFailed.value = false
+  }
+}
+
 async function undoSaved(): Promise<void> {
   const last = imported.value
   if (last === null) return
@@ -436,8 +470,37 @@ async function undoSaved(): Promise<void> {
               />
             </div>
           </div>
+          <!-- A failed Import's Undo (STAGE-16.10), just above the action bar that says the error,
+               and kept above it while the review scrolls. -->
+          <section
+            v-if="section === 'review' && store.review !== null && failedImport"
+            aria-label="Undo the failed import"
+            class="sticky z-10 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-(--p-card-background) p-3 shadow-lg dark:border-gray-700"
+            :style="{ bottom: `calc(${barHeight}px + 1rem)` }"
+            data-failed-import
+          >
+            <span>Imported {{ failedImport.written }} of {{ failedImport.planned }} lines</span>
+            <Button
+              v-if="store.canUndo"
+              label="Undo this import"
+              icon="pi pi-undo"
+              outlined
+              severity="secondary"
+              size="small"
+              :loading="undoingFailed"
+              @click="undoFailed"
+            />
+            <span
+              v-else-if="store.undoError === null"
+              class="text-sm text-gray-600 dark:text-gray-300"
+              data-undo-gone
+            >
+              {{ store.undoBlocked }}
+            </span>
+          </section>
           <ImportActionBar
             v-if="section === 'review' && store.review !== null"
+            :key="barKey"
             :review="store.review"
             :ignored="ignored"
             @height="barHeight = $event"

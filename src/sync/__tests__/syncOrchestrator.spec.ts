@@ -31,21 +31,71 @@ const META = (over: Partial<SyncMetadata> = {}): SyncMetadata => ({
   ...over,
 })
 
+// The last-known state this device saved after its own upload of META.
+const KNOWN = (over: Partial<RemoteState> = {}): RemoteState => ({
+  device: 'dev-A',
+  uploadedAtUtc: META().uploadedAtUtc,
+  hash: META().hash,
+  ...over,
+})
+
+// Which way a sync goes: design §4.2 of the stories build, one test per row.
 describe('decideSync', () => {
-  it('returns "none" when the local hash equals the remote hash', () => {
-    expect(decideSync('same', META({ hash: 'same' }), 'dev-A')).toBe('none')
+  it('SYNC-02.4 SYNC-03.3 row 1: equal hashes sync nothing, whoever uploaded and whatever is known', () => {
+    for (const device of ['dev-A', 'dev-B']) {
+      for (const known of [null, KNOWN(), KNOWN({ hash: 'older' })]) {
+        expect(decideSync('same', META({ device, hash: 'same' }), 'dev-A', known)).toEqual({
+          decision: 'none',
+          nameClash: false,
+        })
+      }
+    }
   })
 
-  it('returns "upload-local" when this device was the last uploader and the DBs differ', () => {
-    expect(decideSync('local-hash', META({ device: 'dev-A', hash: 'remote-hash' }), 'dev-A')).toBe(
-      'upload-local',
-    )
+  it('SYNC-02.4 SYNC-03.5 row 2: a remote under another name merges, with no note', () => {
+    // Even when what this device knows matches the remote's hash and time.
+    for (const known of [null, KNOWN({ device: 'dev-B' }), KNOWN({ hash: 'older' })]) {
+      expect(decideSync('local-hash', META({ device: 'dev-B' }), 'dev-A', known)).toEqual({
+        decision: 'merge',
+        nameClash: false,
+      })
+    }
   })
 
-  it('returns "merge" when a different device last modified the remote', () => {
-    expect(decideSync('local-hash', META({ device: 'dev-B', hash: 'remote-hash' }), 'dev-A')).toBe(
-      'merge',
-    )
+  it('SYNC-02.4 SYNC-03.4 row 3: our own last upload, as this device saved it, is uploaded over', () => {
+    expect(decideSync('local-hash', META({ device: 'dev-A' }), 'dev-A', KNOWN())).toEqual({
+      decision: 'upload-local',
+      nameClash: false,
+    })
+  })
+
+  it('SYNC-02.4 row 4: our name with nothing known (site data cleared, or a second device given the name) merges with the note', () => {
+    expect(decideSync('local-hash', META({ device: 'dev-A' }), 'dev-A', null)).toEqual({
+      decision: 'merge',
+      nameClash: true,
+    })
+  })
+
+  it('SYNC-02.4 row 5: our name on an upload this device did not save merges with the note', () => {
+    const differing: RemoteState[] = [
+      KNOWN({ hash: 'older-hash' }), // another hash at the same time
+      KNOWN({ uploadedAtUtc: '2026-05-19T09:00:00.000Z' }), // the same hash at another time
+      KNOWN({ hash: 'older-hash', uploadedAtUtc: '2026-05-19T09:00:00.000Z' }),
+    ]
+    for (const known of differing) {
+      expect(decideSync('local-hash', META({ device: 'dev-A' }), 'dev-A', known)).toEqual({
+        decision: 'merge',
+        nameClash: true,
+      })
+    }
+  })
+
+  it('SYNC-02.4 SYNC-02.3 row 6: a renamed device meeting its own upload under the old name merges, with no note', () => {
+    // dev-A was renamed "Work PC"; the remote still carries its last upload as dev-A.
+    expect(decideSync('local-hash', META({ device: 'dev-A' }), 'Work PC', KNOWN())).toEqual({
+      decision: 'merge',
+      nameClash: false,
+    })
   })
 })
 
@@ -213,6 +263,43 @@ describe('runSync', () => {
     expect((await readRows(local, 'tags')).map((r) => r.id)).toEqual(['loc-remote'])
   })
 
+  it('SYNC-02.4 a merge of a remote under this device name that this device did not upload carries the name clash', async () => {
+    local = await newMigratedDb()
+    backend = new FakeSyncBackend()
+    const d = deps(backend) // nothing known: a second device given the name dev-A
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(local, { id: 'loc-local', name: 'Here', created: at, updated: at })
+    const remoteDb = await newMigratedDb()
+    await seedTag(remoteDb, { id: 'loc-remote', name: 'There', created: at, updated: at })
+    const remoteHash = await d.backend.hashDatabase(remoteDb)
+    await backend.setRemote(remoteDb, META({ device: 'dev-A', hash: remoteHash }))
+
+    const outcome = await runSync(local, d)
+
+    expect(outcome).toMatchObject({ decision: 'merge', uploaded: true, nameClash: true })
+    // The remote's rows were merged in, not uploaded over.
+    expect((await readRows(local, 'tags')).map((r) => r.id).sort()).toEqual([
+      'loc-local',
+      'loc-remote',
+    ])
+  })
+
+  it('SYNC-02.4 a merge of another device upload carries no name clash', async () => {
+    local = await newMigratedDb()
+    backend = new FakeSyncBackend()
+    const d = deps(backend)
+    const remoteDb = await newMigratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remoteDb, { id: 'loc-remote', name: 'There', created: at, updated: at })
+    const remoteHash = await d.backend.hashDatabase(remoteDb)
+    await backend.setRemote(remoteDb, META({ device: 'dev-B', hash: remoteHash }))
+
+    const outcome = await runSync(local, d)
+
+    expect(outcome.decision).toBe('merge')
+    expect(outcome.nameClash).toBeUndefined()
+  })
+
   it('tells the caller of no merge when none happened', async () => {
     local = await newMigratedDb()
     backend = new FakeSyncBackend()
@@ -263,8 +350,9 @@ describe('runSync keeps the sync base', () => {
     if (backend) await backend.close()
   })
 
-  function deps() {
-    let lastKnown: RemoteState | null = null
+  /** `lastKnown`: what this device saved after its last sync, if anything. */
+  function deps(known: RemoteState | null = null) {
+    let lastKnown = known
     return {
       backend,
       deviceName: 'dev-A',
@@ -317,9 +405,11 @@ describe('runSync keeps the sync base', () => {
     local = await newMigratedDb()
     backend = new FakeSyncBackend()
     await seedHome(local)
-    await remoteOf(async () => {}, 'dev-A')
+    // This device's own last upload, as it saved it.
+    const hash = await remoteOf(async () => {}, 'dev-A')
+    const known = { device: 'dev-A', uploadedAtUtc: META().uploadedAtUtc, hash }
 
-    expect((await runSync(local, deps())).decision).toBe('upload-local')
+    expect((await runSync(local, deps(known))).decision).toBe('upload-local')
 
     await expectBase(backend.peekMeta()!.hash)
   })
@@ -489,11 +579,18 @@ describe('runSync retry bound', () => {
     local = await newMigratedDb()
     const { backend, uploads } = alwaysLosingBackend('dev-A')
     const sleeps: number[] = []
+    // Each attempt finds this device's own last upload, as it saved it.
+    const loadLastKnown = (): RemoteState => ({
+      device: 'dev-A',
+      uploadedAtUtc: META().uploadedAtUtc,
+      hash: `remote-${uploads()}`,
+    })
 
-    await expect(runSync(local, boundedDeps(backend, sleeps))).rejects.toThrow(
-      /gave up after 3 attempts/,
-    )
+    await expect(
+      runSync(local, { ...boundedDeps(backend, sleeps), loadLastKnown }),
+    ).rejects.toThrow(/gave up after 3 attempts/)
     expect(uploads()).toBe(3)
+    expect(opened).toEqual([]) // nothing downloaded: no attempt merged
   })
 
   it('does not report a lost first upload as success', async () => {

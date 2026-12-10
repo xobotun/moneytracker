@@ -207,7 +207,9 @@ export interface StagedLine {
   line: ParsedLine
   choice: LineChoice | null
 }
-export type StagedValueKey = 'answers' | 'rules' | 'new_tags' | 'last_commit'
+// 'failed_import': the last Import that failed after writing some of its batches, its stamp and
+// counts (`FailedImport`, the import store's `lastFailure`), kept so a reload still offers its Undo.
+export type StagedValueKey = 'answers' | 'rules' | 'new_tags' | 'last_commit' | 'failed_import'
 export interface StagedAnswers {
   cash: Record<string, ShortId>
   fee: ShortId | null

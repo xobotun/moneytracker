@@ -675,7 +675,10 @@ describe('useBudgetsStore', () => {
     await vi.waitFor(() => expect(store.view(sofaBudget)?.shown?.spent.value).toBe(500))
 
     const moves = await store.spread(sofaBudget, sofa, [200, 150, 150])
-    expect(moves.map((m) => m.note)).toEqual(['Spread: Demo Corner Cafe', 'Spread: Demo Corner Cafe'])
+    expect(moves.map((m) => m.note)).toEqual([
+      'Spread: Demo Corner Cafe',
+      'Spread: Demo Corner Cafe',
+    ])
   })
 
   it('spreads a purchase over a later stretch with no period by the day the spread is made', async () => {
@@ -2655,6 +2658,77 @@ describe('useBudgetsStore', () => {
       expect(await empty.impactOfTagEdit({ kind: 'delete', id: food })).toEqual([])
       expect(empty.loaded).toBe(false)
       expect(list).not.toHaveBeenCalled()
+    })
+
+    describe('GAUGE-02.7 an income-flag change', () => {
+      let gifts: ShortId
+      let joint: ShortId
+      const flag = (is_income: boolean | null) =>
+        ({ kind: 'income', id: gifts, is_income }) as const
+
+      beforeEach(async () => {
+        // Gifts says "not income" under Earnings (income): a 50 € gift into the
+        // Wallet in October is a refund to "Joint", which counts all spending.
+        const earnings = (
+          await tagsRepo.create({ kind: 'category', name: 'Earnings', is_income: true })
+        ).id
+        gifts = (
+          await tagsRepo.create({
+            kind: 'category',
+            name: 'Gifts',
+            parent_id: earnings,
+            is_income: false,
+          })
+        ).id
+        joint = (
+          await store.createBudget(
+            { name: 'Joint', ...NAME },
+            food700({ rule: ANY_TRANSACTION }),
+            '2026-10-01',
+          )
+        ).id
+        const fifty = EUR(50)
+        await transactionsRepo.create({
+          ...expense(fifty, gifts, '2026-10-12'),
+          account_id__from: null,
+          account_id__to: wallet,
+        })
+        await transactionsRepo.create(expense(EUR(80), food, '2026-10-05'))
+        await store.load()
+      })
+
+      const rows = (impacts: ReturnType<typeof store.tagEditImpact>) =>
+        impacts.flatMap((b) =>
+          b.periods.map((p) => [b.budget_id, p.period.start, p.before.value, p.after.value]),
+        )
+
+      it('GAUGE-02.7 works a move and a flag change out together, as one save leaves them', () => {
+        // Moved to the top level and set to inherit, Gifts inherits "not income":
+        // nothing changes. Set to inherit where it is, it inherits Earnings' flag.
+        const move = { kind: 'move', id: gifts, parent_id: null } as const
+        expect(store.tagEditImpact([move, flag(null)])).toEqual([])
+        expect(rows(store.tagEditImpact(flag(null)))).toEqual([[joint, '2026-10-01', 30, 80]])
+        // Several outcomes of one save, each against the same tags as they are now.
+        const [together, flagHere, moveAlone] = store.tagEditImpacts([
+          [move, flag(null)],
+          [flag(null)],
+          [move],
+        ])
+        expect(together).toEqual([])
+        expect(rows(flagHere!)).toEqual([[joint, '2026-10-01', 30, 80]])
+        expect(moveAlone).toEqual([])
+      })
+
+      it('GAUGE-02.7 keep history refuses an income-flag change: nothing is archived', async () => {
+        // @ts-expect-error an income-flag change keeps no history
+        await expect(store.keepHistory(flag(true))).rejects.toThrow('keeps no history')
+        expect(await tagsRepo.findById(gifts)).toMatchObject({
+          is_income: false,
+          archived_at_utc: null,
+          description: null,
+        })
+        expect((await tagsRepo.list('category')).filter((t) => t.name === 'Gifts')).toHaveLength(1)
+      })
     })
 
     it('keep history on a move archives, copies, notes and widens', async () => {

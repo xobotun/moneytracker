@@ -1187,9 +1187,10 @@ function keptOutBy(rows: readonly Row[], currency: string) {
  * §5's group totals over the arrangement in effect on shownDate. A group's
  * budgets here are those not archived that count something (no envelope) on
  * shownDate. A total adds only like with like: they use the same named period
- * with the same end, in one currency (a total needs one), and count the same
- * flow against the same kind of limit (spending at most with spending at
- * most). A group with one such budget gets none: it would only repeat the row.
+ * (budgets with none share none) with the same end, in one currency (a total
+ * needs one), and count the same flow against the same kind of limit
+ * (spending at most with spending at most). A group with one such budget gets
+ * none: it would only repeat the row.
  */
 function groupTotalsOf(
   views: ReadonlyMap<ShortId, BudgetView>,
@@ -1210,6 +1211,7 @@ function groupTotalsOf(
     const first = members[0]?.shown
     const shared =
       first !== undefined &&
+      first.settings.period_id !== null &&
       members.length > 1 &&
       members.every(
         ({ shown }) =>
@@ -1675,9 +1677,11 @@ function suggestionCount(
   const holding = periodsBetween(periods, s.today, s.today)[0]
   const last = addDays(holding?.start ?? s.today, -1)
   if (last < earliest) return null
-  const ranges = periodsBetween(periods, earliest, last)
-    .filter((r) => r.end !== null && r.end <= last && !r.cut_short)
-    .slice(-SUGGESTION_PERIODS)
+  // Every complete, full-length period: one lacking a rate is left out below,
+  // and an older one takes its place (GAUGE-17.3).
+  const ranges = periodsBetween(periods, earliest, last).filter(
+    (r) => r.end !== null && r.end <= last && !r.cut_short,
+  )
   if (ranges.length === 0) return null
   const amount: AmountContext = {
     currency: settings.currency,
@@ -1685,23 +1689,42 @@ function suggestionCount(
     rateFor: (day) => s.rates.tableFor(day),
   }
   const into = intoOf(settings)
-  const counted = ranges.map((): CountedAmount[] => [])
+  const held = ranges.map((): Transaction[] => [])
   for (const t of transactions) {
-    const day = countingDate(t, settings.options.date)
-    const k = ranges.findIndex((r) => holds(r, day))
-    if (k < 0) continue
-    t.categories.forEach((_, part) => {
-      if (!ruleMatches(settings.rule, t, part, day, ctx, owner)) return
-      const found = countPart(t, part, settings.flow, into, settings.options, amount)
-      if (found !== null && found.sign !== 0) counted[k]!.push(found)
-    })
+    const k = rangeHolding(ranges, countingDate(t, settings.options.date))
+    if (k >= 0) held[k]!.push(t)
   }
-  const spending = counted.flatMap((amounts) => {
-    const total = totalOf(amounts, settings.currency)
-    return total.value === null || total.missing_rates.length > 0 ? [] : [total.value]
-  })
-  const value = suggestLimit(spending)
+  // Newest first, until six periods have a total with no rate missing.
+  const spending: number[] = []
+  for (let k = ranges.length - 1; k >= 0 && spending.length < SUGGESTION_PERIODS; k--) {
+    const counted: CountedAmount[] = []
+    for (const t of held[k]!) {
+      const day = countingDate(t, settings.options.date)
+      t.categories.forEach((_, part) => {
+        if (!ruleMatches(settings.rule, t, part, day, ctx, owner)) return
+        const found = countPart(t, part, settings.flow, into, settings.options, amount)
+        if (found !== null && found.sign !== 0) counted.push(found)
+      })
+    }
+    const total = totalOf(counted, settings.currency)
+    if (total.value !== null && total.missing_rates.length === 0) spending.push(total.value)
+  }
+  const value = suggestLimit(spending.reverse())
   return value === null ? null : { value, periods: spending.length }
+}
+
+/** The index of the range in `ranges` (in order, none overlapping) that holds `day`, or -1. */
+function rangeHolding(ranges: readonly PeriodRange[], day: string): number {
+  let low = 0
+  let high = ranges.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    const r = ranges[mid]!
+    if (day < r.start) high = mid - 1
+    else if (r.end !== null && day > r.end) low = mid + 1
+    else return mid
+  }
+  return -1
 }
 
 /**
