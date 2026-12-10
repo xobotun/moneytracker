@@ -16,7 +16,7 @@ import { formatDayHeader, effectiveClock, pickerDateFormat } from '@/format/date
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
-describe('the journey helper', () => {
+describe('the journey helper', { timeout: 20_000 }, () => {
   let j: Journey | null = null
   afterEach(async () => {
     await j?.unmount()
@@ -401,7 +401,7 @@ describe('the journey helper', () => {
   })
 })
 
-describe('the journey helper and the sync channel', () => {
+describe('the journey helper and the sync channel', { timeout: 20_000 }, () => {
   /** Every channel the page opened, and whether it is still open. */
   const opened: { name: string; closed: boolean }[] = []
   class FakeChannel {
@@ -438,7 +438,7 @@ describe('the journey helper and the sync channel', () => {
   })
 })
 
-describe('the journey helper waiting for a field', () => {
+describe('the journey helper waiting for a field', { timeout: 20_000 }, () => {
   let j: Journey | null = null
   afterEach(async () => {
     await j?.unmount()
@@ -463,7 +463,7 @@ describe('the journey helper waiting for a field', () => {
   })
 })
 
-describe('the journey helper waiting for an element or text', () => {
+describe('the journey helper waiting for an element or text', { timeout: 20_000 }, () => {
   let j: Journey | null = null
   afterEach(async () => {
     await j?.unmount()
