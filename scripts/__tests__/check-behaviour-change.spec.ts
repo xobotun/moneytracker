@@ -1120,6 +1120,35 @@ test('THG-01.1 opens the page', async ({ page }, testInfo) => {
     }
   })
 
+  it('row 46: a renamed parameter (info) behaves as testInfo; a destructured fixture plus testInfo used only for slow() needs no record', () => {
+    const base = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+  })
+
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+  })
+})
+`
+    const root = repo({ 'e2e/pw.spec.ts': base })
+    const hook = (decl: string, body: string) =>
+      base.replace('async ({ page }) => {\n    await page.goto', `async ({ page }${decl}) => {\n${body}    await page.goto`)
+    // Renamed: only its timeout, nothing counts; any other use counts.
+    write(root, { 'e2e/pw.spec.ts': hook(', info', '    info.setTimeout(30_000)\n') })
+    expectNoCount(root)
+    write(root, { 'e2e/pw.spec.ts': hook(', info', '    info.setTimeout(30_000)\n    info.skip()\n') })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+    // slow() only, through a destructured first parameter and a second named one.
+    write(root, { 'e2e/pw.spec.ts': hook(', testInfo', '    testInfo.slow()\n') })
+    expectNoCount(root)
+    // The parameter used for the timeout and for something else (a read in an expression) still counts.
+    write(root, { 'e2e/pw.spec.ts': hook(', testInfo', '    testInfo.setTimeout(30_000)\n    await page.goto(testInfo.title)\n') })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+  })
+
   it('row 47: test.info().skip() and test.fail() in a hook count for the tests it covers', () => {
     const pw = `import { expect, test } from './helpers'
 

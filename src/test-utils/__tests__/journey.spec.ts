@@ -343,6 +343,18 @@ describe('the journey helper', { timeout: 20_000 }, () => {
       expect(j.address()).toBe('/transactions')
     })
 
+    it('goTo with remount to the very address re-mounts the page: a store seeded between the visits shows', async () => {
+      j = await startJourney()
+      await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+      await j.goTo('/accounts')
+      j.see('Wallet')
+      await j.seed.account({ name: 'Savings', currency: 'EUR' })
+      j.notSee('Savings') // the mounted page does not read again by itself
+      await j.goTo('/accounts', { remount: true })
+      j.see('Savings')
+      expect(j.address()).toBe('/accounts')
+    })
+
     it('goTo with remount leaves and re-enters the page, also for another query; without it the page is reused', async () => {
       j = await startJourney()
       await j.seed.account({ name: 'Wallet', currency: 'EUR' })
@@ -429,6 +441,23 @@ describe('the journey helper', { timeout: 20_000 }, () => {
       j.see('Count a transaction in')
       expect(j.rowsUnder(other)).toHaveLength(1) // the dialog's list
       expect(() => j!.rowsUnder(counted)).toThrow(/no day/) // the page's counted row is behind the dialog
+    })
+
+    it('rowsUnder searches the topmost of two nested dialogs', async () => {
+      j = await startJourney({ path: '/tags' })
+      const day = (label: string, row: string) =>
+        `<section data-day="${label}"><h3 data-day-header>${label}</h3><ul><li>${row}</li></ul></section>`
+      const host = document.createElement('div')
+      host.innerHTML =
+        `<div role="dialog">${day('Mon, 9 Nov', 'outer row')}${day('Tue, 10 Nov', 'outer only')}` +
+        `<div role="dialog">${day('Mon, 9 Nov', 'inner row')}</div></div>`
+      document.body.appendChild(host)
+      try {
+        expect(j.rowsUnder('Mon, 9 Nov')).toEqual(['inner row']) // not the outer dialog's same-named day
+        expect(() => j!.rowsUnder('Tue, 10 Nov')).toThrow(/no day/) // the outer's own day is behind the topmost
+      } finally {
+        host.remove()
+      }
     })
 
     it('a second budgets journey in one file starts with its own budget repositories', async () => {
