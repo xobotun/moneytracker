@@ -14,7 +14,7 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
-import { useSyncSettings } from './useSyncSettings'
+import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
@@ -81,6 +81,17 @@ const sync = useSyncSettings({
   },
 })
 const backendAvailable = sync.backendAvailable
+
+// The provider field saved last: when the browser refuses the save, the
+// message shows right under that field (SYNC-01.11), in view on a phone too.
+const lastProviderField = ref<string | null>(null)
+function saveProvider(field: string): void {
+  lastProviderField.value = field
+  sync.saveProviderConfig()
+}
+function refusedAt(field: string): boolean {
+  return sync.providerConfigError.value !== null && lastProviderField.value === field
+}
 
 const SYNC_DECISION_LABELS: Record<string, string> = {
   'first-sync-upload': 'first upload to the remote',
@@ -394,9 +405,12 @@ async function onValidateS3(): Promise<void> {
             @blur="sync.saveDeviceName()"
           />
         </div>
+        <p v-if="sync.deviceNameError.value" class="text-sm text-red-600" role="alert">
+          {{ sync.deviceNameError.value }}
+        </p>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          Used to identify this device when syncing. Renaming it triggers one harmless re-merge on
-          the next sync.
+          Used to identify this device when syncing. Each device needs a name of its own. Renaming
+          it triggers one harmless re-merge on the next sync.
         </p>
       </div>
 
@@ -497,6 +511,9 @@ async function onValidateS3(): Promise<void> {
               No sync provider configured.
             </span>
           </div>
+          <Message v-if="sync.syncNotice.value" severity="warn" :closable="false" class="text-sm">
+            {{ sync.syncNotice.value }}
+          </Message>
           <Message
             v-if="sync.lastSyncError.value"
             severity="error"
@@ -523,6 +540,14 @@ async function onValidateS3(): Promise<void> {
               resolved automatically by the sync rules.
             </template>
           </Message>
+          <Message
+            v-if="!sync.lastSyncError.value && sync.lastSyncOutcome.value?.nameClash"
+            severity="warn"
+            :closable="false"
+            class="text-sm"
+          >
+            {{ NAME_CLASH_NOTE }}
+          </Message>
         </div>
       </div>
 
@@ -538,7 +563,7 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.active"
               inputId="provider-none"
               value="none"
-              @change="sync.saveProviderConfig()"
+              @change="saveProvider('provider-active')"
             />
             <label for="provider-none">None</label>
           </div>
@@ -547,7 +572,7 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.active"
               inputId="provider-supabase"
               value="supabase"
-              @change="sync.saveProviderConfig()"
+              @change="saveProvider('provider-active')"
             />
             <label for="provider-supabase">Supabase</label>
           </div>
@@ -556,7 +581,7 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.active"
               inputId="provider-s3"
               value="s3"
-              @change="sync.saveProviderConfig()"
+              @change="saveProvider('provider-active')"
             />
             <label for="provider-s3">S3-compatible</label>
           </div>
@@ -565,11 +590,14 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.active"
               inputId="provider-github"
               value="github"
-              @change="sync.saveProviderConfig()"
+              @change="saveProvider('provider-active')"
             />
             <label for="provider-github">GitHub</label>
           </div>
         </div>
+        <p v-if="refusedAt('provider-active')" class="text-sm text-red-600" role="alert">
+          {{ sync.providerConfigError.value }}
+        </p>
 
         <!-- Supabase block -->
         <div class="flex flex-col gap-2">
@@ -581,9 +609,12 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.supabase.url"
               class="md:w-80"
               placeholder="https://xxx.supabase.co"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('sb-url')"
             />
           </div>
+          <p v-if="refusedAt('sb-url')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="sb-key">Anon key</label>
             <Password
@@ -592,18 +623,28 @@ async function onValidateS3(): Promise<void> {
               :feedback="false"
               toggleMask
               inputClass="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('sb-key')"
             />
           </div>
+          <p v-if="refusedAt('sb-key')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="sb-bucket">Storage bucket</label>
             <InputText
               id="sb-bucket"
               v-model="sync.providerConfig.value.supabase.bucket"
               class="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('sb-bucket')"
             />
           </div>
+          <p v-if="refusedAt('sb-bucket')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            Keep this bucket private. It holds all your data in one database file, and imports add
+            the bank's lines as they came: names, IBANs, card and ID numbers.
+          </p>
           <div class="flex items-end gap-2">
             <Button
               label="Validate"
@@ -630,27 +671,36 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.s3.endpoint"
               class="md:w-80"
               placeholder="https://…"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('s3-endpoint')"
             />
           </div>
+          <p v-if="refusedAt('s3-endpoint')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-region">Region</label>
             <InputText
               id="s3-region"
               v-model="sync.providerConfig.value.s3.region"
               class="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('s3-region')"
             />
           </div>
+          <p v-if="refusedAt('s3-region')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-akid">Access key ID</label>
             <InputText
               id="s3-akid"
               v-model="sync.providerConfig.value.s3.accessKeyId"
               class="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('s3-akid')"
             />
           </div>
+          <p v-if="refusedAt('s3-akid')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-sk">Secret key</label>
             <Password
@@ -659,27 +709,40 @@ async function onValidateS3(): Promise<void> {
               :feedback="false"
               toggleMask
               inputClass="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('s3-sk')"
             />
           </div>
+          <p v-if="refusedAt('s3-sk')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-bucket">Bucket</label>
             <InputText
               id="s3-bucket"
               v-model="sync.providerConfig.value.s3.bucket"
               class="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('s3-bucket')"
             />
           </div>
+          <p v-if="refusedAt('s3-bucket')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            Keep this bucket private. It holds all your data in one database file, and imports add
+            the bank's lines as they came: names, IBANs, card and ID numbers.
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-key">Object key</label>
             <InputText
               id="s3-key"
               v-model="sync.providerConfig.value.s3.objectKey"
               class="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('s3-key')"
             />
           </div>
+          <p v-if="refusedAt('s3-key')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex items-end gap-2">
             <Button
               label="Validate"
@@ -706,9 +769,12 @@ async function onValidateS3(): Promise<void> {
               v-model="sync.providerConfig.value.github.repo"
               class="md:w-80"
               placeholder="owner/repo"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('gh-repo')"
             />
           </div>
+          <p v-if="refusedAt('gh-repo')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <p class="text-sm text-gray-500 dark:text-gray-400">
             Keep this repository private. It holds all your data as plain CSV files, and imports add
             the bank's lines as they came: names, IBANs, card and ID numbers.
@@ -719,9 +785,12 @@ async function onValidateS3(): Promise<void> {
               id="gh-branch"
               v-model="sync.providerConfig.value.github.branch"
               class="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('gh-branch')"
             />
           </div>
+          <p v-if="refusedAt('gh-branch')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-token">Token (PAT)</label>
             <Password
@@ -730,9 +799,12 @@ async function onValidateS3(): Promise<void> {
               :feedback="false"
               toggleMask
               inputClass="md:w-80"
-              @blur="sync.saveProviderConfig()"
+              @blur="saveProvider('gh-token')"
             />
           </div>
+          <p v-if="refusedAt('gh-token')" class="text-sm text-red-600" role="alert">
+            {{ sync.providerConfigError.value }}
+          </p>
           <div class="flex items-end gap-2">
             <Button
               label="Validate"

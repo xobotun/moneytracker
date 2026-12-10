@@ -60,7 +60,7 @@ export interface SyncConflict {
 export type SyncOutcomeDecision =
   | 'none' // scenario 1 — databases identical
   | 'first-sync-upload' // remote was empty
-  | 'upload-local' // scenario 2.1 — this device was the last uploader
+  | 'upload-local' // scenario 2.1 — the remote is this device's own last upload, as it recorded it
   | 'merge' // scenario 2.2 — merged a foreign upload
   | 'aborted-app-outdated' // remote schema newer than this app
 
@@ -68,6 +68,12 @@ export interface SyncOutcome {
   decision: SyncOutcomeDecision
   conflicts: SyncConflict[]
   uploaded: boolean
+  /**
+   * Set on a merge of a remote last written under this device's name that is
+   * not the upload this device saved as its own: another device has the same
+   * name (or this device lost what it knew of its last sync). See `decideSync`.
+   */
+  nameClash?: true
 }
 
 /** Lower bound used as the merge cutoff when no prior sync watermark exists. */

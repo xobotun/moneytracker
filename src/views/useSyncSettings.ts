@@ -1,9 +1,18 @@
-import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter, type Ref } from 'vue'
+import {
+  computed,
+  nextTick,
+  ref,
+  toValue,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  type Ref,
+} from 'vue'
 import type { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import type { SyncBackend } from '@/sync/SyncBackend'
 import {
   getDeviceName,
+  isDeviceNameUnsaved,
   setDeviceName,
   loadLastKnownRemoteState,
   saveLastKnownRemoteState,
@@ -54,18 +63,43 @@ export interface LastSyncOutcome {
   decision: SyncOutcome['decision']
   conflicts: number
   uploaded: boolean
+  /** The remote was last written under this device's name by another device (SYNC-02.4). */
+  nameClash: boolean
 }
+
+/** The Web Lock a sync holds, so only one tab of the browser syncs at a time (SYNC-03.2). */
+export const SYNC_LOCK_NAME = 'moneytracker-sync'
+
+/** Shown when Sync now is pressed while another tab holds the sync lock (SYNC-03.2). */
+export const ANOTHER_TAB_SYNCING = 'Another tab is syncing. Try again when it finishes.'
+
+/** Shown beside a setting the browser refused to store (SYNC-01.11). */
+export const STORAGE_REFUSED = 'Could not save: this browser does not let the app store settings.'
+
+/** Shown after a sync that merged a remote written under this device's name by another device (SYNC-02.4). */
+export const NAME_CLASH_NOTE =
+  "The remote was last written under this device's name by another device. Give each device its own name."
 
 // Module scope, not per composable instance: navigating away from Settings
 // and back creates a new instance while the old sync may still be running.
 // A per-instance flag would let the new instance start a second, parallel
-// sync against the same database.
+// sync against the same database. Another tab is a separate script with a
+// flag of its own: the Web Lock `SYNC_LOCK_NAME` covers that, where the
+// browser has Web Locks.
 const syncing = ref(false)
 
+/** The browser's Web Locks, or undefined where there are none (jsdom, old browsers, insecure origins). */
+function webLocks(): LockManager | undefined {
+  return typeof navigator === 'undefined' ? undefined : navigator.locks
+}
+
 export interface SyncSettings {
-  // Device name — editable.
+  // Device name — editable. A name empty after trimming is not saved: the
+  // stored name comes back (SYNC-02.2).
   deviceName: Ref<string>
   saveDeviceName: () => void
+  /** `STORAGE_REFUSED` while the name in use could not be stored, else null. */
+  deviceNameError: Ref<string | null>
 
   // Read-only displays.
   lastKnownRemoteState: Ref<RemoteState | null>
@@ -80,6 +114,8 @@ export interface SyncSettings {
   // Provider config — editable through the reactive ref, persisted on save.
   providerConfig: Ref<ProviderConfig>
   saveProviderConfig: () => void
+  /** `STORAGE_REFUSED` after a provider-config save the browser refused, else null. */
+  providerConfigError: Ref<string | null>
 
   // Sync-now flow.
   /** True while a backend is registered (follows provider switches). */
@@ -87,28 +123,64 @@ export interface SyncSettings {
   syncing: Ref<boolean>
   lastSyncError: Ref<SyncError | null>
   lastSyncOutcome: Ref<LastSyncOutcome | null>
+  /** Why the last press of Sync now did not sync, though nothing failed (`ANOTHER_TAB_SYNCING`), else null. Never stored. */
+  syncNotice: Ref<string | null>
   syncNow: () => Promise<void>
 }
 
 export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
-  const deviceName = ref(getDeviceName())
+  // The name in use: what the form goes back to when a typed name is not kept.
+  let nameInUse = getDeviceName()
+  const deviceName = ref(nameInUse)
+  const deviceNameError = ref<string | null>(isDeviceNameUnsaved() ? STORAGE_REFUSED : null)
   const lastKnownRemoteState = ref(loadLastKnownRemoteState())
   const lastFetchedRemoteSnapshot = ref(loadLastFetchedRemoteSnapshot())
   const providerConfig = ref<ProviderConfig>(loadProviderConfig())
+  const providerConfigError = ref<string | null>(null)
 
   const localHash = ref<string | null>(null)
   const localHashComputedAt = ref<Date | null>(null)
 
   const lastSyncError = ref<SyncError | null>(loadSyncError())
   const lastSyncOutcome = ref<LastSyncOutcome | null>(null)
+  const syncNotice = ref<string | null>(null)
   const backendAvailable = computed(() => toValue(deps.backend) !== null)
 
   function saveDeviceNameNow(): void {
-    setDeviceName(deviceName.value)
+    const name = deviceName.value.trim()
+    if (name === '') {
+      // An emptied name is not a name: a reload would mint a random one.
+      deviceName.value = nameInUse
+      return
+    }
+    try {
+      setDeviceName(name)
+    } catch {
+      // The browser refused to store it (SYNC-01.11): keep the name in use.
+      deviceName.value = nameInUse
+      deviceNameError.value = STORAGE_REFUSED
+      return
+    }
+    nameInUse = name
+    deviceName.value = name
+    deviceNameError.value = null
   }
 
   function saveProviderConfigNow(): void {
-    saveProviderConfig(providerConfig.value)
+    try {
+      saveProviderConfig(providerConfig.value)
+    } catch {
+      // The browser refused to store it (SYNC-01.11): the form shows what is
+      // stored again, and the provider in use stays as it is. Put back after
+      // the refused value has been drawn: a radio that drew the refused pick
+      // unchecks only when its model changes after that render.
+      providerConfigError.value = STORAGE_REFUSED
+      void nextTick(() => {
+        providerConfig.value = loadProviderConfig()
+      })
+      return
+    }
+    providerConfigError.value = null
     // Pass a fresh copy of what was stored, never the form's reactive object:
     // transports keep the config they are built with, so sharing it would let
     // unsaved keystrokes (a half-typed token) reach a running sync.
@@ -117,8 +189,12 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
 
   function recordSyncError(message: string): void {
     const err: SyncError = { atUtc: new Date().toISOString(), message }
-    saveSyncError(err)
     lastSyncError.value = err
+    try {
+      saveSyncError(err)
+    } catch {
+      // The browser refuses to store it: shown now, only not kept for the next visit.
+    }
   }
 
   async function recomputeLocalHash(): Promise<void> {
@@ -137,11 +213,45 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     localHashComputedAt.value = new Date()
   }
 
+  /**
+   * Sync now. One sync at a time: the module-scope flag covers this tab
+   * (checked and set before anything is awaited, so a second press here
+   * starts nothing), and the Web Lock `SYNC_LOCK_NAME` the other tabs. When
+   * another tab holds the lock this tab does not wait for it: it says so in
+   * `syncNotice`. The browser releases the lock of a tab that closes or
+   * reloads mid-sync. Without Web Locks the flag alone applies.
+   */
   async function syncNow(): Promise<void> {
     const backend = toValue(deps.backend)
-    if (!deps.db || !backend) return
+    const db = deps.db
+    if (!db || !backend) return
     if (syncing.value) return
     syncing.value = true
+    syncNotice.value = null
+    try {
+      const locks = webLocks()
+      if (!locks) {
+        await syncWith(db, backend)
+        return
+      }
+      await locks.request(SYNC_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+        if (lock === null) {
+          syncNotice.value = ANOTHER_TAB_SYNCING
+          return
+        }
+        // Held until the whole sync is done, the reload after it included.
+        await syncWith(db, backend)
+      })
+    } catch (e) {
+      // The lock could not be requested at all; syncWith records its own errors.
+      recordSyncError(e instanceof Error ? e.message : String(e))
+    } finally {
+      syncing.value = false
+    }
+  }
+
+  /** One sync of `db` through `backend`, with its outcome or error recorded for display. */
+  async function syncWith(db: Database, backend: SyncBackend): Promise<void> {
     // Set when a merge is in the database, cleared once afterSync has run.
     let merged = false
     const readAgain = async () => {
@@ -153,13 +263,22 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       }
     }
     try {
-      const outcome = await runSync(deps.db, {
+      const outcome = await runSync(db, {
         backend,
-        deviceName: deviceName.value,
+        // The stored name, never a half-typed one still in the field.
+        deviceName: nameInUse,
         now: () => new Date(),
         migrate: (remote) => runMigrations(remote, ALL_MIGRATIONS),
         loadLastKnown: loadLastKnownRemoteState,
-        saveLastKnown: saveLastKnownRemoteState,
+        saveLastKnown: (state) => {
+          try {
+            saveLastKnownRemoteState(state)
+          } catch {
+            // The upload landed, but this device cannot record it (SYNC-01.11);
+            // its next sync merges the remote it does not know as its own.
+            throw new Error(STORAGE_REFUSED)
+          }
+        },
         onMerged: () => {
           merged = true
         },
@@ -171,13 +290,18 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         )
         return
       }
-      clearSyncError()
+      try {
+        clearSyncError()
+      } catch {
+        // The browser refuses storage: nothing it holds can be cleared either.
+      }
       lastSyncError.value = null
       lastSyncOutcome.value = {
         atUtc: new Date().toISOString(),
         decision: outcome.decision,
         conflicts: outcome.conflicts.length,
         uploaded: outcome.uploaded,
+        nameClash: outcome.nameClash === true,
       }
       // Refresh displayed snapshots on success.
       lastKnownRemoteState.value = loadLastKnownRemoteState()
@@ -189,13 +313,13 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       // A sync that stopped after its merge (the upload failed, or an upload
       // by a newer app came in between) has still changed the database.
       if (merged) await readAgain()
-      syncing.value = false
     }
   }
 
   return {
     deviceName,
     saveDeviceName: saveDeviceNameNow,
+    deviceNameError,
     lastKnownRemoteState,
     lastFetchedRemoteSnapshot,
     localHash,
@@ -203,10 +327,12 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     recomputeLocalHash,
     providerConfig,
     saveProviderConfig: saveProviderConfigNow,
+    providerConfigError,
     backendAvailable,
     syncing,
     lastSyncError,
     lastSyncOutcome,
+    syncNotice,
     syncNow,
   }
 }
