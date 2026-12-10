@@ -69,6 +69,16 @@ describe('parseAmount', () => {
 })
 
 describe('inferNumberStyle', () => {
+  it('STMT-05.8 names a sample that is no number by a code, other failures by none', () => {
+    expect(inferNumberStyle(['12.50', 'one euro'])).toEqual({
+      error: 'Cannot read the number "one euro".',
+      code: 'unreadable',
+    })
+    expect(inferNumberStyle(['1.234,50', '1,234.50'])).toEqual({
+      error: 'The numbers use more than one separator style.',
+    })
+  })
+
   it('infers grouping from the file', () => {
     expect(inferNumberStyle(['1,234', '12,345'])).toEqual({ decimal: '.', group: ',' })
     expect(inferNumberStyle(['1.234', '12.345'])).toEqual({ decimal: ',', group: '.' })

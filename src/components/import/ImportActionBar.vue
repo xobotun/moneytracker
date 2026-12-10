@@ -148,6 +148,19 @@ function refusal(e: unknown): string {
         : `${texts.slice(0, -1).join(', ')} and ${texts[texts.length - 1]}`
     return `${lead} are given the same row of yours: ${named}. Take one of the choices back, then import.`
   }
+  // The failed Import's counts are the page's section's ("Imported N of M lines", STAGE-16.10), so
+  // the bar says only why and what stays, never the counts again. An error that also tells of
+  // lines stuck in the review keeps all its words.
+  const said = store.failureReason
+  const failed = store.lastFailure
+  if (
+    said !== null &&
+    !said.stuck &&
+    said.written > 0 &&
+    failed !== null &&
+    failed.stamp === store.undoStamp
+  )
+    return `The other lines stay in the review: ${said.reason}`
   return store.error ?? (e instanceof Error ? e.message : String(e))
 }
 
