@@ -39,7 +39,7 @@ function inputOf(line: ReviewLine): TransactionCreateInput {
 }
 
 describe('the import stamps a line with no time of day `date`', () => {
-  it('an account PDF line: noon of its date', () => {
+  it('TZ-13.3 an account PDF line: noon of its date', () => {
     const line = pdf(0, '2026-11-07', -1240, 'Kiosk')
     const review = build({ files: [pdfFile()], lines: [staged(PDF_FILE, line)] })
     const input = inputOf(lineOf(review, refOf(PDF_FILE, line)))
@@ -47,7 +47,7 @@ describe('the import stamps a line with no time of day `date`', () => {
     expect(input.transaction_at_source).toBe('date')
   })
 
-  it('a savings statement line: noon of its date', () => {
+  it('TZ-13.3 a savings statement line: noon of its date', () => {
     const line = saving(0, '2026-11-07', 1000, 'Interest earned', 51000)
     const review = build({ files: [savingsFile()], lines: [staged(SAVINGS_FILE, line)] })
     const input = inputOf(lineOf(review, refOf(SAVINGS_FILE, line)))
@@ -55,7 +55,7 @@ describe('the import stamps a line with no time of day `date`', () => {
     expect(input.transaction_at_source).toBe('date')
   })
 
-  it('a CSV line booked at 00:00 UTC (a direct debit): its booking moment, a date only', () => {
+  it('TZ-11.8 TZ-13.3 a CSV line booked at 00:00 UTC (a direct debit): its booking moment, a date only', () => {
     // 01:00 in Berlin in November is 00:00 UTC; the fixture completes it a day later. It keeps the
     // booking moment, before the day's other lines, where the bank's balances put it.
     const debit = csv(0, '2026-11-07 01:00:00', -4500, 'Insurance', {
@@ -97,7 +97,7 @@ describe('a kept edit of a line and "No exact time"', () => {
     expect(kept.transaction_at_source).toBe('date')
   })
 
-  it('a dated line given its noon as a time of day is typed', () => {
+  it('TZ-12.9 a dated line given its noon as a time of day is typed', () => {
     const line = pdf(0, '2026-11-07', -1199, 'nahkauf')
     const ref = refOf(PDF_FILE, line)
     const files = [pdfFile()]
@@ -116,7 +116,7 @@ describe('a row of Pavel’s with a date only', () => {
   const dateOnly = (cents: number, day: string) =>
     expense(cents, `${day} 12:00:00`, { transaction_at_source: 'date' })
 
-  it('a timed line adds to it on its date, and the words name its day, not a made-up noon', () => {
+  it('TZ-13.6 a timed line adds to it on its date, and the words name its day, not a made-up noon', () => {
     const card = csv(0, '2026-11-07 18:30:20', -3120, 'REWE.de')
     const row = dateOnly(-3120, '2026-11-07')
     const line = lineOf(
@@ -128,7 +128,7 @@ describe('a row of Pavel’s with a date only', () => {
     expect(line.default_text).toBe("Default: adds the bank's data to your row of 7 Nov")
   })
 
-  it('takes the bank’s time on its own day, and keeps its day otherwise', () => {
+  it('TZ-13.6 takes the bank’s time on its own day, and keeps its day otherwise', () => {
     const card = csv(0, '2026-11-07 18:30:20', -3120, 'REWE.de')
     const options = addOptionsFor(card, instant('2026-11-07 18:30:20'), {
       merchant: null,

@@ -166,7 +166,7 @@ describe('the budget engine', () => {
     expect(view(r, 'food').previous?.spent.value).toBe(50)
   })
 
-  it('books later-dated rows for later', () => {
+  it('TZ-07.4 books later-dated rows for later', () => {
     const rows = [...NOVEMBER, spend('2026-11-20', 50, 'Food')]
     const on = shownOf(compute({ ...food(), transactions: rows }), 'food')
     expect([on.spent.value, on.booked.value, on.by_end.value]).toEqual([430, 50, 480])
@@ -178,7 +178,7 @@ describe('the budget engine', () => {
     expect(view(off, 'food').rows).toHaveLength(3)
   })
 
-  it('files a row by its counting date, at the rate of the day it happened', () => {
+  it('TZ-07.3 TZ-07.5 TZ-07.9 files a row by its counting date, at the rate of the day it happened', () => {
     const late = spend('2026-10-30', 40, 'Food', { date_override: noon('2026-11-02') })
     const accounted = compute({ ...food(), transactions: [late] })
     expect(shownOf(accounted, 'food').spent.value).toBe(40)
@@ -1659,7 +1659,7 @@ describe('the budget engine', () => {
     expect(shownOf(r, 'food').available_missing_rates).toEqual(['KZT'])
   })
 
-  it('gives a journey with no start no period, and one with a start its dates', () => {
+  it('TZ-09.3 gives a journey with no start no period, and one with a start its dates', () => {
     const trip = (start: string | null): Partial<EngineSnapshot> => ({
       periods: [namedPeriod('trip')],
       periodVersions: [
@@ -1868,7 +1868,7 @@ describe('the budget engine', () => {
       expect(preview.total.exact).toEqual(EUR(430))
     })
 
-    it('leaves out what its flow does not count, and rows after today with later_dated off', () => {
+    it('TZ-07.4 leaves out what its flow does not count, and rows after today with later_dated off', () => {
       const salary = earn('2026-11-03', 3000, 'Salary')
       const later = spend('2026-11-20', 50, 'Food')
       const s = snapshot({ tags: TAGS, transactions: [...NOVEMBER, salary, later] })

@@ -58,7 +58,7 @@ describe('moneyToColumns / moneyFromRow', () => {
 })
 
 describe('localMomentToColumns / localMomentFromRow', () => {
-  it('flattens and reads back a LocalMoment', () => {
+  it('TZ-15.1 flattens and reads back a LocalMoment', () => {
     const lm = localMoment('2013-10-07T04:23:19.120+04:00', 'Europe/Berlin')
     const cols = localMomentToColumns('transaction_at', lm)
     expect(cols).toEqual({

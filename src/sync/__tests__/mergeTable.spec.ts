@@ -162,7 +162,7 @@ describe('mergeTable', () => {
     expect((await readRows(local, 'tags'))[0]!.deleted_at_utc).toBe('2026-05-05T00:00:00.000Z')
   })
 
-  it('does not count a difference in cached balances as a conflict', async () => {
+  it('ACCT-13.5 does not count a difference in cached balances as a conflict', async () => {
     local = await newMigratedDb()
     remote = await newMigratedDb()
     await seedAccount(local, { id: 'acc', name: 'Cash', created: CUTOFF, updated: CUTOFF })

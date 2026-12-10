@@ -78,7 +78,7 @@ describe('correction rows in the Transactions list', () => {
   })
   const idOf = (e: ListEntry) => (isCorrectionRow(e) ? e.correction.id : e.transaction.id)
 
-  it("merges them in the statement's order: the account's history turned round", async () => {
+  it("TZ-10.2 merges them in the statement's order: the account's history turned round", async () => {
     await spend('2026-11-10T09:00:00.000+01:00')
     await correct('2026-11-10T12:00:00.000+01:00')
     await spend('2026-11-10T12:00:00.000+01:00') // the same moment: below the correction
@@ -136,7 +136,7 @@ describe('correction rows in the Transactions list', () => {
     ).toBe(false)
   })
 
-  it('works out the difference from the balance before it', async () => {
+  it('ACCT-09.2 works out the difference from the balance before it', async () => {
     const c = await correct('2026-11-10T12:00:00.000+01:00', 12379)
     expect(correctionDifference(row(c, eur(15000)))).toEqual(eur(-2621))
     expect(correctionDifference(row(c, moneyAmount(1, 3, 'EUR')))).toEqual(

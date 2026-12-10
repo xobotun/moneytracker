@@ -33,7 +33,7 @@ async function archivedAt(device: Device, table: 'tags' | 'accounts', id: string
 }
 
 describe.each<BackendKind>(['memory', 'github'])('archiving through the %s backend', (kind) => {
-  it('reaches the other device, and so does unarchiving', async () => {
+  it('ACCT-06.6 reaches the other device, and so does unarchiving', async () => {
     const [a, b] = (world = await openPair(kind)).devices
     let rewe!: ShortId, card!: ShortId
     await start(world, async (device) => {
@@ -67,7 +67,7 @@ describe.each<BackendKind>(['memory', 'github'])('archiving through the %s backe
 })
 
 describe('archiving while the other device uses it', () => {
-  it('keeps the archived category and account on a transaction recorded offline', async () => {
+  it('ACCT-06.6 keeps the archived category and account on a transaction recorded offline', async () => {
     const [a, b] = (world = await openPair()).devices
     let food!: ShortId, card!: ShortId
     await start(world, async (device) => {

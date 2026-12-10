@@ -25,7 +25,7 @@ describe('hexToOklch', () => {
 
 describe('groupTints', () => {
   it.each(['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7'])(
-    'keeps the current block lightness and takes the hue of %s',
+    'ACCT-01.7 keeps the current block lightness and takes the hue of %s',
     (colour) => {
       const { light, dark } = groupTints(colour)
       const source = hexToOklch(colour)!

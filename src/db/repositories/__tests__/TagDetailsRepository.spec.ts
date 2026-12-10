@@ -294,7 +294,7 @@ describe('TagDetailsRepository', () => {
     derivedEnd: end,
   })
 
-  it('journeyDates derives from the earliest and latest transaction of the journey and its children', async () => {
+  it('TZ-09.1 journeyDates derives from the earliest and latest transaction of the journey and its children', async () => {
     const summer = await tags.create({ kind: 'journey', name: 'Summer 2026' })
     const lisbon = await tags.create({ kind: 'journey', name: 'Lisbon', parent_id: summer.id })
     const sintra = await tags.create({ kind: 'journey', name: 'Sintra', parent_id: lisbon.id })
@@ -321,7 +321,7 @@ describe('TagDetailsRepository', () => {
     expect(await repo.journeyDates(someday.id)).toEqual(derived(null, null))
   })
 
-  it('journeyDates prefers stored dates', async () => {
+  it('TZ-09.2 journeyDates prefers stored dates', async () => {
     const lisbon = await tags.create({ kind: 'journey', name: 'Lisbon' })
     await spendOn(lisbon.id, '2026-07-01T09:30:00.000+01:00')
     await spendOn(lisbon.id, '2026-07-10T18:00:00.000+01:00')
@@ -426,7 +426,7 @@ describe('TagDetailsRepository', () => {
     expect(await repo.journeyDates(summer.id)).toEqual(derived('2026-07-05', '2026-07-05'))
   })
 
-  it('journeyDates spans the local dates of transactions in different offsets', async () => {
+  it('TZ-09.1 journeyDates spans the local dates of transactions in different offsets', async () => {
     const lisbon = await tags.create({ kind: 'journey', name: 'Lisbon' })
     // 22:10Z and 22:20Z: the earlier moment has the later local date.
     await spendOn(lisbon.id, '2026-07-02T00:10:00.000+02:00')

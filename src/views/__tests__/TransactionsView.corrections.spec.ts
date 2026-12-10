@@ -164,7 +164,7 @@ describe('TransactionsView: balance corrections', () => {
     await settle()
   }
 
-  it('corrects Cash from the statement: 150 € in the app, 123.79 € found', async () => {
+  it('ACCT-07.3 ACCT-07.5 ACCT-07.8 corrects Cash from the statement: 150 € in the app, 123.79 € found', async () => {
     await add(yesterday, '09:00', 15000, true)
     await mountView(`?account=${cash}`)
 
@@ -211,7 +211,7 @@ describe('TransactionsView: balance corrections', () => {
     expect(day.querySelector('[data-flow-out]')).toBeNull()
   })
 
-  it('takes a balance below zero (an overdraft), typed with a minus or by Change the sign', async () => {
+  it('ACCT-07.6 takes a balance below zero (an overdraft), typed with a minus or by Change the sign', async () => {
     await add(yesterday, '09:00', 15000, true)
     await mountView(`?account=${cash}`)
     const open = async () => {
@@ -265,7 +265,7 @@ describe('TransactionsView: balance corrections', () => {
     expect(balanceOf(after.id)).toContain(formatMoney(eur(9500)))
   })
 
-  it('shows "set to" in the all-accounts list, counts in no day total, and hides under a category filter', async () => {
+  it('ACCT-07.11 shows "set to" in the all-accounts list, counts in no day total, and hides under a category filter', async () => {
     await add(yesterday, '09:00', 15000, true)
     await correct(today, '09:00', 12379)
     await mountView()
@@ -334,7 +334,7 @@ describe('TransactionsView: balance corrections', () => {
     expect(correctionRows().map((r) => r.dataset.id)).toEqual([c.id])
   })
 
-  it('edits a correction from its row, and deletes it with Undo', async () => {
+  it('ACCT-08.4 edits a correction from its row, and deletes it with Undo', async () => {
     await add(yesterday, '09:00', 15000, true)
     const c = await correct(today, '09:00', 12379)
     await mountView(`?account=${cash}`)

@@ -426,9 +426,9 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - **TXLIST-17.3** (screen) The list reloads when the page is shown again, so what another device synced appears; the first slice needed no live update while the page is open.
   Example: the user syncs in Settings, returns to Transactions: the new rows are there.
   Source: transactions-list-design §10 (Data and state).
-- **TXLIST-17.4** (sync) Rows a sync brings in while the page is open do not appear until the page is opened again: the page re-reads only when the transactions store's `revision` changes, which own writes bump.
-  Example: A sync finishes in the background while the list is open and one row of 5 Dec is new: it is not shown, and the day totals do not change, until the page is reopened.
-  Source: transactions-list-design §10 ("live updates while it is open are not needed in this slice"); SYNC holds when sync runs. app (2026-12-10): `src/stores/transactions.ts:34,55`; `src/views/TransactionsView.vue:901`.
+- **TXLIST-17.4** (sync) Rows a sync merges into the database appear on an open Transactions page without reopening it, in the tab that synced and in every other open tab: the tab that merged tells the transactions store (`markChanged` bumps `revision`, which the page re-reads on) and reads the accounts, tags, currency formats and budgets again; it then posts `{ merged: true }` on the `moneytracker-sync` BroadcastChannel, which carries no data, and each other tab does the same reading. A sync that only uploaded merged nothing and refreshes no tab; a merge whose upload then failed still refreshes them.
+  Example: tab A syncs and the remote brings one row of 5 Dec while tab B shows the list: B shows the row and the day total of 5 Dec changes, with no reload; a sync that only uploaded changes nothing in B.
+  Source: transactions-list-design §10 ("live updates while it is open are not needed in this slice"); SYNC holds when sync runs; stories-build-design §2.3 (2026-12-10). app (2026-12-10): `src/syncRefresh.ts` (`readAgainAfterSync`, `announceMerge`, `listenForMerges`); `src/startupWork.ts` (`startAppWide`); `src/views/useSyncSettings.ts` (`onMerged`); `src/stores/transactions.ts` (`markChanged`).
 
 ## Decided, not built yet
 

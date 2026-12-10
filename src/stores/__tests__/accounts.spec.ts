@@ -140,7 +140,7 @@ describe('useAccountsStore', () => {
       expect(store.sections[1]!.accounts).toEqual([])
     })
 
-    it('shows an account whose group was deleted elsewhere with the ungrouped ones', async () => {
+    it('ACCT-05.8 shows an account whose group was deleted elsewhere with the ungrouped ones', async () => {
       const { trip } = await setUp()
       // As a sync merge can leave it: the group row deleted, its accounts not moved.
       await db.run('UPDATE account_groupings SET deleted_at_utc = ? WHERE id = ?', [
@@ -163,7 +163,7 @@ describe('useAccountsStore', () => {
       expect(layout()).toEqual({ Trip: ['A', 'B'], Home: ['C', 'D'], '-': [] })
     })
 
-    it('moveAccountBy() steps within a group and across group boundaries', async () => {
+    it('ACCT-05.3 moveAccountBy() steps within a group and across group boundaries', async () => {
       const { store, a, b, c } = await setUp()
       await store.moveAccountBy(a.id, 1)
       expect(layout()).toEqual({ Trip: ['B', 'A'], Home: ['C'], '-': ['D'] })
@@ -200,7 +200,7 @@ describe('useAccountsStore', () => {
       expect(store.sections.map((s) => s.grouping?.name ?? null)).toEqual(['Home', 'Trip', null])
     })
 
-    it('updateGrouping() persists the patch', async () => {
+    it('ACCT-05.5 updateGrouping() persists the patch', async () => {
       const { store, trip } = await setUp()
       await store.updateGrouping(trip.id, { name: 'Holiday' })
       expect(store.groupings.map((g) => g.name)).toEqual(['Holiday', 'Home'])
@@ -250,7 +250,7 @@ describe('useAccountsStore', () => {
     })
   })
 
-  it('remove() soft-deletes the account', async () => {
+  it('ACCT-11.1 remove() soft-deletes the account', async () => {
     const store = useAccountsStore()
     const cash = await store.create(input('Cash'))
     await store.create(input('Bank'))
@@ -259,7 +259,7 @@ describe('useAccountsStore', () => {
     expect(await accountsRepo.findById(cash.id)).toBeNull()
   })
 
-  it('remove() refuses an account that live transactions still use', async () => {
+  it('ACCT-11.2 remove() refuses an account that live transactions still use', async () => {
     const store = useAccountsStore()
     const cash = await store.create(input('Cash'))
     await transactionsRepo.create({
@@ -286,7 +286,7 @@ describe('useAccountsStore', () => {
     expect(await accountsRepo.findById(cash.id)).not.toBeNull()
   })
 
-  it('remove() refuses an account that a live balance correction still uses', async () => {
+  it('ACCT-11.3 remove() refuses an account that a live balance correction still uses', async () => {
     const store = useAccountsStore()
     const cash = await store.create(input('Cash'))
     const c = await correctionsRepo.create({
@@ -324,7 +324,7 @@ describe('useAccountsStore', () => {
         location_id: null,
       })
 
-    it('shows the cached balance kept by transaction writes', async () => {
+    it('ACCT-13.3 shows the cached balance kept by transaction writes', async () => {
       const store = useAccountsStore()
       const cash = await store.create(input('Cash'))
       await income(cash.id, 1250)
@@ -358,7 +358,7 @@ describe('useAccountsStore', () => {
         expect(store.shownBalance(shownBank!)).toEqual(eur(700))
       })
 
-      it("counts tomorrow's row once the date moves on with the app open", async () => {
+      it("ACCT-02.4 TZ-04.6 counts tomorrow's row once the date moves on with the app open", async () => {
         vi.useFakeTimers({ toFake: ['Date'] })
         vi.setSystemTime(new Date(2026, 9, 30, 23, 59, 30))
         const store = useAccountsStore()
@@ -378,7 +378,7 @@ describe('useAccountsStore', () => {
         }
       })
 
-      it('says when the re-read at a new date failed, and tries again when shown again', async () => {
+      it('ACCT-02.5 says when the re-read at a new date failed, and tries again when shown again', async () => {
         vi.useFakeTimers({ toFake: ['Date'] })
         vi.setSystemTime(new Date(2026, 9, 30, 23, 59, 30))
         const store = useAccountsStore()

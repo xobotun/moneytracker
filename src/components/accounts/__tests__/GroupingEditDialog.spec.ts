@@ -60,7 +60,7 @@ describe('GroupingEditDialog', () => {
     expect(w.emitted('update:visible')).toBeUndefined()
   })
 
-  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+  it("ACCT-03.9 Cancel on a changed form asks 'Discard your changes?'", async () => {
     const w = await h.mount(GroupingEditDialog, { props: { visible: true, grouping: null } })
     await type('grouping-name', 'Banks')
     button('Cancel').click()

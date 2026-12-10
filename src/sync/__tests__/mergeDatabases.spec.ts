@@ -398,7 +398,7 @@ describe('mergeDatabases', () => {
     expect(await readRows(local, 'exchange_rates')).toHaveLength(0)
   })
 
-  it('rebuilds the cached balances from the merged transactions', async () => {
+  it('ACCT-10.8 ACCT-13.5 rebuilds the cached balances from the merged transactions', async () => {
     local = await newMigratedDb()
     remote = await newMigratedDb()
     await seedAccount(local, { id: 'acc-9', name: 'Cash', created: CUTOFF, updated: CUTOFF })

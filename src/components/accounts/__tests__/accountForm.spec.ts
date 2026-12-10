@@ -76,11 +76,11 @@ describe('validateDraft', () => {
     expect(validateDraft(valid)).toEqual({})
   })
 
-  it('requires a name', () => {
+  it('ACCT-03.7 requires a name', () => {
     expect(validateDraft({ ...valid, name: '   ' }).name).toBeDefined()
   })
 
-  it('requires a currency code without spaces', () => {
+  it('ACCT-03.7 requires a currency code without spaces', () => {
     expect(validateDraft({ ...valid, currency: '' }).currency).toBeDefined()
     expect(validateDraft({ ...valid, currency: 'US D' }).currency).toBeDefined()
     expect(validateDraft({ ...valid, currency: ' btc ' })).toEqual({})
@@ -197,7 +197,7 @@ describe('patchFromDraft', () => {
 })
 
 describe('createInputFromDraft', () => {
-  it('starts the account at a zero balance in its currency', () => {
+  it('ACCT-03.2 starts the account at a zero balance in its currency', () => {
     const input = createInputFromDraft(
       {
         name: 'Card',
@@ -216,7 +216,7 @@ describe('createInputFromDraft', () => {
 })
 
 describe('currenciesByUse', () => {
-  it('lists the currencies in use, most used first', () => {
+  it('ACCT-03.3 lists the currencies in use, most used first', () => {
     const existing = [
       account({ balance: moneyAmount(0, 2, 'USD') }),
       account({ balance: moneyAmount(0, 8, 'BTC') }),

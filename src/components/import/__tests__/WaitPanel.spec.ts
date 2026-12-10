@@ -93,7 +93,7 @@ describe('WaitPanel', () => {
     expect(pick.attributes('aria-label')).toBe('Pick one of my rows…: Uber, 7 Nov')
   })
 
-  it('draws the zone city as derived, naming where the zone comes from', async () => {
+  it('TZ-11.4 draws the zone city as derived, naming where the zone comes from', async () => {
     const m = await h.month()
     const w = await panel(m.refs.uber)
     const zone = w.find('[data-statement] [title]')
@@ -111,7 +111,7 @@ describe('WaitPanel', () => {
     expect(typed.classes()).not.toContain(DERIVED_CLASS)
   })
 
-  it('names why it waits and the statement’s line', async () => {
+  it('TZ-11.4 names why it waits and the statement’s line', async () => {
     const m = await h.month()
     const w = await panel(m.refs.uber)
     expect(w.attributes('role')).toBe('region')
@@ -377,7 +377,7 @@ describe('WaitPanel', () => {
     expect(labels(again.find('[data-pockets]'))).toEqual(['Rainy day'])
   })
 
-  it('puts the preselected choice first for a till an hour off', async () => {
+  it('TZ-01.4 TZ-11.7 puts the preselected choice first for a till an hour off', async () => {
     const typed = await h.typed(-2000, '2026-11-12 17:15:00', h.ids.household)
     const ref = await dropOne(cardPayment('Kino', '2026-11-12 18:15:10', '-20.00'), 'kino.csv')
     expect(h.lineOf(ref)).toMatchObject({

@@ -154,7 +154,7 @@ describe('currentJourney', () => {
     expect(current(tags, span({ trip: ['2026-10-01', '2026-10-27'] }))).toBeNull()
   })
 
-  it('ends a journey on its typed end: "End journey" types today', () => {
+  it('TZ-04.7 ends a journey on its typed end: "End journey" types today', () => {
     const tags = [journey('trip')]
     expect(current(tags, span({ trip: ['2026-10-01', '2026-10-27', 'both'] }))).toBeNull()
     expect(current(tags, span({ trip: ['2026-10-01', TODAY, 'both'] }))).toBeNull()

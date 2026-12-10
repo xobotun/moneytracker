@@ -678,7 +678,7 @@ describe('TransactionDialog on the PC', () => {
     expect(at()).toBe(before)
   })
 
-  it('an imported line with a date only opens ticked, its day alone under the title', async () => {
+  it('TZ-13.2 an imported line with a date only opens ticked, its day alone under the title', async () => {
     const line = importLine()
     line.input.transaction_at = localMoment('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin')
     line.input.transaction_at_source = 'date'
@@ -1695,7 +1695,7 @@ describe('TransactionDialog on the PC', () => {
     expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
   })
 
-  it("accounted for stores the day at the transaction's time", async () => {
+  it("TZ-01.1 TZ-06.1 accounted for stores the day at the transaction's time", async () => {
     await openNew()
     await fillExpense()
     await focus('transaction-date')
@@ -1784,7 +1784,7 @@ describe('TransactionDialog on the PC', () => {
       localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
     )
 
-  it('names the zone of an edited row from elsewhere, which reopens as saved', async () => {
+  it('TZ-03.1 TZ-03.3 names the zone of an edited row from elsewhere, which reopens as saved', async () => {
     const { zone, words } = otherZone(new Date('2026-10-30T05:00:00Z'))
     const saved = await savedRow(
       momentFromWall('2026-10-30', '09:12', zone),
@@ -1807,7 +1807,7 @@ describe('TransactionDialog on the PC', () => {
     )
   })
 
-  it('another day for an edited row keeps its zone', async () => {
+  it('TZ-03.2 another day for an edited row keeps its zone', async () => {
     const saved = await tbilisiRow()
     await open({ mode: 'edit', id: saved.id })
 
@@ -1869,7 +1869,7 @@ describe('TransactionDialog on the PC', () => {
     expect((await transactionsRepo.findById(saved.id))!.date_override).toBeNull()
   })
 
-  it('a future date saves (a planned row)', async () => {
+  it('TZ-01.6 a future date saves (a planned row)', async () => {
     await openNew()
     await fillExpense()
     await focus('transaction-date')
@@ -1889,7 +1889,7 @@ describe('TransactionDialog on the PC', () => {
   const footerQuestion = () =>
     document.querySelector<HTMLElement>('[role=dialog] .p-dialog-footer [role=group]')
 
-  it('edit opens as saved, titled with its date', async () => {
+  it('TZ-03.4 edit opens as saved, titled with its date', async () => {
     rateService.ensure.mockClear()
     // jsdom has none: a request for the position would show here.
     const asked = vi.fn()

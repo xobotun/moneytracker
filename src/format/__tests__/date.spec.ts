@@ -39,7 +39,7 @@ describe('formatShortDate', () => {
 })
 
 describe('formatTimeOfDay', () => {
-  it('shows the wall time written in the string, whatever the device zone', () => {
+  it('TZ-02.2 shows the wall time written in the string, whatever the device zone', () => {
     expect(formatTimeOfDay('2026-10-27T01:05:00+04:00', 'en-GB')).toBe('01:05')
     expect(formatTimeOfDay('2026-10-27T23:59:00-08:00', 'en-GB')).toBe('23:59')
   })
@@ -88,7 +88,7 @@ describe('formatters', () => {
 })
 
 describe('dayName', () => {
-  it('names today and yesterday by the date it is asked on, never from a cache', () => {
+  it('TZ-04.1 names today and yesterday by the date it is asked on, never from a cache', () => {
     expect(dayName('2026-10-30', '2026-10-30')).toBe('Today')
     expect(dayName('2026-10-30', '2026-10-31')).toBe('Yesterday')
     expect(dayName('2026-10-30', '2026-11-01')).toBeNull()
@@ -157,7 +157,7 @@ describe('date and time preferences', () => {
     expect(formatTimeOfDay('2026-10-27T14:30:00+04:00', US)).toMatch(/^02:30\sPM$/)
   })
 
-  it('shows an instant as the locale does unless told otherwise', () => {
+  it('TZ-15.3 shows an instant as the locale does unless told otherwise', () => {
     const at = new Date(2026, 9, 30, 14, 5, 33)
     expect(formatMoment(at)).toBe(at.toLocaleString())
     setDateTimeDisplay({ time: '24h', date: 'iso' })

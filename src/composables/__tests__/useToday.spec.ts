@@ -10,7 +10,7 @@ describe('useToday', () => {
     vi.useRealTimers()
   })
 
-  it('moves today at local midnight and when the page is shown again', () => {
+  it('TZ-04.1 moves today at local midnight and when the page is shown again', () => {
     vi.setSystemTime(new Date(2026, 9, 30, 23, 59, 30))
     const scope = effectScope()
     const { today, now } = scope.run(() => useToday())!
