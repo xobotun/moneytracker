@@ -2,7 +2,6 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
 import DateInput from '@/components/DateInput.vue'
@@ -12,10 +11,12 @@ import MoneyText from '@/components/MoneyText.vue'
 import { INVALID_RING, STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import { daysBetween } from '@/budgets/periods'
 import type { ShortId } from '@/db/shortId'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type { Budget, PeriodRange, PeriodStart, StartRuns } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useCloseOnEscape } from './closeOnEscape'
+import RewriteHistoryField, { rewriteTyped } from './RewriteHistoryField.vue'
 import { periodLabel } from './periodLabel'
 
 /**
@@ -25,7 +26,10 @@ import { periodLabel } from './periodLabel'
  * only this budget, which then has its own start while the others keep the
  * period's rule. A day before the period holding today would re-cut periods
  * that have closed, so it asks for "rewrite history" typed first (final
- * review P2). It also asks how long the new period runs (to the end of the
+ * review P2). So does a day inside it that would change a closed period of
+ * another budget (BUDGET-05.9: one whose own start made a period the new
+ * start cuts, or one a closed piece carries its leftover into), listing those
+ * periods (the store's `pastChangeOf`). It also asks how long the new period runs (to the end of the
  * period it cuts, or one full period), and before Start lists the periods
  * and limits the choices make (the store's `previewStart`, nothing computed
  * here). A day no period of the budget holds (a journey outside its dates)
@@ -40,7 +44,6 @@ const props = defineProps<{ budget: Budget; periodId: ShortId }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ done: [start: PeriodStart] }>()
 
-const CONFIRM_TEXT = 'rewrite history'
 
 const store = useBudgetsStore()
 const when = ref<'now' | 'date'>('now')
@@ -107,6 +110,25 @@ const rewriting = computed(
     floor.value !== null &&
     start.value < floor.value,
 )
+/** The closed periods the start would change (BUDGET-05.9); none until the scope and a day are chosen. */
+const impact = computed<BudgetImpact[]>(() => {
+  const d = start.value
+  if (!visible.value || scope.value === null || d === null || noPeriod.value !== null) return []
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return []
+  try {
+    return store.pastChangeOf({
+      kind: 'restart',
+      period_id: props.periodId,
+      budget_id: scope.value === 'all' ? null : props.budget.id,
+      date: d,
+      runs: runs.value,
+    })
+  } catch {
+    return []
+  }
+})
+/** Start waits for "rewrite history": a day before the floor, or one that changes closed periods. */
+const asking = computed(() => rewriting.value || impact.value.length > 0)
 /** The periods the start would make, for a choice of how long it runs. */
 const piecesFor = (choice: StartRuns) =>
   start.value === null || !/^\d{4}-\d{2}-\d{2}$/.test(start.value)
@@ -150,7 +172,7 @@ async function confirm() {
     await revealRefusal('period-start-date')
     return
   }
-  if (noPeriod.value !== null || (rewriting.value && typed.value !== CONFIRM_TEXT)) return
+  if (noPeriod.value !== null || (asking.value && !rewriteTyped(typed.value))) return
   saving.value = true
   refusal.value = null
   try {
@@ -290,13 +312,17 @@ async function confirm() {
           </li>
         </ul>
       </div>
-      <div v-if="rewriting && floor" class="flex flex-col gap-2" data-rewrite>
-        <Message severity="warn" :closable="false">
+      <div v-if="asking" class="flex flex-col gap-2" data-rewrite>
+        <Message v-if="rewriting && floor" severity="warn" :closable="false">
           {{ shortDay(start!) }} is before this period, which started on {{ shortDay(floor) }}: the
           periods before it have closed, and their verdicts would change.
         </Message>
-        <label for="period-start-rewrite">Type rewrite history to start it anyway.</label>
-        <InputText id="period-start-rewrite" v-model="typed" autocomplete="off" />
+        <RewriteHistoryField
+          v-model:typed="typed"
+          input-id="period-start-rewrite"
+          label="Type rewrite history to start it anyway."
+          :impacts="impact"
+        />
       </div>
       <div data-form-footer :class="STICKY_FOOTER">
         <div class="flex flex-wrap items-center justify-end gap-2">
@@ -305,8 +331,9 @@ async function confirm() {
           <Button
             type="submit"
             label="Start"
+            :severity="asking ? 'danger' : undefined"
             :loading="saving"
-            :disabled="scope === null || noPeriod !== null || (rewriting && typed !== CONFIRM_TEXT)"
+            :disabled="scope === null || noPeriod !== null || (asking && !rewriteTyped(typed))"
           />
         </div>
       </div>

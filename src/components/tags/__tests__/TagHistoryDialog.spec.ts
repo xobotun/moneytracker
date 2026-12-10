@@ -240,6 +240,107 @@ describe('TagHistoryDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  // Row 18 of A1's table (BUDGET-05.9): Keep widens rules from the current period on, which can
+  // change a closed period below a group that keeps money out.
+  it('BUDGET-05.9 GAUGE-02.7 a Keep that changes closed periods lists them and needs rewrite history typed', async () => {
+    const keepChanges: BudgetImpact[] = [
+      {
+        budget_id: leisureBudget,
+        periods: [
+          {
+            period: month('2026-11-02', '2026-11-08'),
+            currency: 'EUR',
+            before: total(10),
+            after: total(0),
+          },
+        ],
+      },
+    ]
+    const spy = vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue(keepChanges)
+    const w = await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    expect(spy).toHaveBeenCalledWith({ kind: 'merge', source_id: coffee, target_id: leisure }, null)
+    const keepList = document.querySelector('[data-keep-changes]')
+    expect(keepList?.textContent).toContain('Leisure')
+    expect(keepList?.textContent).toContain(formatMoney(EUR(10)))
+    expect(button('Keep history').disabled).toBe(true)
+    button('Keep history').click()
+    await settle()
+    expect(w.emitted('keep')).toBeUndefined()
+    await type('tag-history-confirm', 'rewrite history')
+    button('Keep history').click()
+    await settle()
+    expect(w.emitted('keep')).toEqual([[]])
+  })
+
+  it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite'])(
+    'BUDGET-05.9 Keep with changes accepts only "rewrite history" exactly, not %j; Cancel emits neither (row 18)',
+    async (near) => {
+      const keepChanges: BudgetImpact[] = [
+        {
+          budget_id: leisureBudget,
+          periods: [
+            {
+              period: month('2026-11-02', '2026-11-08'),
+              currency: 'EUR',
+              before: total(10),
+              after: total(0),
+            },
+          ],
+        },
+      ]
+      vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue(keepChanges)
+      const w = await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+      await type('tag-history-confirm', near)
+      expect(button('Keep history').disabled).toBe(true)
+      button('Keep history').click()
+      await settle()
+      expect(w.emitted('keep')).toBeUndefined()
+      button('Cancel').click()
+      await settle()
+      expect(w.emitted('keep')).toBeUndefined()
+      expect(w.emitted('rewrite')).toBeUndefined()
+    },
+  )
+
+  // Review D2: the one typed field serves Keep too, so Enter in it must not mean Rewrite.
+  it('BUDGET-05.9 TAGS-14.2 Enter in the field rewrites nothing while Keep history is offered', async () => {
+    vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue([])
+    const w = await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    await type('tag-history-confirm', 'rewrite history')
+    document.querySelector('[role=dialog] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await settle()
+    expect(w.emitted('rewrite')).toBeUndefined()
+    expect(w.emitted('keep')).toBeUndefined()
+    // The buttons still do what they say.
+    button('Rewrite history').click()
+    await settle()
+    expect(w.emitted('rewrite')).toEqual([[]])
+  })
+
+  it('BUDGET-05.9 GAUGE-02.7 Enter rewrites when Rewrite history is the only choice', async () => {
+    const w = await open(impacts(), { kind: 'income', id: coffee, is_income: true })
+    await type('tag-history-confirm', 'rewrite history')
+    document.querySelector('[role=dialog] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await settle()
+    expect(w.emitted('rewrite')).toEqual([[]])
+  })
+
+  // Review N2: beside a filled "Keep history", the destructive choice stays outlined.
+  it('BUDGET-05.9 "Rewrite history" is outlined danger and "Keep history" filled', async () => {
+    await open(impacts())
+    const rewrite = button('Rewrite history')
+    expect(rewrite.classList).toContain('p-button-danger')
+    expect(rewrite.classList).toContain('p-button-outlined')
+    expect(button('Keep history').classList).not.toContain('p-button-outlined')
+  })
+
+  it('BUDGET-05.9 a Keep that changes no closed period needs nothing typed', async () => {
+    vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue([])
+    await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    expect(document.querySelector('[data-keep-changes]')).toBeNull()
+    expect(button('Keep history').disabled).toBe(false)
+  })
+
   it('Cancel emits neither', async () => {
     const w = await open(impacts())
     button('Cancel').click()

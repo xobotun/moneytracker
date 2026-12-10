@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShortId } from '@/db/shortId'
-import { settings } from '@/budgets/__tests__/fixtures'
-import { button, input, pageText, settle } from '@/components/tags/__tests__/dom'
+import { CALENDAR_WEEK, settings } from '@/budgets/__tests__/fixtures'
+import { placeInGroup } from '@/budgets/groupsPolicy'
+import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import ArchiveChoiceDialog from '../ArchiveChoiceDialog.vue'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
 
@@ -213,5 +214,130 @@ describe('ArchiveChoiceDialog', () => {
     expect(document.querySelector('[role=dialog]')).not.toBeNull()
     expect(w.emitted('done')).toBeUndefined()
     expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
+  // A1's table (BUDGET-05.9): "Weekly food" (calendar weeks, Category Food) in Household counts
+  // the harness's 300.00 € in its closed week 2–8 Nov unless Groceries (Category Food, monthly
+  // from 1 Oct) in Personal, which keeps out every group below, takes it.
+  describe('BUDGET-05.9 an archive that would change a closed period below', () => {
+    let weekly: ShortId
+    let groceries: ShortId
+    const weeklyWeek = () =>
+      h.store.view(weekly)!.history.find((p) => p.period.start === '2026-11-02')!.by_end.value
+    const listed = () =>
+      [...document.querySelectorAll('[aria-label="Budgets whose past changes"] [data-budget]')].map(
+        (li) => li.textContent!.replace(/\s+/g, ' '),
+      )
+    const nov = () => h.store.namedPeriodAt(h.ids.month, '2026-11-14')!
+
+    beforeEach(async () => {
+      h.tick()
+      const week = (await h.store.createPeriod('Calendar week', CALENDAR_WEEK, '2020-01-01')).id
+      h.tick()
+      weekly = (
+        await h.store.createBudget(
+          { name: 'Weekly food', colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), period_id: week }),
+          '2026-10-05',
+        )
+      ).id
+      h.tick()
+      await h.store.arrange(
+        (a) => placeInGroup(a, weekly, h.ids.household),
+        'all_history',
+        nov(),
+        h.ids.month,
+      )
+      h.tick()
+      groceries = (
+        await h.store.createBudget(
+          { name: 'Groceries', colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+          '2026-10-01',
+        )
+      ).id
+      h.tick()
+      await h.store.arrange(
+        (a) => placeInGroup(a, groceries, h.ids.personal),
+        'from_this',
+        nov(),
+        h.ids.month,
+      )
+    })
+
+    it('BUDGET-05.9 "drop this period" lists the closed week and archives only once rewrite history is typed; Cancel archives nothing (rows 14, 13)', async () => {
+      expect(weeklyWeek()).toBe(0) // kept out by Groceries
+      const w = await open(groceries, 'archive')
+      choice('drop_current').click()
+      await settle()
+      expect(listed()).toEqual([expect.stringContaining('Weekly food')])
+      expect(button('Archive').disabled).toBe(true)
+      // The one style of a button that waits for the typed words (review M4).
+      expect(button('Archive').classList).toContain('p-button-danger')
+      button('Cancel').click()
+      await settle()
+      expect(w.emitted('done')).toBeUndefined()
+      expect(h.store.budgets.find((b) => b.id === groceries)?.archived_at_utc).toBeNull()
+      expect(weeklyWeek()).toBe(0)
+
+      await open(groceries, 'archive')
+      choice('drop_current').click()
+      await settle()
+      await type('archive-rewrite-history', 'rewrite history')
+      button('Archive').click()
+      await settle()
+      expect(h.store.budgets.find((b) => b.id === groceries)?.archived_at_utc).not.toBeNull()
+      expect(weeklyWeek()).toBe(300)
+    })
+
+    it.each(['Rewrite history', 'rewrite history ', ' rewrite history', 'rewrite'])(
+      'BUDGET-05.9 "drop this period" accepts only "rewrite history" exactly, not %j (row 14)',
+      async (near) => {
+        await open(groceries, 'archive')
+        choice('drop_current').click()
+        await settle()
+        await type('archive-rewrite-history', near)
+        expect(button('Archive').disabled).toBe(true)
+        button('Archive').click()
+        await settle()
+        expect(h.store.budgets.find((b) => b.id === groceries)?.archived_at_utc).toBeNull()
+        expect(weeklyWeek()).toBe(0)
+      },
+    )
+
+    it('BUDGET-05.9 "stop today" or "stop at the next period" archives with no question (row 15)', async () => {
+      await open(groceries, 'archive')
+      for (const ending of ['stop_today', 'stop_next']) {
+        choice(ending).click()
+        await settle()
+        expect(listed(), ending).toEqual([])
+        expect(button('Archive').disabled).toBe(false)
+      }
+      button('Archive').click()
+      await settle()
+      expect(h.store.budgets.find((b) => b.id === groceries)?.archived_at_utc).not.toBeNull()
+      expect(weeklyWeek()).toBe(0)
+    })
+
+    it('BUDGET-05.9 unarchiving from the start of the period lists the closed week it keeps out again; from the next period asks nothing (row 17)', async () => {
+      await h.store.archive(
+        groceries,
+        'drop_current',
+        h.store.periodsOf(groceries, '2026-11-14', '2026-11-14')[0]!,
+      )
+      expect(weeklyWeek()).toBe(300)
+      await open(groceries, 'unarchive')
+      choice('next_start').click()
+      await settle()
+      expect(listed()).toEqual([])
+      choice('current_start').click()
+      await settle()
+      expect(listed()).toEqual([expect.stringContaining('Weekly food')])
+      expect(button('Unarchive').disabled).toBe(true)
+      await type('archive-rewrite-history', 'rewrite history')
+      button('Unarchive').click()
+      await settle()
+      expect(weeklyWeek()).toBe(0)
+    })
   })
 })

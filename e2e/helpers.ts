@@ -122,11 +122,22 @@ async function addEntry(page: Page, kind: 'Expense' | 'Income', input: EntryInpu
   await dialog.getByRole('combobox', { name: 'Account' }).click()
   await page.getByRole('option', { name: input.account, exact: true }).click()
   const category = input.category ?? 'Other'
-  // One run in four on a loaded machine lost the typed text to the autocomplete: type again.
+  // One run in four on a loaded machine lost the typed text to the autocomplete: type again. Each
+  // failed attempt is logged and the retry gives up after about 5 s, so a real failure shows soon.
+  let attempt = 0
   await expect(async () => {
-    await dialog.getByRole('combobox', { name: 'Category' }).fill(category)
-    await page.getByRole('option', { name: categoryOptionName(category) }).click({ timeout: 4000 })
-  }).toPass({ timeout: 30_000 })
+    attempt += 1
+    try {
+      await dialog.getByRole('combobox', { name: 'Category' }).fill(category)
+      // The typed query's results must be on screen before one is picked.
+      const option = page.getByRole('option', { name: categoryOptionName(category) })
+      await expect(option).toBeVisible({ timeout: 2000 })
+      await option.click({ timeout: 2000 })
+    } catch (error) {
+      console.warn(`category step, attempt ${attempt} failed: ${String(error).split('\n')[0]}`)
+      throw error
+    }
+  }).toPass({ timeout: 5_000 })
   if (input.day !== undefined) {
     // A phone shows the date and time fields only after the When chip is pressed.
     if (isPhone(page)) await dialog.getByRole('button', { name: /^When/ }).click()
