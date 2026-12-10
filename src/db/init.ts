@@ -12,6 +12,7 @@ import { CurrencyFormatsRepository } from './repositories/CurrencyFormatsReposit
 import { AccountGroupingsRepository } from './repositories/AccountGroupingsRepository'
 import { TransactionsRepository } from './repositories/TransactionsRepository'
 import { BalanceCorrectionsRepository } from './repositories/BalanceCorrectionsRepository'
+import { SyncedSettingsRepository } from './repositories/SyncedSettingsRepository'
 import { ImagesRepository } from './repositories/ImagesRepository'
 import { ImportLinesRepository } from './repositories/ImportLinesRepository'
 import { ImportRulesRepository } from './repositories/ImportRulesRepository'
@@ -38,6 +39,7 @@ let currencyFormatsRepository: CurrencyFormatsRepository | null = null
 let accountGroupingsRepository: AccountGroupingsRepository | null = null
 let transactionsRepository: TransactionsRepository | null = null
 let balanceCorrectionsRepository: BalanceCorrectionsRepository | null = null
+let syncedSettingsRepository: SyncedSettingsRepository | null = null
 let imagesRepository: ImagesRepository | null = null
 let importLinesRepository: ImportLinesRepository | null = null
 let importRulesRepository: ImportRulesRepository | null = null
@@ -74,6 +76,7 @@ export async function initDatabase(): Promise<void> {
   accountGroupingsRepository = new AccountGroupingsRepository(database)
   transactionsRepository = new TransactionsRepository(database)
   balanceCorrectionsRepository = new BalanceCorrectionsRepository(database)
+  syncedSettingsRepository = new SyncedSettingsRepository(database)
   imagesRepository = new ImagesRepository(database)
   importLinesRepository = new ImportLinesRepository(database)
   importRulesRepository = new ImportRulesRepository(database)
@@ -187,6 +190,12 @@ export function getTransactionsRepository(): TransactionsRepository {
   return transactionsRepository
 }
 
+export function getSyncedSettingsRepository(): SyncedSettingsRepository {
+  if (!syncedSettingsRepository)
+    throw new Error('Database not initialized. Call initDatabase() first.')
+  return syncedSettingsRepository
+}
+
 export function getBalanceCorrectionsRepository(): BalanceCorrectionsRepository {
   if (!balanceCorrectionsRepository)
     throw new Error('Database not initialized. Call initDatabase() first.')
@@ -294,6 +303,7 @@ export async function closeDatabase(): Promise<void> {
   accountGroupingsRepository = null
   transactionsRepository = null
   balanceCorrectionsRepository = null
+  syncedSettingsRepository = null
   imagesRepository = null
   importLinesRepository = null
   importRulesRepository = null

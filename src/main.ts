@@ -12,6 +12,7 @@ import router from './router'
 import { initDatabase } from './db/init'
 import { useLayoutStore } from './stores/layout'
 import { useMoneySettingsStore } from './stores/moneySettings'
+import { useTimeSettingsStore } from './stores/timeSettings'
 import { useCurrencyFormatsStore } from './stores/currencyFormats'
 import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
@@ -38,6 +39,10 @@ async function bootstrap(): Promise<void> {
   await Promise.all([
     layoutStore.hydrate(),
     useMoneySettingsStore().hydrate(),
+    // Without the stored zone, the device's own is used: the app still starts.
+    useTimeSettingsStore()
+      .hydrate()
+      .catch((e) => console.warn('Could not load the home time zone.', e)),
     // Without the database's rows, amounts keep the seed's formats: the app still starts.
     useCurrencyFormatsStore()
       .load()
