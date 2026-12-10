@@ -630,6 +630,138 @@ describe('revolutPdf', () => {
     ).rejects.toThrow('has two amounts under Money out')
   })
 
+  describe('STMT-05.8 a row whose optional field is unreadable', () => {
+    const fine = row('Jan 4, 2026', 'Taxi Ride', { out: '€5.00', balance: '€451.78' })
+
+    it('STMT-05.8 a row with an unreadable fee is left out and named; the other rows are read', async () => {
+      const bad = row('Jan 3, 2026', 'Grocer', {
+        out: '€2.00',
+        balance: '€9.00',
+        sub: ['Fee: €oops'],
+      })
+      const parsed = await read(revolutPage(1, [bad, fine], { heading: ACCOUNT }))
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Taxi Ride'])
+      expect(parsed.note).toMatch(/^1 row not read: row 1 \(.*Grocer.*fee.*oops/)
+    })
+
+    it('STMT-05.8 a row with an unreadable original-currency amount is left out and named', async () => {
+      const rate = 'Revolut Rate €1.00 = $1.08 (ECB rate* €1.00 = $1.09)'
+      const bad = row('Jan 3, 2026', 'Streaming', {
+        out: '€11.43',
+        balance: '€9.00',
+        sub: [rate],
+      })
+      const runs = small(
+        revolutPage(1, [bad, fine], { heading: ACCOUNT }),
+        rate,
+        'Money out',
+        '$oops',
+      )
+      const parsed = await read(runs)
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Taxi Ride'])
+      expect(parsed.note).toMatch(/^1 row not read: row 1 \(.*Streaming.*original amount.*oops/)
+    })
+
+    it('STMT-05.8 a row with an unreadable balance is left out and named', async () => {
+      const bad = row('Jan 3, 2026', 'Lidl', { out: '€1.00', balance: '€oops' })
+      const parsed = await read(revolutPage(1, [bad, fine], { heading: ACCOUNT }))
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Taxi Ride'])
+      expect(parsed.lines[0]!.position).toBe(1)
+      expect(parsed.note).toMatch(/^1 row not read: row 1 \(.*Lidl.*balance.*oops/)
+    })
+
+    it('STMT-05.8 a file whose rows all read has no note', async () => {
+      const parsed = await read(revolutPage(1, [fine], { heading: ACCOUNT }))
+
+      expect(parsed.note).toBeNull()
+    })
+
+    it('STMT-05.8 an unreadable amount, date or currency still refuses the file', async () => {
+      const ok = row('Jan 4, 2026', 'Taxi Ride', { out: '€5.00', balance: '€451.78' })
+      await expect(
+        read(
+          revolutPage(1, [row('Jan 3, 2026', 'Lidl', { out: 'one euro', balance: '€9.00' }), ok], {
+            heading: ACCOUNT,
+          }),
+        ),
+      ).rejects.toThrow('Cannot read the number "one euro".')
+      await expect(
+        read(
+          revolutPage(1, [row('3 Smarch 2026', 'Lidl', { out: '€1.00' }), ok], {
+            heading: ACCOUNT,
+          }),
+        ),
+      ).rejects.toThrow('Cannot read the date "3 Smarch 2026".')
+      await expect(
+        read(
+          revolutPage(1, [row('Jan 3, 2026', 'Lidl', { out: '£1.00', balance: '€9.00' }), ok], {
+            heading: ACCOUNT,
+          }),
+        ),
+      ).rejects.toThrow('is not in EUR')
+    })
+
+    it('STMT-05.8 a fee in another currency than the statement still refuses the file', async () => {
+      const bad = row('Jan 3, 2026', 'Grocer', {
+        out: '€2.00',
+        balance: '€9.00',
+        sub: ['Fee: £0.50'],
+      })
+      await expect(read(revolutPage(1, [bad, fine], { heading: ACCOUNT }))).rejects.toThrow(
+        'is not in EUR',
+      )
+    })
+
+    it('STMT-05.8 a balance in another currency than the statement still refuses the file', async () => {
+      const bad = row('Jan 3, 2026', 'Grocer', { out: '€2.00', balance: '£9.00' })
+      await expect(read(revolutPage(1, [bad, fine], { heading: ACCOUNT }))).rejects.toThrow(
+        'is not in EUR',
+      )
+    })
+
+    it('STMT-05.8 a negative balance is a readable value and its row is kept', async () => {
+      const overdrawn = row('Jan 3, 2026', 'Grocer', { out: '€2.00', balance: '-€9.00' })
+      const parsed = await read(revolutPage(1, [overdrawn, fine], { heading: ACCOUNT }))
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Grocer', 'Taxi Ride'])
+      expect(parsed.note).toBeNull()
+    })
+
+    it('STMT-05.8 a file whose every row is left out is read with no lines and a note', async () => {
+      const a = row('Jan 3, 2026', 'Grocer', { out: '€2.00', balance: '€oops' })
+      const b = row('Jan 4, 2026', 'Lidl', { out: '€1.00', balance: '€oops' })
+      const parsed = await read(revolutPage(1, [a, b], { heading: ACCOUNT }))
+
+      expect(parsed.lines).toEqual([])
+      expect(parsed.note).toMatch(/^2 rows not read: row 1 \(.*Grocer.*; row 2 \(.*Lidl/)
+    })
+
+    it('STMT-05.8 an unreadable balance does not break the number style of the amounts', async () => {
+      // The decimal comma comes from the amounts alone; the broken balance is skipped.
+      const bad = row('Jan 3, 2026', 'Grocer', { out: '€2,50', balance: '€oops' })
+      const ok = row('Jan 4, 2026', 'Lidl', { out: '€1,25', balance: '€9,00' })
+      const parsed = await read(revolutPage(1, [bad, ok], { heading: ACCOUNT }))
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Lidl'])
+      expect(parsed.lines[0]!.amount).toEqual(expect.objectContaining({ value: -125, scale: 2 }))
+    })
+
+    it('STMT-05.8 two amounts under one column still refuse the file', async () => {
+      const twice = revolutPage(
+        1,
+        [row('Jan 3, 2026', 'Lidl\nWide', { out: '€1.00', balance: '€9.00' }), fine],
+        { heading: ACCOUNT },
+      )
+      const wrapped = twice.find((r) => r.text === 'Wide')!
+      await expect(
+        read([...twice, run(1, '€2.00', xOf('Money out'), wrapped.y)].sort(compareRuns)),
+      ).rejects.toThrow('has two amounts under Money out')
+    })
+  })
+
   it('recognises a Revolut account statement, never a savings statement', () => {
     const runs = revolutPage(1, [lidl], { heading: ACCOUNT })
     const savings = [...runs, run(1, 'Savings Statement', 40, 800, 16)]

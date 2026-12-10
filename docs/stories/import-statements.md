@@ -188,10 +188,10 @@ Where: the Import page (reading happens when files are dropped)
 - **STMT-05.7** (screen) A PDF row that cannot be read (both Money out and Money in, or two amounts under one column), a heading naming a section the reader does not know when a row starts under it, or an amount in another currency than the statement's title makes the whole file "Not readable", where a CSV row that cannot be read is only named in a note.
   Example: a PDF with one row holding amounts both in Money out and in Money in is "Not readable" as a whole, and none of its 40 other lines is staged.
   Source: engine plan "Calls made" 75, 76, 78, 83 (built); contrast with STMT-04.6.
-- **STMT-05.8** (screen) [gap] Pavel's answer "Import stable rows, keep only the unknown as un-parseable" was given for an unknown State in a CSV; the records do not say whether he wants the same for a PDF row the reader cannot read (STMT-05.7) or a savings row (STMT-05.9), where the file is refused whole.
-  Example: a 40-line PDF has one row with two amounts under one column: the app refuses all 40 lines; whether it should stage 39 and name the row is not recorded.
-  Source: decisions "2026-12-09: answers on the build's calls" (engine call 52, CSV only); engine plan "Calls made" 76, 83, 85. App today (2026-12-10): any unreadable PDF or savings row refuses the whole file; nothing is skipped and named, `src/import/revolutPdf.ts:450,556`; `src/import/revolutSavings.ts:220-240`. Claude's call 2026-12-10: a row missing only an optional field is staged as un-parseable and named while the rest is read, following Pavel's CSV answer; an unreadable amount still refuses the file; to build, see TASKS.md "Testing".
-- **STMT-05.9** (data) A savings statement holds one pocket's deposits, withdrawals and daily net interest with dates only and that pocket's own running balance on every line; it must name exactly one pocket on every line, a row with both or neither of Money in and Money out, or no Balance, or a negative Money in or Balance, makes the file "Not readable", and so do amounts in two currencies.
+- **STMT-05.8** (screen) A PDF row whose fee, original-currency amount or balance is not a number, and a savings row with no Balance or an unreadable one, is left out of the lines and named in the file's note, like a CSV row (STMT-04.6), while the rest of the file is read. A row whose date, amount or currency cannot be read, a row with both or neither of Money in and Money out, and a PDF row with two amounts under one column still make the whole file "Not readable" (STMT-05.7, STMT-05.9).
+  Example: a 40-line PDF whose 12th row has the fee "€oops" stages 39 lines and the note reads "1 row not read: row 12 (page 1: the row "Grocer" of Jan 3, 2026: cannot read the fee "€oops")"; a PDF with one row holding two amounts under one column is still "Not readable" and none of its 40 lines is staged.
+  Source: decisions "2026-12-09: answers on the build's calls" (engine call 52, CSV only); engine plan "Calls made" 76, 83, 85; stories-build-design §2.6 (2026-12-10); app (2026-12-10): `src/import/revolutPdf.ts:451`, `src/import/revolutSavings.ts:261`, `src/import/unreadRows.ts`.
+- **STMT-05.9** (data) A savings statement holds one pocket's deposits, withdrawals and daily net interest with dates only and that pocket's own running balance on every line; it must name exactly one pocket on every line, a row with both or neither of Money in and Money out, or a negative Money in or Balance, makes the file "Not readable" (a row with no Balance, or an unreadable one, is only named, STMT-05.8), and so do amounts in two currencies.
   Example: a savings statement whose lines name "Holiday" and "Rainy day" is "Not readable"; one naming only "Holiday" imports that pocket's lines, dated only.
   Source: design §7.3 "What it has", "Alone"; engine plan "Calls made" 83, 84, 85.
 - **STMT-05.10** (screen) A PDF is read offline from the first visit: its reader and worker are downloaded and kept at install like the rest of the app, so, with the network off after the first visit, dropping a PDF still reads it.
@@ -326,7 +326,6 @@ Where: what is stored (no page)
 
 ## Gaps and conflicts
 
-- STMT-05.8 [gap] Whether an unreadable PDF or savings row should be named and skipped as a CSV row is.
 - STMT-06.13 [gap] A second import under a different zone with no earlier lines recorded is not retried, so its lines may arrive as duplicates.
 
 ## Boundary notes
