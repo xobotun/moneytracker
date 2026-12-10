@@ -251,6 +251,32 @@ describe('DateInput', () => {
     expect(calendar.querySelector('[aria-selected=true]')?.textContent?.trim()).toBe('15')
   })
 
+  it('TXLIST-11.7 the calendar opens on the typed day even when its month is in another year', async () => {
+    await mountInput('2026-10-24')
+    await typeInto('2024-03-15')
+    button('Pick a date').click()
+    await settle()
+    const calendar = document.querySelector<HTMLElement>('.p-popover')!
+    expect(calendar.textContent).toContain('March')
+    expect(calendar.textContent).toContain('2024')
+    expect(calendar.querySelector('[aria-selected=true]')?.textContent?.trim()).toBe('15')
+  })
+
+  it('TXLIST-11.7 text that is no whole day does not move the calendar off the model\'s month', async () => {
+    for (const typed of ['2026-13-45', '2026-03', '2026-02-30']) {
+      await mountInput('2026-10-24')
+      await typeInto(typed)
+      button('Pick a date').click()
+      await settle()
+      const calendar = document.querySelector<HTMLElement>('.p-popover')!
+      expect(calendar.textContent, typed).toContain('October')
+      expect(calendar.textContent, typed).not.toContain('March')
+      wrapper!.unmount()
+      wrapper = null
+      document.body.innerHTML = ''
+    }
+  })
+
   it('TXLIST-11.7 unmounted with its calendar open it leaves no keydown listener on the document', async () => {
     const added: unknown[] = []
     const removed: unknown[] = []

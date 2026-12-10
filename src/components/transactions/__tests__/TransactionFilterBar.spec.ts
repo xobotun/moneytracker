@@ -542,6 +542,49 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('jump')).toEqual([['2026-09-09']])
   })
 
+  it('TXLIST-11.7 Escape on the Filter button after a whole day typed moves nothing', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    dayField().blur()
+    const filter = document.querySelector<HTMLButtonElement>('button[aria-label="Filter"]')!
+    filter.focus()
+    pressKey(filter, 'Escape')
+    await nextTick()
+    await panelClosesByItself(w)
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a keyboard click inside the panel does not take a typed day', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    dayField().blur()
+    filtersDialog()!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    await panelClosesByItself(w)
+    // The panel closed by itself afterwards: the reader pressed nothing outside it.
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('TXLIST-11.7 a panel unmounted open leaves none of its document listeners', async () => {
+    const add = vi.spyOn(document, 'addEventListener')
+    const remove = vi.spyOn(document, 'removeEventListener')
+    const w = mountBar()
+    await openPanel(w)
+    w.unmount()
+    wrapper = null
+    const mine = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls
+        .filter(([type]) => type === 'click' || type === 'pointerdown')
+        .map(([type, fn]) => [type, fn] as const)
+    const left = mine(add).filter(([, fn]) => !mine(remove).some(([, r]) => r === fn))
+    const added = mine(add).length
+    add.mockRestore()
+    remove.mockRestore()
+    expect(added).toBeGreaterThan(0)
+    expect(left).toEqual([])
+  })
+
   it('TXLIST-11.7 Escape after a partly typed day moves nothing', async () => {
     const w = mountBar()
     await openPanel(w)

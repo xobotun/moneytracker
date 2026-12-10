@@ -1427,6 +1427,64 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(undoIn(shown[0]!).getAttribute('aria-keyshortcuts')).toBeNull()
     })
 
+    it('TXN-13.8 delete, Undo, delete the same row again: the new toast counts from 10 s, and one toast shows', async () => {
+      const a = await savedExpense('2026-10-03')
+      await savedExpense('2026-10-01')
+      await mountView('')
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await deleteRow(a)
+      await pass(6000)
+      expect(secondsOf(toasts()[0]!)).toBe('4 s')
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(a))
+      expect(toasts()).toHaveLength(0)
+
+      await deleteRow(a)
+      const shown = toasts()
+      expect(shown).toHaveLength(1)
+      expect(secondsOf(shown[0]!)).toBe('10 s')
+      expect(document.querySelectorAll(`[data-undo="${a}"]`)).toHaveLength(1)
+      // The old toast's clock is not the new one's: 9 s on, 1 s are left, and it still shows.
+      await pass(9000)
+      expect(secondsOf(toasts()[0]!)).toBe('1 s')
+    })
+
+    it('TXN-13.8 the same row deleted twice in a row never shows two toasts for its id', async () => {
+      const { a, b } = await threeRows(true)
+      const dialog = wrapper!.findComponent(TransactionDialog)
+      dialog.vm.$emit('deleted', a)
+      dialog.vm.$emit('deleted', a)
+      await settle()
+      expect(document.querySelectorAll(`[data-undo="${a}"]`)).toHaveLength(1)
+      expect(
+        toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo')),
+      ).toEqual([b, a])
+    })
+
+    it("TXN-13.8 a toast stays while its own Undo runs, though a re-read of the list arrives meanwhile", async () => {
+      const { a, b } = await threeRows(true)
+      const store = useTransactionsStore(pinia)
+      const real = store.restore.bind(store)
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      const spy = vi.spyOn(store, 'restore').mockImplementation(async (id) => {
+        // The row is live again in the database, and the Undo has not returned yet.
+        await real(id)
+        store.markChanged()
+        await gate
+      })
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(a))
+      await settle()
+      await settle()
+      // The re-read found the row live: its toast stays, since its own Undo is still running.
+      expect(toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo'))).toEqual([a, b])
+      release()
+      await settleUntil(() => toasts().length === 1)
+      spy.mockRestore()
+      expect(toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo'))).toEqual([b])
+    })
+
     it('TXN-13.8 stacked toasts stretch to one width, the key hint of the newest included', async () => {
       await threeRows(true)
       const stack = toasts()[0]!.closest('[data-undo]')!.parentElement!

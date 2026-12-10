@@ -622,6 +622,7 @@ describe('TransactionsView', () => {
     'Pacific/Kiritimati': '2026-11-15', // UTC+14
     'America/New_York': '2026-11-14', // UTC-5: half past six in the evening
     UTC: '2026-11-14',
+    'Pacific/Pago_Pago': '2026-11-14', // UTC-11: half past twelve at noon
   }
 
   it("TZ-04.1 'today' is the device's date, not UTC's: its day is Today, the day after sits under Later", async () => {
