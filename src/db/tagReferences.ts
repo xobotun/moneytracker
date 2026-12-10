@@ -391,11 +391,14 @@ const KIND_COLUMNS = [
  * the deleting side never saw from one it had in view.
  */
 export async function deletedTagsInUse(db: SqlExecutor): Promise<Map<ShortId, Set<string>>> {
+  // CROSS JOIN keeps the deleted tags as the outer loop: each finds its
+  // transactions through the column's index, and with none deleted nothing
+  // else is read.
   const rows = await db.exec<{ id: ShortId; used_by: string }>(
     KIND_COLUMNS.map(
       ([column, kind]) =>
         `SELECT g.id AS id, 'transactions:' || t.id AS used_by
-         FROM tags g JOIN transactions t ON t.${column} = g.id
+         FROM tags g CROSS JOIN transactions t ON t.${column} = g.id
          WHERE g.kind = '${kind}' AND g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL
            AND t.deleted_at_utc IS NULL`,
     ).join(' UNION ALL ') + ' ORDER BY id, used_by',

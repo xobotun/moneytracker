@@ -192,6 +192,9 @@ an account in use, so in practice every such use came from the other side.
 Only the device whose merge brings a tombstone and an unseen use together restores and reports it. The other
 device takes the restored row by change detection (its tombstone is unchanged against its base) and reports
 nothing, so the deleting device sees no report when it synced its delete before the other device synced its use.
+When the restoring device's upload loses a race with another device's sync, the retry finds the row already live
+and reports nothing: no device reports that restore. A restored account's plain tags follow step 2's redirect, as
+a restored tag's parent does.
 
 The stamps of steps 1 and 3 and of `repairAccounts` come from the rows, not the clock, and steps 2 and 4 keep
 timestamps, so every device that meets the same state writes the same rows — including a device that restores

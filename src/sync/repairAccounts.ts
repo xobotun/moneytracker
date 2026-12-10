@@ -1,5 +1,9 @@
 import type { SqlExecutor } from '../db/Database'
 import type { MergeSide, SyncConflict } from './types'
+import { asShortId, type ShortId } from '../db/shortId'
+import { jsonArrayFromColumn, jsonArrayToColumn } from '../db/columnMappers'
+import { mergeChainEnd } from '../db/mergeChain'
+import { redirectIds, type TagRedirects } from '../db/tagReferences'
 import { restoreStamp, unseenUseSide } from './repairTags'
 import { upsertRow } from './rows'
 
@@ -22,16 +26,18 @@ export type AccountSide = Pick<MergeSide, 'accounts' | 'accountUses'>
  */
 export async function deletedAccountsInUse(db: SqlExecutor): Promise<Map<string, Set<string>>> {
   const rows = await db.exec<{ id: string; used_by: string }>(
+    // CROSS JOIN keeps the deleted accounts as the outer loop: each finds its
+    // rows through an index, and with none deleted nothing else is read.
     `SELECT a.id AS id, 'transactions:' || t.id AS used_by
-     FROM accounts a JOIN transactions t ON t.account_id__from = a.id
+     FROM accounts a CROSS JOIN transactions t ON t.account_id__from = a.id
      WHERE a.deleted_at_utc IS NOT NULL AND t.deleted_at_utc IS NULL
      UNION ALL
      SELECT a.id, 'transactions:' || t.id
-     FROM accounts a JOIN transactions t ON t.account_id__to = a.id
+     FROM accounts a CROSS JOIN transactions t ON t.account_id__to = a.id
      WHERE a.deleted_at_utc IS NOT NULL AND t.deleted_at_utc IS NULL
      UNION ALL
      SELECT a.id, 'balance_corrections:' || c.id
-     FROM accounts a JOIN balance_corrections c ON c.account_id = a.id
+     FROM accounts a CROSS JOIN balance_corrections c ON c.account_id = a.id
      WHERE a.deleted_at_utc IS NOT NULL AND c.deleted_at_utc IS NULL
      ORDER BY id, used_by`,
   )
@@ -53,7 +59,8 @@ export async function deletedAccountsInUse(db: SqlExecutor): Promise<Map<string,
  * account's balance counts those rows.
  *
  * The account comes back as the side where it was live had it (an edit made
- * there is kept; its group, even if deleted meanwhile), stamped one
+ * there is kept; its group, even if deleted meanwhile; its plain tags moved
+ * to the end of their merge chains, as `repairTags` moved them), stamped one
  * millisecond after its delete or at the row's own time when that is later,
  * as `repairTags` restores a tag: every device that makes this merge writes
  * the same row, and on every other device it wins by plain change detection.
@@ -70,13 +77,18 @@ export async function repairAccounts(
     remote: { rows: before.remote.accounts, uses: before.remote.accountUses },
   }
   const conflicts: SyncConflict[] = []
+  let ends: TagRedirects | undefined
   for (const [id, users] of await deletedAccountsInUse(tx)) {
     const side = unseenUseSide(id, users, sides)
     if (!side) continue
     const tombstone = sides[side === 'local' ? 'remote' : 'local'].rows.get(id)!
     const row = sides[side].rows.get(id)!
+    // The row was read before `repairTags` redirected the merged rows: its
+    // plain tags may name a tag merged on the other side (SYNC-07.2).
+    ends ??= await mergedTagEnds(tx)
     await upsertRow(tx, 'accounts', 'id', {
       ...row,
+      tags: redirectedTags(row.tags as string, ends) ?? row.tags,
       deleted_at_utc: null,
       updated_at_utc: restoreStamp(
         tombstone.deleted_at_utc as string,
@@ -93,4 +105,33 @@ export async function repairAccounts(
     })
   }
   return conflicts
+}
+
+/** Each merged tag of the merged rows to the end of its merge chain, as `repairTags` redirected them. */
+async function mergedTagEnds(tx: SqlExecutor): Promise<TagRedirects> {
+  const rows = await tx.exec<{ id: string; merged_into_id: string }>(
+    'SELECT id, merged_into_id FROM tags WHERE merged_into_id IS NOT NULL',
+  )
+  const into = new Map(rows.map((row) => [row.id, row.merged_into_id]))
+  const ends = new Map<ShortId, ShortId>()
+  for (const id of into.keys()) {
+    const end = mergeChainEnd(id, (tag) => into.get(tag) ?? null)
+    if (end !== null) ends.set(asShortId(id), asShortId(end))
+  }
+  return ends
+}
+
+/**
+ * A `tags` value with each merged tag moved to the end of its merge chain,
+ * written as the redirect writes it; null when it names no merged tag, or is
+ * not a list (left as it is, as the redirect leaves it).
+ */
+function redirectedTags(value: string, ends: TagRedirects): string | null {
+  try {
+    const ids = jsonArrayFromColumn<ShortId>(value)
+    if (!ids.some((id) => ends.has(id))) return null
+    return jsonArrayToColumn(redirectIds(ids, ends))
+  } catch {
+    return null
+  }
 }

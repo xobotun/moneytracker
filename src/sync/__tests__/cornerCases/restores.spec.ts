@@ -4,6 +4,7 @@ import type { UUID } from '../../../db/uuid'
 import type { TagKind } from '../../../db/types'
 import type { SyncOutcome } from '../../types'
 import { localMoment } from '../../../db/LocalMoment'
+import { primeIcon } from '@/icons/sets'
 import { at, expectConverged, minute, openPair, start, type Device, type World } from '../devices'
 import { openAccount, part, usd } from './fixtures'
 
@@ -177,6 +178,55 @@ describe('restores after a sync', () => {
         expect(await row(d, 'tags', cafe)).toMatchObject({
           deleted_at_utc: null,
           updated_at_utc: justAfter(minute(1)),
+        })
+      }
+    },
+  )
+
+  it.each(['A', 'B'] as const)(
+    'ACCT-11.6 SYNC-07.2 restores an account under the tag the deleting device merged its plain tag into, when %s syncs first',
+    async (first) => {
+      const [a, b] = (world = await openPair()).devices
+      let cash!: ShortId, misc!: ShortId, k!: ShortId, l!: ShortId
+      await start(world, async (d) => {
+        misc = (await d.tags.create({ kind: 'category', name: 'Misc' })).id
+        k = (await d.tags.create({ kind: 'tag', name: 'Pocket' })).id
+        l = (await d.tags.create({ kind: 'tag', name: 'Cash' })).id
+        cash = (
+          await d.accounts.create({
+            name: 'Cash AMD',
+            balance: usd(0),
+            tags: [k],
+            colour: '#000000',
+            icon: primeIcon('wallet'),
+            grouping_id: null,
+          })
+        ).id
+      })
+      at(minute(1))
+      await a.tags.merge(k, l) // A's Cash AMD now names Cash
+      await a.accounts.softDelete(cash)
+      at(minute(2))
+      await spend(b, { from: cash, category: misc, cents: 700 })
+      const [x, y] = first === 'A' ? [a, b] : [b, a]
+      at(minute(3))
+      await x.sync()
+      at(minute(4))
+      const onY = await y.sync()
+      // The merge that restores it uploads the live tag, never the merged one.
+      expect(restoresIn(onY)).toEqual([['accounts', cash, first === 'A' ? 'local' : 'remote']])
+      expect(await row(y, 'accounts', cash)).toMatchObject({
+        deleted_at_utc: null,
+        tags: JSON.stringify([l]),
+      })
+      at(minute(5))
+      await x.sync()
+
+      await expectConverged([a, b], minute(6))
+      for (const d of [a, b]) {
+        expect(await row(d, 'accounts', cash)).toMatchObject({
+          deleted_at_utc: null,
+          tags: JSON.stringify([l]),
         })
       }
     },

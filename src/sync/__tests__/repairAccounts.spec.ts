@@ -3,7 +3,7 @@ import type { Database } from '../../db/Database'
 import type { SyncRow, Uses } from '../types'
 import { readRows } from '../rows'
 import { repairAccounts } from '../repairAccounts'
-import { newMigratedDb, seedAccount, seedTransaction } from './helpers'
+import { newMigratedDb, seedAccount, seedTag, seedTransaction } from './helpers'
 
 // repairAccounts on one database holding the merged state, with hand-made
 // snapshots of what each side had before the merge. A device refuses to
@@ -115,6 +115,44 @@ describe('repairAccounts', () => {
         resolution: 'delete-undone',
       },
     ])
+  })
+
+  it('ACCT-11.6 SYNC-07.2 restores an account with its plain tags at the end of their merge chains', async () => {
+    // This device had Cash tagged K; the other merged K into L (its Cash then
+    // named L, and the merge's redirect moved it there) and deleted Cash.
+    await seedTag(db, { id: 'l', name: 'L', kind: 'tag', created: CUT, updated: CUT })
+    await seedTag(db, { id: 'k', name: 'K', kind: 'tag', created: CUT, updated: T1, deleted: T1 })
+    await db.run("UPDATE tags SET merged_into_id = 'l' WHERE id = 'k'")
+    await account('cash', { deleted: T1 })
+    await db.run(`UPDATE accounts SET tags = '["l"]' WHERE id = 'cash'`)
+    await expense('t1', 'cash')
+    const local = await side({ cash: { deleted_at_utc: null, tags: '["k"]', updated_at_utc: CUT } })
+
+    await repair(local, await side())
+
+    expect(await accountRow('cash')).toMatchObject({ deleted_at_utc: null, tags: '["l"]' })
+  })
+
+  it('ACCT-11.6 SYNC-07.2 follows a merge chain to its end, and leaves a tags value that is not a list as it is', async () => {
+    // K was merged into M, and M into L; Odd's tags are not a list.
+    await seedTag(db, { id: 'l', name: 'L', kind: 'tag', created: CUT, updated: CUT })
+    await seedTag(db, { id: 'm', name: 'M', kind: 'tag', created: CUT, updated: T1, deleted: T1 })
+    await seedTag(db, { id: 'k', name: 'K', kind: 'tag', created: CUT, updated: T1, deleted: T1 })
+    await db.run("UPDATE tags SET merged_into_id = 'l' WHERE id = 'm'")
+    await db.run("UPDATE tags SET merged_into_id = 'm' WHERE id = 'k'")
+    await account('cash', { deleted: T1 })
+    await account('odd', { deleted: T1 })
+    await expense('t1', 'cash')
+    await expense('t2', 'odd')
+    const local = await side({
+      cash: { deleted_at_utc: null, tags: '["k","l"]', updated_at_utc: CUT },
+      odd: { deleted_at_utc: null, tags: '{"first":"k"}', updated_at_utc: CUT },
+    })
+
+    await repair(local, await side())
+
+    expect(await accountRow('cash')).toMatchObject({ deleted_at_utc: null, tags: '["l"]' })
+    expect(await accountRow('odd')).toMatchObject({ deleted_at_utc: null, tags: '{"first":"k"}' })
   })
 
   it('ACCT-11.6 keeps the live row’s own time when that is later than the delete', async () => {
