@@ -106,7 +106,7 @@ Where: the Accounts page, the account dialog (phone and PC)
   Source: TASKS Done "Accounts UI" (create / edit dialog); budgets-ux-fixes-plan Task F1.
 - **ACCT-04.2** (data) An account's currency cannot change once a live transaction or a live correction uses it; a change is refused.
   Example: Wallet (EUR) has one live transaction: a change to USD is refused and Wallet stays EUR. An account with no transaction and no correction can still change its currency.
-  Source: TASKS Done "Account balances (cache)" ("the store refuses it too"); balance-corrections-design §6, "Calls made" (What a correction is); TASKS Done "Balance corrections" (Accounts).
+  Source: TASKS Done "Account balances (cache)" ("the store refuses it too"); balance-corrections-design §6, "Calls made" (What a correction is); TASKS Done "Balance corrections" (Accounts); stories-build-design §2.2 (2026-12-10). app (2026-12-10): `src/stores/accounts.ts:191`.
 - **ACCT-04.3** (screen) For an account whose transactions lock its currency, the dialog shows the currency as read-only text, its code, symbol, name and number of transactions, instead of the picker.
   Example: Wallet (EUR) with 12 transactions shows EUR, €, Euro and its count of 12 transactions, and no picker.
   Source: TASKS Done "Account balances (cache)".

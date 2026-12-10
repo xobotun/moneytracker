@@ -188,17 +188,10 @@ export const useAccountsStore = defineStore('accounts', () => {
   async function update(id: ShortId, patch: AccountUpdateInput): Promise<void> {
     const current = accounts.value.find((a) => a.id === id)
     if (patch.balance && current && patch.balance.currency !== current.balance.currency) {
-      const [used, corrected] = await Promise.all([transactionCount(id), correctionCount(id)])
-      if (used > 0 || corrected > 0) {
-        const parts = [
-          ...(used > 0 ? [`${used} transaction${used === 1 ? '' : 's'}`] : []),
-          ...(corrected > 0
-            ? [`${corrected} balance correction${corrected === 1 ? '' : 's'}`]
-            : []),
-        ]
-        const verb = parts.length === 1 && used + corrected === 1 ? 'uses' : 'use'
+      const usage = await usageOf(id)
+      if (usage) {
         throw new Error(
-          `Its currency cannot change: ${parts.join(' and ')} ${verb} it in ${current.balance.currency}.`,
+          `Its currency cannot change: ${usage.parts.join(' and ')} ${usage.verb} it in ${current.balance.currency}.`,
         )
       }
     }
@@ -223,6 +216,20 @@ export const useAccountsStore = defineStore('accounts', () => {
     return getBalanceCorrectionsRepository().countByAccountId(id)
   }
 
+  /**
+   * What still uses account `id`, worded for a refusal ("2 transactions",
+   * "1 balance correction") with the matching verb; null when nothing does.
+   */
+  async function usageOf(id: ShortId): Promise<{ parts: string[]; verb: 'uses' | 'use' } | null> {
+    const [used, corrected] = await Promise.all([transactionCount(id), correctionCount(id)])
+    if (used === 0 && corrected === 0) return null
+    const parts = [
+      ...(used > 0 ? [`${used} transaction${used === 1 ? '' : 's'}`] : []),
+      ...(corrected > 0 ? [`${corrected} balance correction${corrected === 1 ? '' : 's'}`] : []),
+    ]
+    return { parts, verb: used + corrected === 1 ? 'uses' : 'use' }
+  }
+
   /** Rebuilds one account's cached balance; returns whether it changed. */
   async function recalculateBalance(id: ShortId): Promise<boolean> {
     const changed = await getAccountsRepository().recalculateBalances([id])
@@ -236,14 +243,8 @@ export const useAccountsStore = defineStore('accounts', () => {
    * would silently point at a deleted account.
    */
   async function remove(id: ShortId): Promise<void> {
-    const [used, corrected] = await Promise.all([transactionCount(id), correctionCount(id)])
-    if (used > 0 || corrected > 0) {
-      const parts = [
-        ...(used > 0 ? [`${used} transaction${used === 1 ? '' : 's'}`] : []),
-        ...(corrected > 0 ? [`${corrected} balance correction${corrected === 1 ? '' : 's'}`] : []),
-      ]
-      throw new Error(`It is still used by ${parts.join(' and ')}.`)
-    }
+    const usage = await usageOf(id)
+    if (usage) throw new Error(`It is still used by ${usage.parts.join(' and ')}.`)
     await getAccountsRepository().softDelete(id)
     await load()
   }
