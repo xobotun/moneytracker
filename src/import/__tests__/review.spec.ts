@@ -681,7 +681,10 @@ describe('buildReview: pending lines', () => {
     const done = csv(0, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
     const ref = refOf(CSV_FILE, done)
     const base = { recorded: [row], linked: linked(t) }
-    const line = lineOf(build({ ...base, lines: [staged(CSV_FILE, done)] }), ref)
+    const review = build({ ...base, lines: [staged(CSV_FILE, done)] })
+    const line = lineOf(review, ref)
+    // It never goes in without his tick, not even with "Import all as is".
+    expect(allAsIsRefs(review)).not.toContain(ref)
     expect(line).toMatchObject({
       group: 'waits',
       reason: 'ambiguous',
@@ -713,9 +716,11 @@ describe('buildReview: pending lines', () => {
     const { row, t } = pendingAt('2026-11-07 07:55:12', -3800, 'Tankstelle Nord')
     const undo = csv(0, '2026-11-07 07:55:42', -3800, 'Tankstelle Nord', { state: 'reverted' })
     const review = build({ lines: [staged(CSV_FILE, undo)], recorded: [row], linked: linked(t) })
+    expect(allAsIsRefs(review)).not.toContain(refOf(CSV_FILE, undo))
     expect(lineOf(review, refOf(CSV_FILE, undo))).toMatchObject({
       group: 'waits',
       reason: 'ambiguous',
+      ticked: false,
       why: 'Reverted at the bank; your pending row may be it: it started 30 s earlier.',
       default_text: 'Default: deletes your pending row',
       preselected: { kind: 'delete_pending', transaction_id: t.id },
@@ -740,6 +745,48 @@ describe('buildReview: pending lines', () => {
     )
     expect(own).toMatchObject({ group: 'new', proposal: { action: 'create' } })
     expect(own.proposal?.action === 'create' && own.proposal.id).not.toBe(t.id)
+  })
+
+  it('MATCH-12.14 a reverted and a completed line near one pending row both wait, neither proposing it', () => {
+    const { row, t } = pendingAt('2026-11-07 07:55:12', -3800, 'Tankstelle Nord')
+    const undo = csv(0, '2026-11-07 07:55:42', -3800, 'Tankstelle Nord', { state: 'reverted' })
+    const done = csv(1, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
+    const review = build({
+      lines: [staged(CSV_FILE, undo), staged(CSV_FILE, done)],
+      recorded: [row],
+      linked: linked(t),
+    })
+    expect(lineOf(review, refOf(CSV_FILE, undo))).toMatchObject({
+      group: 'waits',
+      why: 'Reverted at the bank; your pending row may be it: it started 30 s earlier, and another line may be it too.',
+      preselected: null,
+      proposal: null,
+      locked: true,
+    })
+    expect(lineOf(review, refOf(CSV_FILE, done))).toMatchObject({
+      group: 'waits',
+      why: 'Your pending row may be it: it started 28 s earlier, and another line may be it too.',
+      preselected: null,
+      proposal: null,
+      locked: true,
+    })
+    expect(allAsIsRefs(review)).toEqual([])
+  })
+
+  it('MATCH-12.11 MATCH-12.14 a pending line 28 s from a recorded completed line waits, saying so', () => {
+    const done = csv(0, '2026-11-07 07:55:40', -3800, 'Tankstelle Nord')
+    const [doneRow] = recorded([{ line: done, account: REVOLUT }])
+    const pending = csv(0, '2026-11-07 07:55:12', -3800, 'Tankstelle Nord', { state: 'pending' })
+    const ref = refOf(CSV_FILE, pending)
+    const review = build({ lines: [staged(CSV_FILE, pending)], recorded: [doneRow!] })
+    expect(lineOf(review, ref)).toMatchObject({
+      group: 'waits',
+      reason: 'pending_completed',
+      locked: true,
+      why: 'Pending at the bank; a completed line may be it: it started 28 s later.',
+      choices: [{ kind: 'completed_by', line_id: doneRow!.id }, { kind: 'ignore' }],
+    })
+    expect(allAsIsRefs(review)).not.toContain(ref)
   })
 
   it('MATCH-12.14 row 16: a pending line staged 28 s from a staged completed line waits for it', () => {
@@ -962,7 +1009,9 @@ describe('buildReview: matching and transfers', () => {
     it('MATCH-10.8 adds to the one transfer typed two days later, without waiting', () => {
       const pair = pairAt(0, '2026-11-12')
       const row = typed('2026-11-14 10:00:00')
-      expect(lineOf(reviewOf([pair], [row]), refOf(CSV_FILE, pair.out))).toMatchObject({
+      const review = reviewOf([pair], [row])
+      expect(allAsIsRefs(review)).toContain(refOf(CSV_FILE, pair.out))
+      expect(lineOf(review, refOf(CSV_FILE, pair.out))).toMatchObject({
         refs: [refOf(CSV_FILE, pair.out), refOf(JOINT_FILE, pair.in)],
         group: 'adds',
         reason: null,
