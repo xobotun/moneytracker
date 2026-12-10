@@ -38,7 +38,7 @@
 // hook (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`, Vitest's or Playwright's `test.beforeEach`
 // …) of a describe holding the test, or of the file's top level, counts for it when no hook of the same
 // name that applies to the counterpart keeps all its old lines (its timeout left out: Vitest's number
-// argument, Playwright's `test.setTimeout(…)`, `testInfo.setTimeout(…)`, `test.slow()` in it), or when
+// argument, Playwright's `test.setTimeout(…)`, `testInfo.setTimeout(…)`, `test.slow()` in it, and a trailing parameter such as `testInfo` that nothing else in the body uses), or when
 // the hooks that apply to it hold more skip calls than before. `test.step(…)` is part of its test, and a call of a local function named
 // `it` or `test` is no test (`scripts/stories/testTitles.mjs` says whose calls are tests).
 //
@@ -292,7 +292,13 @@ export function splitBody(text) {
   let skips = 0
   if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
     const start = fn.body.getStart(sf)
+    // Its timeout (`testInfo.setTimeout(…)`, `test.slow()`) changes no expectation: out of the body,
+    // and a parameter only that used out of the callee.
+    const { statements, params } = timeoutParts(fn, sf)
     body = text.slice(start, fn.body.getEnd())
+    for (const cut of [...statements].sort((a, b) => b.start - a.start))
+      body = `${body.slice(0, cut.start - start)}${body.slice(cut.end - start)}`
+    for (const cut of params) cuts.push({ start: cut.start, end: cut.end, with: '' })
     cuts.push({ start, end: fn.body.getEnd(), with: '{}' })
     skips = skipCalls(fn, sf)
   }
@@ -327,29 +333,66 @@ function countedHook(text) {
   })
   const fn = [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a))
   if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
-    const owners = new Set(['test', 'it', 'test.info()'])
-    for (const p of fn.parameters) if (ts.isIdentifier(p.name)) owners.add(p.name.text)
-    /** @param {ts.Node} node */
-    const walk = (node) => {
-      if (ts.isExpressionStatement(node)) {
-        const e = ts.isAwaitExpression(node.expression) ? node.expression.expression : node.expression
-        if (
-          ts.isCallExpression(e) &&
-          ts.isPropertyAccessExpression(e.expression) &&
-          TIMEOUT_METHODS.has(e.expression.name.text) &&
-          owners.has(e.expression.expression.getText(sf))
-        ) {
-          cuts.push({ start: node.getStart(sf), end: node.getEnd() })
-          return
-        }
-      }
-      ts.forEachChild(node, walk)
-    }
-    walk(fn.body)
+    const { statements, params } = timeoutParts(fn, sf)
+    cuts.push(...statements, ...params)
   }
   let out = text
   for (const cut of cuts.sort((a, b) => b.start - a.start)) out = `${out.slice(0, cut.start)}${out.slice(cut.end)}`
   return out
+}
+
+/**
+ * The parts of a test or hook callback that only set its timeout: the statements calling
+ * `setTimeout(…)` or `slow(…)` on `test`, `test.info()` or a parameter, and the trailing parameters
+ * (a name, as `testInfo`) that nothing else in the body then uses, so a callback that gains a
+ * `testInfo` only for its timeout reads as it was. Any other use of the parameter keeps it.
+ * @param {ts.ArrowFunction | ts.FunctionExpression} fn
+ * @param {ts.SourceFile} sf
+ * @returns {{ statements: { start: number, end: number }[], params: { start: number, end: number }[] }}
+ */
+function timeoutParts(fn, sf) {
+  const owners = new Set(['test', 'it', 'test.info()'])
+  for (const p of fn.parameters) if (ts.isIdentifier(p.name)) owners.add(p.name.text)
+  /** @type {ts.Node[]} */
+  const cutNodes = []
+  /** @param {ts.Node} node */
+  const walk = (node) => {
+    if (ts.isExpressionStatement(node)) {
+      const e = ts.isAwaitExpression(node.expression) ? node.expression.expression : node.expression
+      if (
+        ts.isCallExpression(e) &&
+        ts.isPropertyAccessExpression(e.expression) &&
+        TIMEOUT_METHODS.has(e.expression.name.text) &&
+        owners.has(e.expression.expression.getText(sf))
+      ) {
+        cutNodes.push(node)
+        return
+      }
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(fn.body)
+  /** @param {string} name @returns {boolean} is the name used outside the cut statements */
+  const usedElsewhere = (name) => {
+    let used = false
+    /** @param {ts.Node} node */
+    const look = (node) => {
+      if (used || cutNodes.includes(node)) return
+      if (ts.isIdentifier(node) && node.text === name) used = true
+      else ts.forEachChild(node, look)
+    }
+    look(fn.body)
+    return used
+  }
+  /** @type {{ start: number, end: number }[]} */
+  const params = []
+  for (let i = fn.parameters.length - 1; i >= 0; i--) {
+    const p = /** @type {ts.ParameterDeclaration} */ (fn.parameters[i])
+    if (!ts.isIdentifier(p.name) || usedElsewhere(p.name.text)) break
+    const before = fn.parameters[i - 1]
+    params.push({ start: before ? before.getEnd() : p.getStart(sf), end: p.getEnd() })
+  }
+  return { statements: cutNodes.map((n) => ({ start: n.getStart(sf), end: n.getEnd() })), params }
 }
 
 /** @param {HookEntry[]} hooks @returns {number} the skip calls in their callbacks (see `skipCalls`) */

@@ -191,4 +191,9 @@ describe('UndoToast', () => {
     pressZ(document.body, { ctrlKey: true })
     expect(gone.emitted('undo')).toBeUndefined()
   })
+
+  it('TXN-13.8 fills the slot it is given, so stacked toasts share the width of the widest', () => {
+    // The newest toast names the key and is the wider one; the others take its width, not their own.
+    expect(wrapper!.get('[role=status]').classes()).toContain('w-full')
+  })
 })

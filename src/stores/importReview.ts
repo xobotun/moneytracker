@@ -614,6 +614,7 @@ export const useImportStore = defineStore('import', () => {
   function say(words: string | null, ofUndo = false): void {
     error.value = words
     undoError.value = ofUndo ? words : null
+    failureReason.value = null // only the commit that failed sets it again, after its words
   }
   /** The snapshot the held review was built from; `planCommit` takes this pair. */
   const snapshot = shallowRef<ReviewSnapshot | null>(null)
@@ -652,6 +653,11 @@ export const useImportStore = defineStore('import', () => {
    * takes, STAGE-16.4); its Undo and Discard clear it too.
    */
   const lastFailure = shallowRef<FailedImport | null>(null)
+  /**
+   * Why the last commit that failed did (`failureWords` puts it after its counts), for this session
+   * only: the page says the counts once, in the failed Import's section, and the bar says this.
+   */
+  const failureReason = ref<{ reason: string; written: number; stuck: boolean } | null>(null)
   /** Holds `failed` as `lastFailure` and keeps it in staging; a staging write that fails is only reported. */
   async function keepFailure(failed: FailedImport | null): Promise<void> {
     lastFailure.value = failed
@@ -1474,15 +1480,16 @@ export const useImportStore = defineStore('import', () => {
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
     // An Import that writes nothing (every line it picked was held back as changed since Pavel
-    // looked) and takes nothing out of staging would replace the record of the failed Import with
-    // an empty one, and that Import's Undo would go (STAGE-16.10): it writes nothing at all, and
-    // the staged rules wait for the next commit.
+    // looked) would replace the record of the failed Import with an empty one, and that Import's
+    // Undo would go (STAGE-16.10): it writes nothing at all, and the staged rules wait for the
+    // next commit. Lines seen before that are staged wait too: they leave with the next Import
+    // that writes (STAGE-08.16).
     const standing = lastFailure.value ?? (await staging().value<FailedImport>('failed_import'))
     const keepsRecord =
       units.length === 0 &&
-      leaving.length === 0 &&
       o.scope === 'review' &&
       standing !== null &&
+      standing.written < standing.planned &&
       standing.stamp === (await staging().lastCommitSummary())?.stamp
     const { written, error: failed } = keepsRecord
       ? { written: [], error: null }
@@ -1549,6 +1556,12 @@ export const useImportStore = defineStore('import', () => {
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
       say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
+      if (failed.message !== '')
+        failureReason.value = {
+          reason: failed.message,
+          written: writtenRefs.length,
+          stuck: stuck > 0,
+        }
       throw failed
     }
 
@@ -2604,6 +2617,8 @@ export const useImportStore = defineStore('import', () => {
       await staging().clear()
       readErrors.clear()
       result.value = null
+      undoError.value = null // what an Undo said is about a review that is gone
+      failureReason.value = null
       lastFailure.value = null // `clear` took it out of staging with the other values
       unkept = null
       refused.value = []
@@ -2749,6 +2764,7 @@ export const useImportStore = defineStore('import', () => {
     changedSince,
     takenTwice,
     lastFailure,
+    failureReason,
     allAsIsCounts,
     newTags,
     toSortIds,

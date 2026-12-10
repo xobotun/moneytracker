@@ -68,6 +68,9 @@ import {
 // Conventions that keep a journey honest:
 //  - Seed before the first `goTo` (or start on a `path` away from the page under test): a page
 //    reads its data when it mounts. `goTo` to the address the journey is on leaves and re-enters it.
+//    `goTo` to the same page with another path or query (`/accounts` then `/accounts?view=1`) reuses
+//    the page, so a store that a seed changed meanwhile stays stale: pass `{ remount: true }` to leave
+//    and re-enter the page whatever the address.
 //  - Every `notSee` comes after a positive `see` of the same render or a database check, so a page
 //    that has not read yet cannot pass it.
 //  - Dates read day first on a 24-hour clock whatever the machine's locale (the weekday and month
@@ -78,7 +81,12 @@ import {
 // applied rates through `held.appliedRates`.
 
 export interface Journey {
-  goTo(path: string): Promise<void>
+  /**
+   * Opens `path`. `{ remount: true }` leaves the page and re-enters it, so it reads its stores again
+   * (a seed written after the page mounted shows); without it the router reuses a page it is on, and
+   * only the address the journey is already at is left and re-entered.
+   */
+  goTo(path: string, options?: { remount?: boolean }): Promise<void>
   /** The phone's Back: one step back in the router's history. */
   back(): Promise<void>
   /** The address the app is at now (path and query), what a reload would open again. */
@@ -102,7 +110,10 @@ export interface Journey {
   /** Throws, with the page's text, when `text` is not on the page. */
   see(text: string): void
   notSee(text: string): void
-  /** The rows (their text) of the day section whose header reads `dayHeader`. */
+  /**
+   * The rows (their text) of the day section whose header reads `dayHeader`: in the topmost open dialog
+   * when one is open, on the page otherwise.
+   */
   rowsUnder(dayHeader: string): string[]
   seed: {
     account(input: { name: string; currency: string; is_cash?: boolean }): Promise<Account>
@@ -322,12 +333,17 @@ async function build(
   const tick = () => vi.setSystemTime(Date.now() + 1)
 
   return {
-    async goTo(to) {
+    async goTo(to, options) {
       if (router.currentRoute.value.fullPath === to) {
         // The address the journey is on: leave it and come back, so the page reads again.
         // `replace` both ways: the history keeps its one entry for the address, and Back
         // reaches the page before.
         await router.replace('/journey-reload-detour')
+        await router.replace(to)
+      } else if (options?.remount) {
+        // Another address of the page it is on would be reused: go through the detour, which leaves
+        // no entry of its own (`push` then `replace`), so Back reaches the page before.
+        await router.push('/journey-reload-detour')
         await router.replace(to)
       } else {
         await router.push(to)
@@ -388,7 +404,10 @@ async function build(
       // around it (the Transactions list); the budget lists leave `data-day` empty.
       const headerOf = (day: Element) =>
         day.querySelector('h3[data-day-header], [data-day-header] h3')
-      const section = [...document.querySelectorAll<HTMLElement>('section[data-day]')].find(
+      // With a dialog open the search stays in the topmost one (the page behind it has days of its own).
+      const dialogs = document.querySelectorAll('[role="dialog"]')
+      const scope: ParentNode = dialogs[dialogs.length - 1] ?? document
+      const section = [...scope.querySelectorAll<HTMLElement>('section[data-day]')].find(
         (day) => {
           const header = headerOf(day)
           return (

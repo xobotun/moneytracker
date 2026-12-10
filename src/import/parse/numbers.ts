@@ -110,7 +110,7 @@ export function parseAmount(
 export function inferNumberStyle(
   samples: readonly string[],
   currencies: readonly string[] = [],
-): NumberStyle | { error: string } {
+): NumberStyle | { error: string; code?: 'unreadable' } {
   if (samples.length === 0) return { error: 'There are no numbers to read.' }
   const found: { decimal: '.' | ',' | null; group: NumberStyle['group'] | null } = {
     decimal: null,
@@ -131,7 +131,8 @@ export function inferNumberStyle(
 
   for (const sample of samples) {
     const parts = split(sample, currencies)
-    if (!parts) return { error: `Cannot read the number "${sample}".` }
+    // `code` says it for callers, so none matches the words.
+    if (!parts) return { error: `Cannot read the number "${sample}".`, code: 'unreadable' }
     const { core } = parts
     const hasComma = core.includes(',')
     const hasDot = core.includes('.')

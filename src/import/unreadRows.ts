@@ -28,10 +28,10 @@ export function inferStyleLeavingUnreadable(
   required: readonly string[],
   optional: readonly string[],
   currencies: readonly string[] = [],
-): NumberStyle | { error: string } {
+): NumberStyle | { error: string; code?: 'unreadable' } {
   const readable = optional.filter((sample) => {
     const alone = inferNumberStyle([sample], currencies)
-    return !('error' in alone && alone.error.startsWith('Cannot read the number'))
+    return !('error' in alone && alone.code === 'unreadable')
   })
   return inferNumberStyle([...required, ...readable], currencies)
 }

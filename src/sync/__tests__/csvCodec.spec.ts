@@ -22,7 +22,8 @@ async function migratedDb(): Promise<Database> {
 }
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
-// The tables migrations 008 (budgets), 009 (balance corrections) and 010 (import) add.
+// The tables migrations 008 (budgets), 009 (balance corrections), 010 (import) and 011
+// (synced settings) add.
 const TABLES_AFTER_007 = [
   'budget_periods',
   'budget_groups',
@@ -31,6 +32,7 @@ const TABLES_AFTER_007 = [
   'budget_overrides',
   'budget_counts',
   'balance_corrections',
+  'synced_settings',
   'import_lines',
   'import_rules',
 ]

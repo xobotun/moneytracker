@@ -20,11 +20,27 @@ import { readSpec } from './testTitles.mjs'
 /**
  * @typedef {{ tagged: number, files: string[], notFound: { file: string, title: string, rules: string[] }[],
  *   ambiguous: { file: string, title: string, rules: string[], lines: number[] }[],
- *   skippedByStatus: { rule: string, status: string }[], excluded: number }} TagResult
+ *   skippedByStatus: { rule: string, status: string }[], excluded: number,
+ *   untitled: { file: string, text: string, rules: string[] }[] }} TagResult
  */
 
 const TAGGED_STATUS = /^(tested|partly|defect fixed)\b/
 const CITATION_RE = /`([^`]+\.spec\.ts)` › /g
+/** A spec file in backticks, with its line numbers if any, and not followed by `›` (so no quoted title follows). */
+const UNTITLED_RE = /`([^`:]+\.spec\.ts)(:[\d,-]+)?`(?! › )([^;,|`]*)/g
+
+/**
+ * The citations of one Tests cell that name a spec file and no quoted title (`path:12`, `path (lines 1-2)`,
+ * a bare path): nothing can be tagged from them, so they are listed instead of being ignored.
+ * @param {string} cell
+ * @returns {{ file: string, text: string }[]}
+ */
+export function untitledCitationsOf(cell) {
+  return [...cell.matchAll(UNTITLED_RE)].map((m) => ({
+    file: m[1] ?? '',
+    text: `${m[2] ?? ''}${m[3] ?? ''}`.trim() || '(no title)',
+  }))
+}
 
 /**
  * The citations of one Tests cell: each path followed by `›` and quoted titles separated by
@@ -112,7 +128,7 @@ export function tagTests(root, opts) {
     (include.length === 0 || include.some((p) => file.startsWith(p))) && !exclude.some((p) => file.startsWith(p))
 
   /** @type {TagResult} */
-  const result = { tagged: 0, files: [], notFound: [], ambiguous: [], skippedByStatus: [], excluded: 0 }
+  const result = { tagged: 0, files: [], notFound: [], ambiguous: [], skippedByStatus: [], excluded: 0, untitled: [] }
   /** @type {Map<string, Map<string, Set<string>>>} file to cited title to rules */
   const wants = new Map()
   for (const prefix of opts.areas) {
@@ -132,6 +148,11 @@ export function tagTests(root, opts) {
       }
       if (marker.get(id) !== '' || !order.has(id)) continue
       const cell = cells[4] ?? ''
+      for (const u of untitledCitationsOf(cell)) {
+        const same = result.untitled.find((x) => x.file === u.file && x.text === u.text)
+        if (same) same.rules.push(id)
+        else result.untitled.push({ ...u, rules: [id] })
+      }
       for (const c of citationsOf(cell, (f, t) => (specTitleMatches(root, prefixes, f, t) ? t : null))) {
         if (!wanted(c.file)) {
           result.excluded++
@@ -236,6 +257,8 @@ export function formatResult(r, dryRun) {
   lines.push(`rows skipped by status: ${r.skippedByStatus.length}`)
   for (const s of r.skippedByStatus) lines.push(`  ${s.rule} ${s.status}`)
   lines.push(`citations in excluded or unselected files: ${r.excluded}`)
+  lines.push(`cited without a title: ${r.untitled.length}`)
+  for (const n of r.untitled) lines.push(`  cited without a title: ${n.file} › ${n.text} (${n.rules.join(' ')})`)
   return lines.join('\n')
 }
 

@@ -1,6 +1,8 @@
 import {
   computed,
+  getCurrentScope,
   nextTick,
+  onScopeDispose,
   ref,
   toValue,
   type ComputedRef,
@@ -26,7 +28,7 @@ import {
   type SyncError,
 } from '@/sync/localState'
 import { runSync } from '@/sync/syncOrchestrator'
-import { announceMerge } from '@/syncRefresh'
+import { announceMerge, listenForMerges } from '@/syncRefresh'
 import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
 
 // Composable for the Sync sections of the Settings page. Owns the reactive
@@ -147,6 +149,21 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   const syncNotice = ref<string | null>(null)
   const backendAvailable = computed(() => toValue(deps.backend) !== null)
 
+  // Another tab's sync (announced once it has merged and read again) leaves
+  // this tab's displays stale: read the last-known remote state and the last
+  // sync error again from storage. Its sync is newer than the one this tab ran,
+  // so this tab's own "last sync" line goes (TXLIST-17.4). Not while this tab
+  // syncs itself; the Web Lock keeps the two apart anyway.
+  if (getCurrentScope()) {
+    const stop = listenForMerges(async () => {
+      lastKnownRemoteState.value = loadLastKnownRemoteState()
+      lastFetchedRemoteSnapshot.value = loadLastFetchedRemoteSnapshot()
+      lastSyncError.value = loadSyncError()
+      if (!syncing.value) lastSyncOutcome.value = null
+    })
+    onScopeDispose(stop)
+  }
+
   function saveDeviceNameNow(): void {
     const name = deviceName.value.trim()
     if (name === '') {
@@ -256,12 +273,17 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     // Set when a merge is in the database, cleared once afterSync has run.
     let merged = false
     const readAgain = async () => {
+      const hadMerged = merged
       merged = false
       try {
         await deps.afterSync?.()
       } catch (e) {
         console.warn('Could not reload after the sync.', e)
       }
+      // Every other open tab reads the merged rows again (TXLIST-17.4), told
+      // only now: this tab's re-read, the budget counts it rewrites included,
+      // is done, so they read rows already settled. An upload alone changed nothing here.
+      if (hadMerged) announceMerge()
     }
     try {
       const outcome = await runSync(db, {
@@ -282,8 +304,6 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         },
         onMerged: () => {
           merged = true
-          // Every other open tab reads the merged rows again (TXLIST-17.4); an upload alone changed nothing here.
-          announceMerge()
         },
       })
       if (outcome.decision === 'aborted-app-outdated') {

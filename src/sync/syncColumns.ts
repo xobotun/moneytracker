@@ -13,6 +13,7 @@
 // changing the schema and forgetting to update this file fails CI.
 
 import type { SyncRow } from './types'
+import { EPOCH_UTC } from './types'
 import { rankOf } from '../money/levels'
 
 export interface ColumnDescriptor {
@@ -59,6 +60,20 @@ export const EQUALITY_IGNORED_COLUMNS: Record<string, readonly string[]> = {
  * anyway, so nobody's change is lost.
  */
 export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set(['budget_counts'])
+
+/**
+ * Tables whose rows a device may seed on its own (`synced_settings`: the home
+ * zone), stamped with the epoch so any pick wins over them. A conflict whose
+ * losing copy is such a seed loses nobody's change and is settled without a
+ * report: seed against seed, or a pick against a seed. Pick against pick is
+ * still reported.
+ */
+export const SEEDED_TABLES: ReadonlySet<string> = new Set(['synced_settings'])
+
+/** True when `row` of `table` is a seed (stamped with the epoch). */
+export function isSeedRow(table: string, row: SyncRow): boolean {
+  return SEEDED_TABLES.has(table) && row.updated_at_utc === EPOCH_UTC
+}
 
 /**
  * How firmly a row holds in a sync conflict, for tables where some rows must
@@ -172,6 +187,15 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'space', sqlType: 'INTEGER', nullable: false },
     { name: 'decimals', sqlType: 'INTEGER', nullable: false },
     { name: 'units', sqlType: 'TEXT', nullable: false },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  synced_settings: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'key', sqlType: 'TEXT', nullable: false },
+    { name: 'value', sqlType: 'TEXT', nullable: false },
     { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
