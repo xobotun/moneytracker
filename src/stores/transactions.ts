@@ -36,6 +36,11 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const accounts = useAccountsStore()
   const tags = useTagsStore()
 
+  /** Tells the list that rows changed without a write of this store (a sync merged some in): it re-reads. */
+  function markChanged(): void {
+    revision.value++
+  }
+
   /** The live transaction `id`; null when there is none (deleted, or never there). */
   function find(id: UUID): Promise<Transaction | null> {
     return getTransactionsRepository().findById(id)
@@ -133,6 +138,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   return {
     revision,
+    markChanged,
     wroteMany,
     find,
     create,

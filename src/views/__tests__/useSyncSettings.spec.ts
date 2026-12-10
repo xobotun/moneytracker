@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
 import { useSyncSettings } from '../useSyncSettings'
+import { announceMerge } from '../../syncRefresh'
 import { Database } from '../../db/Database'
 import type { SyncBackend } from '../../sync/SyncBackend'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
@@ -18,6 +19,11 @@ import {
   saveSyncError,
   loadSyncError,
 } from '../../sync/localState'
+
+vi.mock('../../syncRefresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../syncRefresh')>()),
+  announceMerge: vi.fn(),
+}))
 
 async function migratedDb(): Promise<Database> {
   const db = new Database()
@@ -777,5 +783,63 @@ describe('useSyncSettings — SYNC-03.2 one sync across tabs', () => {
     expect(backend!.peekMeta()).not.toBeNull()
     expect(s.lastSyncOutcome.value?.decision).toBe('first-sync-upload')
     expect(s.syncNotice.value).toBeNull()
+  })
+})
+
+describe('useSyncSettings — TXLIST-17.4 other tabs read a merge', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(announceMerge).mockClear()
+  })
+
+  async function remoteWithATag(backend: FakeSyncBackend) {
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+  }
+
+  it('TXLIST-17.4 a merge is announced to other tabs', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    await remoteWithATag(backend)
+
+    await useSyncSettings({ db, backend }).syncNow()
+
+    expect(announceMerge).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 a merge whose upload failed is announced too', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    await remoteWithATag(backend)
+    backend.tryUpload = async () => {
+      throw new Error('offline')
+    }
+
+    await useSyncSettings({ db, backend }).syncNow()
+
+    expect(announceMerge).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('TXLIST-17.4 an upload alone is not announced', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+
+    await useSyncSettings({ db, backend }).syncNow() // the first upload: nothing merged
+
+    expect(backend.peekMeta()).not.toBeNull()
+    expect(announceMerge).not.toHaveBeenCalled()
+    await db.close()
+    await backend.close()
   })
 })

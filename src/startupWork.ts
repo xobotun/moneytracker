@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import type { Router } from 'vue-router'
 import { installSelectEscape } from './composables/selectEscape'
+import { listenForMerges } from './syncRefresh'
 
 // Background work the app starts at startup (the budgets' first load, main.ts)
 // waits until the page it opened on has shown its content, so its reads queue
@@ -44,16 +45,31 @@ export async function afterFirstPage(router: Pick<Router, 'isReady'>): Promise<v
 
 /**
  * Installs the wiring that belongs to the whole app, not to a page: Escape on a
- * closed Select closes its dialog (`installSelectEscape`, APP-08.5). `main.ts`
+ * closed Select closes its dialog (`installSelectEscape`, APP-08.5), and a merge
+ * another tab announces is read again (`listenForMerges`, TXLIST-17.4). `main.ts`
  * calls it after mounting, and the journey tests call it too, so they run the
  * same wiring. The returned function undoes it all.
  */
 export function startAppWide(): () => void {
-  const stops = [installSelectEscape()]
+  // One install that fails must not skip the others or leave them without a stop.
+  const stops: (() => void)[] = []
+  for (const install of [installSelectEscape, listenForMerges]) {
+    try {
+      stops.push(install())
+    } catch (e) {
+      console.warn('An app-wide listener could not be installed.', e)
+    }
+  }
   let active = true
   return () => {
     if (!active) return
     active = false
-    for (const stop of stops) stop()
+    for (const stop of stops) {
+      try {
+        stop()
+      } catch (e) {
+        console.warn('An app-wide listener could not be stopped.', e)
+      }
+    }
   }
 }
