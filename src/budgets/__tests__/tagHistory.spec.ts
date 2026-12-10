@@ -366,6 +366,19 @@ describe('GAUGE-02.7 the income flag', () => {
     expect(changed(s, flag(true))).toEqual([['joint', '2026-10-01', 10, 60]])
   })
 
+  it('GAUGE-02.7 a sub-category set back to inherited follows a parent that is income', () => {
+    // Birthday says "not income" under Gifts (income): its 50 € is a refund.
+    // Set back to inherited it is earnings with Gifts, which changes October.
+    const s = gifts({
+      gifts: { is_income: true },
+      transactions: [spend('2026-10-05', 80, 'groceries'), earn('2026-10-12', 50, 'birthday')],
+    })
+    const own = s.tags.map((t) => (t.id === 'birthday' ? { ...t, is_income: false } : t))
+    expect(changed({ ...s, tags: own }, flag(null, 'birthday'))).toEqual([
+      ['joint', '2026-10-01', 30, 80],
+    ])
+  })
+
   it('GAUGE-02.7 pastDifferences lists the closed period that changes', () => {
     // November holds today: not past, so not listed though its refund changes too.
     const s = gifts({

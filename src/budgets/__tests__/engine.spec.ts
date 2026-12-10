@@ -489,6 +489,23 @@ describe('the budget engine', () => {
       ).toBeNull()
     })
 
+    it('GAUGE-12.1 a named-period budget and one with none in the same group get no total', () => {
+      const monthly = settings({ rule: tagRule('lisbon'), limit: EUR(1500) })
+      const none = settings({ rule: tagRule('porto'), limit: EUR(1500), period_id: null })
+      expect(
+        totalOf([
+          ['lisbon', monthly],
+          ['porto', none],
+        ]),
+      ).toBeNull()
+      expect(
+        totalOf([
+          ['porto', none],
+          ['lisbon', monthly],
+        ]),
+      ).toBeNull()
+    })
+
     it('GAUGE-12.1 two Calendar-month budgets still get one', () => {
       const monthly = (journey: string) => settings({ rule: tagRule(journey), limit: EUR(1500) })
       expect(
@@ -1761,6 +1778,29 @@ describe('the budget engine', () => {
       // April to September: 400, 480, 500, 520, 560, 600; the median 510.
       // (Without April the five left would give 520.)
       expect(suggestionOf(s, FOOD, null)).toEqual({ value: 510, periods: 6 })
+    })
+
+    it('GAUGE-17.3 with fewer than six complete periods holding a rate, the median takes those it has', () => {
+      // Four complete months (July to October), the newest lacking a rate: three count.
+      const months: [string, number][] = [
+        ['2026-07-10', 300],
+        ['2026-08-10', 500],
+        ['2026-09-10', 400],
+        ['2026-10-10', 900],
+      ]
+      const s = snapshot({
+        tags: TAGS,
+        transactions: [...months.map(([d, u]) => spend(d, u, 'Food')), spendKzt('2026-10-12', 5000)],
+      })
+      expect(suggestionOf(s, FOOD, null)).toEqual({ value: 400, periods: 3 })
+    })
+
+    it('GAUGE-17.3 when no complete period has a rate there is no suggestion', () => {
+      const s = snapshot({
+        tags: TAGS,
+        transactions: [spendKzt('2026-09-10', 5000), spendKzt('2026-10-12', 5000)],
+      })
+      expect(suggestionOf(s, FOOD, null)).toBeNull()
     })
 
     it("counts whole periods of the named period, not a budget's first one cut short", () => {

@@ -1284,6 +1284,22 @@ describe('TagEditDialog', () => {
     })
   })
 
+  it('GAUGE-02.7 a flag change on a category with no budgets at all saves at once', async () => {
+    const gifts = await tagsRepo.create({ kind: 'category', name: 'Gifts' })
+    await spend(db, await addAccount(db), gifts.id)
+    const w = await open('category', gifts)
+    input('tag-is-income').click()
+    await settle()
+    await save()
+    expect(
+      [...document.querySelectorAll('[role=dialog]')].find((d) =>
+        d.textContent?.includes("This changes budgets' past"),
+      ),
+    ).toBeUndefined()
+    expect((await tagsRepo.findById(gifts.id))!.is_income).toBe(true)
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
   it('offers a merge instead of deleting a category in use', async () => {
     const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
     await spend(db, await addAccount(db), food.id)
@@ -1493,6 +1509,20 @@ describe('TagEditDialog', () => {
         expect((await tagsRepo.findById(leisure.id))!.is_income).toBe(true)
         expect(w.emitted('update:visible')).toEqual([[false]])
         expect(useBudgetsStore().loaded).toBe(true) // it looked
+      })
+
+      it('GAUGE-02.7 a flag change whose only affected period is still open saves at once', async () => {
+        // A 4 € refund on 5 Nov (today is 14 Nov): November is open, so no closed
+        // period changes and nothing is asked, though Joint card's November does.
+        const open1 = await tagsRepo.create({ kind: 'category', name: 'Vouchers' })
+        await refund(open1.id, 400, '2026-11-05')
+        const w = await open('category', open1)
+        switchEl().click()
+        await settle()
+        await save()
+        expect(historyDialog()).toBeUndefined()
+        expect((await tagsRepo.findById(open1.id))!.is_income).toBe(true)
+        expect(w.emitted('update:visible')).toEqual([[false]])
       })
 
       it('GAUGE-02.7 cancelling the list saves nothing', async () => {
