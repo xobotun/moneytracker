@@ -87,10 +87,12 @@ function toggleSidebar() {
             v-bind="props.action"
             :aria-label="item.label ? undefined : item.ariaLabel"
             :aria-current="isCurrent(item.route) ? 'page' : undefined"
-            :class="{ 'font-semibold': isCurrent(item.route) }"
+            :class="{
+              'font-semibold bg-gray-200 dark:bg-gray-700 rounded-md': isCurrent(item.route),
+            }"
             @click="navigate"
           >
-            <span :class="item.icon" />
+            <span :class="[item.icon, { 'text-sky-700 dark:text-sky-400': isCurrent(item.route) }]" />
             <span v-if="item.label" class="ml-2">{{ item.label }}</span>
           </a>
         </RouterLink>

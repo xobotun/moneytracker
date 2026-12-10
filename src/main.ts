@@ -16,7 +16,7 @@ import { useCurrencyFormatsStore } from './stores/currencyFormats'
 import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
 import { showStartupError } from './startupScreen'
-import { afterFirstPage } from './startupWork'
+import { afterFirstPage, startAppWide } from './startupWork'
 
 async function bootstrap(): Promise<void> {
   await initDatabase()
@@ -51,6 +51,7 @@ async function bootstrap(): Promise<void> {
   document.documentElement.classList.toggle('dark', layoutStore.isDark)
 
   app.mount('#app')
+  startAppWide()
 
   // Fetch the newest exchange rates in the background when the stored ones are
   // older than yesterday and the device is online; the app works on whatever

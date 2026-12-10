@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { afterFirstPage, holdStartupWork } from '../startupWork'
+import { afterFirstPage, holdStartupWork, startAppWide } from '../startupWork'
 
 const ready = { isReady: () => Promise.resolve() }
 
@@ -50,5 +50,54 @@ describe('afterFirstPage', () => {
     void afterFirstPage(ready).then(() => (started = true))
     await drain()
     expect(started).toBe(true)
+  })
+})
+
+describe('startAppWide', () => {
+  /** A closed Select inside a dialog; Escape typed in it, with the document's own listener counting. */
+  function escapeInClosedSelect(): number {
+    document.body.innerHTML =
+      '<div role="dialog" data-pc-name="dialog"><div data-pc-name="select"><span role="combobox" aria-expanded="false"></span></div></div>'
+    let heard = 0
+    const count = () => heard++
+    document.addEventListener('keydown', count)
+    // The Select stops the key itself, as PrimeVue's does.
+    const select = document.querySelector('[data-pc-name="select"]')!
+    select.addEventListener('keydown', (e) => e.stopPropagation())
+    document
+      .querySelector('[role="combobox"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+    document.removeEventListener('keydown', count)
+    document.body.innerHTML = ''
+    return heard
+  }
+
+  it('startAppWide installs the Escape handling and its stop removes it', () => {
+    expect(escapeInClosedSelect()).toBe(0)
+    const stop = startAppWide()
+    expect(escapeInClosedSelect()).toBe(1)
+    stop()
+    expect(escapeInClosedSelect()).toBe(0)
+  })
+
+  it('startAppWide starts again after a stop, and a repeated stop does nothing', () => {
+    const first = startAppWide()
+    first()
+    first()
+    expect(escapeInClosedSelect()).toBe(0)
+    const second = startAppWide()
+    expect(escapeInClosedSelect()).toBe(1)
+    second()
+    expect(escapeInClosedSelect()).toBe(0)
+  })
+
+  it('startAppWide: overlapping calls keep the Escape handling until the last stop, and a stop runs once', () => {
+    const first = startAppWide()
+    const second = startAppWide()
+    first()
+    first() // again: must not end the second's install
+    expect(escapeInClosedSelect()).toBe(1)
+    second()
+    expect(escapeInClosedSelect()).toBe(0)
   })
 })

@@ -65,6 +65,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Settings' },
     component: () => import('../views/SettingsView.vue'),
   },
+  // Last: any other address (APP-02.2).
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    meta: { title: 'Page not found' },
+    component: () => import('../views/NotFoundView.vue'),
+  },
 ]
 
 const router = createRouter({

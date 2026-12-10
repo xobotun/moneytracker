@@ -6,6 +6,7 @@ import type { BudgetPeriod, PeriodDefinition } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { INVALID_RING } from '@/components/refusedSave'
 import { DERIVED_CLASS } from '@/components/derived'
+import { installSelectEscape } from '@/composables/selectEscape'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
 import RuleEditor from '../RuleEditor.vue'
 import {
@@ -20,10 +21,15 @@ import {
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
 let h: Harness
+let stopSelectEscape: () => void
 beforeEach(async () => {
+  stopSelectEscape = installSelectEscape() // main.ts installs it through startAppWide()
   h = await setupHarness()
 })
-afterEach(() => teardownHarness(h))
+afterEach(async () => {
+  stopSelectEscape()
+  await teardownHarness(h)
+})
 
 const periodOf = (id: string): BudgetPeriod => {
   const found = h.store.periods.find((p) => p.id === id)
@@ -292,6 +298,18 @@ describe('PeriodEditDialog', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
       await settle()
     }
+
+    it('APP-08.5 Escape on a closed Select closes the period dialog', async () => {
+      const w = await edit(null)
+      const kind = input('period-kind')
+      expect(kind.getAttribute('aria-expanded')).toBe('false')
+      kind.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }),
+      )
+      await settle()
+      // Nothing was changed, so it closes at once.
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
 
     it("Escape in the salary search's picker closes the picker, not the period dialog", async () => {
       const w = await edit(null)

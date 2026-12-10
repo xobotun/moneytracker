@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { mount } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
 import { routes } from '../index'
 
 // The routes load their views lazily, and a navigation resolves the view, so each push would transform
@@ -14,6 +17,7 @@ vi.mock('../../views/TagsView.vue', () => ({ default: {} }))
 vi.mock('../../views/PageTwo.vue', () => ({ default: {} }))
 vi.mock('../../views/AboutView.vue', () => ({ default: {} }))
 vi.mock('../../views/SettingsView.vue', () => ({ default: {} }))
+vi.mock('../../views/NotFoundView.vue', () => ({ default: {} }))
 
 describe('router', () => {
   it('leads / to /transactions, keeping the query (the manifest shortcut)', async () => {
@@ -39,6 +43,28 @@ describe('router', () => {
     await router.push('/import')
     expect(router.currentRoute.value.name).toBe('import')
     expect(router.currentRoute.value.meta.title).toBe('Import')
+  })
+
+  it('APP-02.2 an unknown address shows Page not found with a way to Transactions', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/no/such/page')
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(router.currentRoute.value.meta.title).toBe('Page not found')
+    // Known pages are not caught by it.
+    await router.push('/accounts')
+    expect(router.currentRoute.value.name).toBe('accounts')
+
+    const { default: NotFoundView } = await vi.importActual<{ default: object }>(
+      '../../views/NotFoundView.vue',
+    )
+    const shown = mount(NotFoundView, {
+      global: { plugins: [router, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    expect(shown.text()).toContain('Page not found')
+    expect(shown.text()).toContain('There is no page at this address.')
+    const way = shown.find('a[href="/transactions"]')
+    expect(way.exists()).toBe(true)
+    expect(way.text()).toContain('Go to Transactions')
   })
 
   it('has no Home page any more', () => {
