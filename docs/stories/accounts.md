@@ -104,10 +104,9 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-04.1** (screen) Edit on an account's row opens the account dialog with what is saved; the same discard question and refusals apply as for a new account (ACCT-03.8, ACCT-03.9).
   Example: Edit on "Wallet" opens the dialog with Wallet, EUR, its badge and its tags; changing the name and pressing Cancel asks "Discard your changes?".
   Source: TASKS Done "Accounts UI" (create / edit dialog); budgets-ux-fixes-plan Task F1.
-- **ACCT-04.2** (data) [known defect] An account's currency cannot change once a live transaction or a live correction uses it; a change is refused.
+- **ACCT-04.2** (data) An account's currency cannot change once a live transaction or a live correction uses it; a change is refused.
   Example: Wallet (EUR) has one live transaction: a change to USD is refused and Wallet stays EUR. An account with no transaction and no correction can still change its currency.
-  Source: TASKS Done "Account balances (cache)" ("the store refuses it too"); balance-corrections-design §6, "Calls made" (What a correction is); TASKS Done "Balance corrections" (Accounts).
-  Defect: coverage 2026-12-10, the store refuses a currency change only when a live transaction uses the account, not a live correction; only the dialog's read-only currency protects an account that has corrections alone, `src/stores/accounts.ts:188-197`, `src/components/accounts/AccountEditDialog.vue:124-142`.
+  Source: TASKS Done "Account balances (cache)" ("the store refuses it too"); balance-corrections-design §6, "Calls made" (What a correction is); TASKS Done "Balance corrections" (Accounts); stories-build-design §2.2 (2026-12-10). app (2026-12-10): `src/stores/accounts.ts:191`.
 - **ACCT-04.3** (screen) For an account whose transactions lock its currency, the dialog shows the currency as read-only text, its code, symbol, name and number of transactions, instead of the picker.
   Example: Wallet (EUR) with 12 transactions shows EUR, €, Euro and its count of 12 transactions, and no picker.
   Source: TASKS Done "Account balances (cache)".
@@ -354,7 +353,6 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 ## Gaps and conflicts
 
-- ACCT-04.2 [known defect] The store lets a currency change through on an account that has only corrections.
 - ACCT-11.6 [gap] What happens to transactions recorded offline on an account deleted on another device.
 
 ## Boundary notes
