@@ -26,6 +26,7 @@ import {
   type SyncError,
 } from '@/sync/localState'
 import { runSync } from '@/sync/syncOrchestrator'
+import { announceMerge } from '@/syncRefresh'
 import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
 
 // Composable for the Sync sections of the Settings page. Owns the reactive
@@ -281,6 +282,8 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         },
         onMerged: () => {
           merged = true
+          // Every other open tab reads the merged rows again (TXLIST-17.4); an upload alone changed nothing here.
+          announceMerge()
         },
       })
       if (outcome.decision === 'aborted-app-outdated') {

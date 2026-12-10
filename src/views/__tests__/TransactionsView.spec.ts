@@ -44,6 +44,7 @@ import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { FUTURE_HEADER_BG } from '@/components/transactions/rowShared'
 import TransactionsView from '../TransactionsView.vue'
 import { afterFirstPage } from '@/startupWork'
+import { readAgainAfterSync } from '@/syncRefresh'
 
 // Real stores and repositories over an in-memory database; only the
 // module-level repository registry is replaced.
@@ -277,6 +278,26 @@ describe('TransactionsView', () => {
     open()
     await settle()
     expect(shownWhenStarted).toEqual(['today'])
+  })
+
+  it('TXLIST-17.4 an open Transactions page shows a row a sync merged in', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'before' })
+    await mountView()
+    expect(titles()).toEqual(['before'])
+
+    // A sync merges a row into the database behind the open page.
+    await add(eur, 'EUR', today, 300, food, { description__user: 'merged in' })
+    await settle()
+    expect(titles()).toEqual(['before'])
+    await readAgainAfterSync()
+    await settle()
+
+    expect(titles()).toHaveLength(2)
+    expect(titles()).toContain('merged in')
+    warn.mockRestore()
   })
 
   it("opens with today's day at the top and future days above", async () => {

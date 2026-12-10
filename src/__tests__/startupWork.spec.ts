@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { afterFirstPage, holdStartupWork, startAppWide } from '../startupWork'
 
 const ready = { isReady: () => Promise.resolve() }
@@ -99,5 +99,27 @@ describe('startAppWide', () => {
     expect(escapeInClosedSelect()).toBe(1)
     second()
     expect(escapeInClosedSelect()).toBe(0)
+  })
+  it('startAppWide listens for merges; its stop closes the channel', () => {
+    const closed = vi.fn()
+    const added = vi.fn()
+    class Channel {
+      addEventListener = added
+      removeEventListener = vi.fn()
+      close = closed
+    }
+    vi.stubGlobal('BroadcastChannel', Channel)
+    try {
+      const first = startAppWide()
+      const second = startAppWide()
+      expect(added).toHaveBeenCalledTimes(2)
+      first()
+      first() // again: must not close the second's channel
+      expect(closed).not.toHaveBeenCalled()
+      second()
+      expect(closed).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -15,8 +15,7 @@ import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vu
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
-import { useBudgetsStore } from '@/stores/budgets'
-import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
+import { readAgainAfterSync } from '@/syncRefresh'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
@@ -66,19 +65,15 @@ const {
 // the live registry each time: saving the provider config rebuilds the
 // backend, and "Sync now" / availability follow it without a reload.
 // After a sync, and after one whose upload failed once its merge was in the
-// database (`afterSync`), the currency formats are read again: the merge may
-// have changed them. So are the budgets, when there are any (the merge may
-// have brought the first ones): the merge may have brought transactions and
-// rates, and the budget counts it settled are checked against them.
-const currencyFormats = useCurrencyFormatsStore()
-const budgets = useBudgetsStore()
+// database (`afterSync`), the stores are read again and the open Transactions
+// list re-reads (`readAgainAfterSync`, TXLIST-17.4): the merge may have brought
+// transactions, accounts, tags, currency formats and rates, and the budget
+// counts it settled are checked against them.
 const sync = useSyncSettings({
   db: getDatabase(),
   backend: getSyncBackend,
   onProviderConfigSaved: applyProviderConfig,
-  afterSync: async () => {
-    await Promise.all([currencyFormats.load(), budgets.loadIfAny()])
-  },
+  afterSync: readAgainAfterSync,
 })
 const backendAvailable = sync.backendAvailable
 

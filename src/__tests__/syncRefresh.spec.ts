@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAccountsStore } from '@/stores/accounts'
+import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
+import { useTagsStore } from '@/stores/tags'
+import { useTransactionsStore } from '@/stores/transactions'
+import { announceMerge, listenForMerges, readAgainAfterSync } from '../syncRefresh'
+
+// An in-memory BroadcastChannel: a post reaches every other open instance of
+// the name, never the poster, in a task of its own.
+class FakeChannel {
+  static open: FakeChannel[] = []
+  static created = 0
+  closed = false
+  private listeners = new Set<(event: MessageEvent) => void>()
+  constructor(public name: string) {
+    FakeChannel.open.push(this)
+    FakeChannel.created++
+  }
+  addEventListener(_type: string, fn: (event: MessageEvent) => void) {
+    this.listeners.add(fn)
+  }
+  removeEventListener(_type: string, fn: (event: MessageEvent) => void) {
+    this.listeners.delete(fn)
+  }
+  postMessage(data: unknown) {
+    if (this.closed) throw new Error('closed')
+    for (const other of FakeChannel.open) {
+      if (other === this || other.name !== this.name || other.closed) continue
+      setTimeout(() => other.listeners.forEach((fn) => fn({ data } as MessageEvent)), 0)
+    }
+  }
+  close() {
+    this.closed = true
+    FakeChannel.open = FakeChannel.open.filter((c) => c !== this)
+  }
+}
+
+const drain = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+describe('syncRefresh', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    FakeChannel.open = []
+    FakeChannel.created = 0
+    vi.stubGlobal('BroadcastChannel', FakeChannel)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('TXLIST-17.4 readAgainAfterSync bumps the revision and reads the stores again', async () => {
+    const accounts = vi.spyOn(useAccountsStore(), 'load').mockResolvedValue()
+    const tags = vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
+    const formats = vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    const budgets = await import('@/stores/budgets')
+    const loadBudgets = vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const transactions = useTransactionsStore()
+    const before = transactions.revision
+
+    await readAgainAfterSync()
+
+    expect(transactions.revision).toBe(before + 1)
+    expect(accounts).toHaveBeenCalledOnce()
+    expect(tags).toHaveBeenCalledOnce()
+    expect(formats).toHaveBeenCalledOnce()
+    expect(loadBudgets).toHaveBeenCalledOnce()
+  })
+
+  it('TXLIST-17.4 readAgainAfterSync reads the other stores when one fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(useAccountsStore(), 'load').mockRejectedValue(new Error('boom'))
+    const tags = vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    const budgets = await import('@/stores/budgets')
+    vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+
+    await readAgainAfterSync()
+
+    expect(tags).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it('TXLIST-17.4 a merge announced in one tab reads again in another', async () => {
+    const onMerge = vi.fn(async () => {})
+    const stop = listenForMerges(onMerge)
+    // The other tab: a channel of its own.
+    const otherTab = new FakeChannel('moneytracker-sync')
+
+    otherTab.postMessage({ merged: true })
+    await drain()
+
+    expect(onMerge).toHaveBeenCalledOnce()
+    stop()
+  })
+
+  it('TXLIST-17.4 a tab is not told about its own merge', async () => {
+    const onMerge = vi.fn(async () => {})
+    const stop = listenForMerges(onMerge)
+    announceMerge()
+    await drain()
+    expect(onMerge).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('TXLIST-17.4 announceMerge reaches the listener of another tab', async () => {
+    const heard = vi.fn()
+    const otherTab = new FakeChannel('moneytracker-sync')
+    otherTab.addEventListener('message', heard)
+    announceMerge()
+    await drain()
+    expect(heard).toHaveBeenCalledOnce()
+    expect(FakeChannel.open).toEqual([otherTab]) // the announcing channel is closed again
+  })
+
+  it('the message carries no data', async () => {
+    const heard = vi.fn()
+    const otherTab = new FakeChannel('moneytracker-sync')
+    otherTab.addEventListener('message', heard)
+    announceMerge()
+    await drain()
+    expect(heard.mock.calls[0]![0].data).toEqual({ merged: true })
+  })
+
+  it('listenForMerges does nothing without BroadcastChannel', () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    const stop = listenForMerges(async () => {})
+    expect(FakeChannel.created).toBe(0)
+    expect(() => stop()).not.toThrow()
+    expect(() => announceMerge()).not.toThrow()
+  })
+
+  it('its stop closes the channel, once, and a second listener keeps it open', async () => {
+    const first = listenForMerges(async () => {})
+    const onMerge = vi.fn(async () => {})
+    const second = listenForMerges(onMerge)
+    expect(FakeChannel.open).toHaveLength(1)
+    first()
+    first()
+    expect(FakeChannel.open).toHaveLength(1)
+    second()
+    expect(FakeChannel.open).toHaveLength(0)
+  })
+})
