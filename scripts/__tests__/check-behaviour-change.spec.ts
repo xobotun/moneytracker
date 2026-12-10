@@ -681,6 +681,12 @@ it(
 })
 
 describe('the move rule', { timeout: 30_000 }, () => {
+  it('a tagged test moved unchanged into a describe.skip of another file counts', () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    write(root, { 'src/a.spec.ts': A_WITHOUT_011, 'src/b.spec.ts': adding(true).replace("describe('adding'", "describe.skip('adding'") })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
   it('a tagged test whose copies sit in two other changed spec files is no move: it counts as deleted', () => {
     const root = repo({ 'src/a.spec.ts': A })
     write(root, {
