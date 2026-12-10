@@ -451,6 +451,72 @@ describe('the budget engine', () => {
     expect(totalOf(ownStart)).toBeNull()
   })
 
+  describe('GAUGE-12.1 a group total needs a shared named period', () => {
+    /** The budgets `members` in one shared group, each from 1 Oct, with a dinner in Lisbon and Porto. */
+    const totalOf = (members: [string, BudgetSettings][]) =>
+      compute({
+        tags: [...TAGS, tag('porto', { kind: 'journey' })],
+        budgets: members.map(([b]) => budget(b)),
+        budgetVersions: members.map(([b, s]) => version(b, '2026-10-01', s)),
+        arrangements: [
+          arrangementVersion('2026-01-01', {
+            groups: [
+              group(
+                'trips',
+                'shared',
+                { kind: 'shared' },
+                members.map(([b]) => b),
+              ),
+            ],
+            ungrouped: [],
+          }),
+        ],
+        transactions: [
+          spend('2026-11-03', 40, 'Restaurants', { journey_id: id('lisbon') }),
+          spend('2026-11-04', 25, 'Restaurants', { journey_id: id('porto') }),
+        ],
+      }).group_totals.get(id('trips'))
+
+    it('GAUGE-12.1 two budgets with no named period get no group total', () => {
+      // Two journeys, each budget with no period: both open-ended, alike in all else.
+      const trip = (journey: string) =>
+        settings({ rule: tagRule(journey), limit: EUR(1500), period_id: null })
+      expect(
+        totalOf([
+          ['lisbon', trip('lisbon')],
+          ['porto', trip('porto')],
+        ]),
+      ).toBeNull()
+    })
+
+    it('GAUGE-12.1 a named-period budget and one with none in the same group get no total', () => {
+      const monthly = settings({ rule: tagRule('lisbon'), limit: EUR(1500) })
+      const none = settings({ rule: tagRule('porto'), limit: EUR(1500), period_id: null })
+      expect(
+        totalOf([
+          ['lisbon', monthly],
+          ['porto', none],
+        ]),
+      ).toBeNull()
+      expect(
+        totalOf([
+          ['porto', none],
+          ['lisbon', monthly],
+        ]),
+      ).toBeNull()
+    })
+
+    it('GAUGE-12.1 two Calendar-month budgets still get one', () => {
+      const monthly = (journey: string) => settings({ rule: tagRule(journey), limit: EUR(1500) })
+      expect(
+        totalOf([
+          ['lisbon', monthly('lisbon')],
+          ['porto', monthly('porto')],
+        ])?.value,
+      ).toBe(65)
+    })
+  })
+
   it('adds up a group only like with like: one flow and limit kind, two budgets or more, no envelope', () => {
     const monthly = settings({ rule: tagRule('Restaurants'), limit: EUR(200) })
     const envelope = settings({ flow: 'nothing', limit: null, period_id: null, pace: 'off' })
@@ -1692,6 +1758,50 @@ describe('the budget engine', () => {
         transactions: [...months(1, 10), ...NOVEMBER.slice(1)],
       })
       expect(suggestionOf(ten, FOOD, null)?.periods).toBe(6)
+    })
+
+    it('GAUGE-17.3 an older complete period takes the place of one lacking a rate', () => {
+      // Seven complete months, April to October; October's tenge have no rate to EUR.
+      const months: [string, number][] = [
+        ['2026-04-10', 400],
+        ['2026-05-10', 500],
+        ['2026-06-10', 520],
+        ['2026-07-10', 480],
+        ['2026-08-10', 560],
+        ['2026-09-10', 600],
+        ['2026-10-10', 900],
+      ]
+      const s = snapshot({
+        tags: TAGS,
+        transactions: [...months.map(([d, u]) => spend(d, u, 'Food')), spendKzt('2026-10-12', 5000)],
+      })
+      // April to September: 400, 480, 500, 520, 560, 600; the median 510.
+      // (Without April the five left would give 520; October counted at its
+      // partial 900 € instead of April, 540.)
+      expect(suggestionOf(s, FOOD, null)).toEqual({ value: 510, periods: 6 })
+    })
+
+    it('GAUGE-17.3 with fewer than six complete periods holding a rate, the median takes those it has', () => {
+      // Four complete months (July to October), the newest lacking a rate: three count.
+      const months: [string, number][] = [
+        ['2026-07-10', 300],
+        ['2026-08-10', 500],
+        ['2026-09-10', 400],
+        ['2026-10-10', 900],
+      ]
+      const s = snapshot({
+        tags: TAGS,
+        transactions: [...months.map(([d, u]) => spend(d, u, 'Food')), spendKzt('2026-10-12', 5000)],
+      })
+      expect(suggestionOf(s, FOOD, null)).toEqual({ value: 400, periods: 3 })
+    })
+
+    it('GAUGE-17.3 when no complete period has a rate there is no suggestion', () => {
+      const s = snapshot({
+        tags: TAGS,
+        transactions: [spendKzt('2026-09-10', 5000), spendKzt('2026-10-12', 5000)],
+      })
+      expect(suggestionOf(s, FOOD, null)).toBeNull()
     })
 
     it("counts whole periods of the named period, not a budget's first one cut short", () => {
