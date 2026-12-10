@@ -169,6 +169,82 @@ function keepsLines(oldText, newText) {
 }
 
 /**
+ * Options that change no expectation (the manager's ruling, wave 4): a test's or a describe's
+ * `timeout`, `retry` and `repeats`, and `retries` in Playwright's `test.describe.configure(…)`. A
+ * number argument is Vitest's timeout. Any other option (`skip`, `todo`, `only`, `fails`,
+ * `concurrent`, `sequential`, `shuffle`, Playwright's `tag` and `mode` …) and a spread count.
+ */
+const FREE_OPTIONS = new Set(['timeout', 'retry', 'repeats', 'retries'])
+/** Property names after which a call returns the runner: its arguments are no options. */
+const MAKERS = new Set(['each', 'for', 'skipIf', 'runIf'])
+
+/**
+ * An options argument without the options that change no expectation: null when none is left,
+ * else its text (an object literal with only its other properties).
+ * @param {ts.Expression} arg
+ * @param {ts.SourceFile} sf
+ * @returns {string | null}
+ */
+function countedOptions(arg, sf) {
+  if (ts.isNumericLiteral(arg)) return null
+  if (!ts.isObjectLiteralExpression(arg)) return arg.getText(sf)
+  /** @param {ts.ObjectLiteralElementLike} p */
+  const free = (p) =>
+    (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+    (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) &&
+    FREE_OPTIONS.has(p.name.text)
+  const kept = arg.properties.filter((p) => !free(p))
+  if (kept.length === 0) return null
+  return kept.length === arg.properties.length ? arg.getText(sf) : `{ ${kept.map((p) => p.getText(sf)).join(', ')} }`
+}
+
+/**
+ * The first statement of a snippet when it is a call.
+ * @param {string} text
+ * @returns {{ call: ts.CallExpression, sf: ts.SourceFile } | null}
+ */
+function callIn(text) {
+  const sf = ts.createSourceFile('call.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const first = sf.statements[0]
+  return first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) ? { call: first.expression, sf } : null
+}
+
+/**
+ * A describe header without the options that change no expectation: `describe({ timeout: 10 })`
+ * is `describe`. A header whose last call makes a runner (`describe.each(table)`,
+ * `describe.skipIf(c)`) holds no options and stays.
+ * @param {string} header
+ * @returns {string}
+ */
+function countedHeader(header) {
+  const found = callIn(header)
+  if (!found) return header
+  const { call, sf } = found
+  if (ts.isPropertyAccessExpression(call.expression) && MAKERS.has(call.expression.name.text)) return header
+  const kept = call.arguments.map((a) => countedOptions(a, sf)).filter((t) => t !== null)
+  const callee = call.expression.getText(sf)
+  return kept.length > 0 ? `${callee}(${kept.join(', ')})` : callee
+}
+
+/**
+ * A Playwright annotation as it counts: null for `test.slow(…)` (a timeout only) and for a
+ * `test.describe.configure(…)` with only `timeout` and `retries`; else the call with its other
+ * options.
+ * @param {string} text
+ * @returns {string | null}
+ */
+function countedAnnotation(text) {
+  const found = callIn(text)
+  if (!found || !ts.isPropertyAccessExpression(found.call.expression)) return text
+  const { call, sf } = found
+  const name = /** @type {ts.PropertyAccessExpression} */ (call.expression).name.text
+  if (name === 'slow') return null
+  if (name !== 'configure') return text
+  const kept = call.arguments.map((a) => countedOptions(a, sf)).filter((t) => t !== null)
+  return kept.length > 0 ? `${call.expression.getText(sf)}(${kept.join(', ')})` : null
+}
+
+/**
  * A test call split into its callback's body, the rows of its `.each`/`.for` table when that is an
  * array literal (each row's token key), and the rest (the callee, title and options, with the body
  * replaced by `{}` and the table by `[]`). The callback is the call's last function argument; with
@@ -199,6 +275,16 @@ export function splitBody(text) {
     cuts.push({ start: table.getStart(sf), end: table.getEnd(), with: '[]' })
   }
   const fn = call ? [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a)) : undefined
+  // Its options (the arguments after the title, besides the callback) without those that change
+  // no expectation; an argument with none left goes with the comma before it.
+  const args = call ? call.arguments : []
+  for (let i = 1; i < args.length; i++) {
+    const arg = /** @type {ts.Expression} */ (args[i])
+    if (arg === fn) continue
+    const kept = countedOptions(arg, sf)
+    if (kept === null) cuts.push({ start: /** @type {ts.Expression} */ (args[i - 1]).getEnd(), end: arg.getEnd(), with: '' })
+    else if (kept !== arg.getText(sf)) cuts.push({ start: arg.getStart(sf), end: arg.getEnd(), with: kept })
+  }
   let body = ''
   let skips = 0
   if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
@@ -276,7 +362,10 @@ function keepsRows(oldRows, newRows) {
 const PLAIN_DESCRIBES = new Set(['describe', 'test.describe'])
 
 /** @param {TestEntry} t @returns {string[]} */
-const effectiveHeaders = (t) => t.headers.filter((h) => !PLAIN_DESCRIBES.has(h))
+const effectiveHeaders = (t) => t.headers.map(countedHeader).filter((h) => !PLAIN_DESCRIBES.has(h))
+
+/** @param {TestEntry} t @returns {string[]} its annotations that count (`countedAnnotation`) */
+const effectiveAnnotations = (t) => t.annotations.map(countedAnnotation).filter((a) => a !== null)
 
 /** @param {string[]} texts @returns {string} the token keys of some snippets, as one key */
 const keysOf = (texts) => texts.map(tokenKey).join('\u0002')
@@ -480,8 +569,10 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     }
     // Playwright's title-less `test.skip(…)`, `test.use(…)` … of its file and describes, added,
     // changed or removed.
-    if (keysOf(c.test.annotations) !== keysOf(match.annotations)) {
-      count('modified', `${shown(c.test.annotations, 'none')} → ${shown(match.annotations, 'none')}`)
+    const oldNotes = effectiveAnnotations(c.test)
+    const newNotes = effectiveAnnotations(match)
+    if (keysOf(oldNotes) !== keysOf(newNotes)) {
+      count('modified', `${shown(oldNotes, 'none')} → ${shown(newNotes, 'none')}`)
       continue
     }
     const oldHooks = (before.get(c.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, c.test.describe))

@@ -888,7 +888,7 @@ test('THG-01.5 opens the settings', async ({ page }) => {
     write(use, { 'e2e/pw.spec.ts': PW.replace(IMPORT, `${IMPORT}\ntest.use({ viewport: { width: 400, height: 800 } })\n`) })
     expectNeeds(use, ALL, 'modified')
     const configure = repo({ 'e2e/pw.spec.ts': PW })
-    write(configure, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${GROUP}  test.describe.configure({ retries: 2 })\n`) })
+    write(configure, { 'e2e/pw.spec.ts': PW.replace(GROUP, `${GROUP}  test.describe.configure({ mode: 'serial', retries: 2 })\n`) })
     expectNeeds(configure, ['THG-01.1', 'THG-01.2'], 'modified')
   })
 
@@ -956,5 +956,92 @@ describe('IDs added while the body changes', { timeout: 30_000 }, () => {
       'src/a.spec.ts': A.replace(TITLE, "'THG-01.1 THG-01.4 sums two numbers'").replace('    expect(sum).toBe(3)\n', '    expect(sum).toBe(3)\n    expect(sum).toBeGreaterThan(2)\n'),
     })
     expectNeeds(reworded, ['THG-01.1'], 'deleted')
+  })
+})
+
+// The manager's ruling (wave 4): an option that changes no expectation (`timeout`, `retry`,
+// `repeats`; Playwright's `retries` and `test.slow()`) needs no record, on a describe or on a tagged
+// test; one that disables or changes what runs still does.
+describe('options that change no expectation', { timeout: 30_000 }, () => {
+  const HALVING = "describe('halving', () => {"
+  const ADDING = "it('THG-01.1 adds two numbers', () => {"
+
+  it("row 42: a describe's timeout, retry or repeats, added or changed, does not count", () => {
+    for (const header of [
+      "describe('halving', { timeout: 20_000 }, () => {",
+      "describe('halving', { retry: 2, repeats: 3 }, () => {",
+    ]) {
+      const root = repo({ 'src/a.spec.ts': A })
+      write(root, { 'src/a.spec.ts': A.replace(HALVING, header) })
+      expectNoCount(root)
+    }
+    // Vitest's timeout as a number after the callback.
+    const number = repo({ 'src/a.spec.ts': A })
+    write(number, { 'src/a.spec.ts': A.replace(/\}\)\n$/, '}, 20_000)\n') })
+    expectNoCount(number)
+    const timed = A.replace(HALVING, "describe('halving', { timeout: 10_000 }, () => {")
+    const changed = repo({ 'src/a.spec.ts': timed })
+    write(changed, { 'src/a.spec.ts': timed.replace('10_000', '20_000') })
+    expectNoCount(changed)
+  })
+
+  it("row 43: a tagged test's own timeout, retry or repeats, added or changed, does not count", () => {
+    for (const call of ["it('THG-01.1 adds two numbers', { timeout: 5000 }, () => {", "it('THG-01.1 adds two numbers', { retry: 2, repeats: 1 }, () => {"]) {
+      const root = repo({ 'src/a.spec.ts': A })
+      write(root, { 'src/a.spec.ts': A.replace(ADDING, call) })
+      expectNoCount(root)
+    }
+    const number = repo({ 'src/a.spec.ts': A })
+    write(number, { 'src/a.spec.ts': A.replace('    expect(sum).toBe(3)\n  })\n', '    expect(sum).toBe(3)\n  }, 5000)\n') })
+    expectNoCount(number)
+    const opts = `import { expect, it } from 'vitest'
+
+it(
+  'THG-01.1 adds two numbers',
+  {
+    timeout: 1000,
+  },
+  () => {
+    expect(1 + 2).toBe(3)
+  },
+)
+`
+    const changed = repo({ 'src/opts.spec.ts': opts })
+    write(changed, { 'src/opts.spec.ts': opts.replace('    timeout: 1000,\n', '    timeout: 2000,\n    retry: 3,\n') })
+    expectNoCount(changed)
+  })
+
+  const COUNTED = ['skip: true', 'todo: true', 'only: true', 'fails: true', 'concurrent: true', 'sequential: true', '...slow']
+
+  it("skip, todo, only, fails, concurrent, sequential or a spread in a describe's options counts, beside a timeout too", () => {
+    for (const key of COUNTED) {
+      const root = repo({ 'src/a.spec.ts': A })
+      write(root, { 'src/a.spec.ts': A.replace(HALVING, `describe('halving', { timeout: 20_000, ${key} }, () => {`) })
+      expectNeeds(root, ['THG-01.5'], 'modified')
+    }
+  })
+
+  it("skip, todo, only, fails, concurrent, sequential or a spread in a tagged test's options counts, beside a timeout too", () => {
+    for (const key of COUNTED) {
+      const root = repo({ 'src/a.spec.ts': A })
+      write(root, { 'src/a.spec.ts': A.replace(ADDING, `it('THG-01.1 adds two numbers', { timeout: 5000, ${key} }, () => {`) })
+      expectNeeds(root, ['THG-01.1'], 'modified')
+    }
+  })
+
+  it("Playwright's test.slow() and a describe.configure with only timeout or retries do not count", () => {
+    const pw = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+  })
+})
+`
+    for (const call of ['test.slow()', 'test.describe.configure({ timeout: 20_000, retries: 2 })']) {
+      const root = repo({ 'e2e/pw.spec.ts': pw })
+      write(root, { 'e2e/pw.spec.ts': pw.replace("test.describe('group', () => {\n", `test.describe('group', () => {\n  ${call}\n`) })
+      expectNoCount(root)
+    }
   })
 })
