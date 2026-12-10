@@ -150,6 +150,17 @@ describe('installSelectEscape', () => {
     expect(w.emitted('closed')).toHaveLength(1)
   })
 
+  it('APP-08.5 a stop that already ran does not remove a later install', async () => {
+    const w = await mountHost()
+    const first = stop!
+    first()
+    stop = installSelectEscape()
+    first() // the old stop again: the new install must stay
+    pressEscape(combobox('inside'))
+    await settle()
+    expect(w.emitted('closed')).toHaveLength(1)
+  })
+
   it('APP-08.5 each document has its own install', () => {
     const other = document.implementation.createHTMLDocument('other')
     const stopOther = installSelectEscape(other)
