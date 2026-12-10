@@ -726,6 +726,36 @@ describe('ImportView', () => {
     w.unmount()
   })
 
+  it('STAGE-16.8 STAGE-16.7 the result screen\'s Undo, with one of two files removed, keeps the note on the page', async () => {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+    const a = await h.drop(csv(cardPayment('Lidl', '2026-11-01 08:00:00', '-1.00')), 'a.csv')
+    await h.store.answerPart(a.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const b = await h.drop(csv(cardPayment('Lidl', '2026-11-02 08:00:00', '-2.00')), 'b.csv')
+    await h.store.answerPart(b.id, CURRENT_PART, { account_id: h.ids.revolut })
+    h.tick()
+    await h.store.importAllAsIs()
+    await h.store.removeFile(a.id)
+    const w = await h.mount(ImportView)
+    await settle()
+    await click('Undo this import')
+    await settle()
+    // The line of the file that is still here came back: the review is not empty.
+    expect(h.store.staged).toHaveLength(1)
+    expect(h.store.undoError).toContain('1 line could not be put back')
+    expect(pageText()).toContain('1 line could not be put back into the review')
+    expect(pageText()).toContain('drop that file again to review its line')
+    // The next action takes the note away.
+    await h.store.discard()
+    await settle()
+    expect(pageText()).not.toContain('could not be put back')
+    w.unmount()
+  })
+
   it('a failed Import is said once, in the action bar', async () => {
     await h.month()
     await inReview()

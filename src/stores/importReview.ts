@@ -2652,24 +2652,25 @@ export const useImportStore = defineStore('import', () => {
       // The marks stay: the lines named as changed or refused were never written, so Undo puts
       // none of them back (a line written or leaving staging leaves its mark: `commit`, `holdReview`).
       takenTwice.value = null
+      // Said after the review is read again: the page drops a note when the phase moves, and the
+      // restored lines moving it from empty to review must not take the note this Undo makes.
+      let note: string | null = null
       if (outcome.stagingError !== null) {
-        say(
-          `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`,
-          true,
-        )
+        note = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
       } else {
         // A file removed since cannot come back without its bytes: its lines stay out of the
         // review (`restoreIn`), which is said instead of left unnoticed.
         const onDevice = new Set((await staging().files()).map((f) => f.id as string))
         const gone = outcome.undone.lines.filter((l) => !onDevice.has(l.file_id)).length
         if (gone > 0) {
-          say(
-            `The import is undone, but ${gone} ${gone === 1 ? 'line' : 'lines'} could not be put back into the review, since ${gone === 1 ? 'its file was' : 'their files were'} removed: drop ${gone === 1 ? 'it' : 'them'} again to review ${gone === 1 ? 'it' : 'them'}.`,
-            true,
-          )
+          note = `The import is undone, but ${gone} ${gone === 1 ? 'line' : 'lines'} could not be put back into the review, since ${gone === 1 ? 'its file was' : 'their files were'} removed: drop ${gone === 1 ? 'that file' : 'those files'} again to review ${gone === 1 ? 'its' : 'their'} ${gone === 1 ? 'line' : 'lines'}.`
         }
       }
-      await refreshAll()
+      try {
+        await refreshAll()
+      } finally {
+        if (note !== null) say(note, true)
+      }
     })
   }
 
