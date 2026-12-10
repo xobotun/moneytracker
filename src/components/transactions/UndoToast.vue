@@ -65,8 +65,9 @@ const PT = {
     role: 'status',
     'aria-live': 'polite',
     'aria-atomic': 'false',
-    // Its own taps, in a row that lets them through to the list; Message passes no class on.
-    class: 'pointer-events-auto min-w-0 shadow-lg',
+    // Its own taps, in a row that lets them through to the list; Message passes no class on. It fills
+    // its slot, so toasts stacked in a column share the width of the widest (the newest, with the key).
+    class: 'pointer-events-auto w-full min-w-0 shadow-lg',
   },
   content: { class: 'py-1! pr-2!' },
 }

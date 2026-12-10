@@ -31,6 +31,7 @@ import { formatMoney } from '@/format/currency'
 import { useAccountsStore } from '@/stores/accounts'
 import { formatShortDate } from '@/format/date'
 import { addDays, todayLocal } from '@/money/dates'
+import { dayIn } from '@/test-utils/zones'
 import { RateService } from '@/money/rateService'
 import { PAGE_BAR } from '@/components/pageBar'
 import { ref } from 'vue'
@@ -615,7 +616,32 @@ describe('TransactionsView', () => {
     expect(openingScrolls()).toEqual([])
   })
 
-  it('TZ-04.1 unfolds and folds the Later rows in place, keeping the focus', async () => {
+  it("TZ-04.1 'today' is the device's date, not UTC's: its day is Today, the day after sits under Later", async () => {
+    // Half past eleven in the evening in UTC: past midnight in the zones ahead of it (Berlin,
+    // Tbilisi, Kiritimati), still the same evening in the zones behind (New York, Pago Pago). The
+    // device's date comes from the run's own zone, whichever it is.
+    const at = new Date('2026-11-14T23:30:00Z')
+    const device = dayIn(undefined, at)
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(device, -1), 300, food)
+    await add(eur, 'EUR', device, 200, food)
+    await add(eur, 'EUR', addDays(device, 1), 100, food)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(at)
+      await mountView('', scroller())
+      expect(shownDays()).toEqual([device, addDays(device, -1)])
+      expect(daySection(device)!.textContent).toContain('Today')
+      expect(daySection(addDays(device, -1))!.textContent).toContain('Yesterday')
+      expect(barText()).toContain('Future transactions · 1')
+      expect(barText()).toContain(formatShortDate(addDays(device, 1), device))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('TZ-04.2 unfolds and folds the Later rows in place, keeping the focus', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     await add(eur, 'EUR', addDays(today, -1), 300, food)

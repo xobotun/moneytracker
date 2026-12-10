@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
 import InputText from 'primevue/inputtext'
@@ -88,10 +88,15 @@ const pickId = computed(() => `${props.inputId}-pick`)
 const phone = useIsPhone()
 const pickName = computed(() => props.pickLabel ?? 'Pick a date')
 
-/** The day as the DatePicker holds it: a Date at local midnight. */
+/**
+ * The day as the DatePicker holds it: a Date at local midnight. The text typed so far counts once
+ * it reads as a whole ISO day, committed or not, so the calendar opens on that day's month; else
+ * the model's day.
+ */
 const pickerDate = computed(() => {
-  if (props.modelValue === null) return null
-  const [y, m, d] = props.modelValue.split('-').map(Number)
+  const day = parseDateInput(text.value) ?? props.modelValue
+  if (day === null) return null
+  const [y, m, d] = day.split('-').map(Number)
   return new Date(y!, m! - 1, d!)
 })
 
@@ -130,6 +135,15 @@ async function pick(value: unknown): Promise<void> {
   await nextTick()
   document.getElementById(phone.value ? pickId.value : props.inputId)?.focus()
 }
+
+/**
+ * PrimeVue's Popover binds a `keydown` listener on the document once its panel has entered, and
+ * does not unbind it when it unmounts open: its own unbinding is called here.
+ */
+onBeforeUnmount(() => {
+  const popover = calendar.value as unknown as { unbindDocumentKeyDownListener?: () => void } | null
+  popover?.unbindDocumentKeyDownListener?.()
+})
 
 defineExpose({ commit: () => commit() })
 </script>

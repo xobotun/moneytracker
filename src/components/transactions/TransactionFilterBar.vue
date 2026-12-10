@@ -166,10 +166,12 @@ function onPanel(open: boolean) {
     cancelled = false
     userClosing = false
     document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('click', onKeyboardClick, true)
     emit('panel', true)
     return
   }
   document.removeEventListener('pointerdown', onPointerDown, true)
+  document.removeEventListener('click', onKeyboardClick, true)
   // The calendar goes with the panel, whichever way this closed (a wheel over the list, a toast
   // ending): its own `hide` never comes when its panel is taken away.
   calendarOpen.value = false
@@ -190,11 +192,21 @@ function onPanel(open: boolean) {
 let userClosing = false
 /** Whether the panel is being closed by Enter or a pick, which take the typed day. */
 let taking = false
+const INSIDE = '[role="dialog"][aria-label="Filters"], .p-popover, .p-datepicker-panel'
 function onPointerDown(event: Event) {
   const target = event.target
   if (!(target instanceof Element)) return
-  if (target.closest('[role="dialog"][aria-label="Filters"], .p-popover, .p-datepicker-panel')) return
+  if (target.closest(INSIDE)) return
   userClosing = true
+}
+/**
+ * A keyboard close: Shift+Tab to the Filter button and Enter (or Space) is a click with no pointer
+ * (`detail` 0), which `onPointerDown` never hears. A click outside the panel that way closes it as
+ * a tap does, so the reader closed it and a typed day is taken.
+ */
+function onKeyboardClick(event: MouseEvent) {
+  if (event.detail !== 0) return
+  onPointerDown(event)
 }
 
 /** Escape closed the panel: a day typed and not yet taken goes with it (Enter, or a tap outside, takes it). */
@@ -238,6 +250,7 @@ watch(calendarOpen, (open) => {
 onBeforeUnmount(() => {
   removeCalendarKeydown()
   document.removeEventListener('pointerdown', onPointerDown, true)
+  document.removeEventListener('click', onKeyboardClick, true)
 })
 /**
  * `DateInput` commits a day on Enter, on blur or by a pick in its calendar, never while it is
