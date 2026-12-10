@@ -405,7 +405,12 @@ describe('check-behaviour-change', { timeout: 30_000 }, () => {
 
   it('row 26: a changed spec file that does not parse fails, naming the file, with no stack trace', () => {
     const root = repo({ 'src/a.spec.ts': A })
-    write(root, { 'src/a.spec.ts': A.replace('expect(10 / 2).toBe(5)', 'expect(10 / 2).toBe(5') })
+    // A stray bracket after the last describe: every test still reads as before, so only the
+    // parse error can fail the check.
+    write(root, { 'src/a.spec.ts': `${A})\n` })
+    const r = check(root)
+    expect(r.status).toBe('failed')
+    expect(r.changed).toEqual([])
     const run = cli(root)
     expect(run.status).toBe(1)
     expect(run.stdout).toMatch(/^src\/a\.spec\.ts:\d+: /m)

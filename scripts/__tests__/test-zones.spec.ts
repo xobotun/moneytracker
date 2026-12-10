@@ -142,6 +142,15 @@ describe('test-zones', () => {
     expect(run.stdout).toMatch(/No test files found|no-such-file/)
   }, 90_000)
 
+  it('runZones passes a run of files the config leaves out only with passWithNoTests (the --changed runs)', async () => {
+    // The live specs are excluded by vitest.config.ts: Vitest finds no test file to run.
+    const files = ['src/sync/__tests__/GitHubCsvBackend.live.spec.ts']
+    const [strict] = await runZones(files, ['UTC'])
+    const [lenient] = await runZones(files, ['UTC'], { passWithNoTests: true })
+    expect(strict.code).toBe(1)
+    expect(lenient.code, lenient.output).toBe(0)
+  }, 60_000)
+
   it('--changed runs only the zone-sensitive changed files', () => {
     // Failing files that must not run: one changed but not zone-sensitive, one zone-sensitive but
     // unchanged, one that spawns its own runs (ZONE_INDEPENDENT). The two that run pass.
