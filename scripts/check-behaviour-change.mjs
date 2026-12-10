@@ -16,26 +16,37 @@
 // counterpart is, in this order: the test with the same describe chain and title in the same file
 // (following git's renames); the one in exactly one other changed spec file (a move); a test of the
 // same file with the same tokens apart from its title whose IDs keep all the old ones (a retitle, which
-// does not count). With no counterpart it counts as deleted (or retitled, when a test with its tokens
-// lost an ID). With one, it does not count when the tokens match (TypeScript's tokens, from its parser:
+// does not count); a test of the same file and describe chain whose title is the same once the IDs at
+// its start are removed and whose IDs keep all the old ones (IDs added while the body changed). With no
+// counterpart it counts as deleted (or retitled, when a test with its tokens lost an ID). With one, it
+// does not count when the tokens apart from the title match (TypeScript's tokens, from its parser:
 // comments and layout skipped, a string literal by its value whatever its quotes, no semicolons, no
-// comma before a closing bracket), nor when everything outside its callback's body (the callee, title,
-// options) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
+// comma before a closing bracket), nor when everything outside its callback's body (the callee,
+// options; a `timeout`, `retry` or `repeats` option, or a number argument, is left out as it changes
+// no expectation) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
 // (rows added are new checks), and the body's old trimmed lines are a subsequence of the new ones with
 // no added line starting with `return` and no skip call added (`test.skip(…)`, `test.fixme()`,
 // `test.fail()`, `test.info().skip()`, `<parameter>.skip()` such as Vitest's `ctx.skip()` or
 // Playwright's `testInfo.skip()`, a destructured `skip()`); else it counts as modified. It also counts as
 // modified when the headers of its enclosing describes change (`describe` → `describe.skip`, `.todo`,
-// `.skipIf(…)`, `.each(…)`, an options argument; a plain `describe` added or removed around it does
-// not count): disabling a tagged test is a change too. A hook (`beforeEach`, `beforeAll`,
-// `afterEach`, `afterAll`) of a describe holding the test, or of the file's top level, counts for it when
-// no hook of the same name that applies to the counterpart keeps all its old lines.
+// `.skipIf(…)`, `.each(…)`, an options argument other than `timeout`, `retry`, `repeats`;
+// `test.describe` → `test.describe.skip`, `.fixme`, `.serial`; a plain `describe` or `test.describe`
+// added or removed around it does not count), and when Playwright's title-less annotations of its file
+// and enclosing describes change (`test.skip()`, `test.skip(condition, …)`, `test.fixme()`, `test.fail()`,
+// `test.use(…)`, `test.describe.configure(…)` but for its `timeout` and `retries`, added, changed or
+// removed; `test.slow()` does not count): disabling a tagged test is a change too. A
+// hook (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`, Vitest's or Playwright's `test.beforeEach`
+// …) of a describe holding the test, or of the file's top level, counts for it when no hook of the same
+// name that applies to the counterpart keeps all its old lines (its timeout left out: Vitest's number
+// argument, Playwright's `test.setTimeout(…)`, `testInfo.setTimeout(…)`, `test.slow()` in it), or when
+// the hooks that apply to it hold more skip calls than before. `test.step(…)` is part of its test, and a call of a local function named
+// `it` or `test` is no test (`scripts/stories/testTitles.mjs` says whose calls are tests).
 //
 // It passes when every ID of every counted test is named in such a line; an ID the catalogue lacks is
 // a warning. A changed spec file that does not parse fails, naming the file. Exit 0 when skipped (no
 // spec file changed) or passed, 1 when failed, 2 on bad use.
 //
-// Known limit: only a test's own call, its describes' headers and the hooks above it are compared. Helpers and fixture files
+// Known limit: only a test's own call, its describes' headers and annotations and the hooks above it are compared. Helpers and fixture files
 // outside spec files are not traced (a changed seed value in
 // `src/components/budgets/__tests__/harness.ts` that changes what a tagged test means is not caught;
 // review must), nor are constants and helper functions elsewhere in a spec file, nor an `it.each` table
@@ -161,6 +172,82 @@ function keepsLines(oldText, newText) {
 }
 
 /**
+ * Options that change no expectation (the manager's ruling, wave 4): a test's or a describe's
+ * `timeout`, `retry` and `repeats`, and `retries` in Playwright's `test.describe.configure(…)`. A
+ * number argument is Vitest's timeout. Any other option (`skip`, `todo`, `only`, `fails`,
+ * `concurrent`, `sequential`, `shuffle`, Playwright's `tag` and `mode` …) and a spread count.
+ */
+const FREE_OPTIONS = new Set(['timeout', 'retry', 'repeats', 'retries'])
+/** Property names after which a call returns the runner: its arguments are no options. */
+const MAKERS = new Set(['each', 'for', 'skipIf', 'runIf'])
+
+/**
+ * An options argument without the options that change no expectation: null when none is left,
+ * else its text (an object literal with only its other properties).
+ * @param {ts.Expression} arg
+ * @param {ts.SourceFile} sf
+ * @returns {string | null}
+ */
+function countedOptions(arg, sf) {
+  if (ts.isNumericLiteral(arg)) return null
+  if (!ts.isObjectLiteralExpression(arg)) return arg.getText(sf)
+  /** @param {ts.ObjectLiteralElementLike} p */
+  const free = (p) =>
+    (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+    (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) &&
+    FREE_OPTIONS.has(p.name.text)
+  const kept = arg.properties.filter((p) => !free(p))
+  if (kept.length === 0) return null
+  return kept.length === arg.properties.length ? arg.getText(sf) : `{ ${kept.map((p) => p.getText(sf)).join(', ')} }`
+}
+
+/**
+ * The first statement of a snippet when it is a call.
+ * @param {string} text
+ * @returns {{ call: ts.CallExpression, sf: ts.SourceFile } | null}
+ */
+function callIn(text) {
+  const sf = ts.createSourceFile('call.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const first = sf.statements[0]
+  return first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) ? { call: first.expression, sf } : null
+}
+
+/**
+ * A describe header without the options that change no expectation: `describe({ timeout: 10 })`
+ * is `describe`. A header whose last call makes a runner (`describe.each(table)`,
+ * `describe.skipIf(c)`) holds no options and stays.
+ * @param {string} header
+ * @returns {string}
+ */
+function countedHeader(header) {
+  const found = callIn(header)
+  if (!found) return header
+  const { call, sf } = found
+  if (ts.isPropertyAccessExpression(call.expression) && MAKERS.has(call.expression.name.text)) return header
+  const kept = call.arguments.map((a) => countedOptions(a, sf)).filter((t) => t !== null)
+  const callee = call.expression.getText(sf)
+  return kept.length > 0 ? `${callee}(${kept.join(', ')})` : callee
+}
+
+/**
+ * A Playwright annotation as it counts: null for `test.slow(…)` (a timeout only) and for a
+ * `test.describe.configure(…)` with only `timeout` and `retries`; else the call with its other
+ * options.
+ * @param {string} text
+ * @returns {string | null}
+ */
+function countedAnnotation(text) {
+  const found = callIn(text)
+  if (!found || !ts.isPropertyAccessExpression(found.call.expression)) return text
+  const { call, sf } = found
+  const name = /** @type {ts.PropertyAccessExpression} */ (call.expression).name.text
+  if (name === 'slow') return null
+  if (name !== 'configure') return text
+  const kept = call.arguments.map((a) => countedOptions(a, sf)).filter((t) => t !== null)
+  return kept.length > 0 ? `${call.expression.getText(sf)}(${kept.join(', ')})` : null
+}
+
+/**
  * A test call split into its callback's body, the rows of its `.each`/`.for` table when that is an
  * array literal (each row's token key), and the rest (the callee, title and options, with the body
  * replaced by `{}` and the table by `[]`). The callback is the call's last function argument; with
@@ -191,6 +278,16 @@ export function splitBody(text) {
     cuts.push({ start: table.getStart(sf), end: table.getEnd(), with: '[]' })
   }
   const fn = call ? [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a)) : undefined
+  // Its options (the arguments after the title, besides the callback) without those that change
+  // no expectation; an argument with none left goes with the comma before it.
+  const args = call ? call.arguments : []
+  for (let i = 1; i < args.length; i++) {
+    const arg = /** @type {ts.Expression} */ (args[i])
+    if (arg === fn) continue
+    const kept = countedOptions(arg, sf)
+    if (kept === null) cuts.push({ start: /** @type {ts.Expression} */ (args[i - 1]).getEnd(), end: arg.getEnd(), with: '' })
+    else if (kept !== arg.getText(sf)) cuts.push({ start: arg.getStart(sf), end: arg.getEnd(), with: kept })
+  }
   let body = ''
   let skips = 0
   if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
@@ -206,6 +303,57 @@ export function splitBody(text) {
 }
 
 const SKIP_METHODS = new Set(['skip', 'fixme', 'fail'])
+
+/** Calls that set only a timeout, as Playwright does inside a hook (`test.setTimeout(…)`, `test.slow()`). */
+const TIMEOUT_METHODS = new Set(['setTimeout', 'slow'])
+
+/**
+ * A hook as it counts, without its timeout, which changes no expectation (the manager's ruling, wave
+ * 4): Vitest's number argument (`beforeEach(fn, 20_000)`), and the statements of its callback that
+ * call `setTimeout(…)` or `slow(…)` on `test`, `test.info()` or a parameter of the callback
+ * (Playwright's `test.setTimeout(30_000)`, `testInfo.setTimeout(…)`, `test.slow()`).
+ * @param {string} text a hook call
+ * @returns {string}
+ */
+function countedHook(text) {
+  const found = callIn(text)
+  if (!found) return text
+  const { call, sf } = found
+  /** @type {{ start: number, end: number }[]} */
+  const cuts = []
+  call.arguments.forEach((arg, i) => {
+    const before = call.arguments[i - 1]
+    if (before && ts.isNumericLiteral(arg)) cuts.push({ start: before.getEnd(), end: arg.getEnd() })
+  })
+  const fn = [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a))
+  if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
+    const owners = new Set(['test', 'it', 'test.info()'])
+    for (const p of fn.parameters) if (ts.isIdentifier(p.name)) owners.add(p.name.text)
+    /** @param {ts.Node} node */
+    const walk = (node) => {
+      if (ts.isExpressionStatement(node)) {
+        const e = ts.isAwaitExpression(node.expression) ? node.expression.expression : node.expression
+        if (
+          ts.isCallExpression(e) &&
+          ts.isPropertyAccessExpression(e.expression) &&
+          TIMEOUT_METHODS.has(e.expression.name.text) &&
+          owners.has(e.expression.expression.getText(sf))
+        ) {
+          cuts.push({ start: node.getStart(sf), end: node.getEnd() })
+          return
+        }
+      }
+      ts.forEachChild(node, walk)
+    }
+    walk(fn.body)
+  }
+  let out = text
+  for (const cut of cuts.sort((a, b) => b.start - a.start)) out = `${out.slice(0, cut.start)}${out.slice(cut.end)}`
+  return out
+}
+
+/** @param {HookEntry[]} hooks @returns {number} the skip calls in their callbacks (see `skipCalls`) */
+const skipsIn = (hooks) => hooks.reduce((n, h) => n + splitBody(h.text).skips, 0)
 
 /**
  * The calls in a test callback's body that skip the test (or mark it as failing) from inside it:
@@ -261,11 +409,23 @@ function keepsRows(oldRows, newRows) {
   return true
 }
 
-/** A plain `describe` header: adding or removing one around a test changes nothing it runs. */
-const PLAIN_DESCRIBE = 'describe'
+/** Plain describe headers (Vitest's, Playwright's): adding or removing one around a test changes nothing it runs. */
+const PLAIN_DESCRIBES = new Set(['describe', 'test.describe'])
 
 /** @param {TestEntry} t @returns {string[]} */
-const effectiveHeaders = (t) => t.headers.filter((h) => h !== PLAIN_DESCRIBE)
+const effectiveHeaders = (t) => t.headers.map(countedHeader).filter((h) => !PLAIN_DESCRIBES.has(h))
+
+/** @param {TestEntry} t @returns {string[]} its annotations that count (`countedAnnotation`) */
+const effectiveAnnotations = (t) => t.annotations.map(countedAnnotation).filter((a) => a !== null)
+
+/** @param {string[]} texts @returns {string} the token keys of some snippets, as one key */
+const keysOf = (texts) => texts.map(tokenKey).join('\u0002')
+
+/** @param {string[]} texts @param {string} none @returns {string} some snippets on one line each, for a report */
+const shown = (texts, none) => texts.map((t) => t.replace(/\s+/g, ' ')).join('; ') || none
+
+/** @param {TestEntry} t @returns {string} its title without the IDs at its start */
+const bareTitle = (t) => (t.ids.length > 0 ? t.title.slice(t.ids.join(' ').length).replace(/^ /, '') : t.title)
 
 /** @param {string[]} chain @param {string} title */
 const testKey = (chain, title) => JSON.stringify([...chain, title])
@@ -347,7 +507,7 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     return k
   }
 
-  /** @type {{ test: TestEntry, file: string, target: string, match: TestEntry | null, how: 'same' | 'moved' | 'retitled' | null }[]} */
+  /** @type {{ test: TestEntry, file: string, target: string, match: TestEntry | null, how: 'same' | 'moved' | 'retitled' | 'tagged' | null }[]} */
   const checked = []
   for (const [file, read] of before)
     for (const test of read.tests)
@@ -399,6 +559,20 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       taken.add(m)
     }
   }
+  // 4. IDs added while the body changed: the same file and describe chain, the same title once the
+  //    IDs at its start are removed, and all the old IDs kept. It is compared below like any other.
+  for (const c of checked) {
+    if (c.match) continue
+    const key = testKey(c.test.describe, bareTitle(c.test))
+    const m = after
+      .get(c.target)
+      ?.tests.find((t) => !taken.has(t) && testKey(t.describe, bareTitle(t)) === key && c.test.ids.every((id) => t.ids.includes(id)))
+    if (m) {
+      c.match = m
+      c.how = 'tagged'
+      taken.add(m)
+    }
+  }
 
   for (const c of checked) {
     /** @param {ChangeKind} kind @param {string | null} [detail] */
@@ -419,11 +593,15 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       count(lostAnId ? 'retitled' : 'deleted')
       continue
     }
-    if (c.how !== 'retitled' && match.text !== c.test.text && tokenKey(match.text) !== tokenKey(c.test.text)) {
+    // Compared without their titles, which pass 1 and 2 matched and pass 3 and 4 allow to differ.
+    const oldText = c.test.textWithoutTitle
+    const newText = match.textWithoutTitle
+    if (c.how !== 'retitled' && newText !== oldText && tokenKey(newText) !== tokenKey(oldText)) {
       // Lines added count as no change only inside the callback's body, and rows only added to an
-      // `.each` table; elsewhere (options) any change counts, so `skip: true` on a line of its own does.
-      const old = splitBody(c.test.text)
-      const now = splitBody(match.text)
+      // `.each` table; elsewhere (options) any change counts, so `skip: true` on a line of its own does,
+      // except a `timeout`, `retry` or `repeats` option, which `splitBody` leaves out.
+      const old = splitBody(oldText)
+      const now = splitBody(newText)
       const kept = tokenKey(old.rest) === tokenKey(now.rest) && keepsRows(old.rows, now.rows)
       const added = kept ? addedLines(old.body, now.body) : null
       if (added === null || added.some((l) => /^return(?![\w$])/.test(l))) {
@@ -437,19 +615,37 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     }
     const oldHeaders = effectiveHeaders(c.test)
     const newHeaders = effectiveHeaders(match)
-    if (oldHeaders.map(tokenKey).join('\u0002') !== newHeaders.map(tokenKey).join('\u0002')) {
-      count('modified', `${oldHeaders.join(' > ') || PLAIN_DESCRIBE} → ${newHeaders.join(' > ') || PLAIN_DESCRIBE}`)
+    if (keysOf(oldHeaders) !== keysOf(newHeaders)) {
+      count('modified', `${oldHeaders.join(' > ') || 'describe'} → ${newHeaders.join(' > ') || 'describe'}`)
+      continue
+    }
+    // Playwright's title-less `test.skip(…)`, `test.use(…)` … of its file and describes, added,
+    // changed or removed.
+    const oldNotes = effectiveAnnotations(c.test)
+    const newNotes = effectiveAnnotations(match)
+    if (keysOf(oldNotes) !== keysOf(newNotes)) {
+      count('modified', `${shown(oldNotes, 'none')} → ${shown(newNotes, 'none')}`)
       continue
     }
     const oldHooks = (before.get(c.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, c.test.describe))
     const newHooks = (after.get(match.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, match.describe))
-    const lost = oldHooks.find(
-      (h) =>
-        !newHooks.some(
-          (n) => n.name === h.name && (n.text === h.text || keepsLines(h.text, n.text) || tokenKey(n.text) === tokenKey(h.text)),
-        ),
-    )
+    /** @type {Map<HookEntry, string>} */
+    const hookTexts = new Map()
+    /** @param {HookEntry} h */
+    const hookText = (h) => {
+      let t = hookTexts.get(h)
+      if (t === undefined) hookTexts.set(h, (t = countedHook(h.text)))
+      return t
+    }
+    const lost = oldHooks.find((h) => {
+      const old = hookText(h)
+      return !newHooks.some((n) => {
+        const now = hookText(n)
+        return n.name === h.name && (now === old || keepsLines(old, now) || tokenKey(now) === tokenKey(old))
+      })
+    })
     if (lost) count('hook', `${lost.name} at ${c.file}:${lost.startLine}`)
+    else if (skipsIn(newHooks) > skipsIn(oldHooks)) count('hook', 'a skip call added in a hook')
   }
 
   const { named, malformed } = readRecords([...branchMessages(root, mode, base), ...[trailers].flat()])

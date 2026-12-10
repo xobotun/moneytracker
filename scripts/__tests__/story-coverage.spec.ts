@@ -176,4 +176,29 @@ describe('story-coverage', () => {
     expect(thg.named.map((r) => r.id)).toEqual(['THG-01.1', 'THG-01.2'])
     expect(c.specFiles).toBe(1)
   })
+
+  // R1a (seam review R1): only tests count; Playwright's describes, steps, hooks and in-body
+  // annotations are none, nor is a local function named test.
+  it("counts no test.describe, test.step or hook title, no in-body test.fail() and no local function named test", () => {
+    const c = coverage(
+      repo({
+        'e2e/p.spec.ts': `import { expect, test } from './helpers'
+
+test.describe('THG-01.2 a group', () => {
+  test.beforeEach('THG-01.5 a hook', async () => {})
+  test('THG-01.1 a test', async ({ page }) => {
+    test.fail()
+    await test.step('THG-01.3 a step', async () => {
+      await expect(page).toHaveTitle(/Money/)
+    })
+  })
+})
+`,
+        'src/l.spec.ts': `function test(name: string, run: () => void) {\n  run()\n}\ntest('OTH-01.1 a helper call', () => {})\n`,
+      }),
+    )
+    expect(c.areas.flatMap((a) => a.named.map((r) => r.id))).toEqual(['THG-01.1'])
+    expect(c.testsRead).toBe(1)
+    expect(c.dynamic).toEqual([])
+  })
 })
