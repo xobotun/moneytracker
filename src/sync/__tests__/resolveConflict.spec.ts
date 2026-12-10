@@ -99,7 +99,7 @@ describe('resolveConflict', () => {
     })
   })
 
-  it('picks the latest update when neither side is deleted', () => {
+  it('TZ-15.2 picks the latest update when neither side is deleted', () => {
     const local = alive('2026-05-01T00:00:00.000Z')
     const remote = alive('2026-05-02T00:00:00.000Z')
     expect(resolveConflict(local, remote)).toEqual({

@@ -188,7 +188,7 @@ describe('TransactionDay', () => {
     expect(w.find('[data-spent] [data-total]').text()).toBe('≥ −•••')
   })
 
-  it('names today and yesterday before the date', () => {
+  it('TZ-04.1 names today and yesterday before the date', () => {
     const named = (today: string) => day([euros('a', 100)], { today }).find('h3')
     const squash = (text: string) => text.replace(/\s+/g, ' ')
     expect(squash(named(DAY).text())).toBe(`Today ${formatDayHeader(DAY, DAY)}`)

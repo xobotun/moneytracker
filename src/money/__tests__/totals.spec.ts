@@ -72,7 +72,7 @@ describe('totalView (a group, or the whole page)', () => {
     expect(view.base!.value).toBeCloseTo(2)
   })
 
-  it('shows only the base amount for mixed currencies', () => {
+  it('ACCT-01.3 shows only the base amount for mixed currencies', () => {
     const view = totalView(
       [moneyAmount(1000, 2, 'EUR'), moneyAmount(1000, 2, 'USD')],
       'EUR',
@@ -88,7 +88,7 @@ describe('totalView (a group, or the whole page)', () => {
     const btc = (sats: number) => moneyAmount(sats, 8, 'BTC')
     const aed = (fils: number) => moneyAmount(fils, 2, 'AED')
 
-    it('gives a lower bound (≥) when the left-out balances are positive', () => {
+    it('ACCT-01.5 gives a lower bound (≥) when the left-out balances are positive', () => {
       const view = totalView([eur(1000), btc(1), aed(500)], 'EUR', rates)!
       expect(view.native).toBeNull()
       expect(view.base).toEqual({ value: 10, currency: 'EUR' })

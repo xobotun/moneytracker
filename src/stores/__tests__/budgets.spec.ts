@@ -210,7 +210,7 @@ describe('useBudgetsStore', () => {
     expect(store.view(foodBudget)?.shown?.period.start).toBe('2026-10-01')
   })
 
-  it('keeps showing today after midnight, and another date stays', async () => {
+  it('TZ-04.7 keeps showing today after midnight, and another date stays', async () => {
     vi.setSystemTime(new Date(2026, 11, 1, 10, 0, 0)) // the page shown again on 1 Dec
     document.dispatchEvent(new Event('visibilitychange'))
     await nextTick()

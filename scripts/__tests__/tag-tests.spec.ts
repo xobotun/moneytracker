@@ -1,0 +1,144 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { tagTests } from '../stories/tag-tests.mjs'
+
+const made: string[] = []
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const README = `| Prefix | File | Area | Holds | Not here |
+|---|---|---|---|---|
+| THG | [things.md](things.md) | Things | stuff | nothing |
+`
+
+function story(rules: [number, string][]): string {
+  const list = rules
+    .map(
+      ([n, marker]) =>
+        `- **THG-01.${n}** (calc)${marker ? ` ${marker}` : ''} Rule ${n}.\n  Example: e.\n  Source: s.${marker === '[known defect]' ? ' Defect: d.' : ''}\n`,
+    )
+    .join('')
+  return `# THG\n\nPrefix: THG\nMined: 2026-12-10\nSources: made up\n\n## THG-01 Story\n\n${list}\n## Decided, not built yet\n\n## Declined or undecided\n\n## Gaps and conflicts\n\n## Boundary notes\n`
+}
+
+/** Rows are [rule, status, tests cell]. */
+function coverage(rows: [string, string, string][]): string {
+  const body = rows.map(([id, status, tests]) => `| ${id} | ${status} | calc | ${tests} | src/x.ts:1 |  |`).join('\n')
+  return `# THG coverage\n\n| Rule | Status | Level | Tests | Code | Note |\n|---|---|---|---|---|---|\n${body}\n`
+}
+
+function repo(rows: [string, string, string][], spec: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'tag-tests-'))
+  made.push(root)
+  const files: Record<string, string> = {
+    'docs/stories/README.md': README,
+    'docs/stories/things.md': story([
+      [1, ''],
+      [2, ''],
+      [3, '[gap]'],
+      [4, ''],
+      [5, ''],
+    ]),
+    'docs/stories/coverage/things.md': coverage(rows),
+    'src/a.spec.ts': spec,
+  }
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  return root
+}
+const read = (root: string) => readFileSync(join(root, 'src/a.spec.ts'), 'utf8')
+const cite = (title: string) => `\`src/a.spec.ts\` › "${title}"`
+
+describe('tag-tests', () => {
+  it('tags a cited test with its rule', () => {
+    const root = repo([['THG-01.1', 'tested', cite('does a')]], `it('does a', () => {})\nit('other', () => {})\n`)
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(1)
+    expect(read(root)).toBe(`it('THG-01.1 does a', () => {})\nit('other', () => {})\n`)
+  })
+
+  it('adds a second rule after an ID already there', () => {
+    const root = repo(
+      [
+        ['THG-01.2', 'partly', cite('does a')],
+        ['THG-01.1', 'tested', cite('does a')],
+      ],
+      `it('THG-01.4 does a', () => {})\n`,
+    )
+    tagTests(root, { areas: ['THG'] })
+    expect(read(root)).toBe(`it('THG-01.4 THG-01.1 THG-01.2 does a', () => {})\n`)
+  })
+
+  it('skips differs rows and marked rules', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'differs', cite('does a')],
+        ['THG-01.3', 'tested', cite('does b')],
+        ['THG-01.2', 'untested', 'none'],
+      ],
+      `it('does a', () => {})\nit('does b', () => {})\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(0)
+    expect(r.skippedByStatus.map((s) => s.rule)).toEqual(['THG-01.1'])
+    expect(read(root)).toBe(`it('does a', () => {})\nit('does b', () => {})\n`)
+  })
+
+  it('keeps single quotes, double quotes and template literals valid', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'tested', `${cite('single')}, "double", "tpl"`],
+        ['THG-01.2', 'app: it counts', cite('quoted "x" inside')],
+      ],
+      `it('single', () => {})\nit("double", () => {})\ntest(\`tpl\`, () => {})\nit('quoted "x" inside', () => {})\n`,
+    )
+    tagTests(root, { areas: ['THG'] })
+    expect(read(root)).toBe(
+      `it('THG-01.1 single', () => {})\nit("THG-01.1 double", () => {})\ntest(\`THG-01.1 tpl\`, () => {})\nit('THG-01.2 quoted "x" inside', () => {})\n`,
+    )
+  })
+
+  it('reports a citation not found and one matching two tests, and tags neither', () => {
+    const root = repo(
+      [
+        ['THG-01.1', 'tested', cite('missing')],
+        ['THG-01.2', 'tested', cite('twice')],
+      ],
+      `describe('x', () => { it('twice', () => {}) })\ndescribe('y', () => { it('twice', () => {}) })\n`,
+    )
+    const r = tagTests(root, { areas: ['THG'] })
+    expect(r.tagged).toBe(0)
+    expect(r.notFound.map((n) => n.title)).toEqual(['missing'])
+    expect(r.ambiguous.map((n) => n.title)).toEqual(['twice'])
+  })
+
+  it('changes nothing outside the title literals', () => {
+    const spec = `// a comment 'does a'\nconst s = 'does a'\nit('does a', () => {\n  expect('does a').toBe('does a')\n})\n`
+    const root = repo([['THG-01.1', 'tested', cite('does a')]], spec)
+    tagTests(root, { areas: ['THG'] })
+    expect(read(root)).toBe(spec.replace(`it('does a'`, `it('THG-01.1 does a'`))
+  })
+
+  it('a second run tags nothing', () => {
+    const root = repo([['THG-01.1', 'tested', cite('does a')]], `it('does a', () => {})\n`)
+    expect(tagTests(root, { areas: ['THG'] }).tagged).toBe(1)
+    const after = read(root)
+    const second = tagTests(root, { areas: ['THG'] })
+    expect(second.tagged).toBe(0)
+    expect(second.notFound).toEqual([])
+    expect(read(root)).toBe(after)
+  })
+
+  it('leaves excluded paths and dry runs alone', () => {
+    const root = repo([['THG-01.1', 'tested', cite('does a')]], `it('does a', () => {})\n`)
+    expect(tagTests(root, { areas: ['THG'], exclude: ['src/'] }).tagged).toBe(0)
+    expect(tagTests(root, { areas: ['THG'], dryRun: true }).tagged).toBe(1)
+    expect(read(root)).toBe(`it('does a', () => {})\n`)
+  })
+})

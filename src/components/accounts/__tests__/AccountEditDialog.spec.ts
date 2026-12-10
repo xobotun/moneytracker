@@ -42,7 +42,7 @@ describe('AccountEditDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
-  it('renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
+  it('ACCT-03.1 renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
     const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
     expect(w.findAllComponents(LookFields)).toHaveLength(1)
     const look = () => w.getComponent(LookFields)
@@ -69,7 +69,7 @@ describe('AccountEditDialog', () => {
     expect(w.emitted('update:visible')).toBeUndefined()
   })
 
-  it('a refused Save focuses and marks the field, and the footer says why', async () => {
+  it('ACCT-03.8 a refused Save focuses and marks the field, and the footer says why', async () => {
     const scrollIntoView = vi.fn()
     HTMLElement.prototype.scrollIntoView = scrollIntoView
     const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
@@ -89,7 +89,7 @@ describe('AccountEditDialog', () => {
     expect(w.emitted('update:visible')).toBeUndefined()
   })
 
-  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+  it("ACCT-03.9 Cancel on a changed form asks 'Discard your changes?'", async () => {
     const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
     await type('account-name', 'Savings')
     button('Cancel').click()

@@ -631,7 +631,7 @@ describe('TransactionsRepository', () => {
       }
     }
 
-    it('list() sorts by the real instant across UTC offsets, newest first', async () => {
+    it('TZ-05.2 list() sorts by the real instant across UTC offsets, newest first', async () => {
       // 10:00+04:00 is 06:00Z; 09:00+00:00 is 09:00Z — later despite the smaller wall-clock text.
       const earlier = await repo.create(inputAt('2026-01-01T10:00:00.000+04:00', 'Asia/Dubai'))
       const later = await repo.create(inputAt('2026-01-01T09:00:00.000+00:00', 'UTC'))

@@ -73,7 +73,7 @@ describe('byCurrency', () => {
     expect(byCurrency(sections, 'EUR', cached).map((b) => b.currency)).toEqual(['USD'])
   })
 
-  it('splits each currency into cash then bank, keeping the page order and each group', () => {
+  it('ACCT-12.2 splits each currency into cash then bank, keeping the page order and each group', () => {
     const home = grouping('Home')
     const trip = grouping('Trip')
     const sections: AccountSection[] = [

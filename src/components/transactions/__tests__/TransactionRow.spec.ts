@@ -148,7 +148,7 @@ describe('TransactionRow', () => {
     ])
   })
 
-  it('shows ≈ under non-base cells only, faint, with the rate’s date', () => {
+  it('TZ-08.1 TZ-08.4 shows ≈ under non-base cells only, faint, with the rate’s date', () => {
     const t = txn({ account_id__from: id('Revolut'), amount__from: moneyAmount(2340, 2, 'EUR') })
     const approx = row(t).findAll('[data-approx]')
     expect(approx).toHaveLength(1)
@@ -176,7 +176,7 @@ describe('TransactionRow', () => {
     expect(w.find('[data-approx]').exists()).toBe(false)
   })
 
-  it('marks an override', () => {
+  it('TZ-06.2 TZ-06.3 marks an override', () => {
     const t = txn({
       transaction_at: localMoment('2026-10-28T09:00:00.000+04:00', 'Asia/Tbilisi'),
       date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
@@ -206,7 +206,7 @@ describe('TransactionRow', () => {
     expect(row(txn()).find('[data-override]').exists()).toBe(false)
   })
 
-  it('fades a row that has not happened', () => {
+  it('TZ-04.3 fades a row that has not happened', () => {
     const later = txn({
       transaction_at: localMoment('2026-10-29T10:00:00.000+04:00', 'Asia/Tbilisi'),
     })
@@ -259,7 +259,7 @@ describe('TransactionRow', () => {
     expect(transfer.text()).toContain('Revolut → Cash')
   })
 
-  it('shows the time at the place and names a zone other than the device’s', () => {
+  it('TZ-02.2 shows the time at the place and names a zone other than the device’s', () => {
     // The list reads the device's zone once and hands it to every row; never this machine's.
     const device = deviceZone() === 'Asia/Almaty' ? 'America/Lima' : 'Asia/Almaty'
     const t = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, 'Asia/Tbilisi') })

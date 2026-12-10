@@ -11,7 +11,7 @@ import { compareInListOrder } from '../listOrder'
 
 describe('compareInListOrder', () => {
   // A list held in memory (a budget's rows) lists a day's transactions as the Transactions page does.
-  it('sorts rows exactly as listPage returns them, in both orders', async () => {
+  it('TZ-05.1 TZ-05.2 TZ-05.4 TZ-13.4 sorts rows exactly as listPage returns them, in both orders', async () => {
     const db = await newMigratedDb()
     try {
       const repo = new TransactionsRepository(db)

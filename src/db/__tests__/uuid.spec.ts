@@ -44,7 +44,7 @@ describe('timedNameBasedId', () => {
     expect(hex.slice(17)).toBe(bits.slice(4, 19))
   })
 
-  it('is the same for the same moment and key, and differs when either does', () => {
+  it('TZ-15.4 is the same for the same moment and key, and differs when either does', () => {
     const id = timedNameBasedId(at, 'import_transaction', 'line-1')
     expect(timedNameBasedId(new Date(at.getTime()), 'import_transaction', 'line-1')).toBe(id)
     expect(timedNameBasedId(at, 'import_transaction', 'line-2')).not.toBe(id)

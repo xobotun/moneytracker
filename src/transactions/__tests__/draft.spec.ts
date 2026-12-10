@@ -284,7 +284,7 @@ describe('the transaction draft', () => {
     })
   })
 
-  it("a new draft's time left to now saves as now, a typed one as typed", () => {
+  it("TZ-01.4 a new draft's time left to now saves as now, a typed one as typed", () => {
     let d = newDraft('expense', OPENED)
     d = setAccount(d, 'from', id('Revolut'))
     d = typeAmount(d, 'to', money(1250, 2, 'EUR'))
@@ -294,7 +294,7 @@ describe('the transaction draft', () => {
     expect(toCreate(typed, resolveDraft(typed, ctx())).input.transaction_at_source).toBe('typed')
   })
 
-  it('an edit that changes the time saves it as typed; one that does not leaves the source', () => {
+  it('TZ-03.3 an edit that changes the time saves it as typed; one that does not leaves the source', () => {
     const stored = txn({ id: asUuid('src'), transaction_at_source: 'bank' })
     const same = draftFromInput(stored)
     expect(toPatch(same, resolveDraft(same, ctx()), stored).patch.transaction_at_source).toBe(
@@ -313,7 +313,7 @@ describe('the transaction draft', () => {
   describe('No exact time (a date only)', () => {
     const noon = (day: string, zone = 'Asia/Tbilisi') => momentFromWall(day, '12:00', zone)
 
-    it('a new draft with a date only saves at noon of its day, source date', () => {
+    it('TZ-13.1 a new draft with a date only saves at noon of its day, source date', () => {
       let d = newDraft('expense', OPENED)
       d = setAccount(d, 'from', id('Revolut'))
       d = typeAmount(d, 'to', money(1250, 2, 'EUR'))
@@ -373,7 +373,7 @@ describe('the transaction draft', () => {
       expect(toPatch(untick, r, stored).patch).toEqual({ transaction_at_source: 'typed' })
     })
 
-    it('a date only at the bank’s booking time opens unchanged; another day is noon of it', () => {
+    it('TZ-13.5 a date only at the bank’s booking time opens unchanged; another day is noon of it', () => {
       // A direct debit booked at 00:00 UTC, 04:00 in Tbilisi.
       const stored: Transaction = {
         ...tbilisiRow(),
@@ -446,7 +446,7 @@ describe('the transaction draft', () => {
     ])
   })
 
-  it("derives the account amount from the day's rate and names it", () => {
+  it("TZ-08.2 derives the account amount from the day's rate and names it", () => {
     const r = resolveDraft(payingAmd(), ctx({ rate: rate430 }))
     expect(r.twoCurrencies).toBe(true)
     expect(r.currency).toEqual({ from: 'EUR', to: 'AMD' })
@@ -500,7 +500,7 @@ describe('the transaction draft', () => {
     expect(r.blocked).toEqual({ field: 'category', side: null, reason: 'Pick a category to save' })
   })
 
-  it('a late rate fills only a derived amount', () => {
+  it('TZ-08.2 a late rate fills only a derived amount', () => {
     const before = resolveDraft(payingAmd(), ctx())
     expect(before.amount.from.value).toBeNull()
     const typed = typeAmount(payingAmd(), 'from', eur(189))
@@ -1001,7 +1001,7 @@ describe('the transaction draft', () => {
     expect(busy.journey.value).toBeNull()
   })
 
-  it('an imported line kept as it was gives its own clock, source and note back', () => {
+  it('TZ-12.9 an imported line kept as it was gives its own clock, source and note back', () => {
     const row = tbilisiRow()
     const line = {
       ...row,
@@ -1087,7 +1087,7 @@ describe('the transaction draft', () => {
     expect(resolveDraft(switchKind(d, 'transfer'), busy).account.to.value).toBeNull()
   })
 
-  it('round-trips a saved row to an empty patch', () => {
+  it('TZ-03.3 round-trips a saved row to an empty patch', () => {
     const berlinDevice = ctx()
     for (const stored of [
       threeDecimalRow(),
@@ -1149,7 +1149,7 @@ describe('the transaction draft', () => {
     })
   })
 
-  it('writes the moment the dialog opened, or the typed wall time, and the override at that time', () => {
+  it('TZ-01.1 TZ-01.2 TZ-03.2 TZ-06.1 writes the moment the dialog opened, or the typed wall time, and the override at that time', () => {
     let d = setTag(typeAmount(payingAmd(), 'from', eur(189)), 'category', gifts.id)
     expect(toCreate(d, resolveDraft(d, ctx())).input.transaction_at).toBe(OPENED)
 

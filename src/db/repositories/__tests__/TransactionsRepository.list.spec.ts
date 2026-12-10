@@ -236,7 +236,7 @@ describe('TransactionsRepository.listPage', () => {
     }
   })
 
-  it('sits an overridden row under its override in effective order and under its own date in transaction_at order', async () => {
+  it('TZ-04.2 sits an overridden row under its override in effective order and under its own date in transaction_at order', async () => {
     const t = await add('2026-10-28T10:00:00.000+00:00', 'UTC', {
       date_override: localMoment('2026-11-01T00:00:00.000+00:00', 'UTC'),
     })
@@ -245,7 +245,7 @@ describe('TransactionsRepository.listPage', () => {
     expect((await page({}, 'effective'))[0]!.transaction.id).toBe(t.id)
   })
 
-  it("groups by the place's date even when moments cross", async () => {
+  it("TZ-02.1 TZ-05.1 TZ-15.1 groups by the place's date even when moments cross", async () => {
     // Tbilisi 01:00+04:00 on the 27th is 21:00Z; Berlin 23:00+01:00 on the 26th is
     // 22:00Z, the later moment, yet it groups under the 26th, below the 27th.
     const tbilisi = await add('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi')
@@ -623,7 +623,7 @@ describe('TransactionsRepository.listPage', () => {
     expect(ids(await page({ importedAt: first, fromDay: '2026-10-26' }))).toEqual([created.id])
   })
 
-  it('accountLegs carry the day at the place, overrides ignored', async () => {
+  it('TZ-05.3 TZ-05.5 TZ-06.3 accountLegs carry the day at the place, overrides ignored', async () => {
     const tbilisi = await add('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi')
     const overridden = await add('2026-10-28T10:00:00.000+00:00', 'UTC', {
       date_override: localMoment('2026-11-05T00:00:00.000+00:00', 'UTC'),

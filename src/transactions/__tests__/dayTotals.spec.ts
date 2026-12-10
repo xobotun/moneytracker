@@ -83,7 +83,7 @@ describe('dayTotals', () => {
     expect(spent!.base).toBeNull()
   })
 
-  it('converts the account side at the date the transaction happened, not its override', () => {
+  it('TZ-06.2 TZ-08.1 converts the account side at the date the transaction happened, not its override', () => {
     const t = txn({ date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi') })
     const { spent } = dayTotals([t], 'EUR', tableFor, null)
     expect(spent!.native).toEqual(moneyAmount(1000, 2, 'GEL'))

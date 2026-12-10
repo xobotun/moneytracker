@@ -64,7 +64,7 @@ describe('BalanceCorrectionsRepository', () => {
 
   const balanceOf = async (id: ShortId) => (await accounts.findById(id))!.balance
 
-  it('stores a correction and sets the cached balance to it', async () => {
+  it('ACCT-07.2 ACCT-09.1 ACCT-13.3 stores a correction and sets the cached balance to it', async () => {
     await income(cash, 15000, '2026-11-01T09:00:00.000+01:00')
     const c = await repo.create({
       account_id: cash,
@@ -96,7 +96,7 @@ describe('BalanceCorrectionsRepository', () => {
     expect(await balanceOf(cash)).toEqual(eur(0))
   })
 
-  it('stores an empty note as none', async () => {
+  it('ACCT-07.2 stores an empty note as none', async () => {
     const c = await repo.create({
       account_id: cash,
       balance: eur(100),
@@ -117,7 +117,7 @@ describe('BalanceCorrectionsRepository', () => {
     expect(await repo.list()).toEqual([])
   })
 
-  it('refuses a deleted or unknown account', async () => {
+  it('ACCT-07.10 refuses a deleted or unknown account', async () => {
     const gone = await account('Gone')
     await accounts.softDelete(gone.id)
     const input = { balance: eur(100), corrected_at: at('2026-11-29T11:00:00.000+01:00') }
@@ -152,7 +152,7 @@ describe('BalanceCorrectionsRepository', () => {
     )
   })
 
-  it('a delete takes it out of the balance, and a restore brings it back', async () => {
+  it('ACCT-08.5 a delete takes it out of the balance, and a restore brings it back', async () => {
     await income(cash, 15000, '2026-11-01T09:00:00.000+01:00')
     const c = await repo.create({
       account_id: cash,
