@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asShortId } from '@/db/shortId'
 import type { PeriodRange } from '@/budgets/types'
 import { setDateTimeDisplay } from '@/format/date'
+import { EUR, periodView } from '@/budgets/__tests__/fixtures'
+import type { BudgetMove } from '@/budgets/types'
+import type { BudgetView } from '@/budgets/engine'
 import {
+  givingHolds,
+  moveWarning,
   moveCurrency,
   moveInput,
   newMoveDraft,
@@ -26,6 +31,50 @@ const draft = (over: Partial<MoveDraft> = {}): MoveDraft => ({
 describe('moveForm', () => {
   beforeEach(() => setDateTimeDisplay({ time: '24h', date: 'day-first' }))
   afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
+
+  const holds30 = { amount: 30, currency: 'EUR' }
+
+  it('PILE-07.4 an amount above what the giving period has available gives the warning, and Save is not refused', () => {
+    const d = draft({ amount: '80' })
+    expect(moveWarning(d, holds30)).toEqual(holds30)
+    expect(validateMove(d, currencyOf)).toEqual({})
+  })
+
+  it('PILE-07.4 an amount equal to what the period has available gives no warning', () => {
+    expect(moveWarning(draft({ amount: '30' }), holds30)).toBeNull()
+    expect(moveWarning(draft({ amount: '30.00' }), holds30)).toBeNull()
+    expect(moveWarning(draft({ amount: '30.01' }), holds30)).toEqual(holds30)
+    expect(moveWarning(draft({ amount: '29' }), holds30)).toBeNull()
+  })
+
+  it('PILE-07.4 Outside as the giving side, or no period found, gives no warning', () => {
+    const view = { shown: periodView({ available: 30 }), history: [] } as unknown as BudgetView
+    const outside = { budget_id: null, day: null }
+    expect(givingHolds(outside, view, null)).toBeNull()
+    expect(moveWarning(draft({ amount: '80', from: outside }), givingHolds(outside, view, null))).toBeNull()
+    // A day no period of the budget's view holds.
+    expect(givingHolds({ budget_id: food, day: '2031-01-01' }, view, null)).toBeNull()
+    expect(givingHolds({ budget_id: food, day: '2026-11-14' }, undefined, null)).toBeNull()
+    expect(moveWarning(draft({ amount: '80' }), null)).toBeNull()
+  })
+
+  it('PILE-07.4 an edited move has its own saved amount added back to what the period holds', () => {
+    // The period shows 30.00 € available after the move's own 50.00 €.
+    const view = { shown: periodView({ available: 30 }), history: [] } as unknown as BudgetView
+    const own = {
+      from_budget_id: food,
+      from_date: '2026-11-10',
+      amount: { value: 5000, scale: 2, currency: 'EUR' },
+    } as unknown as BudgetMove
+    const holds = givingHolds({ budget_id: food, day: '2026-11-14' }, view, own)
+    expect(holds).toEqual({ amount: 80, currency: 'EUR' })
+    expect(moveWarning(draft({ amount: '70' }), holds)).toBeNull()
+    expect(moveWarning(draft({ amount: '90' }), holds)).toEqual({ amount: 80, currency: 'EUR' })
+    // Another budget's period, or another period, gets no add-back.
+    expect(givingHolds({ budget_id: trip, day: '2026-11-14' }, view, own)?.amount).toBe(30)
+    expect(givingHolds({ budget_id: food, day: '2026-11-14' }, view, { ...own, from_date: '2026-10-10' } as BudgetMove)?.amount).toBe(30)
+    void EUR
+  })
 
   it("starts from this budget's period", () => {
     expect(newMoveDraft(food, '2026-11-14')).toEqual({

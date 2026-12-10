@@ -176,9 +176,9 @@ Where: a budget's Moves section; the Move dialog (phone and PC)
 - **PILE-07.3** (sync) Moves are a synced table of their own, and their change history is the repository's history of that table, which shows every move as it was at each sync; there is no separate change log, and nothing of it is shown in the app.
   Example: the user changes a move's amount from 50.00 € to 60.00 € on the phone; after the sync, the history of the moves table in the GitHub repository holds the move with 50.00 € at the earlier sync and with 60.00 € at the later one.
   Source: decisions 8.8 and its note of 14 Nov; design §12; data-design §5.
-- **PILE-07.4** (data) [gap] A move needs an amount that makes sense, but the records do not say what a move of zero, a move of a negative amount, or a move with the same budget and period on both sides does, or whether a move may take out more than the giving side holds.
-  Example: the user types 0.00 €, or moves 80.00 € out of a budget that holds 30.00 €: whether Save refuses, and with what reason, is not in the records.
-  Source: step1-pages-plan (the MoveDialog task names only the unpicked To side as refused); decisions 8.8 (editable and removable). App today (2026-12-10): Save refuses an amount of 0 or below ("The amount must be above 0.") and the same budget and period on both sides; a move larger than what the giving side holds is allowed and nothing warns, `src/components/budgets/moveForm.ts:69-91`. Claude's call 2026-12-10: warn when a move is larger than what the giving side holds; still allowed; to build, see TASKS.md "Testing".
+- **PILE-07.4** (data) A move needs an amount above 0 and two different sides: Save refuses an amount of 0 or below, a side not chosen, Outside on both sides, and the same budget and period on both. A move of more than the giving period has available is allowed: a note under the amount says "More than this period has available: <amount>. You can still save." The amount is what the giving period's gauge shows as available, with the edited move's own saved amount added back when it gives from the same budget and period; Outside as the giving side, or a period with no figure, gives no note.
+  Example: Food's November has 30.00 € available and the user types 80.00 €: the note names 30.00 € and Save works. Editing a saved 50.00 € move out of a period that now shows 30.00 € available: 70.00 € gives no note, 90.00 € names 80.00 €.
+  Source: step1-pages-plan (the MoveDialog task names only the unpicked To side as refused); decisions 8.8 (editable and removable); stories-build-design §2.5 (2026-12-10). Claude's call 2026-12-10: warn, still allowed. app (2026-12-10): `src/components/budgets/moveForm.ts:69-91`; `src/components/budgets/moveForm.ts:132`; `src/components/budgets/MoveDialog.vue`.
 
 ## PILE-08 Spread a big purchase over several periods
 The user spent 500.00 € on furniture against a limit of 200.00 € a month and wants budgeting to show it as 200.00 € now and 150.00 € in each of the next two months, while the bank still shows one purchase.
@@ -211,9 +211,9 @@ Where: a budget's page, a transaction row's "Spread over periods…" and its dia
 - **PILE-08.9** (data) [gap] What happens to a spread's moves when the purchase is later edited (its amount, its day, the budget that counts it), deleted, or left out of the budget: the moves keep a link to the purchase, but nothing says they follow it.
   Example: the 500.00 € IKEA purchase is changed to 450.00 € or deleted: whether the two 150.00 € moves stay, change or go is not in the records.
   Source: data-design (the `spread_of` column on `budget_moves`); design §9. App today (2026-12-10): the moves stay exactly as written; nothing reads `spread_of` after creation, so editing or deleting the purchase leaves them, `src/db/types.ts:322`; `src/stores/budgets.ts:1873`.
-- **PILE-08.10** (screen) [gap] Whether Spread is offered for a budget whose period is one-off or open-ended, which has no later periods to borrow from.
-  Example: a journey budget with one period of 3 to 10 Aug: the records do not say what the dialog offers or refuses.
-  Source: design §9 (a spread borrows "from those periods"); step1-plan call 21. App today (2026-12-10): Spread is offered on any counted expense row with a rate; a later share with no period reads "No period" and Save throws "The budget has no period for share N", `src/components/budgets/CountedRowItem.vue:61`; `src/components/budgets/SpreadDialog.vue:298`; `src/stores/budgets.ts:1888`. Claude's call 2026-12-10: no Spread when the budget has no later period; to build, see TASKS.md "Testing".
+- **PILE-08.10** (screen) A counted row offers "Spread over periods…" only when its budget has a period after the one holding the row's counting date. A budget whose period is one-off (a journey) or the budget's last period has no later period to borrow from, so the row shows no Spread.
+  Example: a journey budget with one period of 3 to 10 Aug: its rows offer Leave out but no Spread. A monthly budget's November row still offers Spread.
+  Source: design §9 (a spread borrows "from those periods"); step1-plan call 21; stories-build-design §2.5 (2026-12-10). Claude's call 2026-12-10: no Spread when the budget has no later period. app (2026-12-10): `src/components/budgets/spreadForm.ts:84`; `src/components/budgets/CountedRowItem.vue:64`.
 
 ## PILE-09 Trust a pile after the past changes
 The user corrects an old transaction, syncs two devices or looks at next month, and expects the piles to agree with the rows.
@@ -268,9 +268,7 @@ Where: a budget's page, Archive (phone and PC)
 
 ## Gaps and conflicts
 
-- PILE-07.4 [gap] What a move of zero, a negative amount, the same side twice, or more than the giving side holds does.
 - PILE-08.9 [gap] What a spread's moves do when the purchase is edited, deleted or counted elsewhere.
-- PILE-08.10 [gap] Whether Spread is offered for a one-off or open-ended period with no later periods.
 
 ## Boundary notes
 

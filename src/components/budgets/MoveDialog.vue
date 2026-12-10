@@ -11,6 +11,7 @@ import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
+import MoneyText from '@/components/MoneyText.vue'
 import { periodVerdict, wordsReading } from '@/budgets/gauge'
 import { moveDayIn } from '@/budgets/piles'
 import type { BudgetMove } from '@/budgets/types'
@@ -24,9 +25,12 @@ import NoteParts from './NoteParts.vue'
 import { verdictParts } from './verdictText'
 import {
   draftFromMove,
+  givingHolds,
   moveCurrency,
   moveInput,
+  moveWarning,
   newMoveDraft,
+  periodHolding,
   periodsAround,
   validateMove,
   type MoveDraft,
@@ -113,10 +117,8 @@ function stateOf(side: MoveSide): { name: string; parts: NotePart[]; toneClass: 
   if (typeof id !== 'string' || day === null) return null
   const view = store.view(id)
   if (view === undefined) return null
-  const period = [view.shown, ...view.history].find(
-    (p) => p !== null && p.period.start <= day && (p.period.end === null || day <= p.period.end),
-  )
-  if (period === null || period === undefined) return null
+  const period = periodHolding(view, day)
+  if (period === undefined) return null
   const { parts, toneClass } = verdictParts(period, today.value, layout.budgetThresholds, 'side')
   return { name: view.budget.name, parts, toneClass }
 }
@@ -187,6 +189,20 @@ const saved = computed<MoveDraft>(() => {
     to: fix(d.to, toRanges.value, props.move?.to_date),
   }
 })
+
+/** What the giving period has available, when the typed amount is above it; only a note. */
+const warning = computed(() =>
+  moveWarning(
+    normalised.value,
+    givingHolds(
+      normalised.value.from,
+      typeof draft.value.from.budget_id === 'string'
+        ? store.view(draft.value.from.budget_id)
+        : undefined,
+      props.move,
+    ),
+  ),
+)
 
 const errors = computed(() => {
   const found = validateMove(normalised.value, currencyOf)
@@ -312,6 +328,11 @@ const sides = [
           class="text-red-600 dark:text-red-400"
         >
           {{ errors.amount }}
+        </small>
+        <small v-if="warning" data-move-warning class="text-amber-700 dark:text-amber-400">
+          More than this period has available:
+          <MoneyText :amount="{ value: warning.amount, currency: warning.currency }" />. You can
+          still save.
         </small>
       </div>
 

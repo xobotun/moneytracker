@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
+import { formatMoney } from '@/format/currency'
+import { useLayoutStore } from '@/stores/layout'
 import { EUR, settings } from '@/budgets/__tests__/fixtures'
 import { button, input, optionsOf, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import MoveDialog from '../MoveDialog.vue'
@@ -61,6 +63,38 @@ function open(props: { move?: Awaited<ReturnType<typeof moves>>[number] | null }
 }
 
 describe('MoveDialog', () => {
+  const note = () => document.querySelector<HTMLElement>('[data-move-warning]')
+
+  it('PILE-07.4 the note shows under the amount and Save stays enabled', async () => {
+    await open()
+    const available = h.store.view(h.ids.foodBudget)!.shown!.ledger.available
+    await type('move-amount', String(available + 500))
+    await choose('move-to', 'Travel')
+    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(
+      `More than this period has available: ${formatMoney(EUR(available))}. You can still save.`,
+    )
+    expect(button('Save').disabled).toBe(false)
+    // Within what the period holds: no note.
+    await type('move-amount', String(available))
+    expect(note()).toBeNull()
+    // Above it, Save still writes the move.
+    await type('move-amount', String(available + 500))
+    button('Save').click()
+    await settle()
+    expect(await moves()).toHaveLength(1)
+  })
+
+  it("PILE-07.4 the note's amount hides with Hide amounts", async () => {
+    useLayoutStore().hideAmounts = true
+    await open()
+    const available = h.store.view(h.ids.foodBudget)!.shown!.ledger.available
+    await type('move-amount', String(available + 500))
+    await settle()
+    expect(note()?.textContent).toContain('More than this period has available')
+    expect(note()?.textContent).not.toContain(formatMoney(EUR(available)))
+    useLayoutStore().hideAmounts = false
+  })
+
   it("moves 50 € from Food's November to Travel's December", async () => {
     const w = await open()
     expect(pageText()).toContain('Move money')

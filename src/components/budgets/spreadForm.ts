@@ -2,7 +2,9 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import type { CountedRow } from '@/budgets/engine'
 import { spreadPlan } from '@/budgets/spread'
 import type { BudgetView } from '@/budgets/engine'
+import type { PeriodRange } from '@/budgets/types'
 import { formatMoney, usualDecimals } from '@/format/currency'
+import { addDays } from '@/money/dates'
 
 /** What the purchase costs in the budget's currency, unsigned; null without a rate for its day. */
 export function spreadPurchase(row: CountedRow): number | null {
@@ -57,4 +59,31 @@ export function spreadRemainder(
   const unit = 10 ** decimals
   const used = others.reduce((total, a) => total + Math.round(a * unit), 0)
   return (Math.round(purchase * unit) - used) / unit
+}
+
+/**
+ * The periods of a spread's shares: the one holding the purchase's counting date, then each next
+ * one (undefined where the budget has none, which ends the run of real periods).
+ */
+export function sharePeriods(
+  periodsOf: (from: string, to: string) => PeriodRange[],
+  countingDate: string,
+  count: number,
+): (PeriodRange | undefined)[] {
+  const found: (PeriodRange | undefined)[] = []
+  let period = periodsOf(countingDate, countingDate)[0]
+  for (let i = 0; i < count; i++) {
+    found.push(period)
+    const next = period?.end == null ? null : addDays(period.end, 1)
+    period = next === null ? undefined : periodsOf(next, next)[0]
+  }
+  return found
+}
+
+/** Whether the purchase's period has a later one to borrow from: a one-off or open-ended period has none. */
+export function hasLaterPeriod(
+  periodsOf: (from: string, to: string) => PeriodRange[],
+  countingDate: string,
+): boolean {
+  return sharePeriods(periodsOf, countingDate, 2)[1] !== undefined
 }

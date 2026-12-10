@@ -3,7 +3,15 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { asUuid } from '@/db/uuid'
 import type { BudgetView, CountedRow } from '@/budgets/engine'
 import { EUR, periodView } from '@/budgets/__tests__/fixtures'
-import { spreadError, spreadRemainder, spreadPrefill, spreadPurchase } from '../spreadForm'
+import type { PeriodRange } from '@/budgets/types'
+import {
+  hasLaterPeriod,
+  sharePeriods,
+  spreadError,
+  spreadRemainder,
+  spreadPrefill,
+  spreadPurchase,
+} from '../spreadForm'
 
 const row = (converted: number | null): CountedRow =>
   ({
@@ -21,7 +29,41 @@ const row = (converted: number | null): CountedRow =>
 const viewOf = (o: Parameters<typeof periodView>[0]): BudgetView =>
   ({ shown: periodView({ settings: { limit: EUR(200) }, ...o }) }) as unknown as BudgetView
 
+const range = (start: string, end: string | null): PeriodRange => ({
+  start,
+  end,
+  cut_short: false,
+  full_days: 30,
+  estimated: false,
+})
+const MONTHS = [
+  range('2026-11-01', '2026-11-30'),
+  range('2026-12-01', '2026-12-31'),
+  range('2027-01-01', '2027-01-31'),
+]
+const monthly = (from: string, to: string) =>
+  MONTHS.filter((p) => p.start <= to && (p.end === null || p.end >= from))
+const oneOff = (from: string, to: string) =>
+  from <= '2026-11-30' && to >= '2026-11-01' ? [range('2026-11-01', '2026-11-30')] : []
+
 describe('spreadForm', () => {
+  it('PILE-08.10 hasLaterPeriod is false for a one-off period', () => {
+    expect(hasLaterPeriod(oneOff, '2026-11-10')).toBe(false)
+  })
+
+  it('PILE-08.10 hasLaterPeriod is true for a calendar month', () => {
+    expect(hasLaterPeriod(monthly, '2026-11-10')).toBe(true)
+  })
+
+  it('PILE-08.10 hasLaterPeriod is false in the last period the budget has', () => {
+    expect(hasLaterPeriod(monthly, '2027-01-10')).toBe(false)
+  })
+
+  it("sharePeriods gives the purchase's period, then each next", () => {
+    expect(sharePeriods(monthly, '2026-11-10', 3)).toEqual(MONTHS)
+    expect(sharePeriods(monthly, '2027-01-10', 3)).toEqual([MONTHS[2], undefined, undefined])
+  })
+
   it('500 € in a 200 € month with nothing else spent → [200, 150, 150]', () => {
     expect(spreadPrefill(viewOf({ available: 200, spent: 500 }), row(-500))).toEqual([
       200, 150, 150,
