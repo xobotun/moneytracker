@@ -39,6 +39,20 @@ function amountOf(value: number, currency: string): MoneyAmount {
 }
 
 /**
+ * What a period has available to give, as the From line of the Move dialog reads it (and the
+ * Move dialog's note compares with): a spending cap's or an income cap's signed ledger `result`
+ * (negative once over), an envelope's `ledger.available` ("holds N"); null for an at-least budget
+ * (its gauge says "still to reach" / "still to spend", no available figure) and for a period with
+ * no number (`by_end` null). Signed: the caller floors it, after adding any amount of its own.
+ */
+export function availableToGive(view: BudgetPeriodView): number | null {
+  if (view.settings.flow === 'nothing') return view.ledger.available
+  if (view.by_end.value === null) return null
+  const reading = wordsReading(view.settings)
+  return reading === 'spend_cap' || reading === 'cap' ? view.ledger.result : null
+}
+
+/**
  * The verdict as words and an amount (NotePart, so Hide amounts holds), with
  * the gauge's tone and its text class (red over a cap). The amount carries the relation (≈ or
  * a bound) of the total it is computed from when that total is not exact:
@@ -58,7 +72,7 @@ export function verdictParts(
     // What it holds is the ledger's available: approximate when a rate was missing there.
     const held = view.available_missing_rates.length > 0 ? '≈ ' : ''
     return {
-      parts: [`holds ${held}`, amountOf(view.ledger.available, currency)],
+      parts: [`holds ${held}`, amountOf(availableToGive(view) ?? view.ledger.available, currency)],
       tone,
       toneClass,
     }

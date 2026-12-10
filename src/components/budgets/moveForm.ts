@@ -9,6 +9,7 @@ import { usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
 import { periodLabel } from './periodLabel'
+import { availableToGive } from './verdictText'
 
 /**
  * One end of a move. `budget_id`: a budget, `null` = Outside, `undefined` =
@@ -99,8 +100,10 @@ export function periodHolding(view: BudgetView | undefined, day: string | null) 
 }
 
 /**
- * What the giving side's period has available as its gauge shows it, in that budget's currency;
- * null for Outside, a side not chosen, or a day no period of the budget's view holds. When the
+ * What the giving side's period has available as its gauge shows it (`availableToGive`, the From
+ * line's own figure), in that budget's currency, floored at 0 after the add-back below; null for
+ * Outside, a side not chosen, a day no period of the budget's view holds, an at-least budget, or a
+ * period with no number. When the
  * move being edited (`own`) gives from the same budget and period, its saved amount is added
  * back, since the gauge already counts it as given.
  */
@@ -112,7 +115,8 @@ export function givingHolds(
   if (typeof from.budget_id !== 'string') return null
   const period = periodHolding(view, from.day)
   if (period === undefined) return null
-  let amount = period.ledger.available
+  let amount = availableToGive(period)
+  if (amount === null) return null
   if (
     own !== null &&
     own.from_budget_id === from.budget_id &&
@@ -122,7 +126,7 @@ export function givingHolds(
   ) {
     amount += own.amount.value / 10 ** own.amount.scale
   }
-  return { amount, currency: period.settings.currency }
+  return { amount: Math.max(amount, 0), currency: period.settings.currency }
 }
 
 /**

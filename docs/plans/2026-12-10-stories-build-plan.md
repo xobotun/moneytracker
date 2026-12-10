@@ -553,6 +553,7 @@ Modify: `src/components/budgets/moveForm.ts`, `src/components/budgets/MoveDialog
   // the holds, when the parsed amount is above them; null otherwise
   ```
   - `holds` is what the giving period has available as its gauge shows it: `ledger.available` of the giving side's period in `[view.shown, ...view.history]` of `store.view(id)`. That is the lookup `stateOf` in `MoveDialog.vue` makes; factor it into one function both use.
+    - Note, 2026-12-10 (the final review found it, I1): this line was wrong. `ledger.available` is the allotment, not what the gauge shows as available. Now: a spending or income cap's signed `ledger.result`, an envelope's `ledger.available`, none for an at-least budget or a period with no number; the edited move's own amount added, then floored at 0 (`availableToGive`, `verdictText.ts`; the From line reads the same function).
   - When the move being edited gives from the same budget and period, its own saved amount is added back.
   - `MoveDialog` shows under the amount (call: the wording): "More than this period has available: <MoneyText>. You can still save."
 - PILE-08.10:
