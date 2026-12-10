@@ -22,7 +22,9 @@
 // comma before a closing bracket), nor when everything outside its callback's body (the callee, title,
 // options) keeps its tokens, an `.each`/`.for` table written as an array keeps every old row unchanged
 // (rows added are new checks), and the body's old trimmed lines are a subsequence of the new ones with
-// no added line starting with `return`; else it counts as modified. It also counts as
+// no added line starting with `return` and no skip call added (`test.skip(…)`, `test.fixme()`,
+// `test.fail()`, `test.info().skip()`, `<parameter>.skip()` such as Vitest's `ctx.skip()` or
+// Playwright's `testInfo.skip()`, a destructured `skip()`); else it counts as modified. It also counts as
 // modified when the headers of its enclosing describes change (`describe` → `describe.skip`, `.todo`,
 // `.skipIf(…)`, `.each(…)`, an options argument; a plain `describe` added or removed around it does
 // not count): disabling a tagged test is a change too. A hook (`beforeEach`, `beforeAll`,
@@ -164,8 +166,9 @@ function keepsLines(oldText, newText) {
  * replaced by `{}` and the table by `[]`). The callback is the call's last function argument; with
  * none, the body is empty. A table that is no array literal (a variable, a tagged template) stays
  * in the rest.
+ * `skips` counts the skip calls in the body (see `skipCalls`).
  * @param {string} text a test call
- * @returns {{ rest: string, body: string, rows: string[] | null }}
+ * @returns {{ rest: string, body: string, rows: string[] | null, skips: number }}
  */
 export function splitBody(text) {
   const sf = ts.createSourceFile('call.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
@@ -189,15 +192,54 @@ export function splitBody(text) {
   }
   const fn = call ? [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a)) : undefined
   let body = ''
+  let skips = 0
   if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
     const start = fn.body.getStart(sf)
     body = text.slice(start, fn.body.getEnd())
     cuts.push({ start, end: fn.body.getEnd(), with: '{}' })
+    skips = skipCalls(fn, sf)
   }
   let rest = text
   for (const cut of [...cuts].sort((a, b) => b.start - a.start))
     rest = `${rest.slice(0, cut.start)}${cut.with}${rest.slice(cut.end)}`
-  return { rest, body, rows }
+  return { rest, body, rows, skips }
+}
+
+const SKIP_METHODS = new Set(['skip', 'fixme', 'fail'])
+
+/**
+ * The calls in a test callback's body that skip the test (or mark it as failing) from inside it:
+ * `test.skip(…)`, `test.fixme(…)`, `test.fail(…)`, `it.skip(…)` and the like, `test.info().skip(…)`,
+ * `<parameter>.skip(…)` on a parameter of the callback (Vitest's `ctx.skip()`, Playwright's
+ * `testInfo.skip()`), and `skip(…)` destructured from a parameter (`({ skip }) => …`).
+ * @param {ts.ArrowFunction | ts.FunctionExpression} fn
+ * @param {ts.SourceFile} sf
+ * @returns {number}
+ */
+function skipCalls(fn, sf) {
+  const owners = new Set(['test', 'it', 'test.info()'])
+  /** @type {Set<string>} */
+  const bare = new Set()
+  for (const p of fn.parameters) {
+    if (ts.isIdentifier(p.name)) owners.add(p.name.text)
+    else if (ts.isObjectBindingPattern(p.name))
+      for (const el of p.name.elements) {
+        const prop = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : ts.isIdentifier(el.name) ? el.name.text : ''
+        if (SKIP_METHODS.has(prop) && ts.isIdentifier(el.name)) bare.add(el.name.text)
+      }
+  }
+  let n = 0
+  /** @param {ts.Node} node */
+  const walk = (node) => {
+    if (ts.isCallExpression(node)) {
+      const e = node.expression
+      if (ts.isPropertyAccessExpression(e) && SKIP_METHODS.has(e.name.text) && owners.has(e.expression.getText(sf))) n++
+      else if (ts.isIdentifier(e) && bare.has(e.text)) n++
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(fn.body)
+  return n
 }
 
 /**
@@ -386,6 +428,10 @@ export function checkBehaviourChange({ root, trailers = '' }) {
       const added = kept ? addedLines(old.body, now.body) : null
       if (added === null || added.some((l) => /^return(?![\w$])/.test(l))) {
         count('modified')
+        continue
+      }
+      if (now.skips > old.skips) {
+        count('modified', 'a skip call added in its body')
         continue
       }
     }

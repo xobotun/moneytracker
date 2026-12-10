@@ -712,3 +712,77 @@ describe('the move rule', { timeout: 30_000 }, () => {
     expectNeeds(root, ['THG-01.1'], 'deleted')
   })
 })
+
+// Fix round 2 (manager's ruling "disabling a tagged test counts"): a skip call added inside a tagged
+// test's body is a change, not an exempt added line.
+describe('a skip call added inside a tagged test', { timeout: 30_000 }, () => {
+  const E2E = `import { expect, test } from '@playwright/test'
+
+test('THG-01.1 opens the page', async ({ page }) => {
+  await page.goto('/')
+  await expect(page).toHaveTitle(/Money/)
+})
+`
+  const FIRST = "async ({ page }) => {\n"
+
+  it("Playwright's test.skip(true, '…') in an e2e spec counts", () => {
+    const root = repo({ 'e2e/home.spec.ts': E2E })
+    write(root, { 'e2e/home.spec.ts': E2E.replace(FIRST, `${FIRST}  test.skip(true, 'not on phones')\n`) })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it("Playwright's test.skip() counts", () => {
+    const root = repo({ 'e2e/home.spec.ts': E2E })
+    write(root, { 'e2e/home.spec.ts': E2E.replace(FIRST, `${FIRST}  test.skip()\n`) })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it("Playwright's test.fixme() counts", () => {
+    const root = repo({ 'e2e/home.spec.ts': E2E })
+    write(root, { 'e2e/home.spec.ts': E2E.replace(FIRST, `${FIRST}  test.fixme()\n`) })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  /** A Vitest test that already takes its context under `name`. */
+  const withContext = (name: string) =>
+    `import { expect, it } from 'vitest'\n\nit('THG-01.1 adds two numbers', (${name}) => {\n  expect(1 + 2).toBe(3)\n})\n`
+
+  it("Vitest's ctx.skip() counts", () => {
+    const root = repo({ 'src/ctx.spec.ts': withContext('ctx') })
+    write(root, { 'src/ctx.spec.ts': withContext('ctx').replace('  expect(1 + 2)', '  ctx.skip()\n  expect(1 + 2)') })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it("Vitest's context.skip() counts, also behind an if", () => {
+    const root = repo({ 'src/ctx.spec.ts': withContext('context') })
+    write(root, {
+      'src/ctx.spec.ts': withContext('context').replace('  expect(1 + 2)', '  if (process.env.SLOW) {\n    context.skip()\n  }\n  expect(1 + 2)'),
+    })
+    expectNeeds(root, ['THG-01.1'], 'modified')
+  })
+
+  it("a destructured skip() and Playwright's testInfo.skip() count", () => {
+    const vitest = `import { expect, it } from 'vitest'\n\nit('THG-01.1 adds two numbers', ({ skip }) => {\n  expect(1 + 2).toBe(3)\n})\n`
+    const one = repo({ 'src/ctx.spec.ts': vitest })
+    write(one, { 'src/ctx.spec.ts': vitest.replace('  expect(1 + 2)', '  skip()\n  expect(1 + 2)') })
+    expectNeeds(one, ['THG-01.1'], 'modified')
+    const pw = E2E.replace('async ({ page }) =>', 'async ({ page }, testInfo) =>')
+    const two = repo({ 'e2e/home.spec.ts': pw })
+    write(two, { 'e2e/home.spec.ts': pw.replace('async ({ page }, testInfo) => {\n', "async ({ page }, testInfo) => {\n  testInfo.skip(true, 'later')\n") })
+    expectNeeds(two, ['THG-01.1'], 'modified')
+  })
+
+  it('an added line calling skip on some other object still does not count', () => {
+    const root = repo({ 'src/ctx.spec.ts': withContext('ctx') })
+    write(root, {
+      'src/ctx.spec.ts': withContext('ctx').replace('  expect(1 + 2)', '  const list = { skip: (n: number) => n }\n  expect(list.skip(1)).toBe(1)\n  expect(1 + 2)'),
+    })
+    expectNoCount(root)
+  })
+
+  it('the failure says a skip call was added', () => {
+    const root = repo({ 'e2e/home.spec.ts': E2E })
+    write(root, { 'e2e/home.spec.ts': E2E.replace(FIRST, `${FIRST}  test.skip()\n`) })
+    expect(formatResult(check(root))).toContain("e2e/home.spec.ts:3 'THG-01.1 opens the page' [THG-01.1] modified (a skip call added in its body)")
+  })
+})

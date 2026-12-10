@@ -44,5 +44,10 @@ describe('gate.sh GATE_ONLY', () => {
     expect(r.stdout).toMatch(/^ +behaviour +skipped +\d+s +exit 0 +behaviour: skipped \(no changes since abc1234\)$/m)
     expect(r.stdout).toMatch(/^ +test-zones-changed +ok +\d+s +exit 0 +test-zones: passed in 4 zones/m)
     expect(r.stdout).toContain('gate: passed')
+    // The hyphenated step: its script's own line starts with "test-zones:".
+    writeFileSync(join(root, 'scripts', 'test-zones.mjs'), "console.log('test-zones: skipped (no zone-sensitive spec file changed since abc1234)')\n")
+    const again = gate('test-zones-changed', join(root, 'scripts', 'gate.sh'))
+    expect(again.status).toBe(0)
+    expect(again.stdout).toMatch(/^ +test-zones-changed +skipped +\d+s +exit 0 +test-zones: skipped \(/m)
   })
 })
