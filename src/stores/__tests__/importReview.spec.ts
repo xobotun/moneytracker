@@ -13,6 +13,7 @@ import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
+import { otherZone } from '@/test-utils/zones'
 import type { Transaction } from '@/db/types'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { closeWorld, newWorld, type World } from '@/import/__tests__/commitWorld'
@@ -827,6 +828,8 @@ describe('useImportStore', () => {
   })
 
   it('a CSV dropped again is read in the zone its lines were recorded in', async () => {
+    // A zone whose offset differs from the run's, so the overlap cannot match by accident.
+    const { zone } = otherZone(new Date('2026-01-02T10:00:00Z'))
     await textRule('Lidl', GROCERIES)
     await store.load()
     const lines = [
@@ -836,16 +839,16 @@ describe('useImportStore', () => {
     ]
     const first = await dropAnswered('jan.csv', ...lines)
     expect(store.files[0]).toMatchObject({ zone: BERLIN, zone_source: 'default' })
-    await store.setZone(first.id, 'Asia/Yerevan')
+    await store.setZone(first.id, zone)
     await store.importSelected()
     store.dismissResult()
     expect((await allTransactions()).map((t) => t.transaction_at.zone)).toEqual([
-      'Asia/Yerevan',
-      'Asia/Yerevan',
-      'Asia/Yerevan',
+      zone,
+      zone,
+      zone,
     ])
     const later = await drop('jan-feb.csv', ...lines, pay('Lidl', '2026-02-01 10:00:00', '-9.00'))
-    expect(later).toMatchObject({ zone: 'Asia/Yerevan', zone_source: 'overlap' })
+    expect(later).toMatchObject({ zone, zone_source: 'overlap' })
     expect([0, 1, 2, 3].map((i) => lineOf(refOf(later, i)).group)).toEqual([
       'seen',
       'seen',

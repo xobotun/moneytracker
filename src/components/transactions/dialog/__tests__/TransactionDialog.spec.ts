@@ -13,7 +13,7 @@ import {
   stubBrowser,
 } from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
-import { localMoment, momentFromWall, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import { localMoment, momentFromWall, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
@@ -33,6 +33,7 @@ import { LayoutKeys } from '@/stores/layout-types'
 import { todayLocal } from '@/money/dates'
 import { DERIVED_CLASS } from '@/components/derived'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { otherZone } from '@/test-utils/zones'
 import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import type { KeptEdit } from '@/import/types'
@@ -1784,13 +1785,16 @@ describe('TransactionDialog on the PC', () => {
     )
 
   it('names the zone of an edited row from elsewhere, which reopens as saved', async () => {
-    expect(deviceZone()).not.toBe('Asia/Tbilisi')
-    const saved = await tbilisiRow()
+    const { zone, words } = otherZone(new Date('2026-10-30T05:00:00Z'))
+    const saved = await savedRow(
+      momentFromWall('2026-10-30', '09:12', zone),
+      momentFromWall('2026-11-01', '00:00', zone),
+    )
     await open({ mode: 'edit', id: saved.id })
 
     expect(input('transaction-date').value).toBe('2026-10-30')
     expect(input('transaction-time').value).toBe('09:12')
-    expect(pageText()).toContain('Tbilisi time (UTC+4), kept as saved')
+    expect(pageText()).toContain(`${words}, kept as saved`)
     expect(input('transaction-override').value).toBe('2026-11-01')
     expect(dialog.value!.hasChanges).toBe(false)
 
@@ -1821,25 +1825,29 @@ describe('TransactionDialog on the PC', () => {
   })
 
   it('a day moved across the fall-back takes the offset of its new day', async () => {
-    expect(deviceZone()).not.toBe('America/New_York')
-    // 30 Oct is summer time in New York (−4); 2 Nov, after 1 Nov's fall-back, is not (−5).
+    // 24 Oct is summer time in Berlin (+2); 26 Oct, after 25 Oct's fall-back, is not (+1).
     const saved = await savedRow(
-      localMoment('2026-10-30T09:12:00.000-04:00', 'America/New_York'),
+      localMoment('2026-10-24T09:12:00.000+02:00', 'Europe/Berlin'),
       null,
     )
     await open({ mode: 'edit', id: saved.id })
-    expect(pageText()).toContain('New York time (UTC−4), kept as saved')
+    // A device in Berlin has no zone to name; any other names the row's.
+    const named = (offset: string) =>
+      deviceZone() === 'Europe/Berlin' ? '' : `Berlin time (${offset}), kept as saved`
+    expect(pageText()).toContain(named('UTC+2'))
+    // In Berlin the row's zone is the device's: no note at all.
+    expect(pageText().includes('kept as saved')).toBe(deviceZone() !== 'Europe/Berlin')
 
     await focus('transaction-date')
-    await typeInto('transaction-date', '2026-11-02')
+    await typeInto('transaction-date', '2026-10-26')
     await focus('transaction-note')
-    expect(pageText()).toContain('New York time (UTC−5), kept as saved')
+    expect(pageText()).toContain(named('UTC+1'))
     button('Save').click()
     await settle()
 
     expect(events.close).toBe(1)
     expect((await transactionsRepo.findById(saved.id))!.transaction_at).toEqual(
-      localMoment('2026-11-02T09:12:00.000-05:00', 'America/New_York'),
+      localMoment('2026-10-26T09:12:00.000+01:00', 'Europe/Berlin'),
     )
   })
 
@@ -1891,13 +1899,14 @@ describe('TransactionDialog on the PC', () => {
     })
     try {
       // 200 € from Revolut to a GEL account in Tbilisi: two currencies, another zone.
+      const { zone, words } = otherZone(new Date('2026-10-30T05:00:00Z'))
       const tbc = await account('TBC Travel', 'GEL')
       const saved = await transactionsRepo.create({
         account_id__from: revolut,
         account_id__to: tbc,
         amount__from: eur(20000),
         amount__to: moneyAmount(62000, 2, 'GEL'),
-        transaction_at: localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
+        transaction_at: momentFromWallSeconds('2026-10-30', '09:12:41', zone),
         date_override: null,
         tags: [],
         categories: [
@@ -1920,7 +1929,7 @@ describe('TransactionDialog on the PC', () => {
       expect(title().nextElementSibling?.textContent?.trim()).toBe(savedAt)
       const header = dialogEl().querySelector('.p-dialog-header')!
       expect(header.contains(button('Transfer'))).toBe(true)
-      expect(pageText()).toContain('Tbilisi time (UTC+4), kept as saved')
+      expect(pageText()).toContain(`${words}, kept as saved`)
 
       // Every value as typed: nothing faint, nothing to reset, no position or rate asked for.
       expect(input('transaction-amount').value).toBe('200.00')
