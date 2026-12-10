@@ -30,7 +30,6 @@ import {
   HOLIDAY,
   RAINY,
   NO_POCKETS,
-  PDF_FILE,
   byRef,
   csvInterest,
   input,
