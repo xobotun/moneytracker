@@ -47,7 +47,7 @@ function liveTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean 
  */
 function votableTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean {
   const tag = tags.find((t) => t.id === id)
-  return liveTag(tags, id, kind) && tag!.archived_at_utc === null
+  return !!tag && tag.kind === kind && tag.deleted_at_utc === null && tag.archived_at_utc === null
 }
 function liveAccount(accounts: readonly Account[], id: ShortId): boolean {
   const account = accounts.find((a) => a.id === id)

@@ -150,7 +150,7 @@ Where: the review; the transactions after Import
   Example: a transfer line "To M. Weber" −30.00 € with no rule and no earlier line of that text gets no category and waits as incomplete.
   Source: engine call 181; import-design §9.2 ("the line is incomplete").
 - **MATCH-07.9** (data) A currency exchange line between the user's Revolut currency accounts is imported as an expense plus an income, as any other line of kind "other" (incomplete until a category is guessed); a better handling is decided when a real exchange line appears.
-  Example: the user exchanges 100.00 € into AMD inside Revolut; whether the EUR line becomes an expense, a transfer to an AMD account, or waits is not in the records.
+  Example: the user exchanges 100.00 € into AMD inside Revolut; the EUR line is imported as an expense of −100.00 € with no category guessed, so it waits as incomplete, and the AMD line as an income.
   Source: import-design §16 ("Currency exchanges … none in a year of samples"); decisions Round 9, "What the samples showed (second round)" ("Still unknown"); engine call 53. Pavel's answer of 2026-12-10, call n-exchange: decide it when the first real exchange line shows up ("I don't have AMD accounts in Revolut. We'll decide it later, once it appears – if it ever appears. Still, don't go overly heuristic in determining exchanges. Sometimes it's better for the user to figure out what has happened with their money."). App today: an exchange line has kind "other" and is planned as an ordinary expense or income, incomplete until a category is guessed, `src/import/revolutCsv.ts:60`; `src/import/revolutPlan.ts:212-256`.
 
 ## MATCH-08 Have my moves between my own Revolut accounts become one transfer
@@ -312,8 +312,7 @@ Where: the review; the transaction dialog of a line
   Source: decisions Round 9 (Pavel: "Yeah, that may be even better, I suppose."; it replaces the Round 5 answer); import-design §10.
 - **MATCH-14.5** (calc) An example's category is its transaction's largest part on the account side, so a fee part never outvotes the purchase; the two lines of one transaction (its CSV and its PDF line) count once; a deleted or archived tag in an example counts as no outcome. A rule's outcome is not an example: a rule naming an archived tag still gives it.
   Example: an earlier line's transaction holds Groceries −40.00 € and Bank fees −0.60 €: it counts as a vote for Groceries.
-  Source: engine calls 167, 168, 170.
-  Fixed 2026-12-10 (stories build, F10): the examples' votes skip archived tags (`votableTag`, `src/import/memory.ts`); rule outcomes and a merchant's default category still use `liveTag`, which accepts an archived tag.
+  Source: engine calls 167, 168, 170; stories-build-design §2.6 (2026-12-10). App (2026-12-10): the examples' votes skip archived tags, `src/import/memory.ts:48-51,442`; rule outcomes keep accepting them.
 - **MATCH-14.6** (calc) Merchant names: the bank's text, folded (case, accents, punctuation, trailing digits and a "*city" suffix), is compared with the merchants' names and other names; a merchant whose automatic matching is off is not found this way; the merchant's default category gives the category. A merchant found under its own name beats one found by another name, which beats one found by a retired or merged name.
   Example: "EDEKA*Leipzig" folds to "edeka" and finds the merchant Edeka, whose default category Groceries the line takes. A merchant "Kiosk Mitte" with automatic matching off is not found from "KIOSK MITTE".
   Source: import-design §10 (item 3); CLAUDE.md "Tags" (`auto_match`); TASKS "Import" ("honours `merchant_details.auto_match`"); engine calls 165, 166.
@@ -329,11 +328,9 @@ Where: the review; the transaction dialog of a line
 - **MATCH-14.10** (sync) What one device learns reaches the others: the recorded lines and the rules sync, so another device's next import guesses from them, and nothing is counted that two devices importing at once could lose.
   Example: the user imports March on the laptop and confirms the newest three "KIOSK MITTE" lines as Household; after a sync, the phone's import of April guesses Household for "KIOSK MITTE".
   Source: import-design §1 ("what one device imports and learns reaches the others"), §6.1, §6.2, §10.
-- **MATCH-14.11** (calc) A merchant whose automatic matching is off is not guessed from examples either: earlier lines whose transactions carry it give no merchant guess, the same as a name finding none (MATCH-14.6).
-  Example: three earlier "Shop" lines carry the merchant Kiosk, which has automatic matching off; the next "Shop" line gets no merchant guess from them.
-  Source: CLAUDE.md "Tags" (`auto_match` keeps a merchant out of automatic matching); design 2026-12-10 §2.6 (the examples and `merchantByName` agree on which merchants may be guessed).
-  Example: earlier "KIOSK MITTE" lines' transactions carry the merchant Kiosk Mitte, whose automatic matching is off: whether the next "KIOSK MITTE" line is guessed as Kiosk Mitte is not in the records.
-  Source: import-design §10 (item 3); TASKS "Import" ("a merchant with it off is not matched by itself"); CLAUDE.md "Tags" ("keeps one out of automatic matching when off"). App today (2026-12-10): examples decide the merchant whatever its automatic matching (only the name lookup honours the flag), `src/import/memory.ts:393-410,145-152`. Claude's call 2026-12-10: examples respect a merchant's automatic matching being off; to build, see TASKS.md "Testing".
+- **MATCH-14.11** (calc) A merchant whose automatic matching is off is not guessed from examples either: earlier lines whose transactions carry it give no merchant guess, as a name lookup finds none (MATCH-14.6). An archived merchant is also not guessed from examples (MATCH-14.5), though a name can still find it.
+  Example: three earlier "Shop" lines' transactions carry the merchant Kiosk Mitte, whose automatic matching is off; the next "Shop" line gets no merchant guess from them.
+  Source: import-design §10 (item 3); TASKS "Import" ("a merchant with it off is not matched by itself"); CLAUDE.md "Tags" ("keeps one out of automatic matching when off"); stories-build-design §2.6 (2026-12-10). App (2026-12-10): the examples' merchant vote skips a merchant with `auto_match` off, `src/import/memory.ts:408-411`.
 
 ## MATCH-15 Give a refund the category of what was refunded
 Money coming back for a purchase should land in that purchase's category, so it lowers that spending instead of looking like income (how a refund counts in budgets is GAUGE's).
@@ -343,7 +340,7 @@ Where: the review
   Example: the user paid −59.90 € to Zalando on 2 Feb, in Clothes; a refund of +59.90 € on 20 Feb takes Clothes. A refund of +20.00 € finds no such payment and is guessed as usual. A payment of −59.90 € on 10 Nov, 102 days before, does not count.
   Source: review page R1.31 (Pavel: "since refunds may arrive 7 days or 30 days later – it should not take the most recent payment on the account and merchant."); context page R2.13 (OK); import-design §11.1 (table), §17 (Categories and merchants).
 - **MATCH-15.2** (calc) With the PDF, a payment with the same acceptor reference is tried first, with no amount and no day limit (engine call 172); without a reference match, MATCH-15.1's rule applies (exactly the refunded amount within 90 days). Pavel kept this as built on 2026-12-10.
-  Example: a partial refund of +20.00 € whose PDF reference names a −59.90 € Zalando payment in Clothes: by call 172 it takes Clothes; by R2.13 no payment qualifies and the usual guesses decide.
+  Example: a partial refund of +20.00 € whose PDF reference names a −59.90 € Zalando payment in Clothes: it takes Clothes, though the amounts differ; with no reference match, MATCH-15.1 applies and no payment qualifies.
   Source: engine call 172; context page R2.13; Pavel's answer of 2026-12-10, call dep-refund-reference, kept as built ("Refunds are rare, and the user normally knows what they were for."); import-design §11.1 ("with the PDF, the acceptor reference can tie them [checked once]" says only that a reference can tie a refund, with no word on amount or days, so it does not settle the no-limit path). App today (2026-12-10): a payment with the same acceptor reference is taken first, with no amount or day limit, `src/import/memory.ts:343-348`. On the calls page of 2026-12-09.
 
 ## MATCH-16 Get a new merchant only when I ask for one
