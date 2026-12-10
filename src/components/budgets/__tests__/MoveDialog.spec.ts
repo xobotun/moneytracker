@@ -65,20 +65,33 @@ function open(props: { move?: Awaited<ReturnType<typeof moves>>[number] | null }
 describe('MoveDialog', () => {
   const note = () => document.querySelector<HTMLElement>('[data-move-warning]')
 
-  it('PILE-07.4 the note shows under the amount and Save stays enabled', async () => {
+  /** The amount the From line shows ("Food: 270,00 € left"), as a number. */
+  const fromLineAmount = () => {
+    const text = document.querySelector('[data-side="from"] [data-side-state]')?.textContent ?? ''
+    const m = /(\d[\d.,\s\u00a0\u202f]*[.,]\d{2})/.exec(text)
+    return Number(m![1]!.replace(/[^\d.,]/g, '').replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.'))
+  }
+
+  it('PILE-07.4 the note names what the From line says is left, not the allotment, and Save stays enabled', async () => {
     await open()
-    const available = h.store.view(h.ids.foodBudget)!.shown!.ledger.available
-    await type('move-amount', String(available + 500))
+    // Food: 700.00 a month, 430.00 spent: the From line says 270.00 left.
+    expect(document.querySelector('[data-side="from"] [data-side-state]')?.textContent).toMatch(/Food: 270[.,]00.* left/)
+    expect(fromLineAmount()).toBe(270)
+    await type('move-amount', '500')
     await choose('move-to', 'Travel')
     expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(
-      `More than this period has available: ${formatMoney(EUR(available))}. You can still save.`,
+      `More than this period has available: ${formatMoney(EUR(270))}. You can still save.`,
     )
     expect(button('Save').disabled).toBe(false)
-    // Within what the period holds: no note.
-    await type('move-amount', String(available))
+    // Within what the gauge shows as available (the allotment, 700, is not it): no note.
+    await type('move-amount', '200')
     expect(note()).toBeNull()
+    await type('move-amount', '270')
+    expect(note()).toBeNull()
+    await type('move-amount', '271')
+    expect(note()).not.toBeNull()
     // Above it, Save still writes the move.
-    await type('move-amount', String(available + 500))
+    await type('move-amount', '500')
     button('Save').click()
     await settle()
     expect(await moves()).toHaveLength(1)
@@ -87,15 +100,14 @@ describe('MoveDialog', () => {
   it("PILE-07.4 the note's amount hides with Hide amounts", async () => {
     useLayoutStore().hideAmounts = true
     await open()
-    const available = h.store.view(h.ids.foodBudget)!.shown!.ledger.available
-    await type('move-amount', String(available + 500))
+    await type('move-amount', '500')
     await settle()
     expect(note()?.textContent).toContain('More than this period has available')
-    expect(note()?.textContent).not.toContain(formatMoney(EUR(available)))
+    expect(note()?.textContent).not.toContain(formatMoney(EUR(270)))
     useLayoutStore().hideAmounts = false
   })
 
-  it('PILE-07.4 an edited move has its own saved amount added back, so no note up to that sum', async () => {
+  it('PILE-07.4 an edited move has its own saved amount added back, so no note up to what the period then shows as left', async () => {
     h.tick()
     const [made] = await h.store.createMoves([
       {
@@ -111,13 +123,47 @@ describe('MoveDialog', () => {
     ])
     await settle()
     await open({ move: made })
-    // The gauge already counts the 50.00 as given: what the period holds with it back is 50 more.
-    const holds = h.store.view(h.ids.foodBudget)!.shown!.ledger.available + 50
-    await type('move-amount', String(holds))
+    // The gauge counts the 50.00 as given: 220.00 left; with the move's own amount back, 270.00.
+    expect(fromLineAmount()).toBe(220)
+    await type('move-amount', '270')
     expect(note()).toBeNull()
-    await type('move-amount', String(holds + 1))
-    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(formatMoney(EUR(holds)))
+    await type('move-amount', '271')
+    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(formatMoney(EUR(270)))
     expect(button('Save').disabled).toBe(false)
+  })
+
+  it('PILE-07.4 an overspent giving period holds nothing, whatever its allotment', async () => {
+    // Over by 241.96: the allotment is still 700.00, the gauge shows no room.
+    await h.expense(511.96, h.ids.food, '2026-11-10')
+    await open()
+    await choose('move-from', 'Food')
+    await type('move-amount', '1')
+    await choose('move-to', 'Travel')
+    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(
+      `More than this period has available: ${formatMoney(EUR(0))}.`,
+    )
+  })
+
+  it('PILE-07.4 an at-least budget gives no note: its gauge shows no available figure', async () => {
+    h.tick()
+    const goal = (
+      await h.store.createBudget(
+        { name: 'Food goal', colour: null, icon: null },
+        settings({
+          limit_kind: 'at_least',
+          limit: EUR(700),
+          rule: allOf(tagCondition(h.ids.food)),
+          period_id: h.ids.month,
+        }),
+        '2026-10-01',
+      )
+    ).id
+    await h.mount(MoveDialog, {
+      props: { visible: true, move: null, budgetId: goal, day: '2026-11-14' },
+    })
+    await type('move-amount', '99999')
+    await choose('move-to', 'Travel')
+    expect(note()).toBeNull()
   })
 
   it('PILE-07.4 no note while Outside gives, however large the amount', async () => {

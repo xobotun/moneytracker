@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { OTHER_ZONES, aheadZone, atRunZone, dayIn, otherZone } from '../zones'
+import { addDays } from '@/money/dates'
 
 const at = new Date('2026-03-15T10:00:00Z')
 const here = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -87,12 +88,12 @@ describe('aheadZone', () => {
   // An hour before the run zone's midnight, in January (no clock change near it in these zones).
   const lateEvening = () => atRunZone('2026-01-14', '23:00')
 
-  it('aheadZone gives a zone whose date is later than the run zone\'s, or null at UTC+14', () => {
+  it('aheadZone gives a zone exactly the next day ahead of the run zone\'s, or null at UTC+14', () => {
     const at = lateEvening()
     const got = aheadZone(at)
     // Only a run at UTC+13 or more has no zone a day ahead an hour before its midnight.
     expect(got === null).toBe(dayIn('Pacific/Kiritimati', at) <= dayIn(undefined, at))
-    expect(got === null || dayIn(got, at) > dayIn(undefined, at)).toBe(true)
+    expect(got === null || dayIn(got, at) === addDays(dayIn(undefined, at), 1)).toBe(true)
   })
 
   it.each([
@@ -153,7 +154,8 @@ describe('dayIn, aheadZone and atRunZone around clock changes and the date line'
     ['Europe/Berlin', '2026-03-29T22:30:00Z', null], // Berlin has just reached 30 Mar as well
     ['Pacific/Auckland', '2026-06-01T09:59:59Z', null],
     ['Pacific/Auckland', '2026-06-01T10:00:00Z', 'Pacific/Kiritimati'],
-    ['Pacific/Pago_Pago', '2026-01-14T10:00:00Z', 'Pacific/Kiritimati'], // across the date line
+    ['Pacific/Pago_Pago', '2026-01-14T10:00:00Z', 'Pacific/Tongatapu'], // across the date line: Kiritimati is two days ahead, Tongatapu one
+    ['Etc/GMT+12', '2026-01-14T10:00:00Z', 'Pacific/Tongatapu'],
     ['Pacific/Kiritimati', '2026-01-14T10:00:00Z', null],
   ])('aheadZone from %s at %s gives %s', (run, iso, expected) => {
     expect(inZone(run, () => aheadZone(new Date(iso)))).toBe(expected)

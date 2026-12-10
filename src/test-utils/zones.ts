@@ -2,6 +2,8 @@
 // (vitest.config.ts; `MT_TEST_TZ` picks another, scripts/test-zones.mjs), so a test about "a row
 // recorded elsewhere" asks `otherZone(at)` instead of naming Tbilisi and hoping.
 
+import { addDays } from '@/money/dates'
+
 /** Zones without daylight saving; `words` is what `zoneNote` (src/transactions/entryInput.ts) writes, typed out literally. */
 export const OTHER_ZONES: readonly { zone: string; words: string }[] = [
   { zone: 'Asia/Tbilisi', words: 'Tbilisi time (UTC+4)' },
@@ -27,7 +29,7 @@ export function otherZone(at: Date): { zone: string; words: string } {
   return found
 }
 
-/** Zones far ahead of most run zones, farthest first: `aheadZone` takes the first one a day ahead. */
+/** Zones far ahead of most run zones, farthest first: `aheadZone` takes the first one exactly a day ahead. */
 const AHEAD_ZONES = ['Pacific/Kiritimati', 'Pacific/Tongatapu', 'Asia/Tokyo', 'Asia/Tbilisi'] as const
 
 /** The calendar day (YYYY-MM-DD) of `at` in `zone` (the run's zone when undefined). */
@@ -44,12 +46,13 @@ export function dayIn(zone: string | undefined, at: Date): string {
 
 /**
  * The first of a literal list (Pacific/Kiritimati, Pacific/Tongatapu, Asia/Tokyo, Asia/Tbilisi)
- * whose date at `at` is later than the run zone's date, or null: no zone is ahead of a run at
- * UTC+14 (Pacific/Kiritimati), so a journey about a row from a zone ahead skips there.
+ * whose date at `at` is exactly the day after the run zone's date, or null: no zone is ahead of a
+ * run at UTC+14 (Pacific/Kiritimati), so a journey about a row from a zone ahead skips there. At
+ * UTC-11 and UTC-12 Kiritimati is two days ahead, so the list's next zone is taken.
  */
 export function aheadZone(at: Date): string | null {
-  const here = dayIn(undefined, at)
-  return AHEAD_ZONES.find((zone) => dayIn(zone, at) > here) ?? null
+  const next = addDays(dayIn(undefined, at), 1)
+  return AHEAD_ZONES.find((zone) => dayIn(zone, at) === next) ?? null
 }
 
 /** The instant at which the run zone's clock reads `time` ('HH:MM') on `day` ('YYYY-MM-DD'). Away from a clock change. */

@@ -76,6 +76,41 @@ describe('moveForm', () => {
     void EUR
   })
 
+  it('PILE-07.4 the holds are what the gauge shows as available: the limit less what is spent, not the allotment', () => {
+    // Food at 700.00 with 430.00 spent: the gauge says 270.00 left.
+    const view = { shown: periodView({ available: 700, spent: 430 }), history: [] } as unknown as BudgetView
+    const holds = givingHolds({ budget_id: food, day: '2026-11-14' }, view, null)
+    expect(holds).toEqual({ amount: 270, currency: 'EUR' })
+    expect(moveWarning(draft({ amount: '500' }), holds)).toEqual(holds)
+    expect(moveWarning(draft({ amount: '200' }), holds)).toBeNull()
+  })
+
+  it('PILE-07.4 an edited move adds its own amount to the signed result, and floors at 0 only after', () => {
+    // Limit 100.00, 70.00 spent, a saved 50.00 move out: available is 50.00, the result -20.00, and the period holds 30.00 for the move.
+    const view = { shown: periodView({ available: 50, spent: 70 }), history: [] } as unknown as BudgetView
+    const own = {
+      from_budget_id: food,
+      from_date: '2026-11-10',
+      amount: { value: 5000, scale: 2, currency: 'EUR' },
+    } as unknown as BudgetMove
+    expect(givingHolds({ budget_id: food, day: '2026-11-14' }, view, own)?.amount).toBeCloseTo(30)
+    // Not edited: overspent by 20.00 holds nothing, never a negative figure.
+    expect(givingHolds({ budget_id: food, day: '2026-11-14' }, view, null)?.amount).toBe(0)
+    expect(moveWarning(draft({ amount: '1' }), givingHolds({ budget_id: food, day: '2026-11-14' }, view, null))).toEqual({ amount: 0, currency: 'EUR' })
+  })
+
+  it('PILE-07.4 an income cap reads its signed result; an envelope holds its available; an at-least budget or a period with no number gives no note', () => {
+    const at = { budget_id: food, day: '2026-11-14' }
+    const wrap = (v: unknown) => ({ shown: v, history: [] }) as unknown as BudgetView
+    expect(givingHolds(at, wrap(periodView({ settings: { flow: 'income' }, available: 1000, spent: 600 })), null)?.amount).toBe(400)
+    expect(givingHolds(at, wrap(periodView({ settings: { flow: 'nothing' }, available: 250 })), null)?.amount).toBe(250)
+    expect(givingHolds(at, wrap(periodView({ settings: { limit_kind: 'at_least' }, available: 700, spent: 430 })), null)).toBeNull()
+    expect(givingHolds(at, wrap(periodView({ settings: { flow: 'income', limit_kind: 'at_least' }, available: 700 })), null)).toBeNull()
+    const noNumber = periodView({ available: 700, spent: 430 })
+    noNumber.by_end = { ...noNumber.by_end, value: null }
+    expect(givingHolds(at, wrap(noNumber), null)).toBeNull()
+  })
+
   it("starts from this budget's period", () => {
     expect(newMoveDraft(food, '2026-11-14')).toEqual({
       amount: '',
