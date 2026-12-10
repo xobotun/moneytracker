@@ -52,9 +52,9 @@ Where: a budget's page, its numbers and its rows (phone and PC); the income flag
 - **GAUGE-02.6** (calc) Transfers between the user's own accounts never count as spending or income, whatever the rule.
   Example: moving 100.00 € from Joint to Wallet adds nothing to "Joint card" and nothing to "Income on Joint".
   Source: budgets-design §4.2 ("Transfers between own accounts never count as spending or income"); budgets-step1-plan Task 2 (Roles: transfers count nothing in spending and income budgets).
-- **GAUGE-02.7** (screen) [gap] Whether turning a category's income flag on or off warns first, as a merge or a move does (TAGS-14.1), is not recorded. The flag lives on the tag, which is kept only as it is now, so the change turns past refunds into earnings, or back, in every budget's past periods.
-  Example: on 14 Nov the user marks "Gifts received" as an income category: October's 50.00 € gift stops subtracting from "Joint card", so its October counts 50.00 € more. Whether the Tags page lists that change first, or offers to keep history, is not in the records.
-  Source: budgets-design §7.2 (only merges, moves and deleted parents are named; "Renaming, recolouring, archiving and other names change nothing"), §4.2 ("The flag is for budgets"). App today (2026-12-10): no warning; the Tags dialog saves the flag at once, and the budget impact list (`TagEdit`) covers only merge, move and delete, `src/budgets/tagHistory.ts:20-23`; `src/components/tags/TagEditDialog.vue:356`. Claude's call 2026-12-10: changing a category's income flag lists the budgets whose closed periods change and offers to keep history, as merges do (Pavel's "rewrite history" rule); to build, see TASKS.md "Testing".
+- **GAUGE-02.7** (screen) Changing a category's income flag (on, off, or back to inherited) asks first when it changes budgets' past: the Tags page lists the budgets whose closed periods change, before → after, and saves the flag only once confirmed with "Save anyway"; Cancel saves nothing, and a change that alters no closed period saves at once. There is no "Keep history" for the flag: no copy is made and nothing is archived, and switching the flag back undoes it. Sub-categories that inherit the flag change with it; one with its own flag does not, and the rows of a category merged away count by the category they went to. A save that moves the category and changes its flag asks once: the budgets the flag changes join the move's list (TAGS-14.1), "Keep history" is offered when the move itself changes the past, and keeping history then puts the new flag on the archived tag as well as on the copy.
+  Example: on 14 Nov the user marks "Gifts received" as an income category: the Tags page lists "Joint card: October 30.00 € → 80.00 €", since October's 50.00 € gift would stop subtracting as a refund. "Save anyway" saves the flag; Cancel leaves "Gifts received" as it was. Marking "Leisure", which has no incomes, saves at once.
+  Source: budgets-design §7.2 (only merges, moves and deleted parents are named; "Renaming, recolouring, archiving and other names change nothing"), §4.2 ("The flag is for budgets"); stories-build-design §2.5 (2026-12-10; ruled 2026-12-10 "I11 revised": a warning, not a keep-history copy, since a copy under the same parent would take the tag's name; a save changing both parent and flag keeps the move's keep-history handling, with the flag's budgets in the same list); app (2026-12-10): `src/components/tags/TagEditDialog.vue:548`, `src/components/tags/TagHistoryDialog.vue:85`, `src/budgets/tagHistory.ts:93`.
 
 ## GAUGE-03 Track money saved into chosen accounts
 The user sets a savings goal on real accounts ("move at least 500 € to savings each month") and wants only real saving to count.
@@ -333,10 +333,9 @@ Where: the Budgets page, List view (phone and PC); the gauge look and thresholds
 The user wants one figure for a group of like budgets (the household's spending this month) without counting a purchase twice.
 Where: a group block on the Budgets page (phone and PC)
 
-- **GAUGE-12.1** (calc) [known defect] A group shows a total under its header only when two or more of its active budgets that count something share the named period and its end, one currency, the same flow and the same kind of limit; envelopes take no part.
-  Example: Household holds Food (700.00 €) and Eating out (200.00 €), both on Calendar month, in EUR, spending at most: it shows a total. With Eating out on Calendar week, or in GEL, it shows none.
-  Source: budgets-decisions 4.1 (picked "Shows a total — a group gauge adds up its budgets (each transaction once) when they share a period"); budgets-design §5; budgets-step1-pages-plan call 6.
-  Defect: coverage 2026-12-10, the code compares `period_id` and the period's end, so two active budgets with no named period (both null, no end, such as two journeys in one group) compare equal and get a total over their open-ended rows, `src/budgets/engine.ts:1219-1229`.
+- **GAUGE-12.1** (calc) A group shows a total under its header only when two or more of its active budgets that count something share a named period and its end, one currency, the same flow and the same kind of limit; envelopes take no part, and budgets with no named period share none.
+  Example: Household holds Food (700.00 €) and Eating out (200.00 €), both on Calendar month, in EUR, spending at most: it shows a total. With Eating out on Calendar week, or in GEL, it shows none. Trips holds "Lisbon 2026" and "Porto 2026", journey budgets with no named period: it shows none.
+  Source: budgets-decisions 4.1 (picked "Shows a total — a group gauge adds up its budgets (each transaction once) when they share a period"); budgets-design §5; budgets-step1-pages-plan call 6; stories-build-design §2.5 (2026-12-10); app (2026-12-10): `src/budgets/engine.ts:1214`.
 - **GAUGE-12.2** (calc) The total counts each transaction part once, however many of the group's budgets count it.
   Example: shared Household: Food counts 430.00 €, including a 40.00 € dinner that Eating out counts too: the total is 430.00 €, not 470.00 €.
   Source: budgets-decisions 4.1; budgets-design §5; budgets-step1-plan Task 9 (engine.spec: "the part once, not twice").
@@ -468,10 +467,9 @@ Where: the budget form, next to the limit field (phone and PC)
 - **GAUGE-17.2** (calc) The periods count from the first transaction on, the days before the budget's start included, so a new budget gets a suggestion too; groups and transactions counted in or left out by hand play no part.
   Example: a new budget "Coffee" drafted on 14 Nov, with café receipts since March, gets a suggestion from May to October.
   Source: budgets-design §7; budgets-step1-plan call 35.
-- **GAUGE-17.3** (calc) [known defect] Periods cut short and periods whose total lacks a rate are left out; with fewer than six left, the suggestion is the median of those there are; with none, or with no named period, there is no suggestion.
-  Example: with only four complete months, 500, 520, 480 and 560 €, the median and the suggestion are 510.00 €; a budget with no period gets no suggestion.
-  Source: budgets-step1-plan call 35; budgets-ux-fixes-plan Task E3.
-  Defect: coverage 2026-12-10, the code first cuts the list to the last six full periods and only then drops those lacking a rate, so a missing rate shrinks the sample (and the caption's period count) instead of letting an older complete period take its place, `src/budgets/engine.ts:1690-1705`.
+- **GAUGE-17.3** (calc) Periods cut short and periods whose total lacks a rate are left out before the last six are taken, so an older complete period takes the place of one lacking a rate; with fewer than six left, the suggestion is the median of those there are; with none, or with no named period, there is no suggestion.
+  Example: with only four complete months, 500, 520, 480 and 560 €, the median and the suggestion are 510.00 €; a budget with no period gets no suggestion. With seven complete months, April to October, and October's KZT purchase lacking a rate, April to September are used: 400, 500, 520, 480, 560 and 600 €, a median of 510.00 €, and the caption names 6 periods.
+  Source: budgets-step1-plan call 35; budgets-ux-fixes-plan Task E3; stories-build-design §2.5 (2026-12-10); app (2026-12-10): `src/budgets/engine.ts:1697`.
 - **GAUGE-17.4** (screen) The suggestion says where it comes from, in a caption under it or an "(i)" where there is no room: the median of the number of periods it used. Picking it makes it a typed value.
   Example: "Use 630.00 €" with "median of the last 6 periods" under it; with four months, the caption names 4 periods; once picked, the limit reads 630.00 € as typed, not faint.
   Source: budgets-ux-fixes §3 (`suggestion-unexplained`); budgets-ux-fixes-plan Tasks E3, C3; budgets-design §7 ("Picking a suggestion makes it a typed value").
@@ -553,9 +551,6 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 
 ## Gaps and conflicts
 
-- GAUGE-02.7 [gap] Whether turning a category's income flag on or off warns about the budgets' past it changes.
-- GAUGE-12.1 [known defect] Two budgets with no named period get a group total.
-- GAUGE-17.3 [known defect] A period lacking a rate shrinks the suggestion sample instead of letting an older one take its place.
 
 ## Boundary notes
 

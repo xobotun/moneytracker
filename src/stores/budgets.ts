@@ -12,7 +12,7 @@ import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { EMPTY_COUNTS, sameCounts } from '@/db/repositories/budgets/counts'
 import type { KeepHistoryInput } from '@/db/repositories/TagsRepository'
 import { newShortId, type ShortId } from '@/db/shortId'
-import type { BudgetCountValues, BudgetCounts, Transaction } from '@/db/types'
+import type { BudgetCountValues, BudgetCounts, Tag, Transaction } from '@/db/types'
 import { nameBasedId, type UUID } from '@/db/uuid'
 import { countingDate } from '@/aggregation/amounts'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
@@ -58,6 +58,7 @@ import {
   widenRule,
   withNote,
   type BudgetImpact,
+  type IncomeEdit,
   type TagEdit,
 } from '@/budgets/tagHistory'
 import type {
@@ -1921,8 +1922,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * and as the edit would leave them, with all history, seen from today
    * whatever date the pages show. Reads only the lists as held now: see
    * `impactOfTagEdit`.
+   *
+   * A list of edits is one save, worked out with all of them applied in
+   * order (a category moved and its income flag changed: the flag it
+   * inherits is the new parent's). `instead`, when given, is what another
+   * answer to the same question would do (Keep history of such a save, which
+   * leaves the flag change on the tag where it is): the periods it changes
+   * join the list, with `edit`'s numbers where both change one.
    */
-  function tagEditImpact(edit: TagEdit): BudgetImpact[] {
+  function tagEditImpact(
+    edit: TagEdit | readonly TagEdit[],
+    instead?: readonly TagEdit[],
+  ): BudgetImpact[] {
     if (lists.value.budgets.length === 0) return []
     const now = {
       ...snapshotNow(),
@@ -1930,10 +1941,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
       historyLength: Infinity,
       rangeShown: null, // no calendar's periods: only the history is compared
     }
-    const after = simulateTagEdit(now.tags, now.transactions, edit, new Date())
+    const stamp = new Date()
     const engine = createBudgetEngine()
+    const outcome = (edits: readonly TagEdit[]) => {
+      let edited: { tags: readonly Tag[]; transactions: readonly Transaction[] } = now
+      for (const e of edits) edited = simulateTagEdit(edited.tags, edited.transactions, e, stamp)
+      return engine.compute({ ...now, ...edited })
+    }
     const before = engine.compute(now)
-    return pastDifferences(before, engine.compute({ ...now, ...after }))
+    const after = outcome('kind' in edit ? [edit] : edit)
+    return instead === undefined
+      ? pastDifferences(before, after)
+      : pastDifferences(before, after, outcome(instead))
   }
 
   /**
@@ -1941,12 +1960,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * the budgets are read first when they are not loaded yet. With no budget
    * at all nothing else is read (no transactions), and nothing changes.
    */
-  async function impactOfTagEdit(edit: TagEdit): Promise<BudgetImpact[]> {
+  async function impactOfTagEdit(
+    edit: TagEdit | readonly TagEdit[],
+    instead?: readonly TagEdit[],
+  ): Promise<BudgetImpact[]> {
     if (!loaded.value) {
       if ((await getBudgetRepositories().budgets.list()).length === 0) return []
       await load()
     }
-    return tagEditImpact(edit)
+    return tagEditImpact(edit, instead)
   }
 
   /**
@@ -1969,8 +1991,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * parent) or a failed write changes nothing. Whatever happens, the tags and
    * budgets are read again afterwards (a re-read that fails after the write
    * landed is kept in `error`, not thrown).
+   *
+   * An income-flag change keeps no history (GAUGE-02.7): a copy under the
+   * same parent would take the tag's name. It is refused before anything is
+   * read or written.
    */
-  async function keepHistory(edit: TagEdit): Promise<void> {
+  async function keepHistory(edit: Exclude<TagEdit, IncomeEdit>): Promise<void> {
+    if ((edit as TagEdit).kind === 'income') {
+      throw new Error('An income-flag change keeps no history: it is confirmed or cancelled.')
+    }
     if (!loaded.value) await load()
     try {
       const repo = getTagsRepository()

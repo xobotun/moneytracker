@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { asShortId } from '@/db/shortId'
-import type { Tag } from '@/db/types'
+import type { Tag, Transaction } from '@/db/types'
 import { applied, part } from '@/aggregation/__tests__/fixtures'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { RateHistory } from '@/money/rateHistory'
-import { byId, tag } from '@/tags/__tests__/fixtures'
+import { byId, merged, tag } from '@/tags/__tests__/fixtures'
 import { createBudgetEngine, type EngineSnapshot } from '../engine'
 import {
   historyNote,
@@ -266,6 +266,171 @@ describe('pastDifferences', () => {
   })
 })
 
+// A category's income flag decides whether an income in it is earnings or a
+// refund (budgets design §4.2), and it lives on the tag as it is now.
+describe('GAUGE-02.7 the income flag', () => {
+  /** Gifts › Birthday, Groceries; "Joint card" counts all spending on calendar months from September. */
+  function gifts(
+    over: { gifts?: Partial<Tag>; tags?: Tag[]; transactions?: Transaction[] } = {},
+  ): EngineSnapshot {
+    return snapshot({
+      historyLength: Infinity,
+      tags: [
+        tag('gifts', { name: 'Gifts', ...over.gifts }),
+        tag('birthday', { name: 'Birthday', parent_id: id('gifts') }),
+        tag('groceries', { name: 'Groceries' }),
+        ...(over.tags ?? []),
+      ],
+      transactions: over.transactions ?? [
+        spend('2026-10-05', 80, 'groceries'),
+        earn('2026-10-12', 50, 'gifts'),
+      ],
+      budgets: [budget('joint')],
+      budgetVersions: [version('joint', '2026-09-01', settings())],
+    })
+  }
+  const flag = (is_income: boolean | null, of = 'gifts'): TagEdit => ({
+    kind: 'income',
+    id: id(of),
+    is_income,
+  })
+  /** `s` with `edits` applied in order, as one save would leave it. */
+  const edited = (s: EngineSnapshot, edits: readonly TagEdit[]): EngineSnapshot => ({
+    ...s,
+    ...edits.reduce((w, e) => simulateTagEdit(w.tags, w.transactions, e, NOW), {
+      tags: s.tags,
+      transactions: s.transactions,
+    } as {
+      tags: readonly Tag[]
+      transactions: readonly Transaction[]
+    }),
+  })
+  /** Each changed period as [budget, start, before, after]. */
+  const changed = (s: EngineSnapshot, ...edits: TagEdit[]) => {
+    const engine = createBudgetEngine()
+    return pastDifferences(engine.compute(s), engine.compute(edited(s, edits))).flatMap((b) =>
+      b.periods.map((p) => [b.budget_id, p.period.start, p.before.value, p.after.value]),
+    )
+  }
+
+  it('GAUGE-02.7 marking a category income turns its past refunds into earnings in the simulation', () => {
+    const s = gifts()
+    const result = simulateTagEdit(s.tags, s.transactions, flag(true), NOW)
+    expect(result.tags.find((t) => t.id === 'gifts')).toMatchObject({
+      is_income: true,
+      updated_at_utc: NOW,
+    })
+    expect(result.tags.find((t) => t.id === 'groceries')).toBe(s.tags[2]) // others stay the same objects
+    expect(result.transactions).toBe(s.transactions) // no row changes
+    expect(s.tags[0]!.is_income).toBeNull() // the input is not changed
+    // October: 80 € of groceries less a 50 € refund; once Gifts is income, the 50 € is earnings.
+    const engine = createBudgetEngine()
+    const october = (r: EngineSnapshot) => engine.compute(r).budgets.get(id('joint'))!.history[0]!
+    expect(october(s).by_end.value).toBe(30)
+    expect(october({ ...s, ...result }).by_end.value).toBe(80)
+  })
+
+  it.each([
+    ['off → on', {}, true, 30, 80],
+    ['on → off', { is_income: true }, false, 80, 30],
+    ['own → inherited', { is_income: true, parent_id: id('other') }, null, 80, 30],
+  ] as const)('GAUGE-02.7 a flag changed %s changes the past it counted', (_, own, next, a, b) => {
+    const s = gifts({ gifts: own, tags: [tag('other', { name: 'Other' })] })
+    expect(changed(s, flag(next))).toEqual([['joint', '2026-10-01', a, b]])
+  })
+
+  it('GAUGE-02.7 an inheriting sub-category follows', () => {
+    const s = gifts({
+      transactions: [spend('2026-10-05', 80, 'groceries'), earn('2026-10-12', 50, 'birthday')],
+    })
+    expect(changed(s, flag(true))).toEqual([['joint', '2026-10-01', 30, 80]])
+  })
+
+  it('GAUGE-02.7 a sub-category with its own flag, or merged into another, keeps its counts', () => {
+    // Birthday says "not income" itself. Old was under Gifts until merged into
+    // Presents: its rows are Presents' now, and Presents is not under Gifts.
+    const s = gifts({
+      tags: [
+        tag('presents', { name: 'Presents' }),
+        merged('old', 'presents', { name: 'Old', parent_id: id('gifts') }),
+      ],
+      transactions: [
+        spend('2026-10-05', 80, 'groceries'),
+        earn('2026-10-12', 50, 'birthday'),
+        earn('2026-10-14', 20, 'presents'),
+      ],
+    })
+    const own = s.tags.map((t) => (t.id === 'birthday' ? { ...t, is_income: false } : t))
+    expect(changed({ ...s, tags: own }, flag(true))).toEqual([])
+    // The same rows under an inheriting Birthday do change: the test can tell.
+    expect(changed(s, flag(true))).toEqual([['joint', '2026-10-01', 10, 60]])
+  })
+
+  it('GAUGE-02.7 pastDifferences lists the closed period that changes', () => {
+    // November holds today: not past, so not listed though its refund changes too.
+    const s = gifts({
+      transactions: [
+        spend('2026-10-05', 80, 'groceries'),
+        earn('2026-10-12', 50, 'gifts'),
+        earn('2026-11-03', 10, 'gifts'),
+      ],
+    })
+    const engine = createBudgetEngine()
+    const impacts = pastDifferences(engine.compute(s), engine.compute(edited(s, [flag(true)])))
+    expect(impacts).toHaveLength(1)
+    expect(impacts[0]!.budget_id).toBe('joint')
+    expect(impacts[0]!.periods).toHaveLength(1)
+    expect(impacts[0]!.periods[0]).toMatchObject({
+      period: { start: '2026-10-01', end: '2026-10-31' },
+      currency: 'EUR',
+      before: { value: 30 },
+      after: { value: 80 },
+    })
+  })
+
+  it('GAUGE-02.7 a move and a flag change in one save are worked out together', () => {
+    // Gifts says "not income" under Earnings (income). Moved to the top level
+    // and set to inherit, it inherits "not income" there: no change. The flag
+    // alone, inheriting from Earnings where Gifts is, would be one.
+    const s = gifts({
+      gifts: { is_income: false, parent_id: id('earnings') },
+      tags: [tag('earnings', { name: 'Earnings', is_income: true })],
+    })
+    const move: TagEdit = { kind: 'move', id: id('gifts'), parent_id: null }
+    expect(changed(s, move, flag(null))).toEqual([])
+    expect(changed(s, flag(null))).toEqual([['joint', '2026-10-01', 30, 80]])
+  })
+
+  it('GAUGE-02.7 pastDifferences also lists what another outcome changes, the first one winning', () => {
+    // A: Gifts becomes income (October's 50 € refund). B: Bonus too (September's
+    // 40 € and October's 10 € refunds). October changes in both, September in B only.
+    const s = gifts({
+      tags: [tag('bonus', { name: 'Bonus' })],
+      transactions: [
+        earn('2026-09-12', 40, 'bonus'),
+        spend('2026-10-05', 80, 'groceries'),
+        earn('2026-10-12', 50, 'gifts'),
+        earn('2026-10-14', 10, 'bonus'),
+      ],
+    })
+    const engine = createBudgetEngine()
+    const before = engine.compute(s)
+    const a = engine.compute(edited(s, [flag(true)]))
+    const b = engine.compute(edited(s, [flag(true), flag(true, 'bonus')]))
+    const rows = (impacts: ReturnType<typeof pastDifferences>) =>
+      impacts.flatMap((i) => i.periods.map((p) => [p.period.start, p.before.value, p.after.value]))
+    expect(rows(pastDifferences(before, a))).toEqual([['2026-10-01', 20, 70]])
+    expect(rows(pastDifferences(before, a, b))).toEqual([
+      ['2026-10-01', 20, 70],
+      ['2026-09-01', -40, 0],
+    ])
+    expect(rows(pastDifferences(before, b, a))).toEqual([
+      ['2026-10-01', 20, 80],
+      ['2026-09-01', -40, 0],
+    ])
+  })
+})
+
 describe('simulateTagEdit', () => {
   it('points the source rows at the target and marks the source merged', () => {
     const rows = [
@@ -349,6 +514,23 @@ describe('historyNote', () => {
   it('says a deleted parent was archived instead', () => {
     expect(historyNote({ kind: 'delete', id: id('food') }, tags, '2026-11-14')).toBe(
       'Archived instead of deleted on 14 Nov 2026',
+    )
+  })
+
+  it('GAUGE-02.7 names an income-flag change', () => {
+    const income = (is_income: boolean | null): TagEdit => ({
+      kind: 'income',
+      id: id('food'),
+      is_income,
+    })
+    expect(historyNote(income(true), tags, '2026-11-14')).toBe(
+      'Marked as an income category on 14 Nov 2026',
+    )
+    expect(historyNote(income(false), tags, '2026-11-14')).toBe(
+      'Marked as not an income category on 14 Nov 2026',
+    )
+    expect(historyNote(income(null), tags, '2026-11-14')).toBe(
+      'Set to inherit the income flag on 14 Nov 2026',
     )
   })
 })

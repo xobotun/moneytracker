@@ -9,18 +9,28 @@ import type { PeriodRange } from './types'
 // Tag edits that change budgets' past (design §7.2). Rules name tags by id and
 // take each with its sub-tags as the tree is now, so merging tags, moving a tag
 // under another parent and deleting a tag with sub-tags change what past
-// periods counted. Before such an edit the Tags page works the budgets out
-// twice, as they are and as they would be after it (`simulateTagEdit`), and
-// lists the closed periods whose totals differ (`pastDifferences`). It then
-// offers to rewrite history (the edit as asked) or to keep it: the old tag is
-// archived with a note (`historyNote`, `withNote`), a copy takes its place,
-// and rules that named it name the copy too (`widenRule`).
+// periods counted. So does a category's income flag (GAUGE-02.7): it decides
+// whether an income in it, or in a sub-category that inherits it, is earnings
+// or a refund, past periods included. Before such an edit the Tags page works
+// the budgets out twice, as they are and as they would be after it
+// (`simulateTagEdit`), and lists the closed periods whose totals differ
+// (`pastDifferences`). For a merge, a move or a delete it then offers to
+// rewrite history (the edit as asked) or to keep it: the old tag is archived
+// with a note (`historyNote`, `withNote`), a copy takes its place, and rules
+// that named it name the copy too (`widenRule`). A flag change keeps no
+// history (a copy under the same parent would take the tag's name): the page
+// only asks to confirm it.
 
 /** A Tags-page edit that can change budgets' past. A rename is not one: rules name tags by id. */
 export type TagEdit =
   | { kind: 'merge'; source_id: ShortId; target_id: ShortId }
   | { kind: 'move'; id: ShortId; parent_id: ShortId | null }
   | { kind: 'delete'; id: ShortId }
+  /** A category's own income flag set to `is_income` (null: inherit its parent's). */
+  | { kind: 'income'; id: ShortId; is_income: boolean | null }
+
+/** An income-flag change: confirmed or cancelled, never kept as history. */
+export type IncomeEdit = Extract<TagEdit, { kind: 'income' }>
 
 /** One closed period whose total an edit changes, in the budget's currency then. */
 export interface PastChange {
@@ -36,19 +46,21 @@ export interface BudgetImpact {
   periods: PastChange[]
 }
 
-/** The tag the edit replaces: the one archived when history is kept. */
+/** The tag the edit replaces: the one archived when history is kept (an income edit: its tag). */
 export function editedTagId(edit: TagEdit): ShortId {
   return edit.kind === 'merge' ? edit.source_id : edit.id
 }
 
 /**
  * The tags and live transactions as they would be after `edit`, as the
- * repositories write it (`TagsRepository.move`, `softDelete`, `merge`), at
- * `now`. A merge points every reference to the source at the target (two parts
- * of one category added together, as `redirectTagReferences` does), puts the
- * source's sub-tags under the target and marks the source merged and deleted;
- * deleting lifts the tag's live sub-tags to its parent. The inputs are not
- * changed; rows and tags the edit leaves alone stay the same objects.
+ * repositories write it (`TagsRepository.move`, `softDelete`, `merge`, `save`),
+ * at `now`. A merge points every reference to the source at the target (two
+ * parts of one category added together, as `redirectTagReferences` does), puts
+ * the source's sub-tags under the target and marks the source merged and
+ * deleted; deleting lifts the tag's live sub-tags to its parent. An income
+ * edit sets the flag on the tag alone: the sub-categories that inherit it
+ * follow through `isIncomeCategory`. The inputs are not changed; rows and tags
+ * the edit leaves alone stay the same objects.
  */
 export function simulateTagEdit(
   tags: readonly Tag[],
@@ -78,6 +90,13 @@ export function simulateTagEdit(
         transactions: transactions as Transaction[],
       }
     }
+    case 'income':
+      return {
+        tags: tags.map((t) =>
+          t.id === edit.id ? { ...t, is_income: edit.is_income, ...stamped } : t,
+        ),
+        transactions: transactions as Transaction[],
+      }
     case 'merge': {
       const { source_id: source, target_id: target } = edit
       const redirects = new Map([[source, target]])
@@ -143,23 +162,36 @@ function holds(period: PeriodRange, day: string): boolean {
  * into the salary's category), so that the rows between the two starts
  * changed periods. A period with none holding its start after the edit
  * counts as having counted nothing.
+ *
+ * `others` are other outcomes the user may pick instead (Keep history of a
+ * save that also changes the income flag): a period any of them changes is
+ * listed too, with the numbers of the first outcome, `after` first, that
+ * changes it.
  */
-export function pastDifferences(before: EngineResult, after: EngineResult): BudgetImpact[] {
+export function pastDifferences(
+  before: EngineResult,
+  after: EngineResult,
+  ...others: EngineResult[]
+): BudgetImpact[] {
+  const outcomes = [after, ...others]
   const impacts: BudgetImpact[] = []
   for (const [budgetId, view] of before.budgets) {
-    const later = after.budgets.get(budgetId)?.history ?? []
+    const laters = outcomes.map((o) => o.budgets.get(budgetId)?.history ?? [])
     const periods: PastChange[] = []
     for (const p of view.history) {
       const currency = p.settings.currency
-      const q = later.find((v) => holds(v.period, p.period.start))
-      const afterTotal: Total = q?.by_end ?? {
-        value: 0,
-        exact: zeroMoney(currency),
-        relation: '≈',
-        missing_rates: [],
+      for (const later of laters) {
+        const q = later.find((v) => holds(v.period, p.period.start))
+        const afterTotal: Total = q?.by_end ?? {
+          value: 0,
+          exact: zeroMoney(currency),
+          relation: '≈',
+          missing_rates: [],
+        }
+        if (sameTotal(p.by_end, afterTotal)) continue
+        periods.push({ period: p.period, currency, before: p.by_end, after: afterTotal })
+        break
       }
-      if (sameTotal(p.by_end, afterTotal)) continue
-      periods.push({ period: p.period, currency, before: p.by_end, after: afterTotal })
     }
     if (periods.length > 0) impacts.push({ budget_id: budgetId, periods })
   }
@@ -181,7 +213,9 @@ function noteDay(day: string): string {
  * The note an archived tag gets when history is kept, on `day`
  * ('YYYY-MM-DD'): "Replaced by Coffee under Leisure on 14 Nov 2026" (a move;
  * the copy has the tag's name), "Replaced by Groceries on 14 Nov 2026" (a
- * merge), "Archived instead of deleted on 14 Nov 2026".
+ * merge), "Archived instead of deleted on 14 Nov 2026". An income edit keeps
+ * no history; its words ("Marked as an income category on 14 Nov 2026") are
+ * for completeness.
  */
 export function historyNote(edit: TagEdit, byId: ReadonlyMap<ShortId, Tag>, day: string): string {
   const name = (id: ShortId) => byId.get(id)?.name ?? id
@@ -195,6 +229,9 @@ export function historyNote(edit: TagEdit, byId: ReadonlyMap<ShortId, Tag>, day:
       return `Replaced by ${name(edit.target_id)} ${on}`
     case 'delete':
       return `Archived instead of deleted ${on}`
+    case 'income':
+      if (edit.is_income === null) return `Set to inherit the income flag ${on}`
+      return `Marked as ${edit.is_income ? 'an' : 'not an'} income category ${on}`
   }
 }
 
