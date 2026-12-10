@@ -1,6 +1,6 @@
 import { momentAt, wallOf } from '@/db/LocalMoment'
 import { mergeChainEnd } from '@/db/mergeChain'
-import { moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
+import { moneyToNumber, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Account, CategoryPart, Tag, Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
@@ -177,20 +177,27 @@ export interface CategorySummary {
 
 /**
  * The category chip of a row: the largest part by account-side amount. With a
- * `focus` (the categories filtered on) the first part in it leads instead and
- * shows its own amount.
+ * `focus` (the categories filtered on) the first part in it leads instead, and
+ * the amount is the account-side sum of every part in it (TXLIST-07.8), as the
+ * day header adds them (`dayTotals`).
  */
 export function categorySummary(
   t: Transaction,
   focus: ReadonlySet<ShortId> | null,
 ): CategorySummary | null {
-  const focused = focus === null ? undefined : t.categories.find((p) => focus.has(p.category_id))
+  const inFocus = focus === null ? [] : t.categories.filter((p) => focus.has(p.category_id))
+  const focused = inFocus[0]
   const lead = focused ?? largestPart(t)
   if (!lead) return null
   return {
     categoryId: lead.category_id,
     extra: t.categories.length - 1,
-    part: focused ? accountSide(t, focused) : null,
+    part: focused
+      ? sumMoney(
+          inFocus.map((p) => accountSide(t, p)),
+          accountSide(t, focused).currency,
+        )
+      : null,
   }
 }
 

@@ -13,6 +13,8 @@ interface DayState {
   seen: Set<string>
   /** Pairs asked for but not yet ensured. */
   pending: Pair[]
+  /** Pairs whose last ensure threw or wrote nothing: asked again when the browser comes back online. */
+  unresolved: Pair[]
   /** Whether the day holds a slot (queued or running). */
   queued: boolean
 }
@@ -24,7 +26,9 @@ interface DayState {
  * RateService in the background and reloads the table when it wrote rows. At
  * most two days are resolved at a time; the rest wait their turn. A failure is
  * logged and leaves the stored table. Offline needs no special case: the
- * service downloads nothing then.
+ * service downloads nothing then. A pair whose ensure threw or wrote nothing
+ * is asked again when the browser comes back online (RATES-08.4: the rates
+ * store does the same for the rest of the app); a resolved one never is.
  *
  * `tableFor` is reactive per day: a reader wakes only when its own day's table
  * changes, so rates filling in redraw that day's rows, not the whole list.
@@ -47,6 +51,7 @@ export function useDayRates(): {
   onScopeDispose(() => {
     disposed = true
     waiting.length = 0
+    if (typeof window !== 'undefined') window.removeEventListener('online', onOnline)
   }, true)
 
   function tableFor(day: string): RateTable {
@@ -68,7 +73,9 @@ export function useDayRates(): {
       try {
         const written = await getRateService().ensure(day, pairs)
         if (written > 0 && !disposed) await load(day)
+        else if (written === 0) state.unresolved.push(...pairs)
       } catch (e) {
+        state.unresolved.push(...pairs)
         console.warn(`Could not resolve the exchange rates for ${day}.`, e)
       }
     }
@@ -96,14 +103,31 @@ export function useDayRates(): {
     pump()
   }
 
+  /** The browser is back online: every day asks again for the pairs that did not resolve. */
+  function onOnline(): void {
+    if (disposed) return
+    getRateService().forgetFailures()
+    for (const [day, state] of days) {
+      const again = state.unresolved.splice(0)
+      for (const pair of again) state.seen.delete(`${pair[0]}|${pair[1]}`)
+      if (again.length > 0) add(day, state, again, Promise.resolve())
+    }
+  }
+  if (typeof window !== 'undefined') window.addEventListener('online', onOnline)
+
   function need(day: string, pairs: Pairs): void {
     if (disposed) return
     let state = days.get(day)
     const isNew = !state
     if (!state) {
-      state = { seen: new Set(), pending: [], queued: false }
+      state = { seen: new Set(), pending: [], unresolved: [], queued: false }
       days.set(day, state)
     }
+    add(day, state, pairs, isNew ? load(day) : Promise.resolve())
+  }
+
+  /** Queues the pairs not asked for yet; `loaded` is the day's stored table being read. */
+  function add(day: string, state: DayState, pairs: Pairs, loaded: Promise<void>): void {
     let added = false
     for (const pair of pairs) {
       const key = `${pair[0]}|${pair[1]}`
@@ -112,7 +136,6 @@ export function useDayRates(): {
       state.pending.push(pair)
       added = true
     }
-    const loaded = isNew ? load(day) : Promise.resolve()
     if (!added) return
     // A day already queued or running picks the new pairs up by itself.
     if (!state.queued) {

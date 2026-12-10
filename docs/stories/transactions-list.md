@@ -186,9 +186,9 @@ Where: the Transactions page, day headers (phone and PC)
 - **TXLIST-07.7** (calc) Day headers follow the filters: with accounts, search, merchants, places, journeys or plain tags picked they add up the whole transactions shown; with categories picked, only the matching category parts (each picked category and its sub-categories).
   Example: a split Amazon order Clothing 60.00 € + Office 80.00 € = 140.00 € under a Clothing filter counts 60.00 € in the header, while its row still shows −140.00 € and its line 3 leads "Clothing 60.00 € +1".
   Source: transactions-list-design §7 (Day headers follow the filters; "my call, from the review"), §14 (7K).
-- **TXLIST-07.8** (screen) [gap] When a split has two parts in the picked category, the chip shows the first part's amount while the day header adds both; no record says which the chip should show.
-  Example: the filter Food, with a row Groceries 12.00 € + Café 8.00 € (both under Food): the header counts 20.00 €, the chip shows 12.00 €.
-  Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build). App today (2026-12-10): the chip shows the first part found in the picked category; the header adds every focused part, `src/transactions/rowModel.ts:187`; `src/transactions/dayTotals.ts:52`. Claude's call 2026-12-10: the chip of a split shows the sum of the parts in the picked category, like the day header; to build, see TASKS.md "Testing".
+- **TXLIST-07.8** (screen) When a split has several parts in the picked category, the chip shows the sum of those parts' account-side amounts, as the day header adds them; its name is the first of those parts' category.
+  Example: the filter Food, with a row Groceries 12.00 € + Café 8.00 € + Fun 5.00 € (Groceries and Café under Food): the header counts 20.00 €, and the chip reads "Groceries 20.00 € +2".
+  Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build); stories-build-design §2.3 (2026-12-10). Claude's call 2026-12-10: the chip of a split shows the sum of the parts in the picked category, like the day header. app (2026-12-10): `src/transactions/rowModel.ts:188`; the header's rule is `src/transactions/dayTotals.ts:52`.
 - **TXLIST-07.9** (screen) A day header's controls and a row's actions that are reached by keyboard are not hidden under the pinned area or a stuck day header.
   Example: Shift+Tab from a row to the previous row's action menu scrolls it clear of the stuck header.
   Source: transactions-list-design §14 (Fixed after the browser check: `usePinnedHeader`).
@@ -311,9 +311,9 @@ Where: the Transactions page, the Filter panel's "Jump to a date" (phone and PC)
 - **TXLIST-11.6** (data) In a statement the balances and "end" of days above a jump come from all the account's rows, like any other day.
   Example: Wallet's statement jumped to 11 Sep shows the right balance on rows of the loaded days above it.
   Source: transactions-list-design §14 (7J).
-- **TXLIST-11.7** (screen) [known defect] A day typed into the Jump to a date field in ISO form moves the list to that day on Enter, as in the transaction dialog's date field. Today the picker rewrites the text as it is typed ("2026-10-15" becomes "2026-10-051") and Enter goes to 1 Oct; picking in the calendar works.
-  Example: the user types 2026-10-15 and presses Enter: the list moves to 15 Oct (it moves to 1 Oct today).
-  Source: transactions-list-design §14 (7L: "A typed day moves the list on Enter or a tap outside the panel"). Defect: TASKS Known defects / open decisions (the DatePicker rewrite; "Still open in the Transactions filter's 'Jump to a date'").
+- **TXLIST-11.7** (screen) A day typed into the Jump to a date field in ISO form moves the list to that day on Enter, as in the transaction dialog's date field (the same `DateInput`). The text stays as typed until Enter or a tap outside the panel commits it; a day passed through while typing does not move the list; Escape drops a typed day; text that is no date moves nothing and the field says why; an emptied field takes the list back to today.
+  Example: the user types 2026-10-15 and presses Enter: the list moves to 15 Oct. Typing "2026-10-1" on the way and pausing moves nothing.
+  Source: transactions-list-design §14 (7L: "A typed day moves the list on Enter or a tap outside the panel"); TASKS Known defects / open decisions (the DatePicker rewrite); stories-build-design §2.3 (2026-12-10). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:202,319`.
 
 ## TXLIST-12 Change a filter without losing my place
 The user scrolled months down, then narrows the list by a merchant or category and wants to stay at that time.
@@ -452,8 +452,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 ## Gaps and conflicts
 
-- TXLIST-07.8 [gap] A split with two parts in the picked category: the chip shows one part, the header adds both.
-- TXLIST-11.7 [known defect] A typed ISO date in Jump to a date is rewritten by the picker (TASKS Known defects).
 
 ## Boundary notes
 
