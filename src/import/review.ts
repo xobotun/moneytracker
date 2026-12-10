@@ -399,6 +399,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   /** The choice of the line `ref` that its review line of `refs` is planned by: without an edit made for other lines (`choiceFor`). */
   const plannedChoiceOf = (ref: string, refs: readonly string[] = [ref]) =>
     choiceFor(choiceOf(ref), ref, refs)
+  /** Pavel answered "Update it" (`update_pending`, overwrite) on the line `ref`: the bank's line, his edit left unused. */
+  const tookBank = (ref: string) => {
+    const d = choiceOf(ref)?.decision
+    return d?.kind === 'update_pending' && d.overwrite
+  }
 
   // Rows of Pavel's by id, and whether a recorded line's transaction is live.
   const rows = rowsOf(s)
@@ -919,6 +924,16 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       kind === 'link_transfer'
     )
   }
+  /**
+   * Whether Pavel's kept edit `edit` holds another amount on the line `ref`'s account than the
+   * bank's line, and the words that say it: " (it holds −12.40 €)", or nothing.
+   */
+  const editHolds = (ref: string, edit: KeptEdit) => {
+    const theirs = legOn(edit.input, keyOf(ref).account_id)
+    const bank = accountSide(lineOf(ref))
+    const differs = theirs.currency !== bank.currency || !sameNumber(theirs, bank)
+    return { differs, holds: differs ? ` (it holds ${money(theirs)})` : '' }
+  }
   const open: string[] = [] // lines no row of the table has, to pair, match or create
   const ambiguous: { ref: string; found: Extract<Recorded, { kind: 'pending_ambiguous' }> }[] = []
   /** A line seen before whose transaction is gone, or that was ignored: offered again by hand. */
@@ -937,6 +952,30 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref)])
     const made = createFrom(id, planned, guess, plannedChoiceOf(ref), { revive })
     const again: Decision[] = [{ kind: 'import_again' }]
+    // An edit of Pavel's this line takes over from a line it shows in place of (`inheritedEdit`,
+    // STAGE-06.9): asked about before the line is imported again, never left unused silently.
+    const inherited = inheritedEdit({ ref, refs: [ref], merged: mergedOf([ref]) }, choiceOf)
+    if (inherited !== null && !tookBank(ref)) {
+      const { differs, holds } = editHolds(ref, inherited.edit)
+      push(
+        make(ref, {
+          group: 'waits',
+          reason: 'pending_edited',
+          locked: true,
+          highlight: differs,
+          recorded: row,
+          transaction_deleted: o.deleted,
+          why: `${why} You kept an edit of this line ${inherited.carried ? 'in a file you removed since' : 'in another file'}${holds}: keep your edit, or update it with the bank's line?`,
+          choices: [
+            { kind: 'update_pending', overwrite: false },
+            { kind: 'update_pending', overwrite: true },
+            ...again,
+          ],
+          guess,
+        }),
+      )
+      return
+    }
     if (decided) {
       // Imported again by Pavel: a new transaction like any, waiting for what it lacks.
       pushCreate(ref, made, guess, why, {
@@ -1184,13 +1223,22 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    */
   function replacedLine(ref: string, row: ImportLine) {
     const candidates = keys.maybeHeld.get(ref)
-    const d = choiceOf(ref)?.decision
-    // Pavel kept an edit of this line, paired by the app with a completed line recorded since:
-    // recorded replaced, the edit would go unused without a word (STAGE-06.9). It waits, locked,
-    // until he says: "Update it" records it with its completed line, as a line with no edit is;
-    // "Two separate transactions" keeps his edit as a transaction of its own.
-    const answered = d?.kind === 'update_pending' && d.overwrite
-    if (candidates === undefined && editOf(ref) !== undefined && !answered) {
+    // Pavel kept an edit of this line (its own, or one Remove file carried to it or to a line shown
+    // as it: `inheritedEdit`), paired by the app with a completed line recorded since: recorded
+    // replaced, the edit would go unused without a word (STAGE-06.9). It waits, locked, until he
+    // says: "Update it" records it with its completed line, as a line with no edit is; "Two
+    // separate transactions" keeps his edit as a second transaction beside the completed line's
+    // row, which the question names.
+    const answered = tookBank(ref)
+    const edited =
+      editOf(ref) !== undefined ||
+      inheritedEdit({ ref, refs: [ref], merged: mergedOf([ref]) }, choiceOf) !== null
+    if (candidates === undefined && edited && !answered) {
+      const t = row.transaction_id === null ? undefined : s.linked.get(row.transaction_id)
+      const yours =
+        t === undefined
+          ? ''
+          : ` as your row ${money(legOn(t, keyOf(ref).account_id))} ${where(t, dayOfLine(ref))}`
       push(
         make(ref, {
           group: 'waits',
@@ -1198,10 +1246,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           locked: true,
           recorded: row,
           why:
-            (row.transaction_id === null
-              ? 'Pending at the bank; its completed line was ignored earlier'
-              : 'Pending at the bank; its completed line was imported earlier') +
-            ', and you kept an edit of this line: update it with the completed line (your edit is not used), or keep it as a transaction of its own?',
+            row.transaction_id === null
+              ? 'Pending at the bank; its completed line was ignored earlier, and you kept an edit of this line: record it ignored with its completed line (your edit is not used), or keep your edit as a transaction of its own (two separate transactions)?'
+              : `Pending at the bank; its completed line was imported earlier${yours}, and you kept an edit of this line: update it with ${t === undefined ? 'the completed line' : 'that row'} (your edit is not used), or keep your edit as a second transaction beside ${t === undefined ? 'it' : 'that row'} (two separate transactions)?`,
           choices: [
             { kind: 'update_pending', overwrite: true },
             { kind: 'separate' },
@@ -2408,11 +2455,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     // (STAGE-06.9). "Update it" (`update_pending`, overwrite) takes the bank's line as it is; the
     // store keeps "Keep mine" as the edit kept on this line itself.
     const inherited = inheritedEdit({ ref, refs: [ref], merged: mergedOf([ref]) }, choiceOf)
-    const tookBank = (() => {
-      const d = decisionOf(ref)
-      return d?.kind === 'update_pending' && d.overwrite
-    })()
-    if (inherited !== null && !tookBank) {
+    if (inherited !== null && !tookBank(ref)) {
       pushInherited(ref, inherited, note)
       continue
     }
@@ -2495,10 +2538,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   ) {
     const account = keyOf(ref).account_id
     const line = lineOf(ref)
-    const theirs = legOn(inherited.edit.input, account)
-    const bank = accountSide(line)
-    const differs = theirs.currency !== bank.currency || !sameNumber(theirs, bank)
-    const holds = differs ? ` (it holds ${money(theirs)})` : ''
+    const { differs, holds } = editHolds(ref, inherited.edit)
     const wasPending =
       !inherited.carried &&
       line.state !== 'pending' &&

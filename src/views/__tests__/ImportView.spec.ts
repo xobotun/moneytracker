@@ -747,7 +747,10 @@ describe('ImportView', () => {
    * 302 Lidl lines in review (two batches of 151), every one complete; the review list stubbed, so
    * the lines are not drawn. Import selected then fails at the second batch: 151 lines are in.
    */
-  async function failedAtTheSecondBatch(): Promise<VueWrapper> {
+  async function failedAtTheSecondBatch(
+    error = 'the disk is full',
+    refuseSecondWrite = true,
+  ): Promise<VueWrapper> {
     await h.store.saveRule({
       source: null,
       account_id: null,
@@ -768,12 +771,12 @@ describe('ImportView', () => {
     let calls = 0
     vi.spyOn(held.transactions!, 'writePlannedBatch').mockImplementation(async (...args) => {
       calls += 1
-      if (calls === 2) throw new Error('the disk is full')
+      if (refuseSecondWrite && calls === 2) throw new Error('the disk is full')
       return real(...args)
     })
     h.tick() // the clock is frozen: a stamp names its Import by its time
     button('Import selected').click()
-    await vi.waitFor(() => expect(h.store.error).toContain('the disk is full'))
+    await vi.waitFor(() => expect(h.store.error).toContain(error))
     await settle()
     return w
   }
@@ -846,6 +849,59 @@ describe('ImportView', () => {
     await settle()
     expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
     expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+  })
+
+  it('STAGE-16.10 STAGE-16.4 a retry that writes nothing keeps the first failed Import’s Undo beside the error', async () => {
+    await failedAtTheSecondBatch()
+    expect(failedUndo()!.textContent).toContain('Imported 151 of 302 lines')
+    // Import selected again, the disk still full: its first batch is refused too.
+    vi.mocked(held.transactions!.writePlannedBatch).mockRejectedValue(
+      new Error('the disk is still full'),
+    )
+    h.tick()
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.error).toContain('the disk is still full'))
+    await settle()
+    expect(document.querySelector('[data-failure]')?.textContent).toContain(
+      'Nothing was imported: the disk is still full',
+    )
+    // The 151 lines written first can still be taken back, from beside the error.
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+    expect(await held.transactions!.list()).toHaveLength(151)
+  })
+
+  it('STAGE-16.10 after a reload the page still offers the failed Import’s Undo with its counts', async () => {
+    const first = await failedAtTheSecondBatch()
+    first.unmount()
+    // The app opened afresh: nothing of the failure is held in memory, the store reads staging.
+    h.store.lastFailure = null
+    await h.store.load()
+    const again = await h.mount(ImportView, { stubs: { ...STUBS, ReviewList: true } })
+    again.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    button('Undo this import').click()
+    await vi.waitFor(async () => expect(await held.transactions!.list()).toHaveLength(0))
+    await settle()
+    expect(failedUndo()).toBeNull()
+  })
+
+  it('STAGE-16.10 STAGE-16.5 a failed Import whose record could not be kept whole says why it cannot be undone', async () => {
+    // The second batch is written, but its staging step (its part of the Undo record) fails.
+    const real = held.staging!.addToLastCommitIn.bind(held.staging!)
+    let calls = 0
+    vi.spyOn(held.staging!, 'addToLastCommitIn').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('quota exceeded')
+      return real(...args)
+    })
+    await failedAtTheSecondBatch('quota exceeded', false)
+    expect(failedUndo()?.textContent).toContain('Imported 302 of 302 lines')
+    expect(failedUndo()?.textContent).toContain(
+      'This import cannot be undone: part of what it did could not be kept for Undo.',
+    )
+    expect(failedUndo()?.querySelector('button')).toBeNull()
   })
 
   it('STAGE-16.10 a failed Import that wrote nothing says Nothing was imported and offers no Undo', async () => {

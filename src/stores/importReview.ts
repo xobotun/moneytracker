@@ -140,6 +140,16 @@ import { useTransactionsStore } from './transactions'
 
 export type ImportPhase = 'empty' | 'accounts' | 'review' | 'result'
 
+/**
+ * An Import that failed after writing some of its batches (STAGE-16.10): its stamp, the lines its
+ * written batches took and the lines it planned. Kept in staging under `failed_import`.
+ */
+export interface FailedImport {
+  stamp: string
+  written: number
+  planned: number
+}
+
 /** A file in review (design §12): its lines, its parts and their answers, and what the file list says of it. */
 export interface StagedFileView extends StagedFile {
   lines: number
@@ -633,13 +643,24 @@ export const useImportStore = defineStore('import', () => {
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
   const takenTwice = shallowRef<RowTakenTwice | null>(null)
   /**
-   * The last Import (Import selected, Import all as is) that failed (STAGE-16.10): its stamp, how
-   * many of its lines the batches written before the failure took (`written`) and how many it
-   * planned (`planned`), the counts its error words (`failureWords`). The page offers that Import's
-   * Undo beside the error while `stamp` is `undoStamp` and `written` is above 0. The next commit of
-   * any kind clears it.
+   * The last Import (Import selected, Import all as is) that failed after writing some of its
+   * batches (STAGE-16.10): its stamp, how many of its lines those batches took (`written`, above 0)
+   * and how many it planned (`planned`), the counts its error words (`failureWords`). Kept in
+   * staging (`failed_import`) and read with every refresh, so a reload still has it. The page offers
+   * that Import's Undo beside the error while `stamp` is `undoStamp`. Only a commit that writes
+   * replaces or clears it, so a retry that writes nothing leaves it (that Import stays the one Undo
+   * takes, STAGE-16.4); its Undo and Discard clear it too.
    */
-  const lastFailure = shallowRef<{ stamp: string; written: number; planned: number } | null>(null)
+  const lastFailure = shallowRef<FailedImport | null>(null)
+  /** Holds `failed` as `lastFailure` and keeps it in staging; a staging write that fails is only reported. */
+  async function keepFailure(failed: FailedImport | null): Promise<void> {
+    lastFailure.value = failed
+    try {
+      await staging().setValue('failed_import', failed)
+    } catch (e) {
+      console.warn('Could not keep the failed import for a reload.', e)
+    }
+  }
   /**
    * The lines an Import left staged because their proposal changed since Pavel saw it (a row he
    * picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed since you
@@ -1049,6 +1070,7 @@ export const useImportStore = defineStore('import', () => {
    */
   async function refreshAll(): Promise<void> {
     await readRules()
+    lastFailure.value = await staging().value<FailedImport>('failed_import')
     await rebuild()
     await readDeviceFiles()
     importedSoFar.value = await getImportLinesRepository().newestPerAccount()
@@ -1404,7 +1426,6 @@ export const useImportStore = defineStore('import', () => {
     const r = review.value
     if (s === null || r === null) throw new Error('The import is not loaded yet.')
     takenTwice.value = null
-    lastFailure.value = null
     // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
     // They are named, and unticked (in staging and in the held review) whatever their new default
     // until Pavel ticks them, whether the plan then goes ahead or refuses the Import. The lines
@@ -1460,6 +1481,17 @@ export const useImportStore = defineStore('import', () => {
     // What the batches wrote is in the database, also when a later batch failed.
     if (written.length > 0)
       await transactionsStore.wroteMany(written.some((u) => u.newTags.length > 0))
+    // A commit that wrote is the last one Undo takes: it replaces the failed Import kept for its Undo,
+    // with itself when it is an Import (Import selected, Import all as is) that failed. Save now says
+    // its failure in the dialog, and Ignore selected imported nothing. One that wrote nothing leaves
+    // it: that Import is still the one Undo takes (STAGE-16.4).
+    if (written.length > 0) {
+      const lines = written.reduce((n, u) => n + u.refs.length, 0)
+      const planned = units.reduce((n, u) => n + u.refs.length, 0)
+      await keepFailure(
+        failed !== null && o.scope === 'review' ? { stamp, written: lines, planned } : null,
+      )
+    }
     const wrote = new Set(written)
     // A line written loses its mark: one Ignore selected keeps in the review too (`ignored`).
     const wroteRefs = new Set(written.flatMap((u) => u.refs))
@@ -1497,10 +1529,6 @@ export const useImportStore = defineStore('import', () => {
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
       say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
-      // An Import's (Import selected, Import all as is): Save now says its failure in the dialog,
-      // and Ignore selected imported nothing.
-      if (o.scope === 'review')
-        lastFailure.value = { stamp, written: writtenRefs.length, planned: committed.length }
       throw failed
     }
 
@@ -2006,9 +2034,10 @@ export const useImportStore = defineStore('import', () => {
   async function keptInherited(ref: string, decision: Decision): Promise<boolean> {
     if (decision.kind !== 'update_pending' || decision.overwrite || decision.transaction_id)
       return false
+    // A completion of a recorded pending row Pavel edited proposes its update, so it takes "Keep
+    // mine" as its decision; a line waiting on an inherited edit proposes nothing until he answers.
     const waitsSo = (l: ReviewLine | undefined): l is ReviewLine =>
-      l !== undefined && l.reason === 'pending_edited' && l.recorded === null
-    // A completion of a recorded pending row (`recorded` set) takes "Keep mine" as its decision.
+      l !== undefined && l.reason === 'pending_edited' && l.proposal === null
     if (!waitsSo(lineOfRef.get(ref))) return false
     await rebuild()
     const line = lineOfRef.get(ref)
@@ -2027,7 +2056,8 @@ export const useImportStore = defineStore('import', () => {
                 edit: inherited.edit,
                 edit_refs: [target],
                 ticked: true,
-                decision: undefined,
+                // An earlier answer goes; another decision (Import again) stays.
+                ...(now?.decision?.kind === 'update_pending' ? { decision: undefined } : {}),
               }),
       },
     ])
@@ -2550,6 +2580,7 @@ export const useImportStore = defineStore('import', () => {
       await staging().clear()
       readErrors.clear()
       result.value = null
+      lastFailure.value = null // `clear` took it out of staging with the other values
       refused.value = []
       changedSince.value = []
       takenTwice.value = null
@@ -2592,6 +2623,7 @@ export const useImportStore = defineStore('import', () => {
       }
       await transactionsStore.wroteMany(false)
       result.value = null
+      if (lastFailure.value?.stamp === stamp) await keepFailure(null)
       // The marks stay: the lines named as changed or refused were never written, so Undo puts
       // none of them back (a line written or leaving staging leaves its mark: `commit`, `holdReview`).
       takenTwice.value = null

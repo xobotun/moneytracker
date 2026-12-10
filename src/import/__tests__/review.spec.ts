@@ -3057,7 +3057,7 @@ describe('buildReview: a kept edit when another line becomes the shown one (STAG
       recorded: row,
     })
     expect(waiting.why).toBe(
-      'Pending at the bank; its completed line was imported earlier, and you kept an edit of this line: update it with the completed line (your edit is not used), or keep it as a transaction of its own?',
+      'Pending at the bank; its completed line was imported earlier as your row −12.34 € at 18:41, and you kept an edit of this line: update it with that row (your edit is not used), or keep your edit as a second transaction beside that row (two separate transactions)?',
     )
     expect(waiting.choices).toEqual([update, { kind: 'separate' }, { kind: 'ignore' }])
     // Update it: recorded replaced by the completed line, as a line with no edit is.
@@ -3074,6 +3074,113 @@ describe('buildReview: a kept edit when another line becomes the shown one (STAG
       ticked: true,
       proposal: { action: 'replace', transaction_id: t.id, line_id: row!.id },
     })
+  })
+
+  it('STAGE-06.9 an edit carried by Remove file onto a pending line whose completed line is recorded asks too', () => {
+    const [row] = recorded([{ line: done, account: REVOLUT }])
+    const t = expense(-1234, started, { id: row!.transaction_id!, transaction_at_source: 'bank' })
+    const carried = { edit: pendingEdit(), edit_refs: [] }
+    const line = lineOf(
+      build({
+        recorded: [row!],
+        linked: linked(t),
+        rules,
+        lines: [staged(CSV_FILE, pending, carried)],
+      }),
+      pendingRef,
+    )
+    expect(line).toMatchObject({
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      bridged: false,
+      proposal: null,
+    })
+    expect(line.choices).toEqual([update, { kind: 'separate' }, { kind: 'ignore' }])
+  })
+
+  it('STAGE-06.9 an edit carried by Remove file onto a line seen before whose transaction was deleted asks before Import again', () => {
+    // The completed line was imported, its transaction deleted since: Import again brings it back.
+    const [row] = recorded([{ line: done, account: REVOLUT }])
+    const base = { recorded: [row!], rules }
+    const carried = { edit: pendingEdit(), edit_refs: [] }
+    const again: Decision = { kind: 'import_again' }
+    const waiting = lineOf(
+      build({ ...base, lines: [staged(CSV_FILE, done, { ...carried, decision: again })] }),
+      refOf(CSV_FILE, done),
+    )
+    expect(waiting).toMatchObject({
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+      transaction_deleted: true,
+    })
+    expect(waiting.why).toBe(
+      "Seen before; its transaction was deleted. You kept an edit of this line in a file you removed since (it holds −12.40 €): keep your edit, or update it with the bank's line?",
+    )
+    expect(waiting.choices).toEqual([keep, update, again])
+    // Keep mine (the edit kept on the line itself, as the store keeps it): Import again writes it.
+    const mine = lineOf(
+      build({
+        ...base,
+        lines: [
+          staged(CSV_FILE, done, {
+            edit: pendingEdit(),
+            edit_refs: [refOf(CSV_FILE, done)],
+            decision: again,
+            ticked: true,
+          }),
+        ],
+      }),
+      refOf(CSV_FILE, done),
+    )
+    expect(mine).toMatchObject({
+      proposal: { action: 'revive', input: { description__user: 'mine' } },
+    })
+    // Update it: the bank's line, without the edit.
+    const bank = lineOf(
+      build({
+        ...base,
+        lines: [staged(CSV_FILE, done, { ...carried, decision: update, ticked: true })],
+      }),
+      refOf(CSV_FILE, done),
+    )
+    expect(bank).toMatchObject({
+      group: 'seen',
+      proposal: { action: 'revive', input: { description__user: null } },
+    })
+  })
+
+  it('STAGE-06.9 a completed line that pairs into a transfer is planned afresh, its pending line’s kept edit unused (STAGE-06.5)', () => {
+    // An edited pending move out of Current, then a later export with the move completed and the
+    // pocket's line: the two legs pair, the pending line shows as the out leg.
+    const at = '2026-11-20 09:00:00'
+    const out = csv(0, at, -10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      state: 'pending',
+    })
+    const [doneOut, doneIn] = pocketMove(0, at)
+    const outRef = refOf(CSV_FILE, out)
+    const alone = lineOf(build({ answers: ANSWERED_MOVES, lines: [staged(CSV_FILE, out)] }), outRef)
+    const p = alone.proposal
+    if (p === null || !('input' in p)) throw new Error('no create proposal')
+    const edit = { input: { ...p.input, description__user: 'mine' }, newTags: [] }
+    const pair = lineOf(
+      build({
+        files: [csvFile(), later],
+        answers: ANSWERED_MOVES,
+        lines: [
+          staged(CSV_FILE, out, { edit, edit_refs: [outRef], ticked: true }),
+          staged(CSV_FILE_2, doneOut!),
+          staged(CSV_FILE_2, doneIn!),
+        ],
+      }),
+      refOf(CSV_FILE_2, doneOut!),
+    )
+    expect(pair).toMatchObject({ group: 'pair', reason: null, merged: [outRef] })
+    expect(pair.proposal).toMatchObject({ action: 'create', input: { description__user: null } })
   })
 
   it('STAGE-06.9 an edit the pending line kept for other lines is dropped as today (R5), and the completed line does not wait', () => {
