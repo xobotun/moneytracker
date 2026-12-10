@@ -25,6 +25,7 @@ import type {
   ArrangementVersionInput,
   BudgetGroupInput,
   BudgetGroupsRepository,
+  StoredPlaces,
 } from '@/budgets/repository'
 import type { ArrangementVersion } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
@@ -136,9 +137,7 @@ export class SqliteBudgetGroupsRepository implements BudgetGroupsRepository {
    * the rows holding a history entry that day.
    */
   async listArrangements(): Promise<ArrangementVersion[]> {
-    const [budgets, groups] = await this.db.transaction(
-      async (tx) => [await liveBudgetRows(tx), await liveGroupRows(tx)] as const,
-    )
+    const [budgets, groups] = await this.liveRows()
     const places = new Map<ShortId, Anchored<Place>[]>()
     const states = new Map<ShortId, Anchored<GroupState>[]>()
     const stampOn = new Map<string, string>()
@@ -169,6 +168,21 @@ export class SqliteBudgetGroupsRepository implements BudgetGroupsRepository {
         deleted_at_utc: null,
       }
     })
+  }
+
+  async listPlaces(): Promise<StoredPlaces> {
+    const [budgets, groups] = await this.liveRows()
+    return {
+      places: new Map(budgets.map((row) => [shortIdFromColumn(row.id), budgetTimelines(row).places])),
+      groups: new Map(groups.map((row) => [shortIdFromColumn(row.id), groupTimeline(row)])),
+    }
+  }
+
+  /** Every live budget's and group's row, read in one database transaction. */
+  private liveRows(): Promise<readonly [BudgetRow[], GroupRow[]]> {
+    return this.db.transaction(
+      async (tx) => [await liveBudgetRows(tx), await liveGroupRows(tx)] as const,
+    )
   }
 
   /** Splits the page orders into every live budget's places and group's history. */

@@ -184,8 +184,8 @@ describe('pastDifferences', () => {
   it('BUDGET-05.9 a closed period that becomes part of the running one is listed with that period and what it counts', () => {
     const changes = impact(
       world({
-        today: '2026-11-24',
-        shownDate: '2026-11-24',
+        today: '2026-11-22',
+        shownDate: '2026-11-22',
         tags: [
           ...TAGS,
           tag('income', { name: 'Income' }),
@@ -195,6 +195,8 @@ describe('pastDifferences', () => {
           earn('2026-10-23', 3000, 'salary'),
           spend('2026-11-05', 40, 'food'),
           spend('2026-11-21', 15, 'food'),
+          // Dated after today, in the running period: booked, not spent so far (review N1).
+          spend('2026-11-23', 7, 'food'),
           earn('2026-11-19', 3000, 'salary'),
         ],
         budgets: [budget('food')],
@@ -209,7 +211,8 @@ describe('pastDifferences', () => {
     const [change] = changes[0]!.periods
     expect(change!.open?.start).toBe('2026-10-23')
     expect(change!.open?.end).not.toBe('2026-11-18')
-    // The running period counts both rows: 40.00 € and 21 Nov's 15.00 €.
+    // What the running period has spent so far, as its gauge shows: 40.00 € and 21 Nov's 15.00 €,
+    // not 23 Nov's 7.00 €.
     expect([change!.before.value, change!.after.value]).toEqual([40, 55])
   })
 

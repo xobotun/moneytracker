@@ -1930,6 +1930,58 @@ describe('useBudgetsStore', () => {
       expect(impacts[0]!.periods[0]!.period.end).toBe('2026-11-08')
     })
 
+    // Review D1: in a group that counts once, a budget above takes its sibling's rows. The
+    // repository keeps each budget's place number; worked out from the page orders as read, the
+    // sibling's number before the moved budget's old start tied with it, and the random ids
+    // decided which came first. Both id orders, and both ways of getting there.
+    describe.each([
+      ['sorts first', 'a0000000000a'],
+      ['sorts last', 'z0000000000z'],
+    ])("BUDGET-05.9 a start moved earlier in a group that counts once (Groceries' id %s)", (_, groceriesId) => {
+      const groceries = groceriesId as ShortId
+      const sibling = 'm0000000000m' as ShortId
+
+      /** Groceries, monthly from 10 Nov, and Weekly food, under the ids chosen. */
+      async function withIds() {
+        const made = (await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-10'))
+          .id
+        await db.run('UPDATE budgets SET id = ? WHERE id = ?', [groceries, made])
+        await db.run('UPDATE budgets SET id = ? WHERE id = ?', [sibling, weekly])
+        weekly = sibling
+        await store.load()
+      }
+      const once = (ids: ShortId[]): Arrangement => ({
+        groups: [
+          group(top, 'shared', { kind: 'keep_out_all' }, []),
+          group(below, 'once', { kind: 'shared' }, ids),
+        ],
+        ungrouped: [],
+      })
+
+      it('BUDGET-05.9 placed above its sibling for all history: lists the closed week, as the write changes it', async () => {
+        await withIds()
+        await store.arrange(() => once([groceries, sibling]), 'all_history', nov(), month)
+        const impacts = await listedThenWritten(
+          { kind: 'start', id: groceries, from: '2026-11-01', scope: 'from_this' },
+          () => store.setStart(groceries, '2026-11-01'),
+          ['Groceries'],
+        )
+        expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+      })
+
+      it('BUDGET-05.9 put above its sibling by a reorder from this period on: lists the closed week, as the write changes it', async () => {
+        await withIds()
+        await store.arrange(() => once([sibling]), 'all_history', nov(), month)
+        await store.arrange(() => once([groceries, sibling]), 'from_this', nov(), month)
+        const impacts = await listedThenWritten(
+          { kind: 'start', id: groceries, from: '2026-11-01', scope: 'from_this' },
+          () => store.setStart(groceries, '2026-11-01'),
+          ['Groceries'],
+        )
+        expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+      })
+    })
+
     it('BUDGET-05.9 a start moved earlier that changes no closed period below lists nothing (row 3)', async () => {
       const groceries = await inTop('Groceries', '2026-11-10')
       // The expense moves into the running week 9–15 Nov, which Groceries keeps out already.

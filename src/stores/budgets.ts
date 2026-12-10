@@ -45,6 +45,7 @@ import type {
   BudgetMoveInput,
   BudgetUpdateInput,
   FollowingVersion,
+  StoredPlaces,
   VersionChanges,
   VersionInput,
 } from '@/budgets/repository'
@@ -53,6 +54,7 @@ import {
   assembleArrangements,
   disassembleArrangements,
   type Anchored,
+  type GroupState,
   type Place,
 } from '@/budgets/history'
 import { monthGrid } from '@/budgets/monthGrid'
@@ -152,6 +154,12 @@ interface Lists {
   periodStarts: PeriodStart[]
   groups: BudgetGroup[]
   arrangements: ArrangementVersion[]
+  /**
+   * Read with `arrangements`: the places and group states they are put
+   * together from, as stored. A start moved earlier moves one place, and the
+   * place numbers decide the order inside a group (`withEdit`).
+   */
+  places: StoredPlaces
   overrides: BudgetOverride[]
   moves: BudgetMove[]
   transactions: Transaction[]
@@ -172,6 +180,7 @@ const LIST_NAMES: readonly ListName[] = [
   'periodStarts',
   'groups',
   'arrangements',
+  'places',
   'overrides',
   'moves',
   'transactions',
@@ -190,6 +199,7 @@ const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   periodStarts: () => getBudgetRepositories().periods.listStarts(),
   groups: () => getBudgetRepositories().groups.list(),
   arrangements: () => getBudgetRepositories().groups.listArrangements(),
+  places: () => getBudgetRepositories().groups.listPlaces(),
   overrides: () => getBudgetRepositories().overrides.list(),
   moves: () => getBudgetRepositories().moves.list(),
   // Every live transaction (plan call 26), which the three-years measurement
@@ -208,6 +218,7 @@ const EMPTY_LISTS: Lists = {
   periodStarts: [],
   groups: [],
   arrangements: [],
+  places: { places: new Map(), groups: new Map() },
   overrides: [],
   moves: [],
   transactions: [],
@@ -442,14 +453,14 @@ function foldedPlaces(
  * over the budgets and versions of `s` (`replaceArrangements`, then
  * `listArrangements`): split into each budget's places and each group's
  * states (`groupIds`, every group the versions name), each budget's places
- * from its first day on (`foldedPlaces`), and put together again. `move`
- * changes the places first (a place moved back with its start, `setStart`).
+ * from its first day on (`foldedPlaces`), and put together again: a written
+ * order numbers each place by its position, as the repository does, so no
+ * two budgets of a group tie.
  */
 function arrangementsAsRead(
   s: EngineSnapshot,
   versions: readonly ArrangementVersionInput[],
   groupIds: readonly ShortId[],
-  move?: (places: Map<ShortId, Anchored<Place>[]>) => void,
 ): ArrangementVersion[] {
   const named = new Set(groupIds)
   for (const v of versions) for (const g of v.value.groups) named.add(g.group_id)
@@ -458,8 +469,16 @@ function arrangementsAsRead(
     s.budgets.map((b) => b.id),
     [...named],
   )
-  move?.(places)
   for (const [id, list] of places) places.set(id, foldedPlaces(list, startIn(s.budgetVersions, id)))
+  return arrangementsAssembled(s, places, groups)
+}
+
+/** The page orders put together from `places` and `groups`, as `listArrangements` does. */
+function arrangementsAssembled(
+  s: EngineSnapshot,
+  places: ReadonlyMap<ShortId, readonly Anchored<Place>[]>,
+  groups: ReadonlyMap<ShortId, readonly Anchored<GroupState>[]>,
+): ArrangementVersion[] {
   const held = s.arrangements[0]
   const at = new Date()
   return assembleArrangements(places, groups).map(
@@ -475,10 +494,6 @@ function arrangementsAsRead(
   )
 }
 
-/** The stored page orders as written back (`arrangementsAsRead`). */
-function arrangementInputsOf(rows: readonly ArrangementVersion[]): ArrangementVersionInput[] {
-  return rows.map((a) => ({ from: a.from, value: a.arrangement, period_id: a.period_id }))
-}
 
 /** The id `pastChangeOf` gives a budget not made yet. */
 const NEW_BUDGET = '(new budget)' as ShortId
@@ -641,7 +656,12 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * lists not read keep their identity, so the engine's stages over them hit.
    * Returns the lists whose read a later one overtook (their rows dropped).
    */
-  async function reread(names: readonly ListName[]): Promise<ListName[]> {
+  async function reread(asked: readonly ListName[]): Promise<ListName[]> {
+    // The stored places are read whenever the page orders are: they are one read.
+    const names: readonly ListName[] =
+      asked.includes('arrangements') && !asked.includes('places')
+        ? [...asked, 'places']
+        : asked
     const tickets = names.map((n) => ++runs[n])
     const values = await Promise.all(names.map((n) => READERS[n]()))
     const next: Record<ListName, unknown> = { ...lists.value }
@@ -2193,27 +2213,23 @@ export const useBudgetsStore = defineStore('budgets', () => {
       case 'start': {
         const move = startMove(s, edit.id, edit.from, edit.scope)
         if (move === null) return s
-        const oldStart = settingsInputs(edit.id, s)[0]!.from
-        const placeFrom = edit.from > move.floor ? edit.from : move.floor
         const next = {
           ...s,
           budgetVersions: withBudgetVersions(s.budgetVersions, edit.id, move.versions),
         }
-        if (placeFrom >= oldStart) return next
-        // The repository moves the place the budget has on its old start back (`placesKept`).
-        const moveBack = (places: Map<ShortId, Anchored<Place>[]>) => {
-          const list = places.get(edit.id) ?? []
-          const k = list.findIndex((v) => v.from === oldStart)
-          const placed = list[k]
-          if (placed === undefined || placed.value.place === null) return
-          places.set(edit.id, [
-            ...list.filter((v) => v.from < placeFrom),
-            { ...placed, from: placeFrom },
-            ...list.slice(k + 1),
-          ])
-        }
-        const orders = arrangementInputsOf(s.arrangements)
-        return { ...next, arrangements: arrangementsAsRead(next, orders, groupIds, moveBack) }
+        // As the repository moves it (`placesKept`): the budget's first place, on its stored
+        // start, goes back to the new start but not before the floor. The stored places keep
+        // each budget's place number, which orders a group's budgets (a group counting once
+        // gives a row to the first): the page orders as read do not show them.
+        const stored = lists.value.places
+        const list = stored.places.get(edit.id) ?? []
+        const first = list[0]
+        const oldStart = startIn(lists.value.budgetVersions, edit.id)
+        const placeFrom = edit.from > move.floor ? edit.from : move.floor
+        if (first === undefined || first.from !== oldStart || placeFrom >= first.from) return next
+        const places = new Map(stored.places)
+        places.set(edit.id, [{ ...first, from: placeFrom }, ...list.slice(1)])
+        return { ...next, arrangements: arrangementsAssembled(next, places, stored.groups) }
       }
       case 'new': {
         const budget: Budget = {

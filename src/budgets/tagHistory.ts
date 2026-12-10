@@ -47,7 +47,8 @@ export interface PastChange {
   result?: { before: number; after: number }
   /**
    * The running period the closed one became part of (an edit moved a start
-   * so it no longer ends before today); `after` is that period's total so far.
+   * so it no longer ends before today); `after` is what that period has spent
+   * so far, its rows up to today, as its gauge shows them (`spent`).
    */
   open?: PeriodRange
 }
@@ -179,7 +180,7 @@ function holds(period: PeriodRange, day: string): boolean {
  * into the salary's category), so that the rows between the two starts
  * changed periods. A period that became part of the running one (no closed
  * period holds its start after the edit, the shown one does) is always
- * listed, with that period (`open`) and its total so far. One that no period
+ * listed, with that period (`open`) and what it has spent so far (up to today). One that no period
  * holds after the edit counts as having counted nothing. A period whose total stays is listed
  * too when its result changes (`PastChange.result`): an earlier period
  * carries more or less into it (BUDGET-05.9 row 12). A tag edit, an income
@@ -198,7 +199,7 @@ export function pastDifferences(before: EngineResult, after: EngineResult): Budg
       if (q === undefined && running !== null && holds(running.period, p.period.start)) {
         // No longer closed: its rows count in the running period now.
         const open = running.period
-        periods.push({ period: p.period, currency, before: p.by_end, after: running.by_end, open })
+        periods.push({ period: p.period, currency, before: p.by_end, after: running.spent, open })
         continue
       }
       const afterTotal: Total = q?.by_end ?? {
