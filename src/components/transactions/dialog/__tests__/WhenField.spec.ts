@@ -12,6 +12,7 @@ import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, Transaction } from '@/db/types'
 import { deviceZone, setDateTimeDisplay } from '@/format/date'
 import { byId } from '@/tags/__tests__/fixtures'
+import { otherZone } from '@/test-utils/zones'
 import {
   draftFromInput,
   newDraft,
@@ -248,23 +249,21 @@ describe('WhenField', () => {
   })
 
   it('names the zone of an edited row from elsewhere', async () => {
-    expect(deviceZone()).not.toBe('Asia/Tbilisi')
-    // 26 Oct, 14:30 in Tbilisi.
-    await mountEdit(txn())
+    const { zone, words } = otherZone(new Date('2026-10-26T10:00:00Z'))
+    // 26 Oct, 14:30 in that zone.
+    await mountEdit(txn({ transaction_at: momentFromWall('2026-10-26', '14:30', zone) }))
 
     expect(input('transaction-date').value).toBe('2026-10-26')
     expect(input('transaction-time').value).toBe('14:30')
     expect(input('transaction-date').className).not.toContain(DERIVED_CLASS)
-    expect(document.body.textContent).toContain('Tbilisi time (UTC+4), kept as saved')
+    expect(document.body.textContent).toContain(`${words}, kept as saved`)
     expect(() => button('Reset the date and time')).toThrow()
 
     // Another day keeps the zone; the note names the offset then.
     await typeAndLeave('transaction-date', '2026-10-25')
-    expect(draft.value!.zone).toBe('Asia/Tbilisi')
-    expect(resolveDraft(draft.value!, ctx).moment).toEqual(
-      localMoment('2026-10-25T14:30:00.000+04:00', 'Asia/Tbilisi'),
-    )
-    expect(document.body.textContent).toContain('Tbilisi time (UTC+4), kept as saved')
+    expect(draft.value!.zone).toBe(zone)
+    expect(resolveDraft(draft.value!, ctx).moment).toEqual(momentFromWall('2026-10-25', '14:30', zone))
+    expect(document.body.textContent).toContain(`${words}, kept as saved`)
   })
 
   it("an edited row from the device's zone names none", async () => {

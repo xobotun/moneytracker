@@ -3,6 +3,10 @@ import { loadEnv } from 'vite'
 import { mergeConfig, defineConfig } from 'vitest/config'
 import viteConfig from './vite.config'
 
+// The suite runs in one zone, Europe/Berlin, whatever the machine's or the runner's `TZ`;
+// `MT_TEST_TZ` picks another one (`scripts/test-zones.mjs`). Set before any worker starts.
+process.env.TZ = process.env.MT_TEST_TZ ?? 'Europe/Berlin'
+
 // Tests against real remote services (`*.live.spec.ts`), run with `npm run test:live`.
 // Kept out of `test:unit` and CI: they need credentials and the network.
 // Credentials come from the git-ignored `.env.test.local` (MT_* variables).

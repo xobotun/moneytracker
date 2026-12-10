@@ -130,6 +130,9 @@ describe('EntryChips', () => {
   })
 
   it('a date only shows its day and no time', () => {
+    // "Today" is read in the run's zone; 09:00 UTC is 1 Nov everywhere from New York to Kiritimati
+    // (the zones scripts/test-zones.mjs runs), so the chip's day is the draft's TODAY in each.
+    vi.setSystemTime(new Date('2026-11-01T09:00:00Z'))
     mountChips(setDateOnly(newDraft('expense', OPENED), true, { day: TODAY, time: '14:32' }))
     expect(chips()[0]).toEqual({ text: 'Today', outlined: false, faint: true, title: 'now' })
   })
