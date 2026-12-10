@@ -31,6 +31,7 @@ import { formatMoney } from '@/format/currency'
 import { useAccountsStore } from '@/stores/accounts'
 import { formatShortDate } from '@/format/date'
 import { addDays, todayLocal } from '@/money/dates'
+import { dayIn } from '@/test-utils/zones'
 import { RateService } from '@/money/rateService'
 import { PAGE_BAR } from '@/components/pageBar'
 import { ref } from 'vue'
@@ -615,35 +616,26 @@ describe('TransactionsView', () => {
     expect(openingScrolls()).toEqual([])
   })
 
-  /** The device's date at 2026-11-14T23:30Z, by the zone the run is in (the zones of `npm run test:zones`). */
-  const DEVICE_DATE_AT_2330Z: Record<string, string> = {
-    'Europe/Berlin': '2026-11-15', // UTC+1: half past midnight, a day ahead of UTC
-    'Asia/Tbilisi': '2026-11-15', // UTC+4
-    'Pacific/Kiritimati': '2026-11-15', // UTC+14
-    'America/New_York': '2026-11-14', // UTC-5: half past six in the evening
-    UTC: '2026-11-14',
-    'Pacific/Pago_Pago': '2026-11-14', // UTC-11: half past twelve at noon
-  }
-
   it("TZ-04.1 'today' is the device's date, not UTC's: its day is Today, the day after sits under Later", async () => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    const device = DEVICE_DATE_AT_2330Z[zone]
-    expect(device, `a device date for the run's zone ${zone}`).toBeDefined()
+    // Half past eleven in the evening in UTC: past midnight in the zones ahead of it (Berlin,
+    // Tbilisi, Kiritimati), still the same evening in the zones behind (New York, Pago Pago). The
+    // device's date comes from the run's own zone, whichever it is.
+    const at = new Date('2026-11-14T23:30:00Z')
+    const device = dayIn(undefined, at)
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
-    await add(eur, 'EUR', addDays(device!, -1), 300, food)
-    await add(eur, 'EUR', device!, 200, food)
-    await add(eur, 'EUR', addDays(device!, 1), 100, food)
+    await add(eur, 'EUR', addDays(device, -1), 300, food)
+    await add(eur, 'EUR', device, 200, food)
+    await add(eur, 'EUR', addDays(device, 1), 100, food)
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
-      vi.setSystemTime(new Date('2026-11-14T23:30:00Z'))
+      vi.setSystemTime(at)
       await mountView('', scroller())
-      // Berlin, Tbilisi and Kiritimati are past midnight already; New York and UTC are not.
-      expect(shownDays()).toEqual([device, addDays(device!, -1)])
-      expect(daySection(device!)!.textContent).toContain('Today')
-      expect(daySection(addDays(device!, -1))!.textContent).toContain('Yesterday')
+      expect(shownDays()).toEqual([device, addDays(device, -1)])
+      expect(daySection(device)!.textContent).toContain('Today')
+      expect(daySection(addDays(device, -1))!.textContent).toContain('Yesterday')
       expect(barText()).toContain('Future transactions · 1')
-      expect(barText()).toContain(formatShortDate(addDays(device!, 1), device!))
+      expect(barText()).toContain(formatShortDate(addDays(device, 1), device))
     } finally {
       vi.useRealTimers()
     }

@@ -542,6 +542,18 @@ describe('TransactionFilterBar', () => {
     expect(w.emitted('jump')).toEqual([['2026-09-09']])
   })
 
+  it('TXLIST-11.7 a click with a pointer outside the panel that no pointerdown preceded takes no typed day', async () => {
+    // A drag that began inside the panel and ended outside: a click with `detail` 1 and no
+    // pointerdown outside. The reader did not close the panel by it.
+    const w = mountBar()
+    await openPanel(w)
+    await typeDay('2026-09-09')
+    dayField().blur()
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await panelClosesByItself(w)
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
   it('TXLIST-11.7 Escape on the Filter button after a whole day typed moves nothing', async () => {
     const w = mountBar()
     await openPanel(w)
