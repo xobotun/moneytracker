@@ -240,6 +240,45 @@ describe('TagHistoryDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  // Row 18 of A1's table (BUDGET-05.9): Keep widens rules from the current period on, which can
+  // change a closed period below a group that keeps money out.
+  it('BUDGET-05.9 GAUGE-02.7 a Keep that changes closed periods lists them and needs rewrite history typed', async () => {
+    const keepChanges: BudgetImpact[] = [
+      {
+        budget_id: leisureBudget,
+        periods: [
+          {
+            period: month('2026-11-02', '2026-11-08'),
+            currency: 'EUR',
+            before: total(10),
+            after: total(0),
+          },
+        ],
+      },
+    ]
+    const spy = vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue(keepChanges)
+    const w = await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    expect(spy).toHaveBeenCalledWith({ kind: 'merge', source_id: coffee, target_id: leisure }, null)
+    const keepList = document.querySelector('[data-keep-changes]')
+    expect(keepList?.textContent).toContain('Leisure')
+    expect(keepList?.textContent).toContain(formatMoney(EUR(10)))
+    expect(button('Keep history').disabled).toBe(true)
+    button('Keep history').click()
+    await settle()
+    expect(w.emitted('keep')).toBeUndefined()
+    await type('tag-history-confirm', 'rewrite history')
+    button('Keep history').click()
+    await settle()
+    expect(w.emitted('keep')).toEqual([[]])
+  })
+
+  it('BUDGET-05.9 a Keep that changes no closed period needs nothing typed', async () => {
+    vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue([])
+    await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    expect(document.querySelector('[data-keep-changes]')).toBeNull()
+    expect(button('Keep history').disabled).toBe(false)
+  })
+
   it('Cancel emits neither', async () => {
     const w = await open(impacts())
     button('Cancel').click()

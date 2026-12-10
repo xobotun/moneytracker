@@ -482,6 +482,8 @@ function arrangementInputsOf(rows: readonly ArrangementVersion[]): ArrangementVe
 
 /** The id `pastChangeOf` gives a budget not made yet. */
 const NEW_BUDGET = '(new budget)' as ShortId
+/** The id `keepHistoryImpact` gives the copy a kept move would make. */
+const KEPT_COPY = '(kept copy)' as ShortId
 
 /**
  * A save of the budgets that can change closed periods (BUDGET-05.9), as
@@ -2323,6 +2325,57 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
+   * The closed periods "Keep history" for `edit` would change (BUDGET-05.9),
+   * as `tagEditImpact` finds them for the edit as asked: the rules that name
+   * the old tag widened from their current period on to name the copy (a
+   * move, whose copy has counted nothing yet) or the merge target too
+   * (`widenRules`), so the target's rows from the start of that period count
+   * there, and a group that keeps money out keeps them out of a shorter
+   * budget's closed period below. `income`, a flag change kept along with a
+   * move, is set on the tag where it is. A delete widens nothing. Reads the
+   * lists as held now, so the budgets are loaded first (`impactOfTagEdit`).
+   * Throws `widenRules`' refusals, as keeping history would.
+   */
+  function keepHistoryImpact(
+    edit: Exclude<TagEdit, IncomeEdit>,
+    income: IncomeEdit | null = null,
+  ): BudgetImpact[] {
+    if (lists.value.budgets.length === 0) return []
+    const now: EngineSnapshot = {
+      ...snapshotNow(),
+      shownDate: today.value,
+      historyLength: Infinity,
+      rangeShown: null,
+    }
+    const oldId = editedTagId(edit)
+    const old = now.tags.find((t) => t.id === oldId)
+    let after: EngineSnapshot = now
+    let replacement: ShortId | null = null
+    if (edit.kind === 'move' && old !== undefined) {
+      replacement = KEPT_COPY
+      after = { ...after, tags: [...after.tags, { ...old, id: KEPT_COPY, parent_id: edit.parent_id }] }
+    } else if (edit.kind === 'merge') replacement = edit.target_id
+    if (income !== null) {
+      after = { ...after, ...simulateTagEdit(after.tags, after.transactions, income, new Date()) }
+    }
+    if (replacement !== null) {
+      const changes = widenRules(oldId, replacement)
+      let budgetVersions = after.budgetVersions
+      for (const [id, versions] of changes.budgets ?? []) {
+        budgetVersions = withBudgetVersions(budgetVersions, id, versions)
+      }
+      let periodVersions = after.periodVersions
+      for (const [id, versions] of changes.periods ?? []) {
+        periodVersions = withPeriodVersions(periodVersions, id, versions)
+      }
+      after = { ...after, budgetVersions, periodVersions }
+    }
+    if (after === now) return []
+    const engine = createBudgetEngine()
+    return pastDifferences(engine.compute(now), engine.compute(after))
+  }
+
+  /**
    * "Keep history" (§7.2): instead of `edit`, the old tag is archived with a
    * note appended to its description (`historyNote`), so past periods keep
    * what they counted. A move first makes a copy under the new parent (the
@@ -2538,6 +2591,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     force,
     spread,
     pastChangeOf,
+    keepHistoryImpact,
     tagEditImpact,
     tagEditImpacts,
     impactOfTagEdit,

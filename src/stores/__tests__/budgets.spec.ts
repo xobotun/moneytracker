@@ -1862,11 +1862,11 @@ describe('useBudgetsStore', () => {
      * leaving out the budgets named in `own`. Returns the list.
      */
     async function listedThenWritten(
-      edit: BudgetEdit | BudgetEdit[],
+      edit: BudgetEdit | BudgetEdit[] | (() => BudgetImpact[]),
       write: () => Promise<unknown>,
       own: readonly string[] = [],
     ) {
-      const impacts = store.pastChangeOf(edit)
+      const impacts = typeof edit === 'function' ? edit() : store.pastChangeOf(edit)
       const before = closed()
       await write()
       await nextTick()
@@ -2121,6 +2121,30 @@ describe('useBudgetsStore', () => {
         },
       )
       expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 0, 10]])
+    })
+
+    // Row 18 (the manager's ruling on A1, after Pavel's dep-group-start pick A): Cafe (monthly,
+    // Category Coffee, from 1 Oct) sits in Top. Keeping history while merging Coffee into Food
+    // widens Cafe's rule to Food from 1 Nov, so Top keeps the 4 Nov expense out of Weekly food.
+    it('BUDGET-05.9 GAUGE-02.7 keeping history lists the closed week a widened rule keeps money out of (row 18)', async () => {
+      const coffee = (await tagsRepo.create({ kind: 'category', name: 'Coffee' })).id
+      await useTagsStore().load()
+      const cafe = (
+        await store.createBudget({ name: 'Cafe', ...NAME }, food700({ rule: tagRule(coffee) }), '2026-10-01')
+      ).id
+      await store.arrange((a) => placeInGroup(a, cafe, top), 'from_this', nov(), month)
+      // Moving Coffee, or deleting it, with history kept widens nothing that counts.
+      expect(store.keepHistoryImpact({ kind: 'move', id: coffee, parent_id: furniture })).toEqual([])
+      expect(store.keepHistoryImpact({ kind: 'delete', id: coffee })).toEqual([])
+      const merge = { kind: 'merge', source_id: coffee, target_id: food } as const
+      const impacts = await listedThenWritten(
+        () => store.keepHistoryImpact(merge),
+        async () => {
+          await store.keepHistory(merge)
+          await vi.waitFor(() => expect(store.view(cafe)).toBeDefined())
+        },
+      )
+      expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
     })
 
     it('BUDGET-05.9 unarchiving from the start of the current period lists the closed week it keeps money out of again (row 17)', async () => {

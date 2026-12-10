@@ -6,6 +6,7 @@ import Button from 'primevue/button'
 import PastChangesList from '@/components/budgets/PastChangesList.vue'
 import type { BudgetImpact, IncomeEdit, TagEdit } from '@/budgets/tagHistory'
 import type { ShortId } from '@/db/shortId'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { inheritedIncome } from '@/tags/income'
 import { KIND_PLURALS } from './tagForm'
@@ -24,6 +25,13 @@ import { KIND_PLURALS } from './tagForm'
  * past or the flag changes some where the tag is), the dialog offers no
  * "Keep history": only "Rewrite history", typed as always, or Cancel. With
  * `twoSaves` it says how to keep the move's history: save the two apart.
+ *
+ * Keeping history can change closed periods too (BUDGET-05.9): the rules it
+ * widens from their current period on count the merge target's rows there,
+ * and a group that keeps money out keeps them out of a shorter budget's
+ * closed period below. Then the periods Keep would change are listed under
+ * it (the store's `keepHistoryImpact`), and "Keep history" needs "rewrite
+ * history" typed as well; a Keep that changes none needs nothing typed.
  */
 const props = withDefaults(
   defineProps<{
@@ -41,6 +49,7 @@ const emit = defineEmits<{ keep: []; rewrite: [] }>()
 const CONFIRM = 'rewrite history'
 
 const tags = useTagsStore()
+const budgets = useBudgetsStore()
 const typed = ref('')
 
 watch(
@@ -115,8 +124,21 @@ const keepText = computed(() => {
 
 const confirmed = computed(() => typed.value === CONFIRM)
 
+/** The closed periods "Keep history" would change; none where keeping is refused. */
+const keepImpacts = computed<BudgetImpact[]>(() => {
+  const e = props.edit
+  if (!visible.value || !keepable.value || e.kind === 'income') return []
+  try {
+    return budgets.keepHistoryImpact(e, props.income)
+  } catch {
+    return []
+  }
+})
+/** Keep may go: it changes no closed period, or "rewrite history" is typed. */
+const keepReady = computed(() => keepImpacts.value.length === 0 || confirmed.value)
+
 function keep() {
-  if (!keepable.value) return
+  if (!keepable.value || !keepReady.value) return
   visible.value = false
   emit('keep')
 }
@@ -139,9 +161,17 @@ function rewrite() {
     <form class="flex flex-col gap-4" novalidate @submit.prevent="rewrite">
       <p>{{ what }} changes what these budgets counted in periods that have ended:</p>
       <PastChangesList :impacts="impacts" />
-      <p v-if="keepable" class="text-sm">
-        <span class="font-medium">Keep history:</span> {{ keepText }}
-      </p>
+      <template v-if="keepable">
+        <p class="text-sm"><span class="font-medium">Keep history:</span> {{ keepText }}</p>
+        <div v-if="keepImpacts.length > 0" class="flex flex-col gap-1" data-keep-changes>
+          <p class="text-sm">
+            Keeping history still changes these periods that have ended, so it needs “{{
+              CONFIRM
+            }}” typed too:
+          </p>
+          <PastChangesList :impacts="keepImpacts" />
+        </div>
+      </template>
       <p v-else-if="twoSaves" class="text-sm">
         The new income flag would change the past where the tag is now, so history cannot be kept.
         To keep the history of the move, change the parent and the income flag in two saves.
@@ -165,7 +195,13 @@ function rewrite() {
           outlined
           :disabled="!confirmed"
         />
-        <Button v-if="keepable" type="button" label="Keep history" @click="keep" />
+        <Button
+          v-if="keepable"
+          type="button"
+          label="Keep history"
+          :disabled="!keepReady"
+          @click="keep"
+        />
       </div>
     </form>
   </Dialog>
