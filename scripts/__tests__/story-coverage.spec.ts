@@ -1,0 +1,171 @@
+// @vitest-environment node
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { coverage, formatCoverage } from '../story-coverage.mjs'
+
+const made: string[] = []
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const README = `| Prefix | File | Area | Holds | Not here |
+|---|---|---|---|---|
+| THG | [things.md](things.md) | Things | stuff | nothing |
+| OTH | [others.md](others.md) | Other things | more | nothing |
+`
+
+/** A story file of one story whose rules are given as [number, level, marker]. */
+function story(prefix: string, rules: [number, string, string][]): string {
+  const list = rules
+    .map(
+      ([n, level, marker]) =>
+        `- **${prefix}-01.${n}** (${level})${marker ? ` ${marker}` : ''} Rule ${n}.\n  Example: e.\n  Source: s.${marker === '[known defect]' ? ' Defect: d.' : ''}\n`,
+    )
+    .join('')
+  return `# ${prefix}\n\nPrefix: ${prefix}\nMined: 2026-12-10\nSources: made up\n\n## ${prefix}-01 Story\n\n${list}\n## Decided, not built yet\n\n## Declined or undecided\n\n## Gaps and conflicts\n\n## Boundary notes\n`
+}
+
+/** A made-up repository root: its catalogue and the spec files (path to source). */
+function repo(specs: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'coverage-'))
+  made.push(root)
+  const files: Record<string, string> = {
+    'docs/stories/README.md': README,
+    'docs/stories/things.md': story('THG', [
+      [1, 'calc', ''],
+      [2, 'screen', ''],
+      [3, 'data', '[known defect]'],
+      [4, 'sync', '[retired 2026-12-01: gone]'],
+      [5, 'calc', ''],
+    ]),
+    'docs/stories/others.md': story('OTH', [[1, 'calc', '']]),
+    ...specs,
+  }
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  return root
+}
+
+const SPECS = {
+  'src/a.spec.ts': `it('THG-01.1 does a', () => {})\nit('THG-01.3 known defect test', () => {})\nit('THG-01.4 a retired one', () => {})\nit('THG-01.9 no such rule', () => {})\nit('no id here', () => {})`,
+  'scripts/__tests__/b.spec.ts': `it('THG-01.1 THG-01.5 two ids', () => {})\nit('OTH-01.1 other area', () => {})`,
+  'e2e/c.spec.ts': `test('THG-01.1 from e2e', () => {})`,
+}
+
+describe('story-coverage', () => {
+  it('lists named and unnamed rules per area with the test files', () => {
+    const c = coverage(repo(SPECS))
+    const thg = c.areas.find((a) => a.prefix === 'THG')!
+    expect(thg.live).toBe(4)
+    expect(thg.named.map((r) => [r.id, r.files])).toEqual([
+      ['THG-01.1', ['e2e/c.spec.ts', 'scripts/__tests__/b.spec.ts', 'src/a.spec.ts']],
+      ['THG-01.3', ['src/a.spec.ts']],
+      ['THG-01.5', ['scripts/__tests__/b.spec.ts']],
+    ])
+    expect(thg.unnamed.map((r) => [r.id, r.level])).toEqual([['THG-01.2', 'screen']])
+    const oth = c.areas.find((a) => a.prefix === 'OTH')!
+    expect(oth.named.map((r) => r.id)).toEqual(['OTH-01.1'])
+    expect(c.testsRead).toBe(8)
+    expect(c.dynamic).toEqual([])
+  })
+
+  it('lists known-defect rules that have a test', () => {
+    const thg = coverage(repo(SPECS)).areas.find((a) => a.prefix === 'THG')!
+    expect(thg.knownDefectsTested.map((r) => r.id)).toEqual(['THG-01.3'])
+  })
+
+  it('lists unknown and retired IDs in titles', () => {
+    const thg = coverage(repo(SPECS)).areas.find((a) => a.prefix === 'THG')!
+    expect(thg.badIds.map((b) => [b.id, b.kind, b.tests])).toEqual([
+      ['THG-01.4', 'retired', [{ file: 'src/a.spec.ts', line: 3 }]],
+      ['THG-01.9', 'unknown', [{ file: 'src/a.spec.ts', line: 4 }]],
+    ])
+  })
+
+  it('--area limits the output', () => {
+    const root = repo(SPECS)
+    expect(coverage(root, { area: 'OTH' }).areas.map((a) => a.prefix)).toEqual(['OTH'])
+    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'OTH'], { encoding: 'utf8' })
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain('OTH Other things')
+    expect(run.stdout).not.toContain('THG Things')
+    expect(run.stdout).toContain('read 8 tests in 3 spec files; 0 dynamic titles; 0 parse errors')
+  })
+
+  it('--json gives the same lists', () => {
+    const root = repo(SPECS)
+    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--json'], { encoding: 'utf8' })
+    expect(run.status).toBe(0)
+    expect(JSON.parse(run.stdout)).toEqual(coverage(root))
+    const text = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    expect(text.stdout.trim()).toBe(formatCoverage(coverage(root)))
+  })
+
+  it('exits 1 naming a file that does not parse', () => {
+    const root = repo({ ...SPECS, 'src/broken.spec.ts': `it('THG-01.1 x', () => {\n` })
+    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    expect(run.status).toBe(1)
+    expect(run.stdout).toMatch(/parse error: src\/broken\.spec\.ts:\d+: /)
+    expect(run.stderr).toBe('')
+  })
+
+  it('counts dynamic titles', () => {
+    const c = coverage(repo({ 'src/d.spec.ts': `const n = 'x'\nit(n, () => {})` }))
+    expect(c.dynamic).toEqual([{ file: 'src/d.spec.ts', line: 2 }])
+  })
+
+  it('--root reads another repository root than its own', () => {
+    const root = repo(SPECS)
+    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'THG'], { encoding: 'utf8' })
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain('THG Things (things.md): 4 live rules, 3 named by a test, 1 by none')
+    expect(run.stdout).toContain('read 8 tests in 3 spec files')
+  })
+
+  it('exits 1 for an unknown --area or argument, without a stack trace', () => {
+    const root = repo(SPECS)
+    const area = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'NOPE'], { encoding: 'utf8' })
+    expect(area.status).toBe(1)
+    expect(area.stdout).toContain('NOPE is no prefix')
+    expect(area.stderr).toBe('')
+    const arg = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--bogus'], { encoding: 'utf8' })
+    expect(arg.status).toBe(1)
+    expect(arg.stdout).toContain('unknown argument --bogus')
+    expect(arg.stderr).toBe('')
+  })
+
+  it('names every file that does not parse and still exits 1 with --json and --area', () => {
+    const root = repo({
+      ...SPECS,
+      'src/broken1.spec.ts': `it('THG-01.1 x', () => {\n`,
+      'e2e/broken2.spec.ts': `describe('y', () => {\n`,
+    })
+    const text = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    expect(text.status).toBe(1)
+    expect(text.stdout).toMatch(/parse error: src\/broken1\.spec\.ts:\d+: /)
+    expect(text.stdout).toMatch(/parse error: e2e\/broken2\.spec\.ts:\d+: /)
+    expect(text.stdout).toContain('2 parse errors')
+    expect(text.stderr).toBe('')
+    const json = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--json', '--area', 'OTH'], { encoding: 'utf8' })
+    expect(json.status).toBe(1)
+    expect(JSON.parse(json.stdout).parseErrors).toHaveLength(2)
+    expect(json.stderr).toBe('')
+  })
+
+  it('reads a skipped test and a todo as naming their rule, and ignores node_modules specs', () => {
+    const c = coverage(
+      repo({
+        'src/s.spec.ts': `it.skip('THG-01.1 skipped', () => {})\nit.todo('THG-01.2 todo')`,
+        'src/node_modules/x/n.spec.ts': `it('THG-01.5 hidden', () => {})`,
+      }),
+    )
+    const thg = c.areas.find((a) => a.prefix === 'THG')!
+    expect(thg.named.map((r) => r.id)).toEqual(['THG-01.1', 'THG-01.2'])
+    expect(c.specFiles).toBe(1)
+  })
+})
