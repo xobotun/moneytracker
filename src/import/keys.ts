@@ -454,10 +454,11 @@ function addDays(day: string, days: number): string {
  *      line with candidates waits (`several`). Rows of one transaction are one candidate.
  *    The lesser line of a bridge within the review (`bridgeInReview`) does not search: it is
  *    the same bank line as the one it bridges to. A statement lists each payment once
- *    (MATCH-12.9): a hold whose pending line a file still lists (a pending line of the file seen,
- *    changed or bridged as one of the hold's rows, `filesOf` naming the files a line and its
- *    copies are in) is never completed or undone by a line of that file. A line of `notNear`
- *    takes no row found near (`lookUpReview`: it is another hold's at its own second).
+ *    (MATCH-12.9): a row is never found near a line of a file that still lists its hold as
+ *    pending (a pending line of the file seen, changed or bridged as one of the hold's rows,
+ *    `filesOf` naming the files a line and its copies are in), nor near a line of `notNear`
+ *    (`lookUpReview`: it is another hold's at its own second), nor where `nearBlocked` says so
+ *    (`holdsInReview`: a copy's file). The same second and the day pair as they always did.
  * 4. The rest are `new`.
  * A line naming no pocket is looked up under its own account and under `pocketAccounts`' accounts
  * for its ref (`pocketAccountsOf`: those its file answered for pockets of its product and currency).
@@ -474,10 +475,12 @@ export function lookUp(
   more: {
     filesOf?: (ref: string) => ReadonlySet<string>
     notNear?: ReadonlySet<string>
+    nearBlocked?: (ref: string, row: ImportLine) => boolean
   } = {},
 ): Map<string, Recorded> {
   const filesOf = more.filesOf ?? (() => NO_FILES)
   const notNear = more.notNear ?? NO_FILES
+  const nearBlocked = more.nearBlocked ?? (() => false)
   const lineOf = (k: KeyedLine): ParsedLine => {
     const l = lines.get(k.ref)
     if (!l) throw new Error(`lookUp: no parsed line for ${k.ref}`)
@@ -690,9 +693,14 @@ export function lookUp(
   /** How a line pairs with a pending row: at its Started second, near it (MATCH-12.14), or by the day. */
   type Pairing = 'second' | 'near' | 'day'
   const how = (s: Searching, p: Pending): Pairing | null => {
-    if (!canComplete(s.k.ref, p.row) || stillListed(s.k.ref, p.row)) return null
+    if (!canComplete(s.k.ref, p.row)) return null
     const match = pairing(s, p)
-    if (match === 'near' && notNear.has(s.k.ref)) return null
+    if (
+      match === 'near' &&
+      (notNear.has(s.k.ref) || stillListed(s.k.ref, p.row) || nearBlocked(s.k.ref, p.row))
+    ) {
+      return null
+    }
     if (!p.dayBlocked) return match
     return match === 'second' && s.l.state === 'completed' ? 'second' : null
   }
@@ -890,8 +898,8 @@ function searchingLineOf(row: ImportLine, f: LineFields): ParsedLine {
  * row (its step 3), each staged pending line that is not the lesser of an in-review bridge
  * (`lessers`) standing in for a recorded row; the lesser follows its pending line. A pending line
  * and a completed line of one file are never one hold: a statement lists each payment once, in
- * the state it was in when it was made (`filesOf`: the files a line and its copies are in,
- * MATCH-12.9); that holds after part of the file was
+ * the state it was in when it was made (`fileOf`; within 60 s, MATCH-12.14, a file holding a
+ * copy of either line, `copiesIn`, counts too: MATCH-12.9); that holds after part of the file was
  * committed too: a recorded line the file's lines left staging as (`leftOf`, by the pending
  * line's ref) is never its candidate. `found` is `lookUp` of the staged lines over
  * `recorded`, the table of lines; a staged completed line the table holds (seen, changed, or seen
@@ -904,10 +912,11 @@ export function holdsInReview(
   lines: ReadonlyMap<string, ParsedLine>,
   lessers: ReadonlySet<string>,
   tolerances: Tolerances,
-  filesOf: (ref: string) => ReadonlySet<string>,
+  fileOf: (ref: string) => string,
   found: ReadonlyMap<string, Recorded>,
   recorded: readonly ImportLine[],
   leftOf: (pendingRef: string) => ReadonlySet<string>,
+  copiesIn: (ref: string) => ReadonlySet<string> = () => NO_FILES,
 ): StagedHolds {
   const out: StagedHolds = { held: new Map(), replacedBy: new Map(), maybe: new Map() }
   const state = (k: KeyedLine) => lines.get(k.ref)?.state
@@ -977,9 +986,7 @@ export function holdsInReview(
   // recorded) when it left the file's staging at an earlier Import.
   const canComplete = (ref: string, row: ImportLine) => {
     const pendingRef = refOfRow.get(row.id)!
-    if (!fromTable.has(ref) && [...filesOf(ref)].some((f) => filesOf(pendingRef).has(f))) {
-      return false
-    }
+    if (!fromTable.has(ref) && fileOf(ref) === fileOf(pendingRef)) return false
     const id = fromTable.get(ref)?.id ?? tableRow(found.get(ref))?.id
     return id === undefined || !leftOf(pendingRef).has(id)
   }
@@ -998,8 +1005,16 @@ export function holdsInReview(
   )
   const sure = new Map<string, string>()
   const several = new Map<string, string[]>()
+  // Within 60 s, a copy of either line in the other's file says they are two payments too.
+  const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
+  const nearBlocked = (ref: string, row: ImportLine) => {
+    if (fromTable.has(ref)) return false
+    const theirs = filesOf(refOfRow.get(row.id)!)
+    return [...filesOf(ref)].some((f) => theirs.has(f))
+  }
   const among = lookUp(searching, searchLines, rows, tolerances, new Map(), canComplete, {
     notNear,
+    nearBlocked,
   })
   for (const [ref, r] of among) {
     if (r.kind === 'completes') sure.set(refOfRow.get(r.pending.id)!, ref)
@@ -1057,8 +1072,9 @@ export function holdsInReview(
  * What the table of lines holds for each staged line of a review (`lookUp`), and what each staged
  * pending line is by the completed lines of its hold (`holdsInReview`), agreeing (MATCH-12.14): a
  * completed line that holds a staged pending line at its own second is that payment, so it takes
- * no recorded row found near it, as a row at its own second leaves a near one (row 7). `filesOf`:
- * the files a line and its copies are in, which still list a hold as pending (MATCH-12.9).
+ * no recorded row found near it, as a row at its own second leaves a near one (row 7). `fileOf`
+ * and `copiesIn`: the file a line is in and those holding a copy of it, which still list a hold
+ * as pending (MATCH-12.9, within 60 s).
  */
 export function lookUpReview(
   keyed: readonly KeyedLine[],
@@ -1067,13 +1083,15 @@ export function lookUpReview(
   tolerances: Tolerances,
   pocketAccounts: ReadonlyMap<string, readonly ShortId[]>,
   lessers: ReadonlySet<string>,
-  filesOf: (ref: string) => ReadonlySet<string>,
+  fileOf: (ref: string) => string,
+  copiesIn: (ref: string) => ReadonlySet<string>,
   leftOf: (pendingRef: string) => ReadonlySet<string>,
 ): { found: Map<string, Recorded>; holds: StagedHolds } {
+  const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
   const look = (notNear: ReadonlySet<string>) =>
     lookUp(keyed, lines, recorded, tolerances, pocketAccounts, undefined, { filesOf, notNear })
   const holdsOf = (found: ReadonlyMap<string, Recorded>) =>
-    holdsInReview(keyed, lines, lessers, tolerances, filesOf, found, recorded, leftOf)
+    holdsInReview(keyed, lines, lessers, tolerances, fileOf, found, recorded, leftOf, copiesIn)
   const found = look(NO_FILES)
   const holds = holdsOf(found)
   const byRef = new Map(keyed.map((k) => [k.ref, k]))

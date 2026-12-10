@@ -540,9 +540,11 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
 
   const bridged = bridgeInReview(keyed, original)
   const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
-  // The files each line is in: its own, and those of its copies (MATCH-12.9).
-  const filesOfRef = new Map(keyed.map((k) => [k.ref, new Set([fileOfRef.get(k.ref)!])]))
-  for (const [copy, keeper] of copyOf) filesOfRef.get(keeper)?.add(fileOfRef.get(copy)!)
+  // The files that hold a copy of each line (MATCH-12.9).
+  const copiesInRef = new Map<string, Set<string>>()
+  for (const [copy, keeper] of copyOf) {
+    copiesInRef.set(keeper, (copiesInRef.get(keeper) ?? new Set()).add(fileOfRef.get(copy)!))
+  }
   const leftLines = new Map(
     s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]),
   )
@@ -560,7 +562,8 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
         .map((x) => [x.ref, pocketAccountsOf(parts.get(x.file.id)?.answers ?? {}, x.line)]),
     ),
     new Set(bridged.keys()),
-    (ref) => filesOfRef.get(ref) ?? none,
+    (ref) => fileOfRef.get(ref)!,
+    (ref) => copiesInRef.get(ref) ?? none,
     (ref) => leftLines.get(fileOfRef.get(ref)!) ?? none,
   )
   return {

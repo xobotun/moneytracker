@@ -1221,7 +1221,7 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       }),
       { file_id: file },
     )
-  const filesOf = (ref: string) => new Set([ref.slice(0, ref.indexOf(':'))])
+  const fileOf = (ref: string) => ref.slice(0, ref.indexOf(':'))
   const holds = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
     const { keyed } = assignOccurrences(inputs)
     const lines = byRef(inputs)
@@ -1231,7 +1231,7 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       lines,
       new Set(),
       DEFAULT_TOLERANCES,
-      filesOf,
+      fileOf,
       found,
       recorded,
       () => new Set(),
@@ -1240,12 +1240,12 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
   /** `lookUpReview` over the inputs, each file's lines and the copies of a line in other files told apart as the review tells them. */
   const review = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
     const { keyed, copies } = assignOccurrences(inputs)
-    const files = new Map(keyed.map((k) => [k.ref, filesOf(k.ref)]))
+    const copiesIn = new Map<string, Set<string>>()
     for (const copy of copies) {
       const line = inputs.find((i) => i.ref === copy)!
       const key = lineKeyOf(line.line, line.zone)
       const keeper = keyed.find((k) => k.line_key === key && k.account_id === line.account_id)!
-      files.get(keeper.ref)!.add(line.file_id)
+      copiesIn.set(keeper.ref, (copiesIn.get(keeper.ref) ?? new Set()).add(line.file_id))
     }
     return lookUpReview(
       keyed,
@@ -1254,7 +1254,8 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       DEFAULT_TOLERANCES,
       NO_POCKETS,
       new Set(),
-      (ref) => files.get(ref) ?? new Set(),
+      fileOf,
+      (ref) => copiesIn.get(ref) ?? new Set(),
       () => new Set(),
     )
   }
@@ -1294,9 +1295,12 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
     const { found } = review([again, other], [row])
     expect(found.get(again.ref)).toEqual({ kind: 'seen', row })
     expect(found.get(other.ref)).toEqual({ kind: 'new' })
-    // Nor at its own second, nor by its day: a statement lists each payment once.
+    // The rule is the 60 s window's only: at its own second the line completes it, as before.
     const same = completedIn(CSV_FILE_2, '2026-03-03 07:55:12')
-    expect(review([again, same], [row]).found.get(same.ref)).toEqual({ kind: 'new' })
+    expect(review([again, same], [row]).found.get(same.ref)).toEqual({
+      kind: 'completes',
+      pending: row,
+    })
     // Without its file listing the hold, the line still waits for it.
     expect(review([other], [row]).found.get(other.ref)).toMatchObject({
       kind: 'pending_ambiguous',
@@ -1304,39 +1308,53 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
     })
   })
 
-  it('MATCH-12.9 a PDF that lists a hold still pending does not complete it by the day with another line', () => {
-    const pdfHeld = (file: typeof PDF_FILE) =>
+  it('MATCH-12.3 MATCH-12.9 a PDF listing one of two equal holds still pending leaves both to its other line, as before', () => {
+    // Two coffees of −2.80 € on 3 Mar, each recorded pending from the CSV.
+    const coffee = (position: number, started: string) =>
+      input(
+        line({
+          position,
+          started,
+          completed: null,
+          amount: eur(-280),
+          balance: null,
+          state: 'pending',
+          text: 'Coffee Bar',
+        }),
+      )
+    const rows = [coffee(0, '2026-03-03 08:00:00'), coffee(1, '2026-03-03 15:00:00')].map((i) =>
+      recordedAs(assignOccurrences([i]).keyed[0]!, i.line),
+    )
+    // A later PDF lists one of them still pending, and the other completed or reverted.
+    const pdfCoffee = (position: number, over: Partial<ParsedLine>) =>
       input(
         pdfLine({
-          position: 0,
-          state: 'pending',
+          position,
           date: '2026-03-03',
-          amount: eur(-3800),
+          amount: eur(-280),
           fee: eur(0),
           balance: null,
-          text: 'Tankstelle Nord',
+          text: 'Coffee Bar',
+          ...over,
         }),
-        { file_id: file },
       )
-    const PDF_FILE_2 = asUuid('0194a000-0000-7000-8000-0000000000d2')
-    const first = pdfHeld(PDF_FILE)
-    const row = recordedAs(assignOccurrences([first]).keyed[0]!, first.line)
-    const booked = input(
-      pdfLine({
-        position: 1,
-        date: '2026-03-04',
-        amount: eur(-3800),
-        fee: eur(0),
-        balance: eur(50000),
-        text: 'Tankstelle Nord',
-      }),
-      { file_id: PDF_FILE_2 },
-    )
-    const still = pdfHeld(PDF_FILE_2)
-    expect(review([still, booked], [row]).found.get(booked.ref)).toEqual({ kind: 'new' })
-    expect(review([booked], [row]).found.get(booked.ref)).toEqual({
-      kind: 'completes',
-      pending: row,
+    const still = pdfCoffee(0, { state: 'pending' })
+    const booked = pdfCoffee(1, { date: '2026-03-04', balance: eur(50000) })
+    const undone = pdfCoffee(2, { state: 'reverted' })
+    const done = review([still, booked], rows).found
+    expect(done.get(still.ref)?.kind).toBe('bridged')
+    // Which hold the PDF still lists is told only by order: both stay offered, none completed.
+    expect(done.get(booked.ref)).toEqual({
+      kind: 'pending_ambiguous',
+      pending: rows,
+      reverted: false,
+      reason: 'several',
+    })
+    expect(review([still, undone], rows).found.get(undone.ref)).toEqual({
+      kind: 'pending_ambiguous',
+      pending: rows,
+      reverted: true,
+      reason: 'several',
     })
   })
 
