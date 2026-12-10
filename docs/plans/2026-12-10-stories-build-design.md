@@ -562,6 +562,8 @@ None for this build. Every fix follows its rule or a call already recorded in `d
 
 Pavel: "As for the new stuff: you are right, let's put it on hold for now. Let's do the test framework and other things – and then add new features and improvements." The designs below are precise enough for a later build to plan from. Its checklist answers are to be written then.
 
+Note, 2026-12-10: [the part 2 plan](2026-12-10-stories-build-part2-plan.md) builds §8.1, §8.2, the restores of §8.3 and §8.4. The sync history page of §8.3 stays parked (decisions record, "part 2 of the build").
+
 ### 8.1 Home time zone
 
 Pavel: "add a new selector in the settings page like "home timezone", do not hardcode Berlin".
@@ -571,6 +573,8 @@ Pavel: "add a new selector in the settings page like "home timezone", do not har
   - The home zone is stored the same way, under `time.homeZone`, by a new `useTimeSettingsStore` with `homeZone`, `hydrate` and `setHomeZone`. It is hydrated in `src/main.ts` beside the money settings.
   - A value `Intl` cannot use is ignored with a warning, as the money store does.
   - When unset, the home zone is the device's zone (`deviceZone()`, `src/format/date.ts:221`).
+  - Note, 2026-12-10 (Pavel: "Hmm. Let's make this setting synced, then."): the home zone is **synced**, not stored in the device-local `settings` table. It lives in a new synced table, `synced_settings` (migration 011), under the key `time.homeZone`; its row's id is name-based, so two devices write one row and the later change wins. Unset, each device uses its own zone, and a cleared setting is a tombstone. `useTimeSettingsStore` reads it from there. The table, its sync paths and its checklist answers are in [the part 2 plan](2026-12-10-stories-build-part2-plan.md), Task S1.
+  - Note, 2026-12-10, pre-flight (Pavel: "Make it unclearable?"; "Fall back to UTC+0 by default, I think. Or to the timezone of the first device that initialized the github repo, actually."): the home zone **cannot be cleared**, only changed to another zone, so "a cleared setting is a tombstone" above no longer applies: the app never writes a tombstone or a null value for it, and the merge's "a delete wins" rule never meets it. While no home zone exists, each device uses its own zone, or `Etc/UTC` when it cannot tell its zone. The first sync that uploads to a remote holding no home zone writes that device's zone as the home zone (a seed, stamped at the epoch, so any pick wins over it; two racing seeds settle on one by the merge's tie rule). Part 2 plan, Task S1 (the seed) and Task Z1 (its wiring into Settings' sync).
 - **Settings:** a "Home time zone" control beside the base currency (`src/components/BaseCurrencySetting.vue`), using the shared zone picker (§8.2).
 - **The hard-coded `Europe/Berlin` in app code.** `grep -rn "Europe/Berlin" src`, without tests, gives 18 lines:
   - **One functional literal:** `DEFAULT_ZONE` (`src/import/keys.ts:47`). Its uses change as follows.
@@ -610,6 +614,7 @@ Pavel: "With a location (like Europe/Moscow), and with the most frequently used 
   - A new entry defaults to the device's zone, drawn as derived with its source ("This device's zone") on hover. Picking a zone makes it typed.
   - There is no reset button (Pavel's dialog exception of 2026-11-03); "This device's zone" sits at the top of the list instead.
   - On an edit, picking another zone keeps the typed wall clock and moves the instant.
+  - Note, 2026-12-10, pre-flight: the part 2 plan (Task Z2, "The save path", call 26) extends this to times the user did not type. A `now`, `bank` or `receipt` time keeps its instant and its source; a typed or unknown one keeps its wall clock and is stamped `typed`; a date only keeps its day and `date`. An edit that changes only the zone is saved.
 - **No migration:** zones stay in `transaction_at_zone` (`src/db/migrations/002_domain_schema.ts:160`) and `corrected_at_zone` (`src/db/migrations/009_balance_corrections.ts:25`).
 
 ### 8.3 Sync history and restores
@@ -647,6 +652,7 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
   - Accounts get a new `repairAccounts(tx, before)`, run right after `repairTags` in `mergeDatabases` (`src/sync/mergeEngine.ts:145`) and before `recalculateBalances` (`:148`). It restores a deleted account that a live transaction (`account_id__from` or `__to`) or a live balance correction (`account_id`) references.
   - **Convergence (CLAUDE.md, "Repairs must make the devices converge"):** a restore takes the row as the side where it was live had it, stamped one millisecond after its delete or at the row's own time when that is later. That is the categories' rule, so every device writes the same row.
   - Each restore is returned as a `delete-undone` conflict and becomes a history entry ("Cash AMD was deleted on another device and restored: 2 transactions use it").
+  - Note, 2026-12-10, pre-flight (restores): only a reference the deleting device had not seen restores. The repair compares the merged references with the live references the side holding the tombstone had before the merge. A merchant, place or journey deleted with its uses in view stays deleted (TAGS-07.1, TAGS-07.2), and rows 9–10 below follow that rule. See the part 2 plan, Task A4.
 
 | # | Restores case | After the sync |
 |---|---|---|
@@ -703,7 +709,7 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
   - Today `landingOf` (`src/budgets/engine.ts:520`) and `nearestStartIn` (`src/budgets/periods.ts:205`) let the nearer restart take it; the comment at `src/budgets/periods.ts:91-95` leaves it open. Building A unless Pavel objects.
   - Build: a stored `from` that is an expected payday which an early salary replaced lands on the salary's start, whatever restart comes later (`restartsLanding`, `src/budgets/periods.ts:247`).
   - Test: his example. Payday 25 Nov, salary Fri 20 Nov, 400 € "from the next period" saved for 25 Nov, restart Thu 26 Nov. 400 € applies from 20 Nov.
-- **PILE-08.9: WAITING for Pavel's yes.**
+- **PILE-08.9: WAITING for Pavel's yes.** Note, 2026-12-10: Pavel said yes ("Ah, yes.", decisions record); built by part 2, Task A6.
   - If yes:
     - `transactions.remove` (`src/stores/transactions.ts:80`) soft-deletes the moves whose `spread_of` (`src/db/migrations/008_budgets.ts:74`) is the purchase, in the same database transaction.
     - `restore` (`:85`) brings them back with the row's Undo.
@@ -717,4 +723,6 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
   - `chooseZone` heals this once either device's rows are synced, since their zones become candidates.
   - Before that build, decide: keep the home zone device-local (as Pavel's base currency is) and accept the rare case, or make the import's fallback a synced setting.
   - This is a data call: a duplicate row per line.
-- **PILE-08.9** waits for his yes or no.
+  - Note, 2026-12-10: answered. Pavel made the setting synced ("Let's make this setting synced, then."), so once it is set and synced every device reads files in the same zone. One case is left: with no home zone set, each device falls back to its own zone (part 2 plan, "Risks").
+  - Note, 2026-12-10, pre-flight: the first upload to a remote without a home zone now seeds it (§8.1), so the case narrows to a second device importing before its first sync.
+- **PILE-08.9** waits for his yes or no. Note, 2026-12-10: yes (decisions record).

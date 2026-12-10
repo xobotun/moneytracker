@@ -179,3 +179,32 @@ Go as you see fit."
 Note added 2026-12-10. **Pavel:** "As for the new stuff: you are right, let's put it on hold for now. Let's do the test framework and other things – and then add new features and improvements. Save them in a file somewhere for now?"
 
 So this build covers the test structure and the fixes. The home time zone, the zone picker, the sync history page and the improvements his answers asked for (BUDGET-05.9, TAGS-11.9, MATCH-10.8, MATCH-12.14, the restores of ACCT-11.6 and TAGS-07.7, PERIOD-13.5 option A, PILE-08.9) are designed and parked in the design's last section, to be built afterwards.
+
+## 2026-12-10, afternoon: part 2 of the build
+
+Note added 2026-12-10. Pavel's words in chat, quoted as he wrote them. The first is also in `answers.md` ("Chat, 2026-12-10 afternoon"); the second and third were relayed by the manager session the same afternoon:
+
+- On PILE-08.9, after Claude's database sketch (above), and on what comes next, in one message: **Pavel:** "Ah, yes. All other improvements and fixes – and the spread problem – after the merge to main is done, please start a new wave to implement them." His "Ah, yes." is his yes to the sketch: PILE-08.9 is built as sketched.
+- On the parked features: **Pavel:** ""the home time zone setting" and "the zone picker in the dialog" can be done in this wave, and everything else can be left parked, yeah."
+- On where the home time zone is kept, after Claude proposed keeping it device-local like the base currency: **Pavel:** "Hmm. Let's make this setting synced, then."
+
+What this means for the build. Claude's reading, planned in [2026-12-10-stories-build-part2-plan.md](2026-12-10-stories-build-part2-plan.md):
+- **In:**
+  - the improvements BUDGET-05.9, TAGS-11.9, MATCH-10.8, MATCH-12.14, the restores of ACCT-11.6 and TAGS-07.7 (without the sync history page), PERIOD-13.5 option A and PILE-08.9;
+  - the home time zone and the zone picker (design §8.1, §8.2);
+  - the first part's deferred minors and small open tasks in TASKS.md;
+  - the phone nitpick on the Playwright baselines.
+- **Still parked:** the sync history page with its unread dot, and SYNC-10.3, SYNC-10.4 and SYNC-06.8 with it. SYNC-12.6 stays postponed.
+- **The home time zone is synced:** one setting for all devices, in a new synced table, and the later change wins. Claude's earlier call, device-local like the base currency, is superseded by his line above. This also answers the first open question of design §8.5.
+
+Note added 2026-12-10, at the pre-flight of part 2. Two more lines of Pavel's on the home time zone, in chat, quoted as he wrote them and relayed by the brainstormer session:
+
+- On clearing the home zone, after Claude proposed that a cleared setting be a live row with no value: **Pavel:** "Make it unclearable?"
+- On what the home zone is before anyone sets it: **Pavel:** "Fall back to UTC+0 by default, I think. Or to the timezone of the first device that initialized the github repo, actually."
+
+What this means for the build. Claude's reading, planned in [2026-12-10-stories-build-part2-plan.md](2026-12-10-stories-build-part2-plan.md), Task S1, with its wiring in Task Z1:
+- **The home zone cannot be cleared.** Once set, it can only be changed to another zone. Settings offers no empty choice, and the app never writes a delete for it.
+- **Before anyone sets it,** each device uses its own zone: a device that never syncs is, in effect, the first device, and UTC would read a standalone user's Berlin statements an hour off.
+- **The first device to upload writes it:** when a device's sync uploads to a remote that holds no home zone yet (a new repository, or one from before this setting, like Pavel's), it writes its own zone as the home zone in that same sync, and every device takes it from there.
+- **Two devices racing to be first** write the same row and converge on one zone. The relayed reading said the later one wins. The plan edit departs from that (its call, Ruling "B1 seed" in the part 2 ledger): the seed is stamped at the epoch, so any zone a user picks wins over it, even one picked offline before that device's first sync, and two racing seeds settle on one of the two by the merge's tie rule.
+- **UTC+0 (`Etc/UTC`)** is used only by a device that cannot tell its own zone, and such a device seeds nothing.
