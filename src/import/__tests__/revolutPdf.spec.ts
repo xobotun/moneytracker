@@ -704,6 +704,51 @@ describe('revolutPdf', () => {
       ).rejects.toThrow('is not in EUR')
     })
 
+    it('STMT-05.8 a fee in another currency than the statement still refuses the file', async () => {
+      const bad = row('Jan 3, 2026', 'Grocer', {
+        out: '€2.00',
+        balance: '€9.00',
+        sub: ['Fee: £0.50'],
+      })
+      await expect(read(revolutPage(1, [bad, fine], { heading: ACCOUNT }))).rejects.toThrow(
+        'is not in EUR',
+      )
+    })
+
+    it('STMT-05.8 a balance in another currency than the statement still refuses the file', async () => {
+      const bad = row('Jan 3, 2026', 'Grocer', { out: '€2.00', balance: '£9.00' })
+      await expect(read(revolutPage(1, [bad, fine], { heading: ACCOUNT }))).rejects.toThrow(
+        'is not in EUR',
+      )
+    })
+
+    it('STMT-05.8 a negative balance is a readable value and its row is kept', async () => {
+      const overdrawn = row('Jan 3, 2026', 'Grocer', { out: '€2.00', balance: '-€9.00' })
+      const parsed = await read(revolutPage(1, [overdrawn, fine], { heading: ACCOUNT }))
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Grocer', 'Taxi Ride'])
+      expect(parsed.note).toBeNull()
+    })
+
+    it('STMT-05.8 a file whose every row is left out is read with no lines and a note', async () => {
+      const a = row('Jan 3, 2026', 'Grocer', { out: '€2.00', balance: '€oops' })
+      const b = row('Jan 4, 2026', 'Lidl', { out: '€1.00', balance: '€oops' })
+      const parsed = await read(revolutPage(1, [a, b], { heading: ACCOUNT }))
+
+      expect(parsed.lines).toEqual([])
+      expect(parsed.note).toMatch(/^2 rows not read: row 1 \(.*Grocer.*; row 2 \(.*Lidl/)
+    })
+
+    it('STMT-05.8 an unreadable balance does not break the number style of the amounts', async () => {
+      // The decimal comma comes from the amounts alone; the broken balance is skipped.
+      const bad = row('Jan 3, 2026', 'Grocer', { out: '€2,50', balance: '€oops' })
+      const ok = row('Jan 4, 2026', 'Lidl', { out: '€1,25', balance: '€9,00' })
+      const parsed = await read(revolutPage(1, [bad, ok], { heading: ACCOUNT }))
+
+      expect(parsed.lines.map((l) => l.text)).toEqual(['Lidl'])
+      expect(parsed.lines[0]!.amount).toEqual(expect.objectContaining({ value: -125, scale: 2 }))
+    })
+
     it('STMT-05.8 two amounts under one column still refuse the file', async () => {
       const twice = revolutPage(
         1,

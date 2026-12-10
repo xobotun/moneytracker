@@ -317,6 +317,25 @@ describe('revolutSavings', () => {
       await expect(read(savingsPage(1, [bad]))).rejects.toThrow(/no row could be read/)
     })
 
+    it('STMT-05.8 a Balance in another currency than the statement still refuses the file', async () => {
+      const bad = row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '£10.00' })
+      await expect(read(savingsPage(1, [bad, fine]))).rejects.toThrow(/row 1: Balance is in GBP/)
+    })
+
+    it('STMT-05.8 a negative Balance still refuses the file', async () => {
+      const bad = row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '-€10.00' })
+      await expect(read(savingsPage(1, [bad, fine]))).rejects.toThrow(/row 1: Balance.*negative/)
+    })
+
+    it('STMT-05.8 an unreadable Balance does not decide the number style of the amounts', async () => {
+      const bad = row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5,50', balance: '€oops' })
+      const ok = row('Jul 4, 2026', `Deposit to "${POCKET}"`, { in: '€1,25', balance: '€9,00' })
+      const parsed = await read(savingsPage(1, [bad, ok]))
+
+      expect(parsed.lines).toHaveLength(1)
+      expect(parsed.lines[0]!.amount).toEqual(expect.objectContaining({ value: 125, scale: 2 }))
+    })
+
     it('STMT-05.8 a row with both or neither of Money in and Money out still refuses the file', async () => {
       await expect(
         read(

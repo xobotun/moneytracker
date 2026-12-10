@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RowUnreadable, unreadNote } from '../unreadRows'
+import { RowUnreadable, inferStyleLeavingUnreadable, unreadNote } from '../unreadRows'
 
 describe('unreadRows', () => {
   it('STMT-05.8 says nothing when every row was read', () => {
@@ -35,5 +35,28 @@ describe('unreadRows', () => {
     const e = new RowUnreadable('why')
     expect(e).toBeInstanceOf(Error)
     expect(e.message).toBe('why')
+  })
+
+  describe('inferStyleLeavingUnreadable', () => {
+    it('STMT-05.8 skips optional samples that are no number and takes the style from the required ones', () => {
+      expect(inferStyleLeavingUnreadable(['12,50', '1.234,00'], ['oops', ''])).toEqual({
+        decimal: ',',
+        group: '.',
+      })
+    })
+
+    it('STMT-05.8 an unreadable required sample still fails the inference', () => {
+      const r = inferStyleLeavingUnreadable(['12.50', 'one euro'], ['3.00'])
+      expect(r).toEqual({ error: 'Cannot read the number "one euro".' })
+    })
+
+    it('STMT-05.8 a readable optional sample in another style is not skipped', () => {
+      const clash = inferStyleLeavingUnreadable(['1.234,50'], ['1,234.50'])
+      expect(clash).toEqual({ error: 'The numbers use more than one separator style.' })
+    })
+
+    it('STMT-05.8 with no required sample the readable optional ones decide', () => {
+      expect(inferStyleLeavingUnreadable([], ['5,25', 'oops'])).toEqual({ decimal: ',', group: '' })
+    })
   })
 })
