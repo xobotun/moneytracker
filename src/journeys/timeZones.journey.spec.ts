@@ -153,13 +153,13 @@ describe('the cross-zone journeys', () => {
       const header = (day: string) => formatDayHeader(day, '2026-02-14')
 
       await j.goTo(`/budgets/${budget}?date=2026-01-15`)
-      j.see('Food')
+      await j.waitForText(header('2026-01-31'))
       expect(j.rowsUnder(header('2026-01-31'))).toHaveLength(1)
       expect(j.rowsUnder(header('2026-01-31'))[0]).toContain(shown(eur(1200)))
       expect(() => j!.rowsUnder(header('2026-02-01'))).toThrow(/no day/)
 
       await j.goTo(`/budgets/${budget}?date=2026-02-10`)
-      j.see('Food')
+      await j.waitForText(header('2026-02-01')) // the page before may still be drawn
       expect(j.rowsUnder(header('2026-02-01'))).toHaveLength(1)
       expect(j.rowsUnder(header('2026-02-01'))[0]).toContain(shown(eur(800)))
       expect(() => j!.rowsUnder(header('2026-01-31'))).toThrow(/no day/)
@@ -347,6 +347,7 @@ describe('the cross-zone journeys', () => {
       )
       await useTagsStore().load() // the journey and the merchant were made after the page read the tags
       await journey.goTo('/import')
+      await journey.waitFor('[data-testid=import-picker]')
       const picker = document.querySelector<HTMLInputElement>('[data-testid=import-picker]')!
       Object.defineProperty(picker, 'files', {
         value: [new File([statementCsv], 'journey-statement.csv', { type: 'text/csv' })],

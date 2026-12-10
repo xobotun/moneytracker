@@ -462,3 +462,32 @@ describe('the journey helper waiting for a field', () => {
     await expect(j.waitForField('Never field', 100)).rejects.toThrow(/no field labelled "Never field"/)
   })
 })
+
+describe('the journey helper waiting for an element or text', () => {
+  let j: Journey | null = null
+  afterEach(async () => {
+    await j?.unmount()
+    j = null
+  })
+
+  it('waitFor and waitForText pass when the page draws late and throw naming what is missing', async () => {
+    j = await startJourney()
+    setTimeout(() => {
+      const el = document.createElement('p')
+      el.id = 'late-el'
+      el.textContent = 'Drawn late'
+      document.body.appendChild(el)
+    }, 200)
+    await expect(j.waitFor('#late-el', 3000)).resolves.toBeUndefined()
+    await expect(j.waitForText('Drawn late', 3000)).resolves.toBeUndefined()
+    await expect(j.waitFor('#never', 100)).rejects.toThrow(/nothing matches "#never"/)
+    await expect(j.waitForText('Never text', 100)).rejects.toThrow(/"Never text" is not on the page/)
+  })
+
+  it('waitForField counts real time, not the journey clock', async () => {
+    j = await startJourney()
+    const started = performance.now()
+    await expect(j.waitForField('Never field', 150)).rejects.toThrow(/after 150 ms/)
+    expect(performance.now() - started).toBeGreaterThanOrEqual(150)
+  })
+})

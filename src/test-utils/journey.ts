@@ -89,10 +89,14 @@ export interface Journey {
   fill(label: string, value: string): Promise<void>
   /**
    * Waits until a field labelled `label` is on the page (a page that reads before it draws, such as
-   * the Import page after a drop), polling every 20 ms for up to `timeoutMs` (10 s by default);
+   * the Import page after a drop), polling every 20 ms for up to `timeoutMs` of real time (10 s by default);
    * throws naming the label, with the page's text, when it never appears.
    */
   waitForField(label: string, timeoutMs?: number): Promise<void>
+  /** Waits until an element matching `selector` is on the page; the same bounded wait as `waitForField`. */
+  waitFor(selector: string, timeoutMs?: number): Promise<void>
+  /** Waits until `text` is on the page (a page just entered may still show the one before). */
+  waitForText(text: string, timeoutMs?: number): Promise<void>
   /** Picks `option` in the Select named by the `<label>` that reads `label`. */
   choose(label: string, option: string): Promise<void>
   /** Throws, with the page's text, when `text` is not on the page. */
@@ -143,6 +147,21 @@ async function settleFrame(what: string): Promise<void> {
     last = now
   }
   await settle()
+}
+
+/**
+ * Polls `check` every 20 ms until it holds; throws `what`, `after N ms` and the page's text once
+ * `timeoutMs` of real time has passed (`performance.now()`: a journey fakes Date and may set it far away).
+ */
+async function pollUntil(check: () => boolean, what: string, timeoutMs: number): Promise<void> {
+  const started = performance.now()
+  for (;;) {
+    if (check()) return
+    if (performance.now() - started >= timeoutMs) {
+      throw new Error(`${what} after ${timeoutMs} ms\n${pageText()}`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
 }
 
 export async function startJourney(options: JourneyOptions = {}): Promise<Journey> {
@@ -333,17 +352,24 @@ async function build(
       await settle()
     },
     async waitForField(label, timeoutMs = 10_000) {
-      // Counted in steps, not by the clock: only Date is faked, and the clock may be set far away.
-      for (let waited = 0; ; waited += 20) {
-        const found = [...document.querySelectorAll('label')].some(
-          (l) => l.textContent?.trim() === label && l.getAttribute('for'),
-        )
-        if (found) return
-        if (waited >= timeoutMs) {
-          throw new Error(`no field labelled "${label}" after ${timeoutMs} ms\n${pageText()}`)
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      }
+      await pollUntil(
+        () =>
+          [...document.querySelectorAll('label')].some(
+            (l) => l.textContent?.trim() === label && l.getAttribute('for'),
+          ),
+        `no field labelled "${label}"`,
+        timeoutMs,
+      )
+    },
+    async waitFor(selector, timeoutMs = 10_000) {
+      await pollUntil(
+        () => document.querySelector(selector) !== null,
+        `nothing matches "${selector}"`,
+        timeoutMs,
+      )
+    },
+    async waitForText(text, timeoutMs = 10_000) {
+      await pollUntil(() => pageText().includes(text), `"${text}" is not on the page`, timeoutMs)
     },
     async choose(label, option) {
       await chooseIn(fieldId(label), option)
