@@ -37,8 +37,9 @@
 // removed; `test.slow()` does not count): disabling a tagged test is a change too. A
 // hook (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`, Vitest's or Playwright's `test.beforeEach`
 // …) of a describe holding the test, or of the file's top level, counts for it when no hook of the same
-// name that applies to the counterpart keeps all its old lines, or when the hooks that apply to it hold
-// more skip calls than before. `test.step(…)` is part of its test, and a call of a local function named
+// name that applies to the counterpart keeps all its old lines (its timeout left out: Vitest's number
+// argument, Playwright's `test.setTimeout(…)`, `testInfo.setTimeout(…)`, `test.slow()` in it), or when
+// the hooks that apply to it hold more skip calls than before. `test.step(…)` is part of its test, and a call of a local function named
 // `it` or `test` is no test (`scripts/stories/testTitles.mjs` says whose calls are tests).
 //
 // It passes when every ID of every counted test is named in such a line; an ID the catalogue lacks is
@@ -302,6 +303,54 @@ export function splitBody(text) {
 }
 
 const SKIP_METHODS = new Set(['skip', 'fixme', 'fail'])
+
+/** Calls that set only a timeout, as Playwright does inside a hook (`test.setTimeout(…)`, `test.slow()`). */
+const TIMEOUT_METHODS = new Set(['setTimeout', 'slow'])
+
+/**
+ * A hook as it counts, without its timeout, which changes no expectation (the manager's ruling, wave
+ * 4): Vitest's number argument (`beforeEach(fn, 20_000)`), and the statements of its callback that
+ * call `setTimeout(…)` or `slow(…)` on `test`, `test.info()` or a parameter of the callback
+ * (Playwright's `test.setTimeout(30_000)`, `testInfo.setTimeout(…)`, `test.slow()`).
+ * @param {string} text a hook call
+ * @returns {string}
+ */
+function countedHook(text) {
+  const found = callIn(text)
+  if (!found) return text
+  const { call, sf } = found
+  /** @type {{ start: number, end: number }[]} */
+  const cuts = []
+  call.arguments.forEach((arg, i) => {
+    const before = call.arguments[i - 1]
+    if (before && ts.isNumericLiteral(arg)) cuts.push({ start: before.getEnd(), end: arg.getEnd() })
+  })
+  const fn = [...call.arguments].reverse().find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a))
+  if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
+    const owners = new Set(['test', 'it', 'test.info()'])
+    for (const p of fn.parameters) if (ts.isIdentifier(p.name)) owners.add(p.name.text)
+    /** @param {ts.Node} node */
+    const walk = (node) => {
+      if (ts.isExpressionStatement(node)) {
+        const e = ts.isAwaitExpression(node.expression) ? node.expression.expression : node.expression
+        if (
+          ts.isCallExpression(e) &&
+          ts.isPropertyAccessExpression(e.expression) &&
+          TIMEOUT_METHODS.has(e.expression.name.text) &&
+          owners.has(e.expression.expression.getText(sf))
+        ) {
+          cuts.push({ start: node.getStart(sf), end: node.getEnd() })
+          return
+        }
+      }
+      ts.forEachChild(node, walk)
+    }
+    walk(fn.body)
+  }
+  let out = text
+  for (const cut of cuts.sort((a, b) => b.start - a.start)) out = `${out.slice(0, cut.start)}${out.slice(cut.end)}`
+  return out
+}
 
 /** @param {HookEntry[]} hooks @returns {number} the skip calls in their callbacks (see `skipCalls`) */
 const skipsIn = (hooks) => hooks.reduce((n, h) => n + splitBody(h.text).skips, 0)
@@ -580,12 +629,21 @@ export function checkBehaviourChange({ root, trailers = '' }) {
     }
     const oldHooks = (before.get(c.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, c.test.describe))
     const newHooks = (after.get(match.file)?.hooks ?? []).filter((h) => isPrefix(h.describe, match.describe))
-    const lost = oldHooks.find(
-      (h) =>
-        !newHooks.some(
-          (n) => n.name === h.name && (n.text === h.text || keepsLines(h.text, n.text) || tokenKey(n.text) === tokenKey(h.text)),
-        ),
-    )
+    /** @type {Map<HookEntry, string>} */
+    const hookTexts = new Map()
+    /** @param {HookEntry} h */
+    const hookText = (h) => {
+      let t = hookTexts.get(h)
+      if (t === undefined) hookTexts.set(h, (t = countedHook(h.text)))
+      return t
+    }
+    const lost = oldHooks.find((h) => {
+      const old = hookText(h)
+      return !newHooks.some((n) => {
+        const now = hookText(n)
+        return n.name === h.name && (now === old || keepsLines(old, now) || tokenKey(now) === tokenKey(old))
+      })
+    })
     if (lost) count('hook', `${lost.name} at ${c.file}:${lost.startLine}`)
     else if (skipsIn(newHooks) > skipsIn(oldHooks)) count('hook', 'a skip call added in a hook')
   }

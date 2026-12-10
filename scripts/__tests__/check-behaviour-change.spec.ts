@@ -1024,6 +1024,52 @@ it(
     }
   })
 
+  // The manager's ruling on hooks: a hook's own timeout changes no expectation either.
+  it("row 44: a Vitest hook's timeout argument, added, changed or removed, does not count", () => {
+    const root = repo({ 'src/a.spec.ts': A })
+    const timed = (ms: string) => A.replace('    base = 0\n  })\n', `    base = 0\n  }, ${ms})\n`)
+    write(root, { 'src/a.spec.ts': timed('20_000') })
+    expectNoCount(root)
+    const changed = repo({ 'src/a.spec.ts': timed('10_000') })
+    for (const text of [timed('20_000'), A]) {
+      write(changed, { 'src/a.spec.ts': text })
+      expectNoCount(changed)
+    }
+    // Another edit of the same hook still counts.
+    write(changed, { 'src/a.spec.ts': timed('20_000').replace('    base = 0\n', '    base = 10\n') })
+    expectNeeds(changed, ['THG-01.1', 'THG-01.2', 'THG-01.3'], 'hook')
+  })
+
+  it("row 45: a Playwright hook's test.setTimeout, testInfo.setTimeout or test.slow, changed or removed, does not count", () => {
+    const pw = `import { expect, test } from './helpers'
+
+test.describe('group', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.setTimeout(30_000)
+    testInfo.setTimeout(30_000)
+    test.slow()
+    await page.goto('/')
+  })
+
+  test('THG-01.1 opens the page', async ({ page }) => {
+    await expect(page).toHaveTitle(/Money/)
+  })
+})
+`
+    const root = repo({ 'e2e/pw.spec.ts': pw })
+    for (const text of [
+      pw.replace('    test.setTimeout(30_000)\n', '    test.setTimeout(60_000)\n'),
+      pw.replace('    testInfo.setTimeout(30_000)\n', '    testInfo.setTimeout(60_000)\n'),
+      pw.replace('    test.setTimeout(30_000)\n    testInfo.setTimeout(30_000)\n    test.slow()\n', ''),
+    ]) {
+      write(root, { 'e2e/pw.spec.ts': text })
+      expectNoCount(root)
+    }
+    // Another edit of the same hook still counts.
+    write(root, { 'e2e/pw.spec.ts': pw.replace('    test.setTimeout(30_000)\n', '    test.setTimeout(60_000)\n').replace("page.goto('/')", "page.goto('/accounts')") })
+    expectNeeds(root, ['THG-01.1'], 'hook')
+  })
+
   it("Playwright's test.slow() and a describe.configure with only timeout or retries do not count", () => {
     const pw = `import { expect, test } from './helpers'
 

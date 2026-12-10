@@ -262,7 +262,7 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
   - **A describe header:** a change to the header of a describe holding it counts (`describe` becoming `describe.skip`, `.todo`, `.skipIf(…)` or `.each(…)`, `test.describe` becoming `test.describe.skip`, `.fixme` or `.serial`, or an option other than `timeout`, `retry` or `repeats` added); a plain `describe` or `test.describe` added or removed around it does not. A describe that was already skipped on `main` is not charged to the branch.
   - **A Playwright annotation:** a title-less `test.skip(…)`, `test.fixme()`, `test.fail()`, `test.use(…)` or `test.describe.configure(…)` at the file's level or a describe's, added, changed or removed, counts for each tagged test there, also those above it. `test.slow()` and a configure's `timeout` and `retries` do not.
   - **Anything else** counts as modified, including `it` becoming `it.skip`, `it.todo` or `it.fails`.
-  - **A hook:** a modified or deleted line in a hook (Vitest's or Playwright's `test.beforeEach` and the like) of a `describe` that holds tagged tests counts for each of them, and so does a skip call added in such a hook.
+  - **A hook:** a modified or deleted line in a hook (Vitest's or Playwright's `test.beforeEach` and the like) of a `describe` that holds tagged tests counts for each of them, and so does a skip call added in such a hook. Its timeout does not (Vitest's number argument; Playwright's `test.setTimeout(…)`, `testInfo.setTimeout(…)` or `test.slow()` in it; manager's ruling, 2026-12-10).
 - **The record: a trailer line.** The form is `Behaviour-change: <ID>[, <ID>…] <what changed> (<the decision or call behind it>)`.
   - **Where it is read from:**
     - commit messages of the branch (`git log base..HEAD`, or `HEAD..MERGE_HEAD` during a merge);
@@ -418,6 +418,8 @@ Each row is one test.
 | 41 | A second ID added to a tagged title, lines only added in its body | no | — |
 | 42 | A describe's `timeout`, `retry` or `repeats` option added or changed | no (no expectation changes) | — |
 | 43 | A tagged test's own `timeout`, `retry` or `repeats` option added or changed | no (no expectation changes) | — |
+| 44 | A Vitest hook's timeout argument added, changed or removed | no (no expectation changes) | — |
+| 45 | A Playwright hook's `test.setTimeout(…)`, `testInfo.setTimeout(…)` or `test.slow()` changed or removed | no (no expectation changes) | — |
 
 ### 4.2 SYNC-02.4: which way a sync goes
 
