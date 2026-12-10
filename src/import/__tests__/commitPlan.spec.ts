@@ -386,7 +386,7 @@ describe('planCommit: what each line writes', () => {
     })
   })
 
-  it('a time typed as now takes the bank’s moment', () => {
+  it('TZ-12.7 a time typed as now takes the bank’s moment', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
     const row = expense(-1478, '2026-11-07 18:42:00', { transaction_at_source: 'now' })
     const { review, units } = commit({
@@ -405,7 +405,7 @@ describe('planCommit: what each line writes', () => {
     })
   })
 
-  it('a typed time to the minute gains the seconds', () => {
+  it('TZ-12.7 a typed time to the minute gains the seconds', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
     const row = expense(-1478, '2026-11-07 18:30:00')
     const write = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [row] }).units)

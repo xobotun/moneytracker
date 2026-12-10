@@ -66,7 +66,7 @@ describe('keys', () => {
     expect(DEFAULT_ZONE).toBe('Europe/Berlin')
   })
 
-  it('keys a line in the repeated hour the same way twice', () => {
+  it('TZ-14.4 keys a line in the repeated hour the same way twice', () => {
     const l = line({ started: '2026-10-25 02:30:00', completed: '2026-10-25 02:30:00' })
     // The second copy of the hour (+01:00, after summer time ended), every time.
     expect(instantOfWall('2026-10-25 02:30:00', BERLIN).toISOString()).toBe(
@@ -78,7 +78,7 @@ describe('keys', () => {
     )
   })
 
-  it('tells a synthetic time', () => {
+  it('TZ-11.8 tells a synthetic time', () => {
     // A date-only booking at 00:00 UTC shows as 01:00 in winter and 02:00 in summer.
     expect(isSyntheticTime(instantOfWall('2026-01-10 01:00:00', BERLIN))).toBe(true)
     expect(isSyntheticTime(instantOfWall('2026-07-10 02:00:00', BERLIN))).toBe(true)
@@ -519,7 +519,7 @@ describe('keys', () => {
     ).toEqual({ kind: 'new' })
   })
 
-  it('chooses the zone the recorded keys were made under', () => {
+  it('TZ-11.1 chooses the zone the recorded keys were made under', () => {
     const YEREVAN = 'Asia/Yerevan'
     const lines = [1, 2, 3, 4].map((d) =>
       line({ started: `2026-01-0${d} 10:00:0${d}`, completed: `2026-01-0${d} 12:00:00` }),

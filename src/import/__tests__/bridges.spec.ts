@@ -90,7 +90,7 @@ describe('bridges', () => {
     })
   })
 
-  it('a bridge day is the day as written, not the UTC day', () => {
+  it('TZ-11.5 a bridge day is the day as written, not the UTC day', () => {
     // Completed 00:30 in Berlin is 23:30 UTC the day before; the PDF dates it Jan 5.
     const csv = csvLine({ completed: '2026-01-05 00:30:00' })
     expect(bridgesOf(csv, BERLIN)).toEqual(['stmt|Current|2026-01-05|-14.93|442.07'])
