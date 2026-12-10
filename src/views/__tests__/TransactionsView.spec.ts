@@ -300,6 +300,41 @@ describe('TransactionsView', () => {
     warn.mockRestore()
   })
 
+  it('TXLIST-17.4 a merge announced while the page is not open shows on the next visit', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'before' })
+    // The page is not mounted: the merge lands, the stores read again.
+    await add(eur, 'EUR', today, 300, food, { description__user: 'merged in' })
+    await readAgainAfterSync()
+
+    await mountView()
+
+    expect(titles()).toHaveLength(2)
+    expect(titles()).toContain('merged in')
+    warn.mockRestore()
+  })
+
+  it('TXLIST-17.4 two merges in quick succession leave the last rows shown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'before' })
+    await mountView()
+
+    await add(eur, 'EUR', today, 300, food, { description__user: 'first merge' })
+    const firstRead = readAgainAfterSync()
+    await add(eur, 'EUR', today, 400, food, { description__user: 'second merge' })
+    const secondRead = readAgainAfterSync()
+    await Promise.all([firstRead, secondRead])
+    await settle()
+
+    expect(titles()).toHaveLength(3)
+    expect(titles()).toContain('second merge')
+    warn.mockRestore()
+  })
+
   it("opens with today's day at the top and future days above", async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')

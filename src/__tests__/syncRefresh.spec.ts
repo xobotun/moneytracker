@@ -143,4 +143,69 @@ describe('syncRefresh', () => {
     second()
     expect(FakeChannel.open).toHaveLength(0)
   })
+  it('TXLIST-17.4 a stop closes the channel (observable), and listening again opens a new one', () => {
+    const stop = listenForMerges(async () => {})
+    const channel = FakeChannel.open[0]!
+    expect(channel.closed).toBe(false)
+    stop()
+    expect(channel.closed).toBe(true)
+    expect(FakeChannel.open).toHaveLength(0)
+    const again = listenForMerges(async () => {})
+    expect(FakeChannel.open).toHaveLength(1)
+    expect(FakeChannel.open[0]).not.toBe(channel)
+    again()
+    expect(FakeChannel.open).toHaveLength(0)
+  })
+
+  it('TXLIST-17.4 announceMerge leaves no channel open when no listener is installed', () => {
+    announceMerge()
+    announceMerge()
+    expect(FakeChannel.created).toBe(2)
+    expect(FakeChannel.open).toHaveLength(0)
+  })
+
+  it('TXLIST-17.4 announceMerge keeps the listener open and working', async () => {
+    const onMerge = vi.fn(async () => {})
+    const stop = listenForMerges(onMerge)
+    announceMerge()
+    expect(FakeChannel.open).toHaveLength(1)
+    const otherTab = new FakeChannel('moneytracker-sync')
+    otherTab.postMessage({ merged: true })
+    await drain()
+    expect(onMerge).toHaveBeenCalledOnce()
+    stop()
+  })
+
+  it('TXLIST-17.4 two merges announced in a row read again for the last one', async () => {
+    const onMerge = vi.fn(async () => {})
+    const stop = listenForMerges(onMerge)
+    const otherTab = new FakeChannel('moneytracker-sync')
+    otherTab.postMessage({ merged: true })
+    otherTab.postMessage({ merged: true })
+    await drain()
+    expect(onMerge).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('TXLIST-17.4 a stopped listener no longer reads', async () => {
+    const onMerge = vi.fn(async () => {})
+    const keep = listenForMerges(async () => {})
+    const stop = listenForMerges(onMerge)
+    stop()
+    new FakeChannel('moneytracker-sync').postMessage({ merged: true })
+    await drain()
+    expect(onMerge).not.toHaveBeenCalled()
+    keep()
+  })
+
+  it('TXLIST-17.4 a read that fails after a merge in another tab is logged, not thrown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const stop = listenForMerges(async () => {
+      throw new Error('boom')
+    })
+    new FakeChannel('moneytracker-sync').postMessage({ merged: true })
+    await drain()
+    expect(warn).toHaveBeenCalledOnce()
+    stop()
+  })
 })
