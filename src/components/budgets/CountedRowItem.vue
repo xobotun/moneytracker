@@ -29,6 +29,8 @@ const props = defineProps<{
   transaction: Transaction
   /** The budget's currency. */
   currency: string
+  /** The budget has a later period after this row's own to borrow from (`hasLaterPeriod`). */
+  canSpread: boolean
   why: Why
   today: string
   now: Date
@@ -59,7 +61,7 @@ const title = computed(() => rowTitle(props.transaction, ctx.value))
 const reason = computed(() => props.row.placement.reason.kind)
 const counted = computed(() => props.row.placement.counted)
 const spreadable = computed(
-  () => counted.value && props.row.sign === 1 && props.row.converted !== null,
+  () => counted.value && props.row.sign === 1 && props.row.converted !== null && props.canSpread,
 )
 
 /** A split's part that counts: its category leads the row's chip. */

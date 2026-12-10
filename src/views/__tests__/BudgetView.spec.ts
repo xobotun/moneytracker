@@ -561,6 +561,38 @@ describe('BudgetView', () => {
     )
   })
 
+  it("PILE-08.10 a journey budget's counted row offers no Spread", async () => {
+    h.tick()
+    const period = await h.store.createPeriod(
+      'Lisbon trip',
+      { kind: 'range', start: '2026-11-01', end: '2026-11-30' },
+      '2026-11-01',
+    )
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const made = await h.store.createBudget(
+      { name: 'Lisbon trip', colour: null, icon: null },
+      { ...food, period_id: period.id },
+      '2026-11-01',
+    )
+    await open(made.id)
+    const t = seeded(100)
+    expect(rowOf(t)).not.toBeNull()
+    expect(rowOf(t)?.querySelector('[data-row-actions] [data-action]')).not.toBeNull()
+    const labels = [...rowOf(t)!.querySelectorAll('[data-row-actions] [data-action]')].map((b) =>
+      b.getAttribute('aria-label'),
+    )
+    expect(labels.some((l) => l?.startsWith('Spread'))).toBe(false)
+  })
+
+  it('PILE-08.10 a monthly budget\'s row still offers Spread', async () => {
+    await open(h.ids.foodBudget)
+    const labels = [...rowOf(seeded(100))!.querySelectorAll('[data-row-actions] [data-action]')].map(
+      (b) => b.getAttribute('aria-label'),
+    )
+    expect(labels).toContain('Spread Food over periods…')
+  })
+
   it('actions sit in the row on a PC and behind ⋯ on a phone', async () => {
     await open(h.ids.foodBudget)
     const t = seeded(100)

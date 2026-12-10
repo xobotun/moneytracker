@@ -2,6 +2,7 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { moveDayIn } from '@/budgets/piles'
+import type { BudgetView } from '@/budgets/engine'
 import type { BudgetMoveInput } from '@/budgets/repository'
 import type { BudgetMove, PeriodRange } from '@/budgets/types'
 import { usualDecimals } from '@/format/currency'
@@ -87,6 +88,59 @@ export function validateMove(
     }
   }
   return errors
+}
+
+/** A budget's view of the period holding `day`: its shown period or one of its history; undefined for none. */
+export function periodHolding(view: BudgetView | undefined, day: string | null) {
+  if (view === undefined || day === null) return undefined
+  return [view.shown, ...view.history].find(
+    (p) => p !== null && p.period.start <= day && (p.period.end === null || day <= p.period.end),
+  ) ?? undefined
+}
+
+/**
+ * What the giving side's period has available as its gauge shows it, in that budget's currency;
+ * null for Outside, a side not chosen, or a day no period of the budget's view holds. When the
+ * move being edited (`own`) gives from the same budget and period, its saved amount is added
+ * back, since the gauge already counts it as given.
+ */
+export function givingHolds(
+  from: MoveSide,
+  view: BudgetView | undefined,
+  own: BudgetMove | null,
+): { amount: number; currency: string } | null {
+  if (typeof from.budget_id !== 'string') return null
+  const period = periodHolding(view, from.day)
+  if (period === undefined) return null
+  let amount = period.ledger.available
+  if (
+    own !== null &&
+    own.from_budget_id === from.budget_id &&
+    own.from_date !== null &&
+    period.period.start <= own.from_date &&
+    (period.period.end === null || own.from_date <= period.period.end)
+  ) {
+    amount += own.amount.value / 10 ** own.amount.scale
+  }
+  return { amount, currency: period.settings.currency }
+}
+
+/**
+ * The holds, when the parsed amount is above them; null otherwise (and for an amount that does not
+ * parse, which `validateMove` names). Only a note: the move can still be saved.
+ */
+export function moveWarning(
+  d: MoveDraft,
+  holds: { amount: number; currency: string } | null,
+): { amount: number; currency: string } | null {
+  if (holds === null) return null
+  const parsed = parseAmountInput(d.amount, holds.currency)
+  if (!('amount' in parsed)) return null
+  const { value, scale } = parsed.amount
+  // Minor units of the larger scale, so 80.00 and 80.004 compare exactly.
+  const decimals = Math.max(scale, usualDecimals(holds.currency))
+  const given = Math.round((value / 10 ** scale) * 10 ** decimals)
+  return given > Math.round(holds.amount * 10 ** decimals) ? holds : null
 }
 
 /**

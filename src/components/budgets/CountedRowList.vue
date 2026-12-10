@@ -11,7 +11,9 @@ import { useLayoutStore } from '@/stores/layout'
 import type { RateTable } from '@/money/rates'
 import { TIME_VAR, timeColumnWidth } from '@/components/transactions/columns'
 import { FUTURE_HEADER_BG, MUTED, useRowContext } from '@/components/transactions/rowShared'
+import type { PeriodRange } from '@/budgets/types'
 import type { Why } from './budgetPage'
+import { hasLaterPeriod } from './spreadForm'
 import CountedRowItem from './CountedRowItem.vue'
 
 /**
@@ -28,6 +30,8 @@ import CountedRowItem from './CountedRowItem.vue'
 const props = defineProps<{
   rows: readonly { row: CountedRow; t: Transaction; why: Why }[]
   currency: string
+  /** The budget's periods in a range, to tell a row that has a later period to spread into. */
+  periodsOf: (from: string, to: string) => PeriodRange[]
   today: string
   now: Date
   deviceZone: string
@@ -95,6 +99,7 @@ const days = computed(() =>
           :row="r.row"
           :transaction="r.t"
           :currency="currency"
+          :can-spread="hasLaterPeriod(periodsOf, r.row.counting_date)"
           :why="r.why"
           :today="today"
           :now="now"

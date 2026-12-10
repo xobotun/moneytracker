@@ -437,6 +437,11 @@ async function force(row: CountedRow, forced: 'in' | 'out' | null) {
 const countInVisible = ref(false)
 const spreadVisible = ref(false)
 const spreadRow = ref<CountedRow | null>(null)
+/** The budget's periods in a range: what tells a row with a later period from one without. */
+function periodsOf(from: string, to: string) {
+  return store.periodsOf(id.value, from, to)
+}
+
 function openSpread(row: CountedRow) {
   spreadRow.value = row
   spreadVisible.value = true
@@ -1114,6 +1119,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <CountedRowList
                 :rows="keptOutRows(k.group_id)"
                 :currency="currency"
+                :periods-of="periodsOf"
                 :today="today"
                 :now="now"
                 :device-zone="deviceZone"
@@ -1153,6 +1159,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             <CountedRowList
               :rows="rows"
               :currency="currency"
+              :periods-of="periodsOf"
               :today="today"
               :now="now"
               :device-zone="deviceZone"

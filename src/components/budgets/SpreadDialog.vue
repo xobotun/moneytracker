@@ -11,9 +11,7 @@ import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
-import type { PeriodRange } from '@/budgets/types'
 import { formatMoney, usualDecimals } from '@/format/currency'
-import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { parseAmountInput } from '@/transactions/entryInput'
@@ -22,7 +20,7 @@ import MoneyText from '@/components/MoneyText.vue'
 import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { useRowSupport } from '@/components/transactions/rowShared'
 import { periodLabel } from './periodLabel'
-import { spreadError, spreadPrefill, spreadPurchase, spreadRemainder } from './spreadForm'
+import { sharePeriods, spreadError, spreadPrefill, spreadPurchase, spreadRemainder } from './spreadForm'
 
 /**
  * "Spread over periods…" (design §9): spreads the purchase `row` counts in
@@ -97,17 +95,13 @@ watch(
 )
 
 /** The periods of the shares: the purchase's own, then each next one (undefined where the budget has none). */
-const periods = computed<(PeriodRange | undefined)[]>(() => {
-  const found: (PeriodRange | undefined)[] = []
-  const first = store.periodsOf(props.budgetId, props.row.counting_date, props.row.counting_date)[0]
-  let period = first
-  for (let i = 0; i < texts.value.length; i++) {
-    found.push(period)
-    const next = period?.end == null ? null : addDays(period.end, 1)
-    period = next === null ? undefined : store.periodsOf(props.budgetId, next, next)[0]
-  }
-  return found
-})
+const periods = computed(() =>
+  sharePeriods(
+    (from, to) => store.periodsOf(props.budgetId, from, to),
+    props.row.counting_date,
+    texts.value.length,
+  ),
+)
 /** Another period can be added while the last has a successor. */
 const canAdd = computed(() => {
   const last = periods.value[periods.value.length - 1]

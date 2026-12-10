@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
+import { formatMoney } from '@/format/currency'
+import { useLayoutStore } from '@/stores/layout'
 import { EUR, settings } from '@/budgets/__tests__/fixtures'
 import { button, input, optionsOf, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import MoveDialog from '../MoveDialog.vue'
@@ -61,6 +63,71 @@ function open(props: { move?: Awaited<ReturnType<typeof moves>>[number] | null }
 }
 
 describe('MoveDialog', () => {
+  const note = () => document.querySelector<HTMLElement>('[data-move-warning]')
+
+  it('PILE-07.4 the note shows under the amount and Save stays enabled', async () => {
+    await open()
+    const available = h.store.view(h.ids.foodBudget)!.shown!.ledger.available
+    await type('move-amount', String(available + 500))
+    await choose('move-to', 'Travel')
+    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(
+      `More than this period has available: ${formatMoney(EUR(available))}. You can still save.`,
+    )
+    expect(button('Save').disabled).toBe(false)
+    // Within what the period holds: no note.
+    await type('move-amount', String(available))
+    expect(note()).toBeNull()
+    // Above it, Save still writes the move.
+    await type('move-amount', String(available + 500))
+    button('Save').click()
+    await settle()
+    expect(await moves()).toHaveLength(1)
+  })
+
+  it("PILE-07.4 the note's amount hides with Hide amounts", async () => {
+    useLayoutStore().hideAmounts = true
+    await open()
+    const available = h.store.view(h.ids.foodBudget)!.shown!.ledger.available
+    await type('move-amount', String(available + 500))
+    await settle()
+    expect(note()?.textContent).toContain('More than this period has available')
+    expect(note()?.textContent).not.toContain(formatMoney(EUR(available)))
+    useLayoutStore().hideAmounts = false
+  })
+
+  it('PILE-07.4 an edited move has its own saved amount added back, so no note up to that sum', async () => {
+    h.tick()
+    const [made] = await h.store.createMoves([
+      {
+        made_on: '2026-11-14',
+        from_budget_id: h.ids.foodBudget,
+        from_date: '2026-11-10',
+        to_budget_id: travel,
+        to_date: '2026-12-01',
+        amount: moneyAmount(5000, 2, 'EUR'),
+        note: '',
+        spread_of: null,
+      },
+    ])
+    await settle()
+    await open({ move: made })
+    // The gauge already counts the 50.00 as given: what the period holds with it back is 50 more.
+    const holds = h.store.view(h.ids.foodBudget)!.shown!.ledger.available + 50
+    await type('move-amount', String(holds))
+    expect(note()).toBeNull()
+    await type('move-amount', String(holds + 1))
+    expect(note()?.textContent?.replace(/\s+/g, ' ')).toContain(formatMoney(EUR(holds)))
+    expect(button('Save').disabled).toBe(false)
+  })
+
+  it('PILE-07.4 no note while Outside gives, however large the amount', async () => {
+    await open()
+    await type('move-amount', '99999')
+    expect(note()).not.toBeNull()
+    await choose('move-from', 'Outside')
+    expect(note()).toBeNull()
+  })
+
   it("moves 50 € from Food's November to Travel's December", async () => {
     const w = await open()
     expect(pageText()).toContain('Move money')
