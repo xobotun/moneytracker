@@ -964,13 +964,84 @@ describe('TagsView', () => {
       expect(treeRows()).toEqual(['Berlin', '  Rewe Mitte', 'Kiez Laden', 'Kiosk'])
     })
 
-    it('combine with the filter text, which matches only the tag’s own names', async () => {
+    /** Places "Rewe online" (no merchant) and "Alexanderplatz" (merchant Rewe), plus merchant Lidl. */
+    async function rewePlaces() {
+      const rewe = await tagsRepo.create({ kind: 'merchant', name: 'Rewe' })
+      await tagsRepo.create({ kind: 'merchant', name: 'Lidl' })
+      await tagsRepo.create({ kind: 'location', name: 'Rewe online' })
+      const alex = await tagsRepo.create({ kind: 'location', name: 'Alexanderplatz' })
+      await detailsRepo.setLocation(alex.id, {
+        address: null,
+        latitude: null,
+        longitude: null,
+        merchant_id: rewe.id,
+      })
+      return rewe
+    }
+
+    it('TAGS-11.9 finds the stores of a merchant by its name, own names first', async () => {
+      await rewePlaces()
+      await mountView('/tags?kind=location')
+      expect(treeRows()).toEqual(['Alexanderplatz', 'Rewe online'])
+      await find('Rewe')
+      expect(treeRows()).toEqual(['Rewe online', 'Alexanderplatz'])
+    })
+
+    it('TAGS-11.9 still filters by the Merchant dropdown while a name is typed', async () => {
+      await rewePlaces()
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      await choose('tags-link-filter', 'Lidl')
+      expect(treeRows()).toEqual([])
+    })
+
+    it('TAGS-11.9 shows the parent of a place found through its merchant, open', async () => {
+      const rewe = await rewePlaces()
+      const berlin = await tagsRepo.create({ kind: 'location', name: 'Berlin' })
+      const mitte = await tagsRepo.create({
+        kind: 'location',
+        name: 'Mitte',
+        parent_id: berlin.id,
+      })
+      await detailsRepo.setLocation(mitte.id, {
+        address: null,
+        latitude: null,
+        longitude: null,
+        merchant_id: rewe.id,
+      })
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      expect(treeRows()).toEqual(['Rewe online', 'Alexanderplatz', 'Berlin', '  Mitte'])
+    })
+
+    it('TAGS-11.9 does not match through a deleted merchant, and follows a merge', async () => {
+      const rewe = await rewePlaces()
+      const old = await tagsRepo.create({ kind: 'merchant', name: 'Reve' })
+      const far = await tagsRepo.create({ kind: 'location', name: 'Far' })
+      await detailsRepo.setLocation(far.id, {
+        address: null,
+        latitude: null,
+        longitude: null,
+        merchant_id: old.id,
+      })
+      await tagsRepo.merge(old.id, rewe.id)
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      expect(treeRows()).toEqual(['Rewe online', 'Alexanderplatz', 'Far'])
+      await tagsRepo.softDelete(rewe.id)
+      await mountView('/tags?kind=location')
+      await find('Rewe')
+      expect(treeRows()).toEqual(['Rewe online'])
+    })
+
+    it('combine with the filter text, which also finds a place by its merchant’s name', async () => {
       await stores()
       await mountView('/tags?kind=location')
-      // A merchant's name does not find its stores as text.
+      // A merchant's name finds its stores as text (TAGS-11.9).
       await find('edeka')
-      expect(treeRows()).toEqual([])
-      expect(pageText()).toContain('Nothing matches “edeka”.')
+      expect(treeRows()).toEqual(['Kiez Laden'])
+      await find('zzz')
+      expect(pageText()).toContain('Nothing matches “zzz”.')
       await find('k')
       expect(treeRows()).toEqual(['Kiez Laden', 'Kiosk'])
       await choose('tags-link-filter', 'Edeka')

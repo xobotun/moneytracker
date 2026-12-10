@@ -42,6 +42,8 @@ import {
   linkFilter,
   pathLabel,
   tagMatches,
+  placeMatch,
+  orderByMatch,
   tagOptions,
   tagPath,
   type LinkChoice,
@@ -306,16 +308,35 @@ const typed = computed(() => query.value.trim() !== '')
 const filtering = computed(() => typed.value || linkChoice.value !== 'any')
 /** The filter row shows once there are tags of the open kind to filter. */
 const filterRowShown = computed(() => !loadError.value && store.loaded && tree.value.length > 0)
+/** A place's live merchant's names: its name, synonyms and merged names (a deleted merchant has none that match). */
+function merchantNamesOf(t: Tag): string[] {
+  if (t.kind !== 'location') return []
+  const id = store.detailLinks.get(t.id)
+  const merchant = id === undefined ? undefined : store.byId.get(id)
+  if (!merchant || merchant.kind !== 'merchant' || merchant.deleted_at_utc !== null) return []
+  return [merchant.name, ...otherNames(merchant)]
+}
+/** How a tag matches the typed text: a place also by its merchant's names. */
+const matchOf = (t: Tag) =>
+  placeMatch(t, query.value, merged.value.get(t.id) ?? [], merchantNamesOf(t))
 const shows = (t: Tag) =>
-  (showArchived.value || t.archived_at_utc === null) &&
-  tagMatches(t, query.value, merged.value.get(t.id) ?? []) &&
-  linkKeeps.value(t)
+  (showArchived.value || t.archived_at_utc === null) && matchOf(t) !== null && linkKeeps.value(t)
 const nothingMatches = computed(() => {
   const chosen = linkChoice.value === 'any' ? null : `the ${linkSpec.value?.noun} chosen`
   if (!typed.value) return `No ${nouns.value} with ${chosen}.`
   return `Nothing matches “${query.value}”${chosen ? ` with ${chosen}` : ''}.`
 })
-const shownTree = computed(() => filterTree(tree.value, shows))
+const shownTree = computed(() => {
+  const kept = filterTree(tree.value, shows)
+  // Places found by their own names come before those found through the merchant.
+  return kind.value === 'location' && typed.value
+    ? orderByMatch(kept, (t) => {
+        const how = matchOf(t)
+        // An ancestor kept only for its matches ranks by them.
+        return how === 'own' ? 0 : how === 'merchant' ? 1 : Infinity
+      })
+    : kept
+})
 // While filtering every branch is open, so each match shows.
 const rows = computed(() =>
   flattenTree(shownTree.value, (id) => filtering.value || !collapsed.value.has(id)),

@@ -8,7 +8,9 @@ import {
   flattenTree,
   heldOption,
   linkFilter,
+  orderByMatch,
   pathLabel,
+  placeMatch,
   subtreeIds,
   tagMatches,
   tagOptions,
@@ -127,6 +129,42 @@ describe('tagMatches', () => {
     expect(tagMatches(rewe, 'markt', [])).toBe(true)
     expect(tagMatches(rewe, 'billa', ['Billa Wien'])).toBe(true)
     expect(tagMatches(rewe, 'edeka', [])).toBe(false)
+  })
+})
+
+describe('placeMatch', () => {
+  const place = (name: string) => tag(name.toLowerCase(), { kind: 'location', name })
+
+  it('TAGS-11.9 finds a place by its own names first, then by its merchant\'s names', () => {
+    const online = place('Rewe online')
+    const alex = place('Alexanderplatz')
+    expect(placeMatch(online, 'Rewe', [], [])).toBe('own')
+    expect(placeMatch(alex, 'Rewe', [], ['Rewe'])).toBe('merchant')
+    expect(placeMatch(online, 'Rewe', [], ['Rewe'])).toBe('own')
+    expect(placeMatch(alex, 'Rewe', [], [])).toBeNull()
+  })
+
+  it('TAGS-11.9 finds a place through its merchant\'s other name', () => {
+    expect(placeMatch(place('Alexanderplatz'), 'markt', [], ['Rewe', 'REWE Markt'])).toBe('merchant')
+  })
+
+  it('TAGS-11.9 matches everything for an empty query, as an own match', () => {
+    expect(placeMatch(place('Alexanderplatz'), ' ', [], ['Rewe'])).toBe('own')
+  })
+})
+
+describe('orderByMatch', () => {
+  it('TAGS-11.9 lists own matches before merchant matches, each by name, and ranks a parent by its best child', () => {
+    const tags = [
+      tag('a', { name: 'Alexanderplatz' }),
+      tag('o', { name: 'Rewe online' }),
+      tag('b', { name: 'Berlin' }),
+      tag('m', { name: 'Mitte', parent_id: asShortId('b') }),
+      tag('z', { name: 'Zoo' }),
+    ]
+    const rank = (t: Tag) => (t.name === 'Rewe online' ? 0 : t.name === 'Zoo' ? 2 : 1)
+    const ordered = orderByMatch(buildTree(tags, 'category'), rank)
+    expect(ordered.map((n) => n.tag.name)).toEqual(['Rewe online', 'Alexanderplatz', 'Berlin', 'Zoo'])
   })
 })
 

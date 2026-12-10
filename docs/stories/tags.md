@@ -330,9 +330,9 @@ Where: the location dialog and the Locations tab (phone and PC); finding the pla
 - **TAGS-11.8** (screen) The Locations tab has a "Merchant" dropdown beside the filter: Any, No merchant, or each merchant. It combines with the text filter, applies to the list and the map, and starts again at "Any" on each tab visit.
   Example: choosing Rewe on Locations lists the stores linked to Rewe, and the map shows only their circles.
   Source: TASKS Done "Places, journeys, renames and link dropdowns" (Link dropdowns).
-- **TAGS-11.9** (screen) [conflict] How a merchant finds its stores. Pavel decided "6 — build as part of the Locations filter (a merchant's name finds its stores)" (2026-10-28); TASKS Done says the Merchant dropdown was built "instead of matching a merchant's names as text". No record shows Pavel accepting the dropdown in place of the text match.
-  Example: typing "Rewe" in the Locations filter: Pavel's decision has it listing every store linked to the merchant Rewe even if the store's own name lacks "Rewe"; the built filter matches only names, other names and merged names, and the dropdown does the merchant link.
-  Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 6); TASKS Done "Places, journeys, renames and link dropdowns"; tags-page-design §2 (Filter). App today (2026-12-10): the Locations filter text matches only names, other names and merged names; the merchant link is the dropdown, `src/tags/tree.ts:116`; `src/views/TagsView.vue:319`. On the calls page of 2026-12-09.
+- **TAGS-11.9** (screen) On the Locations tab, the filter's text also finds a place by its merchant's names (the merchant's name, other names and merged names; a deleted merchant's names do not count). While text is typed, places found by their own names (name, other names, merged names) come before those found through the merchant, each by name; a parent kept only for its matches ranks by its best child. The Merchant dropdown stays and combines with the text; the map shows the same places as the list.
+  Example: places "Rewe online" (no merchant) and "Alexanderplatz" (merchant Rewe); typing "Rewe" lists Rewe online, then Alexanderplatz; typing "markt" lists Alexanderplatz when Rewe's other name is "REWE Markt".
+  Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 6: "build as part of the Locations filter (a merchant's name finds its stores)"); design 2026-12-10 §8.4 (own names first, then through the merchant); `placeMatch`, `orderByMatch` in `src/tags/tree.ts`; `src/views/TagsView.vue` (`matchOf`, `shownTree`).
 - **TAGS-11.10** (screen) The Locations tab has a third view, Map, beside Slim and Detailed, kept per device. It shows every placed location the filter lets through as a circle of its radius in its colour (dashed when not matched automatically) with its icon at the centre; tapping an icon, or Enter on it, opens that place's dialog; a cluster zooms in on a tap, or, when no zoom could split it, lists its places to pick one. The places without a position are counted under the map. The map fits everything on first show and then keeps its view across edits and filtering.
   Example: with 300 places, the Map view shows circles and clustered icons; the line "3 locations have no position" sits under it; tapping Rewe's icon opens Rewe's dialog.
   Source: TASKS Done "Tags page" (Map view on the Locations tab); tags-page-design §10 (2026-10-28).
@@ -409,7 +409,7 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 - From a tag's row, show its transactions in the Transactions list's own filtering UI. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 2); TASKS To Do "CRUD UI".
 - Select several tags: merge, move or archive at once (low priority). Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 3: "later, low priority"); TASKS To Do "Later".
 - Search for a place or an address on the location map (OpenStreetMap Nominatim or Photon; online only). Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 5: "belongs to the add/edit transaction UI"); TASKS To Do "CRUD UI".
-- A merchant's stores listed in the merchant dialog, with "Add a store" and "Show on the map". Source: ideas nice-to-have 6 (proposal), of which Pavel decided only the Locations filter part (see TAGS-11.9).
+- A merchant's stores listed in the merchant dialog, with "Add a store" and "Show on the map": not decided (Pavel decided only the Locations filter part, TAGS-11.9, built). Source: ideas nice-to-have 6 (proposal).
 - A default category from the place and from history ("usually Clothing"). Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 7: "later, after real data"); TASKS To Do "Later".
 - Small Tags page comforts: "Add 'Kaufland'" from a filter with no match, collapsed branches kept per device, Collapse all and Expand all, the unplaced places as a link, a wrong-keyboard-layout search. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 15: "later"); TASKS To Do "Later".
 - Starter categories, the same on every device (a migration with deterministic ids), once Pavel and his wife agree the list. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 14); TASKS To Do "Later"; budgets-design §4.2 (the starter set ships with Salary marked as income).
@@ -433,7 +433,6 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 
 ## Gaps and conflicts
 
-- TAGS-11.9 [conflict] A merchant's name finding its stores (Pavel, 2026-10-28) against the Merchant dropdown that was built instead (TASKS "Link dropdowns").
 
 ## Boundary notes
 
