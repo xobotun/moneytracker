@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import App from '@/App.vue'
+import { setBudgetRepositories } from '@/budgets/init'
 import { Database } from '@/db/Database'
 import { zeroMoney } from '@/db/MoneyAmount'
 import { runMigrations } from '@/db/migrations'
@@ -215,6 +216,10 @@ async function build(
   clearStorage()
   undo.push(clearStorage)
 
+  // The budget repositories are built over the database on first use: never carry them over.
+  setBudgetRepositories(null)
+  undo.push(() => setBudgetRepositories(null))
+
   const pinia = createPinia()
   setActivePinia(pinia)
   const db = await newMigratedDb()
@@ -293,9 +298,15 @@ async function build(
 
   return {
     async goTo(to) {
-      // The address the journey is on: leave it and come back, so the page reads again.
-      if (router.currentRoute.value.fullPath === to) await router.push('/journey-reload-detour')
-      await router.push(to)
+      if (router.currentRoute.value.fullPath === to) {
+        // The address the journey is on: leave it and come back, so the page reads again.
+        // `replace` both ways: the history keeps its one entry for the address, and Back
+        // reaches the page before.
+        await router.replace('/journey-reload-detour')
+        await router.replace(to)
+      } else {
+        await router.push(to)
+      }
       await settleFrame(`going to ${to}`)
     },
     async back() {
@@ -328,15 +339,19 @@ async function build(
     rowsUnder(dayHeader) {
       // The day's own date as the header writes it ("Thu, 1 Oct"), or its ISO day: the whole
       // text, never a part of it ("Thu, 1 Oct" is not "Thu, 15 Oct").
+      // Every list by day has `[data-day-header]` on the `h3` (the Budget page's counted rows) or
+      // around it (the Transactions list); the budget lists leave `data-day` empty.
+      const headerOf = (day: Element) =>
+        day.querySelector('h3[data-day-header], [data-day-header] h3')
       const section = [...document.querySelectorAll<HTMLElement>('section[data-day]')].find(
-        (day) =>
-          day.dataset.day === dayHeader ||
-          [...(day.querySelector('[data-day-header] h3')?.children ?? [])].some(
-            (part) => part.textContent?.trim() === dayHeader,
-          ) ||
-          (day.querySelector('[data-day-header] h3')?.textContent ?? '')
-            .replace(/\s+/g, ' ')
-            .trim() === dayHeader,
+        (day) => {
+          const header = headerOf(day)
+          return (
+            (day.dataset.day !== '' && day.dataset.day === dayHeader) ||
+            [...(header?.children ?? [])].some((part) => part.textContent?.trim() === dayHeader) ||
+            (header?.textContent ?? '').replace(/\s+/g, ' ').trim() === dayHeader
+          )
+        },
       )
       if (!section) throw new Error(`no day "${dayHeader}"\n${pageText()}`)
       return [...section.querySelectorAll('li')].map((li) =>

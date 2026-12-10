@@ -3,6 +3,9 @@ import { startJourney, type Journey } from '../journey'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { pageText, settle } from '@/components/tags/__tests__/dom'
 import { installSelectEscape } from '@/composables/selectEscape'
+import { getBudgetRepositories } from '@/budgets/init'
+import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
+import { allOf, tagCondition } from '@/components/budgets/__tests__/harness'
 import { Database } from '@/db/Database'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
@@ -336,6 +339,64 @@ describe('the journey helper', () => {
       await j.goTo('/accounts') // the very address it is on
       j.see('Savings')
       expect(j.address()).toBe('/accounts')
+      await j.back() // the detour left no entry of its own: Back reaches the page before
+      expect(j.address()).toBe('/transactions')
+    })
+  })
+  describe('the Budget page and budgets across journeys', () => {
+    /** A Food budget with one counted expense of 12.00 on Tue 10 Nov 2026, as a journey seeds it. */
+    async function seedFoodBudget(journey: Journey) {
+      const wallet = await journey.seed.account({ name: 'Wallet', currency: 'EUR' })
+      const food = (await held.tags!.create({ kind: 'category', name: 'Food' })).id
+      const repos = getBudgetRepositories()
+      const month = (await repos.periods.create('Calendar month', '2020-01-01', CALENDAR_MONTH)).id
+      const budget = await repos.budgets.create(
+        { name: 'Food', colour: null, icon: null },
+        '2026-10-01',
+        settings({ rule: allOf(tagCondition(food)), limit: EUR(700), period_id: month }),
+      )
+      const amount = moneyAmount(1200, 2, 'EUR')
+      await journey.seed.transaction({
+        account_id__from: wallet.id,
+        account_id__to: null,
+        amount__from: amount,
+        amount__to: amount,
+        transaction_at: localMoment('2026-11-10T09:00:00.000+01:00', 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: food, amount__from: amount, amount__to: amount }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      })
+      return budget.id
+    }
+
+    it('rowsUnder finds a day on the Budget page by its whole header', async () => {
+      j = await startJourney({ path: '/tags' })
+      const id = await seedFoodBudget(j)
+      await j.goTo(`/budgets/${id}?date=2026-11-10`)
+      j.see('Food')
+      const header = formatDayHeader('2026-11-10', '2026-11-14')
+      const rows = j.rowsUnder(header)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toContain(formatMoney(moneyAmount(1200, 2, 'EUR')).replace(/\s+/g, ' '))
+      expect(() => j!.rowsUnder(header.replace(/ 10/, ' 1'))).toThrow(/no day/)
+    })
+
+    it('a second budgets journey in one file starts with its own budget repositories', async () => {
+      const first = await startJourney({ path: '/tags' })
+      const firstId = await seedFoodBudget(first)
+      await first.goTo(`/budgets/${firstId}?date=2026-11-10`)
+      first.see('Food')
+      await first.unmount()
+
+      j = await startJourney({ path: '/tags' })
+      expect(await getBudgetRepositories().budgets.list()).toEqual([]) // the new database, not the old
+      const id = await seedFoodBudget(j)
+      await j.goTo(`/budgets/${id}?date=2026-11-10`)
+      j.see('Food')
+      expect(j.rowsUnder(formatDayHeader('2026-11-10', '2026-11-14'))).toHaveLength(1)
     })
   })
 })
