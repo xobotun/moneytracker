@@ -8,7 +8,7 @@ The catalogue is the yardstick for two things:
 
 Why it exists and what comes next: [docs/plans/2026-12-09-testing-design.md](../plans/2026-12-09-testing-design.md).
 
-**Keep it current.** A design that is approved, or a change that alters behaviour, adds or updates its stories here in the same commit (CLAUDE.md, Workflow).
+**Keep it current.** A design that is approved, or a change that alters behaviour, adds or updates its stories here in the same commit (CLAUDE.md, Workflow). A test that checks a rule names its ID at the start of its title (`it('ACCT-04.2 refuses …')`; CLAUDE.md, Working rules), and `npm run stories:coverage` reports which rules no test names. A change to what a tagged test expects carries a `Behaviour-change:` line (the gate's `behaviour` step).
 
 ## Areas
 

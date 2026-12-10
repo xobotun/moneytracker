@@ -63,7 +63,7 @@ TASKS.md is updated by the manager once per wave, not by the tasks, because all 
     - An open list still closes first.
     - The task verifies which attribute marks a Select root in PrimeVue 4.5.4 (`data-pc-name`) before relying on it.
     - The Filter panel's own workaround stays.
-  - Test: a new `src/composables/__tests__/selectEscape.spec.ts` that mounts a Dialog holding a Select, and one case in `src/components/tags/__tests__/TagEditDialog.spec.ts`.
+  - Test: a new `src/composables/__tests__/selectEscape.spec.ts` that mounts a Dialog holding a Select, and, for APP-08.5's real-dialog case, one case in `src/components/budgets/__tests__/PeriodEditDialog.spec.ts` (plan call 6: the Tags dialog's own spec is GAUGE-02.7's, §2.5).
 - **TZ-04.7 (the Journeys bar): the Journeys tab's current-journey bar moves at midnight.**
   - Now: it reads `todayLocal()` once (`src/views/TagsView.vue:338-339`).
   - Fix: take `today` from `useToday()` (`src/composables/useToday.ts`), which other pages already use.
@@ -136,7 +136,7 @@ All five touch `src/views/useSyncSettings.ts` or `src/views/SettingsView.vue`, s
 
 ### 2.5 Budgets
 
-Two tasks: the engine (`src/budgets/engine.ts`), and the store with its pages (`src/stores/budgets.ts`, components).
+Two tasks, split by story file (plan call 7): the GAUGE fixes, the engine (`src/budgets/engine.ts`) and GAUGE-02.7's `tagHistory.ts` and Tags dialog, and the PILE fixes (`moveForm.ts`, `MoveDialog`, the counted rows).
 
 - **GAUGE-12.1: a group total needs a shared named period.**
   - Now: `groupTotalsOf` (`src/budgets/engine.ts:1194`) compares `period_id` and the end, so two budgets with no named period get a total.
@@ -220,7 +220,8 @@ No import session is running (checked 2026-12-10); these fixes run in wave 1.
     - the `describe` chain;
     - the title and the IDs at its start;
     - the text and line range of the call;
-    - the hooks (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`) of each enclosing `describe`.
+    - the hooks (`beforeEach`, `beforeAll`, `afterEach`, `afterAll`) of each enclosing `describe`;
+    - the header of each enclosing `describe`: its callee with its modifiers, and the arguments besides its title and callback (`describe`, `describe.skip`, `describe.each([…])`, `describe({ timeout: 10 })`).
   - The suite has 4,854 `it(` and 39 `it.each(` calls; all must parse.
 - **Tests:** `scripts/__tests__/catalogue.spec.ts` and `testTitles.spec.ts`, beside the existing `check-precache.spec.ts`.
 - **The gate** gains a `stories` step that runs `check-stories.mjs` (call). It passes today: 1,408 rules, 0 errors.
@@ -249,8 +250,11 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
   - **No counterpart:** it counts as deleted or retitled.
     - Exception: a test in the same file with the same text, whose title still carries all the old IDs, is a retitle only and does not count.
   - **Same TypeScript token stream:** it does not count. That covers comments and formatting.
-  - **Old lines a subsequence of the new lines, all trimmed:** it does not count, because only lines were added (Pavel's "added lines alone don't count").
+  - **Old lines a subsequence of the new lines, all trimmed, inside the callback's body, with everything outside the body unchanged:** it does not count, because only lines were added (Pavel's "added lines alone don't count"). Lines added outside the callback (the options, the title, the callee) count.
     - Exception: an added line that starts with `return` counts.
+    - Exception: an added skip call in the body counts (`test.skip()`, `test.fixme()`, `test.fail()`, `test.info().skip()`, `ctx.skip()` on a callback parameter, a destructured `skip`).
+    - **A row added to a tagged `it.each` or `test.each` table** (an array literal) needs no record; a row whose values change, or a row removed, does.
+  - **A describe header:** a change to the header of a describe holding it counts (`describe` becoming `describe.skip`, `.todo`, `.skipIf(…)` or `.each(…)`, or an options argument added); a plain `describe` added or removed around it does not. A describe that was already skipped on `main` is not charged to the branch.
   - **Anything else** counts as modified, including `it` becoming `it.skip`, `it.todo` or `it.fails`.
   - **A hook:** a modified or deleted line in a hook of a `describe` that holds tagged tests counts for each of them.
 - **The record: a trailer line.** The form is `Behaviour-change: <ID>[, <ID>…] <what changed> (<the decision or call behind it>)`.
@@ -299,7 +303,7 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
 - **Replace the scaffold `e2e/vue.spec.ts`**, which still expects "You did it!", and rewrite `playwright.config.ts`:
   - **Projects:** Chromium only, as `phone` (390 × 844, touch) and `pc` (1440 × 900).
   - **Context:** `timezoneId: 'Europe/Berlin'`, `locale: 'en-GB'`, always headless (the memory rule: never Pavel's window).
-  - **Server:** `npm run build` and then `npx vite preview --port 4317 --strictPort`, with `reuseExistingServer: false`.
+  - **Server:** `npm run build-only` (plan call 23: `build` also runs the type-check, which needs `--force` in a worktree, and the postbuild precache check stays the gate's job) and then `npx vite preview --port 4317 --strictPort`, with `reuseExistingServer: false`.
     - The dedicated port means it never reuses an agent's dev server on 5173.
     - The preview of `dist` avoids the worktree's 403 for wa-sqlite's `.wasm`.
     - The journeys block the service worker (`serviceWorkers: 'block'`): Playwright's routes do not see requests a service worker handles, and none of these journeys needs offline. An offline journey later gets a context of its own.
@@ -315,7 +319,7 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
   - SYNC-03.2 across two tabs: tab A holds the `moneytracker-sync` lock through `page.evaluate`, tab B presses Sync now with a stub GitHub provider whose requests are routed, and tab B shows the message;
   - screenshot baselines (`toHaveScreenshot`) of Transactions and Accounts with the fixtures, at both widths, stored per platform under `e2e/__screenshots__/`.
 - **`npm run test:e2e`.** It is not in the gate yet (call), because:
-  - it needs a production build and a browser (the browser Playwright 1.58.2 needs, Chromium 1208, is not installed by default; P1 installs it);
+  - it needs a production build and a browser (Playwright 1.58.2's Chromium 1208 would not install on 2026-12-10, so the config uses the installed Google Chrome, `channel: 'chrome'`);
   - its baselines are per platform and font, so CI on Linux would differ from the Mac;
   - the first baselines need Pavel's look;
   - each merge holds the merge lock, so minutes per merge add up.
@@ -325,7 +329,7 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
 ### 3.7 Time zones in tests
 
 - **Pin the unit suite to Europe/Berlin.** `vitest.config.ts` sets `process.env.TZ = process.env.MT_TEST_TZ ?? 'Europe/Berlin'` at its top, before any worker starts, and so do `vitest.live.config.ts` and `vitest.samples.config.ts`.
-  - **Verify in the first task** that the zone reaches the workers. A guard spec, `src/test-utils/__tests__/zonePin.spec.ts`, asserts `Intl.DateTimeFormat().resolvedOptions().timeZone` equals the expected zone. If the config route does not reach them, the npm scripts set `TZ` instead.
+  - **Verify in the first task** that the zone reaches the workers. A guard spec, `src/test-utils/__tests__/zonePin.spec.ts`, asserts `Intl.DateTimeFormat().resolvedOptions().timeZone` equals the expected zone. If the config route does not reach them, `test.env.TZ` in the configs sets it instead (plan call 20: the npm scripts stay as they are, so `package.json` keeps one owner). The config route reached them, so the fallback was not needed.
   - CI, which runs on Ubuntu in UTC, then runs in Berlin too.
 - **The six tests that assume Berlin** choose their "other" zone per run. TASKS says 5, but the night's runs show 6 distinct tests (`tz-runs` in the session scratchpad):
   - `src/stores/__tests__/importReview.spec.ts` › "a CSV dropped again is read in the zone its lines were recorded in" (fails under Asia/Tbilisi);
@@ -383,6 +387,18 @@ Each row is one test.
 | 16 | A tagged test changed, `merge-task.sh --trailer` carries it | passes | — |
 | 17 | The trailer names an ID the catalogue lacks, alongside the right one | passes with a warning | — |
 | 18 | A helper outside spec files changed | not seen (the known limit) | — |
+| 19 | A line deleted inside a tagged test (an `expect` removed) | yes | its IDs |
+| 20 | A tagged title reworded, all its IDs kept, body unchanged | no (a retitle) | — |
+| 21 | Any change inside an untagged test | no | — |
+| 22 | The `describe` around tagged tests renamed, bodies unchanged | no (a retitle: same file, same text, IDs kept) | — |
+| 23 | A case removed from a tagged `it.each` table | yes (the table is part of the call) | its IDs |
+| 24 | A tagged test changed on `main` by an earlier merge; the branch leaves it alone | no (base is HEAD during the merge, the merge base on a branch) | — |
+| 25 | No change since the base | skipped | — |
+| 26 | A changed spec file that does not parse | fails, naming the file | — |
+| 27 | A top-level `beforeEach` (outside any describe) edited in a file with tagged tests | yes, for each tagged test of the file | their IDs |
+| 28 | `describe` became `describe.skip` around tagged tests | yes | their IDs |
+| 29 | `skip: true` added in a tagged test's options | yes | its IDs |
+| 30 | A row added to a tagged `.each` table: no; a row changed or removed: yes | its IDs, when it counts |
 
 ### 4.2 SYNC-02.4: which way a sync goes
 
@@ -472,8 +488,8 @@ Each row is one test.
 | Accounts | ACCT-04.2 | `src/stores/accounts.ts` |
 | Transactions | TXLIST-07.8, TXLIST-11.7, TXN-13.8, RATES-08.4 | `TransactionsView.vue`, `TransactionFilterBar.vue`, `rowModel.ts`, `useDayRates.ts` |
 | Sync | SYNC-03.2, SYNC-02.4, SYNC-01.11, SYNC-02.2, SYNC-01.13, TXLIST-17.4 | `useSyncSettings.ts`, `SettingsView.vue`, `syncOrchestrator.ts`, `src/sync/localState/`, `src/syncRefresh.ts`, `src/startupWork.ts` (the broadcast listener) |
-| Budgets, engine | GAUGE-12.1, GAUGE-17.3 | `src/budgets/engine.ts` |
-| Budgets, store and pages | GAUGE-02.7, PILE-07.4, PILE-08.10 | `src/stores/budgets.ts`, `tagHistory.ts`, `TagEditDialog.vue`, `moveForm.ts`, `CountedRowItem.vue` |
+| Budgets, GAUGE | GAUGE-12.1, GAUGE-17.3, GAUGE-02.7 | `src/budgets/engine.ts`, `src/stores/budgets.ts`, `tagHistory.ts`, `TagEditDialog.vue` |
+| Budgets, PILE | PILE-07.4, PILE-08.10 | `moveForm.ts`, `MoveDialog`, `CountedRowItem.vue` |
 | Import | STAGE-06.9, STAGE-16.10, STMT-05.8, MATCH-14.5, MATCH-14.11 | `memory.ts`, `review.ts`, the readers |
 | T1 zones in tests | §3.7 | `vitest*.config.ts`, the six spec files, `src/test-utils/zones.ts` |
 | T2 parsers and report | §3.2, §3.3 | `scripts/stories/`, `check-stories.mjs` |
@@ -483,9 +499,11 @@ Each row is one test.
 | T6 retitling ACCT and TZ tests | §3.1 (last, after the fixes) | many spec files |
 
 The waves:
-- **Wave 1:** T1, T2 and every fix group.
-- **Wave 2:** T3, T4 and T5.
-- **Wave 3:** T6, then a final pass that runs `npm run test:zones -- --all` and `npm run stories:coverage` and updates the records of §3.8.
+The plan runs four waves (its call 13: the retitling of the existing tests needs the fixes' spec files, and the final pass needs a wave of its own):
+- **Wave 1:** T1, T2, P1 and every fix group.
+- **Wave 2:** T3, the journey helper, F11 (TXLIST-17.4), P2 and G1 (the retitling that does not touch the import's files).
+- **Wave 3:** J2, G2 (the retitling that does), R1 (the review) and D1 (the records of §3.8).
+- **Wave 4:** the fixes R1 asks for, then a final pass that runs `npm run test:zones -- --all` and `npm run stories:coverage`.
 
 Collision notes:
 - `startAppWide()` in `src/startupWork.ts` is created by App and extended by Sync (the broadcast listener): Sync merges after App, or creates it itself if it merges first.

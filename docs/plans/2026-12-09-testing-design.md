@@ -91,13 +91,15 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
    - Agents compare each area's rules with the tests and the code, and record which rules are tested, at which level, and which are not.
    - Behaviour that is built but in no doc gets a story marked with source `app`.
    - Then the `[gap]` and `[conflict]` markers are triaged. Most gaps found from the docs alone will be answered by the app. Only the business-logic ones that stay open go on Pavel's calls page, following the global calls rules.
-3. **Rule IDs in tests, and journey tests (proposed).**
+3. **Rule IDs in tests, and journey tests (built by the stories build, 2026-12-10; docs/plans/2026-12-10-stories-build-design.md §3.1 to §3.5).**
+   - Built: `npm run stories:coverage`, the journey helper `src/test-utils/journey.ts` with `src/journeys/`, and the rule in CLAUDE.md that a test names its ID. The existing tests of ACCT and TZ were tagged throughout (G1, G2; as of 2026-12-10 `npm run stories:coverage` shows ACCT 84 of 90 live rules named and TZ 73 of 80); the other areas carry only the IDs of the build's own fix tests (for example SYNC 9 of 80, STAGE 4 of 138, TXLIST 3 of 113, TAGS, PERIOD, BUDGET and CONF none) and get more as tasks touch them.
    - Tests that check a rule name its ID (`describe('ACCT-07 …')` or `it('ACCT-07.1 …')`), and a script builds the rule-to-test matrix from the names: uncovered rules, and tests naming a retired or unknown ID.
    - New journey tests mount a page over a real in-memory database and drive it step by step through shared helpers, checking what the user sees. That is the level where most escaped bugs lived.
-4. **Noticing behaviour changes (proposed).**
+4. **Noticing behaviour changes (built by the stories build, 2026-12-10; design §3.4).**
+   - Built as the gate's `behaviour` step (`scripts/check-behaviour-change.mjs`), with `merge-task.sh --trailer` repeatable. One merge before it existed, 7ba8b41 (the Transactions seam fix), changed a RATES-08.4-tagged test's expectation (`useDayRates`, a partial batch) with no `Behaviour-change:` line; only TXLIST-11.7 was recorded. The check's replay of the earlier merges found that one case, and it stands as a note.
    - A gate step compares the ID-tagged tests with `main`. When an expected value changes or a tagged test disappears, the merge commit must carry a trailer naming the IDs and the reason, in the shape `Behaviour-change: <rule IDs> <what changed> (<the decision or call behind it>)`. Without it the merge fails.
    - `scripts/merge-task.sh` already takes `--trailer`.
-5. **Real-browser tests (proposed).** A small Playwright suite runs the main journeys at 390 px and 1440 px, with screenshot baselines for layout. A `Look-change:` trailer approves a changed baseline. It also covers the second-tab case.
+5. **Real-browser tests (started by the stories build, 2026-12-10; design §3.6).** `npm run test:e2e` runs the first journeys (a first visit, correcting a balance, an unknown address, a second tab syncing) at both widths with screenshot baselines; it is not in the gate yet. The `Look-change:` trailer, which approves a changed baseline, waits until the baselines have been stable for a week.
 6. **UX sweeps against the catalogue (proposed).**
    - The `ux-consistency-review` skill reads `docs/stories/<area>.md` as its yardstick instead of writing a fresh spec each run.
    - A finding Pavel confirms becomes a new rule with a test.

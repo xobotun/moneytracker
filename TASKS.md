@@ -519,7 +519,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - Proposed, not approved yet (design §5):
   - rule IDs in test names, and a generated rule-to-test matrix;
   - journey tests that drive pages over a real database;
-  - built by the stories build, Task T3: the gate's `behaviour` step (`scripts/check-behaviour-change.mjs`) wants a `Behaviour-change:` line for each tagged test a branch changes; `scripts/merge-task.sh --trailer` repeats;
+  - built by the stories build, Task T3 (merged ec84291, 2026-12-10): the gate's `behaviour` step (`scripts/check-behaviour-change.mjs`) wants a `Behaviour-change:` line for each tagged test a branch changes; `scripts/merge-task.sh --trailer` repeats;
   - a small Playwright suite at 390 and 1440 px with screenshot baselines;
   - the `ux-consistency-review` skill reading the catalogue as its yardstick;
   - one shared component per UI pattern, with a static check.
