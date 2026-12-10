@@ -435,7 +435,19 @@ describe('guessLine: kept-out tags beside others', () => {
       ...days(2, 10).map((d) => example({ day: d, category: FOOD, merchant: AMAZON })),
     ]
     const d = new Map([[REWE, details({ auto_match: false })]])
-    expect(guessLine(LINE, ctx({ tags, examples, details: d })).merchant.value).not.toBe(REWE)
+    expect(guessLine(LINE, ctx({ tags, examples, details: d })).merchant.value).toBe(AMAZON)
+  })
+  it('MATCH-14.5 MATCH-14.11 examples of an archived merchant do not vote, so a live one wins', () => {
+    const tags = [
+      ...TAGS,
+      tag(REWE, 'merchant', 'Rewe', { archived_at_utc: D }),
+      tag(AMAZON, 'merchant', 'Amazon'),
+    ]
+    const examples = [
+      ...days(3).map((d) => example({ day: d, category: FOOD, merchant: REWE })),
+      ...days(2, 10).map((d) => example({ day: d, category: FOOD, merchant: AMAZON })),
+    ]
+    expect(guessLine(LINE, ctx({ tags, examples })).merchant.value).toBe(AMAZON)
   })
   it('MATCH-14.5 a deleted merchant in earlier examples still gives no merchant guess', () => {
     const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe', { deleted_at_utc: D })]

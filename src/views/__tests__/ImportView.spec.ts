@@ -887,6 +887,17 @@ describe('ImportView', () => {
     expect(failedUndo()).toBeNull()
   })
 
+  it('STAGE-16.10 the page offers the failed Import’s Undo when its counts could not be kept in staging', async () => {
+    const real = held.staging!.setValue.bind(held.staging!)
+    vi.spyOn(held.staging!, 'setValue').mockImplementation(async (key, value) => {
+      if (key === 'failed_import') throw new Error('quota exceeded')
+      return real(key, value)
+    })
+    await failedAtTheSecondBatch()
+    expect(failedUndo()?.textContent).toContain('Imported 151 of 302 lines')
+    expect(failedUndo()?.querySelector('button')?.textContent).toContain('Undo this import')
+  })
+
   it('STAGE-16.10 STAGE-16.5 a failed Import whose record could not be kept whole says why it cannot be undone', async () => {
     // The second batch is written, but its staging step (its part of the Undo record) fails.
     const real = held.staging!.addToLastCommitIn.bind(held.staging!)

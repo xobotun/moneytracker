@@ -657,10 +657,16 @@ export const useImportStore = defineStore('import', () => {
     lastFailure.value = failed
     try {
       await staging().setValue('failed_import', failed)
+      unkept = null
     } catch (e) {
+      // What the page shows stays what this session set: `refreshAll` must not read the older
+      // staged value over it (STAGE-16.10). A reload loses it with the write.
+      unkept = { value: failed }
       console.warn('Could not keep the failed import for a reload.', e)
     }
   }
+  /** The failure `keepFailure` could not write to staging (`value` null: its clearing), until a write succeeds. */
+  let unkept: { value: FailedImport | null } | null = null
   /**
    * The lines an Import left staged because their proposal changed since Pavel saw it (a row he
    * picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed since you
@@ -1070,7 +1076,8 @@ export const useImportStore = defineStore('import', () => {
    */
   async function refreshAll(): Promise<void> {
     await readRules()
-    lastFailure.value = await staging().value<FailedImport>('failed_import')
+    lastFailure.value =
+      unkept !== null ? unkept.value : await staging().value<FailedImport>('failed_import')
     await rebuild()
     await readDeviceFiles()
     importedSoFar.value = await getImportLinesRepository().newestPerAccount()
@@ -1466,18 +1473,31 @@ export const useImportStore = defineStore('import', () => {
     const kept = partAnswersKept([...committed, ...leaving])
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
-    const { written, error: failed } = await writeCommit(
-      {
-        transactions: getTransactionsRepository(),
-        lines: getImportLinesRepository(),
-        rules: getImportRulesRepository(),
-        staging: staging(),
-      },
-      units,
-      { rules: stagedRules, leaving, left, kept },
-      stamp,
-      o.scope,
-    )
+    // An Import that writes nothing (every line it picked was held back as changed since Pavel
+    // looked) and takes nothing out of staging would replace the record of the failed Import with
+    // an empty one, and that Import's Undo would go (STAGE-16.10): it writes nothing at all, and
+    // the staged rules wait for the next commit.
+    const standing = lastFailure.value ?? (await staging().value<FailedImport>('failed_import'))
+    const keepsRecord =
+      units.length === 0 &&
+      leaving.length === 0 &&
+      o.scope === 'review' &&
+      standing !== null &&
+      standing.stamp === (await staging().lastCommitSummary())?.stamp
+    const { written, error: failed } = keepsRecord
+      ? { written: [], error: null }
+      : await writeCommit(
+          {
+            transactions: getTransactionsRepository(),
+            lines: getImportLinesRepository(),
+            rules: getImportRulesRepository(),
+            staging: staging(),
+          },
+          units,
+          { rules: stagedRules, leaving, left, kept },
+          stamp,
+          o.scope,
+        )
     // What the batches wrote is in the database, also when a later batch failed.
     if (written.length > 0)
       await transactionsStore.wroteMany(written.some((u) => u.newTags.length > 0))
@@ -1601,7 +1621,9 @@ export const useImportStore = defineStore('import', () => {
     await refreshAll()
     if (summary !== null) {
       summary.still_waiting = staged.value.length
-      result.value = summary
+      // A commit that kept the failed Import's record shows no result: the review stays, with the
+      // lines held back named, and the failed Import's Undo beside its error.
+      if (!keepsRecord) result.value = summary
     }
     return { summary, stamp: written.length > 0 ? stamp : null }
   }
@@ -1867,6 +1889,9 @@ export const useImportStore = defineStore('import', () => {
    */
   function removeFile(id: UUID): Promise<void> {
     return exclusive(async () => {
+      // The carry reads the review as staging has it now: an edit another tab kept since this tab
+      // last read is carried too, never dropped without a word (STAGE-06.9).
+      await rebuild()
       const carried = carriedOnRemoval(id)
       if (carried.length > 0) await writeChoices(carried)
       await staging().removeFile(id, withoutKeptEdit)
@@ -1908,8 +1933,7 @@ export const useImportStore = defineStore('import', () => {
       }
       const own = choiceOf(l.ref)
       const edit =
-        keptEditFor(own, l.ref, l.refs) ??
-        (own?.edit_refs?.length === 0 ? own.edit : undefined)
+        keptEditFor(own, l.ref, l.refs) ?? (own?.edit_refs?.length === 0 ? own.edit : undefined)
       if (edit === undefined) continue
       for (const ref of l.merged) if (!inFile(ref)) out.push(carry(ref, edit))
     }
@@ -2581,6 +2605,7 @@ export const useImportStore = defineStore('import', () => {
       readErrors.clear()
       result.value = null
       lastFailure.value = null // `clear` took it out of staging with the other values
+      unkept = null
       refused.value = []
       changedSince.value = []
       takenTwice.value = null
@@ -2632,6 +2657,17 @@ export const useImportStore = defineStore('import', () => {
           `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`,
           true,
         )
+      } else {
+        // A file removed since cannot come back without its bytes: its lines stay out of the
+        // review (`restoreIn`), which is said instead of left unnoticed.
+        const onDevice = new Set((await staging().files()).map((f) => f.id as string))
+        const gone = outcome.undone.lines.filter((l) => !onDevice.has(l.file_id)).length
+        if (gone > 0) {
+          say(
+            `The import is undone, but ${gone} ${gone === 1 ? 'line' : 'lines'} could not be put back into the review, since ${gone === 1 ? 'its file was' : 'their files were'} removed: drop ${gone === 1 ? 'it' : 'them'} again to review ${gone === 1 ? 'it' : 'them'}.`,
+            true,
+          )
+        }
       }
       await refreshAll()
     })

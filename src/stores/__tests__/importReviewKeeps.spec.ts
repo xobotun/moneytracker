@@ -453,6 +453,47 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     })
   })
 
+  it('STAGE-06.9 an edit kept in another tab is carried when this tab removes the file', async () => {
+    await lidlInGroceries()
+    const first = await dropAnswered(csv(lidl('-12.34')), 'october.csv')
+    const ref = `${first.id}:0`
+    const second = await dropAnswered(
+      csv(lidl('-12.34'), cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00')),
+      'november.csv',
+    )
+    const copy = `${second.id}:0`
+    expect(h.lineOf(ref)).toMatchObject({ merged: [copy] })
+
+    // Tab B, a second Pinia over the same databases, keeps an edit tab A has not read.
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const b = useImportStore()
+    await b.load()
+    setActivePinia(h.pinia)
+    const shownInB = b.review!.lines.find((l) => l.ref === ref)!
+    await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
+      applyToOthers: false,
+      always: false,
+    })
+
+    await h.store.removeFile(first.id)
+    expect(h.lineOf(copy)).toMatchObject({
+      ref: copy,
+      merged: [],
+      group: 'waits',
+      reason: 'pending_edited',
+      locked: true,
+      proposal: null,
+    })
+    await h.store.decide(copy, keep)
+    expect(h.lineOf(copy)).toMatchObject({
+      group: 'new',
+      proposal: {
+        input: { description__user: 'mine', categories: [{ category_id: h.ids.household }] },
+      },
+    })
+  })
+
   /** A pending Lidl line with a kept edit, in its own file. */
   async function pendingWithEdit() {
     await lidlInGroceries()
@@ -587,12 +628,18 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     h.tick()
     await held.transactions!.softDelete(made!.id)
     const again = await dropAnswered(
-      csv(lidl('-12.34', { Balance: '100.00' }), cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00')),
+      csv(
+        lidl('-12.34', { Balance: '100.00' }),
+        cardPayment('Bakery', '2026-11-22 08:00:00', '-3.00'),
+      ),
       'again.csv',
     )
     const ref = `${again.id}:0`
     const third = await dropAnswered(
-      csv(lidl('-12.34', { Balance: '100.00' }), cardPayment('Bakery', '2026-11-23 08:00:00', '-4.00')),
+      csv(
+        lidl('-12.34', { Balance: '100.00' }),
+        cardPayment('Bakery', '2026-11-23 08:00:00', '-4.00'),
+      ),
       'third.csv',
     )
     const copy = `${third.id}:0`
@@ -756,6 +803,78 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     expect(h.store.canUndo).toBe(true)
     expect(h.store.lastFailure).toEqual(first)
     expect(await held.transactions!.list()).toHaveLength(151)
+  })
+
+  it('STAGE-16.10 a failed Import whose counts cannot be kept in staging still offers its Undo', async () => {
+    await bigReview()
+    const real = held.staging!.setValue.bind(held.staging!)
+    vi.spyOn(held.staging!, 'setValue').mockImplementation(async (key, value) => {
+      if (key === 'failed_import') throw new Error('quota exceeded')
+      return real(key, value)
+    })
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const stamp = h.store.undoStamp
+    expect(stamp).not.toBeNull()
+    expect(h.store.lastFailure).toEqual({ stamp, written: 151, planned: 302 })
+    expect(h.store.canUndo).toBe(true)
+
+    // Its Undo still works, and takes the counts with it.
+    await h.store.undoLast(stamp!)
+    expect(await held.transactions!.list()).toHaveLength(0)
+    expect(h.store.lastFailure).toBeNull()
+    await h.store.undoLast(stamp!).catch(() => undefined)
+    expect(h.store.lastFailure).toBeNull()
+  })
+
+  it('STAGE-16.10 STAGE-16.4 an Import whose every picked line was changed in another tab keeps the failed Import’s Undo', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const failed = h.store.lastFailure
+    const ref = h.store.staged[0]!.ref
+    await h.store.setTicked(
+      h.store.staged.map((l) => l.ref).filter((r) => r !== ref),
+      false,
+    )
+
+    // Tab B, opened after the failure, keeps an edit on the one ticked line.
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const b = useImportStore()
+    await b.load()
+    setActivePinia(h.pinia)
+    const shownInB = b.review!.lines.find((l) => l.ref === ref)!
+    await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
+      applyToOthers: false,
+      always: false,
+    })
+
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.changedSince).toEqual([ref])
+    expect(await held.transactions!.list()).toHaveLength(151)
+    expect(h.store.undoStamp).toBe(failed!.stamp)
+    expect(h.store.canUndo).toBe(true)
+    expect(h.store.lastFailure).toEqual(failed)
+    expect(h.store.result).toBeNull()
+  })
+
+  it('STAGE-16.10 Undo after Remove file says which lines could not be put back', async () => {
+    await bigReview()
+    refuseTheSecondBatch()
+    h.tick()
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    const stamp = h.store.undoStamp!
+    await h.store.removeFile(h.store.files[0]!.id)
+
+    await h.store.undoLast(stamp)
+    expect(await held.transactions!.list()).toHaveLength(0)
+    expect(h.store.staged).toHaveLength(0)
+    expect(h.store.error).toContain('151 lines could not be put back into the review')
+    expect(h.store.error).toContain('their files were removed')
   })
 
   it('STAGE-16.10 Discard forgets the failed Import’s counts, also after a reload', async () => {
