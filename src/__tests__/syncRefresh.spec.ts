@@ -208,4 +208,21 @@ describe('syncRefresh', () => {
     expect(warn).toHaveBeenCalledOnce()
     stop()
   })
+
+  it('TXLIST-17.4 a BroadcastChannel that refuses to open does not crash announcing or listening', () => {
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        constructor() {
+          throw new Error('SecurityError')
+        }
+      },
+    )
+    expect(() => announceMerge()).not.toThrow()
+    let stop: () => void = () => {}
+    expect(() => {
+      stop = listenForMerges(async () => {})
+    }).not.toThrow()
+    expect(() => stop()).not.toThrow()
+  })
 })
