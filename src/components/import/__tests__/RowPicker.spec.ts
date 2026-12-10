@@ -150,7 +150,7 @@ describe('RowPicker', () => {
     )
   })
 
-  it('a row with a date only: its gap by day, no time in its name, and "no time" before the bank’s', async () => {
+  it('TZ-12.8 TZ-13.2 a row with a date only: its gap by day, no time in its name, and "no time" before the bank’s', async () => {
     const row = await h.typed(-10_00, '2026-11-20 12:00:00', h.ids.household, {
       transaction_at_source: 'date',
     })
@@ -165,7 +165,7 @@ describe('RowPicker', () => {
     expect(squeeze(dialog().querySelector('[data-change]')?.textContent)).toBe('no time → 16:00')
   })
 
-  it('leaves the row’s time when the line’s time is midnight UTC', async () => {
+  it('TZ-12.8 leaves the row’s time when the line’s time is midnight UTC', async () => {
     const row = await h.typed(10_00, '2026-11-20 05:30:00', h.ids.household)
     // 01:00:00 Berlin is 00:00:00Z: a time the engine takes for none.
     const ref = await lineOn('2026-11-20 01:00:00', '-10.00')

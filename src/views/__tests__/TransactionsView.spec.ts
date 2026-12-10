@@ -555,7 +555,7 @@ describe('TransactionsView', () => {
       }) as DOMRect
   }
 
-  it('folds the rows after today into a Later bar and opens at the top', async () => {
+  it('TZ-04.2 folds the rows after today into a Later bar and opens at the top', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     await add(eur, 'EUR', addDays(today, -1), 300, food, { description__user: 'yesterday' })
@@ -583,7 +583,7 @@ describe('TransactionsView', () => {
     expect(openingScrolls()).toEqual([])
   })
 
-  it('unfolds and folds the Later rows in place, keeping the focus', async () => {
+  it('TZ-04.1 unfolds and folds the Later rows in place, keeping the focus', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     await add(eur, 'EUR', addDays(today, -1), 300, food)
@@ -1945,7 +1945,7 @@ describe('TransactionsView', () => {
     expect((await accountsRepo.findById(kaspi))!.balance).toEqual(moneyAmount(350000, 2, 'KZT'))
   })
 
-  it('shows the balance as of today, not the one with the rows still to come, as "balance now"', async () => {
+  it('ACCT-02.6 shows the balance as of today, not the one with the rows still to come, as "balance now"', async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const salary = await tag('Salary')
     const food = await tag('Food')
@@ -1963,7 +1963,7 @@ describe('TransactionsView', () => {
     }
   })
 
-  it('shows the cached balance, rows still to come included, as "balance now" with "Including later rows"', async () => {
+  it('ACCT-02.6 shows the cached balance, rows still to come included, as "balance now" with "Including later rows"', async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const salary = await tag('Salary')
     const food = await tag('Food')
@@ -2695,7 +2695,7 @@ describe('TransactionsView', () => {
     expect(scrolls).toHaveLength(opened)
   })
 
-  it('converts a row dated after today at today’s rates and never resolves a future day', async () => {
+  it('TZ-08.3 converts a row dated after today at today’s rates and never resolves a future day', async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const food = await tag('Food')
     await appliedRepo.setManual(today, 'KZT', 'EUR', 23.4 / 12500)

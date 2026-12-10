@@ -555,7 +555,7 @@ describe('useImportStore', () => {
     })
   })
 
-  it('an ATM line with no cash account opens as the line alone, at its time in the zone guessed for it', async () => {
+  it('TZ-12.1 an ATM line with no cash account opens as the line alone, at its time in the zone guessed for it', async () => {
     // Pavel typed a row in Yerevan the same morning: the line's zone is guessed from it.
     await myRow(-300, '2026-01-02 08:00:00', {
       transaction_at: momentFromWallSeconds('2026-01-02', '11:00:00', 'Asia/Yerevan'),
@@ -827,7 +827,7 @@ describe('useImportStore', () => {
     expect(ensureMany.mock.calls.length).toBeGreaterThan(asked)
   })
 
-  it('a CSV dropped again is read in the zone its lines were recorded in', async () => {
+  it('TZ-11.1 TZ-11.9 a CSV dropped again is read in the zone its lines were recorded in', async () => {
     // A zone whose offset differs from the run's, so the overlap cannot match by accident.
     const { zone } = otherZone(new Date('2026-01-02T10:00:00Z'))
     await textRule('Lidl', GROCERIES)
@@ -1228,7 +1228,7 @@ describe('useImportStore', () => {
     expect(store.deviceFiles.map((f) => f.id)).toEqual([a.id])
   })
 
-  it("changing a file's zone keys its lines again", async () => {
+  it("TZ-11.3 changing a file's zone keys its lines again", async () => {
     const file = await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
     const before = lineOf(refOf(file, 0)).key!
     expect(before.line_at.toISOString()).toBe('2026-01-02T17:41:07.000Z')
@@ -1712,7 +1712,7 @@ describe('useImportStore', () => {
     ])
   })
 
-  it('a line booked at 00:00 UTC, a date only, still counts before a later line of its day', async () => {
+  it('TZ-13.4 a line booked at 00:00 UTC, a date only, still counts before a later line of its day', async () => {
     await textRule('Lidl', GROCERIES)
     await textRule('Insurance', GROCERIES)
     const opening = moneyAmount(10000, 2, 'EUR')

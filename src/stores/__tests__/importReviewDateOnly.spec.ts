@@ -163,7 +163,7 @@ describe('the Import result counts a transfer of Pavel’s that a pair added to'
       Balance: balance,
     })
 
-  it('a date-only transfer given the bank’s time: one row added, its time changed', async () => {
+  it('TZ-13.7 a date-only transfer given the bank’s time: one row added, its time changed', async () => {
     const mine = await h.typed(-20000, '2026-11-06 12:00:00', h.ids.savings, {
       account_id__to: h.ids.rainy,
       amount__to: amount,

@@ -136,7 +136,7 @@ describe('planTransaction', () => {
     expectPartsAdd(i)
   })
 
-  it('a PDF line alone is dated at noon of its booking date, a date only', () => {
+  it('TZ-11.2 a PDF line alone is dated at noon of its booking date, a date only', () => {
     const l = line({
       source: 'revolut-pdf',
       started: null,
@@ -393,7 +393,7 @@ describe('planTransaction', () => {
     expect(i.transaction_at_source).toBe('date')
   })
 
-  it('a CSV line with no time of day keeps its booking moment, a date only', () => {
+  it('TZ-11.8 a CSV line with no time of day keeps its booking moment, a date only', () => {
     // A direct debit booked at 00:00 UTC (01:00 in Berlin): it stays before the day's other
     // lines, where the bank's balances put it, and shows no time.
     const booked = new Date('2026-01-02T00:00:00.000Z')

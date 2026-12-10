@@ -701,7 +701,7 @@ describe('buildReview: pending lines', () => {
 })
 
 describe('buildReview: matching and transfers', () => {
-  it('a receipt an hour off is proposed as the same payment', () => {
+  it('TZ-11.7 a receipt an hour off is proposed as the same payment', () => {
     const line = csv(0, '2026-11-07 10:05:12', -2450, 'Bistro')
     const receipt = expense(-2450, '2026-11-07 11:05:00', { transaction_at_source: 'receipt' })
     const review = build({ lines: [staged(CSV_FILE, line)], transactions: [receipt] })
@@ -1065,7 +1065,7 @@ describe('buildReview: Pavel’s decisions and edits', () => {
     })
   })
 
-  it('a kept edit replaces the guess but keeps the summary and the seconds', () => {
+  it('TZ-12.9 a kept edit replaces the guess but keeps the summary and the seconds', () => {
     const rewe = csv(0, '2026-11-07 18:41:07', -3120, 'REWE.de')
     const ref = refOf(CSV_FILE, rewe)
     const plan = lineOf(build({ lines: [staged(CSV_FILE, rewe)] }), ref).proposal

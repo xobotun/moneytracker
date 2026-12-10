@@ -159,7 +159,7 @@ describe.each(['memory', 'github'] as const)('the import synced through %s', (ki
     await closeDevices(devices)
   })
 
-  it('two devices importing the same file end with one row per line', async () => {
+  it('TZ-15.4 two devices importing the same file end with one row per line', async () => {
     const lines = [
       csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop'),
       csv(1, '2026-11-07 11:00:00', -1500, 'Corner Shop'),
