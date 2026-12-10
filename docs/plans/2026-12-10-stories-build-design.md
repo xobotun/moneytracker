@@ -420,6 +420,8 @@ Each row is one test.
 | 43 | A tagged test's own `timeout`, `retry` or `repeats` option added or changed | no (no expectation changes) | — |
 | 44 | A Vitest hook's timeout argument added, changed or removed | no (no expectation changes) | — |
 | 45 | A Playwright hook's `test.setTimeout(…)`, `testInfo.setTimeout(…)` or `test.slow()` changed or removed | no (no expectation changes) | — |
+| 46 | A Playwright test or hook gains or loses a trailing parameter (`testInfo`) that nothing in its body uses once its `setTimeout(…)` and `slow()` statements are left out; those statements changed, added or removed in a hook or test body | no (no expectation changes); any other use of the parameter keeps it and counts | — |
+| 47 | `test.info().skip(…)` or `test.fail()` added in a hook, as in a test's body | yes, for each tagged test it covers | their IDs |
 
 ### 4.2 SYNC-02.4: which way a sync goes
 
