@@ -75,6 +75,14 @@ export function zoneName(zone: string): string {
   return (zone.split('/').pop() ?? zone).replace(/_/g, ' ')
 }
 
+/**
+ * A zone as a row's hover names it: a place by its IANA name ("Asia/Tbilisi"), a fixed offset by
+ * its offset ("UTC+3" for `Etc/GMT-3`, whose IANA name reads as the opposite sign).
+ */
+export function zoneTitle(zone: string): string {
+  return fixedOffset(zone) === null ? zone : zoneName(zone)
+}
+
 /** A place's region, the part of its name before the city ("Asia", "America/Argentina"); '' for a fixed offset. */
 export function zoneRegion(zone: string): string {
   if (fixedOffset(zone) !== null) return ''

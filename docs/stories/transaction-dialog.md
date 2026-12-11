@@ -344,9 +344,9 @@ Where: the transaction dialog's When field (phone and PC); which day and zone a 
 - **TXN-10.13** (screen) A new transaction's zone is the device's, drawn faint with "This device's zone" on hover; picking another makes it typed, and picking "This device's zone" again makes it derived. There is no reset Button. A zone picked counts as something typed: closing then asks "Discard your changes?".
   Example: a new expense opened in Berlin shows "Berlin time (UTC+1)" faint; Tbilisi picked, it reads "Tbilisi time (UTC+4)" in normal text, and Close asks before it goes.
   Source: stories-build-design §8.2 ("Defaults"); Pavel, 2026-11-03 (no reset Buttons in the dialog, CLAUDE.md "Derived values look derived"); app (2026-12-11): `src/transactions/draft.ts:690` (the resolved zone); `src/components/transactions/dialog/WhenField.vue:196`.
-- **TXN-10.14** (data) A whole-hour offset is picked as "UTC−12" to "UTC+14" and stored as the IANA zone `Etc/GMT∓h`, whose sign IANA inverts ("UTC+3" is `Etc/GMT-3`; UTC itself is stored as `UTC`). Everywhere the app names it, it reads "UTC+3": the picker's list and its closed field ("UTC+3 time"), the import's file list and its time hint, never "GMT-3".
+- **TXN-10.14** (data) A whole-hour offset is picked as "UTC−12" to "UTC+14" and stored as the IANA zone `Etc/GMT∓h`, whose sign IANA inverts ("UTC+3" is `Etc/GMT-3`; UTC itself is stored as `UTC`). Everywhere the app names it, it reads "UTC+3": the picker's list and its closed field ("UTC+3 time"), a list row's hover, the import's file list and its time hint, never "GMT-3".
   Example: a purchase on a train in "UTC+3" is stored with the zone `Etc/GMT-3` at +03:00 and opens again with "UTC+3 time" in its zone picker.
-  Source: stories-build-design §8.2 ("Checked for `Etc/GMT-3`"); part 2 plan Review Focus 5; app (2026-12-11): `src/format/zoneName.ts:72` (`zoneName`), `:88` (`etcZoneOf`).
+  Source: stories-build-design §8.2 ("Checked for `Etc/GMT-3`"); part 2 plan Review Focus 5; app (2026-12-11): `src/format/zoneName.ts:72` (`zoneName`), `:96` (`etcZoneOf`), `:82` (`zoneTitle`, the rows' hover).
 
 ## TXN-11 Save, and be told what is missing
 The user presses Save and either the row is written or he is told, at the field, what is missing.

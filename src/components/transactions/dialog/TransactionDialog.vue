@@ -618,7 +618,9 @@ const ownsEscape = (target: EventTarget | null): boolean =>
 // Before the pickers see it: they prevent Escape whether their list is open or not, and the
 // account picker stops it. One already prevented is skipped: for a closed select the app-wide
 // listener (`installSelectEscape`, APP-08.5) prevents it and sends a fresh Escape, which this
-// heard first; heard twice, the second would answer the question the first asked.
+// heard first; heard twice, the second would answer the question the first asked. That listener
+// is installed at the app's start (`startAppWide`), before this one, added when the dialog opens,
+// so it always runs first on the same capture-phase document.
 function onEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
   if (ownsEscape(event.target)) return

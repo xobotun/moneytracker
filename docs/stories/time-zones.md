@@ -34,9 +34,9 @@ Where: the Transactions page, a budget's list of rows (phone and PC)
 - **TZ-02.1** (calc) A transaction's day is the calendar date of its wall clock at the place where it was saved (the date of its date override when it has one, TZ-06), never the date in the device's zone or in UTC.
   Example: the sandwich at 01:00 on 15 Jan in Tbilisi (21:00 UTC on 14 Jan) sits under 15 Jan on a phone in Berlin, where it was then 22:00 on 14 Jan.
   Source: transactions-list-design §3 ("both as the local calendar date at the place (what the receipt says)"); budgets-design §4.5; agrees with Pavel, testing-design §1 ("not at 22:00 at Berlin time on 14th").
-- **TZ-02.2** (screen) A row shows the time of day at its place as saved, never converted into the device's zone; hover or focus names the zone when it differs from the device's.
+- **TZ-02.2** (screen) A row shows the time of day at its place as saved, never converted into the device's zone; hover or focus names the zone when it differs from the device's: a place's by its IANA name, a fixed offset by its offset ("UTC+3", never `Etc/GMT-3`).
   Example: on a laptop in Berlin the sandwich reads 01:00, not 22:00, and hovering its time names Tbilisi's zone. A Berlin coffee at 08:15 on the same laptop names no zone.
-  Source: transactions-list-design §4 (Time: "the time of day at the place"; the zone on hover is "my call"); transaction-dialog-plan Task 3 (`wallOf`: "read from `local`, never converted"); agrees with Pavel, testing-design §1.
+  Source: transactions-list-design §4 (Time: "the time of day at the place"; the zone on hover is "my call"); transaction-dialog-plan Task 3 (`wallOf`: "read from `local`, never converted"); agrees with Pavel, testing-design §1; stories-build-design §8.2 (a zone picked as "UTC+3"); app (2026-12-11): `src/format/zoneName.ts:82` (`zoneTitle`), used by `TransactionRow.vue`, `TransactionRowCompact.vue` and `CorrectionRow.vue`.
 
 ## TZ-03 Fix the time of an entry saved in another zone
 The user edits an entry made on a trip, on a device now set to another zone, and the entry must stay where it happened.
