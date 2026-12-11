@@ -1121,10 +1121,13 @@ export function lookUpReview(
 
 /**
  * The zone a file's wall clocks are read in (design §7.1): the candidate under which most of
- * its completed lines' keys are already recorded, when that is at least 3 and more than under
- * `fallback` (the home zone); else `fallback`. Ties go to the earlier candidate. The source is
- * `overlap` when the zone is chosen by at least 3 recorded keys (the fallback's own included),
- * else `default`.
+ * its completed lines' keys are already recorded, when that is more than under `fallback` (the
+ * home zone) and at least 3, or at least 1 while none is recorded under `fallback`; else
+ * `fallback`. The second case is a home-zone change: lines imported under the zone before it
+ * are recorded under that zone only, and reading them in the new one would import them again
+ * (TZ-16.3; stories-build part 2, final review I1). Ties go to the earlier candidate. The source
+ * is `overlap` when recorded keys chose the zone (at least 3 under the fallback itself), else
+ * `default`.
  */
 export function chooseZone(
   lines: readonly ParsedLine[],
@@ -1135,8 +1138,9 @@ export function chooseZone(
   const completed = lines.filter((l) => l.state === 'completed')
   const countUnder = (zone: string) =>
     completed.filter((l) => recordedKeys.has(lineKeyOf(l, zone))).length
+  const underFallback = countUnder(fallback)
   let zone = fallback
-  let count = countUnder(fallback)
+  let count = underFallback
   for (const candidate of candidates) {
     if (candidate === fallback) continue
     const n = countUnder(candidate)
@@ -1145,5 +1149,6 @@ export function chooseZone(
       count = n
     }
   }
-  return count >= 3 ? { zone, source: 'overlap' } : { zone: fallback, source: 'default' }
+  if (count >= 3 || (underFallback === 0 && count >= 1)) return { zone, source: 'overlap' }
+  return { zone: fallback, source: 'default' }
 }

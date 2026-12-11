@@ -15,6 +15,7 @@ import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
+import { SqliteBudgetMovesRepository } from '@/db/repositories/budgets/moves'
 import { otherZone } from '@/test-utils/zones'
 import type { Transaction } from '@/db/types'
 import { csv, row } from '@/import/__tests__/csvFixtures'
@@ -40,6 +41,11 @@ import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { KeptEdit, ReviewLine, TextRun } from '@/import/types'
 import { UNDO_BLOCKED, UNDO_INCOMPLETE, UNDO_SUPERSEDED } from '@/import/undo'
+import { GitHubCsvBackend } from '@/sync/GitHubCsvBackend'
+import type { SyncBackend } from '@/sync/SyncBackend'
+import { runSync } from '@/sync/syncOrchestrator'
+import type { RemoteState } from '@/sync/types'
+import { FakeGitHubRemote, FakeSyncBackend } from '@/sync/__tests__/fakes'
 import { useAccountsStore } from '../accounts'
 import { useImportStore } from '../importReview'
 import { useTagsStore } from '../tags'
@@ -2443,6 +2449,50 @@ describe('useImportStore', () => {
 })
 
 describe('useImportStore: Undo of the last Import', () => {
+  it('PILE-08.9 Undo of an Import whose reverted line deleted a spread pending purchase brings the purchase back with its spread', async () => {
+    await textRule('IKEA', HOUSEHOLD)
+    await store.load()
+    const unsettled = { 'Completed Date': '', Balance: '' }
+    await dropAnswered(
+      'pending.csv',
+      pay('IKEA', '2026-11-10 10:00:00', '-500.00', { State: 'PENDING', ...unsettled }),
+    )
+    expect((await store.importSelected()).created).toBe(1)
+    store.dismissResult()
+    const [purchase] = await allTransactions()
+    await w.db.run(
+      'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+      ['bgt000000001', 'Home', SEEDED, SEEDED],
+    )
+    const moves = new SqliteBudgetMovesRepository(w.db, () => new Date())
+    const spread = await moves.create(
+      ['2026-12-10', '2027-01-10'].map((from_date) => ({
+        made_on: '2026-11-10',
+        from_budget_id: 'bgt000000001' as ShortId,
+        from_date,
+        to_budget_id: 'bgt000000001' as ShortId,
+        to_date: '2026-11-10',
+        amount: moneyAmount(15000, 2, 'EUR'),
+        note: 'Spread: IKEA',
+        spread_of: purchase!.id,
+      })),
+    )
+
+    const later = await dropAnswered(
+      'reverted.csv',
+      pay('IKEA', '2026-11-10 10:00:00', '-500.00', { State: 'REVERTED', ...unsettled }),
+    )
+    await store.setTicked([refOf(later, 0)], true)
+    const imported = await store.importSelected()
+    expect(await allTransactions()).toEqual([])
+    expect(await moves.list()).toEqual([])
+
+    await store.undoLast(imported.stamp!)
+
+    expect((await allTransactions()).map((t) => t.id)).toEqual([purchase!.id])
+    expect((await moves.list()).map((m) => m.id).sort()).toEqual(spread.map((m) => m.id).sort())
+  })
+
   it('undo clears the result', async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
@@ -3226,6 +3276,121 @@ describe('useImportStore: the zone a file is read in follows the home zone (TZ-1
     await drop('second.csv', ...THREE, pay('Lidl', '2026-01-05 09:00:00', '-1.00'))
     expect(zoneOfFile('second.csv')).toEqual({ zone: 'Europe/Berlin', source: 'overlap' })
   })
+
+  /** Two payments, and a later one only the next export holds. */
+  const TWO = [
+    pay('Lidl', '2026-01-10 08:15:20', '-4.20'),
+    pay('Lidl', '2026-01-11 19:02:11', '-3.10'),
+  ]
+  const LATER = pay('Lidl', '2026-01-25 12:00:00', '-1.00')
+  /** The amounts of the live rows of Revolut EUR in `world`. */
+  const amountsIn = async (world: World = w) =>
+    (await world.transactions.listForImport([REVOLUT], '2000-01-01'))
+      .map((t) => t.amount__from.value)
+      .sort((x, y) => x - y)
+
+  it('TZ-11.1 TZ-16.3 after a home-zone change, an export sharing two lines with an earlier import reads them as seen: one row per payment', async () => {
+    await setHome(TBILISI)
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('first.csv', ...TWO)
+    expect((await store.importSelected()).created).toBe(2)
+    store.dismissResult()
+    await setHome('America/New_York')
+
+    const later = await dropAnswered('later.csv', ...TWO, LATER)
+
+    expect(zoneOfFile('later.csv')).toEqual({ zone: TBILISI, source: 'overlap' })
+    expect([0, 1, 2].map((i) => lineOf(refOf(later, i)).group)).toEqual(['seen', 'seen', 'new'])
+    expect((await store.importSelected()).created).toBe(1)
+    // One row for each of the two payments, and one for the later payment.
+    expect(await amountsIn()).toEqual([100, 310, 420])
+  })
+
+  it('TZ-11.1 TZ-16.3 after a home-zone change, a file sharing no line with earlier imports of its period is read in the new home zone', async () => {
+    await setHome(TBILISI)
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('first.csv', ...TWO)
+    expect((await store.importSelected()).created).toBe(2)
+    store.dismissResult()
+    await setHome('America/New_York')
+
+    // Other payments of the same days: the rows in Tbilisi make it a candidate, but no line fits it.
+    await drop('other.csv', pay('Lidl', '2026-01-10 12:00:00', '-7.70'), LATER)
+
+    expect(zoneOfFile('other.csv')).toEqual({ zone: 'America/New_York', source: 'default' })
+  })
+
+  it.each(['memory', 'github'] as const)(
+    'TZ-11.1 TZ-16.3 an import on one device, the home zone changed, then an export sharing two lines on the other: one row per payment (%s)',
+    async (kind) => {
+      const remote = new FakeGitHubRemote()
+      const memory = new FakeSyncBackend()
+      const syncOf = (world: World, name: string) => {
+        const backend: SyncBackend =
+          kind === 'memory'
+            ? memory
+            : new GitHubCsvBackend(
+                remote.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' }),
+              )
+        let lastKnown: RemoteState | null = null
+        return () =>
+          runSync(world.db, {
+            backend,
+            deviceName: name,
+            now: () => new Date(),
+            migrate: async () => {},
+            loadLastKnown: () => lastKnown,
+            saveLastKnown: (state) => {
+              lastKnown = state
+            },
+            sleep: async () => {},
+          })
+      }
+      const other = await newWorld()
+      try {
+        const syncA = syncOf(w, 'A')
+        const syncB = syncOf(other, 'B')
+        // A imports the two payments while the home zone is Tbilisi, then it becomes New York.
+        await setHome(TBILISI)
+        await textRule('Lidl', GROCERIES)
+        await store.load()
+        await dropAnswered('first.csv', ...TWO)
+        expect((await store.importSelected()).created).toBe(2)
+        store.dismissResult()
+        await setHome('America/New_York')
+        await syncA()
+        await syncB()
+
+        // B drops an export that shares the two lines.
+        store.$dispose()
+        fill(other)
+        store = await reloaded()
+        const time = useTimeSettingsStore()
+        await time.hydrate()
+        expect(time.effectiveHomeZone).toBe('America/New_York')
+        const later = await dropAnswered('later.csv', ...TWO, LATER)
+        expect(zoneOfFile('later.csv')).toEqual({ zone: TBILISI, source: 'overlap' })
+        expect([0, 1, 2].map((i) => lineOf(refOf(later, i)).group)).toEqual(['seen', 'seen', 'new'])
+        expect((await store.importSelected()).created).toBe(1)
+        await syncB()
+        await syncA()
+
+        // On both devices, one row for each of the two payments, and one for the later payment.
+        expect(await amountsIn(other)).toEqual([100, 310, 420])
+        expect(await amountsIn(w)).toEqual([100, 310, 420])
+      } finally {
+        // B's stores go first, and their background reads settle, before its databases close.
+        for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()]) {
+          s.$dispose()
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        fill(w)
+        await closeWorld(other)
+      }
+    },
+  )
 
   it('TZ-12.2 a new transaction with no journey and no typed row takes the home zone: its wall clock, zone and day', async () => {
     // A zone whose offset differs from the run's, so it cannot match the device's by accident.

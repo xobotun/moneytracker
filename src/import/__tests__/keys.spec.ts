@@ -537,9 +537,22 @@ describe('keys', () => {
       zone: YEREVAN,
       source: 'overlap',
     })
-    // Fewer than three in common: the default.
+    // Fewer than three in common and none under the default: still the zone they fit, so a
+    // home-zone change does not import them again (TZ-16.3).
     expect(
       chooseZone(lines, [BERLIN, YEREVAN], keysUnder(YEREVAN, lines.slice(0, 2)), BERLIN),
+    ).toEqual({
+      zone: YEREVAN,
+      source: 'overlap',
+    })
+    // Fewer than three in common, and one under the default too: the default.
+    expect(
+      chooseZone(
+        lines,
+        [BERLIN, YEREVAN],
+        new Set([...keysUnder(YEREVAN, lines.slice(0, 2)), ...keysUnder(BERLIN, lines.slice(3))]),
+        BERLIN,
+      ),
     ).toEqual({
       zone: BERLIN,
       source: 'default',
@@ -595,6 +608,60 @@ describe('keys', () => {
       zone: TBILISI,
       source: 'overlap',
     })
+  })
+
+  it('TZ-11.1 TZ-16.3 with nothing recorded under the home zone, a zone that fits even one or two recorded lines is chosen', () => {
+    const TBILISI = 'Asia/Tbilisi'
+    const NEW_YORK = 'America/New_York'
+    const lines = [1, 2, 3, 4].map((d) =>
+      line({ started: `2026-01-0${d} 10:00:0${d}`, completed: `2026-01-0${d} 12:00:00` }),
+    )
+    const keysUnder = (zone: string, ls: readonly ParsedLine[]) =>
+      new Set(ls.map((l) => lineKeyOf(l, zone)))
+    // Two lines imported while the home zone was Tbilisi; the home zone is New York since.
+    expect(
+      chooseZone(lines, [NEW_YORK, BERLIN, TBILISI], keysUnder(TBILISI, lines.slice(0, 2)), NEW_YORK),
+    ).toEqual({ zone: TBILISI, source: 'overlap' })
+    // One line is enough.
+    expect(
+      chooseZone(lines, [NEW_YORK, TBILISI], keysUnder(TBILISI, lines.slice(0, 1)), NEW_YORK),
+    ).toEqual({ zone: TBILISI, source: 'overlap' })
+    // Of two such zones, the one more lines fit; on a tie, the earlier candidate.
+    const split = new Set([
+      ...keysUnder(BERLIN, lines.slice(0, 1)),
+      ...keysUnder(TBILISI, lines.slice(1, 3)),
+    ])
+    expect(chooseZone(lines, [NEW_YORK, BERLIN, TBILISI], split, NEW_YORK)).toEqual({
+      zone: TBILISI,
+      source: 'overlap',
+    })
+    const tie = new Set([
+      ...keysUnder(BERLIN, lines.slice(0, 1)),
+      ...keysUnder(TBILISI, lines.slice(1, 2)),
+    ])
+    expect(chooseZone(lines, [NEW_YORK, BERLIN, TBILISI], tie, NEW_YORK)).toEqual({
+      zone: BERLIN,
+      source: 'overlap',
+    })
+    // One line already fits the home zone: below three, the home zone stays.
+    const both = new Set([
+      ...keysUnder(NEW_YORK, lines.slice(0, 1)),
+      ...keysUnder(TBILISI, lines.slice(1, 3)),
+    ])
+    expect(chooseZone(lines, [NEW_YORK, TBILISI], both, NEW_YORK)).toEqual({
+      zone: NEW_YORK,
+      source: 'default',
+    })
+    // A pending line recorded under Tbilisi is no evidence: only completed keys count.
+    const pending = lines.map((l) => ({
+      ...l,
+      state: 'pending' as const,
+      completed: null,
+      balance: null,
+    }))
+    expect(
+      chooseZone(pending, [NEW_YORK, TBILISI], keysUnder(TBILISI, pending), NEW_YORK),
+    ).toEqual({ zone: NEW_YORK, source: 'default' })
   })
 })
 

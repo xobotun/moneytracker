@@ -1,13 +1,14 @@
 // Undo of an import (design §9.6): it takes back exactly what the last Import did, as `writeCommit`
 // kept it in `last_commit`, while nothing has changed those rows since. First one batch of the
 // app's database (`writePlannedBatch`): the transactions it created are deleted, the fields it
-// changed get their values back, a row it deleted comes back, the import lines new to the table
-// are forgotten (their decision records marked undone) and those it wrote over are put back as
-// they were; balances and budget counts go with it. Then one transaction of the staging database
-// puts the lines back into the review, gives each file its former marker, takes out of each file's
-// `left_lines` what the Import added, and forgets the record. No transaction spans the two
-// databases: should the staging step fail, the import is still undone in the app, and dropping
-// its files again brings its lines back (a kept file not in review is read into it again).
+// changed get their values back, a row it deleted comes back (with the moves of its spread that
+// went with it), the import lines new to the table are forgotten (their decision records marked
+// undone) and those it wrote over are put back as they were; balances and budget counts go with
+// it. Then one transaction of the staging database puts the lines back into the review, gives each
+// file its former marker, takes out of each file's `left_lines` what the Import added, and forgets
+// the record. No transaction spans the two databases: should the staging step fail, the import is
+// still undone in the app, and dropping its files again brings its lines back (a kept file not in
+// review is read into it again).
 
 import type { SqlExecutor } from '../db/Database'
 import { redirectIds, redirectParts, type TagRedirects } from '../db/tagReferences'
@@ -197,7 +198,7 @@ async function assertHeldIn(tx: SqlExecutor, last: LastCommit): Promise<void> {
  * (`undoBlockedIn`; else `UndoBlockedError` with its reason): the transactions it
  * created are deleted (one already deleted stays as it is; one this database never held is a hard
  * error, as `writeBatch` gives it), the fields it changed get back their values, the rows it
- * deleted come back, its new import lines are forgotten (`forgetIn`: the decision log stays, its
+ * deleted come back with the moves of their spreads that went with them, its new import lines are forgotten (`forgetIn`: the decision log stays, its
  * record marked undone) and the lines it wrote over are put back (`putBackIn`). Tag ids in what is
  * written back follow merges made since. Any throw undoes nothing, and the record stays.
  *
@@ -235,11 +236,13 @@ export async function undoImport(
             patch: followed(a.values, redirects),
           }),
         ),
+        // A row it deleted comes back with the moves of its spread that went with it (PILE-08.9).
         ...last.deleted.map(
           (d): BulkWrite => ({
             op: 'create',
             id: d.transaction_id,
             input: followed(d.input, redirects),
+            withSpread: true,
           }),
         ),
       ]
