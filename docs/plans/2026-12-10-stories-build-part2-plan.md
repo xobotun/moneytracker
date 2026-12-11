@@ -449,6 +449,113 @@ Read first:
 - Rows 2, 4, 5 and 6 pass unchanged before and after the fix.
 - The TASKS line "For the design owner" (`TASKS.md`, Budgets) is answered; the manager edits it.
 
+#### A2 round 4 (2026-12-11): option C
+
+Pavel picked option C on call-late-salary-choice: a marker in the history entry that tells a choice made from a restart's period apart from a payday change saved earlier (answers.md; "just don't make a full-fledged audit log"). There is no live app, so the stored format changes in place. This amendment replaces the round-1 target ("the salary-first result in every order") and PERIOD-13.6's refusals. The reviewer attacks the table before anything is built.
+
+**The marker: `from_restart: true`, one optional key on a history entry, beside `follows` and `period_id`.**
+- **What it says:** the version starting on that day was saved by a choice counted from a period that a restart began.
+  - For a budget's settings, an archive or an unarchive, the restart is the whole period's or the budget's own.
+  - For a definition or a page order, it is the named period's whole restart.
+- **Who sets it:** the save that creates or changes the entry, on a day its choice names:
+  - the period's start, for "from this period on" and "this period only";
+  - the next period's start, for "from the next period", "this period only"'s restore, "stop at the next period" and "unarchive from the next period".
+- **What never sets it:** a field that `applyFieldChange` copies into a later entry, a write-back that moves an entry to the day it applies from, a tag merge, a repair, demo data. The marker alone never makes a write.
+- **Once set, it is never cleared.** Equality ignores it, as it ignores `follows`, and it is never inherited.
+- **It needs no zone:** whether the period's start is a manual start is synced data, and no day of saving is kept.
+
+**The engine's rule** (PERIOD-13.5 as rebuilt):
+- **When an entry moves:** an entry dated on an expected payday that an early salary replaced moves back to the salary's day only when all three hold:
+  - it has no marker;
+  - no other entry of the same history is saved for a day from the salary's day up to the payday (the round-3 direction);
+  - the salary's day still starts a range.
+- **Otherwise** it lands as on `main`: a start of its own that a restart's range holds goes to the first start after it (rule 4).
+- **An entry with no marker** behaves as row 3.
+
+**Why a flag, not the day of saving:**
+- Row M2 below: a day of saving compared with the restart's date calls a payday change saved before a backdated restart "after the restart". The dialog allows that backdating (`PeriodStartDialog`: any day from the start of the period holding today; earlier with "rewrite history").
+- A day of saving also needs a zone to name "today".
+- Row M3 shows the plain flag is right even when its restart is undone, so the restart's id is not needed either.
+
+**The table.** Shared by every row unless it says otherwise:
+- **The payday month:** the 25th (a weekend moves it to the Friday before), a salary window from 7 days before to 7 days after, October's salary on Fri 23 Oct, Pay food at 300 € from 1 Oct.
+- **C:** 400 € saved "from the next period" on Sat 14 Nov, stored as `25 Nov, follows`, with no marker.
+- **The salary:** S, dated Fri 20 Nov. "First" means it is entered before the restart, on 21 Nov. "Last" means it is entered on 27 Nov, after the restart and the edits.
+- **The restart:** the whole period's.
+- **Entries** are written as `day value [f = follows] [r = from_restart]`.
+
+| # | What is stored | Restart; salary | Expected (the day each entry applies from) |
+|---|---|---|---|
+| 1 | C | Thu 26 Nov; S | C from 20 Nov: 20–25 Nov and the period from 26 Nov at 400 € |
+| 2 | C | none; S | C from 20 Nov |
+| 3 | C | Sun 22 Nov; S | C from 20 Nov: 20–21 Nov and 22 Nov – 24 Dec at 400 € |
+| 4 | C | Wed 18 Nov; S | to the period's end: C from 20 Nov; one full period: 18 Nov – 17 Dec at 300 €, C from 18 Dec |
+| 5 | C | Thu 26 Nov; salary Wed 25 Nov | C from 25 Nov |
+| 6 | C | Sat 28 Nov; salary Fri 27 Nov | C from 27 Nov |
+| 7 | `25 Nov null f` (stop at the next period, saved 14 Nov) | Thu 26 Nov; S | stops from 20 Nov: 20–25 Nov uncounted |
+| 8 | C | Pay food's own, Thu 26 Nov; S | C from 20 Nov |
+| 9 | a page order `25 Nov @payday` (saved 14 Nov) | Thu 26 Nov; S | the order from 20 Nov |
+| P11 | edit on 23 Nov "from this period on": (a) rule Groceries, (b) 350 €. Stored after it: `20 Nov 400 € f` (C written back on the salary's day, no marker), `22 Nov f r` = (a) 400 € Groceries, (b) 350 € | 22 Nov; S first | as built: 20–21 Nov 400 € Food; from 22 Nov (a) 400 € Groceries, (b) 350 € |
+| P10 | the same edit, S unknown. Stored: `22 Nov f r` = (a) 300 € Groceries, (b) 350 €; C = (a) `25 Nov 400 € Groceries f` (the rule copied by `applyFieldChange`), (b) `25 Nov 400 € f` | 22 Nov; S last | `main`'s: C does not move (22 Nov is saved between), so C from 25 Dec. 20–21 Nov 300 € Food; 22 Nov – 24 Dec the edit; from 25 Dec C. Differs from P11, as the round-3 ruling accepts |
+| S5 | (round 2) "this period only" 350 € on 23 Nov, S unknown: `22 Nov 350 € f r`; C untouched (the restore day already held it), no marker | 22 Nov; S last | `main`'s: C from 25 Dec; 22 Nov – 24 Dec 350 €; from 25 Dec 400 € |
+| AR | (round 2) page order "from this period on" on 23 Nov (Treats into Top), payday order waiting: `22 Nov T(A) @payday r`, `25 Nov T(C₀) @payday` (no marker; the edit is written into it) | 22 Nov; S last | `main`'s: the 25 Nov order from 25 Dec; 20–21 Nov the old order; 22 Nov – 24 Dec T(A). No closed period changes and nothing is asked |
+| AR first | the same with S first: the payday order written back on 20 Nov (round 2's store change) | 22 Nov; S first | as built in round 2: 20–21 Nov C₀; from 22 Nov T(C₀); nothing asked |
+| H1 | (round 3) no payday change; "this period only" 350 € on 23 Nov: `22 Nov 350 € f r`, `25 Nov 300 € f r` (the restore the save made) | 22 Nov; S last | `main`'s: 22 Nov – 24 Dec 350 €; from 25 Dec 300 €. With S first: the restore is saved on 25 Dec, the same |
+| H2 | as H1 with the rule (Groceries, then Food back) | 22 Nov; S last | 22 Nov – 24 Dec Groceries; from 25 Dec Food |
+| AR3 | (round 3) no payday order; page order "this period only": `22 Nov T(A) r`, `25 Nov A r` | 22 Nov; S last | `main`'s: T(A) for 22 Nov – 24 Dec; from 25 Dec A |
+| S14 | (round 3) no payday change; 350 € "from the next period" chosen on 23 Nov in the restart's period: `25 Nov 350 € f r` | 22 Nov; S last | `main`'s: 300 € to 24 Dec; 350 € from 25 Dec. Row 3 stores the same without `r` and gets 20 Nov |
+| S14b | C waiting, then 350 € "from the next period" chosen on 23 Nov: the save changes C, so `25 Nov 350 € f r` | 22 Nov; S last | `main`'s: 300 € to 24 Dec; 350 € from 25 Dec |
+| R2 | (round 3) "stop at the next period" chosen on 23 Nov in the restart's period: `25 Nov null f r` | 22 Nov; S last | `main`'s: counts 20–21 Nov and 22 Nov – 24 Dec; stops from 25 Dec |
+| D | a definition "from the next period" chosen on 23 Nov in the restart's period (the 15th's months): `25 Nov f r` | 22 Nov; S last | `main`'s: the new definition from 25 Dec. Without `r`, from 20 Nov (as now) |
+| M1 | S14's entry, and December's salary early on Fri 18 Dec | 22 Nov; S last, December's entered by 28 Dec | yes, it moves to that salary's day: 350 € from 18 Dec (the restart's range now ends on 17 Dec; rule 4's first start after it). A marked entry on 25 Dec (H1 with S first) also lands on 18 Dec, by the nearest start |
+| M2 | C saved on Sun 22 Nov from the period 23 Oct – 24 Nov (no restart yet), so no marker; on 23 Nov a restart dated **21 Nov** | 21 Nov (made on 23 Nov); S last | C from 20 Nov, row 3's answer: the choice was made before the restart existed. A day-of-saving marker (22 Nov > 21 Nov) would give 25 Dec |
+| M3 | S14's entry, the restart then undone | none; S last | C from 20 Nov, as row 2: with no restart a marker changes nothing |
+| M4a | C, restart on the payday itself, no edit | Wed 25 Nov; S | C from 20 Nov: 20–24 Nov and from 25 Nov at 400 € (round 1's call) |
+| M4b | S first; on 26 Nov "from this period on" 350 € in the restart's period: `20 Nov 400 € f` (C written back), `25 Nov 350 € f r` | 25 Nov; S first | 20–24 Nov 400 €; 350 € from 25 Nov (the marker keeps the edit off the salary's day) |
+| M4c | S unknown; the same edit changes C itself (same day): `25 Nov 350 € f r` | 25 Nov; S last | `main`'s: 20–24 Nov 300 €; 350 € from 25 Nov. Differs from M4b, as P10 differs from P11 |
+
+**"This period only"'s restore, written by the app (the r2 ambiguity).** The table needs no separate mark for it:
+- a restore that a save from a restart's period creates carries `r` like the choice (H1, H2, AR3);
+- where the restore day already holds a payday entry, the save leaves that entry untouched and unmarked, and the entry saved for the restart's day keeps it on `main`'s answer (S5);
+- with no restart, an unmarked restore moves to the early salary's day, which is where that period really ends.
+
+Other ambiguities go to D2 and the brainstormer.
+
+**No row is without a right answer.** P10 against P11, and M4c against M4b, differ by the round-3 ruling, which accepts that. Option A's fallback is not needed.
+
+**Writers the marker must pass through unchanged** (each gets a round-trip test in the build):
+1. **The codec** (`src/budgets/history.ts`):
+   - `encode`/`decodeBudgetHistory`: settings, archives and unarchives;
+   - `encode`/`decodePeriodHistory`;
+   - `encode`/`decodeGroupHistory`;
+   - `assembleArrangements` and `disassembleArrangements`: a page order is marked when any places or group version starting that day is, as with `period_id`.
+2. **The column mappers** `historyToColumn` and `historyFromColumn` (`src/db/columnMappers.ts`).
+3. **The three budget repositories** (`src/db/repositories/budgets/`):
+   - `budgets.ts`: create, replace versions, the start move's places, list versions;
+   - `periods.ts`: create, replace versions, list versions;
+   - `groups.ts`: replace and list page orders.
+4. **The tag merge's rule rewrite**, `redirectHistory` (`src/db/tagReferences.ts`, used by `TagsRepository.merge`).
+5. **`repairTags`** (`src/sync/repairTags.ts`, through `redirectTagReferencesByMap`).
+6. **`widenRules` and `keepHistory`** (`src/stores/budgets.ts`, through `periodChange` and the settings edits).
+7. **A1's `pastChangeOf` simulation** (`withEdit` → `withBudgetVersions`, `withPeriodVersions`, `arrangementsAsRead`): it must build the same entries, markers included, as the real write.
+8. **The store's version writers:**
+   - `marked`, where the marker is set;
+   - `settingsWritten`, `periodChange`, `arrangementChange`;
+   - the archive and unarchive writers (`archiveStateOf`);
+   - the start move.
+9. **The engine's readers and write-backs:**
+   - `budgetVersionsOf` and `definitionsOf`;
+   - `effectiveVersions`, `definitionsAsApplied` (`effectiveDefinitions`) and `arrangementsAsApplied`;
+   - `latestSavedKeepingFollows` (`src/budgets/versions.ts`).
+10. **Sync** merges and hashes whole rows, so nothing there handles entries.
+
+**Built in earlier rounds and removed in this one** (the new rule makes them dead or wrong):
+- PERIOD-13.6's refusals, for settings and page orders, with their tests. The rule is marked retired, never deleted.
+- Round 1's `rankedByLanding` and `changedFields`: under the round-3 direction no moved entry passes an entry saved between.
+- Round 2's payday-restart guard: replaced by the marker (M4b).
+- Round 2's page-order clamp: replaced by the round-3 direction.
+- The tests of each.
+
 ### Task A3: Import matching: MATCH-12.14 (a pending line within ±60 s) and MATCH-10.8 (an evidence pair adds without waiting)
 
 Design §8.4 (MATCH-12.14, MATCH-10.8). Slug `p2-import-match`. Model: Opus (a decision table). Needs: nothing (see "Wave 5" on the import session).
