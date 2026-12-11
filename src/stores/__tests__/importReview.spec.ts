@@ -3372,11 +3372,7 @@ describe('useImportStore: the zone a file is read in follows the home zone (TZ-1
         expect(time.effectiveHomeZone).toBe('America/New_York')
         const later = await dropAnswered('later.csv', ...TWO, LATER)
         expect(zoneOfFile('later.csv')).toEqual({ zone: TBILISI, source: 'overlap' })
-        expect([0, 1, 2].map((i) => lineOf(refOf(later, i)).group)).toEqual([
-          'seen',
-          'seen',
-          'new',
-        ])
+        expect([0, 1, 2].map((i) => lineOf(refOf(later, i)).group)).toEqual(['seen', 'seen', 'new'])
         expect((await store.importSelected()).created).toBe(1)
         await syncB()
         await syncA()
@@ -3385,7 +3381,11 @@ describe('useImportStore: the zone a file is read in follows the home zone (TZ-1
         expect(await amountsIn(other)).toEqual([100, 310, 420])
         expect(await amountsIn(w)).toEqual([100, 310, 420])
       } finally {
-        store.$dispose()
+        // B's stores go first, and their background reads settle, before its databases close.
+        for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()]) {
+          s.$dispose()
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10))
         fill(w)
         await closeWorld(other)
       }
