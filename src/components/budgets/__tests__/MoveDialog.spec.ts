@@ -97,6 +97,17 @@ describe('MoveDialog', () => {
     expect(await moves()).toHaveLength(1)
   })
 
+  it('PILE-07.4 the amount field points at the note by aria-describedby, and at no id that is not there', async () => {
+    await open()
+    const field = () => document.getElementById('move-amount')!
+    expect(field().getAttribute('aria-describedby')).toBeNull()
+    await type('move-amount', '500')
+    await choose('move-to', 'Travel')
+    const id = field().getAttribute('aria-describedby')
+    expect(id).toBe('move-amount-warning')
+    expect(document.getElementById(id!)).toBe(note())
+  })
+
   it("PILE-07.4 the note's amount hides with Hide amounts", async () => {
     useLayoutStore().hideAmounts = true
     await open()

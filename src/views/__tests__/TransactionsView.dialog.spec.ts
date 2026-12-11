@@ -21,6 +21,8 @@ import {
   TransactionsRepository,
   type TransactionCreateInput,
 } from '@/db/repositories/TransactionsRepository'
+import type { BudgetMoveInput } from '@/budgets/repository'
+import { SqliteBudgetMovesRepository } from '@/db/repositories/budgets/moves'
 import { newShortId, type ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
@@ -1353,6 +1355,45 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(toasts()).toHaveLength(0)
     })
 
+    it('PILE-08.9 TXN-13.8 two spread purchases deleted in the dialog: each Undo brings back only its own spread', async () => {
+      const a = await savedExpense('2026-10-03')
+      const b = await savedExpense('2026-10-02')
+      await savedExpense('2026-10-01')
+      await db.run(
+        'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+        ['bgt000000001', 'Home', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'],
+      )
+      const moves = new SqliteBudgetMovesRepository(db, () => new Date())
+      const spreadOf = (spread_of: UUID): BudgetMoveInput => ({
+        made_on: '2026-10-03',
+        from_budget_id: 'bgt000000001' as ShortId,
+        from_date: '2026-11-03',
+        to_budget_id: 'bgt000000001' as ShortId,
+        to_date: '2026-10-03',
+        amount: moneyAmount(500, 2, 'EUR'),
+        note: 'Spread: groceries',
+        spread_of,
+      })
+      const forA = await moves.create([spreadOf(a), spreadOf(a)])
+      const forB = await moves.create([spreadOf(b)])
+      const live = async () => (await moves.list()).map((m) => m.id).sort()
+      await mountView()
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await deleteRow(a)
+      await pass(6000)
+      await deleteRow(b)
+      expect(toasts()).toHaveLength(2)
+      expect(await live()).toEqual([])
+
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(a))
+      expect(await live()).toEqual(forA.map((m) => m.id).sort())
+
+      undoIn(toasts()[0]!).click()
+      await settleUntil(() => rowIds().includes(b))
+      expect(await live()).toEqual([...forA, ...forB].map((m) => m.id).sort())
+    })
+
     it('TXN-13.8 a transaction deleted, then a correction: each Undo restores its own kind', async () => {
       const t = await savedExpense('2026-10-02')
       const c = await correctionsRepo.create({
@@ -1407,7 +1448,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(toasts()).toHaveLength(0)
     })
 
-    it("TXN-13.8 deleting a row again while its toast shows drops the old toast and adds the new one at the end", async () => {
+    it('TXN-13.8 deleting a row again while its toast shows drops the old toast and adds the new one at the end', async () => {
       const { a, b } = await threeRows(true)
       // The dialog tells the page that A was deleted again (as after an Undo another tab undid, then
       // a new delete): A's toast (4 s left) goes and a new one with 10 s comes after B's.
@@ -1456,12 +1497,13 @@ describe('TransactionsView: the dialog in the URL', () => {
       dialog.vm.$emit('deleted', a)
       await settle()
       expect(document.querySelectorAll(`[data-undo="${a}"]`)).toHaveLength(1)
-      expect(
-        toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo')),
-      ).toEqual([b, a])
+      expect(toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo'))).toEqual([
+        b,
+        a,
+      ])
     })
 
-    it("TXN-13.8 a toast stays while its own Undo runs, though a re-read of the list arrives meanwhile", async () => {
+    it('TXN-13.8 a toast stays while its own Undo runs, though a re-read of the list arrives meanwhile', async () => {
       const { a, b } = await threeRows(true)
       const store = useTransactionsStore(pinia)
       const real = store.restore.bind(store)
@@ -1478,7 +1520,10 @@ describe('TransactionsView: the dialog in the URL', () => {
       await settle()
       await settle()
       // The re-read found the row live: its toast stays, since its own Undo is still running.
-      expect(toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo'))).toEqual([a, b])
+      expect(toasts().map((t) => t.closest('[data-undo]')!.getAttribute('data-undo'))).toEqual([
+        a,
+        b,
+      ])
       release()
       await settleUntil(() => toasts().length === 1)
       spy.mockRestore()
@@ -1493,7 +1538,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(toasts().every((t) => t.classList.contains('w-full'))).toBe(true)
     })
 
-    it("TXN-13.8 a row another tab brought back loses its toast on the re-read, and the other toasts stay", async () => {
+    it('TXN-13.8 a row another tab brought back loses its toast on the re-read, and the other toasts stay', async () => {
       const { a, b, stays } = await threeRows(true)
       // Another tab's merge restores A: the list re-reads (`markChanged`), and Undo would do nothing.
       await transactionsRepo.restore(a)

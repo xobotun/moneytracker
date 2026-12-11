@@ -59,6 +59,7 @@ import {
   type Nearby,
 } from '@/transactions/placeMatch'
 import type { TransactionKind } from '@/transactions/rowModel'
+import { sameAmount } from '@/transactions/draftAmounts'
 import { useDayRates } from './useDayRates'
 
 /** What the dialog shows: a new transaction of a kind, a saved one, or a line of the import's review (page plan, Task P6). */
@@ -123,6 +124,8 @@ export interface TransactionDialog {
   resolved: ComputedRef<ResolvedDraft | null>
   /** The saved row an edit draft came from. */
   stored: Ref<Transaction | null>
+  /** The note about a changed amount of a spread purchase (PILE-08.9); null when there is none to give. */
+  spreadNote: ComputedRef<string | null>
   loadError: Ref<string | null>
   saving: Ref<boolean>
   /** Why the last Save (or Delete) was refused; cleared by the next one and by a kind switch. */
@@ -214,11 +217,23 @@ export function useTransactionDialog(
   // Drafts are immutable: shallow refs, replaced on every change.
   const draft = shallowRef<TransactionDraft | null>(null)
   const stored = shallowRef<Transaction | null>(null)
+  /** The budgets the stored purchase is spread in, read when an edit opens (PILE-08.9). */
+  const spreadBudgets = shallowRef<readonly string[]>([])
   /** An imported line's draft as it opened (or as the import last held it): what discarding compares with. */
   const opened = shallowRef<TransactionDraft | null>(null)
   const loadError = ref<string | null>(null)
   const saving = ref(false)
   const saveError = ref<string | null>(null)
+
+  /** The budgets the purchase is spread in; a failed read gives none (the note is only a hint). */
+  async function spreadBudgetsOf(id: UUID): Promise<string[]> {
+    try {
+      return await transactions.spreadBudgetNames(id)
+    } catch (e) {
+      console.warn('Could not read the budgets this purchase is spread in.', e)
+      return []
+    }
+  }
 
   // --- one opening ---------------------------------------------------------------------------
 
@@ -316,6 +331,7 @@ export function useTransactionDialog(
     const at = ++opening
     draft.value = null
     stored.value = null
+    spreadBudgets.value = []
     loadError.value = null
     saveError.value = null
     opened.value = null
@@ -355,6 +371,8 @@ export function useTransactionDialog(
           return
         }
         stored.value = row
+        spreadBudgets.value = await spreadBudgetsOf(row.id)
+        if (at !== opening) return
         first = draftFromInput(row)
       } else {
         first = newDraft(next.kind, now)
@@ -482,6 +500,25 @@ export function useTransactionDialog(
       return opened.value === null ? false : !sameDraft(draft.value, opened.value)
     }
     return draftHasChanges(draft.value, resolved.value, stored.value)
+  })
+
+  /**
+   * The note under an edit whose amount differs from the saved one while the purchase is spread
+   * in a budget (PILE-08.9): the moves keep their old amounts, so the spread no longer fits. Not
+   * for any other change.
+   */
+  const spreadNote = computed(() => {
+    const row = stored.value
+    const r = resolved.value
+    if (row === null || r === null || draft.value?.mode !== 'edit') return null
+    if (spreadBudgets.value.length === 0) return null
+    const from = r.amount.from.value
+    const to = r.amount.to.value
+    if (sameAmount(from, row.amount__from) && sameAmount(to, row.amount__to)) return null
+    const names = spreadBudgets.value.join(' and ')
+    return spreadBudgets.value.length === 1
+      ? `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on ${names}'s page.`
+      : `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on each of their pages.`
   })
 
   // --- editing -------------------------------------------------------------------------------
@@ -632,6 +669,7 @@ export function useTransactionDialog(
     change,
     createTag,
     hasChanges,
+    spreadNote,
     save,
     remove,
     keep,

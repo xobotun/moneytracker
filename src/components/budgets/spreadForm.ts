@@ -16,9 +16,10 @@ export function spreadPurchase(row: CountedRow): number | null {
  * few later periods as the limit allows (`spreadPlan`). The room is what is
  * available less what the other rows already use: `available − (by_end −
  * purchase)`; with no number for by the end, nothing else is taken as used.
- * Empty without a rate, a shown period or a limit.
+ * Empty without a rate, a shown period or a limit. `alreadyBorrowed` is what the purchase's
+ * earlier spread moved into this period (a redo, PILE-08.9): it is not room the budget has.
  */
-export function spreadPrefill(view: BudgetView, row: CountedRow): number[] {
+export function spreadPrefill(view: BudgetView, row: CountedRow, alreadyBorrowed = 0): number[] {
   const purchase = spreadPurchase(row)
   const shown = view.shown
   const limit = shown?.settings.limit
@@ -27,7 +28,7 @@ export function spreadPrefill(view: BudgetView, row: CountedRow): number[] {
   const others = (shown.by_end.value ?? purchase) - purchase
   return spreadPlan(
     purchase,
-    shown.ledger.available - others,
+    shown.ledger.available - alreadyBorrowed - others,
     limit.value / 10 ** limit.scale,
     decimals,
   )

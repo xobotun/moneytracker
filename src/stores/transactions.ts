@@ -46,6 +46,11 @@ export const useTransactionsStore = defineStore('transactions', () => {
     return getTransactionsRepository().findById(id)
   }
 
+  /** The names of the budgets the purchase `id` is spread in (none for most): the dialog's note on an amount change. */
+  function spreadBudgetNames(id: UUID): Promise<string[]> {
+    return getTransactionsRepository().spreadBudgetNames(id)
+  }
+
   /**
    * Re-reads what a landed write changed, then tells the list. A re-read that
    * fails is logged, not thrown: the row is written, and a caller told
@@ -141,6 +146,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     markChanged,
     wroteMany,
     find,
+    spreadBudgetNames,
     create,
     update,
     remove,

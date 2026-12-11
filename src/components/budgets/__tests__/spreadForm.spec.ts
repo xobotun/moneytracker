@@ -59,7 +59,7 @@ describe('spreadForm', () => {
     expect(hasLaterPeriod(monthly, '2027-01-10')).toBe(false)
   })
 
-  it("sharePeriods gives the purchase's period, then each next", () => {
+  it("PILE-08.10 sharePeriods gives the purchase's period, then each next", () => {
     expect(sharePeriods(monthly, '2026-11-10', 3)).toEqual(MONTHS)
     expect(sharePeriods(monthly, '2027-01-10', 3)).toEqual([MONTHS[2], undefined, undefined])
   })

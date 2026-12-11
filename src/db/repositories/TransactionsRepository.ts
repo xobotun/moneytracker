@@ -341,13 +341,21 @@ function assertCreateRules(tx: SqlExecutor, input: TransactionCreateInput): Prom
   )
 }
 
-/** Soft-deletes the transaction `id` at `now`. */
+/**
+ * Soft-deletes the transaction `id` at `now`, and with it the live budget moves of its spread
+ * (`spread_of` = `id`, PILE-08.9) with the same stamp, so `restore` can tell them from a move
+ * deleted by hand. The one path of every transaction delete.
+ */
 async function softDeleteRow(tx: SqlExecutor, id: UUID, now: string): Promise<void> {
   await tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
     now,
     now,
     id,
   ])
+  await tx.run(
+    'UPDATE budget_moves SET deleted_at_utc = ?, updated_at_utc = ? WHERE spread_of = ? AND deleted_at_utc IS NULL',
+    [now, now, id],
+  )
 }
 
 /** The accounts the stored row `id` has a leg on (none when there is no such row). */
@@ -971,6 +979,21 @@ export class TransactionsRepository {
     })
   }
 
+  /**
+   * The names of the budgets the purchase `id` has a live spread in (PILE-08.9), by name: the
+   * dialog's note about an amount change. Empty for a purchase that was never spread.
+   */
+  async spreadBudgetNames(id: UUID): Promise<string[]> {
+    const rows = await this.db.exec<{ name: string }>(
+      `SELECT DISTINCT b.name AS name
+       FROM budget_moves m JOIN budgets b ON b.id = m.budget_id__to
+       WHERE m.spread_of = ? AND m.deleted_at_utc IS NULL AND b.deleted_at_utc IS NULL
+       ORDER BY b.name`,
+      [id],
+    )
+    return rows.map((r) => r.name)
+  }
+
   async softDelete(id: UUID): Promise<void> {
     const now = instantToColumn(new Date())
     await this.writeRefreshingCaches(id, now, (tx) => softDeleteRow(tx, id, now))
@@ -1030,10 +1053,16 @@ export class TransactionsRepository {
         [id],
       )
       if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
-      if (rows[0]!.deleted_at_utc === null) return
+      const deletedAt = rows[0]!.deleted_at_utc
+      if (deletedAt === null) return
       await tx.run(
         'UPDATE transactions SET deleted_at_utc = NULL, updated_at_utc = ? WHERE id = ?',
         [now, id],
+      )
+      // The spread's moves that went with the delete (same stamp); one deleted by hand earlier stays so.
+      await tx.run(
+        'UPDATE budget_moves SET deleted_at_utc = NULL, updated_at_utc = ? WHERE spread_of = ? AND deleted_at_utc = ?',
+        [now, id, deletedAt],
       )
     })
   }

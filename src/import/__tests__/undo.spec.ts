@@ -6,6 +6,8 @@ import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { summaryOf } from '@/db/repositories/ImportStagingRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
+import type { BudgetMoveInput } from '@/budgets/repository'
+import { SqliteBudgetMovesRepository } from '@/db/repositories/budgets/moves'
 import { writeCommit, type CommitScope } from '../commit'
 import { leavingRefs, leftAs, planCommit } from '../commitPlan'
 import { buildReview, tickedRefs } from '../review'
@@ -389,6 +391,46 @@ describe('undoImport', () => {
     ).toEqual(ids)
     expect((await allLines(w)).map((l) => l.id).sort()).toEqual(lineIds)
     expect((await logOf(lineIds[0]!)).records.map((r) => r.undone_at)).toEqual([UNDONE, undefined])
+  })
+
+  it('PILE-08.9 undo of an Import that wrote a purchase later spread takes the spread along, and importing again leaves it deleted', async () => {
+    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')])
+    const first = await importAt(IMPORTED)
+    const [created] = createdBy(first.units)
+    await w.db.run(
+      'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+      ['bgt000000001', 'Home', IMPORTED, IMPORTED],
+    )
+    const moves = new SqliteBudgetMovesRepository(w.db, () => new Date('2026-11-20T10:02:00.000Z'))
+    const input = (spread_of: UUID | null): BudgetMoveInput => ({
+      made_on: '2026-11-07',
+      from_budget_id: 'bgt000000001' as ShortId,
+      from_date: '2026-12-07',
+      to_budget_id: 'bgt000000001' as ShortId,
+      to_date: '2026-11-07',
+      amount: eur(300),
+      note: 'Spread: corner shop',
+      spread_of,
+    })
+    const [spreadMove] = await moves.create([input(created!)])
+    const [byHand] = await moves.create([input(null)])
+    // Spreading writes no transaction row, so the Undo is still offered.
+    expect(await undoBlockedIn(w.db, summaryOf((await w.staging.lastCommit())!))).toBeNull()
+
+    await undoImport(w.deps, IMPORTED, UNDONE)
+
+    expect((await moves.list()).map((m) => m.id)).toEqual([byHand!.id])
+    expect(
+      (
+        await w.db.exec('SELECT deleted_at_utc FROM budget_moves WHERE id = ?', [spreadMove!.id])
+      )[0],
+    ).toEqual({ deleted_at_utc: UNDONE })
+
+    // The same import again revives the purchase, not its spread: a revive is no Undo.
+    const again = await importAt('2026-11-20T10:10:00.000Z')
+    expect(createdBy(again.units)).toEqual([created])
+    expect(await w.transactions.findById(created!)).not.toBeNull()
+    expect((await moves.list()).map((m) => m.id)).toEqual([byHand!.id])
   })
 
   it('an Undo whose batch throws undoes nothing', async () => {

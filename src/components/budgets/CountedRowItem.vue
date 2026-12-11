@@ -22,7 +22,7 @@ import { missingRateNote } from './gaugeModel'
  * budget counts differs from the one the row shows (a part, a refund's sign, another currency).
  * The whole row opens the transaction dialog (`open`). Its actions (`RowAction`s, inside the
  * row on a PC, behind ⋯ on a phone): leave it out of the budget, count it again, back to the
- * rule, count it in (a kept-out row: `force`), and spread it over periods (`spread`).
+ * rule, count it in (a kept-out row: `force`), and spread it over periods, or redo its spread (`spread`).
  */
 const props = defineProps<{
   row: CountedRow
@@ -31,6 +31,8 @@ const props = defineProps<{
   currency: string
   /** The budget has a later period after this row's own to borrow from (`hasLaterPeriod`). */
   canSpread: boolean
+  /** The purchase already has a spread in this budget: its action is "Redo the spread…" (PILE-08.9). */
+  spreadDone?: boolean
   why: Why
   today: string
   now: Date
@@ -132,14 +134,25 @@ const actions = computed<RowAction[]>(() => {
     })
   }
   if (spreadable.value) {
-    out.push({
-      key: 'spread',
-      label: 'Spread over periods…',
-      short: 'Spread',
-      icon: 'pi pi-calendar',
-      ariaLabel: `Spread ${name} over periods…`,
-      run: () => emit('spread'),
-    })
+    out.push(
+      props.spreadDone
+        ? {
+            key: 'spread',
+            label: 'Redo the spread…',
+            short: 'Redo spread',
+            icon: 'pi pi-calendar',
+            ariaLabel: `Redo the spread of ${name}…`,
+            run: () => emit('spread'),
+          }
+        : {
+            key: 'spread',
+            label: 'Spread over periods…',
+            short: 'Spread',
+            icon: 'pi pi-calendar',
+            ariaLabel: `Spread ${name} over periods…`,
+            run: () => emit('spread'),
+          },
+    )
   }
   return out
 })

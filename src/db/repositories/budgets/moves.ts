@@ -1,5 +1,6 @@
 import type { Database } from '../../Database'
 import type { BudgetMove } from '../../types'
+import type { ShortId } from '../../shortId'
 import { newId, type UUID } from '../../uuid'
 import {
   instantFromColumn,
@@ -103,6 +104,22 @@ export class SqliteBudgetMovesRepository implements BudgetMovesRepository {
   }
 
   async create(inputs: readonly BudgetMoveInput[]): Promise<BudgetMove[]> {
+    return this.write(null, inputs)
+  }
+
+  async replaceSpread(
+    transactionId: UUID,
+    budgetId: ShortId,
+    inputs: readonly BudgetMoveInput[],
+  ): Promise<BudgetMove[]> {
+    return this.write({ transactionId, budgetId }, inputs)
+  }
+
+  /** Soft-deletes the live moves `replacing` names (a purchase's spread in a budget), then inserts `inputs`: one database transaction. */
+  private async write(
+    replacing: { transactionId: UUID; budgetId: ShortId } | null,
+    inputs: readonly BudgetMoveInput[],
+  ): Promise<BudgetMove[]> {
     const stamp = this.stamp()
     const rows = inputs.map(
       (input): MoveRow => ({
@@ -114,6 +131,13 @@ export class SqliteBudgetMovesRepository implements BudgetMovesRepository {
       }),
     )
     await this.db.transaction(async (tx) => {
+      if (replacing !== null) {
+        await tx.run(
+          `UPDATE budget_moves SET deleted_at_utc = ?, updated_at_utc = ?
+           WHERE spread_of = ? AND budget_id__to = ? AND deleted_at_utc IS NULL`,
+          [stamp, stamp, replacing.transactionId, replacing.budgetId],
+        )
+      }
       for (const row of rows) {
         await tx.run(
           `INSERT INTO budget_moves (id, ${MOVE_COLUMNS.join(', ')}, created_at_utc, updated_at_utc)

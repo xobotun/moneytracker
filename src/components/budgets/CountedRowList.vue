@@ -39,6 +39,8 @@ const props = defineProps<{
   order: TransactionListOrder
   /** Makes the day headings' ids unique when a page has several lists. */
   idPrefix: string
+  /** The purchases that have a spread in this budget: their row offers "Redo the spread…". */
+  spreadIds?: ReadonlySet<UUID>
 }>()
 const emit = defineEmits<{
   open: [id: UUID]
@@ -47,6 +49,16 @@ const emit = defineEmits<{
 }>()
 
 const layout = useLayoutStore()
+/** Whether each counting day's period has a later one to spread into: worked out once per list render, not per row. */
+const canSpreadOn = computed(
+  () =>
+    new Map(
+      [...new Set(props.rows.map((r) => r.row.counting_date))].map((day) => [
+        day,
+        hasLaterPeriod(props.periodsOf, day),
+      ]),
+    ),
+)
 /** The actions track and which of the two forms of the actions shows, by the list's width (literal classes: Tailwind reads them here). */
 const ACTIONS_TRACK =
   '[--txn-actions:2.5rem] [&_[data-row-actions-inline]]:hidden [&_[data-row-actions-collapsed]]:block @5xl:[--txn-actions:15rem] @5xl:[&_[data-row-actions-inline]]:flex @5xl:[&_[data-row-actions-collapsed]]:hidden'
@@ -99,7 +111,8 @@ const days = computed(() =>
           :row="r.row"
           :transaction="r.t"
           :currency="currency"
-          :can-spread="hasLaterPeriod(periodsOf, r.row.counting_date)"
+          :can-spread="canSpreadOn.get(r.row.counting_date) ?? false"
+          :spread-done="spreadIds?.has(r.row.transaction_id) ?? false"
           :why="r.why"
           :today="today"
           :now="now"
