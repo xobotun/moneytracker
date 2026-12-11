@@ -1272,6 +1272,7 @@ The dialog's new tests go in `WhenField.spec.ts` and the journey. `TransactionDi
 - `zoneCounts` groups all live transactions on each picker open; there is no index on `transaction_at_zone`, and corrections' `corrected_at_zone` is left out. Read it once per dialog open; whether corrections count is the builder's call, noted in the report (from scan-p2 M15)
 - S1 review M5 — `setHomeZone` stores a zone name as typed (`asia/tokyo`, `+05:00` pass `isUsableZone`): store the canonical name (`new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone`); and M2 — Settings' summary for `{none, uploaded: true}` (SettingsView.vue:93) says "already in sync, nothing to do": use S1's replacement line (from S1 review r1)
 - S1's M2 replacement lines (SYNC-03.3, the scenarios doc's line 24, Settings' `{none, uploaded: true}` summary) are corrected in reports/p2-S1-review-r2.md (M2′: the two exceptions, and a branch on `uploaded` that fits "Synced at {time}: {label}."): use that wording, not p2-S1-impl.md's (from S1 review r2)
+- Z1 review M5 and M6 — the time-settings store stays stale after a seed whose upload failed (re-read after a failed upload), and the import UI keeps two zone readers: Z2 re-reads after a failed upload and uses one reader for Settings' home-zone control and the picker (from Z1 review r1)
 
 ## Wave 8
 
@@ -1357,6 +1358,7 @@ Modify: `CLAUDE.md`, `docs/plans/2026-12-10-stories-build-design.md`, `docs/plan
 - A2's M1 and M2 — design §6.4's last sentence and docs/stories/budgets.md:367 ("an early-salary restart's effect on a saved payday change is parked") state the old rule: use the replacement text in reports/p2-A2-impl.md's Docs facts after A2's fix round (from A2 review r1)
 - N5 makes GAUGE-02.7 (docs/stories/budget-gauges.md) incomplete: add "A Keep refused on a name clash at the new parent saves nothing, the flag included." (from N5's report)
 - A2's history marker changes `HistoryEntry` (src/budgets/history.ts): the budgets data design §2 and CLAUDE.md "Budgets" (the cumulative JSON history) must name the new field and what writes it (from A2 round 4)
+- A6's post-merge repair (`repairMoves`: live moves of a deleted purchase are soft-deleted, stamped from the purchase's delete) joins CLAUDE.md "Sync tables" (the repairs run after every table merge) and the sync scenarios doc's "Tag repairs" section, or a new "Budget repairs" heading (from A6 test-writer finding)
 
 ---
 
