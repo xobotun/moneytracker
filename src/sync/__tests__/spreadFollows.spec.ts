@@ -8,8 +8,8 @@ import { openAccount, part, record } from './cornerCases/fixtures'
 
 // PILE-08.9 over two devices (the real orchestrator): a purchase deleted on one device while
 // the other, offline, redoes its spread. Whatever the order of the syncs, the devices must end
-// with the same rows. Rows 13 and 14 of the A6 brief name the limits: the delete wins over a
-// later edit (the sync rule), and a move written offline stays live.
+// with the same rows. The delete wins over a later edit (the sync rule), and `repairMoves` removes
+// a move written offline for a purchase that is deleted.
 
 const AUG_25 = '2026-08-25'
 const NAME = { colour: null, icon: null }
@@ -151,9 +151,16 @@ describe.each(['memory', 'github'] as const)(
         await device.sync()
       }
       expect(await liveMoves(b)).toEqual([])
-      at(minute(t))
-      await b.transactions.restore(sofa)
+      // Undo is offered on the device that deleted.
+      at(minute(t++))
+      await a.transactions.restore(sofa)
+      for (const device of [a, b, a, b]) {
+        at(minute(t++))
+        await device.sync()
+      }
+      expect(await liveMoves(a)).toHaveLength(3)
       expect(await liveMoves(b)).toHaveLength(3)
+      expect(await danglingMoves(b)).toEqual([])
     })
   },
 )

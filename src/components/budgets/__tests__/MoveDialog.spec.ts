@@ -97,7 +97,7 @@ describe('MoveDialog', () => {
     expect(await moves()).toHaveLength(1)
   })
 
-  it('PILE-08.9 the amount field points at the note by aria-describedby, and at no id that is not there', async () => {
+  it('PILE-07.4 the amount field points at the note by aria-describedby, and at no id that is not there', async () => {
     await open()
     const field = () => document.getElementById('move-amount')!
     expect(field().getAttribute('aria-describedby')).toBeNull()

@@ -540,15 +540,24 @@ describe('TransactionsRepository: bulk writes', () => {
         expect(await new SqliteBudgetMovesRepository(remote, () => new Date()).list()).toEqual([])
       })
 
-      it('PILE-08.9 a spread made offline on a purchase another device deleted stays live (a limit)', async () => {
+      it('PILE-08.9 a spread made offline on a purchase another device deleted is removed by the merge, stamped with the purchase', async () => {
         await repo.softDelete('txn-1' as UUID)
         await addMove(remote, 'mv-b', '2026-11-16T08:00:00.000Z')
         await mergeDatabases(remote, db, cutoffDetector(CUTOFF))
-        const live = await new SqliteBudgetMovesRepository(remote, () => new Date()).list()
-        expect(live.map((m) => m.id)).toEqual(['mv-b'])
+        expect(await new SqliteBudgetMovesRepository(remote, () => new Date()).list()).toEqual([])
+        const [txn] = await remote.exec<{ deleted_at_utc: string }>(
+          'SELECT deleted_at_utc FROM transactions WHERE id = ?',
+          ['txn-1'],
+        )
+        expect(txn!.deleted_at_utc).toEqual(expect.any(String))
         expect(
-          (await remote.exec('SELECT deleted_at_utc FROM transactions WHERE id = ?', ['txn-1']))[0],
-        ).toMatchObject({ deleted_at_utc: expect.any(String) })
+          (
+            await remote.exec(
+              'SELECT deleted_at_utc, updated_at_utc FROM budget_moves WHERE id = ?',
+              ['mv-b'],
+            )
+          )[0],
+        ).toEqual({ deleted_at_utc: txn!.deleted_at_utc, updated_at_utc: txn!.deleted_at_utc })
       })
 
       it('PILE-08.9 a later edit on another device does not bring the purchase back: the delete wins and the moves stay deleted', async () => {

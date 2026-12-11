@@ -853,6 +853,8 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         <p
           v-if="spreadNote"
           data-spread-note
+          role="status"
+          aria-live="polite"
           class="mb-2 text-sm text-amber-700 dark:text-amber-400"
         >
           {{ spreadNote }}

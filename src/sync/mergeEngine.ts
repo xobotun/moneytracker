@@ -116,8 +116,10 @@ export async function mergeTable(
 /**
  * Reconcile every domain table from `remote` into `local` (algorithm steps
  * 6–7), then repair the tags (`repairTags`) and restore the accounts another
- * device used unseen by the deleting one (`repairAccounts`); their
- * `loop-undone` and `delete-undone` conflicts are returned with the merge's.
+ * device used unseen by the deleting one (`repairAccounts`), then delete the
+ * spread moves of a deleted purchase (`repairMoves`); the tag and account
+ * repairs' `loop-undone` and `delete-undone` conflicts are returned with the
+ * merge's.
  * Tables are merged parents-before-children, and all writes run inside one
  * transaction so a crash or failure cannot leave a half-merged database.
  * Foreign keys are checked when it commits.
