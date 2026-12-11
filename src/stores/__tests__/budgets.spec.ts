@@ -691,6 +691,28 @@ describe('useBudgetsStore', () => {
       expect(store.spreadMovesOf(sofaBudget, sofa.id)).toHaveLength(2)
     })
 
+    it("PILE-08.9 a purchase spread in two budgets: redoing one budget's spread leaves the other's moves alone", async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      const second = (
+        await store.createBudget(
+          { name: 'Living room', ...NAME },
+          food700({ rule: tagRule(furniture), limit: EUR(250) }),
+          '2026-10-01',
+        )
+      ).id
+      await vi.waitFor(() => expect(store.view(second)?.shown?.spent.value).toBe(500))
+      await store.spread(second, sofa, [250, 250])
+      const ofSecond = store.spreadMovesOf(second, sofa.id).map((m) => m.id)
+      expect(ofSecond).toHaveLength(1)
+      expect(store.spreadMovesOf(sofaBudget, sofa.id)).toHaveLength(2)
+
+      await store.spread(sofaBudget, sofa, [250, 250], true)
+
+      expect(store.spreadMovesOf(second, sofa.id).map((m) => m.id)).toEqual(ofSecond)
+      expect(store.spreadMovesOf(sofaBudget, sofa.id)).toHaveLength(1)
+      expect(store.spreadMovesOf(sofaBudget, sofa.id)[0]!.amount).toEqual(EUR(250))
+    })
+
     it('PILE-08.9 redoing the spread replaces the moves in one write', async () => {
       const { sofaBudget, sofa } = await spreadSofa()
       const old = store.moves.map((m) => m.id)
@@ -1978,50 +2000,54 @@ describe('useBudgetsStore', () => {
     describe.each([
       ['sorts first', 'a0000000000a'],
       ['sorts last', 'z0000000000z'],
-    ])("BUDGET-05.9 a start moved earlier in a group that counts once (Groceries' id %s)", (_, groceriesId) => {
-      const groceries = groceriesId as ShortId
-      const sibling = 'm0000000000m' as ShortId
+    ])(
+      "BUDGET-05.9 a start moved earlier in a group that counts once (Groceries' id %s)",
+      (_, groceriesId) => {
+        const groceries = groceriesId as ShortId
+        const sibling = 'm0000000000m' as ShortId
 
-      /** Groceries, monthly from 10 Nov, and Weekly food, under the ids chosen. */
-      async function withIds() {
-        const made = (await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-10'))
-          .id
-        await db.run('UPDATE budgets SET id = ? WHERE id = ?', [groceries, made])
-        await db.run('UPDATE budgets SET id = ? WHERE id = ?', [sibling, weekly])
-        weekly = sibling
-        await store.load()
-      }
-      const once = (ids: ShortId[]): Arrangement => ({
-        groups: [
-          group(top, 'shared', { kind: 'keep_out_all' }, []),
-          group(below, 'once', { kind: 'shared' }, ids),
-        ],
-        ungrouped: [],
-      })
+        /** Groceries, monthly from 10 Nov, and Weekly food, under the ids chosen. */
+        async function withIds() {
+          const made = (
+            await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-10')
+          ).id
+          await db.run('UPDATE budgets SET id = ? WHERE id = ?', [groceries, made])
+          await db.run('UPDATE budgets SET id = ? WHERE id = ?', [sibling, weekly])
+          weekly = sibling
+          await store.load()
+        }
+        const once = (ids: ShortId[]): Arrangement => ({
+          groups: [
+            group(top, 'shared', { kind: 'keep_out_all' }, []),
+            group(below, 'once', { kind: 'shared' }, ids),
+          ],
+          ungrouped: [],
+        })
 
-      it('BUDGET-05.9 placed above its sibling for all history: lists the closed week, as the write changes it', async () => {
-        await withIds()
-        await store.arrange(() => once([groceries, sibling]), 'all_history', nov(), month)
-        const impacts = await listedThenWritten(
-          { kind: 'start', id: groceries, from: '2026-11-01', scope: 'from_this' },
-          () => store.setStart(groceries, '2026-11-01'),
-          ['Groceries'],
-        )
-        expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
-      })
+        it('BUDGET-05.9 placed above its sibling for all history: lists the closed week, as the write changes it', async () => {
+          await withIds()
+          await store.arrange(() => once([groceries, sibling]), 'all_history', nov(), month)
+          const impacts = await listedThenWritten(
+            { kind: 'start', id: groceries, from: '2026-11-01', scope: 'from_this' },
+            () => store.setStart(groceries, '2026-11-01'),
+            ['Groceries'],
+          )
+          expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+        })
 
-      it('BUDGET-05.9 put above its sibling by a reorder from this period on: lists the closed week, as the write changes it', async () => {
-        await withIds()
-        await store.arrange(() => once([sibling]), 'all_history', nov(), month)
-        await store.arrange(() => once([groceries, sibling]), 'from_this', nov(), month)
-        const impacts = await listedThenWritten(
-          { kind: 'start', id: groceries, from: '2026-11-01', scope: 'from_this' },
-          () => store.setStart(groceries, '2026-11-01'),
-          ['Groceries'],
-        )
-        expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
-      })
-    })
+        it('BUDGET-05.9 put above its sibling by a reorder from this period on: lists the closed week, as the write changes it', async () => {
+          await withIds()
+          await store.arrange(() => once([sibling]), 'all_history', nov(), month)
+          await store.arrange(() => once([groceries, sibling]), 'from_this', nov(), month)
+          const impacts = await listedThenWritten(
+            { kind: 'start', id: groceries, from: '2026-11-01', scope: 'from_this' },
+            () => store.setStart(groceries, '2026-11-01'),
+            ['Groceries'],
+          )
+          expect(listed(impacts)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+        })
+      },
+    )
 
     it('BUDGET-05.9 a start moved earlier that changes no closed period below lists nothing (row 3)', async () => {
       const groceries = await inTop('Groceries', '2026-11-10')

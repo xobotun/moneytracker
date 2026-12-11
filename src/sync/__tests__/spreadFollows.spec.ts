@@ -14,89 +14,96 @@ import { openAccount, part, record } from './cornerCases/fixtures'
 const AUG_25 = '2026-08-25'
 const NAME = { colour: null, icon: null }
 
-describe.each(['memory', 'github'] as const)('a purchase and its spread synced through %s', (kind) => {
-  let world: World
-  let a: Device
-  let b: Device
-  let food: ShortId
-  let sofa: UUID
-  let first: UUID[]
+describe.each(['memory', 'github'] as const)(
+  'a purchase and its spread synced through %s',
+  (kind) => {
+    let world: World
+    let a: Device
+    let b: Device
+    let food: ShortId
+    let sofa: UUID
+    let first: UUID[]
 
-  const spreadInputs = (n: number, cents: number): BudgetMoveInput[] =>
-    Array.from({ length: n }, () => ({
-      made_on: '2026-09-10',
-      from_budget_id: food,
-      from_date: '2026-10-10',
-      to_budget_id: food,
-      to_date: '2026-09-10',
-      amount: EUR(cents / 100),
-      note: 'Spread: sofa',
-      spread_of: sofa,
-    }))
+    const spreadInputs = (n: number, cents: number): BudgetMoveInput[] =>
+      Array.from({ length: n }, () => ({
+        made_on: '2026-09-10',
+        from_budget_id: food,
+        from_date: '2026-10-10',
+        to_budget_id: food,
+        to_date: '2026-09-10',
+        amount: EUR(cents / 100),
+        note: 'Spread: sofa',
+        spread_of: sofa,
+      }))
 
-  async function seed(device: Device): Promise<void> {
-    await device.budgets.periods.create('Month', AUG_25, CALENDAR_MONTH)
-    food = (
-      await device.budgets.budgets.create({ name: 'Food', ...NAME }, AUG_25, settings({ limit: EUR(650) }))
-    ).id
-    const category = (await device.tags.create({ kind: 'category', name: 'Home' })).id
-    const wallet = await openAccount(device, 'Wallet')
-    sofa = await record(device, { from: wallet, to: null, parts: [part(category, 50000)] })
-    first = (await device.budgets.moves.create(spreadInputs(2, 15000))).map((m) => m.id as UUID)
-  }
+    async function seed(device: Device): Promise<void> {
+      await device.budgets.periods.create('Month', AUG_25, CALENDAR_MONTH)
+      food = (
+        await device.budgets.budgets.create(
+          { name: 'Food', ...NAME },
+          AUG_25,
+          settings({ limit: EUR(650) }),
+        )
+      ).id
+      const category = (await device.tags.create({ kind: 'category', name: 'Home' })).id
+      const wallet = await openAccount(device, 'Wallet')
+      sofa = await record(device, { from: wallet, to: null, parts: [part(category, 50000)] })
+      first = (await device.budgets.moves.create(spreadInputs(2, 15000))).map((m) => m.id as UUID)
+    }
 
-  const liveMoves = async (d: Device) => (await d.budgets.moves.list()).map((m) => m.id)
-  const danglingMoves = (d: Device) =>
-    d.db.exec<{ id: string }>(
-      `SELECT m.id FROM budget_moves m JOIN transactions t ON t.id = m.spread_of
+    const liveMoves = async (d: Device) => (await d.budgets.moves.list()).map((m) => m.id)
+    const danglingMoves = (d: Device) =>
+      d.db.exec<{ id: string }>(
+        `SELECT m.id FROM budget_moves m JOIN transactions t ON t.id = m.spread_of
        WHERE m.deleted_at_utc IS NULL AND t.deleted_at_utc IS NOT NULL`,
-    )
+      )
 
-  beforeEach(async () => {
-    ;[a, b] = (world = await openPair(kind)).devices
-    await start(world, seed)
-  })
-  afterEach(async () => {
-    await world.close()
-  })
+    beforeEach(async () => {
+      ;[a, b] = (world = await openPair(kind)).devices
+      await start(world, seed)
+    })
+    afterEach(async () => {
+      await world.close()
+    })
 
-  it('PILE-08.9 a delete on A reaches B with the moves tombstones, whatever else B did not touch', async () => {
-    at(minute(1))
-    await a.transactions.softDelete(sofa)
-    at(minute(2))
-    await a.sync()
-    at(minute(3))
-    await b.sync()
-    expect(await liveMoves(b)).toEqual([])
-    expect(await danglingMoves(b)).toEqual([])
-    await expectConverged([a, b], minute(4))
-  })
-
-  it.each([
-    ['A syncs first', true],
-    ['B syncs first', false],
-  ])(
-    'PILE-08.9 A deletes the purchase while B, offline, redoes its spread: %s, both end equal, the purchase and the old moves deleted',
-    async (_name, aFirst) => {
+    it('PILE-08.9 a delete on A reaches B with the moves tombstones, whatever else B did not touch', async () => {
       at(minute(1))
       await a.transactions.softDelete(sofa)
       at(minute(2))
-      await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
-      const order = aFirst ? [a, b] : [b, a]
-      let t = 3
-      for (const device of [...order, ...order]) {
-        at(minute(t++))
-        await device.sync()
-      }
-      // The purchase stays deleted on both devices, the old spread's tombstones with it.
-      for (const d of [a, b]) {
-        expect(
-          (await d.db.exec('SELECT deleted_at_utc FROM transactions WHERE id = ?', [sofa]))[0],
-          d.name,
-        ).toMatchObject({ deleted_at_utc: expect.any(String) })
-        for (const id of first) expect(await liveMoves(d)).not.toContain(id)
-      }
-      await expectConverged([a, b], minute(t))
-    },
-  )
-})
+      await a.sync()
+      at(minute(3))
+      await b.sync()
+      expect(await liveMoves(b)).toEqual([])
+      expect(await danglingMoves(b)).toEqual([])
+      await expectConverged([a, b], minute(4))
+    })
+
+    it.each([
+      ['A syncs first', true],
+      ['B syncs first', false],
+    ])(
+      'PILE-08.9 A deletes the purchase while B, offline, redoes its spread: %s, both end equal, the purchase and the old moves deleted',
+      async (_name, aFirst) => {
+        at(minute(1))
+        await a.transactions.softDelete(sofa)
+        at(minute(2))
+        await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
+        const order = aFirst ? [a, b] : [b, a]
+        let t = 3
+        for (const device of [...order, ...order]) {
+          at(minute(t++))
+          await device.sync()
+        }
+        // The purchase stays deleted on both devices, the old spread's tombstones with it.
+        for (const d of [a, b]) {
+          expect(
+            (await d.db.exec('SELECT deleted_at_utc FROM transactions WHERE id = ?', [sofa]))[0],
+            d.name,
+          ).toMatchObject({ deleted_at_utc: expect.any(String) })
+          for (const id of first) expect(await liveMoves(d)).not.toContain(id)
+        }
+        await expectConverged([a, b], minute(t))
+      },
+    )
+  },
+)

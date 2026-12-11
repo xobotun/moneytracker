@@ -439,6 +439,70 @@ describe('TransactionsRepository: bulk writes', () => {
       expect(await moves.list()).toEqual([])
     })
 
+    it('PILE-08.9 two purchases deleted and undone one by one: each Undo brings back only its own moves', async () => {
+      const one = await repo.create(spend(wallet, 50000))
+      const two = await repo.create(spend(wallet, 30000))
+      const [m1, m2] = await moves.create([spreadOf(one.id), spreadOf(one.id)])
+      const [m3] = await moves.create([spreadOf(two.id)])
+      await repo.softDelete(one.id)
+      await repo.softDelete(two.id)
+      expect(await moves.list()).toEqual([])
+      await repo.restore(two.id)
+      expect((await moves.list()).map((m) => m.id)).toEqual([m3!.id])
+      await repo.restore(one.id)
+      expect((await moves.list()).map((m) => m.id).sort()).toEqual([m1!.id, m2!.id, m3!.id].sort())
+    })
+
+    it('PILE-08.9 moves a redo replaced stay deleted through a later delete and Undo of the purchase', async () => {
+      const t = await repo.create(spend(wallet, 50000))
+      const old = await moves.create([spreadOf(t.id), spreadOf(t.id)])
+      const fresh = await moves.replaceSpread(t.id, budget as ShortId, [spreadOf(t.id, 25000)])
+      await repo.softDelete(t.id)
+      await repo.restore(t.id)
+      const live = (await moves.list()).map((m) => m.id)
+      expect(live).toEqual([fresh[0]!.id])
+      for (const m of old) expect(live).not.toContain(m.id)
+    })
+
+    describe('a purchase spread in two budgets', () => {
+      const other = 'bgt000000002'
+      beforeEach(async () => {
+        await db.run(
+          'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+          [other, 'Garden', STAMP, STAMP],
+        )
+      })
+      const inOther = (id: string, cents: number): BudgetMoveInput => ({
+        ...spreadOf(id, cents),
+        from_budget_id: other as ShortId,
+        to_budget_id: other as ShortId,
+      })
+
+      it("PILE-08.9 redoing one budget's spread leaves the other budget's moves alone", async () => {
+        const t = await repo.create(spend(wallet, 50000))
+        await moves.create([spreadOf(t.id), spreadOf(t.id)])
+        const [garden] = await moves.create([inOther(t.id, 20000)])
+        const handMade = (await moves.create([{ ...spreadOf(t.id), spread_of: null }]))[0]!
+        const fresh = await moves.replaceSpread(t.id, budget as ShortId, [spreadOf(t.id, 25000)])
+        expect((await moves.list()).map((m) => m.id).sort()).toEqual(
+          [garden!.id, handMade.id, fresh[0]!.id].sort(),
+        )
+        expect(await repo.spreadBudgetNames(t.id)).toEqual(['Garden', 'Home'])
+      })
+
+      it('PILE-08.9 deleting the purchase takes the spreads of both budgets, Undo brings both back', async () => {
+        const t = await repo.create(spend(wallet, 50000))
+        const made = [
+          ...(await moves.create([spreadOf(t.id)])),
+          ...(await moves.create([inOther(t.id, 20000)])),
+        ]
+        await repo.softDelete(t.id)
+        expect(await moves.list()).toEqual([])
+        await repo.restore(t.id)
+        expect((await moves.list()).map((m) => m.id).sort()).toEqual(made.map((m) => m.id).sort())
+      })
+    })
+
     describe('two devices', () => {
       let remote: Database
       const T0 = '2026-11-01T08:00:00.000Z'
@@ -492,7 +556,10 @@ describe('TransactionsRepository: bulk writes', () => {
         await addMove(remote, 'mv-1', T0)
         await repo.softDelete('txn-1' as UUID)
         const edited = '2099-01-01T00:00:00.000Z'
-        await remote.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', [edited, 'txn-1'])
+        await remote.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', [
+          edited,
+          'txn-1',
+        ])
         await mergeDatabases(remote, db, cutoffDetector(CUTOFF))
         expect(
           (await remote.exec('SELECT deleted_at_utc FROM transactions WHERE id = ?', ['txn-1']))[0],

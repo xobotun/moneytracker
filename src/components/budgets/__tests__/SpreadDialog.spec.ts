@@ -93,6 +93,44 @@ describe('SpreadDialog', () => {
     expect(w.emitted('saved')).toEqual([[]])
   })
 
+  it('PILE-08.9 the amount changes twice, each time redone: the prefill fits the amount of that moment', async () => {
+    const { t } = await spreadThenRaised() // 500 spread 200+150+150, then 600
+    const setAmount = async (euros: number) => {
+      const amount = moneyAmount(euros * 100, 2, 'EUR')
+      await useTransactionsStore().update(t.id, {
+        amount__from: amount,
+        amount__to: amount,
+        categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+      })
+      await vi.waitFor(() => expect(rowOf(t.id).converted).toBe(euros))
+    }
+    const redo = async (expected: string[], save: boolean) => {
+      const w = await h.mount(SpreadDialog, {
+        props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+      })
+      expect(document.querySelector('.p-dialog-title')!.textContent).toBe('Redo the spread')
+      expect(
+        [...document.querySelectorAll<HTMLInputElement>('input[id^=spread-]')].map((i) => i.value),
+      ).toEqual(expected)
+      if (save) {
+        button('Save').click()
+        await settle()
+        expect(w.emitted('saved')).toEqual([[]])
+      }
+      w.unmount()
+      document.body.innerHTML = ''
+    }
+    await redo(['200.00', '200.00', '200.00'], true)
+    expect((await h.repos.moves.list()).map((m) => m.amount.value)).toEqual([20000, 20000])
+
+    await setAmount(450)
+    await redo(['200.00', '125.00', '125.00'], true)
+    expect((await h.repos.moves.list()).map((m) => m.amount.value)).toEqual([12500, 12500])
+
+    await setAmount(700)
+    await redo(['200.00', '166.66', '166.66', '166.68'], false)
+  })
+
   it('PILE-08.9 cancelling a redo leaves the old moves', async () => {
     const { row } = await spreadThenRaised()
     const before = (await h.repos.moves.list()).map((m) => m.id)
@@ -275,7 +313,9 @@ describe('SpreadDialog', () => {
     ])
     expect(named.some((t) => t.includes('Back to the offered value'))).toBe(true)
     expect(named.filter((t) => /\d+[.,]\d\d/.test(t))).toEqual([])
-    expect(document.querySelector('#spread-2')!.getAttribute('title')).toBe('The rest of the purchase')
+    expect(document.querySelector('#spread-2')!.getAttribute('title')).toBe(
+      'The rest of the purchase',
+    )
     useLayoutStore().hideAmounts = false
   })
 
@@ -333,7 +373,9 @@ describe('SpreadDialog', () => {
     expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
       'The shares add up to 480.00€, not 500.00€.',
     )
-    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+    expect(
+      document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className,
+    ).toContain(STICKY_FOOTER)
   })
 
   it("Cancel on a changed form asks 'Discard your changes?'", async () => {
