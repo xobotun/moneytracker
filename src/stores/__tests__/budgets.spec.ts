@@ -2719,7 +2719,8 @@ describe('useBudgetsStore', () => {
     // nothing is asked about periods that have ended. Entered last, the days between the salary
     // and the restart keep the order they had (the rule's stated limit).
     describe('PERIOD-13.5 a page order edited after a restart before the payday', () => {
-      const pageOrderEdit = async (salaryFirst: boolean) => {
+      /** Up to 23 Nov: the groups, the payday's order waiting, the restart; and Treats-into-Top. */
+      const pageOrderSetup = async (salaryFirst: boolean) => {
         const budget = async (name: string) =>
           (
             await store.createBudget(
@@ -2758,8 +2759,13 @@ describe('useBudgetsStore', () => {
         await spend('2026-11-21', 40)
         await spend('2026-11-23', 15)
         await dayIs('2026-11-23')
-        // From this period on (from 22 Nov): Treats into Top, keeping Food out of Below.
+        // Treats into Top, keeping Food out of Below.
         const toTop = (a: Arrangement) => placeInGroup(a, treats, top.id)
+        return { snacks, toTop }
+      }
+      const pageOrderEdit = async (salaryFirst: boolean) => {
+        const { snacks, toTop } = await pageOrderSetup(salaryFirst)
+        // From this period on (from 22 Nov).
         const asked = store.pastChangeOf({
           kind: 'arrange',
           change: toTop,
@@ -2783,6 +2789,28 @@ describe('useBudgetsStore', () => {
         }
         return { asked, payFood: spentOf(paydayFood), snacks: spentOf(snacks) }
       }
+
+      // PERIOD-13.6, the manager's ruling: "this period only" for a page order there would be
+      // lost once an early salary came (Pay food counted 15 € on 22 Nov – 24 Dec instead of 0).
+      it('PERIOD-13.6 a page order this period only is refused in words while the salary is awaited', async () => {
+        const { toTop } = await pageOrderSetup(false)
+        const d = (day: string) => formatShortDate(day, '2026-11-23')
+        const refusal = `The next period starts with the salary expected on ${d('2026-11-25')}, which a change is saved for, after this period's restart on ${d('2026-11-22')}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`
+        const before = await repos.groups.listArrangements()
+        await expect(
+          store.arrange(toTop, 'this_only', shownOf(paydayFood), paydayMonth),
+        ).rejects.toThrow(refusal)
+        expect(await repos.groups.listArrangements()).toEqual(before)
+        // From this period on is saved.
+        await store.arrange(toTop, 'from_this', shownOf(paydayFood), paydayMonth)
+        expect(store.arrangements.map((v) => v.from)).toContain('2026-11-22')
+      })
+
+      it('PERIOD-13.6 a page order this period only is offered with the salary entered first', async () => {
+        const { toTop } = await pageOrderSetup(true)
+        await store.arrange(toTop, 'this_only', shownOf(paydayFood), paydayMonth)
+        expect(store.arrangements.map((v) => v.from)).toContain('2026-11-22')
+      })
 
       it('PERIOD-13.5 with the salary entered first, the edit counts from its day and asks nothing', async () => {
         const { asked, payFood, snacks } = await pageOrderEdit(true)

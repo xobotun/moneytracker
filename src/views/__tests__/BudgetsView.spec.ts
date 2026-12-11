@@ -795,6 +795,56 @@ describe('BudgetsView', () => {
       expect(sections()).toEqual(['Personal: ', 'Household: Food, Work money, Eating out'])
     })
 
+    // PERIOD-13.6, the manager's ruling on A2: with a page order waiting for an expected payday
+    // and the payday month restarted before it, "this period only" is refused in words.
+    it('PERIOD-13.6 reorder: this period only is refused after a restart before a payday an order waits for', async () => {
+      const dayIs = async (day: string) => {
+        const [y, m, d] = day.split('-').map(Number)
+        vi.setSystemTime(new Date(y!, m! - 1, d!, 12, 0, 0))
+        document.dispatchEvent(new Event('visibilitychange'))
+        await settle()
+      }
+      h.tick()
+      const paydays = (
+        await h.store.createPeriod('Payday', payday(allOf(tagCondition(h.ids.salary))), '2020-01-01')
+      ).id
+      // Most budgets on the page count on the payday month: it is the reorder's period.
+      for (const name of ['Pay 1', 'Pay 2', 'Pay 3', 'Pay 4']) {
+        h.tick()
+        await h.store.createBudget(
+          { name, colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), period_id: paydays }),
+          '2026-10-01',
+        )
+      }
+      await h.expense(3000, h.ids.salary, '2026-10-23', {
+        account_id__from: null,
+        account_id__to: h.ids.wallet,
+      })
+      await dayIs('2026-11-20')
+      // From the next period, saved for the payday: Household counts each part once.
+      const once = (a: Arrangement): Arrangement => ({
+        ...a,
+        groups: a.groups.map((g) => (g.group_id === h.ids.household ? { ...g, inside: 'once' } : g)),
+      })
+      await h.store.arrange(once, 'from_next', h.store.namedPeriodAt(paydays, '2026-11-20')!, paydays)
+      await dayIs('2026-11-22')
+      await h.store.startPeriod(paydays, null, '2026-11-22')
+      await dayIs('2026-11-23')
+      const before = h.store.arrangements
+
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await click(button('Move Work money down'))
+      await click(button('Done'))
+      await applyScope('this_only')
+      const d = (day: string) => formatShortDate(day, '2026-11-23')
+      expect(pageText()).toContain(
+        `The next period starts with the salary expected on ${d('2026-11-25')}, which a change is saved for, after this period's restart on ${d('2026-11-22')}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`,
+      )
+      expect(h.store.arrangements).toEqual(before)
+    })
+
     it('reorder: Cancel leaves the arrangement as it was', async () => {
       await h.mount(BudgetsView)
       const before = h.store.arrangements

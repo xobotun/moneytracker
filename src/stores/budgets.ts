@@ -1218,8 +1218,41 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (!versions.some((v) => v.from === next && v.follows === true)) return null
     const after = enginePeriodsOf(s, id, next, next)[0]
     if (after === undefined || after.start !== next || !after.estimated) return null
+    return paydayChangeRefusal(next, period.start)
+  }
+
+  /**
+   * `paydayChangeWaiting` for a page order (PERIOD-13.6): `period`, a range of
+   * `periodId`, the reorder's reference period, began with a restart of that
+   * whole period (page orders go by the named period's own starts) before the
+   * next start, an expected payday still awaiting its salary, and a page order
+   * saved for that payday waits there (`applied`, as `arrange` starts from).
+   */
+  function pageOrderChangeWaiting(
+    periodId: ShortId,
+    period: PeriodRange,
+    next: string,
+    applied: readonly ArrangementVersionInput[],
+    s: EngineSnapshot,
+  ): string | null {
+    const restarted = s.periodStarts.some(
+      (p) =>
+        p.deleted_at_utc === null &&
+        p.period_id === periodId &&
+        p.budget_id === null &&
+        p.date === period.start,
+    )
+    if (!restarted || period.start >= next) return null
+    if (!applied.some((a) => a.from === next && a.period_id === periodId)) return null
+    const after = engineNamedPeriodAt(s, periodId, next)
+    if (after === null || after.start !== next || !after.estimated) return null
+    return paydayChangeRefusal(next, period.start)
+  }
+
+  /** The words of PERIOD-13.6's refusal: the payday `next`, the restart on `restart`. */
+  function paydayChangeRefusal(next: string, restart: string): string {
     const d = (day: string) => formatShortDate(day, today.value)
-    return `The next period starts with the salary expected on ${d(next)}, which a change is saved for, after this period's restart on ${d(period.start)}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`
+    return `The next period starts with the salary expected on ${d(next)}, which a change is saved for, after this period's restart on ${d(restart)}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`
   }
 
   /** The named period the budget counts on in `period` (its settings on its first day); on `s`. */
@@ -2044,6 +2077,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
     // As they apply: one saved for an expected payday is on the salary's day once it came, so an
     // edit from a later day leaves the days before it as they were (PERIOD-13.5).
     const applied = arrangementsAsApplied(s)
+    if (scope === 'this_only' && periodId !== null && nextStart !== null) {
+      const waiting = pageOrderChangeWaiting(periodId, shown, nextStart, applied, s)
+      if (waiting !== null) throw new Error(waiting)
+    }
     const stored = applied.map((a) => ({ from: a.from, value: a.value }))
     const next = changed(
       reachingBack(stored, earliest, EMPTY_ARRANGEMENT),
