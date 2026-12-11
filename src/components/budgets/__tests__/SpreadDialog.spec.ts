@@ -8,6 +8,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
+import { useTransactionsStore } from '@/stores/transactions'
 import SpreadDialog from '../SpreadDialog.vue'
 import { held } from './dbInitMock'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
@@ -56,6 +57,51 @@ async function typeAll(values: string[]) {
 }
 
 describe('SpreadDialog', () => {
+  /** A sofa of 500 spread as 200 + 150 + 150, then its amount raised to 600; the row as it is now. */
+  async function spreadThenRaised() {
+    const { t, row } = await sofa()
+    await h.store.spread(furniture, t, [200, 150, 150])
+    const amount = moneyAmount(60000, 2, 'EUR')
+    await useTransactionsStore().update(t.id, {
+      amount__from: amount,
+      amount__to: amount,
+      categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+    })
+    await vi.waitFor(() => expect(rowOf(t.id).converted).toBe(600))
+    expect(row.transaction_id).toBe(t.id)
+    return { t, row: rowOf(t.id) }
+  }
+
+  it('PILE-08.9 a spread purchase opens as Redo the spread, prefilled for its current amount', async () => {
+    const { row } = await spreadThenRaised()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(document.querySelector('.p-dialog-title')!.textContent).toBe('Redo the spread')
+    // The room the old spread made (300) is not the budget's own: this period's share is the limit.
+    expect([0, 1, 2].map((i) => input(`spread-${i}`).value)).toEqual(['200.00', '200.00', '200.00'])
+  })
+
+  it('PILE-08.9 saving a redo replaces the old moves with the new ones', async () => {
+    const { t, row } = await spreadThenRaised()
+    const w = await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    button('Save').click()
+    await settle()
+    const live = await h.repos.moves.list()
+    expect(live).toHaveLength(2)
+    expect(live.every((m) => m.spread_of === t.id && m.amount.value === 20000)).toBe(true)
+    const all = await h.db.exec('SELECT id FROM budget_moves')
+    expect(all).toHaveLength(4)
+    expect(w.emitted('saved')).toEqual([[]])
+  })
+
+  it('PILE-08.9 cancelling a redo leaves the old moves', async () => {
+    const { row } = await spreadThenRaised()
+    const before = (await h.repos.moves.list()).map((m) => m.id)
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    button('Cancel').click()
+    await settle()
+    expect((await h.repos.moves.list()).map((m) => m.id)).toEqual(before)
+  })
+
   it("prefills 200, 150, 150 with the periods' labels", async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })

@@ -952,9 +952,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
     await load()
   }
 
-  /** After a transaction write: the transactions and the tags (a journey's dates, when not typed, come from its transactions). */
+  /** After a transaction write: the transactions, the moves (a delete or Undo takes a spread's with it, PILE-08.9) and the tags (a journey's dates, when not typed, come from its transactions). */
   async function readTransactionsAgain(): Promise<void> {
-    await Promise.all([refresh(TRANSACTION_LISTS), tags.load()]).catch((e) =>
+    await Promise.all([refresh([...TRANSACTION_LISTS, 'moves']), tags.load()]).catch((e) =>
       failedInBackground('Could not read the transactions again for the budgets', e),
     )
   }
@@ -2091,12 +2091,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * "Spread over periods…" (§9): `amounts[0]` is the purchase period's own
    * share, each later one borrowed from the next period by a move into the
-   * purchase's period, noted "Spread: <the purchase>" (`spreadMoves`).
+   * purchase's period, noted "Spread: <the purchase>" (`spreadMoves`). `redo` replaces the
+   * purchase's live spread (the moves of an earlier save are soft-deleted) in one database
+   * transaction.
    */
   async function spread(
     budgetId: ShortId,
     transaction: Transaction,
     amounts: readonly number[],
+    redo = false,
   ): Promise<BudgetMove[]> {
     const settings = versionAt(
       settingsInEffect(budgetId),
@@ -2126,7 +2129,19 @@ export const useBudgetsStore = defineStore('budgets', () => {
       made_on: today.value,
       description: purchaseName(transaction),
     })
-    return createMoves(inputs)
+    // A redo replaces the purchase's live spread in the same database transaction (PILE-08.9).
+    return redo
+      ? writeThrough(['moves'], () =>
+          getBudgetRepositories().moves.replaceSpread(transaction.id, budgetId, inputs),
+        )
+      : createMoves(inputs)
+  }
+
+  /** The live moves of the purchase's spread in the budget: its row then offers "Redo the spread…". */
+  function spreadMovesOf(budgetId: ShortId, transactionId: UUID): BudgetMove[] {
+    return lists.value.moves.filter(
+      (m) => m.spread_of === transactionId && m.to_budget_id === budgetId,
+    )
   }
 
   /** How a spread's note names the purchase: the title its row shows, else its day. */
@@ -2601,6 +2616,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     updateGroup,
     arrange,
     createMoves,
+    spreadMovesOf,
     updateMove,
     removeMoves,
     restoreMoves,

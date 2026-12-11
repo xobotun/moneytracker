@@ -662,6 +662,47 @@ describe('useBudgetsStore', () => {
     expect(store.moves).toHaveLength(2)
   })
 
+  describe('a purchase and its spread (PILE-08.9)', () => {
+    async function spreadSofa() {
+      const sofaBudget = (
+        await store.createBudget(
+          { name: 'Furniture', ...NAME },
+          food700({ rule: tagRule(furniture), limit: EUR(200) }),
+          '2026-10-01',
+        )
+      ).id
+      const sofa = await useTransactionsStore().create({
+        ...expense(EUR(500), furniture, '2026-11-10'),
+        description__user: 'sofa',
+      })
+      await vi.waitFor(() => expect(store.view(sofaBudget)?.shown?.spent.value).toBe(500))
+      await store.spread(sofaBudget, sofa, [200, 150, 150])
+      return { sofaBudget, sofa }
+    }
+
+    it('PILE-08.9 deleting the purchase takes its moves off the budget at once, Undo brings them back', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      expect(store.moves).toHaveLength(2)
+      await useTransactionsStore().remove(sofa.id)
+      await vi.waitFor(() => expect(store.moves).toHaveLength(0))
+      expect(store.spreadMovesOf(sofaBudget, sofa.id)).toEqual([])
+      await useTransactionsStore().restore(sofa.id)
+      await vi.waitFor(() => expect(store.moves).toHaveLength(2))
+      expect(store.spreadMovesOf(sofaBudget, sofa.id)).toHaveLength(2)
+    })
+
+    it('PILE-08.9 redoing the spread replaces the moves in one write', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      const old = store.moves.map((m) => m.id)
+      await store.spread(sofaBudget, sofa, [250, 250], true)
+      expect(store.moves).toHaveLength(1)
+      expect(old).not.toContain(store.moves[0]!.id)
+      expect(store.moves[0]!.amount).toEqual(EUR(250))
+      const all = await db.exec('SELECT id FROM budget_moves')
+      expect(all).toHaveLength(3)
+    })
+  })
+
   it("a spread's moves are noted with the row's title", async () => {
     const sofaBudget = (
       await store.createBudget(

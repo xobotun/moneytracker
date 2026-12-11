@@ -593,6 +593,63 @@ describe('BudgetView', () => {
     expect(labels).toContain('Spread Food over periods…')
   })
 
+  describe('PILE-08.9 redoing a spread', () => {
+    async function spreadOpen() {
+      const t = seeded(100)
+      await h.store.spread(h.ids.foodBudget, t, [40, 60])
+      await open(h.ids.foodBudget)
+      return t
+    }
+    const labels = (t: Transaction) =>
+      [...rowOf(t)!.querySelectorAll('[data-row-actions] [data-action]')].map((b) => ({
+        aria: b.getAttribute('aria-label'),
+        text: b.textContent?.trim(),
+      }))
+
+    it('PILE-08.9 a spread purchase offers Redo the spread in place of Spread', async () => {
+      const t = await spreadOpen()
+      const found = labels(t)
+      expect(found.map((l) => l.aria)).toContain('Redo the spread of Food…')
+      expect(found.map((l) => l.text)).toContain('Redo spread')
+      expect(found.map((l) => l.aria)).not.toContain('Spread Food over periods…')
+    })
+
+    it('PILE-08.9 a purchase with no spread still offers Spread over periods', async () => {
+      await open(h.ids.foodBudget)
+      const found = labels(seeded(100)).map((l) => l.aria)
+      expect(found).toContain('Spread Food over periods…')
+      expect(found).not.toContain('Redo the spread of Food…')
+    })
+
+    it('PILE-08.9 Redo then Save replaces the moves', async () => {
+      const t = await spreadOpen()
+      const before = (await h.repos.moves.list()).map((m) => m.id)
+      rowButton(t, 'Redo the spread of Food…').click()
+      await settle()
+      expect(document.querySelector('.p-dialog-title')?.textContent).toBe('Redo the spread')
+      // The current amount fits this period: one share; add the next period and give it 70.
+      button('Add a period').click()
+      await settle()
+      await type('spread-0', '30')
+      button('Save').click()
+      await settle()
+      const after = await h.repos.moves.list()
+      expect(after).toHaveLength(1)
+      expect(after[0]!.amount).toEqual(moneyAmount(7000, 2, 'EUR'))
+      expect(before).not.toContain(after[0]!.id)
+    })
+
+    it('PILE-08.9 Redo then Cancel changes nothing', async () => {
+      const t = await spreadOpen()
+      const before = (await h.repos.moves.list()).map((m) => m.id)
+      rowButton(t, 'Redo the spread of Food…').click()
+      await settle()
+      button('Cancel').click()
+      await settle()
+      expect((await h.repos.moves.list()).map((m) => m.id)).toEqual(before)
+    })
+  })
+
   it('actions sit in the row on a PC and behind ⋯ on a phone', async () => {
     await open(h.ids.foodBudget)
     const t = seeded(100)

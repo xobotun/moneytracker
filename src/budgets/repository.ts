@@ -173,6 +173,16 @@ export type BudgetMoveInput = Pick<
 export interface BudgetMovesRepository {
   /** Several moves in one database transaction (a spread writes one per period). */
   create(inputs: readonly BudgetMoveInput[]): Promise<BudgetMove[]>
+  /**
+   * Redoes a purchase's spread in one budget (PILE-08.9): soft-deletes the live moves whose
+   * `spread_of` is `transactionId` and that give into `budgetId`, and writes `inputs`, in one
+   * database transaction. Another budget's spread of the same purchase is left alone.
+   */
+  replaceSpread(
+    transactionId: UUID,
+    budgetId: ShortId,
+    inputs: readonly BudgetMoveInput[],
+  ): Promise<BudgetMove[]>
   /** Every live move, by made_on then id. */
   list(): Promise<BudgetMove[]>
   update(id: UUID, patch: Partial<BudgetMoveInput>): Promise<void>
