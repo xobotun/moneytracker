@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
 import { primeIcon } from '@/icons/sets'
 import { defineComponent, h } from 'vue'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
@@ -35,6 +35,7 @@ import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatDay } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useTagsStore } from '@/stores/tags'
+import { installSelectEscape } from '@/composables/selectEscape'
 import TagEditDialog from '../TagEditDialog.vue'
 import { button, choose, input, optionsOf, pageText, settle, stubBrowser, type } from './dom'
 import { addAccount, spend } from './records'
@@ -150,6 +151,35 @@ describe('TagEditDialog', () => {
     expect(food).toMatchObject({ icon: primeIcon('tag') })
     expect(food!.colour).not.toBeNull()
     expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it("APP-08.5 Escape in a journey's open currency list closes the list, then the dialog", async () => {
+    const stopEscape = installSelectEscape()
+    const stubs = config.global.stubs
+    config.global.stubs = { ...stubs, transition: false } // a Dialog listens for Escape once it has entered
+    try {
+      const w = await open('journey', null)
+      const field = () => input('tag-currency')
+      const press = () =>
+        field().dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+        )
+      document
+        .querySelector('[data-pc-name="autocomplete"] button')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await settle()
+      expect(field().getAttribute('aria-expanded')).toBe('true')
+      press()
+      await settle()
+      expect(field().getAttribute('aria-expanded')).toBe('false')
+      expect(w.emitted('update:visible')).toBeUndefined()
+      press()
+      await settle()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    } finally {
+      config.global.stubs = stubs
+      stopEscape()
+    }
   })
 
   it('asks for a name before saving', async () => {
@@ -1599,6 +1629,108 @@ describe('TagEditDialog', () => {
           (t) => t.name === 'Coffee' && t.id !== coffee.id,
         )
         expect(copy).toMatchObject({ parent_id: leisure.id, is_income: true })
+      })
+
+      it('GAUGE-02.7 a Keep refused on a name clash leaves the flag as it was', async () => {
+        // As above, but Leisure already holds a "Coffee": the copy cannot be made, so
+        // Keep history is refused and nothing is written, the flag included.
+        await tagsRepo.create({ kind: 'category', name: 'coffee', parent_id: leisure.id })
+        const w = await open('category', coffee)
+        await choose('tag-parent', 'Leisure')
+        switchEl().click()
+        await settle()
+        await save()
+        button('Keep history').click()
+        await settle()
+        expect(pageText()).toContain('is already called')
+        expect(await tagsRepo.findById(coffee.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: null,
+          archived_at_utc: null,
+        })
+        expect((await tagsRepo.list('category')).filter((t) => t.name.toLowerCase() === 'coffee')).toHaveLength(2)
+        expect(w.emitted('update:visible')).toBeUndefined()
+      })
+
+      describe('GAUGE-02.7 the refused Keep judges names as the repository does', () => {
+        /** Moves Coffee to Leisure with the flag on, and presses Keep history. */
+        async function keepToLeisure() {
+          const w = await open('category', coffee)
+          await choose('tag-parent', 'Leisure')
+          switchEl().click()
+          await settle()
+          await save()
+          button('Keep history').click()
+          await settle()
+          return w
+        }
+        const refusedAndUntouched = async (w: VueWrapper) => {
+          expect(pageText()).toContain('is already called')
+          expect(await tagsRepo.findById(coffee.id)).toMatchObject({
+            parent_id: food.id,
+            is_income: null,
+            archived_at_utc: null,
+          })
+          expect(w.emitted('update:visible')).toBeUndefined()
+        }
+        const saved = async (w: VueWrapper) => {
+          expect(pageText()).not.toContain('is already called')
+          expect(w.emitted('update:visible')).toEqual([[false]])
+          expect(
+            (await tagsRepo.list('category')).find((t) => t.name === 'Coffee' && t.id !== coffee.id),
+          ).toMatchObject({ parent_id: leisure.id, is_income: true })
+        }
+
+        it('GAUGE-02.7 a sibling at the new parent with the name as a synonym refuses Keep, and nothing is saved', async () => {
+          await tagsRepo.create({
+            kind: 'category',
+            name: 'Drinks',
+            parent_id: leisure.id,
+            synonyms: ['COFFEE'],
+          })
+          const w = await keepToLeisure()
+          await refusedAndUntouched(w)
+          expect(w.emitted('update:visible')).toBeUndefined()
+        })
+
+        it("GAUGE-02.7 a sibling at the new parent called as the tag's synonym refuses Keep, and nothing is saved", async () => {
+          await tagsRepo.update(coffee.id, { synonyms: ['Espresso'] })
+          await tagsRepo.create({ kind: 'category', name: 'espresso', parent_id: leisure.id })
+          const w = await keepToLeisure()
+          await refusedAndUntouched(w)
+          expect(w.emitted('update:visible')).toBeUndefined()
+        })
+
+        it('GAUGE-02.7 a deleted sibling of that name at the new parent does not refuse Keep', async () => {
+          const gone = await tagsRepo.create({ kind: 'category', name: 'Coffee', parent_id: leisure.id })
+          await db.run('UPDATE tags SET deleted_at_utc = ? WHERE id = ?', [
+            '2026-11-01T00:00:00.000Z',
+            gone.id,
+          ])
+          const w = await keepToLeisure()
+          await saved(w)
+          expect(w.emitted('update:visible')).toEqual([[false]])
+        })
+
+        it('GAUGE-02.7 a name taken only under the old parent does not refuse Keep', async () => {
+          // Created first: the repository refuses the clash under one parent, and so would the move.
+          await tagsRepo.create({ kind: 'category', name: 'Espresso', parent_id: food.id })
+          await db.run('UPDATE tags SET synonyms = ? WHERE id = ?', [JSON.stringify(['espresso']), coffee.id])
+          const w = await keepToLeisure()
+          await saved(w)
+          expect(w.emitted('update:visible')).toEqual([[false]])
+        })
+
+        it("GAUGE-02.7 a sibling's retired name does not refuse Keep, as the repository does not count it", async () => {
+          const other = await tagsRepo.create({ kind: 'category', name: 'Drinks', parent_id: leisure.id })
+          await db.run('UPDATE tags SET retired_names = ? WHERE id = ?', [
+            JSON.stringify(['Coffee']),
+            other.id,
+          ])
+          const w = await keepToLeisure()
+          await saved(w)
+          expect(w.emitted('update:visible')).toEqual([[false]])
+        })
       })
 
       it('GAUGE-02.7 parent and flag changed together, changing no closed period, save at once', async () => {

@@ -35,7 +35,9 @@ import { KIND_ICONS, effectiveLook, inheritedLook, type TagLook } from '@/tags/l
 import { effectiveCurrency, inheritedCurrency, newParentName } from '@/tags/journeys'
 import { inheritedIncome } from '@/tags/income'
 import type { Icon } from '@/icons/types'
+import type { TagSaveInput } from '@/db/repositories/TagsRepository'
 import {
+  applyOtherNames,
   carriedNames,
   foldCase,
   looksLikeTypoFix,
@@ -530,6 +532,30 @@ async function turnOnJourney() {
   }
 }
 
+/**
+ * Throws what the copy of a kept move would be refused with: a live tag of the
+ * same kind under `parentId` that has one of the names the tag has once `input` is
+ * saved (its name and synonyms, ignoring case), as the repository would check.
+ */
+function assertCopyNamesFree(tag: Tag, input: TagSaveInput, parentId: ShortId | null): void {
+  const now = store.byId.get(tag.id) ?? tag
+  const name = input.name.trim()
+  const { synonyms } = applyOtherNames(
+    { name, synonyms: now.synonyms, retired_names: now.retired_names },
+    carriedNames(tag.id, store.tags),
+    input.otherNames,
+  )
+  const wanted = new Map([name, ...synonyms].map((n) => [foldCase(n), n]))
+  for (const sibling of store.tags) {
+    if (sibling.kind !== tag.kind || sibling.parent_id !== parentId) continue
+    if (sibling.id === tag.id || sibling.deleted_at_utc !== null) continue
+    for (const taken of [sibling.name, ...sibling.synonyms]) {
+      const clash = wanted.get(foldCase(taken))
+      if (clash !== undefined) throw new DuplicateTagNameError(clash)
+    }
+  }
+}
+
 async function save() {
   if (loading.value || loadFailed.value) return
   // A name typed without Enter (Save blurs the field, which keeps it too).
@@ -561,6 +587,9 @@ async function save() {
         const move: TagEdit = { kind: 'move', id: tag.id, parent_id: input.parent_id }
         // The other changes go to the tag where it is; the copy takes them along.
         const keep = async () => {
+          // The copy takes the saved names to the new parent and is refused on a clash:
+          // look before the first write, so a refusal saves nothing, the flag included.
+          assertCopyNamesFree(tag, input, move.parent_id)
           await store.save(tag.id, { ...input, parent_id: parentNow })
           await budgets.keepHistory(move)
         }
