@@ -101,10 +101,13 @@ export type BudgetCounter = (t: Transaction) => BudgetCountValues
 
 /**
  * One write of `writeBatch`. A `create` on the id of a deleted row revives it:
- * every field comes from `input`.
+ * every field comes from `input`. A revive leaves the moves of its spread
+ * deleted (an import's revive is not an Undo), unless `withSpread` is set: the
+ * import's Undo of a delete it made brings back the moves that went with that
+ * delete, as `restore` does (PILE-08.9).
  */
 export type BulkWrite =
-  | { op: 'create'; id: UUID; input: TransactionCreateInput }
+  | { op: 'create'; id: UUID; input: TransactionCreateInput; withSpread?: boolean }
   | { op: 'update'; id: UUID; patch: TransactionUpdateInput }
   | { op: 'delete'; id: UUID }
 
@@ -355,6 +358,24 @@ async function softDeleteRow(tx: SqlExecutor, id: UUID, now: string): Promise<vo
   await tx.run(
     'UPDATE budget_moves SET deleted_at_utc = ?, updated_at_utc = ? WHERE spread_of = ? AND deleted_at_utc IS NULL',
     [now, now, id],
+  )
+}
+
+/**
+ * Brings back the moves of the purchase `id`'s spread that its delete took (`softDeleteRow`
+ * stamped them with the purchase's `deletedAt`), stamped `now`; a move deleted by hand
+ * earlier, at another stamp, stays deleted (PILE-08.9). For an Undo only: `restore`, and the
+ * import's Undo of a delete it made.
+ */
+async function restoreSpreadIn(
+  tx: SqlExecutor,
+  id: UUID,
+  deletedAt: string,
+  now: string,
+): Promise<void> {
+  await tx.run(
+    'UPDATE budget_moves SET deleted_at_utc = NULL, updated_at_utc = ? WHERE spread_of = ? AND deleted_at_utc = ?',
+    [now, id, deletedAt],
   )
 }
 
@@ -708,6 +729,9 @@ export class TransactionsRepository {
               throw new Error(`Transaction ${write.id} exists`)
             } else {
               await reviveTransaction(tx, write.id, write.input, stamp)
+              if (write.withSpread === true) {
+                await restoreSpreadIn(tx, write.id, stored[0]!.deleted_at_utc, stamp)
+              }
             }
             break
           }
@@ -1075,11 +1099,7 @@ export class TransactionsRepository {
         'UPDATE transactions SET deleted_at_utc = NULL, updated_at_utc = ? WHERE id = ?',
         [now, id],
       )
-      // The spread's moves that went with the delete (same stamp); one deleted by hand earlier stays so.
-      await tx.run(
-        'UPDATE budget_moves SET deleted_at_utc = NULL, updated_at_utc = ? WHERE spread_of = ? AND deleted_at_utc = ?',
-        [now, id, deletedAt],
-      )
+      await restoreSpreadIn(tx, id, deletedAt, now)
     })
   }
 }

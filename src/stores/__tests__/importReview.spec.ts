@@ -15,6 +15,7 @@ import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
+import { SqliteBudgetMovesRepository } from '@/db/repositories/budgets/moves'
 import { otherZone } from '@/test-utils/zones'
 import type { Transaction } from '@/db/types'
 import { csv, row } from '@/import/__tests__/csvFixtures'
@@ -2443,6 +2444,50 @@ describe('useImportStore', () => {
 })
 
 describe('useImportStore: Undo of the last Import', () => {
+  it('PILE-08.9 Undo of an Import whose reverted line deleted a spread pending purchase brings the purchase back with its spread', async () => {
+    await textRule('IKEA', HOUSEHOLD)
+    await store.load()
+    const unsettled = { 'Completed Date': '', Balance: '' }
+    await dropAnswered(
+      'pending.csv',
+      pay('IKEA', '2026-11-10 10:00:00', '-500.00', { State: 'PENDING', ...unsettled }),
+    )
+    expect((await store.importSelected()).created).toBe(1)
+    store.dismissResult()
+    const [purchase] = await allTransactions()
+    await w.db.run(
+      'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+      ['bgt000000001', 'Home', SEEDED, SEEDED],
+    )
+    const moves = new SqliteBudgetMovesRepository(w.db, () => new Date())
+    const spread = await moves.create(
+      ['2026-12-10', '2027-01-10'].map((from_date) => ({
+        made_on: '2026-11-10',
+        from_budget_id: 'bgt000000001' as ShortId,
+        from_date,
+        to_budget_id: 'bgt000000001' as ShortId,
+        to_date: '2026-11-10',
+        amount: moneyAmount(15000, 2, 'EUR'),
+        note: 'Spread: IKEA',
+        spread_of: purchase!.id,
+      })),
+    )
+
+    const later = await dropAnswered(
+      'reverted.csv',
+      pay('IKEA', '2026-11-10 10:00:00', '-500.00', { State: 'REVERTED', ...unsettled }),
+    )
+    await store.setTicked([refOf(later, 0)], true)
+    const imported = await store.importSelected()
+    expect(await allTransactions()).toEqual([])
+    expect(await moves.list()).toEqual([])
+
+    await store.undoLast(imported.stamp!)
+
+    expect((await allTransactions()).map((t) => t.id)).toEqual([purchase!.id])
+    expect((await moves.list()).map((m) => m.id).sort()).toEqual(spread.map((m) => m.id).sort())
+  })
+
   it('undo clears the result', async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()

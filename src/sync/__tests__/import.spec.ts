@@ -12,6 +12,9 @@ import type { RemoteState, SyncOutcome } from '../types'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { writeCommit } from '@/import/commit'
 import { tickedRefs } from '@/import/review'
+import { undoImport } from '@/import/undo'
+import { SqliteBudgetMovesRepository } from '@/db/repositories/budgets/moves'
+import type { ShortId } from '@/db/shortId'
 import {
   closeWorld,
   newWorld,
@@ -29,6 +32,7 @@ import {
   GROCERIES,
   HOUSEHOLD,
   REVOLUT,
+  refOf,
 } from '@/import/__tests__/reviewFixtures'
 import { at, C, minute } from './devices'
 import { newMigratedDb } from './helpers'
@@ -232,6 +236,63 @@ describe.each(['memory', 'github'] as const)('the import synced through %s', (ki
       'SELECT amount_value__from FROM transactions WHERE deleted_at_utc IS NULL ORDER BY amount_value__from',
     )
     expect(amounts.map((t) => t.amount_value__from)).toEqual(each.map((n) => 1500 + n))
+  })
+
+  it("PILE-08.9 an Import's Undo after a sync brings the purchase it deleted back with its spread, on both devices", async () => {
+    const started = '2026-11-07 18:30:20'
+    const pending = csv(0, started, -50000, 'Corner Shop', { state: 'pending' })
+    const first = await importOn(a, [pending], minute(1))
+    const [id] = first.units.filter((u) => u.outcome === 'created').map((u) => u.writes[0]!.id)
+    // A spreads the purchase over two later periods, and both devices hold the spread.
+    at(minute(2))
+    await a.w.db.run(
+      'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+      ['bgt000000001', 'Home', minute(2), minute(2)],
+    )
+    const moves = (d: Device) => new SqliteBudgetMovesRepository(d.w.db, () => new Date())
+    const spread = await moves(a).create(
+      ['2026-12-07', '2027-01-07'].map((from_date) => ({
+        made_on: '2026-11-07',
+        from_budget_id: 'bgt000000001' as ShortId,
+        from_date,
+        to_budget_id: 'bgt000000001' as ShortId,
+        to_date: '2026-11-07',
+        amount: eur(15000),
+        note: 'Spread: corner shop',
+        spread_of: id!,
+      })),
+    )
+    const spreadIds = spread.map((m) => m.id).sort()
+    await settle(devices, 3)
+    expect((await moves(b).list()).map((m) => m.id).sort()).toEqual(spreadIds)
+
+    // A's later export holds the reverted line: its Import deletes the purchase and the spread.
+    const reverted = csv(0, started, -50000, 'Corner Shop', { state: 'reverted' })
+    await stage(a.w, csvFile({ id: CSV_FILE_2, name: 'next.csv', content_hash: 'hash-next' }), [
+      reverted,
+    ])
+    await a.w.staging.setChoices([
+      {
+        ref: refOf(CSV_FILE_2, reverted),
+        choice: { ticked: true, decision: { kind: 'delete_pending' } },
+      },
+    ])
+    const p = await planned(a.w, tickedRefs, minute(10))
+    expect(p.units.map((u) => u.outcome)).toEqual(['deleted'])
+    expect((await writeCommit(a.w.deps, p.units, p.extras, p.stamp, 'review')).error).toBeNull()
+    // The sync between the delete and its Undo: B holds the delete too.
+    await settle(devices, 11)
+    expect(await b.w.transactions.findById(id!)).toBeNull()
+    expect(await moves(b).list()).toEqual([])
+
+    at(minute(20))
+    await undoImport(a.w.deps, minute(10), minute(20))
+    await settle(devices, 21)
+
+    for (const d of devices) {
+      expect(await d.w.transactions.findById(id!), d.name).not.toBeNull()
+      expect((await moves(d).list()).map((m) => m.id).sort(), d.name).toEqual(spreadIds)
+    }
   })
 
   it('an import rule stated on two devices is one row', async () => {

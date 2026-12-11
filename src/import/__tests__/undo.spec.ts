@@ -433,6 +433,75 @@ describe('undoImport', () => {
     expect((await moves.list()).map((m) => m.id)).toEqual([byHand!.id])
   })
 
+  it('PILE-08.9 undo of an Import that deleted a spread pending purchase brings it back with the moves that went with it', async () => {
+    const started = '2026-11-07 18:30:20'
+    await stage(w, csvFile(), [csv(0, started, -50000, 'Hardware', { state: 'pending' })])
+    const [id] = createdBy((await importAt('2026-11-19T10:00:00.000Z')).units)
+    await w.db.run(
+      'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+      ['bgt000000001', 'Home', IMPORTED, IMPORTED],
+    )
+    const moves = new SqliteBudgetMovesRepository(w.db, () => new Date('2026-11-19T11:00:00.000Z'))
+    const input = (spread_of: UUID | null, to_date: string): BudgetMoveInput => ({
+      made_on: '2026-11-07',
+      from_budget_id: 'bgt000000001' as ShortId,
+      from_date: to_date,
+      to_budget_id: 'bgt000000001' as ShortId,
+      to_date: '2026-11-07',
+      amount: eur(15000),
+      note: 'Spread: hardware',
+      spread_of,
+    })
+    const [dec, jan, feb] = await moves.create([
+      input(id!, '2026-12-07'),
+      input(id!, '2027-01-07'),
+      input(id!, '2027-02-07'),
+    ])
+    const [byHand] = await moves.create([input(null, '2027-03-07')])
+    // One move of the spread deleted by hand before the Import.
+    await new SqliteBudgetMovesRepository(w.db, () => new Date('2026-11-19T12:00:00.000Z')).remove([
+      feb!.id,
+    ])
+    const moveRow = async (moveId: UUID) =>
+      (
+        await w.db.exec<{ deleted_at_utc: string | null; updated_at_utc: string }>(
+          'SELECT deleted_at_utc, updated_at_utc FROM budget_moves WHERE id = ?',
+          [moveId],
+        )
+      )[0]
+    const febBefore = await moveRow(feb!.id)
+    const byHandBefore = await moveRow(byHand!.id)
+
+    const reverted = csv(0, started, -50000, 'Hardware', { state: 'reverted' })
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }), [
+      reverted,
+    ])
+    await w.staging.setChoices([
+      {
+        ref: refOf(CSV_FILE_2, reverted),
+        choice: { ticked: true, decision: { kind: 'delete_pending' } },
+      },
+    ])
+    const out = await importAt(IMPORTED)
+    expect(out.units.map((u) => u.outcome)).toEqual(['deleted'])
+    expect(await w.transactions.findById(id!)).toBeNull()
+    expect((await moves.list()).map((m) => m.id)).toEqual([byHand!.id])
+
+    await undoImport(w.deps, IMPORTED, UNDONE)
+
+    expect(await w.transactions.findById(id!)).toMatchObject({ deleted_at_utc: null })
+    expect((await moves.list()).map((m) => m.id).sort()).toEqual(
+      [dec!.id, jan!.id, byHand!.id].sort(),
+    )
+    // Stamped by the Undo, so a device that synced the delete takes them back too.
+    for (const m of [dec!, jan!]) {
+      expect(await moveRow(m.id)).toEqual({ deleted_at_utc: null, updated_at_utc: UNDONE })
+    }
+    // The move deleted by hand earlier stays deleted, and the one made by hand is untouched.
+    expect(await moveRow(feb!.id)).toEqual(febBefore)
+    expect(await moveRow(byHand!.id)).toEqual(byHandBefore)
+  })
+
   it('an Undo whose batch throws undoes nothing', async () => {
     const lines = [
       csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop'),
