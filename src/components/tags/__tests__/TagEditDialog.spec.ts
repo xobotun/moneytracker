@@ -1601,6 +1601,27 @@ describe('TagEditDialog', () => {
         expect(copy).toMatchObject({ parent_id: leisure.id, is_income: true })
       })
 
+      it('GAUGE-02.7 a Keep refused on a name clash leaves the flag as it was', async () => {
+        // As above, but Leisure already holds a "Coffee": the copy cannot be made, so
+        // Keep history is refused and nothing is written, the flag included.
+        await tagsRepo.create({ kind: 'category', name: 'coffee', parent_id: leisure.id })
+        const w = await open('category', coffee)
+        await choose('tag-parent', 'Leisure')
+        switchEl().click()
+        await settle()
+        await save()
+        button('Keep history').click()
+        await settle()
+        expect(pageText()).toContain('is already called')
+        expect(await tagsRepo.findById(coffee.id)).toMatchObject({
+          parent_id: food.id,
+          is_income: null,
+          archived_at_utc: null,
+        })
+        expect((await tagsRepo.list('category')).filter((t) => t.name.toLowerCase() === 'coffee')).toHaveLength(2)
+        expect(w.emitted('update:visible')).toBeUndefined()
+      })
+
       it('GAUGE-02.7 parent and flag changed together, changing no closed period, save at once', async () => {
         // Leisure has no transactions: under Food, and as income, it changes no total.
         const w = await open('category', leisure)
