@@ -43,9 +43,6 @@ import {
 // id, and its id the id of the transaction it creates, on every device alike; so the text of a
 // key is frozen once written.
 
-/** The zone a file's wall clocks are read in unless its lines say otherwise (§7.1). */
-export const DEFAULT_ZONE = 'Europe/Berlin'
-
 const WALL = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -458,7 +455,7 @@ function addDays(day: string, days: number): string {
  *    pending (a pending line of the file seen, changed or bridged as one of the hold's rows,
  *    `filesOf` naming the files a line and its copies are in), nor near a line of `notNear`
  *    (`lookUpReview`: it is another hold's at its own second), nor where `nearBlocked` says so
- *    (`holdsInReview`: a copy's file). The same second and the day pair as they always did.
+ *    (`holdsInReview`: a copy's file; `lookUpReview`: a row the line's own file left staging as). The same second and the day pair as they always did.
  * 4. The rest are `new`.
  * A line naming no pocket is looked up under its own account and under `pocketAccounts`' accounts
  * for its ref (`pocketAccountsOf`: those its file answered for pockets of its product and currency).
@@ -1086,10 +1083,19 @@ export function lookUpReview(
   fileOf: (ref: string) => string,
   copiesIn: (ref: string) => ReadonlySet<string>,
   leftOf: (pendingRef: string) => ReadonlySet<string>,
+  leftOfFile: (fileId: string) => ReadonlySet<string>,
 ): { found: Map<string, Recorded>; holds: StagedHolds } {
   const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
   const look = (notNear: ReadonlySet<string>) =>
-    lookUp(keyed, lines, recorded, tolerances, pocketAccounts, undefined, { filesOf, notNear })
+    lookUp(keyed, lines, recorded, tolerances, pocketAccounts, undefined, {
+      filesOf,
+      notNear,
+      // A pending row the line's own file left staging as (a commit took its pending line out) is
+      // still a hold the file lists as pending (MATCH-12.9).
+      // The line's own file and the files holding a copy of it, as `stillListed` reads them.
+      nearBlocked: (ref, row) =>
+        leftOf(ref).has(row.id) || [...copiesIn(ref)].some((f) => leftOfFile(f).has(row.id)),
+    })
   const holdsOf = (found: ReadonlyMap<string, Recorded>) =>
     holdsInReview(keyed, lines, lessers, tolerances, fileOf, found, recorded, leftOf, copiesIn)
   const found = look(NO_FILES)
@@ -1116,26 +1122,28 @@ export function lookUpReview(
 /**
  * The zone a file's wall clocks are read in (design §7.1): the candidate under which most of
  * its completed lines' keys are already recorded, when that is at least 3 and more than under
- * `DEFAULT_ZONE`; else `DEFAULT_ZONE`. Ties go to the earlier candidate. The source is `overlap`
- * when the zone is chosen by at least 3 recorded keys (the default's own included), else `default`.
+ * `fallback` (the home zone); else `fallback`. Ties go to the earlier candidate. The source is
+ * `overlap` when the zone is chosen by at least 3 recorded keys (the fallback's own included),
+ * else `default`.
  */
 export function chooseZone(
   lines: readonly ParsedLine[],
   candidates: readonly string[],
   recordedKeys: ReadonlySet<string>,
+  fallback: string,
 ): { zone: string; source: 'default' | 'overlap' } {
   const completed = lines.filter((l) => l.state === 'completed')
   const countUnder = (zone: string) =>
     completed.filter((l) => recordedKeys.has(lineKeyOf(l, zone))).length
-  let zone = DEFAULT_ZONE
-  let count = countUnder(DEFAULT_ZONE)
+  let zone = fallback
+  let count = countUnder(fallback)
   for (const candidate of candidates) {
-    if (candidate === DEFAULT_ZONE) continue
+    if (candidate === fallback) continue
     const n = countUnder(candidate)
     if (n > count) {
       zone = candidate
       count = n
     }
   }
-  return count >= 3 ? { zone, source: 'overlap' } : { zone: DEFAULT_ZONE, source: 'default' }
+  return count >= 3 ? { zone, source: 'overlap' } : { zone: fallback, source: 'default' }
 }

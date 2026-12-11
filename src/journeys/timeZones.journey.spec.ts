@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import statementCsv from './fixtures/journey-statement.csv?raw'
 import { startJourney, type Journey } from '@/test-utils/journey'
-import { aheadZone, atRunZone, dayIn } from '@/test-utils/zones'
+import { aheadZone, atRunZone, dayIn, otherZone } from '@/test-utils/zones'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { getBudgetRepositories } from '@/budgets/init'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
@@ -9,6 +9,7 @@ import { allOf, tagCondition } from '@/components/budgets/__tests__/harness'
 import { localMoment, momentAt, type LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
+import { HOME_ZONE } from '@/db/SyncedSettingKey'
 import type { TagDetailValues } from '@/db/types'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { formatMoney } from '@/format/currency'
@@ -16,6 +17,7 @@ import { formatDayHeader } from '@/format/date'
 import { settle } from '@/components/tags/__tests__/dom'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -68,7 +70,9 @@ function entry(e: Entry): TransactionCreateInput {
     transaction_at: e.at,
     // "Accounted for another day": that day at the row's own wall time and zone (TZ-06.1); no clock
     // change lies between the days these journeys use.
-    date_override: e.override ? localMoment(`${e.override}${e.at.local.slice(10)}`, e.at.zone) : null,
+    date_override: e.override
+      ? localMoment(`${e.override}${e.at.local.slice(10)}`, e.at.zone)
+      : null,
     tags: [],
     categories: [{ category_id: e.category, amount__from: e.amountFrom, amount__to: amountTo }],
     location_lat: null,
@@ -88,31 +92,37 @@ describe('the cross-zone journeys', () => {
     j = null
   })
 
-  it('TZ-05.5 a transfer made in Tbilisi sits under one day and time in both accounts', async () => {
-    j = await startJourney({ now: '2026-01-20T11:00:00Z' })
-    const revolut = await j.seed.account({ name: 'Revolut EUR', currency: 'EUR' })
-    const cash = await j.seed.account({ name: 'Cash GEL', currency: 'GEL', is_cash: true })
-    const atm = await category('Cash withdrawal')
-    // An ATM withdrawal at 01:00 on 15 Jan in Tbilisi (21:00 UTC, 22:00 in Berlin, on 14 Jan).
-    await j.seed.transaction(
-      entry({
-        from: revolut.id,
-        to: cash.id,
-        amountFrom: eur(2000),
-        amountTo: gel(6000),
-        at: localMoment('2026-01-15T01:00:00.000+04:00', TBILISI),
-        category: atm,
-      }),
-    )
-    for (const account of [revolut, cash]) {
-      await j.goTo(`/transactions?account=${account.id}`)
-      const rows = j.rowsUnder('2026-01-15')
-      expect(rows).toHaveLength(1)
-      expect(rows[0]).toContain('01:00')
-      expect(rows[0]).toContain(`= balance ${account === revolut ? '−' + shown(eur(2000)) : shown(gel(6000))}`)
-      expect(() => j!.rowsUnder('2026-01-14')).toThrow(/no day/)
-    }
-  }, JOURNEY_TIMEOUT)
+  it(
+    'TZ-05.5 a transfer made in Tbilisi sits under one day and time in both accounts',
+    async () => {
+      j = await startJourney({ now: '2026-01-20T11:00:00Z' })
+      const revolut = await j.seed.account({ name: 'Revolut EUR', currency: 'EUR' })
+      const cash = await j.seed.account({ name: 'Cash GEL', currency: 'GEL', is_cash: true })
+      const atm = await category('Cash withdrawal')
+      // An ATM withdrawal at 01:00 on 15 Jan in Tbilisi (21:00 UTC, 22:00 in Berlin, on 14 Jan).
+      await j.seed.transaction(
+        entry({
+          from: revolut.id,
+          to: cash.id,
+          amountFrom: eur(2000),
+          amountTo: gel(6000),
+          at: localMoment('2026-01-15T01:00:00.000+04:00', TBILISI),
+          category: atm,
+        }),
+      )
+      for (const account of [revolut, cash]) {
+        await j.goTo(`/transactions?account=${account.id}`)
+        const rows = j.rowsUnder('2026-01-15')
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toContain('01:00')
+        expect(rows[0]).toContain(
+          `= balance ${account === revolut ? '−' + shown(eur(2000)) : shown(gel(6000))}`,
+        )
+        expect(() => j!.rowsUnder('2026-01-14')).toThrow(/no day/)
+      }
+    },
+    JOURNEY_TIMEOUT,
+  )
 
   describe('a budget and its period edges', () => {
     /** A Food budget over calendar months from 1 Jan 2026; its id. */
@@ -128,89 +138,100 @@ describe('the cross-zone journeys', () => {
       ).id
     }
 
-    it('TZ-07.2 of two purchases near midnight the earlier instant counts in the later month', async () => {
-      j = await startJourney({ now: '2026-02-14T11:00:00Z', path: '/tags' })
-      const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
-      const food = await category('Food')
-      // 23:30 on 31 Jan in Berlin is 22:30 UTC; 00:30 on 1 Feb in Tbilisi is 20:30 UTC on 31 Jan.
-      await j.seed.transaction(
-        entry({
-          from: wallet.id,
-          amountFrom: eur(1200),
-          at: localMoment('2026-01-31T23:30:00.000+01:00', 'Europe/Berlin'),
-          category: food,
-        }),
-      )
-      await j.seed.transaction(
-        entry({
-          from: wallet.id,
-          amountFrom: eur(800),
-          at: localMoment('2026-02-01T00:30:00.000+04:00', TBILISI),
-          category: food,
-        }),
-      )
-      const budget = await foodBudget(food)
-      const header = (day: string) => formatDayHeader(day, '2026-02-14')
-
-      await j.goTo(`/budgets/${budget}?date=2026-01-15`)
-      await j.waitForText(header('2026-01-31'))
-      expect(j.rowsUnder(header('2026-01-31'))).toHaveLength(1)
-      expect(j.rowsUnder(header('2026-01-31'))[0]).toContain(shown(eur(1200)))
-      expect(() => j!.rowsUnder(header('2026-02-01'))).toThrow(/no day/)
-
-      await j.goTo(`/budgets/${budget}?date=2026-02-10`)
-      await j.waitForText(header('2026-02-01')) // the page before may still be drawn
-      expect(j.rowsUnder(header('2026-02-01'))).toHaveLength(1)
-      expect(j.rowsUnder(header('2026-02-01'))[0]).toContain(shown(eur(800)))
-      expect(() => j!.rowsUnder(header('2026-01-31'))).toThrow(/no day/)
-    }, JOURNEY_TIMEOUT)
-
-    it('TZ-09.3 a Tbilisi row on a journey\'s last day counts in its period, a Berlin one the day after does not', async () => {
-      j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
-      const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
-      const food = await category('Food')
-      const georgia = (
-        await held.tags!.create({
-          kind: 'journey',
-          name: 'Georgia 2026',
-          details: { ...NO_DETAILS, start_date: '2026-01-10', end_date: '2026-01-15' },
-        })
-      ).id
-      // The sandwich: 01:00 on 15 Jan in Tbilisi (22:00 on 14 Jan in Berlin).
-      await j.seed.transaction(
-        entry({
-          from: wallet.id,
-          amountFrom: eur(600),
-          at: localMoment('2026-01-15T01:00:00.000+04:00', TBILISI),
-          category: food,
-        }),
-      )
-      // The breakfast: 09:00 on 16 Jan in Berlin, a day after the journey.
-      await j.seed.transaction(
-        entry({
-          from: wallet.id,
-          amountFrom: eur(900),
-          at: localMoment('2026-01-16T09:00:00.000+01:00', 'Europe/Berlin'),
-          category: food,
-        }),
-      )
-      const repos = getBudgetRepositories()
-      const period = (
-        await repos.periods.create('Georgia 2026', '2020-01-01', { kind: 'journey', journey_id: georgia })
-      ).id
-      const budget = (
-        await repos.budgets.create(
-          { name: 'Georgia 2026', colour: null, icon: null },
-          '2026-01-01',
-          settings({ rule: allOf(tagCondition(food)), limit: EUR(300), period_id: period }),
+    it(
+      'TZ-07.2 of two purchases near midnight the earlier instant counts in the later month',
+      async () => {
+        j = await startJourney({ now: '2026-02-14T11:00:00Z', path: '/tags' })
+        const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+        const food = await category('Food')
+        // 23:30 on 31 Jan in Berlin is 22:30 UTC; 00:30 on 1 Feb in Tbilisi is 20:30 UTC on 31 Jan.
+        await j.seed.transaction(
+          entry({
+            from: wallet.id,
+            amountFrom: eur(1200),
+            at: localMoment('2026-01-31T23:30:00.000+01:00', 'Europe/Berlin'),
+            category: food,
+          }),
         )
-      ).id
-      await j.goTo(`/budgets/${budget}?date=2026-01-12`)
-      j.see('Georgia 2026')
-      const header = (day: string) => formatDayHeader(day, '2026-01-20')
-      expect(j.rowsUnder(header('2026-01-15'))[0]).toContain(shown(eur(600)))
-      expect(() => j!.rowsUnder(header('2026-01-16'))).toThrow(/no day/)
-    }, JOURNEY_TIMEOUT)
+        await j.seed.transaction(
+          entry({
+            from: wallet.id,
+            amountFrom: eur(800),
+            at: localMoment('2026-02-01T00:30:00.000+04:00', TBILISI),
+            category: food,
+          }),
+        )
+        const budget = await foodBudget(food)
+        const header = (day: string) => formatDayHeader(day, '2026-02-14')
+
+        await j.goTo(`/budgets/${budget}?date=2026-01-15`)
+        await j.waitForText(header('2026-01-31'))
+        expect(j.rowsUnder(header('2026-01-31'))).toHaveLength(1)
+        expect(j.rowsUnder(header('2026-01-31'))[0]).toContain(shown(eur(1200)))
+        expect(() => j!.rowsUnder(header('2026-02-01'))).toThrow(/no day/)
+
+        await j.goTo(`/budgets/${budget}?date=2026-02-10`)
+        await j.waitForText(header('2026-02-01')) // the page before may still be drawn
+        expect(j.rowsUnder(header('2026-02-01'))).toHaveLength(1)
+        expect(j.rowsUnder(header('2026-02-01'))[0]).toContain(shown(eur(800)))
+        expect(() => j!.rowsUnder(header('2026-01-31'))).toThrow(/no day/)
+      },
+      JOURNEY_TIMEOUT,
+    )
+
+    it(
+      "TZ-09.3 a Tbilisi row on a journey's last day counts in its period, a Berlin one the day after does not",
+      async () => {
+        j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
+        const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+        const food = await category('Food')
+        const georgia = (
+          await held.tags!.create({
+            kind: 'journey',
+            name: 'Georgia 2026',
+            details: { ...NO_DETAILS, start_date: '2026-01-10', end_date: '2026-01-15' },
+          })
+        ).id
+        // The sandwich: 01:00 on 15 Jan in Tbilisi (22:00 on 14 Jan in Berlin).
+        await j.seed.transaction(
+          entry({
+            from: wallet.id,
+            amountFrom: eur(600),
+            at: localMoment('2026-01-15T01:00:00.000+04:00', TBILISI),
+            category: food,
+          }),
+        )
+        // The breakfast: 09:00 on 16 Jan in Berlin, a day after the journey.
+        await j.seed.transaction(
+          entry({
+            from: wallet.id,
+            amountFrom: eur(900),
+            at: localMoment('2026-01-16T09:00:00.000+01:00', 'Europe/Berlin'),
+            category: food,
+          }),
+        )
+        const repos = getBudgetRepositories()
+        const period = (
+          await repos.periods.create('Georgia 2026', '2020-01-01', {
+            kind: 'journey',
+            journey_id: georgia,
+          })
+        ).id
+        const budget = (
+          await repos.budgets.create(
+            { name: 'Georgia 2026', colour: null, icon: null },
+            '2026-01-01',
+            settings({ rule: allOf(tagCondition(food)), limit: EUR(300), period_id: period }),
+          )
+        ).id
+        await j.goTo(`/budgets/${budget}?date=2026-01-12`)
+        j.see('Georgia 2026')
+        const header = (day: string) => formatDayHeader(day, '2026-01-20')
+        expect(j.rowsUnder(header('2026-01-15'))[0]).toContain(shown(eur(600)))
+        expect(() => j!.rowsUnder(header('2026-01-16'))).toThrow(/no day/)
+      },
+      JOURNEY_TIMEOUT,
+    )
   })
 
   // A row from a zone ahead of the device's: an hour before the run zone's midnight on 14 Jan,
@@ -319,7 +340,7 @@ describe('the cross-zone journeys', () => {
      * The statement's one line is "14 Jan 22:00:00" in the file's zone, Berlin. Drops the file,
      * answers its account, imports, and gives the transaction the import wrote.
      */
-    async function importLine(journey: Journey, journeyEnd: string) {
+    async function importLine(journey: Journey, journeyEnd: string, homeZone = 'Europe/Berlin') {
       const revolut = await journey.seed.account({ name: 'Revolut EUR', currency: 'EUR' })
       const groceries = await category('Groceries')
       await held.tags!.create({
@@ -346,6 +367,8 @@ describe('the cross-zone journeys', () => {
         }),
       )
       await useTagsStore().load() // the journey and the merchant were made after the page read the tags
+      // The statement's wall clocks are Berlin's: the home zone, whatever the device's zone is.
+      await held.syncedSettings!.set(HOME_ZONE, homeZone)
       await journey.goTo('/import')
       await journey.waitFor('[data-testid=import-picker]')
       const picker = document.querySelector<HTMLInputElement>('[data-testid=import-picker]')!
@@ -362,24 +385,60 @@ describe('the cross-zone journeys', () => {
       await journey.click('Import all as is')
       await journey.click('Import 1 line')
       journey.see('Imported 1 line from 1 file')
-      const written = (await held.transactions!.list()).filter((t) => t.transaction_at_source === 'bank')
+      const written = (await held.transactions!.list()).filter(
+        (t) => t.transaction_at_source === 'bank',
+      )
       expect(written).toHaveLength(1)
       return written[0]!
     }
 
-    it('TZ-12.5 a line on the journey\'s last day in the statement\'s zone lands in the journey\'s zone, on the day after it', async () => {
-      j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
-      const written = await importLine(j, '2026-01-14')
-      // 22:00 on 14 Jan in Berlin is 01:00 on 15 Jan in Tbilisi: the journey covers it by Berlin's day.
-      expect(written.transaction_at).toEqual(localMoment('2026-01-15T01:00:00.000+04:00', TBILISI))
-    }, JOURNEY_TIMEOUT)
+    it(
+      "TZ-12.5 a line on the journey's last day in the statement's zone lands in the journey's zone, on the day after it",
+      async () => {
+        j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
+        const written = await importLine(j, '2026-01-14')
+        // 22:00 on 14 Jan in Berlin is 01:00 on 15 Jan in Tbilisi: the journey covers it by Berlin's day.
+        expect(written.transaction_at).toEqual(
+          localMoment('2026-01-15T01:00:00.000+04:00', TBILISI),
+        )
+      },
+      JOURNEY_TIMEOUT,
+    )
 
-    it('TZ-12.5 a line the day after the journey ended in the statement\'s zone keeps the statement\'s zone', async () => {
-      j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
-      const written = await importLine(j, '2026-01-13')
-      expect(written.transaction_at).toEqual(
-        localMoment('2026-01-14T22:00:00.000+01:00', 'Europe/Berlin'),
-      )
-    }, JOURNEY_TIMEOUT)
+    it(
+      "TZ-12.5 a line the day after the journey ended in the statement's zone keeps the statement's zone",
+      async () => {
+        j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
+        const written = await importLine(j, '2026-01-13')
+        expect(written.transaction_at).toEqual(
+          localMoment('2026-01-14T22:00:00.000+01:00', 'Europe/Berlin'),
+        )
+      },
+      JOURNEY_TIMEOUT,
+    )
+    it(
+      "TZ-11.1 TZ-16.1 a home zone other than Berlin is the zone a statement's lines are read in",
+      async () => {
+        // A zone whose offset differs from the run's, whatever zone the run is in.
+        const home = otherZone(new Date('2026-01-14T21:00:00Z')).zone
+        j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
+        // The journey ended before the line, so only the home zone can decide the line's zone.
+        const written = await importLine(j, '2026-01-13', home)
+        expect(written.transaction_at.zone).toBe(home)
+        expect(written.transaction_at.local.slice(0, 19)).toBe('2026-01-14T22:00:00')
+      },
+      JOURNEY_TIMEOUT,
+    )
+  })
+
+  it('TZ-16.1 startJourney reads the stored home zone, as main.ts does at the start', async () => {
+    const read = vi.spyOn(SyncedSettingsRepository.prototype, 'get')
+    try {
+      j = await startJourney()
+      expect(read).toHaveBeenCalledWith(HOME_ZONE)
+      expect(held.syncedSettings).not.toBeNull()
+    } finally {
+      read.mockRestore()
+    }
   })
 })

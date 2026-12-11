@@ -54,6 +54,18 @@ describe('the time settings store', () => {
     expect(await db.exec('SELECT * FROM synced_settings')).toEqual([])
   })
 
+  it('TZ-16.2 TZ-11.1 the fallback follows a device zone that changes while no row exists, at the next read', async () => {
+    const store = useTimeSettingsStore()
+    await store.hydrate()
+    await inDeviceZone('America/New_York', async () => {
+      expect(store.effectiveHomeZone).toBe('America/New_York')
+    })
+    await inDeviceZone('Asia/Tokyo', async () => {
+      expect(store.effectiveHomeZone).toBe('Asia/Tokyo')
+    })
+    expect(await db.exec('SELECT * FROM synced_settings')).toEqual([])
+  })
+
   it('TZ-16.2 uses UTC when the device cannot tell its zone (none, or one Intl cannot use), and writes nothing', async () => {
     for (const reported of [undefined, 'Mars/Base']) {
       setActivePinia(createPinia())

@@ -7,6 +7,11 @@ import type { SyncBackend } from '../../sync/SyncBackend'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { FakeSyncBackend } from '../../sync/__tests__/fakes'
 import { seedTag } from '../../sync/__tests__/helpers'
+import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '../../db/SyncedSettingKey'
+import { held } from '../../components/budgets/__tests__/dbInitMock'
+import { useTimeSettingsStore } from '../../stores/timeSettings'
+import { createPinia, setActivePinia } from 'pinia'
 import { readSchemaVersion } from '../../sync/schemaVersion'
 import {
   saveLastKnownRemoteState,
@@ -20,6 +25,8 @@ import {
   loadSyncError,
   loadLastKnownRemoteState as loadLastKnownRemoteStateForTest,
 } from '../../sync/localState'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
 vi.mock('../../syncRefresh', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../syncRefresh')>()),
@@ -1049,5 +1056,235 @@ describe("useSyncSettings — TXLIST-17.4 a receiving tab follows another tab's 
     expect(stop).not.toHaveBeenCalled()
     scope.stop()
     expect(stop).toHaveBeenCalledOnce()
+  })
+})
+
+describe('useSyncSettings — the home zone seed (TZ-16.5)', () => {
+  /** Runs `body` with the device set to `zone`, then restores it. */
+  async function inDeviceZone(zone: string, body: () => Promise<void>): Promise<void> {
+    const before = process.env.TZ
+    process.env.TZ = zone
+    try {
+      await body()
+    } finally {
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    }
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    held.syncedSettings = null
+  })
+
+  /** One sync as the device `name`, then the time settings store read again, as Settings does. */
+  async function syncAs(name: string, db: Database, backend: FakeSyncBackend) {
+    localStorage.clear()
+    setDeviceName(name)
+    held.syncedSettings = new SyncedSettingsRepository(db)
+    const time = useTimeSettingsStore()
+    const s = useSyncSettings({ db, backend, afterSync: () => time.hydrate() })
+    await s.syncNow()
+    expect(s.lastSyncError.value).toBeNull()
+    return { s, time }
+  }
+
+  it('TZ-16.5 TZ-11.1 a sync to a remote with no home zone seeds this device zone, and the store holds it as a seed afterwards', async () => {
+    await inDeviceZone('Asia/Tokyo', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      held.syncedSettings = new SyncedSettingsRepository(db)
+      const time0 = useTimeSettingsStore()
+      await time0.hydrate()
+      expect(time0.homeZone).toBeNull()
+
+      const { s, time } = await syncAs('Phone', db, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({
+        decision: 'first-sync-upload',
+        uploaded: true,
+      })
+      expect(time.homeZone).toBe('Asia/Tokyo')
+      expect(time.seeded).toBe(true)
+      expect(time.effectiveHomeZone).toBe('Asia/Tokyo')
+      expect(await new SyncedSettingsRepository(db).get(HOME_ZONE)).toMatchObject({
+        value: 'Asia/Tokyo',
+        seeded: true,
+      })
+      await db.close()
+      await backend.close()
+    })
+  })
+
+  it('TZ-16.5 TZ-11.1 a device in another zone takes the zone the first sync of another device seeded, not its own', async () => {
+    const backend = new FakeSyncBackend()
+    const a = await migratedDb()
+    await inDeviceZone('Europe/Berlin', async () => {
+      await syncAs('Laptop', a, backend)
+    })
+    expect(await new SyncedSettingsRepository(a).get(HOME_ZONE)).toMatchObject({
+      value: 'Europe/Berlin',
+      seeded: true,
+    })
+
+    const b = await migratedDb()
+    await inDeviceZone('Asia/Tbilisi', async () => {
+      setActivePinia(createPinia())
+      const { s, time } = await syncAs('Phone', b, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'merge' })
+      expect(time.homeZone).toBe('Europe/Berlin')
+      expect(time.effectiveHomeZone).toBe('Europe/Berlin')
+    })
+    await a.close()
+    await b.close()
+    await backend.close()
+  })
+  const homeRow = (db: Database) => new SyncedSettingsRepository(db).get(HOME_ZONE)
+
+  it('TZ-16.5 TZ-11.1 a sync that finds the databases identical, with no home zone on either side, seeds one and uploads it', async () => {
+    await inDeviceZone('Asia/Tokyo', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      const remote = await migratedDb()
+      await backend.setRemote(remote, {
+        device: 'other device',
+        uploadedAtUtc: '2026-05-21T00:00:00.000Z',
+        hash: await backend.hashDatabase(db),
+        migrationVersion: await readSchemaVersion(db),
+      })
+
+      const { s, time } = await syncAs('Phone', db, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'none', uploaded: true })
+      expect(time.homeZone).toBe('Asia/Tokyo')
+      expect(time.seeded).toBe(true)
+      expect(await homeRow(db)).toMatchObject({ value: 'Asia/Tokyo', seeded: true })
+      await db.close()
+      await backend.close()
+    })
+  })
+
+  it('TZ-16.5 a second sync that changes nothing writes no second seed and uploads nothing', async () => {
+    await inDeviceZone('Asia/Tokyo', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      await syncAs('Phone', db, backend)
+      const before = await homeRow(db)
+
+      const { s } = await syncAs('Phone', db, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'none', uploaded: false })
+      expect(await homeRow(db)).toEqual(before)
+      await db.close()
+      await backend.close()
+    })
+  })
+
+  it('TZ-16.5 an upload of this device’s own changes seeds a zone when the database holds none', async () => {
+    await inDeviceZone('Asia/Tokyo', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      await syncAs('Phone', db, backend)
+      // The row is gone (a database made before the setting existed), and a local change follows.
+      await db.run('DELETE FROM synced_settings')
+      await seedTag(db, {
+        id: 'tag000000002',
+        name: 'Fuel',
+        created: '2026-05-22T00:00:00.000Z',
+        updated: '2026-05-22T00:00:00.000Z',
+      })
+
+      // Not `syncAs`: it clears the device's last-known remote state, and this sync must find
+      // the remote to be this device's own last upload.
+      const s = useSyncSettings({ db, backend })
+      await s.syncNow()
+
+      expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'upload-local', uploaded: true })
+      expect(await homeRow(db)).toMatchObject({ value: 'Asia/Tokyo', seeded: true })
+      await db.close()
+      await backend.close()
+    })
+  })
+
+  it('TZ-16.5 a pick on the remote wins over this device’s own seed in a merge', async () => {
+    const backend = new FakeSyncBackend()
+    const a = await migratedDb()
+    await inDeviceZone('Europe/Berlin', async () => {
+      await syncAs('Laptop', a, backend)
+      await new SyncedSettingsRepository(a).set(HOME_ZONE, 'Asia/Tbilisi')
+      await syncAs('Laptop', a, backend)
+    })
+    const b = await migratedDb()
+    await inDeviceZone('Asia/Tokyo', async () => {
+      setActivePinia(createPinia())
+      // B holds its own seed already (an earlier offline attempt seeded it).
+      await new SyncedSettingsRepository(b).seed(HOME_ZONE, 'Asia/Tokyo')
+      const { s, time } = await syncAs('Phone', b, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'merge' })
+      expect(time.homeZone).toBe('Asia/Tbilisi')
+      expect(time.seeded).toBe(false)
+    })
+    await a.close()
+    await b.close()
+    await backend.close()
+  })
+
+  it('TZ-16.5 a sync aborted because the remote is from a newer app seeds nothing', async () => {
+    await inDeviceZone('Asia/Tokyo', async () => {
+      const db = await migratedDb()
+      const upload = vi.fn(async () => true)
+      const backend: SyncBackend = {
+        remoteId: 'newer',
+        getMetadata: async () => ({
+          device: 'other-device',
+          uploadedAtUtc: '2026-05-20T10:00:00.000Z',
+          hash: 'sha256:remote',
+          migrationVersion: 999,
+        }),
+        downloadDatabase: async () => {
+          throw new Error('must not download a newer-schema remote')
+        },
+        hashDatabase: async () => 'sha256:local',
+        tryUpload: upload,
+      }
+      localStorage.clear()
+      setDeviceName('Phone')
+      held.syncedSettings = new SyncedSettingsRepository(db)
+      const s = useSyncSettings({ db, backend })
+      await s.syncNow()
+
+      expect(s.lastSyncError.value?.message).toMatch(/newer version/i)
+      expect(upload).not.toHaveBeenCalled()
+      expect(await db.exec('SELECT * FROM synced_settings')).toEqual([])
+      await db.close()
+    })
+  })
+
+  it('TZ-16.2 TZ-16.5 a device that cannot tell its zone seeds nothing, and the first sync still uploads', async () => {
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: undefined } as unknown as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      const { s, time } = await syncAs('Phone', db, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({
+        decision: 'first-sync-upload',
+        uploaded: true,
+      })
+      expect(time.homeZone).toBeNull()
+      expect(time.effectiveHomeZone).toBe('Etc/UTC')
+      expect(await db.exec('SELECT * FROM synced_settings')).toEqual([])
+      await db.close()
+      await backend.close()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

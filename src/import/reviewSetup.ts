@@ -565,6 +565,7 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
     (ref) => fileOfRef.get(ref)!,
     (ref) => copiesInRef.get(ref) ?? none,
     (ref) => leftLines.get(fileOfRef.get(ref)!) ?? none,
+    (fileId) => leftLines.get(fileId) ?? none,
   )
   return {
     staged,
