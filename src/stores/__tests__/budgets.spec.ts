@@ -2627,11 +2627,153 @@ describe('useBudgetsStore', () => {
       expect(store.arrangement).toEqual(order('once'))
     })
 
-    // PERIOD-13.6, A2 review round 2 (R2-I1) and the manager's ruling: "this period only" made
-    // after a restart before the payday, while 400 € waits for that payday and the salary is not
-    // entered, could never end once an early salary came (the stored list then reads as a change
-    // "from this period on"), so it is refused; with the salary entered first it is offered.
-    describe('PERIOD-13.6 this period only after a restart before the payday', () => {
+    // PERIOD-13.5, A2 round 4 (option C): what the store's writers mark. A choice counted from a
+    // period that a restart began carries that restart's date on what it creates or changes on the
+    // days it names; nothing else does; the marker survives every later write.
+    describe('PERIOD-13.5 option C: the store marks what a restart\'s period saves', () => {
+      const R22 = '2026-11-22'
+      const limit = (units: number) => (s: BudgetSettings) => ({ ...s, limit: EUR(units) })
+      /** The budget's stored versions as [from, limit or null, follows, from_restart]. */
+      const stored = async (id: ShortId) =>
+        (await repos.budgets.listVersions())
+          .filter((v) => v.budget_id === id)
+          .map((v) => [v.from, v.settings === null ? null : (v.settings.limit?.value ?? 0) / 100, v.follows, v.from_restart])
+      const lastOf = <T>(list: readonly T[]): T | undefined => list[list.length - 1]
+      /** A restart on Sun 22 Nov (the whole period's, or Pay food's own), then Mon 23 Nov. */
+      const restarted = async (owner: ShortId | null = null) => {
+        await dayIs('2026-11-22')
+        await store.startPeriod(paydayMonth, owner, R22)
+        await dayIs('2026-11-23')
+      }
+
+      it('PERIOD-13.5 S14 row 3: from the next period is marked only when chosen in the restart period', async () => {
+        await restarted()
+        await store.changeSettings(paydayFood, limit(350), 'from_next', shownOf(paydayFood))
+        expect(await stored(paydayFood)).toEqual([
+          ['2026-10-01', 700, false, null],
+          ['2026-11-25', 350, true, R22],
+        ])
+        await paid('2026-11-20')
+        await dayIs('2026-11-28')
+        expect(store.settingsAt(paydayFood, '2026-11-24')?.limit).toEqual(EUR(700))
+        expect(store.settingsAt(paydayFood, '2026-12-25')?.limit).toEqual(EUR(350))
+      })
+
+      it('PERIOD-13.5 row 3: chosen before the restart, it is unmarked and starts on the early salary', async () => {
+        await store.changeSettings(paydayFood, limit(350), 'from_next', shownOf(paydayFood))
+        await restarted()
+        expect((await stored(paydayFood))[1]).toEqual(['2026-11-25', 350, true, null])
+        await paid('2026-11-20')
+        await dayIs('2026-11-28')
+        expect(store.settingsAt(paydayFood, '2026-11-20')?.limit).toEqual(EUR(350))
+      })
+
+      it("PERIOD-13.5 H1 S5: this period only marks what it writes; an end day already holding the value stays unmarked", async () => {
+        await restarted(paydayFood)
+        await store.changeSettings(paydayFood, limit(350), 'this_only', shownOf(paydayFood))
+        expect(await stored(paydayFood)).toEqual([
+          ['2026-10-01', 700, false, null],
+          ['2026-11-22', 350, true, R22],
+          ['2026-11-25', 700, true, R22],
+        ])
+        const other = (
+          await store.createBudget({ name: 'Other', ...NAME }, food700({ period_id: paydayMonth }), '2026-10-01')
+        ).id
+        await dayIs('2026-11-21')
+        await store.changeSettings(other, limit(400), 'from_next', shownOf(other))
+        await dayIs('2026-11-22')
+        await store.startPeriod(paydayMonth, other, R22)
+        await dayIs('2026-11-23')
+        await store.changeSettings(other, limit(350), 'this_only', shownOf(other))
+        expect(await stored(other)).toEqual([
+          ['2026-10-01', 700, false, null],
+          ['2026-11-22', 350, true, R22],
+          ['2026-11-25', 400, true, null],
+        ])
+      })
+
+      it('PERIOD-13.5 R2 U N: stop and unarchive at the next period are marked; a save that changes nothing writes nothing', async () => {
+        await restarted()
+        const before = (await repos.budgets.findById(paydayFood))!.updated_at_utc
+        await store.saveSettings(paydayFood, { limit: EUR(700) }, 'from_this', shownOf(paydayFood))
+        expect((await repos.budgets.findById(paydayFood))!.updated_at_utc).toEqual(before)
+        expect(await stored(paydayFood)).toEqual([['2026-10-01', 700, false, null]])
+        const undo = await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+        expect(await stored(paydayFood)).toEqual([
+          ['2026-10-01', 700, false, null],
+          ['2026-11-25', null, true, R22],
+        ])
+        // The archive's Undo record carries the markers it puts back.
+        await store.undoArchive(undo)
+        expect(await stored(paydayFood)).toEqual([['2026-10-01', 700, false, null]])
+        await store.archive(paydayFood, 'drop_current', shownOf(paydayFood))
+        await store.unarchive(paydayFood, 'next_start', store.periodIfUnarchived(paydayFood)!)
+        expect(lastOf(await stored(paydayFood))).toEqual(['2026-11-25', 700, true, R22])
+      })
+
+      it('PERIOD-13.5 an archive Undo puts a marked version back with its marker', async () => {
+        await restarted()
+        await store.changeSettings(paydayFood, limit(350), 'from_next', shownOf(paydayFood))
+        const undo = await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+        await store.undoArchive(undo)
+        expect(lastOf(await stored(paydayFood))).toEqual(['2026-11-25', 350, true, R22])
+      })
+
+      it('PERIOD-13.5 D: a definition from the next period chosen in the restart period is marked', async () => {
+        await restarted()
+        const fifteenth = (d: PeriodDefinition): PeriodDefinition =>
+          d.kind === 'months' ? { ...d, day: 15 } : d
+        await store.changePeriod(paydayMonth, fifteenth, 'from_next', store.namedPeriodAt(paydayMonth, '2026-11-23')!)
+        expect(
+          store.periodVersions.filter((v) => v.period_id === paydayMonth).map((v) => [v.from, v.from_restart]),
+        ).toEqual([
+          ['2020-01-01', null],
+          ['2026-11-25', R22],
+        ])
+      })
+
+      it('PERIOD-13.5 X2: a page order from the next period chosen in the restart period is marked', async () => {
+        await restarted()
+        const group = await store.createGroup({ name: 'Household', icon: primeIcon('home'), colour: '#16a34a' })
+        const into = (a: Arrangement) => placeInGroup(a, paydayFood, group.id)
+        await store.arrange(into, 'from_next', shownOf(paydayFood), paydayMonth)
+        expect(store.arrangements.map((v) => [v.from, v.period_id, v.from_restart])).toEqual([
+          ['2026-11-25', paydayMonth, R22],
+        ])
+      })
+
+      it('PERIOD-13.5 keep history and a later save carry a marker they do not set', async () => {
+        await restarted()
+        await store.changeSettings(paydayFood, limit(350), 'from_next', shownOf(paydayFood))
+        await store.keepHistory({ kind: 'merge', source_id: food, target_id: furniture })
+        expect(lastOf(await stored(paydayFood))).toEqual(['2026-11-25', 350, true, R22])
+        await store.saveSettings(paydayFood, { pace: 'off' }, 'all_history', shownOf(paydayFood))
+        expect(lastOf(await stored(paydayFood))).toEqual(['2026-11-25', 350, true, R22])
+      })
+
+      it("PERIOD-13.5 pastChangeOf works out a later edit with the marker kept, so nothing closed is listed", async () => {
+        await restarted()
+        await store.changeSettings(paydayFood, limit(350), 'from_next', shownOf(paydayFood))
+        await paid('2026-11-20')
+        await spend('2026-11-21', 40)
+        await dayIs('2026-11-28')
+        // Held: 20–21 Nov closed at 700 €. A limit "from the next period" (25 Dec) adds nothing
+        // between the salary and the payday, so only the kept marker holds 350 € off 20 Nov.
+        expect(store.settingsAt(paydayFood, '2026-11-21')?.limit).toEqual(EUR(700))
+        expect(
+          store.pastChangeOf({
+            kind: 'settings',
+            id: paydayFood,
+            patch: { limit: EUR(500) },
+            scope: 'from_next',
+            period: shownOf(paydayFood),
+          }),
+        ).toEqual([])
+      })
+    })
+
+    // PERIOD-13.5 (A2 round 4, option C): "this period only" after a restart before the payday.
+    describe('PERIOD-13.5 this period only after a restart before the payday', () => {
       const limit = (units: number) => (s: BudgetSettings) => ({ ...s, limit: EUR(units) })
       const periods = () =>
         store
@@ -2646,39 +2788,7 @@ describe('useBudgetsStore', () => {
         await dayIs('2026-11-23')
       }
 
-      it('PERIOD-13.6 is refused in words while the salary is awaited, and writes nothing', async () => {
-        await restarted(false)
-        const d = (day: string) => formatShortDate(day, '2026-11-23')
-        const refusal = `The next period starts with the salary expected on ${d('2026-11-25')}, which a change is saved for, after this period's restart on ${d('2026-11-22')}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`
-        const stored = await repos.budgets.listVersions()
-        await expect(
-          store.changeSettings(paydayFood, limit(350), 'this_only', shownOf(paydayFood)),
-        ).rejects.toThrow(refusal)
-        await expect(
-          store.saveSettings(paydayFood, { limit: EUR(350) }, 'this_only', shownOf(paydayFood)),
-        ).rejects.toThrow(refusal)
-        expect(await repos.budgets.listVersions()).toEqual(stored)
-        expect(store.laterChanges(paydayFood, { limit: EUR(350) }, 'this_only', shownOf(paydayFood))).toEqual([])
-        // From this period on is still saved, as the budget form saves it (the fields changed),
-        // and the salary entered afterwards keeps it (I1).
-        await store.saveSettings(paydayFood, { limit: EUR(350) }, 'from_this', shownOf(paydayFood))
-        await paid('2026-11-20')
-        await dayIs('2026-11-28')
-        expect(periods()).toEqual([
-          ['2026-11-20', '2026-11-21', EUR(400)],
-          ['2026-11-22', '2026-12-24', EUR(350)],
-          ['2026-12-25', '2027-01-24', EUR(350)],
-        ])
-      })
-
-      it("PERIOD-13.6 is refused after a restart of the budget's own period too", async () => {
-        await restarted(false, paydayFood)
-        await expect(
-          store.changeSettings(paydayFood, limit(350), 'this_only', shownOf(paydayFood)),
-        ).rejects.toThrow('A salary that came before the restart')
-      })
-
-      it('PERIOD-13.6 PERIOD-13.5 is offered with the salary entered first, and ends at the next payday', async () => {
+      it('PERIOD-13.5 S5 first: this period only after the restart, the salary entered first, ends at the next payday', async () => {
         await restarted(true)
         await store.changeSettings(paydayFood, limit(350), 'this_only', shownOf(paydayFood))
         await dayIs('2026-11-28')
@@ -2689,28 +2799,6 @@ describe('useBudgetsStore', () => {
         ])
       })
 
-      it('PERIOD-13.6 is offered with no change waiting for the payday, or with no restart', async () => {
-        await dayIs('2026-11-22')
-        await store.startPeriod(paydayMonth, null, '2026-11-22')
-        await dayIs('2026-11-23')
-        await store.changeSettings(paydayFood, limit(350), 'this_only', shownOf(paydayFood))
-        expect((await versionsOf(paydayFood)).map(([from]) => from)).toEqual([
-          '2026-10-01',
-          '2026-11-22',
-          '2026-11-25',
-        ])
-        // Another budget with 400 € waiting but no restart of its period: offered.
-        const other = (
-          await store.createBudget(
-            { name: 'Other', ...NAME },
-            food700({ period_id: paydayMonth }),
-            '2026-10-01',
-          )
-        ).id
-        await dayIs('2026-11-21')
-        await store.changeSettings(other, limit(400), 'from_next', shownOf(other))
-        await store.changeSettings(other, limit(350), 'this_only', shownOf(other))
-      })
     })
 
     // PERIOD-13.5, A2 review round 2 (R2-I2) and the manager's ruling: a page order changed
@@ -2789,28 +2877,6 @@ describe('useBudgetsStore', () => {
         }
         return { asked, payFood: spentOf(paydayFood), snacks: spentOf(snacks) }
       }
-
-      // PERIOD-13.6, the manager's ruling: "this period only" for a page order there would be
-      // lost once an early salary came (Pay food counted 15 € on 22 Nov – 24 Dec instead of 0).
-      it('PERIOD-13.6 a page order this period only is refused in words while the salary is awaited', async () => {
-        const { toTop } = await pageOrderSetup(false)
-        const d = (day: string) => formatShortDate(day, '2026-11-23')
-        const refusal = `The next period starts with the salary expected on ${d('2026-11-25')}, which a change is saved for, after this period's restart on ${d('2026-11-22')}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`
-        const before = await repos.groups.listArrangements()
-        await expect(
-          store.arrange(toTop, 'this_only', shownOf(paydayFood), paydayMonth),
-        ).rejects.toThrow(refusal)
-        expect(await repos.groups.listArrangements()).toEqual(before)
-        // From this period on is saved.
-        await store.arrange(toTop, 'from_this', shownOf(paydayFood), paydayMonth)
-        expect(store.arrangements.map((v) => v.from)).toContain('2026-11-22')
-      })
-
-      it('PERIOD-13.6 a page order this period only is offered with the salary entered first', async () => {
-        const { toTop } = await pageOrderSetup(true)
-        await store.arrange(toTop, 'this_only', shownOf(paydayFood), paydayMonth)
-        expect(store.arrangements.map((v) => v.from)).toContain('2026-11-22')
-      })
 
       it('PERIOD-13.5 with the salary entered first, the edit counts from its day and asks nothing', async () => {
         const { asked, payFood, snacks } = await pageOrderEdit(true)

@@ -7,7 +7,6 @@ import { RateHistory } from '@/money/rateHistory'
 import { EMPTY_COUNTS } from '@/db/repositories/budgets/counts'
 import { applied, OPTIONS, part } from '@/aggregation/__tests__/fixtures'
 import { tag } from '@/tags/__tests__/fixtures'
-import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import {
   createBudgetEngine,
@@ -16,7 +15,7 @@ import {
   periodsOf,
   previewOf,
   suggestionOf,
-  versionsAsListed,
+  versionsInEffect,
   type BudgetPeriodView,
   type BudgetView,
   type EngineResult,
@@ -1559,11 +1558,298 @@ describe('the budget engine', () => {
     })
   })
 
-  // PERIOD-13.5, review I1 (the manager's ruling, 2026-12-10): the result never depends on when
-  // the salary was entered. A "from this period on" edit made after a restart while the salary
-  // dated 20 Nov was not known yet (the review's P10) gives what it gives when the salary was
-  // entered first (P11): the 400 € saved for the payday from 20 Nov, the edit's values from its
-  // own day, and no field of the edit before that day.
+  // PERIOD-13.5, A2 round 4 (option C; the plan's table, rows P10, P11, M4b): a "from this period
+  // on" edit made after a restart. With the salary dated 20 Nov entered first (P11), the payday's
+  // 400 € applies from 20 Nov and the edit from its own day; entered last (P10), the payday's
+  // change is not moved behind the edit, saved between, and lands as before A2 (a stated limit).
+  // PERIOD-13.5, A2 round 4 (option C): the plan's table, each row as the lists a save leaves.
+  // Payday 25 Nov; Pay food 300 € from 1 Oct; C = 400 € saved "from the next period" on 14 Nov
+  // for 25 Nov, unmarked; the salary dated Fri 20 Nov, entered after the restart; read 28 Nov.
+  // A version saved by a choice counted from a restart's period carries that restart's date.
+  describe('PERIOD-13.5 option C: what a restart\'s period saved, the salary entered later', () => {
+    const P = settings({
+      rule: tagRule('Food'),
+      period_id: id('payday'),
+      limit: EUR(300),
+      prorate_cut_short: false,
+    })
+    const at = (limit: number, rule = 'Food') => ({ ...P, limit: EUR(limit), rule: tagRule(rule) })
+    const A = version('food', '2026-10-01', P)
+    const C = version('food', '2026-11-25', at(400), true)
+    /** A version saved as a period's start by a choice counted from the restart on `restart`. */
+    const chosen = (from: string, value: BudgetSettings | null, restart: string) => ({
+      ...version('food', from, value, true),
+      from_restart: restart,
+    })
+    const R = (date: string) => periodStart('payday', null, date)
+    const world = (o: {
+      versions?: BudgetVersion[]
+      starts?: PeriodStart[]
+      salaries?: string[]
+      today?: string
+      periodVersions?: EngineSnapshot['periodVersions']
+      arrangements?: EngineSnapshot['arrangements']
+    }) =>
+      snapshot({
+        tags: TAGS,
+        periods: [namedPeriod('payday')],
+        periodVersions: o.periodVersions ?? [
+          periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+        ],
+        budgets: [budget('food')],
+        budgetVersions: o.versions ?? [A],
+        periodStarts: o.starts ?? [R('2026-11-22')],
+        arrangements: o.arrangements ?? [],
+        transactions: [
+          earn('2026-10-23', 3000, 'Salary'),
+          ...(o.salaries ?? ['2026-11-20']).map((d) => earn(d, 3000, 'Salary')),
+        ],
+        today: o.today ?? '2026-11-28',
+        shownDate: o.today ?? '2026-11-28',
+        historyLength: Infinity,
+      })
+    /** The versions in effect: [from, limit, rule's tag] (null for an archive). */
+    const inEffect = (s: EngineSnapshot) =>
+      versionsInEffect(s, id('food')).map((v) => [
+        v.from,
+        v.value === null ? null : (v.value.limit?.value ?? 0) / 100,
+        v.value === null ? null : (v.value.rule as { id?: string }).id,
+      ])
+    const orders = (s: EngineSnapshot) =>
+      createBudgetEngine()
+        .compute(s)
+        .arrangements.map((a) => a.from)
+    const order = (ids: string[]): Arrangement => ({ groups: [], ungrouped: ids.map(id) })
+    const ordered = (from: string, ids: string[], restart: string | null = null) => ({
+      ...arrangementVersion(from, order(ids), 'payday'),
+      from_restart: restart,
+    })
+    const OCT = ['2026-10-01', 300, 'Food']
+
+    it('PERIOD-13.5 S5: this period only from the restart, C waiting and left unmarked', () => {
+      const v = [A, chosen('2026-11-22', at(350), '2026-11-22'), C]
+      expect(inEffect(world({ versions: v }))).toEqual([
+        OCT,
+        ['2026-11-22', 350, 'Food'],
+        ['2026-12-25', 400, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 S11: this period only for the rule, C setting the limit and left unmarked', () => {
+      const v = [A, chosen('2026-11-22', at(300, 'Groceries'), '2026-11-22'), C]
+      expect(inEffect(world({ versions: v }))).toEqual([
+        OCT,
+        ['2026-11-22', 300, 'Groceries'],
+        ['2026-12-25', 400, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 H1 H2: this period only with no payday change, its restore marked', () => {
+      const limit = [A, chosen('2026-11-22', at(350), '2026-11-22'), chosen('2026-11-25', at(300), '2026-11-22')]
+      expect(inEffect(world({ versions: limit }))).toEqual([
+        OCT,
+        ['2026-11-22', 350, 'Food'],
+        ['2026-12-25', 300, 'Food'],
+      ])
+      const rule = [
+        A,
+        chosen('2026-11-22', at(300, 'Groceries'), '2026-11-22'),
+        chosen('2026-11-25', at(300), '2026-11-22'),
+      ]
+      expect(inEffect(world({ versions: rule }))).toEqual([
+        OCT,
+        ['2026-11-22', 300, 'Groceries'],
+        ['2026-12-25', 300, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 S14 and row 3: from the next period chosen in the restart period lands on 25 Dec; saved before it, on 20 Nov', () => {
+      expect(inEffect(world({ versions: [A, chosen('2026-11-25', at(350), '2026-11-22')] }))).toEqual([
+        OCT,
+        ['2026-12-25', 350, 'Food'],
+      ])
+      expect(inEffect(world({ versions: [A, version('food', '2026-11-25', at(350), true)] }))).toEqual([
+        OCT,
+        ['2026-11-20', 350, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 S14b: C changed by a choice from the restart period is marked and lands on 25 Dec', () => {
+      expect(inEffect(world({ versions: [A, chosen('2026-11-25', at(350), '2026-11-22')] }))).toEqual([
+        OCT,
+        ['2026-12-25', 350, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 R2: stop at the next period chosen in the restart period stops from 25 Dec', () => {
+      expect(inEffect(world({ versions: [A, chosen('2026-11-25', null, '2026-11-22')] }))).toEqual([
+        OCT,
+        ['2026-12-25', null, null],
+      ])
+    })
+
+    it('PERIOD-13.5 U: unarchive from the next period chosen in the restart period counts from 25 Dec', () => {
+      const archived = [version('food', '2026-09-01', P), version('food', '2026-11-01', null)]
+      expect(inEffect(world({ versions: [...archived, chosen('2026-11-25', P, '2026-11-22')] }))).toEqual([
+        ['2026-09-01', 300, 'Food'],
+        ['2026-11-01', null, null],
+        ['2026-12-25', 300, 'Food'],
+      ])
+      // Without the marker (chosen before the restart), from the salary's day.
+      expect(inEffect(world({ versions: [...archived, version('food', '2026-11-25', P, true)] }))).toEqual([
+        ['2026-09-01', 300, 'Food'],
+        ['2026-11-01', null, null],
+        ['2026-11-20', 300, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 D D2: a definition from the next period chosen in the restart period, or one waiting behind an edit', () => {
+      const FIFTEENTH: Extract<PeriodDefinition, { kind: 'months' }> = {
+        kind: 'months',
+        every: 1,
+        day: 15,
+        anchor: '2020-01',
+        weekend_shift: 'none',
+        weekend: [6, 7],
+        salary: null,
+      }
+      const base = periodVersion('payday', '2020-01-01', payday(tagRule('Salary')))
+      const starts = (periodVersions: EngineSnapshot['periodVersions']) =>
+        periodsOf(world({ periodVersions }), id('food'), '2026-11-20', '2027-01-31').map((p) => p.start)
+      // D: marked, it starts with the period after the restart's.
+      expect(
+        starts([base, { ...periodVersion('payday', '2026-11-25', FIFTEENTH, true), from_restart: '2026-11-22' }]),
+      ).toEqual(['2026-11-20', '2026-11-22', '2026-12-25', '2027-01-15'])
+      // Unmarked, from the salary's day.
+      expect(starts([base, periodVersion('payday', '2026-11-25', FIFTEENTH, true)])).toEqual([
+        '2026-11-20',
+        '2026-11-22',
+        '2026-12-15',
+        '2027-01-15',
+      ])
+      // D2: "every 2 months" from this period on (22 Nov), the waiting calendar month (25 Nov)
+      // taking the edit too (`changed` over the stored days). The waiting one lands on the
+      // edit's day, so 20–21 Nov keeps the old definition (a stated limit: entered first, it
+      // would be on the waiting one).
+      const every2 = (d: PeriodDefinition) => ({ ...d, every: 2 }) as PeriodDefinition
+      const pieces = periodsOf(
+        world({
+          periodVersions: [
+            base,
+            {
+              ...periodVersion('payday', '2026-11-22', every2(payday(tagRule('Salary'))), true),
+              from_restart: '2026-11-22',
+            },
+            periodVersion('payday', '2026-11-25', every2({ ...FIFTEENTH, day: 1 }), true),
+          ],
+        }),
+        id('food'),
+        '2026-11-20',
+        '2027-03-31',
+      ).map((p) => [p.start, p.end, p.full_days])
+      expect(pieces).toEqual([
+        ['2026-11-20', '2026-11-21', 35],
+        ['2026-11-22', '2026-12-31', 61],
+        ['2027-01-01', '2027-02-28', 59],
+        ['2027-03-01', '2027-04-30', 61],
+      ])
+    })
+
+    it('PERIOD-13.5 AR AR3: a page order from the restart period keeps the waiting order, and a one-period order its end', () => {
+      // AR: the payday's order (unmarked) waits behind the order saved for 22 Nov.
+      expect(
+        orders(
+          world({
+            arrangements: [
+              arrangementVersion('2026-01-01', order(['food'])),
+              ordered('2026-11-22', ['food', 'max'], '2026-11-22'),
+              ordered('2026-11-25', ['food', 'max', 'lisbon']),
+            ],
+          }),
+        ),
+      ).toEqual(['2026-01-01', '2026-11-22', '2026-12-25'])
+      // AR3: "this period only", its restore marked.
+      expect(
+        orders(
+          world({
+            arrangements: [
+              arrangementVersion('2026-01-01', order(['food'])),
+              ordered('2026-11-22', ['food', 'max'], '2026-11-22'),
+              ordered('2026-11-25', ['food'], '2026-11-22'),
+            ],
+          }),
+        ),
+      ).toEqual(['2026-01-01', '2026-11-22', '2026-12-25'])
+    })
+
+    it('PERIOD-13.5 X1 X2 X3: a settings choice and a page order for one payday, each by its own marker', () => {
+      const unmarkedOrder = [
+        arrangementVersion('2026-01-01', order(['food'])),
+        ordered('2026-11-25', ['food', 'max']),
+      ]
+      const markedOrder = [
+        arrangementVersion('2026-01-01', order(['food'])),
+        ordered('2026-11-25', ['food', 'max'], '2026-11-22'),
+      ]
+      // X1: the order saved before the restart lands on 20 Nov; the limit chosen after it, 25 Dec.
+      const x1 = world({ versions: [A, chosen('2026-11-25', at(400), '2026-11-22')], arrangements: unmarkedOrder })
+      expect(orders(x1)).toEqual(['2026-01-01', '2026-11-20'])
+      expect(inEffect(x1)).toEqual([OCT, ['2026-12-25', 400, 'Food']])
+      // X2: the reverse.
+      const x2 = world({ versions: [A, C], arrangements: markedOrder })
+      expect(orders(x2)).toEqual(['2026-01-01', '2026-12-25'])
+      expect(inEffect(x2)).toEqual([OCT, ['2026-11-20', 400, 'Food']])
+      // X3 (a stated limit): one marked order for the payday holds every move written into it.
+      expect(orders(world({ arrangements: markedOrder }))).toEqual(['2026-01-01', '2026-12-25'])
+    })
+
+    it('PERIOD-13.5 M1 M1b: a marked choice moves to an early December salary, even after a December restart', () => {
+      const december = { salaries: ['2026-11-20', '2026-12-18'], today: '2027-01-28' }
+      // M1: S14's choice: the restart's range now ends on 17 Dec, so it starts on 18 Dec.
+      expect(
+        inEffect(world({ ...december, versions: [A, chosen('2026-11-25', at(350), '2026-11-22')] })),
+      ).toEqual([OCT, ['2026-12-18', 350, 'Food']])
+      // H1 with the salary first: its restore, marked, is saved for 25 Dec.
+      const h1 = [A, chosen('2026-11-22', at(350), '2026-11-22'), chosen('2026-12-25', at(300), '2026-11-22')]
+      expect(inEffect(world({ ...december, versions: h1 }))).toEqual([
+        OCT,
+        ['2026-11-22', 350, 'Food'],
+        ['2026-12-18', 300, 'Food'],
+      ])
+      // M1b: a restart on 21 Dec does not hold it: its marker names 22 Nov, before the salary.
+      expect(
+        inEffect(world({ ...december, versions: h1, starts: [R('2026-11-22'), R('2026-12-21')] })),
+      ).toEqual([OCT, ['2026-11-22', 350, 'Food'], ['2026-12-18', 300, 'Food']])
+    })
+
+    it('PERIOD-13.5 M2 M3 M3b: a backdated restart, an undone one, a new one after the choice', () => {
+      // M2: C saved before a restart made later and dated 21 Nov: unmarked, so from 20 Nov.
+      expect(inEffect(world({ versions: [A, C], starts: [R('2026-11-21')] }))).toEqual([
+        OCT,
+        ['2026-11-20', 400, 'Food'],
+      ])
+      const s14 = [A, chosen('2026-11-25', at(350), '2026-11-22')]
+      // M3: its restart undone: nothing holds it.
+      expect(inEffect(world({ versions: s14, starts: [] }))).toEqual([OCT, ['2026-11-20', 350, 'Food']])
+      // M3b: a new restart on 23 Nov, made after the choice: its marker names no live start.
+      expect(inEffect(world({ versions: s14, starts: [R('2026-11-23')] }))).toEqual([
+        OCT,
+        ['2026-11-20', 350, 'Food'],
+      ])
+    })
+
+    it('PERIOD-13.5 M4a M4c: a restart on the payday itself, with C alone or with an edit saved into it', () => {
+      const payday25 = { starts: [R('2026-11-25')] }
+      expect(inEffect(world({ ...payday25, versions: [A, C] }))).toEqual([
+        OCT,
+        ['2026-11-20', 400, 'Food'],
+      ])
+      expect(
+        inEffect(world({ ...payday25, versions: [A, chosen('2026-11-25', at(350), '2026-11-25')] })),
+      ).toEqual([OCT, ['2026-11-25', 350, 'Food']])
+    })
+  })
+
   describe('PERIOD-13.5 an edit made after a restart, before the early salary was entered', () => {
     const FOOD300 = settings({
       rule: tagRule('Food'),
@@ -1604,15 +1890,23 @@ describe('the budget engine', () => {
         shownDate: today,
         historyLength: Infinity,
       })
-    /** As the store's saveSettings writes "from this period on" on `s.today`: the period's start marked. */
+    /**
+     * As the store's saveSettings writes "from this period on" on `s.today`: the period's start
+     * marked as a period's start, and, when a restart began that period, with the restart's date
+     * on what the save creates or changes there (`marked`, PERIOD-13.5 option C).
+     */
     const fromThisPeriod = (s: EngineSnapshot, patch: Partial<BudgetSettings>) => {
       const start = periodsOf(s, id('food'), s.today, s.today)[0]!.start
       const written = effectiveVersions(s, id('food'))
-      const marked = (day: string) =>
+      const restarted = s.periodStarts.some((p) => p.date === start)
+      const follows = (day: string) =>
         day === start || written.some((w) => w.from === day && w.follows === true)
-      return applyFieldChange(written, patch, 'from_this', start, null).map((v) =>
-        version('food', v.from, v.value, marked(v.from)),
-      )
+      return applyFieldChange(written, patch, 'from_this', start, null).map((v) => {
+        const was = written.find((w) => w.from === v.from)
+        const changed = was === undefined || !sameValue(was.value, v.value)
+        const restart = restarted && changed && v.from === start ? start : was?.from_restart
+        return { ...version('food', v.from, v.value, follows(v.from)), from_restart: restart ?? null }
+      })
     }
     /** Food's periods from October's salary on: start, end, the settings, what is available, spent. */
     const periodsIn = (s: EngineSnapshot) => {
@@ -1640,92 +1934,61 @@ describe('the budget engine', () => {
     const RESTART_22 = [periodStart('payday', null, '2026-11-22')]
     const OCTOBER = ['2026-10-23', '2026-11-19', FOOD300, 300, 0]
 
-    it('PERIOD-13.5 a rule edit from 22 Nov counts from 22 Nov only, whether the salary came before or after it', () => {
+    const inEffect = (s: EngineSnapshot) =>
+      versionsInEffect(s, id('food')).map((v) => [
+        v.from,
+        v.value === null ? null : (v.value.limit?.value ?? 0) / 100,
+        v.value === null ? null : (v.value.rule as { id?: string }).id,
+      ])
+
+    it('PERIOD-13.5 P11 (a) and P10 (a): a rule edit from 22 Nov, the salary entered first or last', () => {
       const { p10, p11 } = bothOrders({ rule: tagRule('Groceries') }, RESTART_22, '2026-11-23')
       const food400 = { ...FOOD300, limit: EUR(400) }
+      // P11: the payday's 400 € from 20 Nov, the edit from 22 Nov for good.
       expect(periodsIn(p11)).toEqual([
         OCTOBER,
         ['2026-11-20', '2026-11-21', food400, 400, 40],
         ['2026-11-22', '2026-12-24', { ...food400, rule: tagRule('Groceries') }, 400, 15],
       ])
-      expect(periodsIn(p10)).toEqual(periodsIn(p11))
-    })
-
-    it('PERIOD-13.5 a limit edit from 22 Nov keeps its 350 €, whether the salary came before or after it', () => {
-      const { p10, p11 } = bothOrders({ limit: EUR(350) }, RESTART_22, '2026-11-23')
-      expect(periodsIn(p11)).toEqual([
-        OCTOBER,
-        ['2026-11-20', '2026-11-21', { ...FOOD300, limit: EUR(400) }, 400, 40],
-        ['2026-11-22', '2026-12-24', { ...FOOD300, limit: EUR(350) }, 350, 40],
+      expect(inEffect(p11)).toEqual([
+        ['2026-10-01', 300, 'Food'],
+        ['2026-11-20', 400, 'Food'],
+        ['2026-11-22', 400, 'Groceries'],
       ])
-      expect(periodsIn(p10)).toEqual(periodsIn(p11))
+      // P10 (a stated limit): the payday's change is not moved behind the edit saved for 22 Nov.
+      expect(periodsIn(p10)).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-11-21', FOOD300, 300, 40],
+        ['2026-11-22', '2026-12-24', { ...FOOD300, rule: tagRule('Groceries') }, 300, 15],
+      ])
+      expect(inEffect(p10)).toEqual([
+        ['2026-10-01', 300, 'Food'],
+        ['2026-11-22', 300, 'Groceries'],
+        ['2026-12-25', 400, 'Groceries'],
+      ])
     })
 
-    it('PERIOD-13.5 on two devices, the salary synced in after the restart and the edit gives the same, and is written back as if entered first', () => {
-      // Device A restarts and edits with no salary; its whole history wins the merge (the later
-      // row), and device B's salary syncs in. B's next save writes back what A would have
-      // written had the salary come first.
-      const patch = { rule: tagRule('Groceries'), limit: EUR(350) }
-      const { p10, p11, written } = bothOrders(patch, RESTART_22, '2026-11-23')
-      expect(periodsIn(p10)).toEqual(periodsIn(p11))
-      const savedByB = effectiveVersions(p10, id('food'))
-      const p11Written = written.p11.map((v) => [v.from, v.settings, v.follows])
-      expect(savedByB.map((v) => [v.from, v.value, v.follows === true])).toEqual(p11Written)
-      const rewritten = savedByB.map((v) => version('food', v.from, v.value, v.follows === true))
-      expect(periodsIn({ ...p10, budgetVersions: rewritten })).toEqual(periodsIn(p11))
-      // The budget's page lists the same changes on both devices.
-      expect(versionsAsListed(p10, id('food'))).toEqual(versionsAsListed(p11, id('food')))
+    it('PERIOD-13.5 P11 (b) and P10 (b): a limit edit from 22 Nov, the salary entered first or last', () => {
+      const { p10, p11 } = bothOrders({ limit: EUR(350) }, RESTART_22, '2026-11-23')
+      expect(inEffect(p11)).toEqual([
+        ['2026-10-01', 300, 'Food'],
+        ['2026-11-20', 400, 'Food'],
+        ['2026-11-22', 350, 'Food'],
+      ])
+      expect(inEffect(p10)).toEqual([
+        ['2026-10-01', 300, 'Food'],
+        ['2026-11-22', 350, 'Food'],
+        ['2026-12-25', 400, 'Food'],
+      ])
+      // Written back on a later save of P10's list, it computes the same.
+      const rewritten = effectiveVersions(p10, id('food')).map((v) => ({
+        ...version('food', v.from, v.value, v.follows === true),
+        from_restart: v.from_restart ?? null,
+      }))
+      expect(inEffect({ ...p10, budgetVersions: rewritten })).toEqual(inEffect(p10))
     })
 
-    it('PERIOD-13.5 generated: the salary day, the restart and the edit give one result in either order', () => {
-      const rnd = seededRandom(1355)
-      const cases = distinctCases()
-      const days = (from: string, to: string) => {
-        const out: string[] = []
-        for (let d = from; d <= to; d = addDays(d, 1)) out.push(d)
-        return out
-      }
-      // An edit that sets the payday's own value (400 €), or one that changes nothing when it
-      // is made (300 €), leaves the same stored list in both orders with different meanings:
-      // the generator leaves them out (the report's calls).
-      const patches: Partial<BudgetSettings>[] = [
-        { limit: EUR(350) },
-        { limit: EUR(250) },
-        { limit: EUR(500) },
-        { rule: tagRule('Groceries') },
-        { rule: tagRule('Groceries'), limit: EUR(350) },
-      ]
-      for (let n = 0; n < 400; n++) {
-        // An early salary in the window before Wed 25 Nov (from 18 Nov), a restart after its
-        // day up to 28 Nov (the whole period's or Food's own, either length), an edit on or
-        // after the restart.
-        const salary = rnd.pick(days('2026-11-18', '2026-11-24'))
-        const restart = rnd.pick(days(addDays(salary, 1), '2026-11-28'))
-        const editDay = rnd.pick(days(restart, '2026-11-28'))
-        const owner = rnd.pick([null, 'food'])
-        const runs = rnd.pick<StartRuns>(['to_period_end', 'one_period'])
-        const p = rnd.int(0, patches.length - 1)
-        cases.add([salary, restart, editDay, owner, runs, p].join(' '))
-        const starts = [periodStart('payday', owner, restart, runs)]
-        const at = (salaryKnown: boolean) =>
-          fromThisPeriod(world(STORED, starts, salaryKnown ? salary : null, editDay), patches[p]!)
-        const label = `salary ${salary}, restart ${restart} (${owner ?? 'all'}, ${runs}), edit ${editDay}, patch ${p}`
-        const read = (versions: BudgetVersion[]) => periodsIn(world(versions, starts, salary, READ))
-        const first = read(at(true))
-        // The salary entered first: the payday's 400 € alone up to the restart, the edit from it.
-        const upToRestart = first.filter(([start]) => (start as string) >= salary)
-        expect(upToRestart[0]?.[2], label).toEqual({ ...FOOD300, limit: EUR(400) })
-        const fromRestart = first.find(([start]) => start === restart)?.[2]
-        expect(fromRestart, label).toEqual({ ...FOOD300, limit: EUR(400), ...patches[p] })
-        // A restart on the payday itself, with the edit made before the salary was known: the
-        // edit was saved into the payday's own version, which cannot be told apart (the report).
-        if (restart === '2026-11-25') continue
-        expect(read(at(false)), label).toEqual(first)
-      }
-      expect(cases.count).toBeGreaterThan(250)
-    })
-
-    it('PERIOD-13.5 after a restart on the payday itself, an edit from it counts from the payday only', () => {
+    it('PERIOD-13.5 M4b: after a restart on the payday itself, an edit from it counts from the payday only', () => {
       // The salary on Tue 24 Nov, entered first; Food's own restart on Wed 25 Nov; on 26 Nov the
       // rule turns to Groceries and the limit to 350 € "from this period on" (from 25 Nov).
       const starts = [periodStart('payday', 'food', '2026-11-25')]

@@ -49,6 +49,12 @@ export interface VersionInput<T> {
  */
 export interface FollowingVersion<T> extends VersionInput<T> {
   follows?: boolean
+  /**
+   * The date of the manual start the choice that saved this version was
+   * counted from: a choice made from a restart's period (PERIOD-13.5,
+   * option C). Left out: none. Never set by a write-back.
+   */
+  from_restart?: string
 }
 
 export type BudgetCreateInput = Pick<Budget, 'name' | 'colour' | 'icon'>
@@ -133,6 +139,8 @@ export type BudgetGroupInput = Pick<BudgetGroup, 'name' | 'icon' | 'colour'>
 /** A page order as written: `period_id` as on ArrangementVersion (left out: null). */
 export interface ArrangementVersionInput extends VersionInput<Arrangement> {
   period_id?: ShortId | null
+  /** As on ArrangementVersion (left out: none). */
+  from_restart?: string | null
 }
 
 /** Each live budget's places and each live group's states, as stored (`listPlaces`). */

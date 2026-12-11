@@ -6,7 +6,6 @@ import {
   archiveVersions,
   lastSettingsAt,
   laterFieldChanges,
-  rankedByLanding,
   sameValue,
   unarchiveVersions,
   versionAt,
@@ -266,79 +265,5 @@ describe('versions', () => {
     expect(sameValue([1, 2], [2, 1])).toBe(false)
     expect(sameValue({ a: 1 }, { a: 1, b: undefined })).toBe(false)
     expect(sameValue(null, {})).toBe(false)
-  })
-})
-
-// PERIOD-13.5, the manager's ruling on the A2 review (I1): a version an early salary moved from
-// its payday (25 Nov) back to the salary's day (20 Nov) ranks by that day; the versions saved
-// for a day between them apply over it from their own days, each with the fields it changed.
-describe('PERIOD-13.5 rankedByLanding', () => {
-  type S = { limit: number; rule: string }
-  const at = (
-    saved: string,
-    lands: string,
-    value: S | null,
-    o: { moved?: boolean; fixed?: boolean } = {},
-  ) => ({
-    from: lands,
-    version: { from: saved, value, follows: true },
-    moved: o.moved ?? false,
-    fixed: o.fixed ?? false,
-  })
-  const A: S = { limit: 300, rule: 'food' }
-  const days = (out: ReturnType<typeof rankedByLanding<S>>) =>
-    out.map((p) => [p.from, p.version.from, p.version.value])
-
-  it('PERIOD-13.5 ranks the payday change by the salary day, the edit after it keeping its own fields', () => {
-    // The edit of 22 Nov set the rule and was copied into the payday's version (300 → 400).
-    const out = rankedByLanding<S>([
-      at('2026-10-01', '2026-10-01', A),
-      at('2026-11-22', '2026-11-22', { limit: 300, rule: 'groceries' }),
-      at('2026-11-25', '2026-11-20', { limit: 400, rule: 'groceries' }, { moved: true }),
-    ])
-    expect(days(out)).toEqual([
-      ['2026-10-01', '2026-10-01', A],
-      ['2026-11-20', '2026-11-25', { limit: 400, rule: 'food' }],
-      ['2026-11-22', '2026-11-22', { limit: 400, rule: 'groceries' }],
-    ])
-    // A limit the edit set wins from its day over the payday's own.
-    const limit = rankedByLanding<S>([
-      at('2026-10-01', '2026-10-01', A),
-      at('2026-11-22', '2026-11-22', { limit: 350, rule: 'food' }),
-      at('2026-11-25', '2026-11-20', { limit: 400, rule: 'food' }, { moved: true }),
-    ])
-    expect(days(limit).map(([, , value]) => value)).toEqual([
-      A,
-      { limit: 400, rule: 'food' },
-      { limit: 350, rule: 'food' },
-    ])
-  })
-
-  it('PERIOD-13.5 leaves the order saved with nothing between, or an archive or a stretch edge between', () => {
-    const alone = [
-      at('2026-10-01', '2026-10-01', A),
-      at('2026-11-25', '2026-11-20', { limit: 400, rule: 'food' }, { moved: true }),
-    ]
-    expect(rankedByLanding<S>(alone).map((p) => p.version)).toEqual(alone.map((p) => p.version))
-    for (const between of [
-      at('2026-11-22', '2026-11-22', null, { fixed: true }),
-      at('2026-11-22', '2026-11-22', { limit: 300, rule: 'groceries' }, { fixed: true }),
-    ]) {
-      const placed = [alone[0]!, between, alone[1]!]
-      expect(days(rankedByLanding<S>(placed))).toEqual(
-        placed.map((p) => [p.from, p.version.from, p.version.value]),
-      )
-    }
-  })
-
-  it('PERIOD-13.5 gives the same objects for the same versions, run after run', () => {
-    const placed = [
-      at('2026-10-01', '2026-10-01', A),
-      at('2026-11-22', '2026-11-22', { limit: 350, rule: 'groceries' }),
-      at('2026-11-25', '2026-11-20', { limit: 400, rule: 'groceries' }, { moved: true }),
-    ]
-    const first = rankedByLanding<S>(placed).map((p) => p.version.value)
-    const again = rankedByLanding<S>(placed).map((p) => p.version.value)
-    first.forEach((value, i) => expect(again[i]).toBe(value))
   })
 })

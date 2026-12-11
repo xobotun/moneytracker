@@ -494,7 +494,8 @@ Equality ignores the marker, and the marker alone never makes a write (row N). I
    - the early salary that replaced its payday is dated before that date.
 
    An entry with no marker, or with a marker that is not holding it, behaves as row 3.
-2. **No other entry of the same timeline is saved for a day from the salary's day up to the payday** (the round-3 direction). The timelines are a budget's settings versions, a named period's definitions, and the page orders. A place-only change of a budget never holds its settings change, nor the reverse.
+2. **No other entry of the same timeline is saved for a day after the salary's day and before the payday** (the round-3 direction). The timelines are a budget's settings versions, a named period's definitions, and the page orders. A place-only change of a budget never holds its settings change, nor the reverse.
+   - *Note, build (2026-12-11):* strictly after the salary's day. An entry on the salary's day itself, such as a budget's own start there, is overridden by the payday change, as it is with no restart. This is the reviewer's round-2 M2 row, where 20–24 Nov gets 400 €.
 3. **The salary's day still starts a range.**
 
 Otherwise the entry lands as on `main`: a start of its own that a restart's range holds goes to the first start after it (rule 4).

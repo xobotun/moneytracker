@@ -8,7 +8,7 @@ import type { TagKind } from '../types'
 import { moneyAmount } from '../MoneyAmount'
 import { TransactionsRepository } from '../repositories/TransactionsRepository'
 import { assertTransactionRules } from '../repositories/transactionRules'
-import { countTagUsage, redirectTagReferences } from '../tagReferences'
+import { countTagUsage, redirectTagReferences, redirectTagReferencesByMap } from '../tagReferences'
 
 const AT = '2026-10-01T00:00:00.000Z'
 const NOW = '2026-10-26T12:00:00.000Z'
@@ -502,6 +502,41 @@ describe('tag references', () => {
 
       expect(await row('budgets', 'id', food)).toMatchObject({
         history: JSON.stringify(budgetHistory('groceries')),
+        updated_at_utc: STAMPED,
+      })
+    })
+
+    // PERIOD-13.5, A2 round 4 (option C): the rewrite copies each entry whole, so the restart
+    // markers (and `follows`, `period_id`) stay, on a merge and on a sync repair alike.
+    it('PERIOD-13.5 a merge and a repair keep the restart markers of a marked history', async () => {
+      const marked = (tagId: string) => {
+        const [first, later] = budgetHistory(tagId)
+        return [
+          first,
+          {
+            ...later,
+            follows: true,
+            from_restart: '2026-11-22',
+            period_id: 'pay',
+            place_from_restart: '2026-11-22',
+          },
+        ]
+      }
+      const food = await budgetRow('food', marked('coffee'))
+      await db.transaction((tx) =>
+        redirectTagReferences(tx, coffee, groceries, { bump: true, now: MERGED_AT }),
+      )
+      expect(await row('budgets', 'id', food)).toMatchObject({
+        history: JSON.stringify(marked('groceries')),
+        updated_at_utc: MERGED_AT,
+      })
+      // repairTags' path: a map of redirects, no stamp.
+      const drinks = await budgetRow('drinks', marked('coffee'))
+      await db.transaction((tx) =>
+        redirectTagReferencesByMap(tx, new Map([[coffee, groceries]]), { bump: false }),
+      )
+      expect(await row('budgets', 'id', drinks)).toMatchObject({
+        history: JSON.stringify(marked('groceries')),
         updated_at_utc: STAMPED,
       })
     })

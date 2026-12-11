@@ -20,6 +20,7 @@ import {
   type Anchored,
   type GroupState,
   type Place,
+  sameApartFromRestarts,
 } from '@/budgets/history'
 import type {
   ArrangementVersionInput,
@@ -28,7 +29,6 @@ import type {
   StoredPlaces,
 } from '@/budgets/repository'
 import type { ArrangementVersion } from '@/budgets/types'
-import { sameValue } from '@/budgets/versions'
 import {
   budgetTimelines,
   changedBudgetHistory,
@@ -163,6 +163,7 @@ export class SqliteBudgetGroupsRepository implements BudgetGroupsRepository {
         from: v.from,
         arrangement: v.value,
         period_id: v.period_id,
+        from_restart: v.from_restart ?? null,
         created_at_utc: instantFromColumn(stamp),
         updated_at_utc: instantFromColumn(stamp),
         deleted_at_utc: null,
@@ -214,7 +215,8 @@ export class SqliteBudgetGroupsRepository implements BudgetGroupsRepository {
           encodeGroupHistory(split.groups.get(shortIdFromColumn(row.id)) ?? []),
         )
         const written = decodeGroupHistory(historyFromColumn(history, row.name), row.name)
-        if (sameValue(written, groupTimeline(row))) continue
+        // A restart marker alone (PERIOD-13.5) never makes a write.
+        if (sameApartFromRestarts(written, groupTimeline(row))) continue
         await tx.run('UPDATE budget_groups SET history = ?, updated_at_utc = ? WHERE id = ?', [
           history,
           stamp,

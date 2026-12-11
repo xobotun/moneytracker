@@ -6,7 +6,7 @@ import { localMoment } from '../../db/LocalMoment'
 import { EMPTY_COUNTS } from '../../db/repositories/budgets/counts'
 import type { RuleNode } from '../../aggregation/types'
 import { createBudgetEngine } from '../../budgets/engine'
-import type { BudgetSettings } from '../../budgets/types'
+import type { BudgetSettings, PeriodDefinition } from '../../budgets/types'
 import { RateHistory } from '../../money/rateHistory'
 import { CALENDAR_MONTH, EUR, settings, tagRule } from '../../budgets/__tests__/fixtures'
 import type { SyncConflict, SyncOutcome } from '../types'
@@ -133,6 +133,80 @@ describe.each(['memory', 'github'] as const)('budgets synced through %s', (kind:
     }
     await expectConverged([a, b], minute(6))
   })
+
+  // PERIOD-13.5, A2 round 4 (option C): the restart markers sync with their rows, whole, and the
+  // two devices end with equal hashes whichever syncs first.
+  it.each(['the writer', 'the other device'] as const)(
+    'PERIOD-13.5 marked versions, a marked definition and a marked page order sync with equal hashes, %s syncing first',
+    async (first) => {
+      await start(world, seed)
+      const R22 = '2026-11-22'
+      at(minute(1))
+      await a.budgets.budgets.replaceVersions(food, [
+        { from: AUG_25, value: S650 },
+        { from: '2026-11-25', value: S700, follows: true, from_restart: R22 },
+      ])
+      await a.budgets.periods.replaceVersions(period, [
+        { from: AUG_25, value: CALENDAR_MONTH },
+        {
+          from: '2026-11-25',
+          value: { ...(CALENDAR_MONTH as Extract<PeriodDefinition, { kind: 'months' }>), day: 25 },
+          follows: true,
+          from_restart: R22,
+        },
+      ])
+      const g = await a.budgets.groups.create({
+        name: 'Home',
+        icon: { kind: 'emoji', emoji: '🏠' },
+        colour: '#16a34a',
+      })
+      await a.budgets.groups.replaceArrangements([
+        { from: AUG_25, value: { groups: [], ungrouped: [food, other] } },
+        {
+          from: '2026-11-25',
+          value: {
+            groups: [{ group_id: g.id, inside: 'shared', below: { kind: 'shared' }, budget_ids: [food] }],
+            ungrouped: [other],
+          },
+          period_id: period,
+          from_restart: R22,
+        },
+      ])
+      const order = first === 'the writer' ? [a, b, a] : [b, a, b, a]
+      for (const [i, device] of order.entries()) {
+        at(minute(2 + i))
+        await device.sync()
+      }
+      for (const device of [a, b]) {
+        expect(
+          (await device.budgets.budgets.listVersions())
+            .filter((v) => v.budget_id === food)
+            .map((v) => [v.from, v.from_restart]),
+          device.name,
+        ).toEqual([
+          [AUG_25, null],
+          ['2026-11-25', R22],
+        ])
+        expect(
+          (await device.budgets.periods.listVersions())
+            .filter((v) => v.period_id === period)
+            .map((v) => [v.from, v.from_restart]),
+          device.name,
+        ).toEqual([
+          [AUG_25, null],
+          ['2026-11-25', R22],
+        ])
+        expect(
+          (await device.budgets.groups.listArrangements()).map((v) => [v.from, v.from_restart]),
+          device.name,
+        ).toEqual([
+          [AUG_25, null],
+          ['2026-11-25', R22],
+        ])
+      }
+      await expectConverged([a, b], minute(10))
+    },
+  )
 
   it('a tag merge synced from another device rewrites the budget rule', async () => {
     await start(world, async (device) => {

@@ -4,14 +4,7 @@ import type { ShortId } from '@/db/shortId'
 import { COLOUR_PRESET_NAMES } from '@/format/colours'
 import { formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
-import {
-  CALENDAR_MONTH,
-  CALENDAR_WEEK,
-  EUR,
-  payday,
-  settings,
-  tagRule,
-} from '@/budgets/__tests__/fixtures'
+import { CALENDAR_MONTH, CALENDAR_WEEK, EUR, settings } from '@/budgets/__tests__/fixtures'
 import { placeInGroup } from '@/budgets/groupsPolicy'
 import type { Budget } from '@/budgets/types'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -405,40 +398,6 @@ describe('BudgetEditDialog', () => {
     ])
     expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
     expect(headers()).toEqual([])
-  })
-
-  // PERIOD-13.6, the manager's ruling on the A2 review, round 2: with 400 € waiting for an
-  // expected payday and the period restarted before it, "this period only" is refused in words.
-  it('PERIOD-13.6 refuses this period only after a restart before a payday a change waits for', async () => {
-    const dayIs = async (day: string) => {
-      const [y, m, d] = day.split('-').map(Number)
-      vi.setSystemTime(new Date(y!, m! - 1, d!, 12, 0, 0))
-      document.dispatchEvent(new Event('visibilitychange'))
-      await settle()
-    }
-    const paydays = (await h.store.createPeriod('Payday', payday(tagRule(h.ids.salary)), '2020-01-01')).id
-    const s = settings({ rule: allOf(tagCondition(h.ids.food)), limit: EUR(300), period_id: paydays })
-    const payFood = (await h.store.createBudget({ name: 'Pay food', colour: null, icon: null }, s, '2026-10-01')).id
-    await h.expense(3000, h.ids.salary, '2026-10-23', { account_id__from: null, account_id__to: h.ids.wallet })
-    await dayIs('2026-11-20')
-    const limited = (units: number) => (x: typeof s) => ({ ...x, limit: EUR(units) })
-    await h.store.changeSettings(payFood, limited(400), 'from_next', h.store.view(payFood)!.shown!.period)
-    await dayIs('2026-11-22')
-    await h.store.startPeriod(paydays, null, '2026-11-22')
-    await dayIs('2026-11-23')
-    const before = h.store.versionsOf(payFood)
-
-    await open(budgetOf(payFood))
-    await type('budget-limit', '350')
-    await press('Save')
-    input('change-scope-this_only').click()
-    await settle()
-    await press('Apply')
-    expect(pageText()).toContain(
-      `The next period starts with the salary expected on ${formatShortDate('2026-11-25', '2026-11-23')}, which a change is saved for, after this period's restart on ${formatShortDate('2026-11-22', '2026-11-23')}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`,
-    )
-    expect(headers()).toEqual(['Edit budget'])
-    expect(h.store.versionsOf(payFood)).toEqual(before)
   })
 
   it('the scope pop-up title names the change and its line says what each choice does', async () => {

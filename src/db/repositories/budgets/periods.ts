@@ -12,10 +12,13 @@ import {
   jsonArrayToColumn,
   shortIdFromColumn,
 } from '../../columnMappers'
-import { decodePeriodHistory, encodePeriodHistory } from '@/budgets/history'
+import {
+  decodePeriodHistory,
+  encodePeriodHistory,
+  sameApartFromRestarts,
+} from '@/budgets/history'
 import type { BudgetPeriodsRepository, FollowingVersion } from '@/budgets/repository'
 import type { BudgetPeriodVersion, PeriodDefinition, PeriodStart, StartRuns } from '@/budgets/types'
-import { sameValue } from '@/budgets/versions'
 import { assertDistinctDays, budgetRow, type Clock } from './budgets'
 
 // The `budget_periods` table (migration 008): a named period's definitions as
@@ -163,7 +166,8 @@ export async function replacePeriodVersionsIn(
   const row = await periodRow(tx, id)
   const history = historyToColumn(encodePeriodHistory(versions))
   const written = decodePeriodHistory(historyFromColumn(history, row.name), row.name)
-  if (sameValue(written, definitionsOf(row))) return false
+  // A restart marker alone (PERIOD-13.5) never makes a write.
+  if (sameApartFromRestarts(written, definitionsOf(row))) return false
   await tx.run('UPDATE budget_periods SET history = ?, updated_at_utc = ? WHERE id = ?', [
     history,
     stamp,
@@ -254,6 +258,7 @@ export class SqliteBudgetPeriodsRepository implements BudgetPeriodsRepository {
           from: v.from,
           definition: v.value,
           follows: v.follows === true,
+          from_restart: v.from_restart ?? null,
           created_at_utc: instantFromColumn(row.created_at_utc),
           updated_at_utc: instantFromColumn(row.updated_at_utc),
           deleted_at_utc: null,
