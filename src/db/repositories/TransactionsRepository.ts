@@ -761,6 +761,22 @@ export class TransactionsRepository {
     return rows.map(rowToTransaction)
   }
 
+  /**
+   * The zones of the live transactions, most used first, up to `limit` (ties by name): the zone
+   * picker's frequent zones (stories-build design §8.2). Balance corrections are left out. No
+   * index serves it, so the picker reads it once, when its list first opens.
+   */
+  async zoneCounts(limit: number): Promise<{ zone: string; count: number }[]> {
+    return this.db.exec<{ zone: string; count: number }>(
+      `SELECT transaction_at_zone AS zone, COUNT(*) AS count FROM transactions
+       WHERE deleted_at_utc IS NULL
+       GROUP BY transaction_at_zone
+       ORDER BY count DESC, zone
+       LIMIT ?`,
+      [limit],
+    )
+  }
+
   async findById(id: UUID): Promise<Transaction | null> {
     const rows = await this.db.exec<TransactionRow>(
       'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',

@@ -114,4 +114,19 @@ describe('CorrectionRow', () => {
     await w.find('li').trigger('click')
     expect(w.emitted('open')).toHaveLength(1)
   })
+
+  it('TXN-10.14 TZ-02.2 a correction in a zone picked as "UTC+3" names it "UTC+3" on hover', () => {
+    const base = correctionRow('Pockets')
+    const row = {
+      ...base,
+      correction: {
+        ...base.correction,
+        corrected_at: localMoment('2026-10-28T11:00:00.000+03:00', 'Etc/GMT-3'),
+      },
+    }
+    const w = mountRow('full', null, row)
+    const titles = w.findAll('time').map((t) => t.attributes('title'))
+    expect(titles.length).toBeGreaterThan(0)
+    expect(titles.every((t) => t === 'UTC+3')).toBe(true)
+  })
 })

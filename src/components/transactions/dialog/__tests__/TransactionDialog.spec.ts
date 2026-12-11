@@ -13,7 +13,13 @@ import {
   stubBrowser,
 } from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
-import { localMoment, momentFromWall, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import {
+  localMoment,
+  momentFromWall,
+  momentFromWallSeconds,
+  wallOf,
+  type LocalMoment,
+} from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
@@ -39,6 +45,7 @@ import type { TransactionKind } from '@/transactions/rowModel'
 import type { KeptEdit } from '@/import/types'
 import type { KeepAlso } from '@/stores/importReview'
 import type { ImportDialogLine, DialogTarget } from '@/views/useTransactionDialog'
+import { installSelectEscape } from '@/composables/selectEscape'
 import TransactionDialog from '../TransactionDialog.vue'
 
 // Real stores and repositories over an in-memory database; the rate service
@@ -1214,6 +1221,67 @@ describe('TransactionDialog on the PC', () => {
     expect(events.close).toBe(1)
   })
 
+  it('APP-08.5 TXN-10.12 Escape on the closed zone picker asks before closing, once; with its list open it closes the list first', async () => {
+    const stopEscape = installSelectEscape()
+    try {
+      await openNew()
+      // A zone picked is something typed (the zones-used-most read is answered by the database).
+      await choose('transaction-date-zone', 'Tokyo (UTC+9)')
+      const zone = input('transaction-date-zone')
+      zone.focus()
+      await settle()
+
+      // The list open: Escape closes it, and the dialog stays as it is.
+      ;(zone.closest('.p-select') as HTMLElement).click()
+      await settle()
+      expect(zone.getAttribute('aria-expanded')).toBe('true')
+      await press('Escape')
+      expect(zone.getAttribute('aria-expanded')).toBe('false')
+      expect(pageText()).not.toContain('Discard your changes?')
+
+      // Closed: Escape asks, as it does from any other field, and the question stays.
+      zone.focus()
+      await press('Escape')
+      expect(events.close).toBe(0)
+      expect(pageText()).toContain('Discard your changes?')
+    } finally {
+      stopEscape()
+    }
+  })
+
+  it('APP-08.5 TXN-10.12 Escape on a closed zone picker asks once, and a second Escape answers it: keep editing', async () => {
+    const stopEscape = installSelectEscape()
+    try {
+      await openNew()
+      await choose('transaction-date-zone', 'Tokyo (UTC+9)')
+      const zone = input('transaction-date-zone')
+      zone.focus()
+      await settle()
+      expect(zone.getAttribute('aria-expanded')).toBe('false')
+
+      await press('Escape')
+      // Asked, and once: the keystroke that asked did not also answer.
+      expect(pageText().split('Discard your changes?')).toHaveLength(2)
+      expect(document.activeElement?.textContent?.trim()).toBe('Keep editing')
+      expect(events.close).toBe(0)
+
+      // The second Escape is the answer "Keep editing": the dialog stays, with the zone picked.
+      await press('Escape')
+      expect(pageText()).not.toContain('Discard your changes?')
+      expect(events.close).toBe(0)
+      expect(pageText()).toContain('Tokyo time (UTC+9)')
+
+      // A third asks again, and Discard closes.
+      await press('Escape')
+      expect(pageText()).toContain('Discard your changes?')
+      button('Discard').click()
+      await settle()
+      expect(events.close).toBe(1)
+    } finally {
+      stopEscape()
+    }
+  })
+
   it('Keep editing after a click outside goes back to the amount', async () => {
     await openNew()
     await focus('transaction-note')
@@ -1521,8 +1589,9 @@ describe('TransactionDialog on the PC', () => {
       'transaction-category',
       'transaction-date',
       'transaction-time',
-      // "No exact time", beside the time.
+      // "No exact time", beside the time, then the zone.
       'transaction-date-only',
+      'transaction-date-zone',
       'transaction-place',
       'transaction-journey',
       'transaction-tags',
@@ -1540,8 +1609,9 @@ describe('TransactionDialog on the PC', () => {
       'transaction-category',
       'transaction-date',
       'transaction-time',
-      // "No exact time", beside the time.
+      // "No exact time", beside the time, then the zone.
       'transaction-date-only',
+      'transaction-date-zone',
       'transaction-place',
       'transaction-tags',
       'transaction-note',
@@ -1875,7 +1945,9 @@ describe('TransactionDialog on the PC', () => {
 
     expect(input('transaction-date').value).toBe('2026-10-30')
     expect(input('transaction-time').value).toBe('09:12')
-    expect(pageText()).toContain(`${words}, kept as saved`)
+    // The zone picker names it; the note "kept as saved" is gone (stories-build design §8.2).
+    expect(pageText()).toContain(words)
+    expect(pageText()).not.toContain('kept as saved')
     expect(input('transaction-override').value).toBe('2026-11-01')
     expect(dialog.value!.hasChanges).toBe(false)
 
@@ -1912,17 +1984,13 @@ describe('TransactionDialog on the PC', () => {
       null,
     )
     await open({ mode: 'edit', id: saved.id })
-    // A device in Berlin has no zone to name; any other names the row's.
-    const named = (offset: string) =>
-      deviceZone() === 'Europe/Berlin' ? '' : `Berlin time (${offset}), kept as saved`
-    expect(pageText()).toContain(named('UTC+2'))
-    // In Berlin the row's zone is the device's: no note at all.
-    expect(pageText().includes('kept as saved')).toBe(deviceZone() !== 'Europe/Berlin')
+    // The zone picker names the row's zone, on any device, with the offset of the time shown.
+    expect(pageText()).toContain('Berlin time (UTC+2)')
 
     await focus('transaction-date')
     await typeInto('transaction-date', '2026-10-26')
     await focus('transaction-note')
-    expect(pageText()).toContain(named('UTC+1'))
+    expect(pageText()).toContain('Berlin time (UTC+1)')
     button('Save').click()
     await settle()
 
@@ -2010,7 +2078,7 @@ describe('TransactionDialog on the PC', () => {
       expect(title().nextElementSibling?.textContent?.trim()).toBe(savedAt)
       const header = dialogEl().querySelector('.p-dialog-header')!
       expect(header.contains(button('Transfer'))).toBe(true)
-      expect(pageText()).toContain(`${words}, kept as saved`)
+      expect(pageText()).toContain(words)
 
       // Every value as typed: nothing faint, nothing to reset, no position or rate asked for.
       expect(input('transaction-amount').value).toBe('200.00')

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  cardPayment,
+  CURRENT_PART,
   setupImportHarness,
   teardownImportHarness,
   type ImportHarness,
@@ -11,6 +13,7 @@ import type { TextRun } from '@/import/types'
 import { dialogLineOf } from '@/components/import/dialogLine'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { asShortId } from '@/db/shortId'
+import { localMoment } from '@/db/LocalMoment'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -63,6 +66,19 @@ describe('dialogLineOf', () => {
     // The bank's line, as the statement gave it.
     expect(line.raw).toContain('Lidl')
     expect(line.raw).toContain('2026-11-03 18:41:07')
+  })
+
+  it('TXN-10.14 names a zone picked as "UTC+3" by its offset in the time hint, never as GMT-3', async () => {
+    // A row typed an hour and a half before the line, in a zone picked as "UTC+3": the new
+    // transaction takes that zone (import design §11.4).
+    await h.typed(-500, '2026-11-03 17:10:00', h.ids.groceries, {
+      transaction_at: localMoment('2026-11-03T19:10:00.000+03:00', 'Etc/GMT-3'),
+    })
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const line = dialogLineOf(`${file.id}:0`)!
+    expect(line.hints.when?.value).toBe('Etc/GMT-3')
+    expect(line.hints.when?.text).toMatch(/^Time in UTC\+3: /)
   })
 
   it('names what a merchant and a category were guessed from', async () => {

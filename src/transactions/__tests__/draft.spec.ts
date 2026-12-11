@@ -28,6 +28,7 @@ import {
   setTag,
   setTags,
   setWhen,
+  setZone,
   switchKind,
   toCreate,
   toKeptEdit,
@@ -414,6 +415,265 @@ describe('the transaction draft', () => {
       const madeDated = toKeptEdit(tick, resolveDraft(tick, ctx()), timed).input
       expect(madeDated.transaction_at).toEqual(noon('2026-10-26'))
       expect(madeDated.transaction_at_source).toBe('date')
+    })
+  })
+
+  describe('a zone picked (stories-build design §8.2, ruling C4)', () => {
+    const TBILISI = 'Asia/Tbilisi'
+    /** A new expense ready to save: Revolut, 12.50 €, Groceries. */
+    const ready = () => {
+      let d = newDraft('expense', OPENED)
+      d = setAccount(d, 'from', id('Revolut'))
+      d = typeAmount(d, 'to', money(1250, 2, 'EUR'))
+      return setTag(d, 'category', groceries.id)
+    }
+    /** A saved row (Tbilisi's, every field set) at `local` in `zone`, its time from `source`. */
+    const saved = (local: string, zone: string, source: Transaction['transaction_at_source']) =>
+      ({
+        ...tbilisiRow(),
+        transaction_at: localMoment(local, zone),
+        transaction_at_source: source,
+      }) as Transaction
+    const patchOf = (d: TransactionDraft, stored: Transaction) =>
+      toPatch(d, resolveDraft(d, ctx()), stored).patch
+
+    it("TZ-01.3 TZ-01.4 a new draft's untouched time keeps the instant in the zone picked: the clock follows, the source stays now", () => {
+      const d = setZone(ready(), TBILISI)
+      const r = resolveDraft(d, ctx())
+      // Opened at 14:32:41.250 in Berlin (13:32:41.250 UTC): 17:32 in Tbilisi.
+      expect(r.when).toEqual({
+        value: { day: '2026-11-01', time: '17:32' },
+        typed: false,
+        source: 'now',
+      })
+      expect(r.zone).toEqual({ value: TBILISI, typed: true, source: null })
+      const { input } = toCreate(d, r)
+      expect(input.transaction_at).toEqual(localMoment('2026-11-01T17:32:41.250+04:00', TBILISI))
+      expect(input.transaction_at_source).toBe('now')
+      // "This device's zone" picked again: derived, and the moment the dialog opened.
+      const back = setZone(d, BERLIN)
+      const rb = resolveDraft(back, ctx())
+      expect(rb.zone).toEqual({ value: BERLIN, typed: false, source: "This device's zone" })
+      expect(toCreate(back, rb).input.transaction_at).toEqual(OPENED)
+      // A zone picked is something typed: closing asks; picked back, nothing is.
+      const empty = newDraft('expense', OPENED)
+      const picked = setZone(empty, TBILISI)
+      expect(hasChanges(picked, resolveDraft(picked, ctx()), null)).toBe(true)
+      const unpicked = setZone(picked, BERLIN)
+      expect(hasChanges(unpicked, resolveDraft(unpicked, ctx()), null)).toBe(false)
+    })
+
+    it('TZ-01.5 a new draft with a typed time keeps the wall clock in the zone picked; the instant moves', () => {
+      // Back home in Berlin, the Tbilisi sandwich typed as 15 Jan, 01:00, then Tbilisi picked.
+      const typedFirst = setZone(setWhen(ready(), { day: '2026-01-15', time: '01:00' }), TBILISI)
+      const pickedFirst = setWhen(setZone(ready(), TBILISI), { day: '2026-01-15', time: '01:00' })
+      for (const d of [typedFirst, pickedFirst]) {
+        const { input } = toCreate(d, resolveDraft(d, ctx()))
+        expect(input.transaction_at).toEqual(localMoment('2026-01-15T01:00:00.000+04:00', TBILISI))
+        expect(input.transaction_at_source).toBe('typed')
+      }
+    })
+
+    it('TZ-03.2 TZ-03.3 an edit of a typed or unknown time keeps its wall clock, to the second, in the zone picked, and stamps typed', () => {
+      for (const source of ['typed', null] as const) {
+        const stored = saved('2026-10-26T14:30:17.000+01:00', BERLIN, source)
+        const d = setZone(draftFromInput(stored), TBILISI)
+        const r = resolveDraft(d, ctx())
+        expect(r.when.value).toEqual({ day: '2026-10-26', time: '14:30' })
+        expect(r.zone).toEqual({ value: TBILISI, typed: true, source: null })
+        expect(hasChanges(d, r, stored)).toBe(true)
+        expect(patchOf(d, stored)).toEqual({
+          transaction_at: localMoment('2026-10-26T14:30:17.000+04:00', TBILISI),
+          ...(source === 'typed' ? {} : { transaction_at_source: 'typed' }),
+        })
+        // Picked back: nothing to save.
+        expect(patchOf(setZone(d, BERLIN), stored)).toEqual({})
+      }
+    })
+
+    it('TZ-03.3 an edit of a now or receipt time keeps its instant and its source in the zone picked; the clock follows', () => {
+      for (const source of ['now', 'receipt'] as const) {
+        const stored = saved('2026-10-26T14:30:17.250+01:00', BERLIN, source)
+        const d = setZone(draftFromInput(stored), TBILISI)
+        expect(d.when).toEqual({ value: { day: '2026-10-26', time: '17:30' } })
+        expect(resolveDraft(d, ctx()).when.value).toEqual({ day: '2026-10-26', time: '17:30' })
+        expect(patchOf(d, stored)).toEqual({
+          transaction_at: localMoment('2026-10-26T17:30:17.250+04:00', TBILISI),
+        })
+        // Picked back: the saved moment, nothing to save.
+        const back = setZone(d, BERLIN)
+        expect(back.when).toEqual({ value: { day: '2026-10-26', time: '14:30' } })
+        expect(patchOf(back, stored)).toEqual({})
+        // A time typed after the pick is typed: kept as a wall clock by the next pick.
+        const typed = setWhen(d, { day: '2026-10-26', time: '18:00' })
+        expect(patchOf(typed, stored)).toEqual({
+          transaction_at: momentFromWall('2026-10-26', '18:00', TBILISI),
+          transaction_at_source: 'typed',
+        })
+        expect(patchOf(setZone(typed, BERLIN), stored)).toEqual({
+          transaction_at: momentFromWall('2026-10-26', '18:00', BERLIN),
+          transaction_at_source: 'typed',
+        })
+      }
+    })
+
+    it("TZ-03.3 TZ-12.9 an edit of a bank time keeps the bank's instant and source; the day follows the zone", () => {
+      // The bank's 22:30:05 on 26 Oct in Berlin is 01:30:05 on 27 Oct in Tbilisi.
+      const stored = saved('2026-10-26T22:30:05.000+01:00', BERLIN, 'bank')
+      const d = setZone(draftFromInput(stored), TBILISI)
+      expect(resolveDraft(d, ctx()).when.value).toEqual({ day: '2026-10-27', time: '01:30' })
+      const moved = localMoment('2026-10-27T01:30:05.000+04:00', TBILISI)
+      expect(patchOf(d, stored)).toEqual({ transaction_at: moved })
+      // The same rule for an imported line's kept edit.
+      const kept = toKeptEdit(d, resolveDraft(d, ctx()), stored).input
+      expect(kept.transaction_at).toEqual(moved)
+      expect(kept.transaction_at_source).toBe('bank')
+      // Picked back: the line's own moment and source.
+      const back = setZone(d, BERLIN)
+      expect(patchOf(back, stored)).toEqual({})
+      const keptBack = toKeptEdit(back, resolveDraft(back, ctx()), stored).input
+      expect(keptBack.transaction_at).toBe(stored.transaction_at)
+      expect(keptBack.transaction_at_source).toBe('bank')
+    })
+
+    it('TZ-03.3 an imported typed line kept in another zone keeps its wall clock and is typed', () => {
+      const line = saved('2026-10-26T14:30:17.000+01:00', BERLIN, null)
+      const d = setZone(draftFromInput(line), TBILISI)
+      const kept = toKeptEdit(d, resolveDraft(d, ctx()), line).input
+      expect(kept.transaction_at).toEqual(localMoment('2026-10-26T14:30:17.000+04:00', TBILISI))
+      expect(kept.transaction_at_source).toBe('typed')
+    })
+
+    it('TZ-03.3 TZ-13.5 a date only keeps its day in the zone picked, at noon there, and stays date', () => {
+      // A direct debit booked at 00:00 UTC on 26 Oct: 01:00 in Berlin, 20:00 on 25 Oct in New York.
+      const stored = saved('2026-10-26T01:00:00.000+01:00', BERLIN, 'date')
+      const d = setZone(draftFromInput(stored), 'America/New_York')
+      expect(d.dateOnly).toBe(true)
+      const noonThere = momentFromWall('2026-10-26', '12:00', 'America/New_York')
+      expect(patchOf(d, stored)).toEqual({ transaction_at: noonThere })
+      const kept = toKeptEdit(d, resolveDraft(d, ctx()), stored).input
+      expect(kept.transaction_at).toEqual(noonThere)
+      expect(kept.transaction_at_source).toBe('date')
+      // Picked back: the bank's booking moment stays.
+      const back = setZone(d, BERLIN)
+      expect(patchOf(back, stored)).toEqual({})
+      expect(toKeptEdit(back, resolveDraft(back, ctx()), stored).input.transaction_at).toBe(
+        stored.transaction_at,
+      )
+    })
+
+    it('TZ-14.2 TZ-03.2 a kept wall clock that the zone picked skips (the spring gap) is read as a typed one is', () => {
+      // 02:30 on 29 Mar 2026 exists in Tbilisi; in Berlin the clocks jump from 02:00 to 03:00.
+      const stored = saved('2026-03-29T02:30:00.000+04:00', TBILISI, 'typed')
+      const d = setZone(draftFromInput(stored), BERLIN)
+      const patch = patchOf(d, stored)
+      expect(patch.transaction_at).toEqual(localMoment('2026-03-29T02:30:00.000+01:00', BERLIN))
+      expect(patch.transaction_at).toEqual(momentFromWall('2026-03-29', '02:30', BERLIN))
+    })
+
+    // Ruling C4's save rule for every source, in the three edits the picker allows: the zone alone,
+    // the zone with a typed time (in either order), and the zone picked back.
+    describe.each([
+      {
+        source: 'now' as const,
+        local: '2026-10-26T14:30:17.250+01:00',
+        zoneOnly: '2026-10-26T17:30:17.250+04:00',
+        stamp: null,
+      },
+      {
+        source: 'receipt' as const,
+        local: '2026-10-26T14:30:17.250+01:00',
+        zoneOnly: '2026-10-26T17:30:17.250+04:00',
+        stamp: null,
+      },
+      {
+        source: 'bank' as const,
+        local: '2026-10-26T14:30:17.000+01:00',
+        zoneOnly: '2026-10-26T17:30:17.000+04:00',
+        stamp: null,
+      },
+      {
+        source: 'typed' as const,
+        local: '2026-10-26T14:30:17.000+01:00',
+        zoneOnly: '2026-10-26T14:30:17.000+04:00',
+        stamp: null,
+      },
+      {
+        source: null,
+        local: '2026-10-26T14:30:17.000+01:00',
+        zoneOnly: '2026-10-26T14:30:17.000+04:00',
+        stamp: 'typed' as const,
+      },
+    ])('a $source time (ruling C4)', ({ source, local, zoneOnly, stamp }) => {
+      const stored = () => saved(local, BERLIN, source)
+      const sourceOf = (s: Transaction['transaction_at_source']) =>
+        s === 'now' || s === 'receipt' || s === 'bank' ? s : 'typed'
+
+      it('TZ-03.3 a zone-only edit is saved with the source the rule gives', () => {
+        const row = stored()
+        const d = setZone(draftFromInput(row), TBILISI)
+        expect(hasChanges(d, resolveDraft(d, ctx()), row)).toBe(true)
+        const patch = patchOf(d, row)
+        expect(patch.transaction_at).toEqual(localMoment(zoneOnly, TBILISI))
+        expect(patch.transaction_at_source).toBe(stamp ?? undefined)
+        const kept = toKeptEdit(d, resolveDraft(d, ctx()), row).input
+        expect(kept.transaction_at).toEqual(localMoment(zoneOnly, TBILISI))
+        expect(kept.transaction_at_source).toBe(sourceOf(source))
+      })
+
+      it('TZ-03.3 a zone and a time typed together are a typed time in the zone, whichever came first', () => {
+        const row = stored()
+        const zoneFirst = setWhen(setZone(draftFromInput(row), TBILISI), {
+          day: '2026-10-27',
+          time: '09:15',
+        })
+        const timeFirst = setZone(
+          setWhen(draftFromInput(row), { day: '2026-10-27', time: '09:15' }),
+          TBILISI,
+        )
+        for (const d of [zoneFirst, timeFirst]) {
+          expect(patchOf(d, row)).toEqual({
+            transaction_at: momentFromWall('2026-10-27', '09:15', TBILISI),
+            ...(source === 'typed' ? {} : { transaction_at_source: 'typed' }),
+          })
+          const kept = toKeptEdit(d, resolveDraft(d, ctx()), row).input
+          expect(kept.transaction_at).toEqual(momentFromWall('2026-10-27', '09:15', TBILISI))
+          expect(kept.transaction_at_source).toBe('typed')
+        }
+      })
+
+      it('TZ-03.3 TZ-03.2 a zone picked away and back writes nothing', () => {
+        const row = stored()
+        const d = setZone(setZone(draftFromInput(row), TBILISI), BERLIN)
+        expect(patchOf(d, row)).toEqual({})
+        expect(hasChanges(d, resolveDraft(d, ctx()), row)).toBe(false)
+        const kept = toKeptEdit(d, resolveDraft(d, ctx()), row).input
+        expect(kept.transaction_at).toBe(row.transaction_at)
+        expect(kept.transaction_at_source).toBe(source)
+      })
+    })
+
+    it('TZ-03.3 TZ-13.5 a date only: the zone alone, with a day typed, and picked back', () => {
+      const row = saved('2026-10-26T01:00:00.000+01:00', BERLIN, 'date')
+      const noonThere = (day: string) => momentFromWall(day, '12:00', TBILISI)
+      const zoneOnly = setZone(draftFromInput(row), TBILISI)
+      expect(patchOf(zoneOnly, row)).toEqual({ transaction_at: noonThere('2026-10-26') })
+      const withDay = setWhen(zoneOnly, { day: '2026-10-28', time: '12:00' })
+      expect(patchOf(withDay, row)).toEqual({ transaction_at: noonThere('2026-10-28') })
+      expect(
+        patchOf(
+          setWhen(setZone(draftFromInput(row), BERLIN), { day: '2026-10-28', time: '12:00' }),
+          row,
+        ).transaction_at_source,
+      ).toBeUndefined()
+      expect(patchOf(setZone(zoneOnly, BERLIN), row)).toEqual({})
+    })
+
+    it('TZ-14.3 a row saved in the repeated hour, picked away and back, keeps its offset: nothing to save', () => {
+      const stored = saved('2026-10-25T01:30:00.000+01:00', 'Europe/Lisbon', 'typed')
+      const d = setZone(setZone(draftFromInput(stored), TBILISI), 'Europe/Lisbon')
+      expect(patchOf(d, stored)).toEqual({})
+      expect(hasChanges(d, resolveDraft(d, ctx()), stored)).toBe(false)
     })
   })
 

@@ -652,4 +652,34 @@ describe('TransactionsRepository.listPage', () => {
       'idx_transactions_list_effective',
     ])
   })
+
+  it('TXN-10.12 zoneCounts: the live rows by zone, most first, up to the limit', async () => {
+    await add('2026-10-26T09:00:00.000+04:00', 'Asia/Tbilisi')
+    await add('2026-10-27T09:00:00.000+04:00', 'Asia/Tbilisi')
+    await add('2026-10-28T09:00:00.000+04:00', 'Asia/Tbilisi')
+    await add('2026-10-26T09:00:00.000+01:00', 'Europe/Berlin')
+    await add('2026-10-27T09:00:00.000+01:00', 'Europe/Berlin')
+    await add('2026-10-26T09:00:00.000+03:00', 'Etc/GMT-3')
+    const gone = await add('2026-10-29T09:00:00.000+03:00', 'Etc/GMT-3')
+    const gone2 = await add('2026-10-30T09:00:00.000+03:00', 'Etc/GMT-3')
+    await repo.softDelete(gone.id)
+    await repo.softDelete(gone2.id)
+    // A correction has a zone too; only transactions count.
+    await new BalanceCorrectionsRepository(db).create({
+      account_id: usd,
+      balance: moneyAmount(0, 2, 'USD'),
+      corrected_at: localMoment('2026-10-26T09:00:00.000+09:00', 'Asia/Tokyo'),
+      note: null,
+    })
+
+    expect(await repo.zoneCounts(5)).toEqual([
+      { zone: 'Asia/Tbilisi', count: 3 },
+      { zone: 'Europe/Berlin', count: 2 },
+      { zone: 'Etc/GMT-3', count: 1 },
+    ])
+    expect(await repo.zoneCounts(2)).toEqual([
+      { zone: 'Asia/Tbilisi', count: 3 },
+      { zone: 'Europe/Berlin', count: 2 },
+    ])
+  })
 })

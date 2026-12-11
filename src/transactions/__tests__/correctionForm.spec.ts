@@ -11,6 +11,7 @@ import {
   formMoment,
   formRefusal,
   newCorrectionForm,
+  pickFormZone,
 } from '../correctionForm'
 
 const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
@@ -66,7 +67,80 @@ describe('the correction form', () => {
     expect(correctionPatch(SAVED, correctionFormOf(SAVED), moment)).toEqual({})
     const later = localMoment('2026-11-21T09:00:00.000+04:00', 'Asia/Tbilisi')
     expect(
-      correctionPatch(SAVED, { balance: eur(12000), when: null, note: '  ' }, later),
+      correctionPatch(SAVED, { balance: eur(12000), when: null, zone: null, note: '  ' }, later),
     ).toEqual({ balance: eur(12000), corrected_at: later, note: null })
+  })
+
+  it("TZ-10.1 a new correction's now keeps its instant in the zone picked; a typed day and time keep their wall clock", () => {
+    const base = { stored: null, now: NOW }
+    const tbilisi = pickFormZone(newCorrectionForm(), 'Asia/Tbilisi', base)
+    // 14:30:27.123 in Berlin is 17:30:27.123 in Tbilisi.
+    expect(formMoment(tbilisi, base)).toEqual(
+      localMoment('2026-11-29T17:30:27.123+04:00', 'Asia/Tbilisi'),
+    )
+    const typed = { ...tbilisi, when: { day: '2026-11-28', time: '20:15' } }
+    expect(formMoment(typed, base)).toEqual(
+      localMoment('2026-11-28T20:15:00.000+04:00', 'Asia/Tbilisi'),
+    )
+    // The device's zone picked again is no pick: the form is as it opened.
+    expect(pickFormZone(tbilisi, 'Europe/Berlin', base)).toEqual(newCorrectionForm())
+  })
+
+  it('TZ-10.1 an edit keeps its wall clock, to the second, in the zone picked, and a zone-only change is saved', () => {
+    const base = { stored: SAVED.corrected_at, now: NOW }
+    const berlin = pickFormZone(correctionFormOf(SAVED), 'Europe/Berlin', base)
+    const moment = formMoment(berlin, base)
+    expect(moment).toEqual(localMoment('2026-11-20T15:00:41.000+01:00', 'Europe/Berlin'))
+    expect(correctionPatch(SAVED, berlin, moment)).toEqual({ corrected_at: moment })
+    // The wall clock typed as saved: still the saved clock, to the second, in the zone picked.
+    const retyped = { ...berlin, when: { day: '2026-11-20', time: '15:00' } }
+    expect(formMoment(retyped, base)).toEqual(moment)
+    // Its own zone picked back: nothing to save.
+    const back = pickFormZone(berlin, 'Asia/Tbilisi', base)
+    expect(back).toEqual(correctionFormOf(SAVED))
+    expect(correctionPatch(SAVED, back, formMoment(back, base))).toEqual({})
+  })
+  it('TZ-10.1 a zone and a time typed together are a typed moment in that zone, saved; the zone picked back keeps the time in its own', () => {
+    const base = { stored: SAVED.corrected_at, now: NOW }
+    // Picked first, typed after, or the other way round: the form holds the same.
+    const picked = pickFormZone(correctionFormOf(SAVED), 'Europe/Berlin', base)
+    const both = { ...picked, when: { day: '2026-11-21', time: '09:30' } }
+    const typedFirst = pickFormZone(
+      { ...correctionFormOf(SAVED), when: { day: '2026-11-21', time: '09:30' } },
+      'Europe/Berlin',
+      base,
+    )
+    expect(typedFirst).toEqual(both)
+    const moment = formMoment(both, base)
+    expect(moment).toEqual(localMoment('2026-11-21T09:30:00.000+01:00', 'Europe/Berlin'))
+    expect(correctionPatch(SAVED, both, moment)).toEqual({ corrected_at: moment })
+    // Back in the saved zone the typed time stays, now read there.
+    const back = pickFormZone(both, 'Asia/Tbilisi', base)
+    const backMoment = formMoment(back, base)
+    expect(backMoment).toEqual(localMoment('2026-11-21T09:30:00.000+04:00', 'Asia/Tbilisi'))
+    expect(correctionPatch(SAVED, back, backMoment)).toEqual({ corrected_at: backMoment })
+    // A new correction: a typed time in the zone picked, whichever came first.
+    const fresh = { stored: null, now: NOW }
+    const newBoth = {
+      ...pickFormZone(newCorrectionForm(), 'Asia/Tbilisi', fresh),
+      when: { day: '2026-11-28', time: '20:15' },
+    }
+    expect(formMoment(newBoth, fresh)).toEqual(
+      localMoment('2026-11-28T20:15:00.000+04:00', 'Asia/Tbilisi'),
+    )
+  })
+
+  it('TZ-10.1 a correction in a UTC offset zone keeps its wall clock and is saved as Etc/GMT∓h', () => {
+    const base = { stored: SAVED.corrected_at, now: NOW }
+    for (const [zone, offset] of [
+      ['Etc/GMT+12', '-12:00'],
+      ['Etc/GMT-3', '+03:00'],
+      ['Etc/GMT-14', '+14:00'],
+    ] as const) {
+      const form = pickFormZone(correctionFormOf(SAVED), zone, base)
+      const moment = formMoment(form, base)
+      expect(moment).toEqual(localMoment(`2026-11-20T15:00:41.000${offset}`, zone))
+      expect(correctionPatch(SAVED, form, moment)).toEqual({ corrected_at: moment })
+    }
   })
 })

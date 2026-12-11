@@ -25,6 +25,7 @@ import {
   sourceWords,
   SPLIT_LEAVES_EDIT,
   splitLeavesEdit,
+  ZONE_SOURCE_WORDS,
   zoneCity,
 } from './waitWords'
 
@@ -97,12 +98,8 @@ interface StatementWords {
   amount: MoneyAmount
   fee: MoneyAmount | null
 }
-/** Where a file's zone came from (`zone_source`): the app's default, the file's earlier imports, or Pavel. */
-const ZONE_TITLES = {
-  default: "The app's default time zone: the file names none",
-  overlap: 'The time zone your earlier imports of this account fit',
-  typed: 'The time zone you chose for this file',
-} as const
+/** Where a file's zone came from (`zone_source`): the home time zone, the file's earlier imports, or Pavel; the file list's picker says the same. */
+const ZONE_TITLES = ZONE_SOURCE_WORDS
 const statements = computed<StatementWords[]>(() =>
   statementLines.value.map((s) => {
     const l = s.line

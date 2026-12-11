@@ -2,7 +2,8 @@
 // kept edit, else its preview, with what each field was guessed from, the bank's raw line, how
 // many other lines share its text and the merchant its text names.
 import type { ShortId } from '@/db/shortId'
-import { deviceZone } from '@/format/date'
+import { deviceZone } from '@/db/SyncedSettingKey'
+import { zoneName } from '@/format/zoneName'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { keptEditFor } from '@/import/keptEdit'
 import { CATEGORY_MISSING } from '@/import/review'
@@ -122,7 +123,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   }
   if (guess !== null && guess.zone.value !== deviceZone()) {
     hints.when = {
-      text: `Time in ${guess.zone.value}: ${sourceWords(guess.zone.source, text, ruleText)}`,
+      text: `Time in ${zoneName(guess.zone.value)}: ${sourceWords(guess.zone.source, text, ruleText)}`,
       guessed: false,
       value: guess.zone.value,
     }

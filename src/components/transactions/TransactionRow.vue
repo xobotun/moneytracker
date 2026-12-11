@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { zoneTitle } from '@/format/zoneName'
 import { computed } from 'vue'
 import Button from 'primevue/button'
 import IconBadge from '@/components/icons/IconBadge.vue'
@@ -127,7 +128,7 @@ const datetime = computed(() => timeAttribute(props.transaction))
 /** The place's zone, named on hover when it is not the device's. */
 const zone = computed(() => {
   const z = props.transaction.transaction_at.zone
-  return z === props.deviceZone ? undefined : z
+  return z === props.deviceZone ? undefined : zoneTitle(z)
 })
 
 const text = computed(() => rowText(props.transaction, ctx.value, look.value))

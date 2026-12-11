@@ -277,6 +277,13 @@ describe('TransactionRow', () => {
     }
   })
 
+  it('TXN-10.14 TZ-02.2 a row in a zone picked as "UTC+3" names it "UTC+3" on hover, never Etc/GMT-3', () => {
+    const t = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+03:00`, 'Etc/GMT-3') })
+    for (const time of row(t).findAll('time')) expect(time.attributes('title')).toBe('UTC+3')
+    wrapper!.unmount()
+    for (const time of compact(t).findAll('time')) expect(time.attributes('title')).toBe('UTC+3')
+  })
+
   it('starts line 2 with the time on a phone and gives it a column on the PC', () => {
     const t = txn()
     const w = row(t)

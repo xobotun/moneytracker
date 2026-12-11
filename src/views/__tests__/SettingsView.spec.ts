@@ -11,6 +11,10 @@ import { useLayoutStore } from '@/stores/layout'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { saveLastKnownRemoteState, saveSyncError, setDeviceName } from '@/sync/localState'
 import { readSchemaVersion } from '@/sync/schemaVersion'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE, deviceZone } from '@/db/SyncedSettingKey'
+import { zoneName } from '@/format/zoneName'
+import { useTimeSettingsStore } from '@/stores/timeSettings'
 import SettingsView from '../SettingsView.vue'
 
 // The Settings page's "Sync now" over the real composable and an in-memory
@@ -27,6 +31,7 @@ vi.mock('@/db/init', () => ({
     getAll: async () => ({}),
     delete: async () => {},
   }),
+  getSyncedSettingsRepository: () => new SyncedSettingsRepository(db!),
 }))
 
 describe('SettingsView', () => {
@@ -422,5 +427,71 @@ describe('SettingsView', () => {
     wrapper = mountSettings()
     const help = wrapper.find('#device-name').element.parentElement!.parentElement!.textContent
     expect(help).toContain('Each device needs a name of its own.')
+  })
+
+  /** Presses Sync now and waits until the sync is over. */
+  async function syncOnce(w: VueWrapper) {
+    const syncNow = w.findAll('button').find((b) => b.text() === 'Sync now')!
+    await syncNow.trigger('click')
+    await vi.waitFor(() => expect(syncNow.attributes('disabled')).toBeUndefined())
+    await flushPromises()
+    await settle()
+  }
+  const zoneTitle = () =>
+    document.querySelector('[data-zone-shown]')?.closest('[title]')?.getAttribute('title') ?? null
+
+  it('TZ-16.4 TZ-16.5 after a seed whose upload failed, the home time zone shows the seed', async () => {
+    stubBrowser()
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    backend!.tryUpload = async () => {
+      throw new Error('offline')
+    }
+    wrapper = mount(SettingsView, {
+      attachTo: document.body,
+      global: {
+        plugins: [PrimeVue],
+        stubs: { BaseCurrencySetting: true, BudgetSettingsSection: true },
+      },
+    })
+    await settle()
+    expect(zoneTitle()).toBe("This device's zone: no home zone is set yet")
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toContain('offline')
+    // The seed is in this device's database, though it never reached the remote.
+    expect(await new SyncedSettingsRepository(db!).get(HOME_ZONE)).toMatchObject({ seeded: true })
+    expect(useTimeSettingsStore().seeded).toBe(true)
+    expect(zoneTitle()).toBe('Taken from the first device that synced')
+  })
+
+  it('SYNC-03.3 TZ-16.5 a sync that found both sides equal and uploaded a seed says so', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const remote = await newMigratedDb()
+    await backend!.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: '2026-05-21T00:00:00.000Z',
+      hash: await backend!.hashDatabase(db!),
+      migrationVersion: await readSchemaVersion(db!),
+    })
+    wrapper = mountSettings()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toContain(
+      `set the home time zone to this device's (${zoneName(deviceZone()!)}) and uploaded it.`,
+    )
+    expect(wrapper.text()).not.toContain('already in sync, nothing to do')
+
+    // A zone picked later is not what that sync did: its line keeps the zone it set.
+    await useTimeSettingsStore().setHomeZone('Asia/Tokyo')
+    await flushPromises()
+    expect(useTimeSettingsStore().homeZone).toBe('Asia/Tokyo')
+    expect(wrapper.text()).toContain(
+      `set the home time zone to this device's (${zoneName(deviceZone()!)}) and uploaded it.`,
+    )
+    expect(wrapper.text()).not.toContain("this device's (Tokyo)")
   })
 })

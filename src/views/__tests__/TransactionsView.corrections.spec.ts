@@ -23,7 +23,12 @@ import { formatMoney } from '@/format/currency'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateService } from '@/money/rateService'
 import { useAccountsStore } from '@/stores/accounts'
-import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import { button, choose, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import { DERIVED_CLASS } from '@/components/derived'
+import { deviceZone } from '@/db/SyncedSettingKey'
+import { zoneName } from '@/format/zoneName'
+import { timeInputText, zoneNote } from '@/transactions/entryInput'
+import { otherZone } from '@/test-utils/zones'
 import TransactionsView from '../TransactionsView.vue'
 
 // Balance corrections on the Transactions page
@@ -368,5 +373,61 @@ describe('TransactionsView: balance corrections', () => {
     await settle()
     expect(correctionRows()).toHaveLength(1)
     expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(typed)
+  })
+
+  it("TZ-10.1 a new correction's zone is the device's, faint; another picked keeps now's instant there", async () => {
+    await add(yesterday, '09:00', 15000, true)
+    await mountView(`?account=${cash}`)
+    document
+      .querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!
+      .click()
+    await settle()
+    const shown = () => document.querySelector('[role=dialog] [data-zone-shown]')!
+    expect(shown().textContent).toContain(zoneName(deviceZone()!))
+    expect(shown().classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(shown().closest('[title]')?.getAttribute('title')).toBe("This device's zone")
+
+    const before = Date.now()
+    // A zone other than this device's: "Tbilisi time (UTC+4)" is the option "Tbilisi (UTC+4)".
+    const other = otherZone(new Date())
+    await choose('correction-zone', other.words.replace(' time (', ' ('))
+    expect(shown().textContent?.trim()).toBe(other.words)
+    expect(shown().classList.contains(DERIVED_CLASS)).toBe(false)
+    await typeInto('correction-amount', '120')
+    input('correction-amount').dispatchEvent(new Event('blur'))
+    await settle()
+    button('Correct').click()
+    await settle()
+    await settle()
+
+    const [saved] = await correctionsRepo.list([cash])
+    expect(saved!.corrected_at.zone).toBe(other.zone)
+    expect(zoneNote(saved!.corrected_at)).toBe(other.words)
+    // The moment the dialog opened, to the second: now's instant, told in Tbilisi.
+    const at = new Date(saved!.corrected_at.local).getTime()
+    expect(at).toBeLessThanOrEqual(Date.now())
+    expect(before - at).toBeLessThan(60_000)
+  })
+
+  it('TZ-10.1 an edit that only picks another zone keeps the wall clock, and is saved', async () => {
+    await add(yesterday, '09:00', 15000, true)
+    const c = await correct(yesterday, '18:00', 12379)
+    await mountView(`?account=${cash}`)
+
+    correctionRows()[0]!.querySelector<HTMLButtonElement>('[data-row-button]')!.click()
+    await settle()
+    const shown = () => document.querySelector('[role=dialog] [data-zone-shown]')!
+    expect(shown().textContent?.trim()).toBe('Berlin time (UTC+1)')
+    expect(shown().classList.contains(DERIVED_CLASS)).toBe(false)
+    await choose('correction-zone', 'Tbilisi (UTC+4)')
+    expect(input('correction-time').value).toBe(timeInputText('18:00'))
+    button('Save').click()
+    await settle()
+    await settle()
+
+    expect(dialog()).toBeNull()
+    expect((await correctionsRepo.findById(c.id))!.corrected_at).toEqual(
+      localMoment(`${yesterday}T18:00:00.000+04:00`, 'Asia/Tbilisi'),
+    )
   })
 })

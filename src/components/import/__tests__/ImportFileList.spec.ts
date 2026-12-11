@@ -15,6 +15,14 @@ import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { TextRun } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
 import { button, pageText, settle } from '@/components/tags/__tests__/dom'
+import { DERIVED_CLASS } from '@/components/derived'
+import ZonePicker from '@/components/ZonePicker.vue'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
+import { momentAt } from '@/db/LocalMoment'
+import { deviceZone } from '@/db/SyncedSettingKey'
+import { zoneName } from '@/format/zoneName'
+import { useTimeSettingsStore } from '@/stores/timeSettings'
+import { zoneNote } from '@/transactions/entryInput'
 import ImportFileList from '../ImportFileList.vue'
 import {
   cardPayment,
@@ -108,6 +116,32 @@ async function dropPdf(name: string, date: string, foreign = 0) {
 const buttonOf = (w: VueWrapper, label: string) =>
   w.findAllComponents(Button).find((c) => c.attributes('aria-label') === label)!
 const buttons = (w: VueWrapper) => w.findAll('button')
+
+/** The zone picker of the file named `name`: what it shows closed, and its list. */
+const zoneShown = () =>
+  (document.querySelector('[data-zone-shown]')?.textContent ?? '').replace(/\s+/g, ' ').trim()
+async function openZones(name: string) {
+  const combobox = document.querySelector(`[aria-label="Time zone of ${name}"]`)!
+  ;(combobox.closest('.p-select') as HTMLElement).click()
+  await settle()
+}
+/** The options of the open zone list (a group's heading is an option to PrimeVue too: left out). */
+const zoneOptions = () =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '.p-select-overlay [role=option]:not(.p-select-option-group)',
+    ),
+  ].map((o) => (o.textContent ?? '').trim())
+async function pickZone(label: string) {
+  const option = [
+    ...document.querySelectorAll<HTMLElement>(
+      '.p-select-overlay [role=option]:not(.p-select-option-group)',
+    ),
+  ].find((o) => (o.textContent ?? '').trim() === label)
+  if (!option) throw new Error(`no zone "${label}": ${zoneOptions().join(' | ')}`)
+  option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  await settle()
+}
 
 describe('ImportFileList', () => {
   it('names each file, its format and what it brought', async () => {
@@ -282,20 +316,80 @@ describe('ImportFileList', () => {
     expect(await saved.text()).toBe(text)
   })
 
-  it('TZ-11.3 changing the zone keys the file again', async () => {
+  it('TZ-11.3 picking a zone keys the file again', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
-    const w = await mountList()
-    expect(pageText()).toContain(`Times are read as ${file.zone} time`)
-    await w.get(`[aria-label="Change the time zone of ${file.name}"]`).trigger('click')
-    await settle()
-    const select = w.findComponent({ name: 'Select' })
-    expect(select.exists()).toBe(true)
-    select.vm.$emit('update:modelValue', 'Asia/Yerevan')
-    await settle()
+    await mountList()
+    expect(pageText()).toContain('Times are read as')
+    expect(zoneShown()).toBe(zoneNote(momentAt(new Date(), file.zone)))
+    await openZones(file.name)
+    await pickZone('Yerevan (UTC+4)')
     const now = h.store.files[0]!
     expect(now.zone).toBe('Asia/Yerevan')
     expect(now.zone_source).toBe('typed')
-    expect(pageText()).toContain('Times are read as Asia/Yerevan time.')
+    expect(zoneShown()).toBe('Yerevan time (UTC+4)')
+  })
+
+  it("TZ-11.3 TXN-10.12 the file's zone is the shared picker: the file's own zone leads, then the zones of the most rows", async () => {
+    vi.spyOn(held.transactions!, 'zoneCounts').mockResolvedValue([
+      { zone: 'Europe/Lisbon', count: 9 },
+      { zone: 'Asia/Tokyo', count: 4 },
+    ])
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    const w = await mountList()
+    expect(w.findComponent(ZonePicker).exists()).toBe(true)
+    await openZones(file.name)
+    const texts = zoneOptions()
+    const start = texts.findIndex((t) => t.startsWith("This device's zone")) + 1
+    const lead = [...new Set([file.zone, 'Europe/Lisbon', 'Asia/Tokyo'])].map(zoneName)
+    expect(texts.slice(start, start + lead.length).map((t) => t.replace(/ \(.*$/, ''))).toEqual(
+      lead,
+    )
+  })
+
+  it('TZ-11.3 TXN-10.14 UTC−12 and UTC+14 are stored as Etc/GMT+12 and Etc/GMT-14 and read back with the true sign', async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await mountList()
+    for (const [label, stored, shown] of [
+      ['UTC−12', 'Etc/GMT+12', 'UTC−12 time'],
+      ['UTC+14', 'Etc/GMT-14', 'UTC+14 time'],
+    ] as const) {
+      await openZones(file.name)
+      await pickZone(label)
+      expect(h.store.files[0]!.zone).toBe(stored)
+      expect(zoneShown()).toBe(shown)
+      expect(pageText()).not.toMatch(/GMT[+-]/)
+    }
+  })
+
+  it('TZ-11.3 TXN-10.14 a whole-hour offset picked is stored as Etc/GMT and read back as UTC±h', async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await mountList()
+    await openZones(file.name)
+    await pickZone('UTC+3')
+    expect(h.store.files[0]!.zone).toBe('Etc/GMT-3')
+    expect(zoneShown()).toBe('UTC+3 time')
+    expect(pageText()).not.toContain('GMT')
+  })
+
+  it('TXN-10.14 TZ-11.1 a home zone of UTC+3 reads "UTC+3" in the file\'s zone note, never GMT-3', async () => {
+    await useTimeSettingsStore().setHomeZone('Etc/GMT-3')
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await mountList()
+    expect(h.store.files[0]!.zone).toBe('Etc/GMT-3')
+    expect(pageText()).toContain(
+      `Times are read as UTC+3 time: no earlier import of these lines says otherwise, and this device is set to ${zoneName(deviceZone()!)} time.`,
+    )
+    expect(zoneShown()).toBe('UTC+3 time')
+    expect(pageText()).not.toContain('GMT')
+  })
+
+  it("TZ-11.3 the file's own zone leads the picker's frequent zones", async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await h.store.setZone(file.id, 'America/Sao_Paulo')
+    await mountList()
+    await openZones(file.name)
+    // After "This device's zone", the frequent group starts with the file's zone.
+    expect(zoneOptions()[1]).toBe('Sao Paulo (UTC−3)')
   })
 
   it("the zone picker still offers the file's own zone and the device's without Intl.supportedValuesOf", async () => {
@@ -304,18 +398,37 @@ describe('ImportFileList', () => {
     intl.supportedValuesOf = undefined
     try {
       const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
-      const w = await mountList()
-      await w.get(`[aria-label="Change the time zone of ${file.name}"]`).trigger('click')
-      await settle()
-      const options = w.findComponent({ name: 'Select' }).props('options') as string[]
-      expect(options).toContain(file.zone)
-      expect(options).toContain(new Intl.DateTimeFormat().resolvedOptions().timeZone)
+      await h.store.setZone(file.id, 'Asia/Yerevan')
+      await mountList()
+      await openZones(file.name)
+      expect(zoneOptions()).toContain('Yerevan (UTC+4)')
+      expect(zoneOptions()[0]).toMatch(/^This device's zone \(/)
+      expect(zoneOptions()).toContain('UTC+14')
     } finally {
       intl.supportedValuesOf = saved
     }
   })
 
-  it('TZ-11.3 the file actions are outlined Buttons', async () => {
+  it("TZ-11.3 the zone's Change is the zone picker, drawn derived while the app chose the zone", async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    const w = await mountList()
+    expect(() => buttonOf(w, `Change the time zone of ${file.name}`).exists()).toThrow()
+    const picker = w.findComponent(ZonePicker)
+    expect(picker.props('label')).toBe(`Time zone of ${file.name}`)
+    expect(picker.props('derived')).toBe(true)
+    const shown = () => document.querySelector('[data-zone-shown]')!
+    expect(shown().classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(shown().closest('[title]')?.getAttribute('title')).toBe(
+      "Your home time zone, from Settings: the file names none",
+    )
+    await openZones(file.name)
+    await pickZone('Tokyo (UTC+9)')
+    expect(h.store.files[0]!.zone_source).toBe('typed')
+    expect(shown().classList.contains(DERIVED_CLASS)).toBe(false)
+    expect(shown().closest('[title]')).toBeNull()
+  })
+
+  it('the file actions are outlined Buttons', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
     for (const label of [`Download ${file.name}`, `Remove ${file.name}`]) {
@@ -324,8 +437,6 @@ describe('ImportFileList', () => {
       expect(b.props('severity')).toBe('secondary')
       expect(b.props('pt')).toEqual({ label: { class: 'hidden md:inline' } })
     }
-    const change = buttonOf(w, `Change the time zone of ${file.name}`)
-    expect(change.props('outlined')).toBe(true)
   })
 
   it('answering the account question still works beside the list', async () => {

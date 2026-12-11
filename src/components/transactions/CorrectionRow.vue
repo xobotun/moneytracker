@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { zoneTitle } from '@/format/zoneName'
 import { computed } from 'vue'
 import Button from 'primevue/button'
 import IconBadge from '@/components/icons/IconBadge.vue'
@@ -61,7 +62,7 @@ const lineAccountClass = computed(() =>
 const time = computed(() => formatTimeOfDay(correction.value.corrected_at.local))
 const zone = computed(() => {
   const z = correction.value.corrected_at.zone
-  return z === props.deviceZone ? undefined : z
+  return z === props.deviceZone ? undefined : zoneTitle(z)
 })
 const difference = computed(() => correctionDifference(props.row))
 /** Where the difference comes from, for its title; its figures only while amounts show. */

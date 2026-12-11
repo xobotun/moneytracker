@@ -2,6 +2,7 @@ import { customRef, ref, type Ref } from 'vue'
 import { defineStore } from 'pinia'
 import { getSyncedSettingsRepository } from '@/db/init'
 import { FALLBACK_ZONE, HOME_ZONE, deviceZone, isUsableZone } from '@/db/SyncedSettingKey'
+import { canonicalZone } from '@/format/zoneName'
 
 export const TimeKeys = { homeZone: HOME_ZONE }
 
@@ -46,11 +47,16 @@ export const useTimeSettingsStore = defineStore('timeSettings', () => {
     }
   }
 
-  /** Stores `zone` as a pick; throws, changing nothing, when `Intl` cannot use it. */
+  /**
+   * Stores `zone` as a pick, by its canonical name (`canonicalZone`: "asia/tokyo" is stored as
+   * "Asia/Tokyo", "+05:00" as `Etc/GMT-5`); throws, changing nothing, when `Intl` cannot use it or
+   * it is an offset off the whole hour.
+   */
   async function setHomeZone(zone: string): Promise<void> {
     if (!isUsableZone(zone)) throw new Error(`"${zone}" is not a time zone this device can use.`)
-    await getSyncedSettingsRepository().set(TimeKeys.homeZone, zone)
-    homeZone.value = zone
+    const canonical = canonicalZone(zone)
+    await getSyncedSettingsRepository().set(TimeKeys.homeZone, canonical)
+    homeZone.value = canonical
     seeded.value = false
   }
 

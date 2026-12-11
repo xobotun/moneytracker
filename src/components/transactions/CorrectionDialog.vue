@@ -9,6 +9,7 @@ import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import TimeInput from '@/components/TimeInput.vue'
+import ZonePicker from '@/components/ZonePicker.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import { STICKY_FOOTER } from '@/components/refusedSave'
@@ -23,7 +24,8 @@ import type { AccountLeg } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { BalanceCorrection } from '@/db/types'
 import type { UUID } from '@/db/uuid'
-import { deviceZone } from '@/format/date'
+import { FALLBACK_ZONE, deviceZone } from '@/db/SyncedSettingKey'
+import { DEVICE_ZONE_WORDS } from '@/format/zoneName'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTransactionsStore } from '@/stores/transactions'
 import {
@@ -33,9 +35,9 @@ import {
   formMoment,
   formRefusal,
   newCorrectionForm,
+  pickFormZone,
   type CorrectionForm,
 } from '@/transactions/correctionForm'
-import { zoneNote } from '@/transactions/entryInput'
 import { balanceBefore } from '@/transactions/runningBalance'
 
 /**
@@ -44,7 +46,9 @@ import { balanceBefore } from '@/transactions/runningBalance'
  * or `correction` to edit (its account stays). Under the amount, faint, the app's own balance at
  * that moment and the difference the amount typed makes, both following the day and time. The
  * moment is now until a day or time is typed (faint: derived); an edit shows its own and keeps
- * its zone. Save is refused until an amount is typed. The amount may be below zero (an overdraft):
+ * its zone. The zone (`ZonePicker`) is the device's for a new correction, faint, until another is
+ * picked (now keeps its instant there, a typed day and time their wall clock); an edit's is its
+ * own, and another picked keeps its wall clock (`formMoment`). Save is refused until an amount is typed. The amount may be below zero (an overdraft):
  * typed with a minus, or turned round by "±", as a phone's number pad has no minus. An edit can be deleted, after a question
  * in the footer; the page offers Undo (`deleted`).
  */
@@ -60,11 +64,18 @@ const emit = defineEmits<{ deleted: [id: UUID] }>()
 const accounts = useAccountsStore()
 const transactions = useTransactionsStore()
 
-const IDS = { amount: 'correction-amount', date: 'correction-date', time: 'correction-time' }
+const IDS = {
+  amount: 'correction-amount',
+  date: 'correction-date',
+  time: 'correction-time',
+  zone: 'correction-zone',
+}
 
 const form = ref<CorrectionForm>(newCorrectionForm())
+/** The device's zone (one reader: the synced settings' `deviceZone`). */
+const ownZone = () => deviceZone() ?? FALLBACK_ZONE
 /** The moment the dialog opened: what "now" saves. */
-const now = shallowRef<LocalMoment>(momentAt(new Date(), deviceZone()))
+const now = shallowRef<LocalMoment>(momentAt(new Date(), ownZone()))
 /** The account's history, read when the dialog opens: what the app's balance then comes from. */
 const legs = shallowRef<AccountLeg[] | null>(null)
 const submitted = ref(false)
@@ -101,7 +112,7 @@ watch(
     if (!open) return
     form.value = props.correction ? correctionFormOf(props.correction) : newCorrectionForm()
     opened = JSON.stringify(form.value)
-    now.value = momentAt(new Date(), deviceZone())
+    now.value = momentAt(new Date(), ownZone())
     submitted.value = false
     saving.value = false
     confirmingDelete.value = false
@@ -131,12 +142,12 @@ const moment = computed(() => formMoment(form.value, { stored: stored.value, now
 const shown = computed(() => form.value.when ?? wallOf(moment.value))
 /** "now" while a new correction's moment is derived; an edit's own moment shows as typed. */
 const whenSource = computed(() => (form.value.when === null && !props.correction ? 'now' : null))
-/** An edit from another zone names it, as the transaction dialog does. */
-const zoneLine = computed(() =>
-  props.correction && moment.value.zone !== deviceZone()
-    ? `${zoneNote(moment.value)}, kept as saved`
-    : null,
-)
+/** A new correction's zone is derived (the device's) until another is picked; an edit's is its own. */
+const zoneDerived = computed(() => !props.correction && moment.value.zone === now.value.zone)
+
+function pickZone(zone: string) {
+  form.value = pickFormZone(form.value, zone, { stored: stored.value, now: now.value })
+}
 
 /** The app's balance just before the correction: its own, or a new one's at the moment shown. */
 const before = computed(() =>
@@ -315,8 +326,16 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
             @update:model-value="typeWhen('time', $event)"
             @error="onUnparsed(IDS.time, $event)"
           />
+          <ZonePicker
+            :model-value="moment.zone"
+            label="Time zone"
+            :input-id="IDS.zone"
+            :derived="zoneDerived"
+            :source="DEVICE_ZONE_WORDS"
+            :moment="moment"
+            @update:model-value="pickZone"
+          />
         </div>
-        <small v-if="zoneLine" :class="NOTE">{{ zoneLine }}</small>
         <small
           v-for="r in whenReasons"
           :key="r.id"

@@ -4,6 +4,7 @@ import type { LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { decimalString } from '@/format/currency'
 import { effectiveClock } from '@/format/date'
+import { fixedOffset, offsetWords, zoneName } from '@/format/zoneName'
 import { isCalendarDate } from '@/money/dates'
 
 /** The most decimals an amount may be typed with, whatever its currency. */
@@ -86,14 +87,14 @@ export function timeInputText(time: string): string {
   return `${pad(hour % 12 || 12)}${time.slice(2)} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
-/** The zone's name and the offset the moment was at: 'Tbilisi time (UTC+4)'. */
+/**
+ * The zone's name and the offset the moment was at: 'Tbilisi time (UTC+4)'. A fixed offset is its
+ * own name: `Etc/GMT-3` reads 'UTC+3 time', never 'GMT-3' (`zoneName`).
+ */
 export function zoneNote(m: LocalMoment): string {
-  const name = (m.zone.split('/').pop() ?? m.zone).replace(/_/g, ' ')
+  const name = zoneName(m.zone)
+  if (fixedOffset(m.zone) !== null) return `${name} time`
   const o = /([+-])(\d{2}):(\d{2})$/.exec(m.local)
-  let offset = 'UTC'
-  if (o && !(Number(o[2]) === 0 && Number(o[3]) === 0)) {
-    const minutes = Number(o[3])
-    offset = `UTC${o[1] === '-' ? '−' : '+'}${Number(o[2])}${minutes ? `:${pad(minutes)}` : ''}`
-  }
-  return `${name} time (${offset})`
+  const minutes = o ? (o[1] === '-' ? -1 : 1) * (Number(o[2]) * 60 + Number(o[3])) : 0
+  return `${name} time (${offsetWords(minutes)})`
 }

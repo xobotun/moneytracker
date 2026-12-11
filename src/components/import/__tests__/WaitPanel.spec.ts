@@ -101,7 +101,7 @@ describe('WaitPanel', () => {
     expect(zone.classes()).toContain(DERIVED_CLASS)
     // The harness's file gave no zone of its own: the app's default stands in.
     expect(h.store.files[0]!.zone_source).toBe('default')
-    expect(zone.attributes('title')).toBe("The app's default time zone: the file names none")
+    expect(zone.attributes('title')).toBe("Your home time zone, from Settings: the file names none")
     // A zone Pavel picked is his own word: not drawn derived.
     await h.store.setZone(h.store.files[0]!.id, 'Europe/Berlin')
     await settle()
