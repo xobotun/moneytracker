@@ -24,6 +24,7 @@ import { ImportLinesRepository } from '@/db/repositories/ImportLinesRepository'
 import { ImportRulesRepository } from '@/db/repositories/ImportRulesRepository'
 import { ImportStagingRepository } from '@/db/repositories/ImportStagingRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import {
@@ -40,6 +41,7 @@ import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
+import { useTimeSettingsStore } from '@/stores/timeSettings'
 import { useTransactionsStore } from '@/stores/transactions'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
@@ -269,6 +271,7 @@ async function build(
   })
   held.db = db
   held.settings = new SettingsRepository(db)
+  held.syncedSettings = new SyncedSettingsRepository(db)
   held.tags = new TagsRepository(db)
   held.tagDetails = new TagDetailsRepository(db)
   held.accounts = new AccountsRepository(db)
@@ -294,6 +297,7 @@ async function build(
   await Promise.all([
     layout.hydrate(),
     useMoneySettingsStore(pinia).hydrate(),
+    useTimeSettingsStore(pinia).hydrate(),
     useCurrencyFormatsStore(pinia).load(),
   ])
   // Dates read "1 Nov" and times "09:00" whatever the machine's locale: the layout's own settings

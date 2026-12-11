@@ -9,6 +9,8 @@ import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository
 import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '@/db/SyncedSettingKey'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
@@ -70,6 +72,8 @@ beforeEach(async () => {
   held.stagingDb = w.stagingDb
   held.staging = w.staging
   held.rateService = { ensure: async () => 0, ensureMany: vi.fn(async () => 0) }
+  // The statements are read in Berlin and matched against rows typed at Berlin wall clocks.
+  await new SyncedSettingsRepository(w.db).set(HOME_ZONE, BERLIN)
   mocks.saveFile.mockReset()
   mocks.pdfjs = null
   store = useImportStore()
