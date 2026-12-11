@@ -65,6 +65,13 @@ function seed(name: string) {
   })
 }
 
+/**
+ * The clock of the whole file, frozen: every `todayLocal()` of a test, the rate service's and the
+ * page's included, reads the same day. On the wall clock they straddled midnight in a zone ahead
+ * of UTC (Pacific/Kiritimati) and disagreed by a day.
+ */
+const FILE_NOW = new Date('2026-11-14T12:00:00Z')
+
 describe('AccountsView', () => {
   let db: Database
   let pinia: Pinia
@@ -98,6 +105,8 @@ describe('AccountsView', () => {
   })
 
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    vi.setSystemTime(FILE_NOW)
     sourceAnswers = []
     pinia = createPinia()
     setActivePinia(pinia)
@@ -127,6 +136,7 @@ describe('AccountsView', () => {
   })
 
   afterEach(async () => {
+    vi.useRealTimers()
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
@@ -1228,13 +1238,12 @@ describe('AccountsView', () => {
         await income(cash.id, 1250, 'EUR')
         const w = await mountSettled()
         vi.spyOn(accountsRepo, 'sumsAfter').mockRejectedValue(new Error('disk busy'))
-        vi.useFakeTimers({ toFake: ['Date'] })
         try {
           vi.setSystemTime(new Date(`${tomorrow}T12:00:00`))
           document.dispatchEvent(new Event('visibilitychange'))
           await settle()
         } finally {
-          vi.useRealTimers()
+          vi.setSystemTime(FILE_NOW)
         }
         expect(w.text()).toContain(
           'Could not bring the balances up to the new day (disk busy). Rows dated today may be left out; it tries again when the page is shown again.',

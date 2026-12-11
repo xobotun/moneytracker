@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
@@ -87,6 +87,12 @@ vi.mock('@/components/import/PdfCrop.vue', async () => {
     }),
   }
 })
+
+// Ticking "Create merchant" awaits a lazy `import('@/stores/importReview')`; its first load on a
+// busy machine outlasted the 1 s `vi.waitFor` that follows the click. Load it before any test.
+beforeAll(async () => {
+  await import('@/stores/importReview')
+}, 60_000)
 
 describe('TransactionDialog on the PC', () => {
   let db: Database
