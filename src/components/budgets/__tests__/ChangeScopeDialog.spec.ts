@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type { PeriodRange } from '@/budgets/types'
 import type { ChangeScope } from '@/budgets/versions'
-import { EUR } from '@/budgets/__tests__/fixtures'
+import { EUR, eurTotal } from '@/budgets/__tests__/fixtures'
 import { formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
@@ -158,6 +159,133 @@ describe('ChangeScopeDialog', () => {
     expect(w.emitted('confirm')).toBeUndefined()
     expect(radio('all_history').checked).toBe(true)
     expect(document.getElementById('rewrite-history')).toBeNull()
+  })
+
+  describe('BUDGET-05.9 a choice that changes closed periods', () => {
+    /** Food's October, 430.00 € → 380.00 €, changed by every choice but "from the next period on". */
+    const impactOf = (scope: ChangeScope): BudgetImpact[] =>
+      scope === 'from_next'
+        ? []
+        : [
+            {
+              budget_id: h.ids.foodBudget,
+              periods: [
+                {
+                  period: { ...NOVEMBER, start: '2026-10-01', end: '2026-10-31', full_days: 31 },
+                  currency: 'EUR',
+                  before: eurTotal(430),
+                  after: eurTotal(380),
+                },
+              ],
+            },
+          ]
+    const listed = () => document.querySelector('[aria-label="Budgets whose past changes"]')
+    function askWithImpact() {
+      return h.mount(ChangeScopeDialog, {
+        props: { visible: true, period: NOVEMBER, what: "Food's settings", impactOf },
+      })
+    }
+
+    it('BUDGET-05.9 lists the closed periods under the choice picked, and none for one that changes none', async () => {
+      await askWithImpact()
+      expect(listed()?.textContent).toContain('Food')
+      expect(listed()?.textContent).toContain(formatMoney(EUR(430)))
+      expect(listed()?.textContent).toContain(formatMoney(EUR(380)))
+      radio('from_next').click()
+      await settle()
+      expect(listed()).toBeNull()
+    })
+
+    it('BUDGET-05.9 a choice with changes needs rewrite history typed, and emits that choice', async () => {
+      const w = await askWithImpact()
+      button('Apply').click()
+      await settle()
+      expect(w.emitted('confirm')).toBeUndefined()
+      expect(pageText()).toContain('Periods that have ended change with it')
+      expect(listed()?.textContent).toContain(formatMoney(EUR(380)))
+      const confirm = () => button('Rewrite history')
+      expect(confirm().disabled).toBe(true)
+      await type('rewrite-history', 'rewrite history')
+      confirm().click()
+      await settle()
+      expect(w.emitted('confirm')).toEqual([['from_this']])
+    })
+
+    it.each([
+      'Rewrite history',
+      'REWRITE HISTORY',
+      'rewrite history ',
+      ' rewrite history',
+      'rewrite  history',
+      'rewrite histor',
+    ])(
+      'BUDGET-05.9 the typed step accepts only "rewrite history" exactly, not %j',
+      async (near) => {
+        const w = await askWithImpact()
+        button('Apply').click()
+        await settle()
+        await type('rewrite-history', near)
+        expect(button('Rewrite history').disabled).toBe(true)
+        button('Rewrite history').click()
+        await settle()
+        expect(w.emitted('confirm')).toBeUndefined()
+        await type('rewrite-history', 'rewrite history')
+        expect(button('Rewrite history').disabled).toBe(false)
+      },
+    )
+
+    it('BUDGET-05.9 Back from the typed step, then Cancel, emit nothing', async () => {
+      const w = await askWithImpact()
+      button('Apply').click()
+      await settle()
+      await type('rewrite-history', 'rewrite history')
+      button('Back').click()
+      await settle()
+      expect(w.emitted('confirm')).toBeUndefined()
+      button('Cancel').click()
+      await settle()
+      expect(w.emitted('confirm')).toBeUndefined()
+    })
+
+    it('BUDGET-05.9 a choice with no changes saves as picked', async () => {
+      const w = await askWithImpact()
+      radio('from_next').click()
+      await settle()
+      button('Apply').click()
+      await settle()
+      expect(w.emitted('confirm')).toEqual([['from_next']])
+    })
+
+    it('BUDGET-05.9 all history keeps its typed step and lists the changes too', async () => {
+      const w = await askWithImpact()
+      radio('all_history').click()
+      await settle()
+      button('Apply').click()
+      await settle()
+      expect(pageText()).toContain('Every period, past ones included')
+      expect(listed()?.textContent).toContain(formatMoney(EUR(380)))
+      await type('rewrite-history', 'rewrite history')
+      button('Rewrite history').click()
+      await settle()
+      expect(w.emitted('confirm')).toEqual([['all_history']])
+    })
+
+    it('BUDGET-05.9 a choice whose save would be refused lists nothing', async () => {
+      const w = await h.mount(ChangeScopeDialog, {
+        props: {
+          visible: true,
+          period: NOVEMBER,
+          what: "Food's settings",
+          impactOf: () => {
+            throw new Error('refused')
+          },
+        },
+      })
+      expect(listed()).toBeNull()
+      button('Apply').click()
+      await settle()
+      expect(w.emitted('confirm')).toEqual([['from_this']])
+    })
   })
 
   it('Cancel emits nothing', async () => {

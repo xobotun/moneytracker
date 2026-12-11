@@ -3,6 +3,7 @@ import { config, type VueWrapper } from '@vue/test-utils'
 import type { Budget } from '@/budgets/types'
 import { EUR } from '@/budgets/__tests__/fixtures'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { formatMoney } from '@/format/currency'
 import PeriodStartDialog from '../PeriodStartDialog.vue'
 import { escapeInPopover, setupHarness, teardownHarness, type Harness } from './harness'
 
@@ -87,11 +88,71 @@ describe('PeriodStartDialog', () => {
     await h.store.startPeriod(h.ids.month, h.ids.foodBudget, '2026-11-10')
     await open()
     await onDate('2026-11-05', 'all')
-    expect(input('period-start-rewrite')).toBeNull()
+    // The whole month's floor is 1 Nov: 5 Nov is not before it (it asks for another reason,
+    // BUDGET-05.9 row 16, below).
+    expect(pageText()).not.toContain('before this period')
     input('period-start-one').click()
     await settle()
+    expect(pageText()).toContain('before this period')
     expect(input('period-start-rewrite')).not.toBeNull()
   })
+
+  // A1's table, row 16 (BUDGET-05.9): Food's own start on 10 Nov made its closed period 1–9 Nov,
+  // which counts the harness's 100.00 € (2 Nov) and 200.00 € (5 Nov). Starting the whole month
+  // again on 5 Nov, inside the month holding today, cuts that closed period at 5 Nov.
+  it("BUDGET-05.9 a start inside the current period that re-cuts another budget's closed period lists it and needs rewrite history (row 16)", async () => {
+    await h.store.startPeriod(h.ids.month, h.ids.foodBudget, '2026-11-10')
+    const w = await h.mount(PeriodStartDialog, {
+      props: {
+        visible: true,
+        budget: h.store.budgets.find((b) => b.id === h.ids.eatingOut)!,
+        periodId: h.ids.month,
+      },
+    })
+    await onDate('2026-11-05', 'all')
+    const listed = [
+      ...document.querySelectorAll('[aria-label="Budgets whose past changes"] [data-budget]'),
+    ].map((li) => (li.textContent ?? '').replace(/\s+/g, ' '))
+    expect(listed).toEqual([
+      expect.stringContaining(`${formatMoney(EUR(300))} → ${formatMoney(EUR(100))}`),
+    ])
+    expect(listed[0]).toContain('Food')
+    expect(pageText()).not.toContain('before this period')
+    expect(button('Start').disabled).toBe(true)
+    expect(button('Start').classList).toContain('p-button-danger')
+    await type('period-start-rewrite', 'rewrite history')
+    button('Start').click()
+    await settle()
+    expect(starts()).toContainEqual([null, '2026-11-05'])
+    expect(starts()).toHaveLength(2)
+    expect(w.emitted('done')).toHaveLength(1)
+  })
+
+  // Row 16 again: only "rewrite history" exactly lets the start go, and Cancel writes nothing.
+  it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
+    'BUDGET-05.9 a start that re-cuts a closed period accepts only "rewrite history" exactly, not %j; Cancel starts nothing (row 16)',
+    async (near) => {
+      await h.store.startPeriod(h.ids.month, h.ids.foodBudget, '2026-11-10')
+      const w = await h.mount(PeriodStartDialog, {
+        props: {
+          visible: true,
+          budget: h.store.budgets.find((b) => b.id === h.ids.eatingOut)!,
+          periodId: h.ids.month,
+        },
+      })
+      await onDate('2026-11-05', 'all')
+      await type('period-start-rewrite', near)
+      expect(button('Start').disabled).toBe(true)
+      button('Start').click()
+      await settle()
+      expect(starts()).toEqual([[h.ids.foodBudget, '2026-11-10']])
+      expect(w.emitted('done')).toBeUndefined()
+      button('Cancel').click()
+      await settle()
+      expect(starts()).toEqual([[h.ids.foodBudget, '2026-11-10']])
+      expect(w.emitted('done')).toBeUndefined()
+    },
+  )
 
   // Z1 fix, item 2: on a day no period of the budget holds, Start reported success and did nothing.
   it('refuses at once a day no period of the budget holds, and Start stays refused', async () => {

@@ -4,7 +4,8 @@ import type { ShortId } from '@/db/shortId'
 import { COLOUR_PRESET_NAMES } from '@/format/colours'
 import { formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
-import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
+import { CALENDAR_MONTH, CALENDAR_WEEK, EUR, settings } from '@/budgets/__tests__/fixtures'
+import { placeInGroup } from '@/budgets/groupsPolicy'
 import type { Budget } from '@/budgets/types'
 import { DERIVED_CLASS } from '@/components/derived'
 import LookFields from '@/components/LookFields.vue'
@@ -933,6 +934,313 @@ describe('BudgetEditDialog', () => {
       expect(headers()).toEqual(['New budget'])
       expect(madeHere()).toEqual([])
       expect(w.emitted('saved')).toBeUndefined()
+    })
+  })
+
+  // A1's table (stories-build part 2, BUDGET-05.9): today 14 Nov; "Weekly food" (calendar weeks,
+  // Category Food) sits in Household, below Personal, which keeps what it counts out of every
+  // group below. Its closed week 2–8 Nov counts the harness's 100.00 € and 200.00 €.
+  describe('BUDGET-05.9 a save that would change a closed period asks "rewrite history"', () => {
+    const nov = () => h.store.namedPeriodAt(h.ids.month, '2026-11-14')!
+    const weeklyWeek = () =>
+      h.store.view(weekly)!.history.find((p) => p.period.start === '2026-11-02')!.by_end.value
+    /** The closed periods listed on the page, one line per budget. */
+    const listedLines = () =>
+      [...document.querySelectorAll('[aria-label="Budgets whose past changes"] [data-budget]')].map(
+        (li) => li.textContent!.replace(/\s+/g, ' ').trim(),
+      )
+    const groceries = () => madeHere().find((b) => b.name === 'Groceries')
+    let weekly: ShortId
+
+    async function weeklyBelow() {
+      h.tick()
+      const week = (await h.store.createPeriod('Calendar week', CALENDAR_WEEK, '2020-01-01')).id
+      h.tick()
+      weekly = (
+        await h.store.createBudget(
+          { name: 'Weekly food', colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), period_id: week }),
+          '2026-10-05',
+        )
+      ).id
+      h.tick()
+      await h.store.arrange(
+        (a) => placeInGroup(a, weekly, h.ids.household),
+        'all_history',
+        nov(),
+        h.ids.month,
+      )
+      expect(weeklyWeek()).toBe(300)
+    }
+
+    /** Groceries (Category Food, monthly) from `start`, put in Personal as the form does. */
+    async function groceriesInPersonal(start: string) {
+      h.tick()
+      const id = (
+        await h.store.createBudget(
+          { name: 'Groceries', colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+          start,
+        )
+      ).id
+      h.tick()
+      await h.store.arrange(
+        (a) => placeInGroup(a, id, h.ids.personal),
+        'from_this',
+        nov(),
+        h.ids.month,
+      )
+      return id
+    }
+
+    /** Groceries reopened with its start moved to `start`, then Save. */
+    async function moveGroceriesStart(start: string) {
+      await open(budgetOf(groceries()!.id))
+      await press('More')
+      await type('budget-start', start)
+      await press('Save')
+    }
+
+    async function typeAndSave() {
+      await type('budget-rewrite-history', 'rewrite history')
+      await press('Save')
+    }
+
+    /** A new Groceries (Category Food) in Personal from `start` (null: the default, 1 Nov), then Add budget. */
+    async function newGroceries(start: string | null) {
+      const w = await open()
+      await type('budget-name', 'Groceries')
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '100')
+      await choose('budget-group', 'Personal')
+      if (start !== null) {
+        await press('More')
+        await type('budget-start', start)
+      }
+      await press('Add budget')
+      return w
+    }
+
+    it('BUDGET-05.9 a start moved before its current period: each answer that changes the closed week lists it and needs rewrite history typed (row 1)', async () => {
+      await weeklyBelow()
+      await groceriesInPersonal('2026-11-14')
+      await moveGroceriesStart('2026-10-01')
+      expect(headers()).toEqual(['Edit budget', "Change Groceries's group"])
+      expect(listedLines()).toEqual([expect.stringContaining('Weekly food')])
+      expect(listedLines()[0]).toContain(`${formatMoney(EUR(300))} → ${formatMoney(EUR(0))}`)
+      await press('Apply')
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-14') // asked first
+      await type('rewrite-history', 'rewrite history')
+      await press('Rewrite history')
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-10-01')
+      expect(weeklyWeek()).toBe(0)
+      expect(headers()).toEqual([])
+    })
+
+    it('BUDGET-05.9 a start moved earlier within its current period asks to confirm; Cancel saves nothing, typed saves it (rows 2, 13)', async () => {
+      await weeklyBelow()
+      await groceriesInPersonal('2026-11-10')
+      await moveGroceriesStart('2026-11-01')
+      expect(headers()).toEqual(['Edit budget', "This changes budgets' past"])
+      expect(listedLines()).toEqual([
+        expect.stringContaining(`${formatMoney(EUR(300))} → ${formatMoney(EUR(0))}`),
+      ])
+      expect(button('Save').disabled).toBe(true)
+      await press('Cancel')
+      expect(headers()).toEqual(['Edit budget'])
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-10')
+      expect(input('budget-start').value).toBe('2026-11-01') // the form keeps its draft
+      expect(weeklyWeek()).toBe(300)
+      await press('Save')
+      await typeAndSave()
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-01')
+      expect(weeklyWeek()).toBe(0) // placed from the new start
+      expect(headers()).toEqual([])
+    })
+
+    it('BUDGET-05.9 a start moved earlier that changes no closed period saves with no question (row 3)', async () => {
+      await groceriesInPersonal('2026-11-10') // no shorter budget below
+      await moveGroceriesStart('2026-11-01')
+      expect(headers()).toEqual([])
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-01')
+    })
+
+    it('BUDGET-05.9 a new budget in a group reaching a closed week asks to confirm; Cancel makes nothing (rows 4, 13)', async () => {
+      await weeklyBelow()
+      const orders = h.store.arrangements
+      const w = await newGroceries(null)
+      expect(headers()).toEqual(['New budget', "This changes budgets' past"])
+      expect(listedLines()[0]).toContain('Weekly food')
+      await press('Cancel')
+      expect(headers()).toEqual(['New budget'])
+      expect(groceries()).toBeUndefined()
+      expect(h.store.arrangements).toBe(orders)
+      expect(input('budget-name').value).toBe('Groceries')
+      await press('Add budget')
+      await typeAndSave()
+      expect(groceries()).toBeDefined()
+      expect(weeklyWeek()).toBe(0)
+      expect(w.emitted('saved')).toHaveLength(1)
+    })
+
+    // Review M5: the check is not only for budgets in a group. An ungrouped budget from 1 Oct sends
+    // its leftover to Weekly food; October's closes on 31 Oct and lands in the closed week 26 Oct – 1 Nov.
+    it('BUDGET-05.9 a new budget in no group whose leftover reaches a closed week asks to confirm; Cancel makes nothing', async () => {
+      await weeklyBelow()
+      await open()
+      await type('budget-name', 'Spare')
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '100')
+      await press('More')
+      await type('budget-start', '2026-10-01')
+      await choose('carry-both-to', 'Send it to another budget')
+      await choose('carry-both-budget', 'Weekly food')
+      await press('Add budget')
+      expect(headers()).toEqual(['New budget', "This changes budgets' past"])
+      expect(listedLines()).toEqual([expect.stringContaining('Weekly food')])
+      await press('Cancel')
+      expect(madeHere().find((b) => b.name === 'Spare')).toBeUndefined()
+      await press('Add budget')
+      await typeAndSave()
+      expect(madeHere().find((b) => b.name === 'Spare')).toBeDefined()
+    })
+
+    it('BUDGET-05.9 a new budget whose start reaches nothing closed is made with no question (row 5)', async () => {
+      await weeklyBelow()
+      const w = await newGroceries('2026-11-14')
+      expect(headers()).toEqual([])
+      expect(groceries()).toBeDefined()
+      expect(weeklyWeek()).toBe(300)
+      expect(w.emitted('saved')).toHaveLength(1)
+    })
+
+    it('BUDGET-05.9 a new budget starting before its current period: the scope question lists the closed week (row 7)', async () => {
+      await weeklyBelow()
+      await newGroceries('2026-10-01')
+      expect(headers()).toEqual(['New budget', "Change Groceries's group"])
+      expect(listedLines()[0]).toContain('Weekly food')
+      await press('Apply')
+      expect(groceries()).toBeUndefined()
+      await type('rewrite-history', 'rewrite history')
+      await press('Rewrite history')
+      expect(groceries()).toBeDefined()
+      expect(weeklyWeek()).toBe(0)
+    })
+
+    it('BUDGET-05.9 a budget moved into a group that keeps money out lists the closed week, from this period on or this period only (row 8)', async () => {
+      await weeklyBelow()
+      await open(budgetOf(h.ids.foodBudget))
+      await choose('budget-group', 'Personal')
+      await press('Save')
+      expect(headers()).toEqual(['Edit budget', 'Group: Household → Personal'])
+      expect(listedLines()[0]).toContain('Weekly food')
+      input('change-scope-this_only').click()
+      await settle()
+      expect(listedLines()[0]).toContain('Weekly food')
+      input('change-scope-from_next').click()
+      await settle()
+      expect(listedLines()).toEqual([])
+      input('change-scope-from_this').click()
+      await settle()
+      await press('Apply')
+      expect(weeklyWeek()).toBe(300) // asked first
+      await type('rewrite-history', 'rewrite history')
+      await press('Rewrite history')
+      expect(weeklyWeek()).toBe(0)
+    })
+
+    it("BUDGET-05.9 a budget's rule changed from this period on in a group that keeps money out lists the closed week (row 9a)", async () => {
+      await weeklyBelow()
+      await open(budgetOf(h.ids.workMoney))
+      await pickCondition('Food', 'Category Food')
+      const removeWork = [...document.querySelectorAll('button[aria-label^="Remove"]')].find((b) =>
+        b.getAttribute('aria-label')!.includes('work'),
+      ) as HTMLButtonElement
+      removeWork.click()
+      await settle()
+      await press('Save')
+      expect(headers()[1]).toContain('Rule')
+      expect(listedLines()[0]).toContain(`${formatMoney(EUR(300))} → ${formatMoney(EUR(0))}`)
+      await press('Apply')
+      expect(weeklyWeek()).toBe(300)
+      await type('rewrite-history', 'rewrite history')
+      await press('Rewrite history')
+      expect(weeklyWeek()).toBe(0)
+    })
+
+    it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
+      'BUDGET-05.9 the confirmation of a start moved earlier accepts only "rewrite history" exactly, not %j (row 2)',
+      async (near) => {
+        await weeklyBelow()
+        await groceriesInPersonal('2026-11-10')
+        await moveGroceriesStart('2026-11-01')
+        await type('budget-rewrite-history', near)
+        expect(button('Save').disabled).toBe(true)
+        await press('Save')
+        expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-10')
+        expect(weeklyWeek()).toBe(300)
+      },
+    )
+
+    it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
+      'BUDGET-05.9 the confirmation of a new budget accepts only "rewrite history" exactly, not %j (row 4)',
+      async (near) => {
+        await weeklyBelow()
+        const w = await newGroceries(null)
+        await type('budget-rewrite-history', near)
+        expect(button('Save').disabled).toBe(true)
+        await press('Save')
+        expect(groceries()).toBeUndefined()
+        expect(w.emitted('saved')).toBeUndefined()
+      },
+    )
+
+    it('BUDGET-05.9 the scope question of a start moved before its period accepts only "rewrite history" exactly, and Cancel there saves nothing (rows 1, 13)', async () => {
+      await weeklyBelow()
+      await groceriesInPersonal('2026-11-14')
+      const orders = h.store.arrangements
+      await moveGroceriesStart('2026-10-01')
+      await press('Apply')
+      await type('rewrite-history', 'Rewrite history')
+      expect(button('Rewrite history').disabled).toBe(true)
+      await press('Rewrite history')
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-14')
+      expect(weeklyWeek()).toBe(300)
+      await press('Back')
+      await press('Cancel')
+      expect(h.store.versionsOf(groceries()!.id)[0]!.from).toBe('2026-11-14')
+      expect(weeklyWeek()).toBe(300)
+      expect(h.store.arrangements).toBe(orders)
+    })
+
+    it('BUDGET-05.9 a Cancel at the settings question keeps the start an earlier question of the same save confirmed, and writes no settings (row 13, as the ROUTE says)', async () => {
+      await weeklyBelow()
+      const id = await groceriesInPersonal('2026-11-10')
+      const was = h.store.settingsAt(id)!.limit
+      await open(budgetOf(id))
+      await type('budget-limit', '999')
+      await press('More')
+      await type('budget-start', '2026-11-01')
+      await press('Save')
+      expect(headers()).toEqual(['Edit budget', "This changes budgets' past"])
+      await typeAndSave()
+      // The start is written; the settings question is open and nothing of it is.
+      expect(h.store.versionsOf(id)[0]!.from).toBe('2026-11-01')
+      expect(headers()[1]).toContain('Limit')
+      await press('Cancel')
+      expect(headers()).toEqual(['Edit budget'])
+      expect(h.store.settingsAt(id)!.limit).toEqual(was)
+      expect(h.store.versionsOf(id)).toHaveLength(1)
+    })
+
+    it('BUDGET-05.9 a budget moved into a group with no budget below it for it to keep money from asks no "rewrite history"', async () => {
+      // No Weekly food: Household holds the only budgets below Personal, and Food's own days
+      // overlap none of them once Eating out and Work money are left out of the rule.
+      await open(budgetOf(h.ids.workMoney))
+      await choose('budget-group', 'Household')
+      await press('Save')
+      expect(listedLines()).toEqual([])
+      expect(pageText()).not.toContain('Type rewrite history')
     })
   })
 

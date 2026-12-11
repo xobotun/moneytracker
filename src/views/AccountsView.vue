@@ -577,27 +577,31 @@ function tintStyle(grouping: AccountGrouping) {
                     :view="shown(account)"
                     :base-currency="baseCurrency"
                   />
-                  <Button
+                  <span
                     v-if="!reordering"
-                    label="Correct"
-                    :icon="CORRECTION_ICON_CLASS"
-                    severity="secondary"
-                    text
-                    :aria-label="`Correct the balance of ${account.name}`"
-                    :pt="{ label: { class: 'hidden md:inline' } }"
-                    data-correct-balance
-                    @click="openCorrection(account)"
-                  />
-                  <Button
-                    v-if="!reordering"
-                    label="Edit"
-                    icon="pi pi-pencil"
-                    severity="secondary"
-                    text
-                    :aria-label="`Edit ${account.name}`"
-                    :pt="{ label: { class: 'hidden md:inline' } }"
-                    @click="openAccount(account)"
-                  />
+                    data-row-actions
+                    class="-mr-2 flex shrink-0 items-center md:mr-0 md:contents"
+                  >
+                    <Button
+                      label="Correct"
+                      :icon="CORRECTION_ICON_CLASS"
+                      severity="secondary"
+                      text
+                      :aria-label="`Correct the balance of ${account.name}`"
+                      :pt="{ label: { class: 'hidden md:inline' } }"
+                      data-correct-balance
+                      @click="openCorrection(account)"
+                    />
+                    <Button
+                      label="Edit"
+                      icon="pi pi-pencil"
+                      severity="secondary"
+                      text
+                      :aria-label="`Edit ${account.name}`"
+                      :pt="{ label: { class: 'hidden md:inline' } }"
+                      @click="openAccount(account)"
+                    />
+                  </span>
                   <template v-else>
                     <Button
                       icon="pi pi-arrow-up"
@@ -687,25 +691,27 @@ function tintStyle(grouping: AccountGrouping) {
                   </span>
                 </span>
                 <BalanceDisplay :view="shown(account)" :base-currency="baseCurrency" />
-                <Button
-                  label="Correct"
-                  :icon="CORRECTION_ICON_CLASS"
-                  severity="secondary"
-                  text
-                  :aria-label="`Correct the balance of ${account.name}`"
-                  :pt="{ label: { class: 'hidden md:inline' } }"
-                  data-correct-balance
-                  @click="openCorrection(account)"
-                />
-                <Button
-                  label="Edit"
-                  icon="pi pi-pencil"
-                  severity="secondary"
-                  text
-                  :aria-label="`Edit ${account.name}`"
-                  :pt="{ label: { class: 'hidden md:inline' } }"
-                  @click="openAccount(account)"
-                />
+                <span data-row-actions class="-mr-2 flex shrink-0 items-center md:mr-0 md:contents">
+                  <Button
+                    label="Correct"
+                    :icon="CORRECTION_ICON_CLASS"
+                    severity="secondary"
+                    text
+                    :aria-label="`Correct the balance of ${account.name}`"
+                    :pt="{ label: { class: 'hidden md:inline' } }"
+                    data-correct-balance
+                    @click="openCorrection(account)"
+                  />
+                  <Button
+                    label="Edit"
+                    icon="pi pi-pencil"
+                    severity="secondary"
+                    text
+                    :aria-label="`Edit ${account.name}`"
+                    :pt="{ label: { class: 'hidden md:inline' } }"
+                    @click="openAccount(account)"
+                  />
+                </span>
               </div>
             </li>
           </ul>

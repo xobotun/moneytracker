@@ -4,6 +4,7 @@ import type { UUID } from '../db/uuid'
 import type { Transaction } from '../db/types'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { currencySymbol, decimalString } from '../format/currency'
+import type { Pair } from './pairs'
 import type { Tolerances } from './tolerances'
 import type { Candidate, Decision, LineKind, WaitReason } from './types'
 
@@ -349,15 +350,19 @@ function matchAccount(
  * R1). Within the window a single line is added to its row in (a timed leg's `sameMomentSeconds`,
  * a row typed to the minute as its whole minute; a dated leg's own date), one row is added to and
  * several wait for Pavel (`ambiguous`, no default). Failing that, rows within `transferDays` wait
- * as a single leg's suggested transfer does (`transfer_suggested`), the one row proposed, several
- * none. A row `ctx.claimed` holds on either account is left out; nothing is taken here (the
- * review gives each row to one line).
+ * as a single leg's suggested transfer does (`transfer_suggested`), several with none proposed.
+ * The one such row is added to when the pair was made on `identifier` evidence, as a single line
+ * whose text names the other account is (MATCH-10.8, R1.23); on `same_second` evidence, or with
+ * none given (`null`: the review's first look, which settles the pairs within the add window
+ * before the others look further), it is proposed. A row `ctx.claimed` holds on either account
+ * is left out; nothing is taken here (the review gives each row to one line).
  */
 export function matchPair(
   out: MatchLine,
   into: MatchLine,
   rows: readonly Transaction[],
   ctx: MatchContext,
+  evidence: Pair['evidence'] | null,
 ): MatchResult {
   const between = rows.filter(
     (row) =>
@@ -395,6 +400,7 @@ export function matchPair(
     transferEdges(line, between, ctx, line === out ? into.account_id : out.account_id),
   )
   if (near.length === 0) return { kind: 'none' }
+  if (near.length === 1 && evidence === 'identifier') return added(near[0]!, near)
   return waitFor('transfer_suggested', near, near.length === 1 ? add(near[0]!) : null)
 }
 

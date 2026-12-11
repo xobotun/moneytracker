@@ -46,6 +46,7 @@ import {
   type ArrangementEdit,
 } from '@/budgets/arrangementEdits'
 import type { BudgetGroupInput } from '@/budgets/repository'
+import type { BudgetImpact } from '@/budgets/tagHistory'
 import type {
   Arrangement,
   Budget,
@@ -659,6 +660,30 @@ function done() {
   scopeVisible.value = true
 }
 
+/** The page order as the draft changes it, from `a` (`arrange` saves it). */
+function arrangedDraft(a: Arrangement): Arrangement {
+  const all = edits.value
+  // A move into the budgets in no group counts its place among the ones listed nowhere too.
+  const listing = all.some((e) => e.kind === 'move_budget' && e.group_id === null)
+  return applyArrangementEdits(listing ? withUnlisted(a, store.budgets) : a, all)
+}
+
+/**
+ * What saving the draft by `scope` would change in closed periods (BUDGET-05.9): the scope
+ * pop-up lists them and asks for "rewrite history". New groups keep their draft ids here.
+ */
+function arrangeImpact(scope: ChangeScope): BudgetImpact[] {
+  const period = scopeRange.value
+  if (period === null) return []
+  return store.pastChangeOf({
+    kind: 'arrange',
+    change: arrangedDraft,
+    scope,
+    period,
+    period_id: scopePeriodId.value,
+  })
+}
+
 async function arrange(scope: ChangeScope) {
   const period = scopeRange.value
   if (period === null) return
@@ -674,16 +699,7 @@ async function arrange(scope: ChangeScope) {
       edits.value = renameGroup(edits.value, added.id, created.id)
       newGroups.value = newGroups.value.filter((n) => n.id !== added.id)
     }
-    const all = edits.value
-    // A move into the budgets in no group counts its place among the ones listed nowhere too.
-    const listing = all.some((e) => e.kind === 'move_budget' && e.group_id === null)
-    const budgets = store.budgets
-    await store.arrange(
-      (a) => applyArrangementEdits(listing ? withUnlisted(a, budgets) : a, all),
-      scope,
-      period,
-      scopePeriodId.value,
-    )
+    await store.arrange(arrangedDraft, scope, period, scopePeriodId.value)
     stopReordering()
   } catch (e) {
     reorderError.value = (e as Error).message
@@ -1328,6 +1344,7 @@ async function arrange(scope: ChangeScope) {
         :period="scopeRange"
         what="the page order"
         subject="the old order"
+        :impact-of="arrangeImpact"
         @confirm="arrange"
       />
     </template>

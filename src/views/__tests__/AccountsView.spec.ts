@@ -1039,8 +1039,16 @@ describe('AccountsView', () => {
       await income(cash.id, 15000, 'EUR')
       const w = await mountView()
       const correct = w.find('button[aria-label="Correct the balance of Cash"]')
-      // The bullseye, not the "=" that looked like the reorder handle's bars.
-      expect(correct.find('.pi-bullseye').exists()).toBe(true)
+      // The check in a circle: not the "=" that looked like the reorder handle's bars, nor the
+      // bullseye that read as three circles on a phone.
+      expect(correct.find('.pi-check-circle').exists()).toBe(true)
+      expect(correct.find('.pi-bullseye').exists()).toBe(false)
+      // On a phone the two buttons sit close together at the row's right edge; on PC the wrapper
+      // vanishes (`md:contents`), so the row is unchanged.
+      const actions = correct.element.parentElement!
+      expect(actions.hasAttribute('data-row-actions')).toBe(true)
+      expect(actions.classList.contains('md:contents')).toBe(true)
+      expect(actions.classList.contains('-mr-2')).toBe(true)
       await correct.trigger('click')
       await settle()
       const dialog = document.querySelector('[role=dialog]')!

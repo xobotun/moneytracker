@@ -350,13 +350,15 @@ export type Recorded =
    * version), but not surely, so it waits for Pavel with that proposed; it is never `new`.
    * `several`: it has more than one candidate, or its one candidate is wanted by another line too
    * (`pending` holds one row per transaction). `text`: its one candidate was found by its day,
-   * and the texts differ.
+   * and the texts differ. `moment`: its one candidate has a Started time near the line's, within
+   * `sameMomentSeconds` but not the same second (MATCH-12.14); whatever the texts, it never
+   * completes by itself.
    */
   | {
       kind: 'pending_ambiguous'
       pending: ImportLine[]
       reverted: boolean
-      reason: 'several' | 'text'
+      reason: 'several' | 'text' | 'moment'
     }
 
 /**
@@ -379,6 +381,8 @@ export function pocketAccountsOf(
   }
   return [...accounts].sort(compareText)
 }
+
+const NO_FILES: ReadonlySet<string> = new Set()
 
 function isPendingKey(key: string): boolean {
   return key.startsWith('csv|') ? key.endsWith('|pending') : key.startsWith('pdf|pending|')
@@ -434,7 +438,13 @@ function addDays(day: string, days: number): string {
  *    completed line at its own Started second. Then: the same product (the PDF's Pending and
  *    Reverted lines are Current's), the same sign and the account side within `pendingPercent`
  *    of the row's, and
- *    - both with a Started time: the same second; these pair first, the closest amounts first;
+ *    - both with a Started time: the same second; these pair first, the closest amounts first.
+ *      Both with a time of day (`hasTimeOfDay`, MATCH-02.5) started within `sameMomentSeconds`
+ *      of each other but not the same second (`near`, MATCH-12.14), a row is a candidate as one
+ *      found by its day is, except that it never
+ *      completes by itself: a line whose one candidate it is, wanted by no other line, waits
+ *      (`pending_ambiguous`, `moment`) and takes no row; a row of one transaction found so counts
+ *      for the whole transaction. A `dayBlocked` row pairs only at its own second;
  *    - else by day: a line with a Started time against a PDF pending row, its Started day is
  *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
  *      day to `pendingDays` after it; a reverted PDF line, dated by its start, on the start day.
@@ -443,7 +453,12 @@ function addDays(day: string, days: number): string {
  *      (`pending_ambiguous`, `text`) and leaves the row to a line whose text agrees. Any other
  *      line with candidates waits (`several`). Rows of one transaction are one candidate.
  *    The lesser line of a bridge within the review (`bridgeInReview`) does not search: it is
- *    the same bank line as the one it bridges to.
+ *    the same bank line as the one it bridges to. A statement lists each payment once
+ *    (MATCH-12.9): a row is never found near a line of a file that still lists its hold as
+ *    pending (a pending line of the file seen, changed or bridged as one of the hold's rows,
+ *    `filesOf` naming the files a line and its copies are in), nor near a line of `notNear`
+ *    (`lookUpReview`: it is another hold's at its own second), nor where `nearBlocked` says so
+ *    (`holdsInReview`: a copy's file). The same second and the day pair as they always did.
  * 4. The rest are `new`.
  * A line naming no pocket is looked up under its own account and under `pocketAccounts`' accounts
  * for its ref (`pocketAccountsOf`: those its file answered for pockets of its product and currency).
@@ -457,7 +472,15 @@ export function lookUp(
   tolerances: Tolerances,
   pocketAccounts: ReadonlyMap<string, readonly ShortId[]>,
   canComplete: (ref: string, row: ImportLine) => boolean = () => true,
+  more: {
+    filesOf?: (ref: string) => ReadonlySet<string>
+    notNear?: ReadonlySet<string>
+    nearBlocked?: (ref: string, row: ImportLine) => boolean
+  } = {},
 ): Map<string, Recorded> {
+  const filesOf = more.filesOf ?? (() => NO_FILES)
+  const notNear = more.notNear ?? NO_FILES
+  const nearBlocked = more.nearBlocked ?? (() => false)
   const lineOf = (k: KeyedLine): ParsedLine => {
     const l = lines.get(k.ref)
     if (!l) throw new Error(`lookUp: no parsed line for ${k.ref}`)
@@ -649,20 +672,50 @@ export function lookUp(
       a.row.occurrence - b.row.occurrence ||
       compareText(a.row.id, b.row.id),
   )
+  // The files that still list each pending row's hold as pending (MATCH-12.9).
+  const listedPending = new Map<string, Set<string>>() // pending row id → files
+  for (const k of keyed) {
+    const r = found.get(k.ref)
+    if (lineOf(k).state !== 'pending') continue
+    if (r?.kind !== 'seen' && r?.kind !== 'changed' && r?.kind !== 'bridged') continue
+    for (const row of holdRowsOf(r.row, recorded)) {
+      const files = listedPending.get(row.id) ?? new Set<string>()
+      for (const f of filesOf(k.ref)) files.add(f)
+      listedPending.set(row.id, files)
+    }
+  }
+  const stillListed = (ref: string, row: ImportLine) => {
+    const files = listedPending.get(row.id)
+    return files !== undefined && [...filesOf(ref)].some((f) => files.has(f))
+  }
+
   type Searching = (typeof ordered)[number]
-  const how = (s: Searching, p: Pending): 'second' | 'day' | null => {
+  /** How a line pairs with a pending row: at its Started second, near it (MATCH-12.14), or by the day. */
+  type Pairing = 'second' | 'near' | 'day'
+  const how = (s: Searching, p: Pending): Pairing | null => {
     if (!canComplete(s.k.ref, p.row)) return null
     const match = pairing(s, p)
+    if (
+      match === 'near' &&
+      (notNear.has(s.k.ref) || stillListed(s.k.ref, p.row) || nearBlocked(s.k.ref, p.row))
+    ) {
+      return null
+    }
     if (!p.dayBlocked) return match
     return match === 'second' && s.l.state === 'completed' ? 'second' : null
   }
-  const pairing = ({ k, l, net }: Searching, p: Pending): 'second' | 'day' | null => {
+  const nearMs = tolerances.sameMomentSeconds * 1000
+  const pairing = ({ k, l, net }: Searching, p: Pending): Pairing | null => {
     if (!accountsOf.get(k.ref)!.includes(p.row.account_id)) return null
     if (p.fields.product !== l.product) return null
     if (!nearPending(net, p.net, tolerances.pendingPercent)) return null
     if (l.started !== null) {
       if (p.fields.started !== null) {
-        return p.row.line_at_utc.getTime() === k.line_at.getTime() ? 'second' : null
+        const apart = Math.abs(p.row.line_at_utc.getTime() - k.line_at.getTime())
+        if (apart === 0) return 'second'
+        // A time that is no time of day (a date only, MATCH-02.5) is never measured by its time.
+        const timed = hasTimeOfDay(l, k.line_at) && !isSyntheticTime(p.row.line_at_utc)
+        return timed && apart <= nearMs ? 'near' : null
       }
       return dayOf(l.started) === p.startDay ? 'day' : null
     }
@@ -707,7 +760,8 @@ export function lookUp(
     found.set(s.k.ref, sure(s.l, p.row))
   }
 
-  // By the day: reverted lines first, then completed ones.
+  // By the day, and near the Started second (never completing by itself): reverted lines first,
+  // then completed ones.
   const rank = (source: string) => STATEMENT_SOURCES.indexOf(source as ImportSource)
   const representative = (rows: readonly Pending[], source: string): Pending =>
     [...rows].sort(
@@ -719,18 +773,24 @@ export function lookUp(
     )[0]!
   for (const phase of ['reverted', 'completed'] as const) {
     const candidates = new Map<string, Map<string, Pending[]>>() // ref → group → rows
+    const nearOnes = new Map<string, Map<string, Pending[]>>() // ref → group → its rows found near
     const wanted = new Map<string, number>() // group → lines of this phase wanting it
     for (const s of searching) {
       if (s.l.state !== phase || found.has(s.k.ref)) continue
       const groups = new Map<string, Pending[]>()
+      const near = new Map<string, Pending[]>()
       for (const p of pendingRows) {
-        if (claimed.has(p.group) || how(s, p) !== 'day') continue
+        if (claimed.has(p.group)) continue
+        const match = how(s, p)
+        if (match !== 'day' && match !== 'near') continue
+        if (match === 'near') near.set(p.group, [...(near.get(p.group) ?? []), p])
         const rows = groups.get(p.group)
         if (rows) rows.push(p)
         else groups.set(p.group, [p])
       }
       if (groups.size === 0) continue
       candidates.set(s.k.ref, groups)
+      nearOnes.set(s.k.ref, near)
       for (const g of groups.keys()) wanted.set(g, (wanted.get(g) ?? 0) + 1)
     }
     for (const { k, l } of searching) {
@@ -744,6 +804,17 @@ export function lookUp(
           pending: reps,
           reverted: phase === 'reverted',
           reason: 'several',
+        })
+        continue
+      }
+      // A row near the line's Started second is only proposed, itself: the line waits without it.
+      const near = nearOnes.get(k.ref)!.get(only!)
+      if (near) {
+        found.set(k.ref, {
+          kind: 'pending_ambiguous',
+          pending: [representative(near, l.source).row],
+          reverted: phase === 'reverted',
+          reason: 'moment',
         })
         continue
       }
@@ -787,7 +858,8 @@ export interface StagedHolds {
   replacedBy: Map<string, ImportLine>
   /**
    * A staged pending line, not recorded → the completed lines, staged or recorded, that may be
-   * its hold's, none surely (several want it, or the one that does has another text): it waits.
+   * its hold's, none surely (several want it, or the one that does has another text or started
+   * near it, not at its second: MATCH-12.14): it waits.
    */
   maybe: Map<string, HoldCandidate[]>
 }
@@ -826,12 +898,14 @@ function searchingLineOf(row: ImportLine, f: LineFields): ParsedLine {
  * row (its step 3), each staged pending line that is not the lesser of an in-review bridge
  * (`lessers`) standing in for a recorded row; the lesser follows its pending line. A pending line
  * and a completed line of one file are never one hold: a statement lists each payment once, in
- * the state it was in when it was made (`fileOf`); that holds after part of the file was
+ * the state it was in when it was made (`fileOf`; within 60 s, MATCH-12.14, a file holding a
+ * copy of either line, `copiesIn`, counts too: MATCH-12.9); that holds after part of the file was
  * committed too: a recorded line the file's lines left staging as (`leftOf`, by the pending
  * line's ref) is never its candidate. `found` is `lookUp` of the staged lines over
  * `recorded`, the table of lines; a staged completed line the table holds (seen, changed, or seen
- * through a bridge) is the recorded line it holds. A pending line with no completed line, staged
- * or recorded, is none of these.
+ * through a bridge) is the recorded line it holds. A staged completed line that `found` says
+ * completes a recorded row at its own second is that hold's: no staged pending line is near it
+ * (MATCH-12.14). A pending line with no completed line, staged or recorded, is none of these.
  */
 export function holdsInReview(
   keyed: readonly KeyedLine[],
@@ -842,6 +916,7 @@ export function holdsInReview(
   found: ReadonlyMap<string, Recorded>,
   recorded: readonly ImportLine[],
   leftOf: (pendingRef: string) => ReadonlySet<string>,
+  copiesIn: (ref: string) => ReadonlySet<string> = () => NO_FILES,
 ): StagedHolds {
   const out: StagedHolds = { held: new Map(), replacedBy: new Map(), maybe: new Map() }
   const state = (k: KeyedLine) => lines.get(k.ref)?.state
@@ -915,9 +990,33 @@ export function holdsInReview(
     const id = fromTable.get(ref)?.id ?? tableRow(found.get(ref))?.id
     return id === undefined || !leftOf(pendingRef).has(id)
   }
+  // A staged completed line that completes a recorded row at its own second is no other hold's.
+  const notNear = new Set(
+    searching
+      .filter((k) => {
+        const r = found.get(k.ref)
+        return (
+          r?.kind === 'completes' &&
+          r.pending.line_at_utc.getTime() === k.line_at.getTime() &&
+          hasTimeOfDay(searchLines.get(k.ref)!, k.line_at)
+        )
+      })
+      .map((k) => k.ref),
+  )
   const sure = new Map<string, string>()
   const several = new Map<string, string[]>()
-  for (const [ref, r] of lookUp(searching, searchLines, rows, tolerances, new Map(), canComplete)) {
+  // Within 60 s, a copy of either line in the other's file says they are two payments too.
+  const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
+  const nearBlocked = (ref: string, row: ImportLine) => {
+    if (fromTable.has(ref)) return false
+    const theirs = filesOf(refOfRow.get(row.id)!)
+    return [...filesOf(ref)].some((f) => theirs.has(f))
+  }
+  const among = lookUp(searching, searchLines, rows, tolerances, new Map(), canComplete, {
+    notNear,
+    nearBlocked,
+  })
+  for (const [ref, r] of among) {
     if (r.kind === 'completes') sure.set(refOfRow.get(r.pending.id)!, ref)
     else if (r.kind === 'pending_ambiguous') {
       for (const row of r.pending) {
@@ -967,6 +1066,49 @@ export function holdsInReview(
     if (agrees) out.held.set(k.ref, done)
   }
   return out
+}
+
+/**
+ * What the table of lines holds for each staged line of a review (`lookUp`), and what each staged
+ * pending line is by the completed lines of its hold (`holdsInReview`), agreeing (MATCH-12.14): a
+ * completed line that holds a staged pending line at its own second is that payment, so it takes
+ * no recorded row found near it, as a row at its own second leaves a near one (row 7). `fileOf`
+ * and `copiesIn`: the file a line is in and those holding a copy of it, which still list a hold
+ * as pending (MATCH-12.9, within 60 s).
+ */
+export function lookUpReview(
+  keyed: readonly KeyedLine[],
+  lines: ReadonlyMap<string, ParsedLine>,
+  recorded: readonly ImportLine[],
+  tolerances: Tolerances,
+  pocketAccounts: ReadonlyMap<string, readonly ShortId[]>,
+  lessers: ReadonlySet<string>,
+  fileOf: (ref: string) => string,
+  copiesIn: (ref: string) => ReadonlySet<string>,
+  leftOf: (pendingRef: string) => ReadonlySet<string>,
+): { found: Map<string, Recorded>; holds: StagedHolds } {
+  const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
+  const look = (notNear: ReadonlySet<string>) =>
+    lookUp(keyed, lines, recorded, tolerances, pocketAccounts, undefined, { filesOf, notNear })
+  const holdsOf = (found: ReadonlyMap<string, Recorded>) =>
+    holdsInReview(keyed, lines, lessers, tolerances, fileOf, found, recorded, leftOf, copiesIn)
+  const found = look(NO_FILES)
+  const holds = holdsOf(found)
+  const byRef = new Map(keyed.map((k) => [k.ref, k]))
+  const notNear = new Set<string>()
+  for (const [pendingRef, doneRef] of holds.held) {
+    const p = byRef.get(pendingRef)
+    const done = byRef.get(doneRef)
+    if (p === undefined || done === undefined) continue
+    const atSecond =
+      p.line_at.getTime() === done.line_at.getTime() &&
+      hasTimeOfDay(lines.get(pendingRef)!, p.line_at) &&
+      hasTimeOfDay(lines.get(doneRef)!, done.line_at)
+    if (atSecond && found.get(doneRef)?.kind === 'pending_ambiguous') notNear.add(doneRef)
+  }
+  if (notNear.size === 0) return { found, holds }
+  const again = look(notNear)
+  return { found: again, holds: holdsOf(again) }
 }
 
 // ---------- the file's zone ----------
