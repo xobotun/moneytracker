@@ -9,6 +9,7 @@ import { EQUALITY_IGNORED_COLUMNS, RECOMPUTED_TABLES, ROW_RANK } from './syncCol
 import { snapshotDatabase, writeSyncBase, type BaseSource } from './syncBase'
 import { recalculateBalances } from '../db/balances'
 import { repairTags } from './repairTags'
+import { repairMoves } from './repairMoves'
 import { deletedAccountsInUse, repairAccounts } from './repairAccounts'
 import { deletedTagsInUse } from '../db/tagReferences'
 
@@ -157,6 +158,8 @@ export async function mergeDatabases(
     conflicts.push(...(await repairTags(tx, before)))
     // An account deleted on one side and used on the other, unseen (ACCT-11.6).
     conflicts.push(...(await repairAccounts(tx, before)))
+    // A deleted purchase takes its spread's moves with it, whichever device made them (PILE-08.9).
+    await repairMoves(tx)
     // The derived columns were not merged: rebuild them from the merged rows,
     // so every device ends up with the same values (and the same hash).
     await recalculateBalances(tx)

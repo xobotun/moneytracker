@@ -126,5 +126,34 @@ describe.each(['memory', 'github'] as const)(
         expect(await danglingMoves(b)).toEqual([])
       },
     )
+
+    it('PILE-08.9 a redone spread on a purchase nobody deleted survives the sync on both devices', async () => {
+      at(minute(1))
+      await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
+      let t = 2
+      for (const device of [b, a, b, a]) {
+        at(minute(t++))
+        await device.sync()
+      }
+      expect(await liveMoves(a)).toHaveLength(3)
+      expect(await liveMoves(b)).toHaveLength(3)
+      expect(await danglingMoves(a)).toEqual([])
+    })
+
+    it('PILE-08.9 Undo of the delete brings back the moves the repair deleted', async () => {
+      at(minute(1))
+      await a.transactions.softDelete(sofa)
+      at(minute(2))
+      await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
+      let t = 3
+      for (const device of [a, b, a, b]) {
+        at(minute(t++))
+        await device.sync()
+      }
+      expect(await liveMoves(b)).toEqual([])
+      at(minute(t))
+      await b.transactions.restore(sofa)
+      expect(await liveMoves(b)).toHaveLength(3)
+    })
   },
 )
