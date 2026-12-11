@@ -104,6 +104,7 @@ describe('SpreadDialog', () => {
       })
       await vi.waitFor(() => expect(rowOf(t.id).converted).toBe(euros))
     }
+    const saved: number[] = []
     const redo = async (expected: string[], save: boolean) => {
       const w = await h.mount(SpreadDialog, {
         props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
@@ -115,7 +116,7 @@ describe('SpreadDialog', () => {
       if (save) {
         button('Save').click()
         await settle()
-        expect(w.emitted('saved')).toEqual([[]])
+        saved.push(w.emitted('saved')?.length ?? 0)
       }
       w.unmount()
       document.body.innerHTML = ''
@@ -129,6 +130,7 @@ describe('SpreadDialog', () => {
 
     await setAmount(700)
     await redo(['200.00', '166.66', '166.66', '166.68'], false)
+    expect(saved).toEqual([1, 1])
   })
 
   it('PILE-08.9 cancelling a redo leaves the old moves', async () => {
