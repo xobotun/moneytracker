@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { customRef, ref, type Ref } from 'vue'
 import { defineStore } from 'pinia'
 import { getSyncedSettingsRepository } from '@/db/init'
 import { FALLBACK_ZONE, HOME_ZONE, deviceZone, isUsableZone } from '@/db/SyncedSettingKey'
@@ -18,7 +18,15 @@ export const useTimeSettingsStore = defineStore('timeSettings', () => {
   const homeZone = ref<string | null>(null)
   const seeded = ref(false)
 
-  const effectiveHomeZone = computed(() => homeZone.value ?? deviceZone() ?? FALLBACK_ZONE)
+  // Not a `computed`: the device's zone is no reactive source, and a computed over it would keep
+  // the zone it read first. This reads it at each use (and still tracks `homeZone`).
+  const effectiveHomeZone: Readonly<Ref<string>> = customRef((track) => ({
+    get() {
+      track()
+      return homeZone.value ?? deviceZone() ?? FALLBACK_ZONE
+    },
+    set() {},
+  }))
 
   /** Reads the stored zone; null when there is no row, or a value this device cannot use (warned, never rewritten). */
   async function hydrate(): Promise<void> {

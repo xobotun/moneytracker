@@ -3,7 +3,6 @@ import { asShortId } from '@/db/shortId'
 import type { ImportLine } from '@/db/types'
 import { nameBasedId, asUuid, timedNameBasedId } from '@/db/uuid'
 import {
-  DEFAULT_ZONE,
   assignOccurrences,
   chooseZone,
   holdsInReview,
@@ -65,7 +64,6 @@ describe('keys', () => {
       '2026-01-02T14:41:07.000Z',
     )
     expect(() => instantOfWall('2026-01-02T18:41:07', BERLIN)).toThrow(/wall-clock/)
-    expect(DEFAULT_ZONE).toBe('Europe/Berlin')
   })
 
   it('TZ-14.4 keys a line in the repeated hour the same way twice', () => {
@@ -533,13 +531,17 @@ describe('keys', () => {
     const keysUnder = (zone: string, ls: readonly ParsedLine[]) =>
       new Set(ls.map((l) => lineKeyOf(l, zone)))
 
-    expect(chooseZone(lines, [BERLIN, YEREVAN], keysUnder(YEREVAN, lines.slice(0, 3)))).toEqual({
+    expect(
+      chooseZone(lines, [BERLIN, YEREVAN], keysUnder(YEREVAN, lines.slice(0, 3)), BERLIN),
+    ).toEqual({
       zone: YEREVAN,
       source: 'overlap',
     })
     // Fewer than three in common: the default.
-    expect(chooseZone(lines, [BERLIN, YEREVAN], keysUnder(YEREVAN, lines.slice(0, 2)))).toEqual({
-      zone: DEFAULT_ZONE,
+    expect(
+      chooseZone(lines, [BERLIN, YEREVAN], keysUnder(YEREVAN, lines.slice(0, 2)), BERLIN),
+    ).toEqual({
+      zone: BERLIN,
       source: 'default',
     })
     // Under the default as many as under the candidate: the default, found by overlap.
@@ -547,10 +549,10 @@ describe('keys', () => {
       ...keysUnder(YEREVAN, lines.slice(0, 3)),
       ...keysUnder(BERLIN, lines.slice(0, 3)),
     ])
-    expect(chooseZone(lines, [YEREVAN], both)).toEqual({ zone: DEFAULT_ZONE, source: 'overlap' })
+    expect(chooseZone(lines, [YEREVAN], both, BERLIN)).toEqual({ zone: BERLIN, source: 'overlap' })
     // Nothing in common.
-    expect(chooseZone(lines, [BERLIN, YEREVAN], new Set())).toEqual({
-      zone: DEFAULT_ZONE,
+    expect(chooseZone(lines, [BERLIN, YEREVAN], new Set(), BERLIN)).toEqual({
+      zone: BERLIN,
       source: 'default',
     })
     // Only completed keys count.
@@ -560,9 +562,38 @@ describe('keys', () => {
       completed: null,
       balance: null,
     }))
-    expect(chooseZone(pending, [YEREVAN], keysUnder(YEREVAN, pending))).toEqual({
-      zone: DEFAULT_ZONE,
+    expect(chooseZone(pending, [YEREVAN], keysUnder(YEREVAN, pending), BERLIN)).toEqual({
+      zone: BERLIN,
       source: 'default',
+    })
+  })
+
+  it('TZ-11.1 TZ-11.2 reads a file nothing was recorded for in the fallback it is given (the home zone), whichever zone that is', () => {
+    const TBILISI = 'Asia/Tbilisi'
+    const lines = [1, 2, 3, 4].map((d) =>
+      line({ started: `2026-01-0${d} 10:00:0${d}`, completed: `2026-01-0${d} 12:00:00` }),
+    )
+    // Row 1: home zone Tbilisi, nothing recorded.
+    expect(chooseZone(lines, [TBILISI, BERLIN], new Set(), TBILISI)).toEqual({
+      zone: TBILISI,
+      source: 'default',
+    })
+    // Row 3: the device's zone (the fallback when no home zone is set) elsewhere.
+    expect(chooseZone(lines, ['America/New_York'], new Set(), 'America/New_York')).toEqual({
+      zone: 'America/New_York',
+      source: 'default',
+    })
+    // Row 4: three lines recorded under Berlin win over a Tbilisi fallback (the overlap).
+    const underBerlin = new Set(lines.slice(0, 3).map((l) => lineKeyOf(l, BERLIN)))
+    expect(chooseZone(lines, [TBILISI, BERLIN], underBerlin, TBILISI)).toEqual({
+      zone: BERLIN,
+      source: 'overlap',
+    })
+    // Three recorded under the fallback itself: the fallback, found by overlap.
+    const underTbilisi = new Set(lines.slice(0, 3).map((l) => lineKeyOf(l, TBILISI)))
+    expect(chooseZone(lines, [BERLIN], underTbilisi, TBILISI)).toEqual({
+      zone: TBILISI,
+      source: 'overlap',
     })
   })
 })
@@ -1237,7 +1268,11 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
     )
   }
   /** `lookUpReview` over the inputs, each file's lines and the copies of a line in other files told apart as the review tells them. */
-  const review = (inputs: readonly KeyInput[], recorded: readonly ImportLine[] = []) => {
+  const review = (
+    inputs: readonly KeyInput[],
+    recorded: readonly ImportLine[] = [],
+    left: (ref: string) => ReadonlySet<string> = () => new Set(),
+  ) => {
     const { keyed, copies } = assignOccurrences(inputs)
     const copiesIn = new Map<string, Set<string>>()
     for (const copy of copies) {
@@ -1255,7 +1290,7 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       new Set(),
       fileOf,
       (ref) => copiesIn.get(ref) ?? new Set(),
-      () => new Set(),
+      left,
     )
   }
 
@@ -1305,6 +1340,50 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       kind: 'pending_ambiguous',
       reason: 'moment',
     })
+  })
+
+  it('MATCH-12.9 MATCH-12.14 a line is no candidate for a pending row its own file left staging as (a failed Import split, Save now, Import selected with the line unticked)', () => {
+    // The file listed payment 1 pending (a commit took that line out of staging, recording it as
+    // `row`) and payment 2 completed 28 s later, which is still staged: it is a new payment.
+    const held = pendingIn(CSV_FILE, '2026-03-03 07:55:12')
+    const row = recordedAs(assignOccurrences([held]).keyed[0]!, held.line)
+    const other = completedIn(CSV_FILE, '2026-03-03 07:55:40')
+    const left = (ref: string) =>
+      ref === other.ref ? new Set([row.id as string]) : new Set<string>()
+    expect(review([other], [row], left).found.get(other.ref)).toEqual({ kind: 'new' })
+    // Without the file's `left_lines`, it waits for the row (the guard lost).
+    expect(review([other], [row]).found.get(other.ref)).toMatchObject({
+      kind: 'pending_ambiguous',
+      reason: 'moment',
+    })
+    // A reverted line of the file does not propose deleting the pending row either.
+    const undone = input(
+      line({
+        position: 5,
+        started: '2026-03-03 07:55:40',
+        completed: null,
+        amount: eur(-3800),
+        balance: null,
+        state: 'reverted',
+        text: 'Tankstelle Nord',
+      }),
+      { file_id: CSV_FILE },
+    )
+    expect(review([undone], [row]).found.get(undone.ref)).toMatchObject({
+      kind: 'pending_ambiguous',
+      reverted: true,
+    })
+    const kept = review([undone], [row], (ref) =>
+      ref === undone.ref ? new Set([row.id as string]) : new Set<string>(),
+    )
+    expect(kept.found.get(undone.ref)).toEqual({ kind: 'new' })
+    // The same second still completes it, as before.
+    const same = completedIn(CSV_FILE, '2026-03-03 07:55:12')
+    expect(
+      review([same], [row], (ref) =>
+        ref === same.ref ? new Set([row.id as string]) : new Set<string>(),
+      ).found.get(same.ref),
+    ).toEqual({ kind: 'completes', pending: row })
   })
 
   it('MATCH-12.3 MATCH-12.9 a PDF listing one of two equal holds still pending leaves both to its other line, as before', () => {

@@ -12,7 +12,7 @@ const CHANNEL_NAME = 'moneytracker-sync'
  * Tells the open Transactions list and the stores that a merge may have
  * changed their rows: the list re-reads when the transactions store's
  * `revision` goes up, then the accounts (balances), the tags, the currency
- * formats and, when there are any, the budgets are read again. A store that
+ * formats, the time settings (the home zone) and, when there are any, the budgets are read again. A store that
  * fails to read is logged, the others still read.
  */
 export async function readAgainAfterSync(): Promise<void> {
@@ -25,6 +25,11 @@ export async function readAgainAfterSync(): Promise<void> {
       async () => (await import('./stores/currencyFormats')).useCurrencyFormatsStore().load(),
     ],
     ['budgets', async () => (await import('./stores/budgets')).useBudgetsStore().loadIfAny()],
+    // A home zone set on another device, or seeded by this sync, is the import's fallback from now on.
+    [
+      'time settings',
+      async () => (await import('./stores/timeSettings')).useTimeSettingsStore().hydrate(),
+    ],
   ]
   const started = reads.map(([, read]) => read())
   // The list re-reads once the balances and tags it shows are in, so a row that came with a new tag does not flash without it.

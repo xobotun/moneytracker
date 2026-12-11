@@ -7,6 +7,11 @@ import type { SyncBackend } from '../../sync/SyncBackend'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { FakeSyncBackend } from '../../sync/__tests__/fakes'
 import { seedTag } from '../../sync/__tests__/helpers'
+import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '../../db/SyncedSettingKey'
+import { held } from '../../components/budgets/__tests__/dbInitMock'
+import { useTimeSettingsStore } from '../../stores/timeSettings'
+import { createPinia, setActivePinia } from 'pinia'
 import { readSchemaVersion } from '../../sync/schemaVersion'
 import {
   saveLastKnownRemoteState,
@@ -20,6 +25,8 @@ import {
   loadSyncError,
   loadLastKnownRemoteState as loadLastKnownRemoteStateForTest,
 } from '../../sync/localState'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
 vi.mock('../../syncRefresh', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../syncRefresh')>()),
@@ -1049,5 +1056,91 @@ describe("useSyncSettings — TXLIST-17.4 a receiving tab follows another tab's 
     expect(stop).not.toHaveBeenCalled()
     scope.stop()
     expect(stop).toHaveBeenCalledOnce()
+  })
+})
+
+describe('useSyncSettings — the home zone seed (TZ-16.5)', () => {
+  /** Runs `body` with the device set to `zone`, then restores it. */
+  async function inDeviceZone(zone: string, body: () => Promise<void>): Promise<void> {
+    const before = process.env.TZ
+    process.env.TZ = zone
+    try {
+      await body()
+    } finally {
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    }
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    held.syncedSettings = null
+  })
+
+  /** One sync as the device `name`, then the time settings store read again, as Settings does. */
+  async function syncAs(name: string, db: Database, backend: FakeSyncBackend) {
+    localStorage.clear()
+    setDeviceName(name)
+    held.syncedSettings = new SyncedSettingsRepository(db)
+    const time = useTimeSettingsStore()
+    const s = useSyncSettings({ db, backend, afterSync: () => time.hydrate() })
+    await s.syncNow()
+    expect(s.lastSyncError.value).toBeNull()
+    return { s, time }
+  }
+
+  it('TZ-16.5 TZ-11.1 a sync to a remote with no home zone seeds this device zone, and the store holds it as a seed afterwards', async () => {
+    await inDeviceZone('Asia/Tokyo', async () => {
+      const db = await migratedDb()
+      const backend = new FakeSyncBackend()
+      held.syncedSettings = new SyncedSettingsRepository(db)
+      const time0 = useTimeSettingsStore()
+      await time0.hydrate()
+      expect(time0.homeZone).toBeNull()
+
+      const { s, time } = await syncAs('Phone', db, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({
+        decision: 'first-sync-upload',
+        uploaded: true,
+      })
+      expect(time.homeZone).toBe('Asia/Tokyo')
+      expect(time.seeded).toBe(true)
+      expect(time.effectiveHomeZone).toBe('Asia/Tokyo')
+      expect(await new SyncedSettingsRepository(db).get(HOME_ZONE)).toMatchObject({
+        value: 'Asia/Tokyo',
+        seeded: true,
+      })
+      await db.close()
+      await backend.close()
+    })
+  })
+
+  it('TZ-16.5 TZ-11.1 a device in another zone takes the zone the first sync of another device seeded, not its own', async () => {
+    const backend = new FakeSyncBackend()
+    const a = await migratedDb()
+    await inDeviceZone('Europe/Berlin', async () => {
+      await syncAs('Laptop', a, backend)
+    })
+    expect(await new SyncedSettingsRepository(a).get(HOME_ZONE)).toMatchObject({
+      value: 'Europe/Berlin',
+      seeded: true,
+    })
+
+    const b = await migratedDb()
+    await inDeviceZone('Asia/Tbilisi', async () => {
+      setActivePinia(createPinia())
+      const { s, time } = await syncAs('Phone', b, backend)
+
+      expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'merge' })
+      expect(time.homeZone).toBe('Europe/Berlin')
+      expect(time.effectiveHomeZone).toBe('Europe/Berlin')
+    })
+    await a.close()
+    await b.close()
+    await backend.close()
   })
 })

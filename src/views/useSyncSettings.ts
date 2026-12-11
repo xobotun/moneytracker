@@ -27,6 +27,7 @@ import {
   type ProviderConfig,
   type SyncError,
 } from '@/sync/localState'
+import { seedHomeZone } from '@/sync/seedSettings'
 import { runSync } from '@/sync/syncOrchestrator'
 import { announceMerge, listenForMerges } from '@/syncRefresh'
 import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
@@ -305,6 +306,8 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         onMerged: () => {
           merged = true
         },
+        // A remote with no home zone gets this device's zone (design §8.1).
+        seedSettings: seedHomeZone,
       })
       if (outcome.decision === 'aborted-app-outdated') {
         // runSync returns normally here, but nothing was uploaded.

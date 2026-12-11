@@ -9,6 +9,8 @@ import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository
 import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '@/db/SyncedSettingKey'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
@@ -106,6 +108,8 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   w = await newWorld()
   fill(w)
+  // The lines are Berlin wall clocks, read in the home zone: Europe/Berlin, whatever the device's zone.
+  await new SyncedSettingsRepository(w.db).set(HOME_ZONE, BERLIN)
   mocks.saveFile.mockReset()
   mocks.pdfjs = null
   store = useImportStore()
@@ -842,11 +846,7 @@ describe('useImportStore', () => {
     await store.setZone(first.id, zone)
     await store.importSelected()
     store.dismissResult()
-    expect((await allTransactions()).map((t) => t.transaction_at.zone)).toEqual([
-      zone,
-      zone,
-      zone,
-    ])
+    expect((await allTransactions()).map((t) => t.transaction_at.zone)).toEqual([zone, zone, zone])
     const later = await drop('jan-feb.csv', ...lines, pay('Lidl', '2026-02-01 10:00:00', '-9.00'))
     expect(later).toMatchObject({ zone, zone_source: 'overlap' })
     expect([0, 1, 2, 3].map((i) => lineOf(refOf(later, i)).group)).toEqual([
@@ -3169,5 +3169,199 @@ describe('useImportStore: a kept edit applies only to the lines it was made for 
     expect(lineOf(second).proposal).toMatchObject({
       input: { amount__from: EUR(500), categories: [{ category_id: HOUSEHOLD }] },
     })
+  })
+})
+
+describe('useImportStore: the zone a file is read in follows the home zone (TZ-11.1, TZ-11.2)', () => {
+  const TBILISI = 'Asia/Tbilisi'
+  const THREE = [
+    pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+    pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    pay('Lidl', '2026-01-04 09:00:00', '-2.66'),
+  ]
+
+  const setHome = (zone: string) => new SyncedSettingsRepository(w.db).set(HOME_ZONE, zone)
+  /** No home zone set: the state of a device that never picked one or synced. */
+  const unsetHome = () => w.db.run('DELETE FROM synced_settings')
+  const zoneOfFile = (name: string) => {
+    const f = store.files.find((x) => x.name === name)!
+    return { zone: f.zone, source: f.zone_source }
+  }
+  async function inDeviceZone(zone: string, body: () => Promise<void>): Promise<void> {
+    const before = process.env.TZ
+    process.env.TZ = zone
+    try {
+      await body()
+    } finally {
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    }
+  }
+
+  it('TZ-11.1 reads a CSV nothing was recorded for in the home zone', async () => {
+    await setHome(TBILISI)
+    await drop('a.csv', ...THREE)
+    expect(zoneOfFile('a.csv')).toEqual({ zone: TBILISI, source: 'default' })
+  })
+
+  it.each(['Europe/Berlin', 'America/New_York'])(
+    'TZ-11.1 with no home zone, reads a CSV in the device zone (%s)',
+    async (device) => {
+      await unsetHome()
+      await inDeviceZone(device, async () => {
+        await drop('a.csv', ...THREE)
+        expect(zoneOfFile('a.csv')).toEqual({ zone: device, source: 'default' })
+      })
+    },
+  )
+
+  it('TZ-11.1 lines recorded under another zone still win over the home zone', async () => {
+    await setHome('Europe/Berlin')
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('first.csv', ...THREE)
+    expect((await store.importSelected()).created).toBe(3)
+    await setHome(TBILISI)
+    await drop('second.csv', ...THREE, pay('Lidl', '2026-01-05 09:00:00', '-1.00'))
+    expect(zoneOfFile('second.csv')).toEqual({ zone: 'Europe/Berlin', source: 'overlap' })
+  })
+
+  it('TZ-11.2 reads a PDF in the home zone', async () => {
+    await setHome(TBILISI)
+    mocks.pdfjs = fakePdfjs([
+      accountPage([
+        pdfRow('Jan 5, 2026', 'Lidl', {
+          out: '€12.34',
+          balance: '€456.78',
+          sub: ['Card: ******1234'],
+        }),
+      ]),
+    ])
+    await store.addFiles([
+      new File([new TextEncoder().encode('%PDF-1.7\nhome')], 'home.pdf', {
+        type: 'application/pdf',
+      }),
+    ])
+    expect(zoneOfFile('home.pdf')).toEqual({ zone: TBILISI, source: 'default' })
+  })
+
+  it('TZ-16.3 a home zone changed later leaves a staged file in its zone; the next file takes the new one', async () => {
+    await setHome(TBILISI)
+    await drop('old.csv', ...THREE)
+    await setHome('Asia/Tokyo')
+    await drop('new.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
+    expect(zoneOfFile('old.csv').zone).toBe(TBILISI)
+    expect(zoneOfFile('new.csv').zone).toBe('Asia/Tokyo')
+    // A reload reads the stored zone, not the home zone.
+    store = await reloaded()
+    expect(zoneOfFile('old.csv').zone).toBe(TBILISI)
+  })
+
+  it('TZ-16.2 a home zone this device cannot use is ignored: the file is read in the device zone', async () => {
+    await setHome('Mars/Base')
+    await inDeviceZone('America/New_York', async () => {
+      await drop('a.csv', ...THREE)
+      expect(zoneOfFile('a.csv').zone).toBe('America/New_York')
+    })
+  })
+
+  it('TZ-11.3 a zone the user picked for the file stays whatever the home zone is', async () => {
+    await setHome(TBILISI)
+    const file = await drop('a.csv', ...THREE)
+    await store.setZone(file.id, 'Asia/Yerevan')
+    expect(zoneOfFile('a.csv')).toEqual({ zone: 'Asia/Yerevan', source: 'typed' })
+    await setHome('Asia/Tokyo')
+    await drop('b.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
+    expect(zoneOfFile('a.csv').zone).toBe('Asia/Yerevan')
+  })
+
+  it('TZ-11.1 the home zone another tab or a sync stored is read at the next file', async () => {
+    await unsetHome()
+    await drop('a.csv', ...THREE)
+    const before = zoneOfFile('a.csv').zone
+    const other = [TBILISI, 'Asia/Tokyo'].find((z) => z !== before)!
+    // Not through this tab's store: the row is written under it, as a sync's merge does.
+    await setHome(other)
+    await drop('b.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
+    expect(zoneOfFile('b.csv').zone).toBe(other)
+  })
+})
+
+describe('useImportStore: a statement lists a payment once, also after part of its file was imported (MATCH-12.9)', () => {
+  /** The fuel hold of one statement (pending at 07:55:12), and the next payment 28 s later. */
+  const P = pay('Lidl', '2026-03-03 07:55:12', '-3.80', {
+    State: 'PENDING',
+    'Completed Date': '',
+    Balance: '',
+  })
+  const C = pay('Lidl', '2026-03-03 07:55:40', '-3.80')
+  const NO_ALSO = { applyToOthers: false, always: false }
+
+  /** What `main` answers for the later payment: a transaction of its own, never the hold's completion. */
+  const isNew = (ref: string) => {
+    const line = lineOf(ref)
+    expect(line.group).toBe('new')
+    expect(line.proposal).toMatchObject({ action: 'create' })
+  }
+
+  it('MATCH-12.9 Import selected with the later line unticked leaves it new, not the hold’s completion', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered('mar.csv', P, C)
+    const [held, later] = [refOf(file, 0), refOf(file, 1)]
+    isNew(later)
+    await store.setTicked([later], false)
+    await store.importSelected()
+    expect(await allTransactions()).toHaveLength(1)
+    expect(store.staged.map((l) => l.ref)).toEqual([later])
+    expect(store.staged.map((l) => l.ref)).not.toContain(held)
+    isNew(later)
+  })
+
+  it('MATCH-12.9 Save now on the hold leaves the later line new', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered('mar.csv', P, C)
+    const [held, later] = [refOf(file, 0), refOf(file, 1)]
+    await store.saveNow(held, editOf(lineOf(held), HOUSEHOLD), NO_ALSO)
+    expect(await allTransactions()).toHaveLength(1)
+    expect(store.staged.map((l) => l.ref)).toEqual([later])
+    isNew(later)
+  })
+
+  it('MATCH-12.9 a failed Import that wrote the hold’s batch leaves the later line of the other batch new', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const start = new Date('2026-03-03T07:55:12.000Z').getTime()
+    const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+    // 151 lines up to and including the hold, then the later line, then 150 more: two batches of 151.
+    const before = Array.from({ length: 150 }, (_, i) =>
+      pay('Lidl', wall(start - (150 - i) * 7 * 60_000), `-${i + 10}.00`),
+    )
+    const after = Array.from({ length: 150 }, (_, i) =>
+      pay('Lidl', wall(start + (i + 1) * 7 * 60_000), `-${i + 200}.00`),
+    )
+    // The rows' own wall clocks are Berlin's, as `pay` writes them.
+    const hold = pay('Lidl', wall(start), '-3.80', {
+      State: 'PENDING',
+      'Completed Date': '',
+      Balance: '',
+    })
+    const later = pay('Lidl', wall(start + 28_000), '-3.80')
+    const file = await dropAnswered('mar.csv', ...before, hold, later, ...after)
+    const laterRef = refOf(file, 151)
+    const real = w.transactions.writePlannedBatch.bind(w.transactions)
+    let calls = 0
+    vi.spyOn(w.transactions, 'writePlannedBatch').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('disk full')
+      return real(...args)
+    })
+    await expect(store.importSelected()).rejects.toThrow('disk full')
+    expect(await allTransactions()).toHaveLength(151)
+    // The hold went in with the first batch; the later line stayed staged.
+    expect(store.staged.map((l) => l.ref)).toContain(laterRef)
+    expect(store.staged.map((l) => l.ref)).not.toContain(refOf(file, 150))
+    isNew(laterRef)
   })
 })

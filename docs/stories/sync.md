@@ -80,8 +80,8 @@ Where: Settings, "Sync status" section (phone and PC)
 - **SYNC-03.2** (sync) Only one sync runs at a time, even when the app is open in two tabs: Sync now pressed while another tab of the same browser syncs starts nothing and says "Another tab is syncing. Try again when it finishes." A tab closed or reloaded in the middle of a sync does not hold up the next one. In a browser that cannot coordinate its tabs, only the guard within one tab applies.
   Example: the user presses Sync now in one tab, then in another tab of the same browser while the first is still syncing: the second shows the message and does not sync. Once the first has finished, Sync now in the second tab syncs.
   Source: TASKS Done "Review fixes (2026-10-18…)" ("one sync at a time across page instances"); stories-build-design §2.4 and §4.4 (2026-12-10); stories-build-plan "Global Constraints" (the wording). app (2026-12-10): `src/views/useSyncSettings.ts:224-251`; `src/views/SettingsView.vue:514`.
-- **SYNC-03.3** (sync) When the remote's database is the same as this device's, a sync changes nothing.
-  Example: the laptop synced a minute ago and nothing changed anywhere; Sync now finishes with nothing uploaded and nothing merged.
+- **SYNC-03.3** (sync) When the remote's database is the same as this device's, a sync merges nothing. It uploads only when neither holds a home time zone: then it sets this device's zone as the home zone (TZ-16.5) and uploads it, unless this device cannot tell its zone or a newer app wrote the remote.
+  Example: the laptop synced a minute ago and nothing changed anywhere; Sync now finishes with nothing uploaded and nothing merged. On a laptop that never had a home zone, the same sync sets Europe/Berlin as the home zone and uploads it once.
   Source: scenarios §1 (same hash: don't sync).
 - **SYNC-03.4** (sync) When this device made the last upload, a sync merges nothing: it uploads this device's data if it changed since, and does nothing otherwise.
   Example: the laptop uploaded on Monday and added two transactions since: Sync now uploads the laptop's database whole. With nothing added, it does nothing.
