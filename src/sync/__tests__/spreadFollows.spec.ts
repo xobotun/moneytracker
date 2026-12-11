@@ -105,5 +105,26 @@ describe.each(['memory', 'github'] as const)(
         await expectConverged([a, b], minute(t))
       },
     )
+
+    it.each([
+      ['A syncs first', true],
+      ['B syncs first', false],
+    ])(
+      'PILE-08.9 after a delete against an offline redo no live move points at the deleted purchase: %s',
+      async (_name, aFirst) => {
+        at(minute(1))
+        await a.transactions.softDelete(sofa)
+        at(minute(2))
+        await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
+        const order = aFirst ? [a, b] : [b, a]
+        let t = 3
+        for (const device of [...order, ...order]) {
+          at(minute(t++))
+          await device.sync()
+        }
+        expect(await danglingMoves(a)).toEqual([])
+        expect(await danglingMoves(b)).toEqual([])
+      },
+    )
   },
 )
