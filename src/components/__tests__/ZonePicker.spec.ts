@@ -70,9 +70,7 @@ describe('ZonePicker', () => {
   /** The picker's options (a group's heading is an option to PrimeVue too: left out). */
   const OPTION = '.p-select-overlay [role=option]:not(.p-select-option-group)'
   const optionTexts = () =>
-    [...document.querySelectorAll<HTMLElement>(OPTION)].map((o) =>
-      (o.textContent ?? '').trim(),
-    )
+    [...document.querySelectorAll<HTMLElement>(OPTION)].map((o) => (o.textContent ?? '').trim())
   const groupTexts = () =>
     [...document.querySelectorAll<HTMLElement>('.p-select-overlay .p-select-option-group')].map(
       (g) => (g.textContent ?? '').trim(),
@@ -184,6 +182,29 @@ describe('ZonePicker', () => {
     expect(last()).toEqual([deviceZone()])
   })
 
+  it("TXN-10.14 UTC−12, UTC+14 and a half-hour zone: the true sign in the list and closed, IANA's inverted one stored", async () => {
+    const w = mountPicker()
+    await openList()
+    await pickOption('UTC−12')
+    await openList()
+    await pickOption('UTC+14')
+    expect(w.emitted('update:modelValue')).toEqual([['Etc/GMT+12'], ['Etc/GMT-14']])
+    await openList()
+    expect(optionTexts().some((o) => /GMT/.test(o))).toBe(false)
+    // A half-hour place is named with its half hour; the whole-hour list has none.
+    const india = intl.supportedValuesOf!('timeZone').find((z) => /Calcutta|Kolkata/.test(z))!
+    expect(optionTexts()).toContain(labelOf(india))
+    expect(labelOf(india)).toMatch(/\(UTC\+5:30\)$/)
+    expect(optionTexts().filter((o) => /^UTC[−+]\d+:30$/.test(o))).toEqual([])
+    const shown = () => (document.querySelector('[data-zone-shown]')!.textContent ?? '').trim()
+    await w.setProps({ modelValue: 'Etc/GMT+12' })
+    expect(shown()).toBe('UTC−12 time')
+    await w.setProps({ modelValue: 'Etc/GMT-14' })
+    expect(shown()).toBe('UTC+14 time')
+    await w.setProps({ modelValue: india })
+    expect(shown()).toBe(`${zoneName(india)} time (UTC+5:30)`)
+  })
+
   it('TXN-10.13 a derived value is faint with its source on hover; a typed one is not', async () => {
     mountPicker({ derived: true, source: "This device's zone" })
     const shown = () => document.querySelector('[data-zone-shown]')!
@@ -208,7 +229,9 @@ describe('ZonePicker', () => {
       moment: localMoment('2026-10-25T01:30:00.000+01:00', 'Europe/Lisbon'),
     })
     expect(shown()).toBe('Lisbon time (UTC+1)')
-    await wrapper!.setProps({ moment: localMoment('2026-10-26T12:00:00.000+00:00', 'Europe/Lisbon') })
+    await wrapper!.setProps({
+      moment: localMoment('2026-10-26T12:00:00.000+00:00', 'Europe/Lisbon'),
+    })
     expect(shown()).toBe('Lisbon time (UTC)')
     // A moment of another zone (the value just picked): the offset now.
     await wrapper!.setProps({ modelValue: 'Asia/Tokyo' })
@@ -260,7 +283,12 @@ describe('ZonePicker', () => {
       await settle()
       const escapeOn = (el: Element) =>
         el.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            code: 'Escape',
+            bubbles: true,
+            cancelable: true,
+          }),
         )
 
       await openList()

@@ -10,6 +10,7 @@ import {
   offsetWords,
   zoneName,
   zoneRegion,
+  zoneTitle,
 } from '../zoneName'
 
 // How a zone is named (stories-build design §8.2): "UTC+3" for `Etc/GMT-3`, a city otherwise.
@@ -24,6 +25,27 @@ describe('zoneName', () => {
     expect(at.local).toBe('2026-01-14T18:00:00.000+03:00')
     expect(zoneNote(at)).toBe('UTC+3 time')
     expect(zoneCity('Etc/GMT-3')).toBe('UTC+3')
+  })
+
+  it('TXN-10.14 the zone note, the import word and the row hover read UTC−12, UTC+14 and a half hour with the true sign', () => {
+    const cases = [
+      { zone: 'Etc/GMT+12', name: 'UTC−12', hover: 'UTC−12' },
+      { zone: 'Etc/GMT-14', name: 'UTC+14', hover: 'UTC+14' },
+      { zone: 'Etc/GMT-3', name: 'UTC+3', hover: 'UTC+3' },
+      { zone: 'Etc/GMT+3', name: 'UTC−3', hover: 'UTC−3' },
+      { zone: 'Asia/Kolkata', name: 'Kolkata', hover: 'Asia/Kolkata' },
+    ]
+    for (const { zone, name, hover } of cases) {
+      const at = momentFromWall('2026-01-14', '18:00', zone)
+      const words = name === 'Kolkata' ? 'Kolkata time (UTC+5:30)' : `${name} time`
+      expect(zoneNote(at)).toBe(words)
+      expect(zoneCity(zone)).toBe(name)
+      expect(zoneTitle(zone)).toBe(hover)
+      expect(`${zoneNote(at)}${zoneTitle(zone)}`).not.toMatch(/GMT[+-]/)
+    }
+    // The stored name keeps IANA's inverted sign; only its reading is the true one.
+    expect(fixedOffset('Etc/GMT+12')).toBe(-720)
+    expect(fixedOffset('Etc/GMT-14')).toBe(840)
   })
 
   it("TXN-10.14 names a place's zone by its city", () => {

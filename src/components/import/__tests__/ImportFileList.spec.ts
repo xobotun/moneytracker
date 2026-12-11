@@ -17,6 +17,7 @@ import { useImportStore } from '@/stores/importReview'
 import { button, pageText, settle } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
 import ZonePicker from '@/components/ZonePicker.vue'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { momentAt } from '@/db/LocalMoment'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
@@ -328,7 +329,39 @@ describe('ImportFileList', () => {
     expect(zoneShown()).toBe('Yerevan time (UTC+4)')
   })
 
-  it("TZ-11.3 TXN-10.14 a whole-hour offset picked is stored as Etc/GMT and read back as UTC±h", async () => {
+  it("TZ-11.3 TXN-10.12 the file's zone is the shared picker: the file's own zone leads, then the zones of the most rows", async () => {
+    vi.spyOn(held.transactions!, 'zoneCounts').mockResolvedValue([
+      { zone: 'Europe/Lisbon', count: 9 },
+      { zone: 'Asia/Tokyo', count: 4 },
+    ])
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    const w = await mountList()
+    expect(w.findComponent(ZonePicker).exists()).toBe(true)
+    await openZones(file.name)
+    const texts = zoneOptions()
+    const start = texts.findIndex((t) => t.startsWith("This device's zone")) + 1
+    const lead = [...new Set([file.zone, 'Europe/Lisbon', 'Asia/Tokyo'])].map(zoneName)
+    expect(texts.slice(start, start + lead.length).map((t) => t.replace(/ \(.*$/, ''))).toEqual(
+      lead,
+    )
+  })
+
+  it('TZ-11.3 TXN-10.14 UTC−12 and UTC+14 are stored as Etc/GMT+12 and Etc/GMT-14 and read back with the true sign', async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await mountList()
+    for (const [label, stored, shown] of [
+      ['UTC−12', 'Etc/GMT+12', 'UTC−12 time'],
+      ['UTC+14', 'Etc/GMT-14', 'UTC+14 time'],
+    ] as const) {
+      await openZones(file.name)
+      await pickZone(label)
+      expect(h.store.files[0]!.zone).toBe(stored)
+      expect(zoneShown()).toBe(shown)
+      expect(pageText()).not.toMatch(/GMT[+-]/)
+    }
+  })
+
+  it('TZ-11.3 TXN-10.14 a whole-hour offset picked is stored as Etc/GMT and read back as UTC±h', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     await mountList()
     await openZones(file.name)

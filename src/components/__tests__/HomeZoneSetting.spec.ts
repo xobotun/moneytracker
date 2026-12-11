@@ -17,8 +17,10 @@ import { HOME_ZONE, deviceZone } from '@/db/SyncedSettingKey'
 import { primeIcon } from '@/icons/sets'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { zoneName } from '@/format/zoneName'
 import { zoneNote } from '@/transactions/entryInput'
 import HomeZoneSetting from '../HomeZoneSetting.vue'
+import ZonePicker from '../ZonePicker.vue'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -107,7 +109,7 @@ describe('HomeZoneSetting', () => {
     expect(title()).toBe('Taken from the first device that synced')
   })
 
-  it("TZ-16.4 a pick sets the synced setting, typed; \"This device's zone\" is stored by its name", async () => {
+  it('TZ-16.4 a pick sets the synced setting, typed; "This device\'s zone" is stored by its name', async () => {
     await repo.seed(HOME_ZONE, 'Asia/Tokyo')
     await mountSetting()
     await open()
@@ -129,6 +131,59 @@ describe('HomeZoneSetting', () => {
     await pick('UTC+3')
     expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT-3', seeded: false })
     expect(shown()).toBe('UTC+3 time')
+  })
+
+  it('TZ-16.4 TXN-10.14 UTC−12 and UTC+14 are stored as Etc/GMT+12 and Etc/GMT-14 and read back with the true sign; a stored one shows so', async () => {
+    await repo.set(HOME_ZONE, 'Etc/GMT+12')
+    await mountSetting()
+    expect(shown()).toBe('UTC−12 time')
+    await open()
+    await pick('UTC+14')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT-14', seeded: false })
+    expect(shown()).toBe('UTC+14 time')
+    await open()
+    await pick('UTC−12')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT+12', seeded: false })
+    expect(shown()).toBe('UTC−12 time')
+    expect(document.body.textContent).not.toMatch(/GMT[+-]/)
+    // A half-hour place keeps its half hour.
+    await open()
+    const india = (Intl as unknown as { supportedValuesOf: (k: 'timeZone') => string[] })
+      .supportedValuesOf('timeZone')
+      .find((z) => /Calcutta|Kolkata/.test(z))!
+    await pick(`${zoneName(india)} (UTC+5:30)`)
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: india, seeded: false })
+    expect(shown()).toBe(`${zoneName(india)} time (UTC+5:30)`)
+  })
+
+  it('TZ-16.4 TZ-16.5 after a sync merged another home zone the control shows it, typed once it is a pick', async () => {
+    await repo.seed(HOME_ZONE, 'Asia/Tokyo')
+    await mountSetting()
+    expect(shown()).toBe('Tokyo time (UTC+9)')
+    expect(derived()).toBe(true)
+    // Another device's pick arrives with a merge; the store reads it again.
+    await repo.set(HOME_ZONE, 'Asia/Tbilisi')
+    await useTimeSettingsStore().hydrate()
+    await settle()
+    expect(shown()).toBe('Tbilisi time (UTC+4)')
+    expect(derived()).toBe(false)
+    expect(title()).toBeNull()
+  })
+
+  it('TZ-16.4 TXN-10.12 is the shared zone picker: the zones of the most rows lead its frequent group', async () => {
+    vi.spyOn(held.transactions!, 'zoneCounts').mockResolvedValue([
+      { zone: 'Europe/Lisbon', count: 9 },
+      { zone: 'Asia/Tokyo', count: 4 },
+    ])
+    await mountSetting()
+    expect(wrapper!.findComponent(ZonePicker).exists()).toBe(true)
+    await open()
+    const texts = options()
+    const start = texts.findIndex((t) => t.startsWith("This device's zone")) + 1
+    expect(texts.slice(start, start + 2).map((t) => t.replace(/ \(.*$/, ''))).toEqual([
+      'Lisbon',
+      'Tokyo',
+    ])
   })
 
   it('TZ-16.4 TZ-16.1 offers no empty choice: every option is a zone, and nothing clears it', async () => {

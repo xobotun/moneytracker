@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { startJourney, type Journey } from '@/test-utils/journey'
 import { otherZone } from '@/test-utils/zones'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
-import { choose, input, settle } from '@/components/tags/__tests__/dom'
+import { choose, input, optionsOf, settle } from '@/components/tags/__tests__/dom'
 import { localMoment, momentAt, momentFromWall, wallOf } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
@@ -103,9 +103,9 @@ describe('the zone picker, through the pages', () => {
       time.dispatchEvent(new Event('blur'))
       await settle()
       // The zone starts as this device's, faint; the purchase's own is picked.
-      expect(
-        document.querySelector('[data-zone-shown]')!.classList.contains('opacity-80'),
-      ).toBe(true)
+      expect(document.querySelector('[data-zone-shown]')!.classList.contains('opacity-80')).toBe(
+        true,
+      )
       await choose('transaction-date-zone', `${zoneName(zone)} (${zoneOffset(made.local)})`)
       await j.click('Save')
       j.notSee('Save')
@@ -124,6 +124,52 @@ describe('the zone picker, through the pages', () => {
       expect(rows[1]).toContain(shown(2220))
       expect(rows[1]).toContain('18:00')
       expect(rows[2]).toContain(shown(111))
+    },
+    JOURNEY_TIMEOUT,
+  )
+
+  it(
+    'TZ-01.3 TZ-10.1 TXN-10.12 the dialog and the correction form offer one picker: the zones of the most rows lead the frequent group in each',
+    async () => {
+      j = await startJourney()
+      const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+      const food = (await held.tags!.create({ kind: 'category', name: 'Groceries' })).id
+      // Most rows first: Lisbon 3, Tokyo 2, New York 1.
+      const used: [string, number][] = [
+        ['Europe/Lisbon', 3],
+        ['Asia/Tokyo', 2],
+        ['America/New_York', 1],
+      ]
+      for (const [zone, count] of used) {
+        for (let i = 0; i < count; i++) {
+          const at = momentFromWall(`2026-11-0${i + 1}`, '10:00', zone)
+          await j.seed.transaction(expense(wallet.id, food, 100 + i, at))
+        }
+      }
+      await Promise.all([useAccountsStore().load(), useTagsStore().load()])
+
+      // The frequent group of the list the picker with `id` opens: its option texts, in order.
+      const frequentOf = async (id: string) => {
+        const options = await optionsOf(id)
+        const texts = options
+          .filter((o) => !o.classList.contains('p-select-option-group'))
+          .map((o) => (o.textContent ?? '').trim())
+        const start = texts.findIndex((t) => t.startsWith("This device's zone")) + 1
+        const lead = texts.slice(start, start + 3).map((t) => t.replace(/ \(.*$/, ''))
+        ;(input(id).closest('.p-select') as HTMLElement).click()
+        await settle()
+        return lead
+      }
+      const expected = ['Lisbon', 'Tokyo', 'New York']
+
+      await j.goTo(`/transactions?account=${wallet.id}&new=expense`)
+      await j.waitFor('#transaction-date-zone')
+      expect(await frequentOf('transaction-date-zone')).toEqual(expected)
+
+      await j.goTo('/accounts', { remount: true })
+      await j.click('Correct the balance of Wallet')
+      j.see('Correct the balance')
+      expect(await frequentOf('correction-zone')).toEqual(expected)
     },
     JOURNEY_TIMEOUT,
   )

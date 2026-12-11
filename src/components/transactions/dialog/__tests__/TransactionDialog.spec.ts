@@ -13,7 +13,13 @@ import {
   stubBrowser,
 } from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
-import { localMoment, momentFromWall, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import {
+  localMoment,
+  momentFromWall,
+  momentFromWallSeconds,
+  wallOf,
+  type LocalMoment,
+} from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
@@ -1238,6 +1244,39 @@ describe('TransactionDialog on the PC', () => {
       await press('Escape')
       expect(events.close).toBe(0)
       expect(pageText()).toContain('Discard your changes?')
+    } finally {
+      stopEscape()
+    }
+  })
+
+  it('APP-08.5 TXN-10.12 Escape on a closed zone picker asks once, and a second Escape answers it: keep editing', async () => {
+    const stopEscape = installSelectEscape()
+    try {
+      await openNew()
+      await choose('transaction-date-zone', 'Tokyo (UTC+9)')
+      const zone = input('transaction-date-zone')
+      zone.focus()
+      await settle()
+      expect(zone.getAttribute('aria-expanded')).toBe('false')
+
+      await press('Escape')
+      // Asked, and once: the keystroke that asked did not also answer.
+      expect(pageText().split('Discard your changes?')).toHaveLength(2)
+      expect(document.activeElement?.textContent?.trim()).toBe('Keep editing')
+      expect(events.close).toBe(0)
+
+      // The second Escape is the answer "Keep editing": the dialog stays, with the zone picked.
+      await press('Escape')
+      expect(pageText()).not.toContain('Discard your changes?')
+      expect(events.close).toBe(0)
+      expect(pageText()).toContain('Tokyo time (UTC+9)')
+
+      // A third asks again, and Discard closes.
+      await press('Escape')
+      expect(pageText()).toContain('Discard your changes?')
+      button('Discard').click()
+      await settle()
+      expect(events.close).toBe(1)
     } finally {
       stopEscape()
     }

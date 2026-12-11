@@ -281,7 +281,9 @@ describe('WhenField', () => {
     // Another day keeps the zone; the picker names the offset then.
     await typeAndLeave('transaction-date', '2026-10-25')
     expect(draft.value!.zone).toBe(zone)
-    expect(resolveDraft(draft.value!, ctx).moment).toEqual(momentFromWall('2026-10-25', '14:30', zone))
+    expect(resolveDraft(draft.value!, ctx).moment).toEqual(
+      momentFromWall('2026-10-25', '14:30', zone),
+    )
     expect(zoneShown()).toBe(words)
   })
 
@@ -292,6 +294,20 @@ describe('WhenField', () => {
     expect(zoneShown()).toBe(zoneNote(momentFromWall('2026-10-26', '14:30', deviceZone())))
     expect(zoneDerived()).toBe(false)
   })
+
+  it.each([
+    ['Etc/GMT-3', '2026-10-26T14:30:00.000+03:00', 'UTC+3 time'],
+    ['Etc/GMT+12', '2026-10-26T14:30:00.000-12:00', 'UTC−12 time'],
+    ['Etc/GMT-14', '2026-10-26T14:30:00.000+14:00', 'UTC+14 time'],
+  ])(
+    'TZ-03.1 TXN-10.14 an edited row in %s shows the true sign, never GMT',
+    async (zone, local, words) => {
+      await mountEdit(txn({ transaction_at: localMoment(local, zone) }))
+      expect(zoneShown()).toBe(words)
+      expect(document.body.textContent).not.toMatch(/GMT[+-]/)
+      expect(input('transaction-time').value).toBe('14:30')
+    },
+  )
 
   describe('the zone picker (stories-build design §8.2, ruling C4)', () => {
     const TBILISI = 'Asia/Tbilisi'
