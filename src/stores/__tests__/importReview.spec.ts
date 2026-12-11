@@ -43,6 +43,7 @@ import { UNDO_BLOCKED, UNDO_INCOMPLETE, UNDO_SUPERSEDED } from '@/import/undo'
 import { useAccountsStore } from '../accounts'
 import { useImportStore } from '../importReview'
 import { useTagsStore } from '../tags'
+import { useTimeSettingsStore } from '../timeSettings'
 import { useTransactionsStore } from '../transactions'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -3285,6 +3286,62 @@ describe('useImportStore: the zone a file is read in follows the home zone (TZ-1
     await drop('b.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
     expect(zoneOfFile('b.csv').zone).toBe(other)
   })
+
+  it('TZ-11.1 TZ-16.3 the home zone changed in this tab between two drops: each file takes the zone of its drop', async () => {
+    const time = useTimeSettingsStore()
+    await time.setHomeZone(TBILISI)
+    await drop('first.csv', ...THREE)
+    await time.setHomeZone('Asia/Tokyo')
+    await drop('second.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
+    await time.setHomeZone(TBILISI)
+    await drop('third.csv', pay('Lidl', '2026-02-03 18:41:07', '-1.00'))
+    expect(zoneOfFile('first.csv').zone).toBe(TBILISI)
+    expect(zoneOfFile('second.csv').zone).toBe('Asia/Tokyo')
+    expect(zoneOfFile('third.csv').zone).toBe(TBILISI)
+  })
+
+  it('TZ-11.1 TZ-16.3 a second tab that has not reloaded reads the zone the first tab stored, at each drop', async () => {
+    // Tab 2 is this store: its time settings read Tbilisi at the first drop.
+    await setHome(TBILISI)
+    await drop('tab2-first.csv', ...THREE)
+    const time = useTimeSettingsStore()
+    expect(time.homeZone).toBe(TBILISI)
+    // Tab 1 changes the zone, twice; this tab's store is not told.
+    await setHome('Asia/Tokyo')
+    expect(time.homeZone).toBe(TBILISI)
+    await drop('tab2-second.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
+    await setHome('Asia/Yerevan')
+    await drop('tab2-third.csv', pay('Lidl', '2026-02-03 18:41:07', '-1.00'))
+    expect(zoneOfFile('tab2-first.csv').zone).toBe(TBILISI)
+    expect(zoneOfFile('tab2-second.csv').zone).toBe('Asia/Tokyo')
+    expect(zoneOfFile('tab2-third.csv').zone).toBe('Asia/Yerevan')
+  })
+
+  it('TZ-16.2 a device that cannot tell its zone reads a CSV in UTC and seeds nothing', async () => {
+    await unsetHome()
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: undefined } as unknown as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      await drop('a.csv', ...THREE)
+      expect(zoneOfFile('a.csv')).toEqual({ zone: 'Etc/UTC', source: 'default' })
+      expect(await w.db.exec('SELECT * FROM synced_settings')).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('TZ-11.1 with no home zone, a device zone changed between two drops shows at the second', async () => {
+    await unsetHome()
+    await inDeviceZone('America/New_York', async () => {
+      await drop('a.csv', ...THREE)
+      expect(zoneOfFile('a.csv').zone).toBe('America/New_York')
+    })
+    await inDeviceZone('Asia/Tokyo', async () => {
+      await drop('b.csv', pay('Lidl', '2026-02-02 18:41:07', '-1.00'))
+      expect(zoneOfFile('b.csv').zone).toBe('Asia/Tokyo')
+    })
+  })
 })
 
 describe('useImportStore: a statement lists a payment once, also after part of its file was imported (MATCH-12.9)', () => {
@@ -3363,5 +3420,30 @@ describe('useImportStore: a statement lists a payment once, also after part of i
     expect(store.staged.map((l) => l.ref)).toContain(laterRef)
     expect(store.staged.map((l) => l.ref)).not.toContain(refOf(file, 150))
     isNew(laterRef)
+  })
+
+  it('MATCH-12.9 the hold removed from the review by Remove file leaves a later line of the same statement new', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const holdFile = await dropAnswered('mar-hold.csv', P)
+    const laterFile = await dropAnswered('mar-later.csv', C)
+    const later = refOf(laterFile, 0)
+    await store.removeFile(holdFile.id)
+    expect(store.files.map((f) => f.name)).toEqual(['mar-later.csv'])
+    isNew(later)
+    await store.importSelected()
+    expect(await allTransactions()).toHaveLength(1)
+  })
+
+  it('MATCH-12.9 Save now on the hold, then Remove file of its file, leaves the file’s later line gone with it and the hold’s row alone', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered('mar.csv', P, C)
+    const held = refOf(file, 0)
+    await store.saveNow(held, editOf(lineOf(held), HOUSEHOLD), NO_ALSO)
+    await store.removeFile(file.id)
+    expect(store.files).toHaveLength(0)
+    expect(store.staged).toHaveLength(0)
+    expect(await allTransactions()).toHaveLength(1)
   })
 })

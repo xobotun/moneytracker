@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import statementCsv from './fixtures/journey-statement.csv?raw'
 import { startJourney, type Journey } from '@/test-utils/journey'
-import { aheadZone, atRunZone, dayIn } from '@/test-utils/zones'
+import { aheadZone, atRunZone, dayIn, otherZone } from '@/test-utils/zones'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { getBudgetRepositories } from '@/budgets/init'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
@@ -17,6 +17,7 @@ import { formatDayHeader } from '@/format/date'
 import { settle } from '@/components/tags/__tests__/dom'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -339,7 +340,7 @@ describe('the cross-zone journeys', () => {
      * The statement's one line is "14 Jan 22:00:00" in the file's zone, Berlin. Drops the file,
      * answers its account, imports, and gives the transaction the import wrote.
      */
-    async function importLine(journey: Journey, journeyEnd: string) {
+    async function importLine(journey: Journey, journeyEnd: string, homeZone = 'Europe/Berlin') {
       const revolut = await journey.seed.account({ name: 'Revolut EUR', currency: 'EUR' })
       const groceries = await category('Groceries')
       await held.tags!.create({
@@ -367,7 +368,7 @@ describe('the cross-zone journeys', () => {
       )
       await useTagsStore().load() // the journey and the merchant were made after the page read the tags
       // The statement's wall clocks are Berlin's: the home zone, whatever the device's zone is.
-      await held.syncedSettings!.set(HOME_ZONE, 'Europe/Berlin')
+      await held.syncedSettings!.set(HOME_ZONE, homeZone)
       await journey.goTo('/import')
       await journey.waitFor('[data-testid=import-picker]')
       const picker = document.querySelector<HTMLInputElement>('[data-testid=import-picker]')!
@@ -415,5 +416,29 @@ describe('the cross-zone journeys', () => {
       },
       JOURNEY_TIMEOUT,
     )
+    it(
+      "TZ-11.1 TZ-16.1 a home zone other than Berlin is the zone a statement's lines are read in",
+      async () => {
+        // A zone whose offset differs from the run's, whatever zone the run is in.
+        const home = otherZone(new Date('2026-01-14T21:00:00Z')).zone
+        j = await startJourney({ now: '2026-01-20T11:00:00Z', path: '/tags' })
+        // The journey ended before the line, so only the home zone can decide the line's zone.
+        const written = await importLine(j, '2026-01-13', home)
+        expect(written.transaction_at.zone).toBe(home)
+        expect(written.transaction_at.local.slice(0, 19)).toBe('2026-01-14T22:00:00')
+      },
+      JOURNEY_TIMEOUT,
+    )
+  })
+
+  it('TZ-16.1 startJourney reads the stored home zone, as main.ts does at the start', async () => {
+    const read = vi.spyOn(SyncedSettingsRepository.prototype, 'get')
+    try {
+      j = await startJourney()
+      expect(read).toHaveBeenCalledWith(HOME_ZONE)
+      expect(held.syncedSettings).not.toBeNull()
+    } finally {
+      read.mockRestore()
+    }
   })
 })
