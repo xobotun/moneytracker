@@ -2732,6 +2732,85 @@ describe('useBudgetsStore', () => {
         ])
       })
 
+      // The A2 round-4 review, M0: A1's simulation of a definition edit and of a page-order edit,
+      // and a page-order write, keep an existing marker; dropped, a save that changes nothing
+      // would be asked about a closed period it does not change.
+      it('PERIOD-13.5 pastChangeOf of a definition edit keeps a marked definition held', async () => {
+        await restarted()
+        const fifteenth = (d: PeriodDefinition): PeriodDefinition =>
+          d.kind === 'months' ? { ...d, day: 15 } : d
+        await store.changePeriod(
+          paydayMonth,
+          fifteenth,
+          'from_next',
+          store.namedPeriodAt(paydayMonth, '2026-11-23')!,
+        )
+        await paid('2026-11-20')
+        await spend('2026-11-21', 40)
+        await dayIs('2026-11-28')
+        const closed = store.namedPeriodAt(paydayMonth, '2026-11-21')
+        expect(closed).toMatchObject({ start: '2026-11-20', end: '2026-11-21', full_days: 35 })
+        expect(
+          store.pastChangeOf({
+            kind: 'period',
+            id: paydayMonth,
+            change: (d) => d,
+            scope: 'all_history',
+            shown: store.namedPeriodAt(paydayMonth, '2026-11-28')!,
+          }),
+        ).toEqual([])
+      })
+
+      it('PERIOD-13.5 a page-order edit keeps a marked order held, in pastChangeOf and in the write', async () => {
+        await restarted()
+        const top = await store.createGroup({ name: 'Top', icon: primeIcon('star'), colour: '#f59e0b' })
+        const home = await store.createGroup({ name: 'Home', icon: primeIcon('home'), colour: '#16a34a' })
+        const treats = (
+          await store.createBudget(
+            { name: 'Treats', ...NAME },
+            food700({ period_id: paydayMonth, limit: EUR(100) }),
+            '2026-10-01',
+          )
+        ).id
+        const start: Arrangement = {
+          groups: [
+            { group_id: top.id, inside: 'once', below: { kind: 'keep_out_all' }, budget_ids: [] },
+            { group_id: home.id, inside: 'shared', below: { kind: 'shared' }, budget_ids: [paydayFood] },
+          ],
+          ungrouped: [treats],
+        }
+        await store.arrange(() => start, 'all_history', shownOf(paydayFood), paydayMonth)
+        // From the next period, chosen in the restart's period: Treats into Top (keeps Food out).
+        await store.arrange((a) => placeInGroup(a, treats, top.id), 'from_next', shownOf(paydayFood), paydayMonth)
+        const markerOn25 = () => store.arrangements.find((v) => v.from === '2026-11-25')?.from_restart
+        expect(markerOn25()).toBe(R22)
+        await paid('2026-11-20')
+        await spend('2026-11-21', 40)
+        await dayIs('2026-11-28')
+        const spentFrom20 = () =>
+          [...store.view(paydayFood)!.history, store.view(paydayFood)!.previous].find(
+            (p) => p?.period.start === '2026-11-20',
+          )?.spent.value
+        expect(spentFrom20()).toBe(40)
+        expect(
+          store.pastChangeOf({
+            kind: 'arrange',
+            change: (a) => a,
+            scope: 'all_history',
+            period: shownOf(paydayFood),
+            period_id: paydayMonth,
+          }),
+        ).toEqual([])
+        // A real change for all history (Home counts each part once) keeps the 25 Nov marker.
+        const once = (a: Arrangement): Arrangement => ({
+          ...a,
+          groups: a.groups.map((g) => (g.group_id === home.id ? { ...g, inside: 'once' } : g)),
+        })
+        await store.arrange(once, 'all_history', shownOf(paydayFood), paydayMonth)
+        expect(markerOn25()).toBe(R22)
+        expect(spentFrom20()).toBe(40)
+      })
+
       it('PERIOD-13.5 X2: a page order from the next period chosen in the restart period is marked', async () => {
         await restarted()
         const group = await store.createGroup({ name: 'Household', icon: primeIcon('home'), colour: '#16a34a' })

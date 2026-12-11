@@ -1004,6 +1004,30 @@ export function describeBudgetRepositories(
         // The settings part of the budget's entry carries no marker.
         expect((await repos.budgets.listVersions()).map((v) => v.from_restart)).toEqual([null])
       })
+
+      it('PERIOD-13.5 the groups repository writes nothing for a marker alone', async () => {
+        await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-10-01', S)
+        const g = await repos.groups.create({
+          name: 'G',
+          icon: { kind: 'emoji', emoji: '🏠' },
+          colour: '#16a34a',
+        })
+        const order = (inside: 'shared' | 'once'): Arrangement => ({
+          groups: [{ group_id: g.id, inside, below: { kind: 'shared' }, budget_ids: [] }],
+          ungrouped: [],
+        })
+        const orders = (restart: string | null) => [
+          { from: '2026-10-01', value: order('shared') },
+          { from: '2026-11-25', value: order('once'), period_id: asShortId('pay'), from_restart: restart },
+        ]
+        await repos.groups.replaceArrangements(orders(R22))
+        const groupStamp = async () =>
+          (await repos.groups.list()).find((x) => x.id === g.id)!.updated_at_utc.getTime()
+        const stamp = await groupStamp()
+        await repos.groups.replaceArrangements(orders(null))
+        expect(await groupStamp()).toBe(stamp)
+        expect((await repos.groups.listArrangements()).map((a) => a.from_restart)).toEqual([null, R22])
+      })
     })
   })
 }

@@ -2078,7 +2078,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     // The restart marker (PERIOD-13.5), as `marked` sets it: on a page order this save creates or
     // changes on a day it names, counted from the reference period's whole restart; any other
     // page order keeps its own.
-    const restart = literal === null ? restartOn(s, periodId, null, shown.start) : null
+    const restart =
+      literal === null && scope !== 'all_history' ? restartOn(s, periodId, null, shown.start) : null
     return next.map((v) => {
       const was = saved.get(v.from)
       const changedHere = was === undefined || !sameValue(was.value, v.value)
