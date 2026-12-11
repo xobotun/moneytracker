@@ -419,7 +419,7 @@ describe('ImportFileList', () => {
     const shown = () => document.querySelector('[data-zone-shown]')!
     expect(shown().classList.contains(DERIVED_CLASS)).toBe(true)
     expect(shown().closest('[title]')?.getAttribute('title')).toBe(
-      "The app's default time zone: the file names none",
+      "Your home time zone, from Settings: the file names none",
     )
     await openZones(file.name)
     await pickZone('Tokyo (UTC+9)')

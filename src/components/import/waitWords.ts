@@ -37,7 +37,7 @@ export function sameDecision(a: Decision | null | undefined, b: Decision | null 
 
 /** Where a statement file's zone came from (`StagedFile.zone_source`), said on hover. */
 export const ZONE_SOURCE_WORDS: Record<'default' | 'overlap' | 'typed', string> = {
-  default: "The app's default time zone: the file names none",
+  default: 'Your home time zone, from Settings: the file names none',
   overlap: 'The time zone your earlier imports of this account fit',
   typed: 'The time zone you chose for this file',
 }
