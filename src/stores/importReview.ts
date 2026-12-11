@@ -35,7 +35,8 @@ import {
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
 import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
-import { chooseZone, DEFAULT_ZONE, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
+import { deviceZone } from '@/db/SyncedSettingKey'
+import { chooseZone, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
 import { compareText } from '@/import/bridges'
@@ -90,6 +91,7 @@ import {
 } from '@/import/types'
 import { useAccountsStore } from './accounts'
 import { useTagsStore } from './tags'
+import { useTimeSettingsStore } from './timeSettings'
 import { useTransactionsStore } from './transactions'
 
 // The import's review in progress (import design §5, §9, §12; engine plan Task 19): it reads
@@ -338,15 +340,6 @@ function lineAlone(
 
 /** The day a row is listed under (`listForImport`'s): its own wall clock's day. */
 const rowDay = (t: Transaction) => wallOf(t.transaction_at).day
-
-/** The zone this device is set to; null when the browser does not say. */
-function deviceZone(): string | null {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
-  } catch {
-    return null
-  }
-}
 
 /**
  * The live rules overlaid by the staged ones (staged on this device, saved with the next Import):
@@ -1237,19 +1230,23 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * The zone a CSV's wall clocks are read in (design §7.1): among Europe/Berlin, this device's
+   * The zone a CSV's wall clocks are read in (design §7.1): among the home zone, this device's
    * zone and the zones of Pavel's rows in the file's period, the one under which most of its
-   * completed lines (at least 3) are already recorded (`chooseZone`); Europe/Berlin otherwise.
-   * Other formats are dated by day: Europe/Berlin.
+   * completed lines (at least 3) are already recorded (`chooseZone`); the home zone otherwise.
+   * Other formats are dated by day: the home zone. The home zone is read from the database at
+   * each file (another tab or a sync may have changed it), never from a copy held since the start.
    */
   async function zoneOf(
     read: ReadResult,
   ): Promise<{ zone: string; source: 'default' | 'overlap' }> {
-    const fallback = { zone: DEFAULT_ZONE, source: 'default' as const }
+    const time = useTimeSettingsStore()
+    await time.hydrate()
+    const home = time.effectiveHomeZone
+    const fallback = { zone: home, source: 'default' as const }
     if (read.format !== 'revolut-csv') return fallback
     const completed = read.lines.filter((l) => l.state === 'completed')
     const ats = completed
-      .map((l) => atOrNull(l, DEFAULT_ZONE)?.getTime())
+      .map((l) => atOrNull(l, home)?.getTime())
       .filter((t): t is number => t !== undefined)
     if (ats.length === 0) return fallback
     const rows = await getTransactionsRepository().rowsAround(
@@ -1258,11 +1255,7 @@ export const useImportStore = defineStore('import', () => {
     )
     const device = deviceZone()
     const candidates = [
-      ...new Set([
-        DEFAULT_ZONE,
-        ...(device ? [device] : []),
-        ...rows.map((t) => t.transaction_at.zone),
-      ]),
+      ...new Set([home, ...(device ? [device] : []), ...rows.map((t) => t.transaction_at.zone)]),
     ]
     const keys = new Set<string>()
     for (const zone of candidates) {
@@ -1273,7 +1266,7 @@ export const useImportStore = defineStore('import', () => {
     }
     const recorded = await getImportLinesRepository().forKeys('revolut-csv', [...keys])
     try {
-      return chooseZone(read.lines, candidates, new Set(recorded.map((r) => r.line_key)))
+      return chooseZone(read.lines, candidates, new Set(recorded.map((r) => r.line_key)), home)
     } catch {
       return fallback
     }
@@ -2326,7 +2319,8 @@ export const useImportStore = defineStore('import', () => {
     if (p !== null && (p.action === 'create' || p.action === 'revive')) return p.input
     const staged = stagedByRef.get(l.ref)
     if (staged === undefined) return null
-    const fileZone = s.files.find((f) => f.id === staged.file_id)?.zone ?? DEFAULT_ZONE
+    const fileZone =
+      s.files.find((f) => f.id === staged.file_id)?.zone ?? useTimeSettingsStore().effectiveHomeZone
     if (l.key !== null && l.guess !== null) {
       const a = answers.value
       const currencyOf = (id: ShortId) =>

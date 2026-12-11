@@ -3,7 +3,7 @@ import type { AccountGroupingsRepository } from '@/db/repositories/AccountGroupi
 import type { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import type { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
-import type { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 import type { CurrencyFormatsRepository } from '@/db/repositories/CurrencyFormatsRepository'
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ImagesRepository } from '@/db/repositories/ImagesRepository'
@@ -90,7 +90,13 @@ export const dbInit = {
   getTransactionsRepository: () => need(held.transactions, 'getTransactionsRepository'),
   getBalanceCorrectionsRepository: () =>
     need(held.balanceCorrections, 'getBalanceCorrectionsRepository'),
-  getSyncedSettingsRepository: () => need(held.syncedSettings, 'getSyncedSettingsRepository'),
+  // The import reads the home zone at every file it reads: a spec that sets no `held.syncedSettings`
+  // gets the repository over `held.db` (no row: the device's zone), one that sets it gets its own.
+  getSyncedSettingsRepository: () =>
+    held.syncedSettings ??
+    (held.db
+      ? new SyncedSettingsRepository(held.db)
+      : need(held.syncedSettings, 'getSyncedSettingsRepository')),
   getImportLinesRepository: () => need(held.importLines, 'getImportLinesRepository'),
   getImportRulesRepository: () => need(held.importRules, 'getImportRulesRepository'),
   // The staging database is opened by the spec (`held.stagingDb`, `held.staging`): opening it

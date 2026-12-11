@@ -3,8 +3,16 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAccountsStore } from '@/stores/accounts'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { useTagsStore } from '@/stores/tags'
+import { useTimeSettingsStore } from '@/stores/timeSettings'
 import { useTransactionsStore } from '@/stores/transactions'
+import { Database } from '@/db/Database'
+import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
+import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
+import { HOME_ZONE } from '@/db/SyncedSettingKey'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { announceMerge, listenForMerges, readAgainAfterSync } from '../syncRefresh'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
 // An in-memory BroadcastChannel: a post reaches every other open instance of
 // the name, never the poster, in a task of its own.
@@ -55,6 +63,7 @@ describe('syncRefresh', () => {
     const accounts = vi.spyOn(useAccountsStore(), 'load').mockResolvedValue()
     const tags = vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
     const formats = vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    const time = vi.spyOn(useTimeSettingsStore(), 'hydrate').mockResolvedValue()
     const budgets = await import('@/stores/budgets')
     const loadBudgets = vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
     const transactions = useTransactionsStore()
@@ -66,7 +75,37 @@ describe('syncRefresh', () => {
     expect(accounts).toHaveBeenCalledOnce()
     expect(tags).toHaveBeenCalledOnce()
     expect(formats).toHaveBeenCalledOnce()
+    expect(time).toHaveBeenCalledOnce()
     expect(loadBudgets).toHaveBeenCalledOnce()
+  })
+
+  it('TZ-16.1 TZ-11.1 a home zone set on another device is the import fallback after the sync reads again', async () => {
+    const db = new Database()
+    await db.init()
+    await runMigrations(db, ALL_MIGRATIONS)
+    const repo = new SyncedSettingsRepository(db)
+    held.syncedSettings = repo
+    try {
+      vi.spyOn(useAccountsStore(), 'load').mockResolvedValue()
+      vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
+      vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+      const budgets = await import('@/stores/budgets')
+      vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+      const time = useTimeSettingsStore()
+      await time.hydrate()
+      const before = time.effectiveHomeZone
+      // Device A set the home zone; the merge brought its row into this database.
+      const other = ['Asia/Tbilisi', 'Asia/Tokyo'].find((z) => z !== before)!
+      await repo.set(HOME_ZONE, other)
+      expect(time.effectiveHomeZone).toBe(before) // not yet read
+
+      await readAgainAfterSync()
+
+      expect(time.effectiveHomeZone).toBe(other)
+    } finally {
+      held.syncedSettings = null
+      await db.close()
+    }
   })
 
   it('TXLIST-17.4 readAgainAfterSync bumps the revision only once the accounts and tags are read', async () => {
@@ -75,6 +114,7 @@ describe('syncRefresh', () => {
     vi.spyOn(useAccountsStore(), 'load').mockReturnValue(slow)
     vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
     vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useTimeSettingsStore(), 'hydrate').mockResolvedValue()
     const budgets = await import('@/stores/budgets')
     vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
     const transactions = useTransactionsStore()
@@ -93,6 +133,7 @@ describe('syncRefresh', () => {
     vi.spyOn(useAccountsStore(), 'load').mockRejectedValue(new Error('boom'))
     const tags = vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
     vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useTimeSettingsStore(), 'hydrate').mockResolvedValue()
     const budgets = await import('@/stores/budgets')
     vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
 

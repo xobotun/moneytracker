@@ -7,14 +7,7 @@ import type { ImportLine } from '@/db/types'
 import { aligned, compareDecimals, decimalOf, minus, type Decimal } from '../decimals'
 import { readStatement, type ReadResult } from '../detect'
 import { bridgeInReview, dayOf } from '../bridges'
-import {
-  assignOccurrences,
-  DEFAULT_ZONE,
-  isSyntheticTime,
-  lineAt,
-  lineKeyOf,
-  lookUp,
-} from '../keys'
+import { assignOccurrences, isSyntheticTime, lineAt, lineKeyOf, lookUp } from '../keys'
 import { pairTransfers, type PairLine } from '../pairs'
 import type { PdfjsLike } from '../pdfText'
 import { DEFAULT_TOLERANCES, tolerancesFor } from '../tolerances'
@@ -75,7 +68,8 @@ function netOfLine(line: ParsedLine): Decimal {
 describe.skipIf(!present)('the real statements', () => {
   const samples: Sample[] = []
   const groups: Group[] = []
-  const zone = DEFAULT_ZONE
+  // Pavel's statements are read in his home zone; the samples config pins Berlin.
+  const zone = 'Europe/Berlin'
 
   /** The lines of a group, as key inputs (every file's lines, in file order). */
   function inputsOf(group: Group) {
