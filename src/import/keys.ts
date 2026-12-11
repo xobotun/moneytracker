@@ -1083,6 +1083,7 @@ export function lookUpReview(
   fileOf: (ref: string) => string,
   copiesIn: (ref: string) => ReadonlySet<string>,
   leftOf: (pendingRef: string) => ReadonlySet<string>,
+  leftOfFile: (fileId: string) => ReadonlySet<string> = () => NO_FILES,
 ): { found: Map<string, Recorded>; holds: StagedHolds } {
   const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
   const look = (notNear: ReadonlySet<string>) =>
@@ -1091,7 +1092,9 @@ export function lookUpReview(
       notNear,
       // A pending row the line's own file left staging as (a commit took its pending line out) is
       // still a hold the file lists as pending (MATCH-12.9).
-      nearBlocked: (ref, row) => leftOf(ref).has(row.id),
+      // The line's own file and the files holding a copy of it, as `stillListed` reads them.
+      nearBlocked: (ref, row) =>
+        leftOf(ref).has(row.id) || [...copiesIn(ref)].some((f) => leftOfFile(f).has(row.id)),
     })
   const holdsOf = (found: ReadonlyMap<string, Recorded>) =>
     holdsInReview(keyed, lines, lessers, tolerances, fileOf, found, recorded, leftOf, copiesIn)

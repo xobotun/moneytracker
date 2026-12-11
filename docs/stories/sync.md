@@ -82,7 +82,7 @@ Where: Settings, "Sync status" section (phone and PC)
   Source: TASKS Done "Review fixes (2026-10-18…)" ("one sync at a time across page instances"); stories-build-design §2.4 and §4.4 (2026-12-10); stories-build-plan "Global Constraints" (the wording). app (2026-12-10): `src/views/useSyncSettings.ts:224-251`; `src/views/SettingsView.vue:514`.
 - **SYNC-03.3** (sync) When the remote's database is the same as this device's, a sync merges nothing. It uploads only when neither holds a home time zone: then it sets this device's zone as the home zone (TZ-16.5) and uploads it, unless this device cannot tell its zone or a newer app wrote the remote.
   Example: the laptop synced a minute ago and nothing changed anywhere; Sync now finishes with nothing uploaded and nothing merged. On a laptop that never had a home zone, the same sync sets Europe/Berlin as the home zone and uploads it once.
-  Source: scenarios §1 (same hash: don't sync).
+  Source: scenarios §1 (same hash: don't sync); TZ-16.5 and the pre-flight ruling on the seed (Pavel, 2026-12-10: "Or to the timezone of the first device that initialized the github repo, actually."); S1 review r2 M2′. app (2026-12-11): `src/sync/syncOrchestrator.ts:200-206`; `src/views/useSyncSettings.ts:310`.
 - **SYNC-03.4** (sync) When this device made the last upload, a sync merges nothing: it uploads this device's data if it changed since, and does nothing otherwise.
   Example: the laptop uploaded on Monday and added two transactions since: Sync now uploads the laptop's database whole. With nothing added, it does nothing.
   Source: scenarios §2.1.

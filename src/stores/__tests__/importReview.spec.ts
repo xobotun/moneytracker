@@ -3227,6 +3227,19 @@ describe('useImportStore: the zone a file is read in follows the home zone (TZ-1
     expect(zoneOfFile('second.csv')).toEqual({ zone: 'Europe/Berlin', source: 'overlap' })
   })
 
+  it('TZ-12.2 a new transaction with no journey and no typed row takes the home zone: its wall clock, zone and day', async () => {
+    // A zone whose offset differs from the run's, so it cannot match the device's by accident.
+    const { zone } = otherZone(new Date('2026-01-14T21:00:00Z'))
+    await setHome(zone)
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-14 22:00:00', '-12.34'))
+    expect((await store.importSelected()).created).toBe(1)
+    const [t] = await allTransactions()
+    expect(t!.transaction_at.zone).toBe(zone)
+    expect(t!.transaction_at.local).toMatch(/^2026-01-14T22:00:00/)
+  })
+
   it('TZ-11.2 reads a PDF in the home zone', async () => {
     await setHome(TBILISI)
     mocks.pdfjs = fakePdfjs([
@@ -3385,6 +3398,50 @@ describe('useImportStore: a statement lists a payment once, also after part of i
     expect(store.staged.map((l) => l.ref)).toEqual([later])
     isNew(later)
   })
+
+  /** The same 28 s later payment as a reverted line (it started at 07:55:42). */
+  const R = pay('Lidl', '2026-03-03 07:55:42', '-3.80', {
+    State: 'REVERTED',
+    'Completed Date': '',
+    Balance: '',
+  })
+
+  it('MATCH-12.9 Save now on the hold leaves a later line new when a kept copy of it sits in an earlier file', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const onlyC = await dropAnswered('only-c.csv', C)
+    const file = await dropAnswered('mar.csv', P, C)
+    await store.saveNow(refOf(file, 0), editOf(lineOf(refOf(file, 0)), HOUSEHOLD), NO_ALSO)
+    expect(await allTransactions()).toHaveLength(1)
+    isNew(refOf(onlyC, 0))
+  })
+
+  it('MATCH-12.9 Import selected with the later line unticked leaves it new when a kept copy of it sits in an earlier file', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const onlyC = await dropAnswered('only-c.csv', C)
+    const file = await dropAnswered('mar.csv', P, C)
+    await store.setTicked([refOf(onlyC, 0), refOf(file, 1)], false)
+    await store.importSelected()
+    expect(await allTransactions()).toHaveLength(1)
+    isNew(refOf(onlyC, 0))
+  })
+
+  it.each(['same file', 'an earlier file'])(
+    'MATCH-12.9 Save now on the hold leaves a reverted line of %s dropped, never proposing to delete the hold',
+    async (where) => {
+      await textRule('Lidl', GROCERIES)
+      await store.load()
+      const early = where === 'an earlier file' ? await dropAnswered('only-r.csv', R) : null
+      const file = await dropAnswered('mar.csv', P, R)
+      await store.saveNow(refOf(file, 0), editOf(lineOf(refOf(file, 0)), HOUSEHOLD), NO_ALSO)
+      const ref = refOf(early ?? file, early === null ? 1 : 0)
+      const line = lineOf(ref)
+      expect(line.group).not.toBe('waits')
+      expect(line.proposal).not.toMatchObject({ action: 'delete' })
+      expect(await allTransactions()).toHaveLength(1)
+    },
+  )
 
   it('MATCH-12.9 a failed Import that wrote the hold’s batch leaves the later line of the other batch new', async () => {
     await textRule('Lidl', GROCERIES)
