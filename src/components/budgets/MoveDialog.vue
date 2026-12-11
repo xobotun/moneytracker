@@ -318,7 +318,11 @@ const sides = [
             class="w-40"
             :invalid="attempted && errors.amount !== undefined"
             :aria-invalid="attempted && errors.amount !== undefined ? 'true' : undefined"
-            :aria-describedby="attempted && errors.amount ? 'move-amount-error' : undefined"
+            :aria-describedby="
+              [attempted && errors.amount ? 'move-amount-error' : null, warning ? 'move-amount-warning' : null]
+                .filter((v) => v !== null)
+                .join(' ') || undefined
+            "
           />
           <span class="text-gray-500 dark:text-gray-400">{{ currency ?? '' }}</span>
         </div>
@@ -329,7 +333,7 @@ const sides = [
         >
           {{ errors.amount }}
         </small>
-        <small v-if="warning" data-move-warning class="text-amber-700 dark:text-amber-400">
+        <small v-if="warning" id="move-amount-warning" data-move-warning class="text-amber-700 dark:text-amber-400">
           More than this period has available:
           <MoneyText :amount="{ value: warning.amount, currency: warning.currency }" />. You can
           still save.

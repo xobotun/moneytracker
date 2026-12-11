@@ -442,6 +442,16 @@ function periodsOf(from: string, to: string) {
   return store.periodsOf(id.value, from, to)
 }
 
+/** The purchases that have a live spread in this budget: their rows offer "Redo the spread…". */
+const spreadIds = computed(
+  () =>
+    new Set(
+      store.moves
+        .filter((m) => m.to_budget_id === id.value && m.spread_of !== null)
+        .map((m) => m.spread_of!),
+    ),
+)
+
 function openSpread(row: CountedRow) {
   spreadRow.value = row
   spreadVisible.value = true
@@ -1126,6 +1136,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 :table-for="tableFor"
                 :order="rowOrder"
                 :id-prefix="`kept-${k.group_id}`"
+                :spread-ids="spreadIds"
                 @open="openRow"
                 @force="force"
                 @spread="openSpread"
@@ -1166,6 +1177,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               :table-for="tableFor"
               :order="rowOrder"
               id-prefix="counted"
+              :spread-ids="spreadIds"
               @open="openRow"
               @force="force"
               @spread="openSpread"

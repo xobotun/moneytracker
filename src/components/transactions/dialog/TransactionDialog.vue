@@ -101,7 +101,7 @@ const emit = defineEmits<{
 }>()
 
 const dialog = useTransactionDialog(toRef(props, 'target'), toRef(props, 'listAccountId'))
-const { draft, resolved, stored, loadError, saving, saveError } = dialog
+const { draft, resolved, stored, loadError, saving, saveError, spreadNote } = dialog
 
 /** The line of the import's review the dialog edits; null for a transaction. */
 const importLine = computed<ImportDialogLine | null>(() =>
@@ -849,6 +849,16 @@ defineExpose({ hasChanges, askDiscard: requestClose })
           @join="join(shownOffer)"
           @dismiss="dismissOffer(shownOffer)"
         />
+        <!-- A changed amount of a spread purchase: the moves keep the old one (PILE-08.9). -->
+        <div role="status" aria-live="polite">
+          <p
+            v-if="spreadNote"
+            data-spread-note
+            class="mb-2 text-sm text-amber-700 dark:text-amber-400"
+          >
+            {{ spreadNote }}
+          </p>
+        </div>
         <div aria-live="polite">
           <p
             v-if="shownBlock"

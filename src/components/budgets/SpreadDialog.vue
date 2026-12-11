@@ -26,7 +26,9 @@ import { sharePeriods, spreadError, spreadPrefill, spreadPurchase, spreadRemaind
  * "Spread over periods…" (design §9): spreads the purchase `row` counts in
  * budget `budgetId` over this period and later ones, one share per period
  * (the first is this period's own). Saving writes a move from each later
- * period into this one (`store.spread`).
+ * period into this one (`store.spread`). For a purchase that already has a spread
+ * here it opens as "Redo the spread", prefilled for the current amount, and
+ * Save replaces the old moves with the new ones; Cancel changes nothing.
  */
 const props = defineProps<{ budgetId: ShortId; row: CountedRow }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -42,6 +44,13 @@ const decimals = computed(() => usualDecimals(currency.value))
 const purchase = computed(() => spreadPurchase(props.row))
 const transaction = computed(
   () => store.transactions.find((t) => t.id === props.row.transaction_id) ?? null,
+)
+/** The purchase's live spread in this budget: when there is one, saving redoes it (PILE-08.9). */
+const earlier = computed(() => store.spreadMovesOf(props.budgetId, props.row.transaction_id))
+const redo = computed(() => earlier.value.length > 0)
+/** What the earlier spread moved into this period, in the budget's currency: the room it made is not the budget's own. */
+const alreadyBorrowed = computed(() =>
+  earlier.value.reduce((sum, m) => sum + m.amount.value / 10 ** m.amount.scale, 0),
 )
 
 const { today, now, deviceZone, tableFor } = useRowSupport(() =>
@@ -83,7 +92,7 @@ watch(
   (open) => {
     if (!open) return
     const v = view.value
-    offered.value = v && blocked.value === null ? spreadPrefill(v, props.row).map(shareText) : []
+    offered.value = v && blocked.value === null ? spreadPrefill(v, props.row, alreadyBorrowed.value).map(shareText) : []
     texts.value = [...offered.value]
     typed.value = offered.value.map(() => false)
     attempted.value = false
@@ -246,6 +255,7 @@ async function save() {
       props.budgetId,
       t,
       parsed.value.map((p) => p.amount ?? 0),
+      redo.value,
     )
     emit('saved')
     visible.value = false
@@ -261,7 +271,7 @@ async function save() {
   <Dialog
     :visible="visible"
     modal
-    header="Spread over periods"
+    :header="redo ? 'Redo the spread' : 'Spread over periods'"
     :draggable="false"
     class="w-[46rem] max-w-[calc(100vw-2rem)]"
     @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"

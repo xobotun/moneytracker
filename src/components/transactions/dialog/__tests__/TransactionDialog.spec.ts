@@ -24,7 +24,7 @@ import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
-import type { UUID } from '@/db/uuid'
+import { newId, type UUID } from '@/db/uuid'
 import { deviceZone, formatDayHeader, setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import { useLayoutStore } from '@/stores/layout'
@@ -1661,6 +1661,87 @@ describe('TransactionDialog on the PC', () => {
     expect(events.close).toBe(1)
     const row = (await transactionsRepo.findById(saved.id))!
     expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
+  })
+
+  // --- A spread purchase (PILE-08.9) ------------------------------------------------------------
+
+  const spreadNote = () => document.querySelector('[data-spread-note]')
+
+  /** An expense of 100.00 spread in a budget "Furniture", the move written straight into the table. */
+  async function spreadPurchase() {
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(10000),
+      amount__to: eur(10000),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: eur(10000) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    const now = new Date().toISOString()
+    await db.run(
+      'INSERT INTO budgets (id, name, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?)',
+      ['bgt000000001', 'Furniture', now, now],
+    )
+    await db.run(
+      `INSERT INTO budget_moves (id, made_on, budget_id__from, period_date__from, budget_id__to,
+         period_date__to, amount_value, amount_scale, amount_currency, spread_of,
+         created_at_utc, updated_at_utc)
+       VALUES (?, '2026-10-30', 'bgt000000001', '2026-11-16', 'bgt000000001', '2026-10-30',
+         5000, 2, 'EUR', ?, ?, ?)`,
+      [newId(), saved.id, now, now],
+    )
+    await open({ mode: 'edit', id: saved.id })
+    return saved
+  }
+
+  it('PILE-08.9 changing the amount of a spread purchase notes that the spread no longer fits, and Save stays enabled', async () => {
+    await spreadPurchase()
+    expect(spreadNote()).toBeNull()
+    // The amount is committed when the field is left, as for every other rule of the dialog.
+    await typeInto('transaction-amount', '120')
+    await focus('transaction-note')
+    expect(spreadNote()?.textContent?.trim()).toBe(
+      "This purchase is spread over later periods of Furniture. After this change the spread no longer fits: use Redo the spread on its row on Furniture's page.",
+    )
+    expect(button('Save').disabled).toBe(false)
+    // Typing the saved amount back takes the note away.
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '100.00')
+    await focus('transaction-note')
+    expect(spreadNote()).toBeNull()
+  })
+
+  it('PILE-08.9 a change of note or category of a spread purchase gives no note', async () => {
+    await spreadPurchase()
+    await typeInto('transaction-note', 'a sofa')
+    expect(spreadNote()).toBeNull()
+    await pick('transaction-category', 'Drugstore')
+    expect(spreadNote()).toBeNull()
+  })
+
+  it('PILE-08.9 changing the amount of a purchase that was never spread gives no note', async () => {
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(10000),
+      amount__to: eur(10000),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: eur(10000) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    await typeInto('transaction-amount', '120')
+    await focus('transaction-note')
+    expect(spreadNote()).toBeNull()
   })
 
   // --- When (§6.6) ------------------------------------------------------------------------------
