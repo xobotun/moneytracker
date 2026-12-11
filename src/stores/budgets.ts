@@ -18,6 +18,7 @@ import { countingDate } from '@/aggregation/amounts'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import {
+  arrangementsAsApplied,
   countingSettings,
   createBudgetEngine,
   definitionsAsApplied,
@@ -1188,6 +1189,39 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return `The next period starts with the salary expected on ${d(next)}, on or before this budget's start on ${d(start)}. ${instead}`
   }
 
+  /**
+   * Why "this period only" is refused for `period`, a period of the budget
+   * `id` that a restart started (the whole period's or the budget's own),
+   * when the next period starts on an expected payday whose salary is
+   * awaited and a change of the budget is saved for that payday
+   * (PERIOD-13.5, the manager's ruling on the A2 review, round 2): a salary
+   * that came before the restart would move that change before this period,
+   * and the one-period change, which ends where that change starts, would
+   * never end. "From this period on" stays offered. Null when it is not.
+   */
+  function paydayChangeWaiting(
+    id: ShortId,
+    periodId: ShortId,
+    period: PeriodRange,
+    next: string,
+    versions: readonly FollowingVersion<BudgetSettings | null>[],
+    s: EngineSnapshot,
+  ): string | null {
+    const restarted = s.periodStarts.some(
+      (p) =>
+        p.deleted_at_utc === null &&
+        p.period_id === periodId &&
+        (p.budget_id === null || p.budget_id === id) &&
+        p.date === period.start,
+    )
+    if (!restarted || period.start >= next) return null
+    if (!versions.some((v) => v.from === next && v.follows === true)) return null
+    const after = enginePeriodsOf(s, id, next, next)[0]
+    if (after === undefined || after.start !== next || !after.estimated) return null
+    const d = (day: string) => formatShortDate(day, today.value)
+    return `The next period starts with the salary expected on ${d(next)}, which a change is saved for, after this period's restart on ${d(period.start)}. A salary that came before the restart would leave a change for this period only with no end. Save it from this period on instead.`
+  }
+
   /** The named period the budget counts on in `period` (its settings on its first day); on `s`. */
   function periodIdIn(
     id: ShortId,
@@ -1402,7 +1436,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (scope !== 'all_history' && shown.start < first.from) {
       return { refused: "That period is before the budget's start." }
     }
-    const nextStart = nextDay(shown, periodIdIn(id, shown, s), id, s)
+    const periodId = periodIdIn(id, shown, s)
+    const nextStart = nextDay(shown, periodId, id, s)
     if (scope === 'from_next' || scope === 'this_only') {
       if (nextStart === null) return { refused: NO_NEXT_PERIOD }
       const tooEarly = nextBeforeStart(
@@ -1411,6 +1446,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
         'Save it from this period on instead.',
       )
       if (tooEarly !== null) return { refused: tooEarly }
+    }
+    if (scope === 'this_only' && periodId !== null && nextStart !== null) {
+      const waiting = paydayChangeWaiting(id, periodId, shown, nextStart, versions, s)
+      if (waiting !== null) return { refused: waiting }
     }
     // "From today on" (`fromChangeDay` moved the start): today is a literal day.
     return { versions, shown, nextStart, fromToday: shown.start !== period.start }
@@ -2002,7 +2041,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
         ? s.budgetVersions.reduce((a, v) => (v.from < a ? v.from : a), shown.start)
         : shown.start
     const nextStart = nextDay(shown, periodId, null, s)
-    const stored = s.arrangements.map((a) => ({ from: a.from, value: a.arrangement }))
+    // As they apply: one saved for an expected payday is on the salary's day once it came, so an
+    // edit from a later day leaves the days before it as they were (PERIOD-13.5).
+    const applied = arrangementsAsApplied(s)
+    const stored = applied.map((a) => ({ from: a.from, value: a.value }))
     const next = changed(
       reachingBack(stored, earliest, EMPTY_ARRANGEMENT),
       change,
@@ -2015,7 +2057,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     // the start) names today, a literal day, whatever was saved on it. Any other day keeps the
     // period it was saved with, else follows `periodId`'s starts when this change names it (L2).
     const literal = shown.start !== period.start ? shown.start : null
-    const saved = new Map(s.arrangements.map((a) => [a.from, a.period_id]))
+    const saved = new Map(applied.map((a) => [a.from, a.period_id]))
     const named = new Set([shown.start, nextStart])
     return next.map((v) => ({
       ...v,

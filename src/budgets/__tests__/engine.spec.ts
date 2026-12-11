@@ -1427,6 +1427,48 @@ describe('the budget engine', () => {
       expect(periodsAt({ ...stored, periodVersions: rewritten })).toEqual(periodsAt(stored))
     })
 
+    // A2 review round 2, M2: after a restart on the payday itself, the change saved for it stays
+    // on the salary's day unless a save already wrote one there; a budget's own start on the
+    // salary's day, or a change dated on that day, is not such a write.
+    it('PERIOD-13.5 a restart on the payday keeps 400 € from 20 Nov on a budget that starts on 20 Nov', () => {
+      const restartOnPayday = [whole('2026-11-25')]
+      const startsOn20 = [
+        version('food', '2026-11-20', PAYDAY_FOOD),
+        version('food', '2026-11-25', { ...PAYDAY_FOOD, limit: EUR(400) }, true),
+      ]
+      expect(run(startsOn20, '2026-11-20', restartOnPayday)).toEqual([
+        ['2026-11-20', '2026-11-24', EUR(400), 400, 50],
+        ['2026-11-25', '2026-12-24', EUR(400), 400, 30],
+      ])
+      const paceOff = { ...PAYDAY_FOOD, pace: 'off' as const }
+      const changedOn20 = [
+        was,
+        version('food', '2026-11-20', paceOff),
+        version('food', '2026-11-25', { ...paceOff, limit: EUR(400) }, true),
+      ]
+      expect(run(changedOn20, '2026-11-20', restartOnPayday)).toEqual([
+        OCTOBER,
+        ['2026-11-20', '2026-11-24', EUR(400), 400, 50],
+        ['2026-11-25', '2026-12-24', EUR(400), 400, 30],
+      ])
+    })
+
+    // A2 review round 2, M3: only what an early salary moved ranks by its landing day. Two changes
+    // dated inside one calendar month both land on its start (PERIOD-13.1); the one saved for the
+    // later day wins there, as before.
+    it('PERIOD-13.1 PERIOD-13.5 two changes dated early in a month land on its start, the later-dated one winning', () => {
+      const shown = compute({
+        budgets: [budget('food')],
+        budgetVersions: [
+          version('food', '2026-10-01', FOOD),
+          version('food', '2026-11-02', { ...FOOD, limit: EUR(800) }),
+          version('food', '2026-11-03', { ...FOOD, limit: EUR(900) }),
+        ],
+      })
+      expect(shownOf(shown, 'food').period.start).toBe('2026-11-01')
+      expect(shownOf(shown, 'food').settings.limit).toEqual(EUR(900))
+    })
+
     it('PERIOD-13.5 an unarchive and a switch saved "from the next period" start on 20 Nov after a restart on 26 Nov', () => {
       const periodsWith = (versions: BudgetVersion[]) => {
         const v = view(

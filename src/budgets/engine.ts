@@ -35,7 +35,7 @@ import {
   type LedgerResult,
 } from './piles'
 import type { Placement, PolicyCandidate } from './policy'
-import type { FollowingVersion, VersionInput } from './repository'
+import type { ArrangementVersionInput, FollowingVersion, VersionInput } from './repository'
 import { suggestLimit } from './suggestions'
 import type {
   Arrangement,
@@ -298,19 +298,71 @@ function arrangementsOf(
   rows: readonly ArrangementVersion[],
   inputs: PeriodInputs,
 ): VersionInput<Arrangement>[] {
+  return latestSaved(
+    placedArrangements(rows, inputs, false).map((p) => ({
+      from: p.from,
+      version: { from: p.row.from, value: p.row.arrangement },
+    })),
+  )
+}
+
+/**
+ * The live page orders, oldest first, each on the day it applies from
+ * (`arrangementsOf`). One that an early salary moved from its payday back to
+ * the salary's day goes back no further than the latest page order saved for
+ * a day between them (PERIOD-13.5, A2 review round 2): an edit "from this
+ * period on" made after a restart while the salary was not entered keeps the
+ * days before it on the order they had. `forWriting` keeps a day on its own
+ * while the start it follows is an estimate or a manual start decides it, as
+ * `effectiveDefinitions` does, so a list written back keeps following.
+ */
+function placedArrangements(
+  rows: readonly ArrangementVersion[],
+  inputs: PeriodInputs,
+  forWriting: boolean,
+): { from: string; row: ArrangementVersion }[] {
   const sorted = live(rows).sort(byFrom)
   const first = sorted[0]?.from ?? ''
   const ctxFor = contextsFor(inputs, null)
+  return sorted.map((row) => {
+    const stays = { from: row.from, row }
+    if (row.period_id === null || !inputs.definitions.has(row.period_id)) return stays
+    const ctx = ctxFor(row.period_id)
+    const followed = followedStart(ctx, row.from)
+    if (followed === null || followed.day <= first) return stays
+    if (
+      forWriting &&
+      (followed.estimated ||
+        followedStart(withoutManualStarts(ctx), row.from)?.day !== followed.day)
+    ) {
+      return stays
+    }
+    let from = followed.day
+    if (from < row.from && earlySalaryStart(ctx, row.from) === from) {
+      for (const other of sorted) if (other.from >= from && other.from < row.from) from = other.from
+    }
+    return { from, row }
+  })
+}
+
+/**
+ * The page orders as an edit starts from them (`arrange`): each on the day it
+ * applies from, with the period it was saved for, as `arrangementsOf` places
+ * them for writing: one saved for an expected payday is on the salary's day
+ * once it came, so an edit "from this period on" after a restart changes
+ * what applies from its own day only (PERIOD-13.5), as an edit of a budget's
+ * settings (`effectiveVersions`) or of a definition (`definitionsAsApplied`)
+ * does.
+ */
+export function arrangementsAsApplied(s: EngineSnapshot): ArrangementVersionInput[] {
+  const inputs = snapshotInputs(s, budgetVersionsOf(s.budgetVersions))
+  const placed = placedArrangements(s.arrangements, inputs, true)
   return latestSaved(
-    sorted.map((a) => {
-      const version = { from: a.from, value: a.arrangement }
-      if (a.period_id === null || !inputs.definitions.has(a.period_id)) {
-        return { from: a.from, version }
-      }
-      const followed = followedStart(ctxFor(a.period_id), a.from)
-      return { from: followed !== null && followed.day > first ? followed.day : a.from, version }
-    }),
-  )
+    placed.map((p, i) => ({ from: p.from, version: { from: p.row.from, value: i } })),
+  ).map(({ from, value }) => {
+    const row = placed[value]!.row
+    return { from, value: row.arrangement, period_id: row.period_id }
+  })
 }
 
 const pairKey = (budgetId: ShortId, transactionId: UUID) => `${budgetId}|${transactionId}`
@@ -631,7 +683,9 @@ function effectiveVersionsOf(
       open = entered
     })
     const own = budgetSpans(latestSaved(placed.filter((p) => p.span)))
-    const savedOn = new Set(list.map((v) => v.from))
+    // The days a save wrote a version saved as a period's start on (a payday's change written back
+    // on the salary's day is one); a budget's first day or a change dated on a day is not.
+    const savedOn = new Set(list.filter((v) => v.follows === true).map((v) => v.from))
     const landed = placed.flatMap((p) => {
       if (p.span) return [{ from: p.from, version: p.version, moved: false, fixed: true }]
       const v = p.version
