@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import Card from 'primevue/card'
 import PageTitle from '@/components/PageTitle.vue'
 import Select from 'primevue/select'
@@ -11,8 +11,11 @@ import RadioButton from 'primevue/radiobutton'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
+import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
+import { zoneName } from '@/format/zoneName'
+import { useTimeSettingsStore } from '@/stores/timeSettings'
 import { useSettingsOptions } from './useSettingsOptions'
 import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
 import { readAgainAfterSync } from '@/syncRefresh'
@@ -77,6 +80,17 @@ const sync = useSyncSettings({
 })
 const backendAvailable = sync.backendAvailable
 
+// Every sync that ends, also one whose upload failed after it seeded a home zone (TZ-16.5), reads
+// the home zone again: the seed is in this device's database whether or not it reached the remote.
+const timeSettings = useTimeSettingsStore()
+watch(sync.syncing, (now, before) => {
+  if (before && !now) {
+    timeSettings
+      .hydrate()
+      .catch((e: unknown) => console.warn('Could not read the home time zone again.', e))
+  }
+})
+
 // The provider field saved last: when the browser refuses the save, the
 // message shows right under that field (SYNC-01.11), in view on a phone too.
 const lastProviderField = ref<string | null>(null)
@@ -93,6 +107,17 @@ const SYNC_DECISION_LABELS: Record<string, string> = {
   none: 'already in sync, nothing to do',
   'upload-local': 'uploaded local changes',
   merge: 'merged remote changes and uploaded',
+}
+
+/**
+ * What the last sync did, after "Synced at {time}:". In sync yet uploaded: neither side held a
+ * home time zone, so this device's was set and sent (TZ-16.5).
+ */
+function syncedLabel(outcome: { decision: string; uploaded: boolean }): string {
+  if (outcome.decision === 'none' && outcome.uploaded) {
+    return `set the home time zone to this device's (${zoneName(timeSettings.effectiveHomeZone)}) and uploaded it`
+  }
+  return SYNC_DECISION_LABELS[outcome.decision] ?? outcome.decision
 }
 
 // Show a short hash (first 8 chars) inline, full value as a tooltip via `title`.
@@ -308,6 +333,7 @@ async function onValidateS3(): Promise<void> {
       </Divider>
       <div class="flex flex-col gap-4">
         <BaseCurrencySetting />
+        <HomeZoneSetting />
         <div class="flex flex-col gap-1">
           <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
             <label for="hide-amounts">Hide amounts</label>
@@ -525,10 +551,7 @@ async function onValidateS3(): Promise<void> {
             class="text-sm"
           >
             Synced at {{ formatInstant(sync.lastSyncOutcome.value.atUtc) }}:
-            {{
-              SYNC_DECISION_LABELS[sync.lastSyncOutcome.value.decision] ??
-              sync.lastSyncOutcome.value.decision
-            }}.
+            {{ syncedLabel(sync.lastSyncOutcome.value) }}.
             <template v-if="sync.lastSyncOutcome.value.conflicts > 0">
               {{ sync.lastSyncOutcome.value.conflicts }} conflicting
               {{ sync.lastSyncOutcome.value.conflicts === 1 ? 'row was' : 'rows were' }}

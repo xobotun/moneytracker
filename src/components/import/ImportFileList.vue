@@ -2,14 +2,15 @@
 import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import Select from 'primevue/select'
-import type { UUID } from '@/db/uuid'
+import ZonePicker from '@/components/ZonePicker.vue'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
 import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
+import { ZONE_SOURCE_WORDS } from './waitWords'
 
 /**
- * The files in review (board 2): each one's format, what it brought, its zone (`zone_note`), its
+ * The files in review (board 2): each one's format, what it brought, a CSV's zone (`zone_note`,
+ * then the zone picker, which changes it through `setZone`: the file is keyed again), its
  * read error (`error`, on screen only: it may quote the statement, so it is never logged, stored or
  * sent), the pocket statements it lacks (`missing_pockets`, with Add files: `addFiles`, on which the
  * page opens its file picker and stages what is chosen), Download and Remove (`ImportFileActions`).
@@ -19,19 +20,6 @@ const props = defineProps<{ files: readonly StagedFileView[] }>()
 defineEmits<{ addFiles: [] }>()
 
 const store = useImportStore()
-
-// Intl.supportedValuesOf is ES2022, above the ES2020 lib the app is checked against (as in
-// src/format/currency.ts).
-const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }
-
-/**
- * The zones the picker offers: the file's own and the device's always (where `Intl` cannot list
- * zones, they are all there is), then every zone `Intl` knows.
- */
-function zonesFor(file: StagedFileView): string[] {
-  const device = new Intl.DateTimeFormat().resolvedOptions().timeZone
-  return [...new Set([file.zone, device, ...(intl.supportedValuesOf?.('timeZone') ?? [])])]
-}
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 
@@ -146,12 +134,11 @@ const left = computed(() => {
 
 // --- the zone a file's times are read in -----------------------------------------------------------
 
-const changing = ref<UUID | null>(null)
 const zoneFailure = ref<string | null>(null)
 
-async function chooseZone(file: StagedFileView, zone: string | null): Promise<void> {
-  changing.value = null
-  if (zone === null || zone === file.zone) return
+/** A zone picked for a file: its times are read there from now on (TZ-11.3); its own changes nothing. */
+async function chooseZone(file: StagedFileView, zone: string): Promise<void> {
+  if (zone === file.zone) return
   zoneFailure.value = null
   try {
     await store.setZone(file.id, zone)
@@ -197,36 +184,16 @@ async function chooseZone(file: StagedFileView, zone: string | null): Promise<vo
             v-if="file.format === 'revolut-csv'"
             class="text-gray-500 dark:text-gray-400 mt-1 flex flex-wrap items-center gap-2 text-sm"
           >
-            <template v-if="changing === file.id">
-              <Select
-                :model-value="file.zone"
-                :options="zonesFor(file)"
-                filter
-                size="small"
-                :aria-label="`Time zone of ${file.name}`"
-                @update:model-value="chooseZone(file, $event)"
-              />
-              <Button
-                label="Cancel"
-                size="small"
-                text
-                severity="secondary"
-                @click="changing = null"
-              />
-            </template>
-            <template v-else>
-              <span data-testid="zone-line">{{
-                file.zone_note ?? `Times are read as ${file.zone} time.`
-              }}</span>
-              <Button
-                label="Change"
-                :aria-label="`Change the time zone of ${file.name}`"
-                size="small"
-                outlined
-                severity="secondary"
-                @click="changing = file.id"
-              />
-            </template>
+            <span data-testid="zone-line">{{ file.zone_note ?? 'Times are read as' }}</span>
+            <ZonePicker
+              :model-value="file.zone"
+              :label="`Time zone of ${file.name}`"
+              :also="[file.zone]"
+              :derived="file.zone_source !== 'typed'"
+              :source="ZONE_SOURCE_WORDS[file.zone_source]"
+              size="small"
+              @update:model-value="chooseZone(file, $event)"
+            />
           </div>
         </div>
         <ImportFileActions :id="file.id" :name="file.name" />

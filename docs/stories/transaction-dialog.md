@@ -314,7 +314,7 @@ Where: the transaction dialog's Journey field and join offer; the switch on the 
   Source: TASKS Done "Archive" (a picker that already holds one shows "<name> (archived)" and "(deleted)"); TASKS To Do "Transaction dialog" follow-ups (Fit: long journey names wrap the join offer). app (2026-12-10): `src/transactions/tagPicking.ts`; `src/transactions/draft.ts:231-283`.
 
 ## TXN-10 Set the date, time and zone
-The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed. "No exact time" is a checkbox beside the time (what it stores: TZ-13.1) and "Accounted for another day" sits behind a button of that name (what it stores: TZ-06.1); the zone of a new or edited transaction is TZ-01.1 and TZ-03.1.
+The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed. "No exact time" is a checkbox beside the time (what it stores: TZ-13.1) and "Accounted for another day" sits behind a button of that name (what it stores: TZ-06.1); the zone of a new or edited transaction is TZ-01.1 and TZ-03.1, and the When field's zone picker TXN-10.12 to TXN-10.14.
 Where: the transaction dialog's When field (phone and PC); which day and zone a moment counts in is TZ's
 
 - **TXN-10.1** (screen) In a new transaction the date and time start as the moment the dialog opened, shown faint as "now", and typing either makes the moment typed; the moment saved while it is untyped is the moment the dialog opened.
@@ -335,9 +335,18 @@ Where: the transaction dialog's When field (phone and PC); which day and zone a 
 - **TXN-10.10** (screen) The phone's When chip reads "Now, 14:32" while derived, otherwise "Today, 14:32" or "24 Oct, 19:05".
   Example: a typed 19:05 on 24 Oct shows "24 Oct, 19:05" when the day is not today.
   Source: plan Task 16 (chip texts, the plan's call).
-- **TXN-10.11** (data) The zone is fixed when the dialog opens (`openedAt`) and saved as it was then; a later change of the device's zone is not followed.
-  Example: Opened in Berlin, saved after landing in Tbilisi with "now" untouched: the zone saved is Berlin's.
-  Source: design §6.6 (the zone is the phone's), plan Task 7 (the opening moment); TZ owns zone rules. app (2026-12-10): `src/transactions/draft.ts:200-228,646-654`; `src/views/useTransactionDialog.ts:329`.
+- **TXN-10.11** (data) The zone starts as the device's when the dialog opens (`openedAt`) and is saved as it was then, unless another is picked in the When field (TXN-10.12); a later change of the device's zone is not followed.
+  Example: Opened in Berlin, saved after landing in Tbilisi with "now" untouched: the zone saved is Berlin's. Had Tbilisi been picked, it would be Tbilisi's, at the same instant.
+  Source: design §6.6 (the zone is the phone's), plan Task 7 (the opening moment); TZ owns zone rules; stories-build-design §8.2. app (2026-12-11): `src/transactions/draft.ts:229` (`newDraft`), `:680-693` (the opening moment in the draft's zone); `src/views/useTransactionDialog.ts:329`.
+- **TXN-10.12** (screen) The When field has a zone picker, beside "No exact time", the one picker the correction form, the import's file list and Settings use too. Its list, in order: "This device's zone (<city>, UTC±h)"; the frequent zones (the 5 zones of the most transactions, the home zone and the device's zone always, and an import file's own zone first); every zone the browser knows, by its city and its offset now; then "UTC−12" to "UTC+14". Its search finds a city, a region or an offset ("+3", "UTC+3", "-3"). Closed, it names the zone with the offset of the time shown: "Tbilisi time (UTC+4)". Escape on it, closed, closes the dialog; with its list open, the list closes first (APP-08.5).
+  Example: typing "tbil" finds "Tbilisi (UTC+4)"; "Asia" finds Tokyo; "+3" finds "UTC+3" and "Moscow (UTC+3)" but not "UTC+13".
+  Source: Pavel, 2026-12-10 (decisions record, TZ-01.5: "With a location (like Europe/Moscow), and with the most frequently used locations on top of the select. Or with a manual override like "UTC+3", with no location specified."); stories-build-design §8.2 ("Options, in order"); app (2026-12-11): `src/components/ZonePicker.vue:134`; `src/db/repositories/TransactionsRepository.ts:769` (`zoneCounts`).
+- **TXN-10.13** (screen) A new transaction's zone is the device's, drawn faint with "This device's zone" on hover; picking another makes it typed, and picking "This device's zone" again makes it derived. There is no reset Button. A zone picked counts as something typed: closing then asks "Discard your changes?".
+  Example: a new expense opened in Berlin shows "Berlin time (UTC+1)" faint; Tbilisi picked, it reads "Tbilisi time (UTC+4)" in normal text, and Close asks before it goes.
+  Source: stories-build-design §8.2 ("Defaults"); Pavel, 2026-11-03 (no reset Buttons in the dialog, CLAUDE.md "Derived values look derived"); app (2026-12-11): `src/transactions/draft.ts:690` (the resolved zone); `src/components/transactions/dialog/WhenField.vue:196`.
+- **TXN-10.14** (data) A whole-hour offset is picked as "UTC−12" to "UTC+14" and stored as the IANA zone `Etc/GMT∓h`, whose sign IANA inverts ("UTC+3" is `Etc/GMT-3`; UTC itself is stored as `UTC`). Everywhere the app names it, it reads "UTC+3": the picker's list and its closed field ("UTC+3 time"), the import's file list and its time hint, never "GMT-3".
+  Example: a purchase on a train in "UTC+3" is stored with the zone `Etc/GMT-3` at +03:00 and opens again with "UTC+3 time" in its zone picker.
+  Source: stories-build-design §8.2 ("Checked for `Etc/GMT-3`"); part 2 plan Review Focus 5; app (2026-12-11): `src/format/zoneName.ts:72` (`zoneName`), `:88` (`etcZoneOf`).
 
 ## TXN-11 Save, and be told what is missing
 The user presses Save and either the row is written or he is told, at the field, what is missing.
@@ -384,9 +393,9 @@ Where: the transaction dialog in edit mode (phone and PC)
 - **TXN-12.3** (data) Saving an edit writes only the fields that differ from what was saved (amounts compared by value, scale and currency; a date equal to the saved one is left out); with nothing different nothing is written.
   Example: opening a saved row and pressing Save without a change writes no fields; changing only the note writes only the note.
   Source: plan Task 7 (`toPatch`); design §5.
-- **TXN-12.4** (data) Editing keeps the saved position coordinates, the saved zone and the saved auto note; none of them has a field in the dialog (the zone is named, TZ-03.1).
-  Example: an expense saved with coordinates keeps them when only its category is changed.
-  Source: design §6.7; plan Task 7 (`toPatch` keeps the zone).
+- **TXN-12.4** (data) Editing keeps the saved position coordinates, the saved zone and the saved auto note; the coordinates and the auto note have no field in the dialog, and the zone changes only when another is picked in its field (TZ-03.1, TZ-03.2, TXN-10.12).
+  Example: an expense saved with coordinates keeps them when only its category is changed; its zone stays the saved one unless another is picked.
+  Source: design §6.7; plan Task 7 (`toPatch` keeps the zone); stories-build-design §8.2.
 - **TXN-12.5** (screen) An archived account the row already has shows as "<name> (archived)"; a deleted or archived tag the row refers to stays held in its picker with its marker, so reopening shows what was saved.
   Example: a row on the archived "Old card" opens with "Old card (archived)"; changing another field keeps the account.
   Source: design §6.3; plan Task 18; TASKS Done "Archive" (heldOption).

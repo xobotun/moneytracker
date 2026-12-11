@@ -100,6 +100,16 @@ describe('the time settings store', () => {
     expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Asia/Tbilisi', seeded: false })
   })
 
+  it('TZ-16.4 setHomeZone stores the canonical name, not the spelling it was given', async () => {
+    const store = useTimeSettingsStore()
+    await store.setHomeZone('asia/tokyo')
+    expect(store.homeZone).toBe('Asia/Tokyo')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Asia/Tokyo', seeded: false })
+    // "UTC+3" from the picker stays as IANA spells it.
+    await store.setHomeZone('Etc/GMT-3')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT-3', seeded: false })
+  })
+
   it('TZ-16.1 refuses a zone Intl cannot use and changes nothing', async () => {
     const store = useTimeSettingsStore()
     await store.setHomeZone('Asia/Tbilisi')

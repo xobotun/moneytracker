@@ -1521,8 +1521,9 @@ describe('TransactionDialog on the PC', () => {
       'transaction-category',
       'transaction-date',
       'transaction-time',
-      // "No exact time", beside the time.
+      // "No exact time", beside the time, then the zone.
       'transaction-date-only',
+      'transaction-date-zone',
       'transaction-place',
       'transaction-journey',
       'transaction-tags',
@@ -1540,8 +1541,9 @@ describe('TransactionDialog on the PC', () => {
       'transaction-category',
       'transaction-date',
       'transaction-time',
-      // "No exact time", beside the time.
+      // "No exact time", beside the time, then the zone.
       'transaction-date-only',
+      'transaction-date-zone',
       'transaction-place',
       'transaction-tags',
       'transaction-note',
@@ -1875,7 +1877,9 @@ describe('TransactionDialog on the PC', () => {
 
     expect(input('transaction-date').value).toBe('2026-10-30')
     expect(input('transaction-time').value).toBe('09:12')
-    expect(pageText()).toContain(`${words}, kept as saved`)
+    // The zone picker names it; the note "kept as saved" is gone (stories-build design §8.2).
+    expect(pageText()).toContain(words)
+    expect(pageText()).not.toContain('kept as saved')
     expect(input('transaction-override').value).toBe('2026-11-01')
     expect(dialog.value!.hasChanges).toBe(false)
 
@@ -1912,17 +1916,13 @@ describe('TransactionDialog on the PC', () => {
       null,
     )
     await open({ mode: 'edit', id: saved.id })
-    // A device in Berlin has no zone to name; any other names the row's.
-    const named = (offset: string) =>
-      deviceZone() === 'Europe/Berlin' ? '' : `Berlin time (${offset}), kept as saved`
-    expect(pageText()).toContain(named('UTC+2'))
-    // In Berlin the row's zone is the device's: no note at all.
-    expect(pageText().includes('kept as saved')).toBe(deviceZone() !== 'Europe/Berlin')
+    // The zone picker names the row's zone, on any device, with the offset of the time shown.
+    expect(pageText()).toContain('Berlin time (UTC+2)')
 
     await focus('transaction-date')
     await typeInto('transaction-date', '2026-10-26')
     await focus('transaction-note')
-    expect(pageText()).toContain(named('UTC+1'))
+    expect(pageText()).toContain('Berlin time (UTC+1)')
     button('Save').click()
     await settle()
 
@@ -2010,7 +2010,7 @@ describe('TransactionDialog on the PC', () => {
       expect(title().nextElementSibling?.textContent?.trim()).toBe(savedAt)
       const header = dialogEl().querySelector('.p-dialog-header')!
       expect(header.contains(button('Transfer'))).toBe(true)
-      expect(pageText()).toContain(`${words}, kept as saved`)
+      expect(pageText()).toContain(words)
 
       // Every value as typed: nothing faint, nothing to reset, no position or rate asked for.
       expect(input('transaction-amount').value).toBe('200.00')

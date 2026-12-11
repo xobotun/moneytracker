@@ -46,11 +46,15 @@ export const useTimeSettingsStore = defineStore('timeSettings', () => {
     }
   }
 
-  /** Stores `zone` as a pick; throws, changing nothing, when `Intl` cannot use it. */
+  /**
+   * Stores `zone` as a pick, by the name `Intl` gives it back as ("asia/tokyo" is stored as
+   * "Asia/Tokyo"); throws, changing nothing, when `Intl` cannot use it.
+   */
   async function setHomeZone(zone: string): Promise<void> {
     if (!isUsableZone(zone)) throw new Error(`"${zone}" is not a time zone this device can use.`)
-    await getSyncedSettingsRepository().set(TimeKeys.homeZone, zone)
-    homeZone.value = zone
+    const canonical = new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone
+    await getSyncedSettingsRepository().set(TimeKeys.homeZone, canonical)
+    homeZone.value = canonical
     seeded.value = false
   }
 

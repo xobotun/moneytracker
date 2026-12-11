@@ -1,4 +1,10 @@
-import { momentFromWall, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import {
+  momentAt,
+  momentFromWall,
+  momentFromWallSeconds,
+  wallOf,
+  type LocalMoment,
+} from '@/db/LocalMoment'
 import { sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { BalanceCorrectionPatch } from '@/db/repositories/BalanceCorrectionsRepository'
 import type { BalanceCorrection } from '@/db/types'
@@ -12,36 +18,59 @@ export interface CorrectionForm {
   balance: MoneyAmount | null
   /** The day and time typed; null while the derived moment shows (now, or the saved one). */
   when: { day: string; time: string } | null
+  /** The zone picked; null while it is the saved one (an edit) or the device's (a new correction). */
+  zone: string | null
   note: string
 }
 
 /** What the dialog opens with for a new correction: nothing typed, the moment now. */
 export function newCorrectionForm(): CorrectionForm {
-  return { balance: null, when: null, note: '' }
+  return { balance: null, when: null, zone: null, note: '' }
 }
 
 /** What the dialog opens with for a saved correction: its amount and note, its own moment. */
 export function correctionFormOf(c: BalanceCorrection): CorrectionForm {
-  return { balance: c.balance, when: null, note: c.note ?? '' }
+  return { balance: c.balance, when: null, zone: null, note: c.note ?? '' }
+}
+
+/** The zone the form starts in: the saved correction's, else the device's (the moment now's). */
+export function formZoneOf(base: { stored: LocalMoment | null; now: LocalMoment }): string {
+  return base.stored?.zone ?? base.now.zone
+}
+
+/** The form with `zone` picked; the zone it starts in is no pick (null: derived again). */
+export function pickFormZone(
+  form: CorrectionForm,
+  zone: string,
+  base: { stored: LocalMoment | null; now: LocalMoment },
+): CorrectionForm {
+  return { ...form, zone: zone === formZoneOf(base) ? null : zone }
 }
 
 /**
- * The moment Save writes. Typed: that day and time in the saved correction's zone (an edit keeps
- * its zone), else in the device's — the saved moment itself while its wall clock is what is typed,
- * so its seconds and offset stay. Not typed: the saved moment, or now, to the second (a count made
- * now comes after the rows typed to the minute before it).
+ * The moment Save writes, in the zone picked, else the saved correction's (an edit keeps its zone),
+ * else the device's. Typed: that day and time there. An edit's saved wall clock (not typed, or typed
+ * as it was) stays, to the second: the saved moment itself in its own zone, the same clock in a zone
+ * picked (stories-build design §8.2, ruling C4). A new correction not typed: now, to the second (a
+ * count made now comes after the rows typed to the minute before it), the same instant in a zone
+ * picked.
  */
 export function formMoment(
   form: CorrectionForm,
   base: { stored: LocalMoment | null; now: LocalMoment },
 ): LocalMoment {
-  if (form.when === null) return base.stored ?? base.now
-  const { day, time } = form.when
-  if (base.stored) {
-    const wall = wallOf(base.stored)
-    if (wall.day === day && wall.time === time) return base.stored
+  const zone = form.zone ?? formZoneOf(base)
+  const { stored, now } = base
+  if (stored) {
+    const wall = wallOf(stored)
+    if (form.when === null || (form.when.day === wall.day && form.when.time === wall.time)) {
+      if (zone === stored.zone) return stored
+      return momentFromWallSeconds(wall.day, stored.local.slice(11, 19), zone)
+    }
+  } else if (form.when === null) {
+    return zone === now.zone ? now : momentAt(new Date(now.local), zone)
   }
-  return momentFromWall(day, time, base.stored?.zone ?? base.now.zone)
+  return momentFromWall(form.when!.day, form.when!.time, zone)
 }
 
 /** Why Save is refused; null when it is not. */

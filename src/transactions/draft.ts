@@ -7,10 +7,24 @@
 // late can only fill what is still derived (decisions §2.3). A saved
 // transaction opens as an edit draft with every field typed, and an edit draft
 // derives nothing (§5). Pure and immutable: every edit returns a new draft.
-import { momentFromWall, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import {
+  momentAt,
+  momentFromWall,
+  momentFromWallSeconds,
+  wallOf,
+  type LocalMoment,
+} from '@/db/LocalMoment'
 import { moneyAmount, moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
 import { newShortId, type ShortId } from '@/db/shortId'
-import type { Account, CategoryPart, Tag, TagDetailValues, TagKind, Transaction } from '@/db/types'
+import type {
+  Account,
+  CategoryPart,
+  Tag,
+  TagDetailValues,
+  TagKind,
+  TimeSource,
+  Transaction,
+} from '@/db/types'
 import { DEFAULT_LOCATION_RADIUS_METRES, noDetails } from '@/db/repositories/TagDetailsRepository'
 import type { TagCreateInput } from '@/db/repositories/TagsRepository'
 import type {
@@ -21,6 +35,7 @@ import type {
 import { sameNumber } from '@/db/repositories/transactionRules'
 import { formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
+import { DEVICE_ZONE_WORDS } from '@/format/zoneName'
 import { emptySplit, recompute, typeTotal, type Side } from '@/money/split'
 import { effectiveCurrency } from '@/tags/journeys'
 import { newTagLook } from '@/tags/look'
@@ -79,7 +94,19 @@ export interface TransactionDraft {
    * before it was ticked, which shows again when unticked.
    */
   dateOnly: boolean
+  /**
+   * The zone the day and time are read in. A new draft starts in the device's zone (`openedAt`),
+   * derived; picking another makes it typed, and picking the device's zone again derived (no reset
+   * Button, Pavel 2026-11-03). An edit draft starts in the saved zone. What a pick does to the
+   * moment: `setZone`.
+   */
   zone: string
+  /**
+   * The saved time an edit draft opened with (`draftFromInput`): its moment and where it came from;
+   * null in a new draft. A `now`, `bank` or `receipt` time still shown as saved keeps its instant
+   * when another zone is picked (`setZone`, ruling C4).
+   */
+  savedAt: { at: LocalMoment; source: TimeSource | null } | null
   overrideDay: string | null
   position: { lat: number; lon: number } | null
   newTags: NewTag[]
@@ -163,6 +190,8 @@ export interface ResolvedDraft {
   place: Shown<ShortId | null>
   journey: Shown<ShortId | null>
   when: Shown<{ day: string; time: string }>
+  /** The zone: in a new draft derived ("This device's zone") until another is picked; typed in an edit. */
+  zone: Shown<string>
   /** What Save writes as transaction_at. */
   moment: LocalMoment
   /** The split's parts, notes and gap fixes, while the category is split. */
@@ -215,6 +244,7 @@ export function newDraft(kind: TransactionKind, openedAt: LocalMoment): Transact
     when: null,
     dateOnly: false,
     zone: openedAt.zone,
+    savedAt: null,
     overrideDay: null,
     position: null,
     newTags: [],
@@ -260,6 +290,7 @@ export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
     when: { value: wallOf(t.transaction_at) },
     dateOnly: t.transaction_at_source === 'date',
     zone: t.transaction_at.zone,
+    savedAt: { at: t.transaction_at, source: t.transaction_at_source ?? null },
     overrideDay: t.date_override === null ? null : wallOf(t.date_override).day,
     position:
       t.location_lat !== null && t.location_lon !== null
@@ -416,6 +447,20 @@ export function setDateOnly(
 ): TransactionDraft {
   if (on) return { ...d, dateOnly: true }
   return { ...d, dateOnly: false, when: { value: d.when?.value ?? shown } }
+}
+
+/**
+ * Picks the zone the day and time are read in (stories-build design §8.2, ruling C4). A time nobody
+ * typed keeps its instant, and the day and time shown follow the new zone: a new draft's "now" (the
+ * moment the dialog opened), and an edit's `now`, `bank` or `receipt` time while it shows as saved.
+ * A typed (or unknown) day and time keep their wall clock, and the instant moves; a date only keeps
+ * its day, at noon in the new zone.
+ */
+export function setZone(d: TransactionDraft, zone: string): TransactionDraft {
+  if (zone === d.zone) return d
+  const kept = d.savedAt && keptInstant(d, d.savedAt.at, d.savedAt.source)
+  if (!kept) return { ...d, zone }
+  return { ...d, zone, when: { value: wallOf(momentAt(instantOf(kept), zone)) } }
 }
 
 export function setOverride(d: TransactionDraft, day: string | null): TransactionDraft {
@@ -631,14 +676,21 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   }
   const twoCurrencies = currency.from !== currency.to
 
-  // When.
-  const now = wallOf(ctx.openedAt)
+  // When: the moment the dialog opened ("now") is that instant in the draft's zone.
+  const opened =
+    d.zone === ctx.openedAt.zone ? ctx.openedAt : momentAt(instantOf(ctx.openedAt), d.zone)
+  const now = wallOf(opened)
   const when = shown(derive, d.when, { value: now, source: 'now' }, now)
+  const kept = d.savedAt && keptInstant(d, d.savedAt.at, d.savedAt.source)
   const moment = d.dateOnly
     ? momentFromWall(when.value.day, DATE_ONLY_TIME, d.zone)
     : derive && d.when === null
-      ? ctx.openedAt
-      : momentFromWall(when.value.day, when.value.time, d.zone)
+      ? opened
+      : (kept ?? momentFromWall(when.value.day, when.value.time, d.zone))
+  const zone: Shown<string> =
+    derive && d.zone === ctx.openedAt.zone
+      ? { value: d.zone, typed: false, source: DEVICE_ZONE_WORDS }
+      : { value: d.zone, typed: true, source: null }
   const rateDay = rateDayOf(when.value.day, ctx.today)
 
   // Amounts. One currency: one amount, never through a rate. Two: an untyped side at the
@@ -716,6 +768,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     place,
     journey,
     when,
+    zone,
     moment,
     split,
     blocked: blockedBy(d, account, amount, currency, category.value, split),
@@ -779,7 +832,7 @@ export function hasChanges(
   r: ResolvedDraft,
   stored: Transaction | null,
 ): boolean {
-  if (d.mode === 'new' || stored === null) return typedAnything(d)
+  if (d.mode === 'new' || stored === null) return typedAnything(d) || r.zone.typed
   const { patch, complete } = editPatch(d, r, stored)
   return !complete || Object.keys(patch).length > 0
 }
@@ -834,8 +887,66 @@ function sameSaved(
   return sameWall(savedWall(d, r), wall)
 }
 
-/** Where a time the dialog writes came from: a date only, else typed. */
-const editedSource = (d: TransactionDraft) => (d.dateOnly ? 'date' : 'typed')
+/**
+ * Where a time the dialog writes came from: a date only, else typed. A wall clock changed by typing
+ * is `typed`; a zone pick keeps a `now`, `bank` or `receipt` time's instant and source, keeps a typed
+ * (or unknown) wall clock and stamps it `typed`, and keeps a date only's day and `date`
+ * (`editedTime`, ruling C4).
+ */
+const editedSource = (d: TransactionDraft): TimeSource => (d.dateOnly ? 'date' : 'typed')
+
+/** The times nobody typed, whose instant a zone pick keeps (ruling C4). */
+const KEEPS_INSTANT: ReadonlySet<TimeSource | null> = new Set<TimeSource | null>([
+  'now',
+  'bank',
+  'receipt',
+])
+
+const instantOf = (m: LocalMoment) => new Date(m.local)
+
+/**
+ * The saved instant as the draft's zone tells it, while the draft still shows it: a `now`, `bank`
+ * or `receipt` time whose day and time shown are that instant's in the draft's zone (none typed
+ * over it, no date only). Null otherwise: the day and time shown are then a wall clock.
+ */
+function keptInstant(
+  d: TransactionDraft,
+  saved: LocalMoment,
+  source: TimeSource | null,
+): LocalMoment | null {
+  if (d.dateOnly || d.when === null || !KEEPS_INSTANT.has(source)) return null
+  const there = momentAt(instantOf(saved), d.zone)
+  if (!sameWall(d.when.value, wallOf(there))) return null
+  return there.local === saved.local && there.zone === saved.zone ? saved : there
+}
+
+/**
+ * What Save writes for the time of an edit of `saved` (ruling C4): `at` null while the time stays
+ * as saved (the same wall clock and zone); a `now`, `bank` or `receipt` time moved to another zone,
+ * its instant there and its source; a wall clock kept in another zone, that clock to the second
+ * there, `typed` (a date only: noon of its day there, `date`); else the moment shown, `typed` or
+ * `date`. Ticking or unticking "No exact time" alone changes the source only.
+ */
+function editedTime(
+  d: TransactionDraft,
+  r: ResolvedDraft,
+  saved: Pick<TransactionCreateInput, 'transaction_at' | 'transaction_at_source'>,
+): { at: LocalMoment | null; source: TimeSource | null } {
+  const savedSource = saved.transaction_at_source ?? null
+  const zoneChanged = d.zone !== saved.transaction_at.zone
+  const wallChanged = !sameSaved(d, r, saved)
+  if (!zoneChanged && !wallChanged) {
+    const toggled = d.dateOnly !== (savedSource === 'date')
+    return { at: null, source: toggled ? editedSource(d) : savedSource }
+  }
+  const kept = keptInstant(d, saved.transaction_at, savedSource)
+  if (kept) return { at: kept, source: savedSource }
+  if (!wallChanged && !d.dateOnly) {
+    const { local } = saved.transaction_at
+    return { at: momentFromWallSeconds(local.slice(0, 10), local.slice(11, 19), d.zone), source: 'typed' }
+  }
+  return { at: r.moment, source: editedSource(d) }
+}
 
 // --- saving --------------------------------------------------------------------------------
 
@@ -964,8 +1075,9 @@ export function sameDraft(a: TransactionDraft, b: TransactionDraft): boolean {
 /**
  * An imported line's draft as the edit kept for it (`KeptEdit.input`): what `toCreate` writes,
  * except that a clock, a day it is accounted for and a note left as they were stay the line's own
- * (its seconds, where the time came from, what the import read); a typed one is stamped `typed`,
- * and one with a date only ("No exact time", ticked or unticked unlike the line) `date`.
+ * (its seconds, where the time came from, what the import read); the time follows `editedTime`: a
+ * typed one is stamped `typed`, one with a date only ("No exact time", ticked or unticked unlike
+ * the line) `date`, and a zone picked keeps the bank's instant and source.
  */
 export function toKeptEdit(
   d: TransactionDraft,
@@ -974,16 +1086,9 @@ export function toKeptEdit(
 ): { input: TransactionCreateInput; newTags: NewTagInput[] } {
   const made = toCreate(d, r)
   const input: TransactionCreateInput = { ...made.input }
-  if (
-    d.dateOnly === (line.transaction_at_source === 'date') &&
-    sameSaved(d, r, line) &&
-    r.moment.zone === line.transaction_at.zone
-  ) {
-    input.transaction_at = line.transaction_at
-    input.transaction_at_source = line.transaction_at_source ?? null
-  } else {
-    input.transaction_at_source = editedSource(d)
-  }
+  const time = editedTime(d, r, line)
+  input.transaction_at = time.at ?? line.transaction_at
+  input.transaction_at_source = time.source
   const lineOverride = line.date_override === null ? null : wallOf(line.date_override).day
   if (d.overrideDay === lineOverride) input.date_override = line.date_override
   if (line.description__auto !== undefined) input.description__auto = line.description__auto
@@ -1038,9 +1143,11 @@ export function toPatch(
 
 /**
  * The fields of an edit draft that differ from `stored`: what `toPatch` writes and what
- * `hasChanges` asks about. The time is left out while its wall clock is the stored one
- * (seconds and zone stay) and "No exact time" is as stored; a changed one is stamped `typed`, or
- * `date` with a date only (ticking alone writes the noon and `date`, unticking alone `typed`); the override while its day is, a saved transfer's journey while
+ * `hasChanges` asks about. The time is left out while its wall clock and zone are the stored ones
+ * (seconds stay) and "No exact time" is as stored; a changed one follows `editedTime` (a typed
+ * clock `typed`, a date only `date`, a zone picked for a `now`, `bank` or `receipt` time its
+ * instant and source; ticking alone writes the noon and `date`, unticking alone `typed`); the
+ * override is left out while its day is, a saved transfer's journey while
  * it stays a transfer (the dialog shows none there); the position never changes in an edit.
  * Not complete while a total or the categories cannot be written; those are left out.
  */
@@ -1065,14 +1172,10 @@ function editPatch(
     if (categories === null) complete = false
     else if (!sameCategories(categories, stored.categories)) patch.categories = categories
   }
-  const wallChanged = !sameSaved(d, r, stored)
-  if (wallChanged) patch.transaction_at = r.moment
-  const source = editedSource(d)
-  if (
-    (wallChanged || d.dateOnly !== (stored.transaction_at_source === 'date')) &&
-    source !== stored.transaction_at_source
-  ) {
-    patch.transaction_at_source = source
+  const time = editedTime(d, r, stored)
+  if (time.at !== null) patch.transaction_at = time.at
+  if (time.source !== (stored.transaction_at_source ?? null)) {
+    patch.transaction_at_source = time.source
   }
   const storedOverride = stored.date_override === null ? null : wallOf(stored.date_override).day
   if (d.overrideDay !== storedOverride) patch.date_override = overrideAt(d.overrideDay, r.moment)

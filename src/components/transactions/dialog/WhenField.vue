@@ -4,17 +4,17 @@ import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import DateInput from '@/components/DateInput.vue'
 import TimeInput from '@/components/TimeInput.vue'
+import ZonePicker from '@/components/ZonePicker.vue'
 import { wallOf } from '@/db/LocalMoment'
 import type { Transaction } from '@/db/types'
-import { deviceZone } from '@/format/date'
 import {
   setDateOnly,
   setOverride,
   setWhen,
+  setZone,
   type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { zoneNote } from '@/transactions/entryInput'
 import { INPUT_IDS } from './inputIds'
 
 /**
@@ -25,11 +25,13 @@ import { INPUT_IDS } from './inputIds'
  * faint ("now"; on the phone, `variant` line, the source is also said in a line under them, as
  * Merchant's is); typing either makes the pair typed, and nothing brings now back (Pavel,
  * 2026-11-03: no reset Buttons in the dialog). An edit shows the stored local time and keeps its
- * zone: another day is that day in the stored zone (§5). Saved in a zone other than the device's,
- * the field names it: "Tbilisi time (UTC+4), kept as saved". "No exact time" beside them makes it a
+ * zone: another day is that day in the stored zone (§5). "No exact time" beside them makes it a
  * date only (saved at noon, source `date`): the time input goes, and with it any text in it that
  * does not parse; unticked, the time shown before comes back, typed. A saved date only opens
- * ticked.
+ * ticked. The zone (`ZonePicker`, stories-build design §8.2) names itself with the offset of the
+ * time shown, "Tbilisi time (UTC+4)": a new transaction's is the device's, faint ("This device's
+ * zone"), until another is picked; an edit's is the saved one. What a pick does to the time:
+ * `setZone`.
  *
  * `override`: the day it is accounted for (the date override, stored on Save at the transaction's
  * wall time, in its zone) and Remove ("Not accounted for another day"), which takes the day away
@@ -100,34 +102,27 @@ const overrideField = ref<TypedField | null>(null)
 /** On the phone, a derived date and time say their source in a line under them. */
 const sourceLine = computed(() => (props.variant === 'line' ? when.value.source : null))
 /**
- * The moment the zone note reads its offset from: the saved one while its wall clock shows (in
+ * The moment the zone names its offset at: the saved one while its wall clock and zone show (in
  * the hour a fall-back repeats, the wall clock alone could be either offset), else what Save
  * would write.
  */
 const noteMoment = computed(() => {
   const saved = props.stored?.transaction_at
   const { day, time } = when.value.value
-  if (saved !== undefined) {
+  if (saved !== undefined && saved.zone === props.draft.zone) {
     const wall = wallOf(saved)
     if (wall.day === day && wall.time === time) return saved
   }
   return props.resolved.moment
 })
-/** An edit from another zone names it (§6.6), with the offset of the time shown. */
-const zoneLine = computed(() =>
-  props.draft.mode === 'edit' && props.draft.zone !== deviceZone()
-    ? `${zoneNote(noteMoment.value)}, kept as saved`
-    : null,
-)
+function pickZone(zone: string): void {
+  emit('change', (d) => setZone(d, zone))
+}
 const SOURCE_ID = `${INPUT_IDS.date}-source`
 const ZONE_ID = `${INPUT_IDS.date}-zone`
-/** What describes the date or the time: its reason, then the source or the zone. */
+/** What describes the date or the time: its reason, then the source. */
 const describedBy = (inputId: string) =>
-  [
-    errors.has(inputId) && `${inputId}-error`,
-    sourceLine.value && SOURCE_ID,
-    zoneLine.value && ZONE_ID,
-  ]
+  [errors.has(inputId) && `${inputId}-error`, sourceLine.value && SOURCE_ID]
     .filter(Boolean)
     .join(' ') || undefined
 
@@ -152,7 +147,6 @@ defineExpose({
   },
 })
 
-const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
 /** A small text Button, its label from `md` up (CLAUDE.md UI rules). */
 const SMALL_BUTTON = {
@@ -199,6 +193,15 @@ const SMALL_BUTTON = {
         />
         <label :for="INPUT_IDS.dateOnly" class="text-sm">No exact time</label>
       </div>
+      <ZonePicker
+        :model-value="resolved.zone.value"
+        label="Time zone"
+        :input-id="ZONE_ID"
+        :derived="!resolved.zone.typed"
+        :source="resolved.zone.source ?? undefined"
+        :moment="noteMoment"
+        @update:model-value="pickZone"
+      />
     </div>
     <div v-else class="flex min-w-0 items-center gap-x-2">
       <DateInput
@@ -223,7 +226,6 @@ const SMALL_BUTTON = {
       <small v-if="sourceLine" :id="SOURCE_ID" class="text-xs text-gray-500 dark:text-gray-400">{{
         sourceLine
       }}</small>
-      <small v-if="zoneLine" :id="ZONE_ID" :class="NOTE">{{ zoneLine }}</small>
     </template>
     <small v-for="r in reasons" :id="r.id" :key="r.id" :class="REASON">{{ r.reason }}</small>
   </div>

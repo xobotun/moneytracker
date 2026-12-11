@@ -36,6 +36,7 @@ import {
 import { readStatement, type ReadResult } from '@/import/detect'
 import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
+import { zoneName } from '@/format/zoneName'
 import { chooseZone, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
@@ -989,7 +990,7 @@ export const useImportStore = defineStore('import', () => {
           f.zone_source === 'default' &&
           device !== null &&
           device !== f.zone
-            ? `Times are read as ${f.zone} time: no earlier import of these lines says otherwise, and this device is set to ${device}.`
+            ? `Times are read as ${zoneName(f.zone)} time: no earlier import of these lines says otherwise, and this device is set to ${zoneName(device)} time.`
             : null,
         missing_pockets: statement
           ? missingPocketStatements(s.files, [...own, ...savingsLines])

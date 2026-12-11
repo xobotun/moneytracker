@@ -10,6 +10,7 @@ import { sameNumber } from '@/db/repositories/transactionRules'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { currencySymbol } from '@/format/currency'
+import { zoneName } from '@/format/zoneName'
 import { madeFor } from '@/import/keptEdit'
 import { accountSide } from '@/import/revolutPlan'
 import type {
@@ -34,9 +35,16 @@ export function sameDecision(a: Decision | null | undefined, b: Decision | null 
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && ra[k] === rb[k])
 }
 
-/** The city of an IANA zone, as people name a time: "Europe/Berlin" → "Berlin". */
+/** Where a statement file's zone came from (`StagedFile.zone_source`), said on hover. */
+export const ZONE_SOURCE_WORDS: Record<'default' | 'overlap' | 'typed', string> = {
+  default: "The app's default time zone: the file names none",
+  overlap: 'The time zone your earlier imports of this account fit',
+  typed: 'The time zone you chose for this file',
+}
+
+/** The city of an IANA zone, as people name a time: "Europe/Berlin" → "Berlin"; `Etc/GMT-3` → "UTC+3" (`zoneName`). */
 export function zoneCity(zone: string): string {
-  return (zone.split('/').pop() ?? zone).replace(/_/g, ' ')
+  return zoneName(zone)
 }
 
 /** A stretch of time in the largest unit that keeps it short: "20 s", "12 min", "3 h", "9 days". */
