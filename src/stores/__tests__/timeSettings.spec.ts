@@ -110,6 +110,20 @@ describe('the time settings store', () => {
     expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT-3', seeded: false })
   })
 
+  it('TZ-16.4 TXN-10.14 an offset zone is stored as its Etc/GMT name, and one off the hour is refused', async () => {
+    const store = useTimeSettingsStore()
+    await store.setHomeZone('+05:00')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT-5', seeded: false })
+    expect(store.homeZone).toBe('Etc/GMT-5')
+    await store.setHomeZone('-03:00')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'Etc/GMT+3', seeded: false })
+    await store.setHomeZone('+00:00')
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'UTC', seeded: false })
+    // No whole-hour zone stands for it: refused, nothing changes (a place's zone covers it).
+    await expect(store.setHomeZone('+05:30')).rejects.toThrow()
+    expect(await repo.get(HOME_ZONE)).toEqual({ value: 'UTC', seeded: false })
+  })
+
   it('TZ-16.1 refuses a zone Intl cannot use and changes nothing', async () => {
     const store = useTimeSettingsStore()
     await store.setHomeZone('Asia/Tbilisi')

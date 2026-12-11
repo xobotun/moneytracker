@@ -10,6 +10,7 @@ import {
   type ReviewSnapshot,
 } from '../review'
 import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
+import { momentAt, momentFromWallSeconds } from '@/db/LocalMoment'
 import type { Decision, KeptEdit, LineChoice, ParsedLine, ReviewLine, StagedLine } from '../types'
 import {
   amd,
@@ -1515,6 +1516,30 @@ describe('buildReview: Pavel’s decisions and edits', () => {
         transaction_at: wall('2026-11-07 18:41:07'),
       },
     })
+  })
+
+  it('TZ-12.9 TZ-03.3 a kept edit that only picks another zone keeps the bank\'s instant and `bank`', () => {
+    const rewe = csv(0, '2026-11-07 18:41:07', -3120, 'REWE.de')
+    const ref = refOf(CSV_FILE, rewe)
+    const plan = lineOf(build({ lines: [staged(CSV_FILE, rewe)] }), ref).proposal
+    const input = plan && 'input' in plan ? plan.input : null
+    expect(input?.transaction_at_source).toBe('bank')
+    // What the dialog keeps when only Tbilisi is picked (toKeptEdit, ruling C4): the bank's
+    // instant told in Tbilisi, still `bank`.
+    const tbilisi = momentAt(new Date(input!.transaction_at.local), 'Asia/Tbilisi')
+    const zoned = { input: { ...input!, transaction_at: tbilisi }, newTags: [] }
+    const kept = lineOf(build({ lines: [staged(CSV_FILE, rewe, { edit: zoned })] }), ref).proposal
+    expect(kept).toMatchObject({
+      input: { transaction_at: tbilisi, transaction_at_source: 'bank' },
+    })
+    // A time typed there is typed.
+    const typedAt = momentFromWallSeconds('2026-11-07', '21:50:00', 'Asia/Tbilisi')
+    const typed = {
+      input: { ...input!, transaction_at: typedAt, transaction_at_source: 'typed' as const },
+      newTags: [],
+    }
+    const retimed = lineOf(build({ lines: [staged(CSV_FILE, rewe, { edit: typed })] }), ref).proposal
+    expect(retimed).toMatchObject({ input: { transaction_at: typedAt, transaction_at_source: 'typed' } })
   })
 
   it('a kept edit follows a merged tag, and a deleted one goes back to the guess', () => {

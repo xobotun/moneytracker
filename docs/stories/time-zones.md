@@ -8,7 +8,7 @@ Sources: docs/plans/2026-12-09-testing-design.md §1 (Pavel's words asking for t
 The user pays at a till, at home or abroad, and records it on the spot; later, the day and time must still be the ones on the receipt.
 Where: the transaction dialog (phone and PC)
 
-- **TZ-01.1** (data) A new transaction stores its moment as the wall-clock date and time at the device's clock together with the device's own zone: the IANA name and the offset in force then.
+- **TZ-01.1** (data) A new transaction stores its moment as the wall-clock date and time at the device's clock together with the device's own zone: the IANA name and the offset in force then, unless another zone is picked in the When field (TZ-01.3, TZ-01.5).
   Example: the phone is set to Asia/Tbilisi (UTC+4). At the airport the user opens the dialog at 01:00:12 on 15 Jan 2026 and saves a sandwich of 18.00 GEL: it is stored as 01:00:12 on 15 Jan, +04:00, Asia/Tbilisi (21:00:12 UTC on 14 Jan), and shows 01:00 under 15 Jan.
   Source: transaction-dialog-design §6.6 ("Date and time, the local time at the place; the zone is the phone's"); TASKS To Do "CRUD UI", built with the dialog ("date, time (the phone's zone) and accounted-for"); CLAUDE.md "Two kinds of timestamps"; agrees with Pavel, testing-design §1 ("it should be still accounted for 1:00 local time … I was in Tbilisi at that moment"). See also TXN-10.1 for the dialog.
 - **TZ-01.2** (data) A new transaction's moment starts as the moment the dialog opened, seconds included, and stays so until a date or time is typed; a typed date and time are read in the device's zone.
@@ -105,9 +105,9 @@ Where: the Transactions page, all accounts and one account's statement (phone an
 The user pays rent on the 28th for the next month, or buys tickets in December for a January trip, and wants it counted on the day it belongs to.
 Where: the transaction dialog ("Accounted for another day"); the Transactions page (phone and PC)
 
-- **TZ-06.1** (data) "Accounted for another day" stores a day, at the transaction's own wall time and in its own zone; an empty one means none.
-  Example: rent paid at 09:12 on 28 Oct in Europe/Berlin, accounted for 1 Nov, stores its override as 09:12 on 1 Nov, Europe/Berlin. Removing the day leaves no override.
-  Source: transaction-dialog-design §6.6, §11, §12 "When" ("An 'accounted for' day is stored at the transaction's wall time, in its zone (§11). An empty one means none."); REQUIREMENTS "Transactions" (date override). See also TXLIST-04.1 and TXLIST-04.3 for how a list draws it.
+- **TZ-06.1** (data) "Accounted for another day" stores a day, at the transaction's own wall time and in its own zone, as they are when the day is set; an empty one means none. Only its day is read. A later edit of the time or of the zone (TZ-03.2) leaves it as it was while its day stays: the day it is accounted for does not change.
+  Example: rent paid at 09:12 on 28 Oct in Europe/Berlin, accounted for 1 Nov, stores its override as 09:12 on 1 Nov, Europe/Berlin. Removing the day leaves no override. Moved to Asia/Tbilisi later, the rent keeps its override at 09:12 on 1 Nov, Europe/Berlin, and is still accounted for 1 Nov.
+  Source: transaction-dialog-design §6.6, §11, §12 "When" ("An 'accounted for' day is stored at the transaction's wall time, in its zone (§11). An empty one means none."); REQUIREMENTS "Transactions" (date override). See also TXLIST-04.1 and TXLIST-04.3 for how a list draws it; stories-build part 2 review of Z2 (2026-12-11, M3: a zone-only edit leaves the override; every reader takes its day from its text). app (2026-12-11): `src/transactions/draft.ts:1181` (`editPatch` writes the override only when its day changes).
 - **TZ-06.2** (screen) In the all-accounts list a row sits under its override's day, marked before its description with the day it happened ("📅 paid 28 Oct"), and that day's header adds it to its totals. See also TXLIST-04.3.
   Example: the rent of −800.00 € sits under 1 Nov with "📅 paid 28 Oct · rent", and 1 Nov's header counts it as spent; 28 Oct's header does not.
   Source: transactions-list-design §3 ("Which day", "Override marker"), §7 ("Day headers follow the filters"), §8.
@@ -255,9 +255,9 @@ Where: the Import page's review and the dialog of an imported line (phone and PC
 - **TZ-12.8** (data) "Pick one of my rows…" sets the row's time to the line's moment in the row's own zone, for a line with a time of day.
   Example: a row at 01:00 on 15 Jan, Asia/Tbilisi, picked for the line "14 Jan 22:30:00" (Berlin time, 21:30 UTC) becomes 01:30 on 15 Jan, Asia/Tbilisi; the change shown before "Use this row" reads 01:00 → 01:30.
   Source: import-design §9.3 ("Pairing by hand"; Pavel: "and then to have my entry corrected"); calls-wave7 (P5) call 9 ("its time becomes the line's moment in the row's own zone"); import-page-plan call 97.
-- **TZ-12.9** (data) An edit kept for an imported line keeps the bank's time and the source `bank` while its wall clock and zone are unchanged; a changed time is `typed`.
-  Example: the user changes only the category of the sandwich's line (TZ-12.1): it imports at 01:00:00 on 15 Jan, Asia/Tbilisi, with `bank`. Changing its time to 01:10 imports it at 01:10 with `typed`.
-  Source: import-engine-plan Task 17 ("a `transaction_at` whose wall clock and zone are unchanged … also keeps the plan's `transaction_at_source` (`bank`), and a changed time becomes `typed`").
+- **TZ-12.9** (data) An edit kept for an imported line keeps the bank's time and the source `bank` while its wall clock and zone are unchanged. One that only picks another zone keeps the bank's instant, told in that zone, and `bank` (ruling C4); a time typed is `typed`, and a date only stays `date` at noon of its day.
+  Example: the user changes only the category of the sandwich's line (TZ-12.1): it imports at 01:00:00 on 15 Jan, Asia/Tbilisi, with `bank`. Changing its time to 01:10 imports it at 01:10 with `typed`. Picking Europe/Berlin for it instead imports it at 22:00:00 on 14 Jan, Europe/Berlin, the same instant, with `bank`.
+  Source: import-engine-plan Task 17 ("a `transaction_at` whose wall clock and zone are unchanged … also keeps the plan's `transaction_at_source` (`bank`), and a changed time becomes `typed`"); ruling C4 (2026-12-10, part 2 plan Task Z2: `toKeptEdit` follows the same rule), stories-build part 2 review of Z2 (2026-12-11, I1). app (2026-12-11): `src/import/review.ts:3049` (`applyEdit`, `keepsInstant`); `src/transactions/draft.ts:930` (`editedTime`).
 
 ## TZ-13 Keep a date without a time
 The user knows the day of a payment but not the time (an old receipt, a statement with dates only), and does not want a made-up time shown or used.

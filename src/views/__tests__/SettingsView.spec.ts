@@ -484,5 +484,14 @@ describe('SettingsView', () => {
       `set the home time zone to this device's (${zoneName(deviceZone()!)}) and uploaded it.`,
     )
     expect(wrapper.text()).not.toContain('already in sync, nothing to do')
+
+    // A zone picked later is not what that sync did: its line keeps the zone it set.
+    await useTimeSettingsStore().setHomeZone('Asia/Tokyo')
+    await flushPromises()
+    expect(useTimeSettingsStore().homeZone).toBe('Asia/Tokyo')
+    expect(wrapper.text()).toContain(
+      `set the home time zone to this device's (${zoneName(deviceZone()!)}) and uploaded it.`,
+    )
+    expect(wrapper.text()).not.toContain("this device's (Tokyo)")
   })
 })

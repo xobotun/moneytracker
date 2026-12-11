@@ -90,6 +90,20 @@ export function zoneRegion(zone: string): string {
 }
 
 /**
+ * A zone by the name the app stores it under: the name `Intl` gives back ("asia/tokyo" →
+ * "Asia/Tokyo", "Etc/UTC" → "UTC" where `Intl` says so), and an offset zone ("+05:00") as the
+ * whole-hour zone the picker stores (`Etc/GMT-5`). Throws for a zone `Intl` cannot use, and for an
+ * offset off the whole hour or beyond UTC−12 … UTC+14, which no `Etc/GMT` zone stands for.
+ */
+export function canonicalZone(zone: string): string {
+  const named = new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone
+  if (!OFFSET_ZONE.test(named)) return named
+  const minutes = fixedOffset(named)!
+  if (minutes % 60 !== 0) throw new Error(`"${zone}" is no whole-hour offset: pick a place's zone.`)
+  return etcZoneOf(minutes / 60)
+}
+
+/**
  * The zone a whole-hour offset is stored as: +3 → `Etc/GMT-3` (IANA inverts the sign), −5 →
  * `Etc/GMT+5`, and 0 → `UTC`, the spelling every browser gives UTC back as.
  */

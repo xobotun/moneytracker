@@ -4,6 +4,7 @@ import { zoneNote } from '@/transactions/entryInput'
 import { zoneCity } from '@/components/import/waitWords'
 import {
   WHOLE_HOUR_OFFSETS,
+  canonicalZone,
   etcZoneOf,
   fixedOffset,
   offsetAt,
@@ -90,6 +91,17 @@ describe('zoneName', () => {
     }
     expect(() => etcZoneOf(15)).toThrow()
     expect(() => etcZoneOf(2.5)).toThrow()
+  })
+
+  it('TZ-16.4 TXN-10.14 canonicalZone: the name Intl gives back, an offset zone as its Etc/GMT name', () => {
+    expect(canonicalZone('asia/tokyo')).toBe('Asia/Tokyo')
+    expect(canonicalZone('Etc/GMT-3')).toBe('Etc/GMT-3')
+    expect(canonicalZone('+05:00')).toBe('Etc/GMT-5')
+    expect(canonicalZone('-03:00')).toBe('Etc/GMT+3')
+    expect(canonicalZone('+00:00')).toBe('UTC')
+    expect(() => canonicalZone('+05:30')).toThrow()
+    expect(() => canonicalZone('+15:00')).toThrow()
+    expect(() => canonicalZone('Mars/Base')).toThrow()
   })
 
   it("TXN-10.12 a place's offset is the one in force at the instant", () => {

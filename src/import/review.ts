@@ -3020,8 +3020,10 @@ function sumLine(lines: readonly ParsedLine[]): ParsedLine {
 /**
  * Pavel's kept edit in place of the plan (design §9.5, §12): its fields, except the import's
  * summary, and a time whose wall clock (to the minute) and zone are unchanged, a date only still
- * or still not, stays the line's own, with its seconds and source; another is `typed`, or `date`
- * when the edit has a date only ("No exact time"). Tag ids follow merges; a merchant, place or journey that was
+ * or still not, stays the line's own, with its seconds and source; one that only picked another
+ * zone (the line's instant told there, its source kept: `toKeptEdit`, ruling C4) keeps that moment
+ * and the line's source; another is `typed`, or `date` when the edit has a date only ("No exact
+ * time"). Tag ids follow merges; a merchant, place or journey that was
  * deleted goes back to the plan's, and a part whose category was deleted keeps its amounts and
  * waits for a category (`waiting`, filled by "To sort" when ticked). A typed far amount of a
  * transfer between currencies spreads over the parts.
@@ -3043,6 +3045,13 @@ function applyEdit(
   const keepsTime =
     sameMinute &&
     (e.transaction_at_source === 'date') === (planned.transaction_at_source === 'date')
+  // Only another zone picked: the same instant, the line's own (not a date only) source.
+  const keepsInstant =
+    planned !== null &&
+    !keepsTime &&
+    planned.transaction_at_source !== 'date' &&
+    e.transaction_at_source === planned.transaction_at_source &&
+    new Date(e.transaction_at.local).getTime() === new Date(planned.transaction_at.local).getTime()
   const amountTo = e.amount__to
   if (
     e.account_id__from !== null &&
@@ -3077,7 +3086,9 @@ function applyEdit(
       transaction_at: keepsTime ? planned.transaction_at : e.transaction_at,
       transaction_at_source: keepsTime
         ? (planned.transaction_at_source ?? 'bank')
-        : e.transaction_at_source === 'date'
+        : keepsInstant
+          ? planned.transaction_at_source
+          : e.transaction_at_source === 'date'
           ? 'date'
           : 'typed',
     },

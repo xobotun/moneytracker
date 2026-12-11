@@ -15,6 +15,7 @@ import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { zoneName } from '@/format/zoneName'
+import { FALLBACK_ZONE, deviceZone } from '@/db/SyncedSettingKey'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
 import { useSettingsOptions } from './useSettingsOptions'
 import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
@@ -110,12 +111,23 @@ const SYNC_DECISION_LABELS: Record<string, string> = {
 }
 
 /**
+ * The zone a sync found in sync yet uploaded set as the home zone: this device's when that sync
+ * ended (what `seedHomeZone` wrote), kept for its line, so a zone picked later does not rename it.
+ */
+const seededZone = ref<string | null>(null)
+watch(sync.lastSyncOutcome, (outcome) => {
+  seededZone.value =
+    outcome?.decision === 'none' && outcome.uploaded ? (deviceZone() ?? FALLBACK_ZONE) : null
+})
+
+/**
  * What the last sync did, after "Synced at {time}:". In sync yet uploaded: neither side held a
  * home time zone, so this device's was set and sent (TZ-16.5).
  */
 function syncedLabel(outcome: { decision: string; uploaded: boolean }): string {
   if (outcome.decision === 'none' && outcome.uploaded) {
-    return `set the home time zone to this device's (${zoneName(timeSettings.effectiveHomeZone)}) and uploaded it`
+    const zone = seededZone.value ?? deviceZone() ?? FALLBACK_ZONE
+    return `set the home time zone to this device's (${zoneName(zone)}) and uploaded it`
   }
   return SYNC_DECISION_LABELS[outcome.decision] ?? outcome.decision
 }
