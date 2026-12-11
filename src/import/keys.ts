@@ -1083,7 +1083,7 @@ export function lookUpReview(
   fileOf: (ref: string) => string,
   copiesIn: (ref: string) => ReadonlySet<string>,
   leftOf: (pendingRef: string) => ReadonlySet<string>,
-  leftOfFile: (fileId: string) => ReadonlySet<string> = () => NO_FILES,
+  leftOfFile: (fileId: string) => ReadonlySet<string>,
 ): { found: Map<string, Recorded>; holds: StagedHolds } {
   const filesOf = (ref: string) => new Set([fileOf(ref), ...copiesIn(ref)])
   const look = (notNear: ReadonlySet<string>) =>

@@ -3437,7 +3437,7 @@ describe('useImportStore: a statement lists a payment once, also after part of i
       await store.saveNow(refOf(file, 0), editOf(lineOf(refOf(file, 0)), HOUSEHOLD), NO_ALSO)
       const ref = refOf(early ?? file, early === null ? 1 : 0)
       const line = lineOf(ref)
-      expect(line.group).not.toBe('waits')
+      expect(line.group).toBe('dropped')
       expect(line.proposal).not.toMatchObject({ action: 'delete' })
       expect(await allTransactions()).toHaveLength(1)
     },

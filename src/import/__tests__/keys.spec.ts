@@ -1291,6 +1291,7 @@ describe('holdsInReview: a pending line and a completed line started near (MATCH
       fileOf,
       (ref) => copiesIn.get(ref) ?? new Set(),
       left,
+      () => new Set(),
     )
   }
 
