@@ -19,6 +19,7 @@ import {
   type Anchored,
   type BudgetTimelines,
   type Place,
+  sameApartFromRestarts,
 } from '@/budgets/history'
 import type {
   BudgetCreateInput,
@@ -27,7 +28,6 @@ import type {
   FollowingVersion,
 } from '@/budgets/repository'
 import type { BudgetSettings, BudgetVersion } from '@/budgets/types'
-import { sameValue } from '@/budgets/versions'
 
 // The `budgets` table (migration 008). A budget's settings versions and its
 // place on the page are one cumulative `history` (data design §2, the codec in
@@ -98,7 +98,7 @@ export function budgetTimelines(row: BudgetRow): BudgetTimelines {
 /**
  * The `history` text for `next`, or null when it reads back as `stored` (the
  * row's own timelines): the same settings, `follows` markers, places and their
- * named periods.
+ * named periods. A restart marker alone (PERIOD-13.5) never makes a write.
  */
 export function changedBudgetHistory(
   row: BudgetRow,
@@ -107,7 +107,7 @@ export function changedBudgetHistory(
 ): string | null {
   const text = historyToColumn(encodeBudgetHistory(next))
   const written = decodeBudgetHistory(historyFromColumn(text, row.name), row.name)
-  return sameValue(written, stored) ? null : text
+  return sameApartFromRestarts(written, stored) ? null : text
 }
 
 /**
@@ -322,6 +322,7 @@ export class SqliteBudgetsRepository implements BudgetsRepository {
           from: v.from,
           settings: v.value,
           follows: v.follows === true,
+          from_restart: v.from_restart ?? null,
           created_at_utc: instantFromColumn(row.created_at_utc),
           updated_at_utc: instantFromColumn(row.updated_at_utc),
           deleted_at_utc: null,

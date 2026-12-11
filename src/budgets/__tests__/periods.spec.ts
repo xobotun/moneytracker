@@ -687,6 +687,115 @@ describe('the nearest period start', () => {
   })
 })
 
+// PERIOD-13.5, option A (Pavel, 2026-12-10; stories-build design §8.4): the payday is Wed
+// 25 Nov 2026 and what was saved "from the next period" sits on it. An early salary replaced
+// it, so it applies from the salary's day; a restart after that day never takes it off.
+// Pavel: "new limits must apply on the 5-day period from 20th to 25th, and from 25th onwards
+// too." The rows of the part 2 plan's Task A2 (the amounts are engine.spec.ts's).
+describe('PERIOD-13.5 what was saved for the payday after an early salary and a restart', () => {
+  type Start = PeriodContext['starts'][number]
+  const whole = (date: string, runs: StartRuns = 'to_period_end'): Start => ({
+    budget_id: null,
+    date,
+    runs,
+  })
+  /** October's salary on Fri 23 Oct (the 25th is a Sunday), November's on `salary`. */
+  const paid = (salary: string, starts: Start[], today: string, budgetId: string | null = null) =>
+    ctx(month25('previous', SALARY), {
+      starts,
+      salaryDays: ['2026-10-23', salary],
+      today,
+      budgetId: budgetId === null ? null : asShortId(budgetId),
+    })
+  const SALARY_DAY = { day: '2026-11-20', estimated: false }
+
+  it('PERIOD-13.5 row 1: a restart on Thu 26 Nov leaves the payday on the early salary, 20 Nov', () => {
+    const c = paid('2026-11-20', [whole('2026-11-26')], '2026-11-26')
+    expect(periodAt(c, '2026-11-25')).toMatchObject({ start: '2026-11-20', end: '2026-11-25' })
+    expect(nearestPeriodStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+    // An archive, a switch, a definition or a page order saved for it lands the same (row 7, 9).
+    expect(followedStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+  })
+
+  it('PERIOD-13.5 row 2: with no restart the payday lands on the early salary, as before', () => {
+    const c = paid('2026-11-20', [], '2026-11-26')
+    expect(nearestPeriodStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+    expect(followedStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+  })
+
+  it('PERIOD-13.5 row 3: a restart between the salary and the payday leaves it on 20 Nov', () => {
+    const c = paid('2026-11-20', [whole('2026-11-22')], '2026-11-26')
+    expect(periodAt(c, '2026-11-20')).toMatchObject({ start: '2026-11-20', end: '2026-11-21' })
+    expect(periodAt(c, '2026-11-25')).toMatchObject({ start: '2026-11-22', end: '2026-12-24' })
+    expect(nearestPeriodStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+    expect(followedStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+  })
+
+  it('PERIOD-13.5 row 4: a restart before the salary came keeps the landing it has', () => {
+    // To the period's end from Wed 18 Nov: the salary's day still starts a period.
+    const toEnd = paid('2026-11-20', [whole('2026-11-18')], '2026-11-26')
+    expect(periodAt(toEnd, '2026-11-18')).toMatchObject({ start: '2026-11-18', end: '2026-11-19' })
+    expect(nearestPeriodStart(toEnd, '2026-11-25')).toEqual(SALARY_DAY)
+    // One full period from 18 Nov holds the salary's day, which starts nothing: the period after.
+    const full = paid('2026-11-20', [whole('2026-11-18', 'one_period')], '2026-11-26')
+    expect(periodAt(full, '2026-11-20')).toMatchObject({ start: '2026-11-18', end: '2026-12-17' })
+    expect(nearestPeriodStart(full, '2026-11-25')).toEqual({ day: '2026-12-18', estimated: false })
+    expect(followedStart(full, '2026-11-25')).toEqual({ day: '2026-12-18', estimated: false })
+  })
+
+  it('PERIOD-13.5 row 5: a salary on the payday keeps it on its day after a restart', () => {
+    const c = paid('2026-11-25', [whole('2026-11-26')], '2026-11-26')
+    expect(nearestPeriodStart(c, '2026-11-25')).toEqual({ day: '2026-11-25', estimated: false })
+    expect(followedStart(c, '2026-11-25')).toBeNull()
+  })
+
+  it('PERIOD-13.5 row 6: a late salary takes the payday, a restart after it changing nothing', () => {
+    const c = paid('2026-11-27', [whole('2026-11-28')], '2026-11-28')
+    expect(nearestPeriodStart(c, '2026-11-25')).toEqual({ day: '2026-11-27', estimated: false })
+    expect(followedStart(c, '2026-11-25')).toEqual({ day: '2026-11-27', estimated: false })
+  })
+
+  it("PERIOD-13.5 row 8: a restart of one budget's period leaves its payday on 20 Nov", () => {
+    const own: Start = { budget_id: asShortId('food'), date: '2026-11-26' }
+    const c = paid('2026-11-20', [own], '2026-11-26', 'food')
+    expect(periodAt(c, '2026-11-26')).toMatchObject({ start: '2026-11-26' })
+    expect(nearestPeriodStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+    expect(followedStart(c, '2026-11-25')).toEqual(SALARY_DAY)
+  })
+
+  it('PERIOD-13.5 a restart on the payday itself, or one full period after the salary, leaves it on 20 Nov', () => {
+    const onPayday = paid('2026-11-20', [whole('2026-11-25')], '2026-11-26')
+    expect(periodAt(onPayday, '2026-11-25')).toMatchObject({ start: '2026-11-25' })
+    expect(nearestPeriodStart(onPayday, '2026-11-25')).toEqual(SALARY_DAY)
+    expect(followedStart(onPayday, '2026-11-25')).toEqual(SALARY_DAY)
+    const full = paid('2026-11-20', [whole('2026-11-26', 'one_period')], '2026-11-26')
+    expect(periodAt(full, '2026-11-26')).toMatchObject({ start: '2026-11-26', end: '2026-12-25' })
+    expect(nearestPeriodStart(full, '2026-11-25')).toEqual(SALARY_DAY)
+  })
+
+  it('PERIOD-13.5 a definition saved "from the next period" applies from the early salary after a restart', () => {
+    // A plain month from the 15th, no salary and no weekend shift.
+    const fifteenth: MonthsDefinition = { ...month25('none'), day: 15 }
+    const c = ctx(month25('previous', SALARY), {
+      versions: [
+        { from: '2020-01-01', value: month25('previous', SALARY) },
+        { from: '2026-11-25', value: fifteenth, follows: true },
+      ],
+      starts: [whole('2026-11-26')],
+      salaryDays: ['2026-10-23', '2026-11-20'],
+      today: '2026-11-26',
+    })
+    // From the salary on, the 15th's months: 15 Nov – 14 Dec, cut at the salary and the restart.
+    // On 26 Nov the definition would leave 20–25 Nov in the payday's 35-day range.
+    expect(periodsBetween(c, '2026-11-01', '2026-12-31')).toEqual([
+      r('2026-10-23', '2026-11-19'),
+      r('2026-11-20', '2026-11-25', { cut_short: true, full_days: 30 }),
+      r('2026-11-26', '2026-12-14', { cut_short: true, full_days: 30 }),
+      r('2026-12-15', '2027-01-14'),
+    ])
+  })
+})
+
 describe('definition changes', () => {
   it('starts a period on a definition change, cut short', () => {
     const c = ctx(month25('none'), {

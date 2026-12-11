@@ -80,6 +80,14 @@ export interface BudgetVersion {
    * review L2). False: `from` is the day itself (stop today, unarchive today).
    */
   follows: boolean
+  /**
+   * The date of the manual start (the whole period's or the budget's own)
+   * that the choice saving this version was counted from: a choice made from
+   * a restart's period (PERIOD-13.5, option C). Such a version, dated on an
+   * expected payday, is not moved back to an early salary dated before that
+   * start while the start lives. Left out or null: none.
+   */
+  from_restart?: string | null
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
@@ -130,6 +138,7 @@ export interface BudgetPeriodVersion {
   from: string // 'YYYY-MM-DD'
   definition: PeriodDefinition
   follows: boolean // as on BudgetVersion: `from` was saved as the start of its period
+  from_restart?: string | null // as on BudgetVersion: the named period's whole restart the choice was counted from
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
@@ -190,6 +199,11 @@ export interface ArrangementVersion {
    * is the day itself.
    */
   period_id: ShortId | null
+  /**
+   * As on BudgetVersion: the date of the named period's whole restart the
+   * reorder was counted from (PERIOD-13.5). Left out or null: none.
+   */
+  from_restart?: string | null
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null

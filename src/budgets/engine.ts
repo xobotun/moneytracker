@@ -17,7 +17,9 @@ import { countValuesOf } from './counts'
 import { groupsPolicy, placeInGroup } from './groupsPolicy'
 import {
   daysBetween,
+  earlySalaryStart,
   effectiveDefinitions,
+  keptOffEarlySalary,
   followedStart,
   nearestPeriodStart,
   nextPeriodDay,
@@ -33,7 +35,7 @@ import {
   type LedgerResult,
 } from './piles'
 import type { Placement, PolicyCandidate } from './policy'
-import type { FollowingVersion, VersionInput } from './repository'
+import type { ArrangementVersionInput, FollowingVersion, VersionInput } from './repository'
 import { suggestLimit } from './suggestions'
 import type {
   Arrangement,
@@ -49,7 +51,12 @@ import type {
   PeriodRange,
   PeriodStart,
 } from './types'
-import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } from './versions'
+import {
+  lastSettingsAt,
+  latestSaved,
+  latestSavedKeepingFollows,
+  versionAt,
+} from './versions'
 
 // The budgets engine (design §13): every budget computed in one pass for the
 // date shown, kept until an input changes. One pass: each budget's periods
@@ -256,7 +263,7 @@ function budgetVersionsOf(rows: readonly BudgetVersion[]): Map<ShortId, Versions
   for (const v of rows) {
     if (v.deleted_at_utc !== null) continue
     const list = out.get(v.budget_id) ?? []
-    list.push({ from: v.from, value: v.settings, follows: v.follows })
+    list.push(withRestart({ from: v.from, value: v.settings, follows: v.follows }, v.from_restart))
     out.set(v.budget_id, list)
   }
   for (const list of out.values()) list.sort(byFrom)
@@ -270,11 +277,21 @@ function definitionsOf(
   for (const v of rows) {
     if (v.deleted_at_utc !== null) continue
     const list = out.get(v.period_id) ?? []
-    list.push({ from: v.from, value: v.definition, follows: v.follows })
+    list.push(
+      withRestart({ from: v.from, value: v.definition, follows: v.follows }, v.from_restart),
+    )
     out.set(v.period_id, list)
   }
   for (const list of out.values()) list.sort(byFrom)
   return out
+}
+
+/** `version` with its restart marker (PERIOD-13.5), when the row has one. */
+function withRestart<T>(
+  version: FollowingVersion<T>,
+  restart: string | null | undefined,
+): FollowingVersion<T> {
+  return restart === null || restart === undefined ? version : { ...version, from_restart: restart }
 }
 
 const live = <T extends { deleted_at_utc: Date | null }>(rows: readonly T[]): T[] =>
@@ -290,19 +307,94 @@ function arrangementsOf(
   rows: readonly ArrangementVersion[],
   inputs: PeriodInputs,
 ): VersionInput<Arrangement>[] {
+  return latestSaved(
+    placedArrangements(rows, inputs, false).map((p) => ({
+      from: p.from,
+      version: { from: p.row.from, value: p.row.arrangement },
+    })),
+  )
+}
+
+/**
+ * The live page orders, oldest first, each on the day it applies from
+ * (`arrangementsOf`). One that an early salary moved from its payday back to
+ * the salary's day stays off it, landing as with no such move, when its
+ * restart marker holds it or another page order is saved for a day between
+ * them (`keptOffEarlySalary`, PERIOD-13.5, option C). `forWriting` keeps a day on its own
+ * while the start it follows is an estimate or a manual start decides it, as
+ * `effectiveDefinitions` does, so a list written back keeps following.
+ */
+function placedArrangements(
+  rows: readonly ArrangementVersion[],
+  inputs: PeriodInputs,
+  forWriting: boolean,
+): { from: string; row: ArrangementVersion }[] {
   const sorted = live(rows).sort(byFrom)
   const first = sorted[0]?.from ?? ''
   const ctxFor = contextsFor(inputs, null)
+  return sorted.map((row) => {
+    const stays = { from: row.from, row }
+    if (row.period_id === null || !inputs.definitions.has(row.period_id)) return stays
+    const ctx = ctxFor(row.period_id)
+    const followed = followedOffEarlySalary(
+      ctx,
+      row.from,
+      row.from_restart,
+      sorted.map((o) => o.from),
+    )
+    if (followed === null || followed.day <= first) return stays
+    if (
+      forWriting &&
+      (followed.estimated ||
+        followedStart(withoutManualStarts(ctx), row.from)?.day !== followed.day)
+    ) {
+      return stays
+    }
+    return { from: followed.day, row }
+  })
+}
+
+/**
+ * The page orders as an edit starts from them (`arrange`): each on the day it
+ * applies from, with the period it was saved for, as `arrangementsOf` places
+ * them for writing: one saved for an expected payday is on the salary's day
+ * once it came, so an edit "from this period on" after a restart changes
+ * what applies from its own day only (PERIOD-13.5), as an edit of a budget's
+ * settings (`effectiveVersions`) or of a definition (`definitionsAsApplied`)
+ * does.
+ */
+export function arrangementsAsApplied(s: EngineSnapshot): ArrangementVersionInput[] {
+  const inputs = snapshotInputs(s, budgetVersionsOf(s.budgetVersions))
+  const placed = placedArrangements(s.arrangements, inputs, true)
   return latestSaved(
-    sorted.map((a) => {
-      const version = { from: a.from, value: a.arrangement }
-      if (a.period_id === null || !inputs.definitions.has(a.period_id)) {
-        return { from: a.from, version }
-      }
-      const followed = followedStart(ctxFor(a.period_id), a.from)
-      return { from: followed !== null && followed.day > first ? followed.day : a.from, version }
-    }),
-  )
+    placed.map((p, i) => ({ from: p.from, version: { from: p.row.from, value: i } })),
+  ).map(({ from, value }) => {
+    const row = placed[value]!.row
+    const restart = row.from_restart ?? null
+    return restart === null
+      ? { from, value: row.arrangement, period_id: row.period_id }
+      : { from, value: row.arrangement, period_id: row.period_id, from_restart: restart }
+  })
+}
+
+/**
+ * `followedStart`, except that what an early salary would move back from the
+ * payday `day` stays off its day when `keptOffEarlySalary` says so (its
+ * marker `restart` holds it, or another version of the timeline, `savedDays`,
+ * is saved between): then it lands as with no such move (PERIOD-13.5).
+ */
+function followedOffEarlySalary(
+  ctx: PeriodContext,
+  day: string,
+  restart: string | null | undefined,
+  savedDays: readonly string[],
+) {
+  const followed = followedStart(ctx, day)
+  if (followed === null || followed.day >= day) return followed
+  const early = earlySalaryStart(ctx, day)
+  return early === followed.day && keptOffEarlySalary(ctx, early, day, restart, savedDays)
+    ? followedStart(ctx, day, false)
+    : followed
 }
 
 const pairKey = (budgetId: ShortId, transactionId: UUID) => `${budgetId}|${transactionId}`
@@ -502,7 +594,9 @@ function periodListsOf(
  * Where a settings change made from `day`, inside the budget's stretch
  * `span`, applies (plan call 47): from its named period's start nearest to
  * `day` (`nearestPeriodStart`; periods.ts rule 4 for a day a restart
- * holds), or from the stretch's first day when that start comes before it.
+ * holds, and for an expected payday an early salary replaced, which stays
+ * on the salary's day after a later restart, PERIOD-13.5), or from the
+ * stretch's first day when that start comes before it.
  * A start at or past the stretch's end leaves it nowhere (null): past an
  * archive nothing counts, and wherever it would land later (in a later
  * stretch, or at the next stretch's first day after an archive), that
@@ -523,12 +617,13 @@ function landingOf(
   ctxFor: (periodId: ShortId) => PeriodContext,
   keepWhileEstimated: boolean,
   forWriting: boolean,
+  early = true,
 ): string | null {
   // No period: one period for the whole stretch, so a change of what it counts applies from its
   // own day (final review L4); its limit and the like are the latest's (`oneLimitWithoutPeriod`).
   if (span.period_id === null) return day < span.from ? span.from : day
   const ctx = ctxFor(span.period_id)
-  const start = nearestPeriodStart(ctx, day)
+  const start = nearestPeriodStart(ctx, day, early)
   if (keepWhileEstimated && start.estimated) return day
   if (forWriting && start.day !== nearestPeriodStart(withoutManualStarts(ctx), day).day) return day
   if (start.day < span.from) return span.from
@@ -556,12 +651,14 @@ function spanDayOf(
   budgetStart: string,
   ctxFor: (periodId: ShortId) => PeriodContext,
   forWriting: boolean,
+  restart: string | null | undefined = undefined,
+  savedDays: readonly string[] = [],
 ): string {
   if (!follows) return day
   for (const periodId of periods) {
     if (periodId === null || periodId === undefined) continue
     const ctx = ctxFor(periodId)
-    const followed = followedStart(ctx, day)
+    const followed = followedOffEarlySalary(ctx, day, restart, savedDays)
     if (followed === null) continue
     const kept =
       forWriting &&
@@ -575,8 +672,12 @@ function spanDayOf(
  * Each budget's versions as they apply. The versions that start or end a
  * stretch (the start on its own day; archives, unarchives and switches by
  * `spanDayOf`) make the stretches; every settings change is placed in its
- * stretch by `landingOf` (or left out when it applies nowhere); then
- * `latestSaved`, each version keeping its `follows`, and, for computing, a
+ * stretch by `landingOf` (or left out when it applies nowhere). One that
+ * an early salary would move back from its payday to the salary's day stays
+ * off it, landing as with no such move, when its restart marker holds it or
+ * another version of the budget's settings is saved for a day between them
+ * (`keptOffEarlySalary`, PERIOD-13.5, option C). Then `latestSaved`, each
+ * version keeping its `follows` and restart marker, and, for computing, a
  * stretch with no period gets one limit (`oneLimitWithoutPeriod`).
  * `forWriting`: a marked version stays on its saved day while the start it
  * follows is an estimate, and any version where a manual start decides
@@ -594,6 +695,8 @@ function effectiveVersionsOf(
   for (const [id, list] of versions) {
     const ctxFor = contextsFor(inputs, id)
     const start = list[0]?.from ?? ''
+    // The days of this budget's settings timeline (archives and unarchives included).
+    const savedDays = list.map((v) => v.from)
     const placed: {
       from: string
       version: FollowingVersion<BudgetSettings | null>
@@ -610,19 +713,40 @@ function effectiveVersionsOf(
       const from =
         i === 0
           ? v.from
-          : spanDayOf(v.from, v.follows === true, [open, entered], start, ctxFor, forWriting)
+          : spanDayOf(
+              v.from,
+              v.follows === true,
+              [open, entered],
+              start,
+              ctxFor,
+              forWriting,
+              v.from_restart,
+              savedDays,
+            )
       placed.push({ from, version: v, span: true })
       open = entered
     })
     const own = budgetSpans(latestSaved(placed.filter((p) => p.span)))
+    // The days a save wrote a version saved as a period's start on (a payday's change written back
+    // on the salary's day is one); a budget's first day or a change dated on a day is not.
     const landed = placed.flatMap((p) => {
       if (p.span) return [p]
       const v = p.version
       const span = own.find((s) => s.from <= v.from && (s.to === null || v.from < s.to))
-      const from =
-        span === undefined
-          ? v.from
-          : landingOf(v.from, span, ctxFor, forWriting && v.follows === true, forWriting)
+      if (span === undefined) return [{ from: v.from, version: v }]
+      const land = (early: boolean) =>
+        landingOf(v.from, span, ctxFor, forWriting && v.follows === true, forWriting, early)
+      let from = land(true)
+      // PERIOD-13.5, option C: back on an early salary's day only when nothing keeps it off.
+      if (from !== null && from < v.from && span.period_id !== null) {
+        const ctx = ctxFor(span.period_id)
+        if (
+          earlySalaryStart(ctx, v.from) === from &&
+          keptOffEarlySalary(ctx, from, v.from, v.from_restart, savedDays)
+        ) {
+          from = land(false)
+        }
+      }
       return from === null ? [] : [{ from, version: v }]
     })
     // One limit per stretch with no period is for computing only: a list written back, and

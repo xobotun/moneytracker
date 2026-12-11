@@ -82,17 +82,28 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      rule.
 //    Where a day lands once manual starts exist (`nearestPeriodStart`; a
 //    range that is a regular range changed nothing and counts as no manual
-//    one), one rule (rulings of 18 Nov). What was saved as a period's start
-//    (`followedIn`) lands the same way in the first two cases, a salary's
-//    own day included, and keeps any other day (rule 3):
+//    one), one rule (rulings of 18 Nov; PERIOD-13.5 of 10 Dec). What was
+//    saved as a period's start (`followedIn`) lands the same way in the
+//    first three cases, a salary's own day included, and keeps any other
+//    day (rule 3):
+//    - a regular expected start (the payday "the next period" is saved as)
+//      that an early salary replaced, so that with no manual starts it lands
+//      on an earlier start, the salary's day: that day, while it still
+//      starts a range, whatever restart comes after it, on the payday or
+//      later (PERIOD-13.5, option A, Pavel, 10 Dec: what already applied
+//      stays applied). With the payday on the 25th and the salary on
+//      20 Nov, a restart on 22, 25 or 26 Nov leaves what was saved for
+//      25 Nov on 20 Nov. One full period from before the salary that holds
+//      its day leaves that day no start, and the next case decides. What
+//      `keptOffEarlySalary` keeps off (option C: a choice made from a
+//      restart's period, which carries that restart's date, or something
+//      saved between) lands as with no such move (the `early` switch);
 //    - a period start of its own (a start with no manual starts: a regular
 //      start, a salary's, a version's; or a regular expected start, the
 //      payday "the next period" is saved as while the salary is awaited,
 //      however the salary then comes): held by a manual start's range, the
 //      first start after it, never the manual start before it; else like
-//      any other day, the restarts' starts counted (a restart soon after an
-//      early salary is nearer than the salary's day, so it takes what was
-//      saved for the payday: open for the design owner, TASKS);
+//      any other day, the restarts' starts counted;
 //    - a day that only an earlier restart made a start (the day after a
 //      full period), and that is no longer a start: the first start after
 //      the restart that made it, the start that follows the stretch it
@@ -113,7 +124,9 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    inside the full period applies from the start after it. Written back
 //    (`effectiveDefinitions`, and the engine's versions for writing), a day
 //    whose landing a manual start decides stays as saved, as one whose
-//    start is an estimate does, so it lands anew when the starts change.
+//    start is an estimate does, so it lands anew when the starts change; a
+//    payday an early salary replaced lands as it would with no manual
+//    start, so it is written on the salary's day, as with none.
 //    A chain's R is a range of its own grid (from its anchor, or from its
 //    version's `from`, rule 3): 'one_period' counts its one range from D,
 //    and after it the chain is back on its own grid, in both choices. In a
@@ -190,25 +203,33 @@ export interface PeriodStartDay {
 /**
  * The period start nearest to `day`, the later one on a tie: its starts as
  * `periodsBetween` gives them (regular starts, salary arrivals, manual
- * starts for the whole period or the context's budget), except on a day
- * that is no start and that a range started later holds (rule 4): a period
- * start of its own (one with no manual starts, or a regular expected start)
- * held by a manual start's range never takes that manual start, but the
- * first start after it, however far (`day` itself when none follows); a day
- * that only an earlier restart made a start takes the first start after the
- * restart that made it.
+ * starts for the whole period or the context's budget), except where the
+ * manual starts decide (rule 4): a regular expected start that an early
+ * salary replaced keeps the salary's day while it is still a start,
+ * whatever restart follows it (PERIOD-13.5); on a day that is no start and
+ * that a range started later holds, a period start of its own (one with no
+ * manual starts, or a regular expected start) held by a manual start's
+ * range never takes that manual start, but the first start after it,
+ * however far (`day` itself when none follows); a day that only an earlier
+ * restart made a start takes the first start after the restart that made
+ * it.
  */
-export function nearestPeriodStart(ctx: PeriodContext, day: string): PeriodStartDay {
-  return nearestStartIn(ctx, stretchesOf(ctx), day)
+export function nearestPeriodStart(
+  ctx: PeriodContext,
+  day: string,
+  early = true,
+): PeriodStartDay {
+  return nearestStartIn(ctx, stretchesOf(ctx), day, early)
 }
 
 function nearestStartIn(
   ctx: PeriodContext,
   stretches: readonly Stretch[],
   day: string,
+  early = true,
 ): PeriodStartDay {
   const holding = piecesBetween(ctx, stretches, day, day)[0]
-  const decided = restartsLanding(ctx, stretches, day, holding)
+  const decided = restartsLanding(ctx, stretches, day, holding, early)
   if (decided !== null) return decided
   // Any other day goes by the nearest start.
   // The start on or before the day: of the range holding it, or of the last
@@ -236,21 +257,28 @@ const startOf = (p: Piece | undefined): PeriodStartDay | null =>
   p === undefined ? null : { day: p.start, estimated: p.startEstimated }
 
 /**
- * Where `day`, held past the first day of `holding`, lands because of the
- * manual starts (rule 4), or null where the nearest-start rule decides: a
- * period start of its own (a start with no manual starts, or an expected
- * start: what "the next period" is saved as while a salary is awaited) that
- * a manual start's range holds goes to the first start after it, the period
- * after the restart; a start only an earlier restart made, and no start any
- * more, to the first start after the restart that made it.
+ * Where `day` lands because of the manual starts (rule 4), or null where the
+ * nearest-start rule decides: a regular expected start that an early salary
+ * replaced, to the salary's day while it is still a start, whatever restart
+ * follows it (`earlierStartKept`, PERIOD-13.5); else, held past the first
+ * day of `holding`, a period start of its own (a start with no manual
+ * starts, or an expected start: what "the next period" is saved as while a
+ * salary is awaited) that a manual start's range holds goes to the first
+ * start after it, the period after the restart; a start only an earlier
+ * restart made, and no start any more, to the first start after the restart
+ * that made it.
  */
 function restartsLanding(
   ctx: PeriodContext,
   stretches: readonly Stretch[],
   day: string,
   holding: Piece | undefined,
+  early = true,
 ): PeriodStartDay | null {
-  if (holding === undefined || holding.start >= day || !restarted(stretches)) return null
+  if (holding === undefined || !restarted(stretches)) return null
+  const replaced = early ? earlierStartKept(ctx, stretches, day) : null
+  if (replaced !== null) return replaced
+  if (holding.start >= day) return null
   if (!ownStart(ctx, stretches, day)) return afterRestartThatMade(ctx, stretches, day)
   if (!holding.manual) return null
   const last = holding.end ?? addDays(day, 3659)
@@ -258,6 +286,70 @@ function restartsLanding(
     (p) => p.start > day,
   )
   return startOf(next) ?? { day, estimated: false }
+}
+
+/**
+ * For a regular expected start `day` (the payday "the next period" is saved
+ * as) that lands on an earlier start with no manual starts counted, an early
+ * salary's day, that start while it still starts a range; else null
+ * (PERIOD-13.5, option A: Pavel, 10 Dec). What already applied stays
+ * applied: a restart after the salary's day, on the payday or after it,
+ * never takes it off the salary's day. A restart whose range holds the
+ * salary's day (one full period from before it) leaves it no start, and the
+ * rest of rule 4 decides.
+ */
+function earlierStartKept(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  day: string,
+): PeriodStartDay | null {
+  if (!isExpectedStartIn(ctx, stretches, day)) return null
+  const bare = nearestStartIn(ctx, withoutRestarts(stretches), day)
+  if (bare.day >= day || bare.estimated) return null
+  return piecesBetween(ctx, stretches, bare.day, bare.day)[0]?.start === bare.day ? bare : null
+}
+
+/**
+ * The early salary's day that what was saved for `day` applies from, with
+ * restarts or none (PERIOD-13.5): `day` a regular expected start that an
+ * early salary replaced, while the salary's day still starts a range; else
+ * null. The engine moves a version there only when `keptOffEarlySalary`
+ * does not keep it off.
+ */
+export function earlySalaryStart(ctx: PeriodContext, day: string): string | null {
+  return earlierStartKept(ctx, stretchesOf(ctx), day)?.day ?? null
+}
+
+/**
+ * Whether what is saved for `day`, an expected payday that an early salary
+ * on `early` replaced, stays off that salary's day and lands as with
+ * `early` false (PERIOD-13.5, option C; A2 round 4):
+ * - its marker holds it: the manual start on `restart` it was chosen from
+ *   still lives (the whole period's, or the context's budget's own) and
+ *   `early` is before it; or
+ * - another version of the same timeline is saved for a day after `early`
+ *   and before `day` (`savedDays`), something the user chose there. One on
+ *   the salary's day itself (a budget's own start there) is overridden by
+ *   the payday's change, as without a restart.
+ */
+export function keptOffEarlySalary(
+  ctx: PeriodContext,
+  early: string,
+  day: string,
+  restart: string | null | undefined,
+  savedDays: readonly string[],
+): boolean {
+  if (
+    restart !== null &&
+    restart !== undefined &&
+    early < restart &&
+    ctx.starts.some(
+      (s) => s.date === restart && (s.budget_id === null || s.budget_id === ctx.budgetId),
+    )
+  ) {
+    return true
+  }
+  return savedDays.some((d) => d > early && d < day)
 }
 
 /** The context with no manual starts: where things land had nothing been started by hand. */
@@ -375,27 +467,33 @@ export function nextPeriodDay(ctx: PeriodContext, end: string): string {
 /**
  * Where something saved as the start of a period of this named period, and
  * dated `day`, applies from (final review L2): a regular expected start
- * follows the period it names to its actual start (`nearestPeriodStart`);
- * a day the manual starts decide (rule 4: a start of its own, such as a
+ * follows the period it names to its actual start (`nearestPeriodStart`:
+ * an early salary's day stays it after any restart that follows that day,
+ * PERIOD-13.5); a day the manual starts decide (rule 4: a start of its own, such as a
  * salary's day, that a restart holds, or a start only an earlier restart
  * made) goes where a settings change dated on it goes; any other day stays.
  * Null when it stays. The caller asks only for what was saved as a
  * period's start (`follows`, a page order's `period_id`).
  */
-export function followedStart(ctx: PeriodContext, day: string): PeriodStartDay | null {
-  return followedIn(ctx, stretchesOf(ctx), day)
+export function followedStart(
+  ctx: PeriodContext,
+  day: string,
+  early = true,
+): PeriodStartDay | null {
+  return followedIn(ctx, stretchesOf(ctx), day, early)
 }
 
 function followedIn(
   ctx: PeriodContext,
   stretches: readonly Stretch[],
   day: string,
+  early = true,
 ): PeriodStartDay | null {
   // An expected start follows the period it names (rule 3); a day the manual starts decide
   // (rule 4) follows as a settings change dated on it does; any other day stays.
   const near = isExpectedStartIn(ctx, stretches, day)
-    ? nearestStartIn(ctx, stretches, day)
-    : restartsLanding(ctx, stretches, day, piecesBetween(ctx, stretches, day, day)[0])
+    ? nearestStartIn(ctx, stretches, day, early)
+    : restartsLanding(ctx, stretches, day, piecesBetween(ctx, stretches, day, day)[0], early)
   return near === null || near.day === day ? null : near
 }
 
@@ -455,7 +553,22 @@ function placedVersions(
     // Only a version saved as its period's start follows it (Task 0b).
     if (i > 0 && version.follows === true) {
       const before = stretchesFrom(ctx, latestSaved(placed))
-      const followed = followedIn(ctx, before, version.from)
+      let followed = followedIn(ctx, before, version.from)
+      // PERIOD-13.5, option C: what a marker or a definition saved between keeps off the salary.
+      const early = earlierStartKept(ctx, before, version.from)?.day
+      if (
+        early !== undefined &&
+        followed?.day === early &&
+        keptOffEarlySalary(
+          ctx,
+          early,
+          version.from,
+          version.from_restart,
+          versions.map((v) => v.from),
+        )
+      ) {
+        followed = followedIn(ctx, before, version.from, false)
+      }
       // Written back, a day stays as saved while its start is an estimate or a manual start
       // decides it (rule 4), so it lands anew when the salary comes or the starts change.
       const kept =

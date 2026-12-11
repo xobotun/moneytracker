@@ -18,6 +18,7 @@ import { countingDate } from '@/aggregation/amounts'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import {
+  arrangementsAsApplied,
   countingSettings,
   createBudgetEngine,
   definitionsAsApplied,
@@ -311,6 +312,7 @@ interface SettingsEdit {
   shown: PeriodRange // the period the change counts from: today in one with no end
   nextStart: string | null // the day the next period is saved as
   fromToday: boolean // `shown` starts today, a literal day ("from today on")
+  restart: string | null // the manual start `shown` began with, which the save marks (PERIOD-13.5)
 }
 
 /**
@@ -340,21 +342,64 @@ function scopeDays(
  * a page order's period. So a version written back keeps its marker, and a
  * later choice naming the day a stop or unarchive today cut its period at
  * leaves it on that day.
+ *
+ * The restart marker (PERIOD-13.5, option C): `restart`, the date of the
+ * manual start the choice was counted from (null: none), goes on a version
+ * the save creates or changes on a day the choice names; every other version
+ * keeps the one `stored` holds for its day, or none. So a version the save
+ * leaves as it was (a "this period only" whose end day already holds that
+ * value) is never marked, and a marker alone never makes a write.
  */
 function marked<T>(
   next: readonly VersionInput<T>[],
   namedDays: readonly (string | null)[],
   stored: readonly FollowingVersion<T>[],
   literalDays: readonly string[] = [],
+  restart: string | null = null,
 ): FollowingVersion<T>[] {
-  const markers = new Map(stored.map((v) => [v.from, v.follows === true]))
+  const before = new Map(stored.map((v) => [v.from, v]))
   const named = new Set(namedDays)
   const literal = new Set(literalDays)
-  return next.map((v) => ({
-    from: v.from,
-    value: v.value,
-    follows: !literal.has(v.from) && (markers.get(v.from) ?? named.has(v.from)),
-  }))
+  return next.map((v) => {
+    const was = before.get(v.from)
+    const out: FollowingVersion<T> = {
+      from: v.from,
+      value: v.value,
+      follows:
+        !literal.has(v.from) && (was !== undefined ? was.follows === true : named.has(v.from)),
+    }
+    const changed = was === undefined || !sameValue(was.value, v.value)
+    const mark =
+      restart !== null && changed && named.has(v.from) && !literal.has(v.from)
+        ? restart
+        : was?.from_restart
+    if (mark !== undefined) out.from_restart = mark
+    return out
+  })
+}
+
+/**
+ * The day of the manual start of `periodId` on `day` that a choice counted
+ * from a period starting on `day` was made from (PERIOD-13.5, option C): the
+ * whole period's, or, with `budgetId`, that budget's own; null when there is
+ * none. On `s`.
+ */
+function restartOn(
+  s: EngineSnapshot,
+  periodId: ShortId | null,
+  budgetId: ShortId | null,
+  day: string,
+): string | null {
+  if (periodId === null) return null
+  return s.periodStarts.some(
+    (p) =>
+      p.deleted_at_utc === null &&
+      p.period_id === periodId &&
+      p.date === day &&
+      (p.budget_id === null || (budgetId !== null && p.budget_id === budgetId)),
+  )
+    ? day
+    : null
 }
 
 /** `versions` with `value` from `day` on when they start later (or there are none). */
@@ -390,6 +435,7 @@ function withBudgetVersions(
         from: v.from,
         settings: v.value,
         follows: v.follows === true,
+        from_restart: v.from_restart ?? null,
         created_at_utc: held?.created_at_utc ?? at,
         updated_at_utc: held?.updated_at_utc ?? at,
         deleted_at_utc: null,
@@ -415,6 +461,7 @@ function withPeriodVersions(
         from: v.from,
         definition: v.value,
         follows: v.follows === true,
+        from_restart: v.from_restart ?? null,
         created_at_utc: held?.created_at_utc ?? at,
         updated_at_utc: held?.updated_at_utc ?? at,
         deleted_at_utc: null,
@@ -487,6 +534,7 @@ function arrangementsAssembled(
       from: v.from,
       arrangement: v.value,
       period_id: v.period_id,
+      from_restart: v.from_restart ?? null,
       created_at_utc: held?.created_at_utc ?? at,
       updated_at_utc: held?.updated_at_utc ?? at,
       deleted_at_utc: null,
@@ -1413,7 +1461,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
       if (tooEarly !== null) return { refused: tooEarly }
     }
     // "From today on" (`fromChangeDay` moved the start): today is a literal day.
-    return { versions, shown, nextStart, fromToday: shown.start !== period.start }
+    const fromToday = shown.start !== period.start
+    const restart = fromToday ? null : restartOn(s, periodIdIn(id, shown, s), id, shown.start)
+    return { versions, shown, nextStart, fromToday, restart }
   }
 
   /**
@@ -1429,12 +1479,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
     edited: readonly VersionInput<BudgetSettings | null>[],
     rows: readonly BudgetVersion[] = lists.value.budgetVersions,
   ): FollowingVersion<BudgetSettings | null>[] {
-    const { versions, shown, nextStart, fromToday } = edit
+    const { versions, shown, nextStart, fromToday, restart } = edit
     const next = marked(
       edited,
       scopeDays(scope, fromToday ? null : shown.start, nextStart),
       versions,
       fromToday ? [shown.start] : [],
+      restart,
     )
     assertNoCycle(id, next, rows)
     return next
@@ -1613,6 +1664,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
         choice === 'drop_current' ? [periodStart] : choice === 'stop_next' ? [next] : [],
         versions,
         choice === 'stop_today' ? [stopTodayFrom(today.value)] : [],
+        shown === null ? null : restartOn(s, periodIdIn(id, shown, s), id, shown.start),
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
@@ -1669,6 +1721,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
         choice === 'current_start' ? [periodStart] : choice === 'next_start' ? [next] : [],
         versions,
         choice === 'today' ? [today.value] : [],
+        shown === null ? null : restartOn(s, periodIdIn(id, shown, s), id, shown.start),
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
@@ -1680,11 +1733,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
   function archiveStateOf(id: ShortId): ArchiveState {
     const budget = lists.value.budgets.find((b) => b.id === id)
     return {
-      versions: versionsOf(id).map((v) => ({
-        from: v.from,
-        value: v.settings,
-        follows: v.follows,
-      })),
+      versions: versionsOf(id).map((v) =>
+        v.from_restart === null || v.from_restart === undefined
+          ? { from: v.from, value: v.settings, follows: v.follows }
+          : { from: v.from, value: v.settings, follows: v.follows, from_restart: v.from_restart },
+      ),
       archived_at_utc: budget?.archived_at_utc ?? null,
       hidden_at_utc: budget?.hidden_at_utc ?? null,
     }
@@ -1806,6 +1859,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
       changed(kept, change, scope, shown, nextStart, sameValue),
       scopeDays(scope, shown.start, nextStart),
       versions,
+      [],
+      restartOn(s, id, null, shown.start),
     )
   }
 
@@ -2002,7 +2057,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
         ? s.budgetVersions.reduce((a, v) => (v.from < a ? v.from : a), shown.start)
         : shown.start
     const nextStart = nextDay(shown, periodId, null, s)
-    const stored = s.arrangements.map((a) => ({ from: a.from, value: a.arrangement }))
+    // As they apply: one saved for an expected payday is on the salary's day once it came, so an
+    // edit from a later day leaves the days before it as they were (PERIOD-13.5).
+    const applied = arrangementsAsApplied(s)
+    const stored = applied.map((a) => ({ from: a.from, value: a.value }))
     const next = changed(
       reachingBack(stored, earliest, EMPTY_ARRANGEMENT),
       change,
@@ -2015,19 +2073,31 @@ export const useBudgetsStore = defineStore('budgets', () => {
     // the start) names today, a literal day, whatever was saved on it. Any other day keeps the
     // period it was saved with, else follows `periodId`'s starts when this change names it (L2).
     const literal = shown.start !== period.start ? shown.start : null
-    const saved = new Map(s.arrangements.map((a) => [a.from, a.period_id]))
+    const saved = new Map(applied.map((a) => [a.from, a]))
     const named = new Set([shown.start, nextStart])
-    return next.map((v) => ({
-      ...v,
-      period_id:
-        v.from === literal
-          ? null
-          : saved.has(v.from)
-            ? saved.get(v.from)!
-            : named.has(v.from)
-              ? periodId
-              : null,
-    }))
+    // The restart marker (PERIOD-13.5), as `marked` sets it: on a page order this save creates or
+    // changes on a day it names, counted from the reference period's whole restart; any other
+    // page order keeps its own.
+    const restart =
+      literal === null && scope !== 'all_history' ? restartOn(s, periodId, null, shown.start) : null
+    return next.map((v) => {
+      const was = saved.get(v.from)
+      const changedHere = was === undefined || !sameValue(was.value, v.value)
+      const mark =
+        restart !== null && changedHere && named.has(v.from) ? restart : (was?.from_restart ?? null)
+      return {
+        ...v,
+        period_id:
+          v.from === literal
+            ? null
+            : was !== undefined
+              ? (was.period_id ?? null)
+              : named.has(v.from)
+                ? periodId
+                : null,
+        from_restart: mark,
+      }
+    })
   }
 
   // --- Moves and forcing ---

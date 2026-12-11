@@ -930,5 +930,104 @@ export function describeBudgetRepositories(
         expect((await repos.budgets.listVersions())[0]!.settings!.pace).toBe('straight')
       })
     })
+
+    // PERIOD-13.5, A2 round 4 (option C): every writer keeps the restart markers, and a marker
+    // alone never makes a write.
+    describe('PERIOD-13.5 restart markers', () => {
+      const R22 = '2026-11-22'
+
+      it("PERIOD-13.5 a budget keeps its versions' markers through replace, archive and its Undo", async () => {
+        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-10-01', S)
+        const marked = [
+          { from: '2026-10-01', value: S },
+          { from: '2026-11-25', value: S2, follows: true, from_restart: R22 },
+        ]
+        await repos.budgets.replaceVersions(b.id, marked)
+        const markers = async () =>
+          (await repos.budgets.listVersions()).map((v) => [v.from, v.follows, v.from_restart])
+        expect(await markers()).toEqual([
+          ['2026-10-01', false, null],
+          ['2026-11-25', true, R22],
+        ])
+        // The same versions without the marker: nothing is written.
+        const stamp = await budgetStamp(b.id)
+        await repos.budgets.replaceVersions(b.id, [marked[0]!, { from: '2026-11-25', value: S2, follows: true }])
+        expect(await budgetStamp(b.id)).toBe(stamp)
+        expect(await markers()).toEqual([
+          ['2026-10-01', false, null],
+          ['2026-11-25', true, R22],
+        ])
+        // Archived with a later version, then put back (an archive's Undo): the marker stays.
+        await repos.budgets.setArchived(b.id, true, [...marked, { from: '2026-12-25', value: null, follows: true }])
+        await repos.budgets.restoreArchived(b.id, null, null, marked)
+        expect(await markers()).toEqual([
+          ['2026-10-01', false, null],
+          ['2026-11-25', true, R22],
+        ])
+      })
+
+      it("PERIOD-13.5 a period keeps its definitions' markers, and a marker alone writes nothing", async () => {
+        const p = await repos.periods.create('Month', '2020-01-01', MONTHLY)
+        const marked = [
+          { from: '2020-01-01', value: MONTHLY },
+          { from: '2026-11-25', value: { ...MONTHLY, day: 25 } as PeriodDefinition, follows: true, from_restart: R22 },
+        ]
+        await repos.periods.replaceVersions(p.id, marked)
+        expect((await repos.periods.listVersions()).map((v) => [v.from, v.from_restart])).toEqual([
+          ['2020-01-01', null],
+          ['2026-11-25', R22],
+        ])
+        const stamp = await periodStamp(p.id)
+        await repos.periods.replaceVersions(p.id, [marked[0]!, { ...marked[1]!, from_restart: undefined }])
+        expect(await periodStamp(p.id)).toBe(stamp)
+      })
+
+      it("PERIOD-13.5 a page order keeps its marker through the budgets' and groups' histories", async () => {
+        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-10-01', S)
+        const g = await repos.groups.create({
+          name: 'G',
+          icon: { kind: 'emoji', emoji: '🏠' },
+          colour: '#16a34a',
+        })
+        const into = (ids: ShortId[]): Arrangement => ({
+          groups: [{ group_id: g.id, inside: 'shared', below: { kind: 'shared' }, budget_ids: ids }],
+          ungrouped: ids.length === 0 ? [b.id] : [],
+        })
+        await repos.groups.replaceArrangements([
+          { from: '2026-10-01', value: into([]) },
+          { from: '2026-11-25', value: into([b.id]), period_id: asShortId('pay'), from_restart: R22 },
+        ])
+        expect((await repos.groups.listArrangements()).map((a) => [a.from, a.from_restart])).toEqual([
+          ['2026-10-01', null],
+          ['2026-11-25', R22],
+        ])
+        // The settings part of the budget's entry carries no marker.
+        expect((await repos.budgets.listVersions()).map((v) => v.from_restart)).toEqual([null])
+      })
+
+      it('PERIOD-13.5 the groups repository writes nothing for a marker alone', async () => {
+        await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-10-01', S)
+        const g = await repos.groups.create({
+          name: 'G',
+          icon: { kind: 'emoji', emoji: '🏠' },
+          colour: '#16a34a',
+        })
+        const order = (inside: 'shared' | 'once'): Arrangement => ({
+          groups: [{ group_id: g.id, inside, below: { kind: 'shared' }, budget_ids: [] }],
+          ungrouped: [],
+        })
+        const orders = (restart: string | null) => [
+          { from: '2026-10-01', value: order('shared') },
+          { from: '2026-11-25', value: order('once'), period_id: asShortId('pay'), from_restart: restart },
+        ]
+        await repos.groups.replaceArrangements(orders(R22))
+        const groupStamp = async () =>
+          (await repos.groups.list()).find((x) => x.id === g.id)!.updated_at_utc.getTime()
+        const stamp = await groupStamp()
+        await repos.groups.replaceArrangements(orders(null))
+        expect(await groupStamp()).toBe(stamp)
+        expect((await repos.groups.listArrangements()).map((a) => a.from_restart)).toEqual([null, R22])
+      })
+    })
   })
 }

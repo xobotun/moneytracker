@@ -11,6 +11,7 @@ import {
   encodeBudgetHistory,
   encodeGroupHistory,
   encodePeriodHistory,
+  sameApartFromRestarts,
   type Anchored,
   type BudgetTimelines,
   type GroupState,
@@ -18,6 +19,7 @@ import {
   type Place,
 } from '../history'
 import type { Arrangement, BudgetSettings, PeriodDefinition } from '../types'
+import { historyFromColumn, historyToColumn } from '@/db/columnMappers'
 import { CALENDAR_MONTH, CALENDAR_WEEK, EUR, group, settings, tagRule } from './fixtures'
 
 const id = asShortId
@@ -418,5 +420,93 @@ describe('the page order', () => {
     expect(() =>
       disassembleArrangements([{ from: '2026-11-14', value: twice }], budgets, groups),
     ).toThrow('Budget food is listed twice on 2026-11-14')
+  })
+})
+
+// PERIOD-13.5, A2 round 4 (option C): the restart markers. A budget entry's settings part and
+// place part each carry their own (`from_restart` beside `follows`, `place_from_restart` beside
+// `period_id`); a period's entry carries `from_restart`, a group's `place_from_restart`. Each
+// comes back as written, never inherited, never on the other part, and never stored alone.
+describe('PERIOD-13.5 restart markers', () => {
+  const R22 = '2026-11-22'
+
+  it("PERIOD-13.5 a budget entry keeps each part's marker apart, through the column too", () => {
+    const t: BudgetTimelines = {
+      settings: [
+        { from: '2026-10-01', value: S },
+        { from: '2026-11-25', value: S700, follows: true, from_restart: R22 },
+        { from: '2026-12-25', value: S750, follows: true },
+      ],
+      places: [
+        { from: '2026-10-01', value: NOT_PLACED, period_id: null },
+        { from: '2026-11-25', value: place('g', 0), period_id: id('pay') },
+        { from: '2026-12-25', value: place('g', 1), period_id: id('pay'), from_restart: R22 },
+      ],
+    }
+    const entries = encodeBudgetHistory(t)
+    expect(entries.map((e) => [e.from, e.from_restart, e.place_from_restart])).toEqual([
+      ['2026-10-01', undefined, undefined],
+      ['2026-11-25', R22, undefined],
+      ['2026-12-25', undefined, R22],
+    ])
+    const column = historyFromColumn(historyToColumn(entries), 'Food')
+    expect(decodeBudgetHistory(column, 'Food')).toEqual(t)
+  })
+
+  it('PERIOD-13.5 a marker on settings or a place that do not change is not stored', () => {
+    const entries = encodeBudgetHistory({
+      settings: [
+        { from: '2026-10-01', value: S },
+        { from: '2026-11-25', value: S, follows: true, from_restart: R22 },
+      ],
+      places: [
+        { from: '2026-10-01', value: NOT_PLACED, period_id: null },
+        { from: '2026-11-25', value: place('g', 0), period_id: id('pay') },
+        { from: '2026-12-25', value: place('g', 0), period_id: id('pay'), from_restart: R22 },
+      ],
+    })
+    expect(entries.map((e) => [e.from, e.from_restart, e.place_from_restart])).toEqual([
+      ['2026-10-01', undefined, undefined],
+      ['2026-11-25', undefined, undefined],
+    ])
+    expect(
+      sameApartFromRestarts(
+        [{ from: '2026-11-25', value: S, from_restart: R22 }],
+        [{ from: '2026-11-25', value: S }],
+      ),
+    ).toBe(true)
+  })
+
+  it('PERIOD-13.5 a period and a group keep their markers', () => {
+    const periods = [
+      { from: '2020-01-01', value: CALENDAR_MONTH },
+      { from: '2026-11-25', value: MONTH_25, follows: true, from_restart: R22 },
+    ]
+    const periodEntries = encodePeriodHistory(periods)
+    expect(periodEntries[1]).toMatchObject({ follows: true, from_restart: R22 })
+    expect(decodePeriodHistory(periodEntries, 'Pay')).toEqual(periods)
+    const states: Anchored<GroupState>[] = [
+      { from: '2026-10-01', value: { place: 0, inside: 'shared', below: { kind: 'shared' }, ended: false }, period_id: null },
+      { from: '2026-11-25', value: { place: 0, inside: 'once', below: { kind: 'shared' }, ended: false }, period_id: id('pay'), from_restart: R22 },
+    ]
+    const groupEntries = encodeGroupHistory(states)
+    expect(groupEntries[1]).toMatchObject({ period_id: 'pay', place_from_restart: R22 })
+    expect(decodeGroupHistory(groupEntries, 'G')).toEqual(states)
+  })
+
+  it('PERIOD-13.5 a page order keeps its marker through disassembling and assembling', () => {
+    const food = id('food')
+    const g = id('g')
+    const versions = [
+      { from: '2026-10-01', value: { groups: [group('g', 'shared', { kind: 'shared' }, [])], ungrouped: ['food'].map(id) }, period_id: null },
+      { from: '2026-11-25', value: { groups: [group('g', 'shared', { kind: 'shared' }, ['food'])], ungrouped: [] }, period_id: id('pay'), from_restart: R22 },
+    ]
+    const split = disassembleArrangements(versions, [food], [g])
+    expect(split.places.get(food)!.map((v) => v.from_restart)).toEqual([undefined, R22])
+    const assembled = assembleArrangements(split.places, split.groups)
+    expect(assembled.map((v) => [v.from, v.period_id, v.from_restart])).toEqual([
+      ['2026-10-01', null, undefined],
+      ['2026-11-25', id('pay'), R22],
+    ])
   })
 })

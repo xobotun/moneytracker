@@ -36,34 +36,40 @@ import { sameValue, versionAt } from './versions'
 //    day before; one that would set nothing is dropped. An entry carries
 //    `period_id` when a places version with a non-null `period_id` starts on
 //    its day and changes the place, and `follows: true` when the settings
-//    version starting on its day is marked and changes the settings.
+//    version starting on its day is marked and changes the settings. Each
+//    part's restart marker (PERIOD-13.5, option C) goes the same way:
+//    `from_restart` (a date) when the settings version starting on its day
+//    carries one and changes the settings, `place_from_restart` when the
+//    places version does and changes the place.
 // 3. Decoding replays the entries into both timelines, each without equal
-//    neighbours (by value: `period_id` and `follows` do not count). A places
-//    version takes the `period_id` of the entry that changed it; a settings
-//    version starting on an entry with `follows: true` gets `follows: true`,
-//    every other has no `follows` key. An empty history gives empty timelines.
+//    neighbours (by value: `period_id`, `follows` and the restart markers do
+//    not count). A places version takes the `period_id` and the
+//    `place_from_restart` of the entry that changed it; a settings version
+//    starting on an entry with `follows: true` gets `follows: true`, every
+//    other has no `follows` key, and one starting on an entry with
+//    `from_restart` gets it. An empty history gives empty timelines.
 // 4. Periods: the first entry is the whole definition. A later definition of
 //    another kind is stored whole, one of the same kind as its changed keys;
 //    an unchanged one is dropped. Decoding replaces the definition at an entry
-//    whose `kind` differs, and merges any other entry into it. `follows` as in
-//    rules 2 and 3.
+//    whose `kind` differs, and merges any other entry into it. `follows` and
+//    `from_restart` as in rules 2 and 3.
 // 5. Groups: the first entry is complete (place, inside, below, ended);
-//    `period_id` as in rules 2 and 3; equal neighbours are dropped. A group
-//    never placed has [].
+//    `period_id` and `place_from_restart` as in rules 2 and 3; equal
+//    neighbours are dropped. A group never placed has [].
 // 6. The page order on each day any places or group version starts: the
 //    groups whose state exists and has not ended, by place then id; in each,
 //    the budgets placed in it, by place then id; `ungrouped` likewise with
 //    group_id null. A budget whose group is not listed that day is left
 //    unlisted. Its `period_id` is the smallest non-null one among the
-//    versions starting that day. An order equal to the one before is dropped,
+//    versions starting that day, and so is its `from_restart`. An order equal to the one before is dropped,
 //    and so is a leading empty one.
 // 7. Splitting page orders back (sorted by `from`; two on one day, an unknown
 //    id or a budget listed twice in one order are refused): a budget gets, per
 //    order, {group_id, index} where it is listed and NOT_PLACED where it is
 //    not; a group gets {place: index, inside, below, ended: false} where it is
 //    listed, and its last values with `ended: true` where it is absent after
-//    having been listed; each with the order's `period_id`, equal neighbours
-//    dropped.
+//    having been listed; each with the order's `period_id` and
+//    `from_restart`, equal neighbours dropped.
 //
 // Encoding refuses two versions of one timeline on one day.
 
@@ -73,11 +79,15 @@ export interface HistoryEntry {
   set: Record<string, unknown> // the fields that change from `from` on; the first entry has them all
   period_id?: ShortId // page-order fields only: the named period whose start `from` was saved as (step 1 L2); never inherited
   follows?: true // the settings (a budget) or the definition (a period) starting on `from` were saved as their period's start; never inherited
+  from_restart?: string // the settings or the definition starting on `from` were saved by a choice counted from the manual start on this date (PERIOD-13.5); never inherited
+  place_from_restart?: string // the same for the page-order fields; never inherited
 }
 
 /** A version and the named period whose start its day was saved as (null: the day itself). */
 export interface Anchored<T> extends VersionInput<T> {
   period_id: ShortId | null
+  /** The manual start's date the page order was counted from (PERIOD-13.5); left out: none. */
+  from_restart?: string
 }
 
 /** A budget's place on the page; place null = not placed (the groups policy lists it after the placed ungrouped budgets). */
@@ -218,6 +228,48 @@ function replay(
   return out
 }
 
+/**
+ * Whether `a` and `b` are equal apart from their restart markers
+ * (`from_restart` keys, at any depth): a write that would change only a
+ * marker writes nothing (PERIOD-13.5, option C).
+ */
+export function sameApartFromRestarts(a: unknown, b: unknown): boolean {
+  return sameValue(withoutRestarts(a), withoutRestarts(b))
+}
+
+function withoutRestarts(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutRestarts)
+  if (!isFields(value) || value instanceof Date) return value
+  const out: Fields = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (k !== 'from_restart') out[k] = withoutRestarts(v)
+  }
+  return out
+}
+
+/** `version` with `follows: true` when `follows`, and `from_restart` when given (rule 3). */
+function marked<T>(
+  version: VersionInput<T>,
+  follows: true | undefined,
+  restart: string | undefined,
+): FollowingVersion<T> {
+  const out: FollowingVersion<T> = { ...version }
+  if (follows === true) out.follows = true
+  if (restart !== undefined) out.from_restart = restart
+  return out
+}
+
+/** `version` with its named period (null: none) and, when given, its restart marker (rule 3). */
+function anchored<T>(
+  version: VersionInput<T>,
+  periodId: ShortId | null | undefined,
+  restart: string | undefined,
+): Anchored<T> {
+  const out: Anchored<T> = { ...version, period_id: periodId ?? null }
+  if (restart !== undefined) out.from_restart = restart
+  return out
+}
+
 /** Appends `version` unless its value equals the last one's. */
 function pushChanged<V extends VersionInput<unknown>>(list: V[], version: V): void {
   const before = last(list)
@@ -261,18 +313,14 @@ export function encodeBudgetHistory(t: BudgetTimelines): HistoryEntry[] {
     if (!first && isEmpty(set)) continue
     const entry: HistoryEntry = { from: day, set }
     const moved = placesOn.get(day)
-    if (
-      moved !== undefined &&
-      moved.period_id !== null &&
-      !sameValue(moved.value, placeBefore(places, day))
-    ) {
-      entry.period_id = moved.period_id
-    }
-    if (
-      settingsOn.get(day)?.follows === true &&
-      Object.keys(set).some((k) => !PLACE_FIELDS.has(k))
-    ) {
-      entry.follows = true
+    const placeMoved = moved !== undefined && !sameValue(moved.value, placeBefore(places, day))
+    if (placeMoved && moved.period_id !== null) entry.period_id = moved.period_id
+    const settingsChanged = Object.keys(set).some((k) => !PLACE_FIELDS.has(k))
+    if (settingsChanged && settingsOn.get(day)?.follows === true) entry.follows = true
+    const restart = settingsOn.get(day)?.from_restart
+    if (settingsChanged && restart !== undefined) entry.from_restart = restart
+    if (placeMoved && moved.from_restart !== undefined) {
+      entry.place_from_restart = moved.from_restart
     }
     entries.push(entry)
   }
@@ -293,14 +341,12 @@ export function decodeBudgetHistory(
   const places: Anchored<Place>[] = []
   for (const { entry, state } of replay(entries, what, BUDGET_FIELDS, merge)) {
     const value = state.counting === false ? null : settingsOf(state)
-    pushChanged(
-      settings,
-      entry.follows === true
-        ? { from: entry.from, value, follows: true }
-        : { from: entry.from, value },
-    )
+    pushChanged(settings, marked({ from: entry.from, value }, entry.follows, entry.from_restart))
     const place = { group_id: state.group_id, place: state.place } as Place
-    pushChanged(places, { from: entry.from, value: place, period_id: entry.period_id ?? null })
+    pushChanged(
+      places,
+      anchored({ from: entry.from, value: place }, entry.period_id, entry.place_from_restart),
+    )
   }
   return structuredClone({ settings, places })
 }
@@ -316,7 +362,10 @@ export function encodePeriodHistory(
     const set = whole ? { ...next } : changes(prev, next, Object.keys(next))
     prev = next
     if (!whole && isEmpty(set)) continue
-    entries.push(v.follows === true ? { from: v.from, set, follows: true } : { from: v.from, set })
+    const entry: HistoryEntry = { from: v.from, set }
+    if (v.follows === true) entry.follows = true
+    if (v.from_restart !== undefined) entry.from_restart = v.from_restart
+    entries.push(entry)
   }
   return structuredClone(entries)
 }
@@ -333,12 +382,7 @@ export function decodePeriodHistory(
   const out: FollowingVersion<PeriodDefinition>[] = []
   for (const { entry, state } of replay(entries, what, ['kind'], applyDefinition)) {
     const value = state as unknown as PeriodDefinition
-    pushChanged(
-      out,
-      entry.follows === true
-        ? { from: entry.from, value, follows: true }
-        : { from: entry.from, value },
-    )
+    pushChanged(out, marked({ from: entry.from, value }, entry.follows, entry.from_restart))
   }
   return structuredClone(out)
 }
@@ -354,6 +398,7 @@ export function encodeGroupHistory(versions: readonly Anchored<GroupState>[]): H
     if (!first && isEmpty(set)) continue
     const entry: HistoryEntry = { from: v.from, set }
     if (v.period_id !== null) entry.period_id = v.period_id
+    if (v.from_restart !== undefined) entry.place_from_restart = v.from_restart
     entries.push(entry)
   }
   return structuredClone(entries)
@@ -366,7 +411,7 @@ export function decodeGroupHistory(
   const out: Anchored<GroupState>[] = []
   for (const { entry, state } of replay(entries, what, GROUP_FIELDS, merge)) {
     const value = state as unknown as GroupState
-    pushChanged(out, { from: entry.from, value, period_id: entry.period_id ?? null })
+    pushChanged(out, anchored({ from: entry.from, value }, entry.period_id, entry.place_from_restart))
   }
   return structuredClone(out)
 }
@@ -414,13 +459,22 @@ export function assembleArrangements(
       if (value.groups.length === 0 && value.ungrouped.length === 0) continue
     } else if (sameValue(before.value, value)) continue
     let periodId: ShortId | null = null
+    let restart: string | null = null
     for (const list of timelines) {
       for (const v of list) {
-        if (v.from !== day || v.period_id === null) continue
-        if (periodId === null || compareText(v.period_id, periodId) < 0) periodId = v.period_id
+        if (v.from !== day) continue
+        if (v.period_id !== null && (periodId === null || compareText(v.period_id, periodId) < 0)) {
+          periodId = v.period_id
+        }
+        const r = v.from_restart
+        if (r !== undefined && (restart === null || compareText(r, restart) < 0)) restart = r
       }
     }
-    out.push({ from: day, value, period_id: periodId })
+    out.push(
+      restart === null
+        ? { from: day, value, period_id: periodId }
+        : { from: day, value, period_id: periodId, from_restart: restart },
+    )
   }
   return structuredClone(out)
 }
@@ -440,8 +494,10 @@ export function disassembleArrangements(
   const knownGroups = new Set(groupIds)
   const places = new Map(budgetIds.map((id) => [id, [] as Anchored<Place>[]]))
   const groups = new Map(groupIds.map((id) => [id, [] as Anchored<GroupState>[]]))
-  for (const { from, value, period_id } of sorted) {
+  for (const { from, value, period_id, from_restart } of sorted) {
     const periodId = period_id ?? null
+    const tag = <T>(v: { from: string; value: T }): Anchored<T> =>
+      anchored(v, periodId, from_restart ?? undefined)
     const where = new Map<ShortId, Place>()
     const put = (budgetId: ShortId, place: Place) => {
       if (!knownBudgets.has(budgetId)) throw new Error(`Budget ${budgetId} not found`)
@@ -457,14 +513,14 @@ export function disassembleArrangements(
     })
     value.ungrouped.forEach((id, at) => put(id, { group_id: null, place: at }))
     for (const [id, list] of places) {
-      pushChanged(list, { from, value: where.get(id) ?? NOT_PLACED, period_id: periodId })
+      pushChanged(list, tag({ from, value: where.get(id) ?? NOT_PLACED }))
     }
     for (const [id, list] of groups) {
       const state = listed.get(id)
       const before = last(list)
-      if (state !== undefined) pushChanged(list, { from, value: state, period_id: periodId })
+      if (state !== undefined) pushChanged(list, tag({ from, value: state }))
       else if (before !== undefined) {
-        pushChanged(list, { from, value: { ...before.value, ended: true }, period_id: periodId })
+        pushChanged(list, tag({ from, value: { ...before.value, ended: true } }))
       }
     }
   }
