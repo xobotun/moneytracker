@@ -850,15 +850,15 @@ defineExpose({ hasChanges, askDiscard: requestClose })
           @dismiss="dismissOffer(shownOffer)"
         />
         <!-- A changed amount of a spread purchase: the moves keep the old one (PILE-08.9). -->
-        <p
-          v-if="spreadNote"
-          data-spread-note
-          role="status"
-          aria-live="polite"
-          class="mb-2 text-sm text-amber-700 dark:text-amber-400"
-        >
-          {{ spreadNote }}
-        </p>
+        <div role="status" aria-live="polite">
+          <p
+            v-if="spreadNote"
+            data-spread-note
+            class="mb-2 text-sm text-amber-700 dark:text-amber-400"
+          >
+            {{ spreadNote }}
+          </p>
+        </div>
         <div aria-live="polite">
           <p
             v-if="shownBlock"
