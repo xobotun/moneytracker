@@ -5,6 +5,9 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
+import AutoComplete from 'primevue/autocomplete'
+import TreeSelect from 'primevue/treeselect'
 import { settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { installSelectEscape } from '../selectEscape'
 
@@ -178,13 +181,23 @@ describe('installSelectEscape', () => {
   it('APP-08.5 a Select in a popover (role dialog, not a Dialog) is left alone', () => {
     document.body.innerHTML =
       '<div role="dialog" data-pc-name="popover"><div data-pc-name="select"><span role="combobox" aria-expanded="false"></span></div></div>'
-    const heard = vi.fn()
-    document.addEventListener('keydown', heard)
-    document
-      .querySelector('[role="combobox"]')!
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    document.removeEventListener('keydown', heard)
-    expect(heard).toHaveBeenCalledTimes(1) // the original event, not stopped and not repeated
+    const combo = document.querySelector('[role="combobox"]')!
+    const atTarget = vi.fn()
+    const atDocument = vi.fn()
+    combo.addEventListener('keydown', atTarget)
+    document.addEventListener('keydown', atDocument)
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+    combo.dispatchEvent(event)
+    document.removeEventListener('keydown', atDocument)
+    // Untouched: it reaches its target, bubbles on to the document once, and is not prevented.
+    expect(atTarget).toHaveBeenCalledTimes(1)
+    expect(atDocument).toHaveBeenCalledTimes(1)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('APP-08.5 each document has its own install', () => {
@@ -197,4 +210,120 @@ describe('installSelectEscape', () => {
     expect(add).toHaveBeenCalledTimes(1)
     stop = null
   })
+})
+
+describe('installSelectEscape: the other kinds of select', () => {
+  let wrapper: VueWrapper | null = null
+  let stop: (() => void) | null = null
+  beforeAll(stubBrowser)
+  beforeEach(() => {
+    stop = installSelectEscape()
+  })
+  afterEach(() => {
+    stop?.()
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  const TREE = [{ key: 'a', label: 'One' }, { key: 'b', label: 'Two' }]
+  const KINDS = ['multiselect', 'autocomplete', 'treeselect'] as const
+
+  const Host = defineComponent({
+    props: { kind: { type: String, required: true } },
+    emits: ['closed'],
+    setup(props, { emit }) {
+      const visible = ref(true)
+      const model = ref<unknown>(props.kind === 'multiselect' ? [] : props.kind === 'treeselect' ? {} : '')
+      const suggestions = ref<string[]>([])
+      const field = () => {
+        if (props.kind === 'multiselect')
+          return h(MultiSelect, {
+            inputId: 'kind',
+            modelValue: model.value as string[],
+            'onUpdate:modelValue': (v: string[]) => (model.value = v),
+            options: OPTIONS,
+          })
+        if (props.kind === 'autocomplete')
+          return h(AutoComplete, {
+            inputId: 'kind',
+            dropdown: true,
+            modelValue: model.value as string,
+            'onUpdate:modelValue': (v: string) => (model.value = v),
+            suggestions: suggestions.value,
+            onComplete: () => (suggestions.value = OPTIONS),
+          })
+        return h(TreeSelect, {
+          inputId: 'kind',
+          modelValue: model.value as Record<string, boolean>,
+          'onUpdate:modelValue': (v: Record<string, boolean>) => (model.value = v),
+          options: TREE,
+        })
+      }
+      return () =>
+        h(
+          Dialog,
+          {
+            visible: visible.value,
+            'onUpdate:visible': (v: boolean) => {
+              visible.value = v
+              if (!v) emit('closed')
+            },
+            header: 'A dialog',
+            modal: true,
+          },
+          field,
+        )
+    },
+  })
+
+  async function mountKind(kind: string) {
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      props: { kind },
+      global: {
+        plugins: [[PrimeVue, { theme: { preset: Aura } }]],
+        stubs: { transition: false },
+      },
+    })
+    await settle()
+    return wrapper
+  }
+  const input = () => document.getElementById('kind') as HTMLElement
+  const expanded = () => input().getAttribute('aria-expanded')
+  async function open(kind: string) {
+    if (kind === 'autocomplete') {
+      document
+        .querySelector('[data-pc-name="autocomplete"] button')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    } else {
+      document
+        .querySelector(`[data-pc-name="${kind}"]`)!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    }
+    await settle()
+  }
+
+  for (const kind of KINDS) {
+    it(`APP-08.5 Escape on a closed ${kind} closes its dialog`, async () => {
+      const w = await mountKind(kind)
+      expect(expanded()).toBe('false')
+      pressEscape(input())
+      await settle()
+      expect(w.emitted('closed')).toHaveLength(1)
+    })
+
+    it(`APP-08.5 an open ${kind} list closes first, the dialog stays`, async () => {
+      const w = await mountKind(kind)
+      await open(kind)
+      expect(expanded()).toBe('true')
+      pressEscape(input())
+      await settle()
+      expect(expanded()).toBe('false')
+      expect(w.emitted('closed')).toBeUndefined()
+      pressEscape(input())
+      await settle()
+      expect(w.emitted('closed')).toHaveLength(1)
+    })
+  }
 })

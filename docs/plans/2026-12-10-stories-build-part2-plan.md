@@ -326,7 +326,7 @@ Read first:
 - `startPlacePeriod` and `placeKeptOnStartMove` (`src/stores/budgets.ts:1113-1166`);
 - `tagEditImpacts` (`:1937`), which works the engine out on a snapshot carrying an edit;
 - `pastDifferences` (`src/budgets/tagHistory.ts:166`);
-- `saveNew` and `saveExisting` (`BudgetEditDialog.vue:652,689`);
+- `saveNew` and `saveExisting` (`BudgetEditDialog.vue:652,691`);
 - the typed step of `ChangeScopeDialog.vue` (`CONFIRM_TEXT`, `:47`);
 - F6's income-flag warning (first part, calls 26 and 53), which is the precedent: a list of the changed closed periods, "rewrite history" typed, and Cancel.
 
@@ -368,7 +368,7 @@ Read first:
 | 10 | A named period's change "from this period on" (`PeriodEditDialog`) that moves a start into a closed period of a budget on it | the scope pop-up, saved | as row 8 |
 | 11 | An ungrouped budget's start moved earlier | saved | saved, no question (its own new periods do not count; it keeps no money out) |
 | 12 | A closed period whose counted total stays but whose carry-over result changes | not listed | listed with its result before → after (tag edits and the income flag too) |
-| 13 | Cancel on any of these questions | — | nothing written: no version, no arrangement, no budget; the form keeps its draft |
+| 13 | Cancel on any of these questions | — | nothing that question covers is written; a write the same save confirmed earlier stays, as today (`saveExisting` writes the start first and asks the settings' scope later, `BudgetEditDialog.vue:691-720`); a new budget is made only after its last question (`makeAndPlace`); the form keeps its draft |
 | 14 | A grouped budget in a keep-out group archived with "drop this period", reaching a shorter budget's closed period below | archived silently | the confirmation (typed "rewrite history"); Cancel → not archived |
 | 15 | The same with "stop today" or "stop at the next period" | archived | archived, no question (nothing past changes) |
 | 16 | A restart inside the current period (`startPeriod`) that changes another budget's closed period, if A1's check finds it can | the period dialog's own floor | the confirmation, with the list |
@@ -620,7 +620,7 @@ Modify: `src/import/keys.ts`, `src/import/match.ts`, `src/import/review.ts`, `sr
 
 Read first:
 - `lookUp` (`src/import/keys.ts:425-780`): `pairing` (`:659`), the second phase (`:690-710`), the day phase, and `Recorded`'s `pending_ambiguous` (`:350-360`);
-- `holdsInReview` (`:900-935`), which also calls `lookUp`;
+- `holdsInReview` (`src/import/keys.ts:836`, its pending branch at `:922`), which also calls `lookUp`;
 - the review's waiting ambiguous lines (`src/import/review.ts:1407-1580`);
 - `matchPair` (`src/import/match.ts:356`) and its call (`review.ts:1766`);
 - `Pair.evidence` (`src/import/pairs.ts:33`).
@@ -1010,6 +1010,10 @@ Read first:
 - No migration.
 - Every transaction delete goes through `softDeleteRow`, and so through the one path.
 
+#### Routes (from the ledger, 2026-12-11)
+
+- `hasLaterPeriod` is called per row in `src/components/budgets/CountedRowList.vue:102`, which is not in the Files block: add `CountedRowList.vue` to Modify (no other wave-6 task writes it) (from scan-p2 M2)
+
 ### Task Z1: The home zone in the import: `DEFAULT_ZONE` goes
 
 Design §8.1 ("The hard-coded Europe/Berlin", "Changing the home zone"). Slug `p2-home-zone`. Model: Sonnet; its reviewer Opus (the first task on S1's store and the import's keys, and the seed's wiring into the sync). Needs: S1, A3 (`keys.ts`), N2 (`syncRefresh.ts`, `useSyncSettings.ts`), N3 (`importReview.ts`), N4 (`journey.ts`), and R2's import and sync findings routed.
@@ -1071,6 +1075,16 @@ Modify: `src/import/keys.ts`, `src/stores/importReview.ts`, `src/syncRefresh.ts`
 - No functional `Europe/Berlin` is left in app code.
 - `test:zones -- --all` passes in every zone.
 - Every row has its test.
+
+#### Routes (from the ledger, 2026-12-11)
+
+- S1's report adds the checklist answers the plan leaves out: reload (write-through: the repository writes, then the store applies), two tabs (a second tab keeps the old home zone until it reloads or a sync's merge re-reads; until then its Import page reads new files in the old fallback, which `chooseZone` heals once 3 lines are recorded), features touched (the import's fallback, the Settings control, the seed in `runSync`) and departures (the seed's epoch stamp). For the import: `zoneOf` awaits `useTimeSettingsStore().hydrate()` (one row) before choosing, so a tab reads the stored zone at each file drop (from scan-p2 M6, reworded for the unclearable, seeded home zone)
+- `timeSettings.spec.ts` names zones, so the gate's `test-zones-changed` runs it under four zones. S1's rows 1 and 5 set the device's zone inside the test (`process.env.TZ`, as `src/components/import/__tests__/harness.ts:198-200` does, or a stubbed `deviceZone`) and restore it afterwards; the import task's rows 2–3 likewise (from scan-p2 M7)
+- "`startJourney` hydrates them as `main.ts` does" also needs the synced-settings repository in the journey's `held` (`src/test-utils/journey.ts:259-275` fills one slot per repository), or `getSyncedSettingsRepository()` throws in journeys: add the slot that the `dbInitMock` getter reads, beside `held.settings` (from scan-p2 M8)
+- S1 review M4 — `effectiveHomeZone` (src/stores/timeSettings.ts:21) caches the device's zone in a computed over the non-reactive `deviceZone()`; Z1 uses it as the import's fallback: read the device zone when it is needed. M5 — three `deviceZone` functions (src/db/SyncedSettingKey.ts:34, src/format/date.ts:221, src/stores/importReview.ts:343, which passes `Etc/Unknown` through to :980 and :1253): Z1 makes the import use one, S1's (from S1 review r1)
+- once the seed is wired into syncNow, a `none` sync with no home zone uploads once; SYNC-03.3 in docs/stories/sync.md ("a sync changes nothing") becomes wrong: apply S1's replacement line from reports/p2-S1-impl.md (sync.md has no wave-6 owner) (from S1 review r1 M2)
+- S1's M2 replacement lines (SYNC-03.3, the scenarios doc's line 24, Settings' `{none, uploaded: true}` summary) are corrected in reports/p2-S1-review-r2.md (M2′: the two exceptions, and a branch on `uploaded` that fits "Synced at {time}: {label}."): use that wording, not p2-S1-impl.md's (from S1 review r2)
+- R2 I1 — MATCH-12.9's ±60 s guard (src/import/keys.ts:676-700) reads only staged pending lines; after a commit that takes the pending line P out of staging (a failed Import's batch split, Save now, Import selected with C unticked) a line C of the same statement proposes completing P (update_pending preselected) or a reverted one deleting it; feed the file's left_lines (leftOf, in lookUpReview, keys.ts:1088) into lookUp's near guard; test each of the three triggers, expecting main's answer (C new) (from R2 seam, reports/p2-R2-seam.md §6)
 
 ### Task N6: The Accounts row on the phone; the Playwright tidy
 
@@ -1249,6 +1263,13 @@ The dialog's new tests go in `WhenField.spec.ts` and the journey. `TransactionDi
 - The derived default looks derived.
 - An edit that changes only the zone is saved, with the source the save path gives; CLAUDE.md's sentence and its copies state that rule.
 
+#### Routes (from the ledger, 2026-12-11)
+
+- `addExpense` in `e2e/helpers.ts` types into the When field, which gains the picker; `e2e/helpers.ts` is not in the Files block, and the Accounts-row task writes it in wave 6: add `e2e/helpers.ts` to Modify, "only if `test:e2e` needs it", and the Accounts-row task to Needs (from scan-p2 M9)
+- `zoneCounts` groups all live transactions on each picker open; there is no index on `transaction_at_zone`, and corrections' `corrected_at_zone` is left out. Read it once per dialog open; whether corrections count is the builder's call, noted in the report (from scan-p2 M15)
+- S1 review M5 — `setHomeZone` stores a zone name as typed (`asia/tokyo`, `+05:00` pass `isUsableZone`): store the canonical name (`new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone`); and M2 — Settings' summary for `{none, uploaded: true}` (SettingsView.vue:93) says "already in sync, nothing to do": use S1's replacement line (from S1 review r1)
+- S1's M2 replacement lines (SYNC-03.3, the scenarios doc's line 24, Settings' `{none, uploaded: true}` summary) are corrected in reports/p2-S1-review-r2.md (M2′: the two exceptions, and a branch on `uploaded` that fits "Synced at {time}: {label}."): use that wording, not p2-S1-impl.md's (from S1 review r2)
+
 ## Wave 8
 
 ### Task N7: Flaky timings: the tests that fail under load or across midnight
@@ -1320,6 +1341,19 @@ Modify: `CLAUDE.md`, `docs/plans/2026-12-10-stories-build-design.md`, `docs/plan
 **Acceptance:**
 - Every command, file and table named in CLAUDE.md exists in the merged code.
 - The fact-check finds nothing open.
+
+#### Routes (from the ledger, 2026-12-11)
+
+- design §8.3's parked sync history takes "a new migration 011" for `sync_history`, which part 2 now takes for `synced_settings`: add a dated note to §8.3, "migration 011 is `synced_settings` (part 2); sync history takes the next free number when built" (from scan-p2 M10)
+- S1 review M2 — docs/scenarios/2026-05-22-database-sync-scenarios.md:24 "Nothing to do." becomes wrong once a seed uploads on `none`: apply S1's replacement line (from S1 review r1)
+- S1's M2 replacement lines (SYNC-03.3, the scenarios doc's line 24, Settings' `{none, uploaded: true}` summary) are corrected in reports/p2-S1-review-r2.md (M2′: the two exceptions, and a branch on `uploaded` that fits "Synced at {time}: {label}."): use that wording, not p2-S1-impl.md's (from S1 review r2)
+- A3 makes the import design (docs/plans/2026-11-28-import-design.md) §7.1 and §8.5 out of date (the ±60 s pending proposal, an evidence pair adding without waiting): apply the replacement sentences under "Docs facts" in reports/p2-A3-impl.md (from A3's report)
+- A2 makes the budgets design §6.4 (line 178) and the budgets decisions record (line 594, a dated note under it, never rewording Pavel's words) state PERIOD-13.5's old behaviour: apply the replacement text under "Docs facts" in reports/p2-A2-impl.md; its three TASKS.md lines go in the manager's wave-5 TASKS update (from A2's report)
+- A1 makes TAGS-14.2 (docs/stories/tags.md) wrong; its replacement text is under "Docs facts" in reports/p2-A1-impl.md once A1's fix round lands: apply it if A1 has merged before A5's last commit, otherwise D2 applies it (from A1 review r1 M2)
+- N6 makes TXLIST-13.1 (docs/stories/transactions-list.md, "badge is a bullseye") wrong: the correction badge is now a check in a circle (`check-circle`) (from N6's report)
+- A2's M1 and M2 — design §6.4's last sentence and docs/stories/budgets.md:367 ("an early-salary restart's effect on a saved payday change is parked") state the old rule: use the replacement text in reports/p2-A2-impl.md's Docs facts after A2's fix round (from A2 review r1)
+- N5 makes GAUGE-02.7 (docs/stories/budget-gauges.md) incomplete: add "A Keep refused on a name clash at the new parent saves nothing, the flag included." (from N5's report)
+- A2's history marker changes `HistoryEntry` (src/budgets/history.ts): the budgets data design §2 and CLAUDE.md "Budgets" (the cumulative JSON history) must name the new field and what writes it (from A2 round 4)
 
 ---
 

@@ -156,9 +156,9 @@ Where: every page and dialog (phone and PC)
 - **APP-08.4** (screen) A dialog with fields refuses a save only after the first Save attempt, and then goes to the first refused field; closing it with changes asks "Discard your changes?". The budgets, tags, accounts and account-group dialogs share this.
   Example: the user presses Escape on an account dialog after typing a name: "Discard your changes?" asks; an empty dialog closes at once (ACCT-03.8, ACCT-03.9).
   Source: TASKS To Do "Budgets (next)" (UX review fixes: one pattern for refused saves, the "Discard your changes?" question); ACCT-03.8, ACCT-03.9.
-- **APP-08.5** (screen) Escape on a focused, closed select of a dialog closes the dialog like Escape anywhere else in it; an open list closes first and the dialog stays.
+- **APP-08.5** (screen) Escape on a focused, closed select of a dialog (a Select, MultiSelect, AutoComplete or TreeSelect) closes the dialog like Escape anywhere else in it; an open list closes first and the dialog stays. A Popover's select is left alone.
   Example: in a dialog the user focuses a Select, leaves it closed and presses Escape: the dialog closes (or asks "Discard your changes?" when it holds changes); with the list open, the first Escape closes the list only.
-  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass); stories-build-design §2.1 (2026-12-10); app (2026-12-10): `src/composables/selectEscape.ts`, installed by `startAppWide()` in `src/startupWork.ts`.
+  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass); stories-build-design §2.1 (2026-12-10); app (2026-12-10): `src/composables/selectEscape.ts` (all four kinds, by their `data-pc-name`), installed by `startAppWide()` in `src/startupWork.ts`.
 
 ## Decided, not built yet
 

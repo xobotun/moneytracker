@@ -13,6 +13,7 @@ import { button, choose, input, pageText, settle, type } from '@/components/tags
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
+import { installSelectEscape } from '@/composables/selectEscape'
 import BudgetEditDialog from '../BudgetEditDialog.vue'
 import { STICKY_FOOTER } from '@/components/refusedSave'
 import {
@@ -1318,6 +1319,36 @@ describe('BudgetEditDialog', () => {
       expect(pageText()).toContain('Discard your changes?')
       await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('APP-08.5 Escape in the open "Into accounts" list closes the list, then the form', async () => {
+      const stopEscape = installSelectEscape()
+      try {
+        const w = await open()
+        input('budget-flow-transfers_in').click()
+        await settle()
+        const field = () => input('budget-into-accounts')
+        const root = field().closest('[data-pc-name="multiselect"]')!
+        const expanded = () => field().getAttribute('aria-expanded')
+        const press = () =>
+          field().dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+          )
+        root.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await settle()
+        expect(expanded()).toBe('true')
+        press()
+        await settle()
+        expect(expanded()).toBe('false')
+        expect(w.emitted('update:visible')).toBeUndefined()
+        press() // closed now: Escape is the form's, and a changed form asks first
+        await settle()
+        expect(pageText()).toContain('Discard your changes?')
+        await pressDiscard()
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      } finally {
+        stopEscape()
+      }
     })
 
     it('Escape in the condition picker closes the picker, not the form', async () => {
