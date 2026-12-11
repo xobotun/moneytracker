@@ -722,9 +722,10 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
 ### 8.5 Open questions for that build (not for now)
 
 - **The home zone is device-local, and line keys depend on the zone a file is read in.** A line's key is frozen once written (`src/import/keys.ts:40-45`). Two devices with different home zones that import the same CSV before syncing could read it in different zones and make two rows for one line.
-  - `chooseZone` heals this once either device's rows are synced, since their zones become candidates.
+  - `chooseZone` heals this once either device's rows are synced, since their zones become candidates. (Only from 3 shared lines, as built then; see the note of 2026-12-12.)
   - Before that build, decide: keep the home zone device-local (as Pavel's base currency is) and accept the rare case, or make the import's fallback a synced setting.
   - This is a data call: a duplicate row per line.
   - Note, 2026-12-10: answered. Pavel made the setting synced ("Let's make this setting synced, then."), so once it is set and synced every device reads files in the same zone. One case is left: with no home zone set, each device falls back to its own zone (part 2 plan, "Risks").
   - Note, 2026-12-10, pre-flight: the first upload to a remote without a home zone now seeds it (§8.1), so the case narrows to a second device importing before its first sync.
+  - Note, 2026-12-12, final review of part 2 (I1): the healing above held only for a file sharing at least 3 completed lines with the earlier import, and the narrowing missed a case: a change of the synced home zone splits the keys the same way, on any device. A later export sharing 1 or 2 lines with an import read in the earlier zone was read in the new one, and those lines came in again (2 rows per payment). Fixed by the manager's ruling: `chooseZone` takes a zone that fits at least 1 recorded line while none fits the home zone (TZ-11.1, TZ-16.3). Two cases still bring lines in again (TZ-16.6, a `[gap]`): the earlier zone is no candidate (not this device's zone, and no row of the period carries it), or a file shares lines with imports read in both zones.
 - **PILE-08.9** waits for his yes or no. Note, 2026-12-10: yes (decisions record).

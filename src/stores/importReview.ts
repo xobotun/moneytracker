@@ -1233,7 +1233,8 @@ export const useImportStore = defineStore('import', () => {
   /**
    * The zone a CSV's wall clocks are read in (design §7.1): among the home zone, this device's
    * zone and the zones of Pavel's rows in the file's period, the one under which most of its
-   * completed lines (at least 3) are already recorded (`chooseZone`); the home zone otherwise.
+   * completed lines are already recorded (at least 3, or at least 1 while none is recorded under
+   * the home zone: a home-zone change, TZ-16.3; `chooseZone`); the home zone otherwise.
    * Other formats are dated by day: the home zone. The home zone is read from the database at
    * each file (another tab or a sync may have changed it), never from a copy held since the start.
    */
