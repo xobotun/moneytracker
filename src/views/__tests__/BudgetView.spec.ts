@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as render, provide, ref } from 'vue'
 import { RouterView } from 'vue-router'
 import { localMoment } from '@/db/LocalMoment'
@@ -23,6 +23,12 @@ import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+// The router loads the page by a lazy `import()`: the first test that opens it used to pay for
+// transforming the view and everything under it inside its 5 s, and failed on a busy machine.
+beforeAll(async () => {
+  await import('@/views/BudgetView.vue')
+}, 60_000)
 
 let h: Harness
 beforeEach(async () => {

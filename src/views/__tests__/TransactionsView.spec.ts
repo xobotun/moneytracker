@@ -112,6 +112,14 @@ class FakeObserver {
   }
 }
 
+/**
+ * The clock of the whole file, frozen: "today" is read from it once, here, and the app reads the
+ * same day later. On the wall clock the two reads straddled midnight in a zone ahead of UTC
+ * (Pacific/Kiritimati) and the run's rows landed a day off.
+ */
+const FILE_NOW = new Date('2026-11-14T12:00:00Z')
+vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+vi.setSystemTime(FILE_NOW)
 const today = todayLocal()
 
 describe('TransactionsView', () => {
@@ -130,6 +138,7 @@ describe('TransactionsView', () => {
   })
 
   afterAll(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     delete (Element.prototype as Partial<Element>).scrollIntoView
   })
@@ -627,7 +636,6 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', addDays(device, -1), 300, food)
     await add(eur, 'EUR', device, 200, food)
     await add(eur, 'EUR', addDays(device, 1), 100, food)
-    vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(at)
       await mountView('', scroller())
@@ -637,7 +645,7 @@ describe('TransactionsView', () => {
       expect(barText()).toContain('Future transactions · 1')
       expect(barText()).toContain(formatShortDate(addDays(device, 1), device))
     } finally {
-      vi.useRealTimers()
+      vi.setSystemTime(FILE_NOW)
     }
   })
 
@@ -839,13 +847,12 @@ describe('TransactionsView', () => {
 
     // The next day comes with the page open (shown again, or past midnight): its row is
     // today's now, nothing lies after today, and the bar goes. Only the clock is played.
-    vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(new Date(`${addDays(today, 1)}T12:00:00`))
       document.dispatchEvent(new Event('visibilitychange'))
       await settle()
     } finally {
-      vi.useRealTimers()
+      vi.setSystemTime(FILE_NOW)
     }
     expect(shownDays()).toEqual([addDays(today, 1), today])
     expect(laterBar()).toBeNull()
