@@ -39,6 +39,7 @@ import type { TransactionKind } from '@/transactions/rowModel'
 import type { KeptEdit } from '@/import/types'
 import type { KeepAlso } from '@/stores/importReview'
 import type { ImportDialogLine, DialogTarget } from '@/views/useTransactionDialog'
+import { installSelectEscape } from '@/composables/selectEscape'
 import TransactionDialog from '../TransactionDialog.vue'
 
 // Real stores and repositories over an in-memory database; the rate service
@@ -1212,6 +1213,34 @@ describe('TransactionDialog on the PC', () => {
     button('Discard').click()
     await settle()
     expect(events.close).toBe(1)
+  })
+
+  it('APP-08.5 TXN-10.12 Escape on the closed zone picker asks before closing, once; with its list open it closes the list first', async () => {
+    const stopEscape = installSelectEscape()
+    try {
+      await openNew()
+      // A zone picked is something typed (the zones-used-most read is answered by the database).
+      await choose('transaction-date-zone', 'Tokyo (UTC+9)')
+      const zone = input('transaction-date-zone')
+      zone.focus()
+      await settle()
+
+      // The list open: Escape closes it, and the dialog stays as it is.
+      ;(zone.closest('.p-select') as HTMLElement).click()
+      await settle()
+      expect(zone.getAttribute('aria-expanded')).toBe('true')
+      await press('Escape')
+      expect(zone.getAttribute('aria-expanded')).toBe('false')
+      expect(pageText()).not.toContain('Discard your changes?')
+
+      // Closed: Escape asks, as it does from any other field, and the question stays.
+      zone.focus()
+      await press('Escape')
+      expect(events.close).toBe(0)
+      expect(pageText()).toContain('Discard your changes?')
+    } finally {
+      stopEscape()
+    }
   })
 
   it('Keep editing after a click outside goes back to the amount', async () => {

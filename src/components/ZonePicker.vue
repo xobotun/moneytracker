@@ -221,7 +221,7 @@ const passThrough = computed(() => ({ label: { 'aria-describedby': props.describ
       reset-filter-on-hide
       :size="size"
       :pt="passThrough"
-      class="min-w-0"
+      class="min-w-0 flex-1"
       data-zone-picker
       @before-show="onShow"
       @update:model-value="pick"
