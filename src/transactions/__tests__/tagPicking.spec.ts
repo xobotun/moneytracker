@@ -145,6 +145,17 @@ describe('pickerOptions with a blank query, in tree order', () => {
     expect(shown(options)).toEqual(['Food › Groceries', 'Food › Groceries › Bread'])
     expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 1])
   })
+
+  it('TXN-07.12 lifts a child of an excluded parent, which is not listed', () => {
+    const tags = [
+      tag('food', { name: 'Food' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+      tag('bread', { name: 'Bread', parent_id: asShortId('groceries') }),
+    ]
+    const options = pickerOptions(tags, 'category', '', none, [], new Set([asShortId('food')]))
+    expect(shown(options)).toEqual(['Food › Groceries', 'Food › Groceries › Bread'])
+    expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 1])
+  })
 })
 
 describe('heldPickerOption', () => {

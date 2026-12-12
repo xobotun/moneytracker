@@ -135,8 +135,8 @@ export function heldPickerOption(
 
 /**
  * Every live, active tag of `kind` in tree order (depth first, siblings by
- * name), `tagOptions`' set. A tag whose parent is archived or deleted is
- * lifted to the parent's level, so its `depth` counts only listed ancestors.
+ * name), `tagOptions`' set. A tag whose parent is archived, deleted or
+ * left out (`exclude`) is lifted to the parent's level, so its `depth` counts only listed ancestors.
  */
 function browseOptions(
   tags: readonly Tag[],
@@ -144,7 +144,7 @@ function browseOptions(
   pending: readonly NewTag[],
   exclude: ReadonlySet<ShortId>,
 ): PickerOption[] {
-  const active = tags.filter((t) => t.archived_at_utc === null)
+  const active = tags.filter((t) => t.archived_at_utc === null && !exclude.has(t.id))
   const offered = new Map(tagOptions(tags, kind).map((o) => [o.id, o]))
   const options: PickerOption[] = []
   for (const { tag, depth } of flattenTree(buildTree(active, kind), () => true)) {
