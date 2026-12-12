@@ -1,9 +1,7 @@
 import type { Database } from '../Database'
 import type { SyncedSettingKey } from '../SyncedSettingKey'
 import { nameBasedId } from '../uuid'
-
-/** The stamp of a seed row: the epoch, so any pick wins over it. Equals `EPOCH_UTC` in `src/sync/types.ts`, which a repository does not import. */
-const EPOCH_UTC = '1970-01-01T00:00:00.000Z'
+import { EPOCH_UTC } from '../epoch'
 
 type Row = { value: string; updated_at_utc: string }
 
