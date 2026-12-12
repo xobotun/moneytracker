@@ -486,12 +486,16 @@ describe('TransactionFilterBar', () => {
     const w = mountBar()
     await openPanel(w)
     await openCalendar()
-    expect(document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded'),
+    ).toBe('true')
     await panelClosesByItself(w)
     // The Escape listener is gone with the calendar, and the next opening starts closed.
     for (const fn of capturedKeydowns(add)) expect(capturedKeydowns(remove)).toContain(fn)
     await openPanel(w)
-    expect(document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded')).toBe('false')
+    expect(
+      document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded'),
+    ).toBe('false')
     // A day typed and Enter still moves the list.
     pressKey(await typeDay('2026-07-07'), 'Enter')
     await nextTick()
@@ -666,6 +670,13 @@ describe('TransactionFilterBar', () => {
     expect(chip).not.toBeNull()
     expect(document.querySelector('[data-account-balance]')).toBeNull()
     expect(document.body.textContent).not.toContain('balance now')
+  })
+
+  it('TXLIST-16.7 sets "balance now" apart from the scrolling chips with a rule and room', () => {
+    mountBar({ accountIds: [id('Kaspi')] })
+    const el = document.querySelector<HTMLElement>('[data-account-balance]')!
+    expect(el.classList.contains('border-l')).toBe(true)
+    expect(el.classList.contains('pl-3')).toBe(true)
   })
 
   it("shows the selected account's balance beside its chip, outside the chip's button", async () => {

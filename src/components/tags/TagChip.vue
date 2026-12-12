@@ -50,9 +50,10 @@ defineProps<{
     <!-- No spaces around the label: in text they would show inside the chip. -->
     <span
       v-if="parents"
-      class="sr-only md:not-sr-only md:min-w-0 md:shrink-[3] md:truncate md:opacity-70"
+      class="sr-only md:not-sr-only md:flex md:min-w-0 md:shrink-[3] md:opacity-70"
       data-parents
-      >{{ parents + ' › ' }}</span
+      ><span class="md:min-w-0 md:truncate" data-parents-path>{{ parents }}</span
+      ><span class="md:shrink-0 md:whitespace-pre" data-parents-sep>{{ ' › ' }}</span></span
     ><span
       :class="[inText ? undefined : 'truncate', deleted ? 'line-through' : undefined]"
       data-label

@@ -438,6 +438,19 @@ describe('TransactionRow', () => {
     expect(group.classes()).toEqual(expect.arrayContaining(['flex-nowrap', 'max-w-full']))
   })
 
+  it('TXLIST-16.6 keeps the " › " after a chip\'s parents out of the part that is ellipsised', () => {
+    seedStores(pinia, [tag('Food'), tag('Groceries', { parent_id: id('Food') })])
+    const chip = row(txn({ categories: [part('Groceries', 1000000)] })).find('[data-tag-chip]')
+    const path = chip.find('[data-parents-path]')
+    const sep = chip.find('[data-parents-sep]')
+    expect(path.text()).toBe('Food')
+    expect(path.classes()).toContain('md:truncate')
+    expect(sep.element.textContent).toBe(' › ')
+    expect(sep.classes()).toEqual(expect.arrayContaining(['md:shrink-0', 'md:whitespace-pre']))
+    expect(sep.classes()).not.toContain('md:truncate')
+    expect(chip.find('[data-parents]').element.textContent).toBe('Food › ')
+  })
+
   it("shows a category's own name, with its parents lighter on the PC and the full path on hover", () => {
     seedStores(pinia, [tag('Food'), tag('Groceries', { parent_id: id('Food') })])
     const w = row(txn({ categories: [part('Groceries', 1000000)] }))

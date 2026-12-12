@@ -430,6 +430,12 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-16.5** (screen) On a phone a row's category chip stays together with its part amount (under a category filter) and its "+n" (the other parts): they wrap to the next line together, never leaving the amount or "+n" alone on a line.
   Example: at 390 px under a Clothing filter, a split row's "Clothing", "€60.00" and "+1" sit on one line or move down as one.
   Source: MTKR-85; transactions-list-design §14 ("Limits found, left open").
+- **TXLIST-16.6** (screen) A chip's parent path (Food in "Food › Groceries"), shown from `md` up, is the only part ellipsised when the chip is too narrow; its " › " separator stays.
+  Example: on a narrow PC column a long path reads "Foo… › Groceries", never "Foo…Groceries".
+  Source: MTKR-166; transactions-list-design §14 (Refresh round 2, "Limits, left open").
+- **TXLIST-16.7** (screen) On a phone, "balance now" beside a selected account's chips is set apart from the scrolling chip row by a rule and room, so a chip clipped at the row's end does not touch it.
+  Example: at 390 px with one account selected and a long chip row, a thin rule separates the last visible chip from "balance now".
+  Source: MTKR-166; transactions-list-design §14 (Refresh round 2, "Limits, left open").
 
 ## TXLIST-17 Open, add and edit from the list
 The user taps a row to fix it, adds a new one, and expects the list to follow.
