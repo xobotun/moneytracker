@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
+import Popover from 'primevue/popover'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
@@ -182,6 +183,9 @@ describe('DateInput', () => {
 
     pick.click()
     await settle()
+    // jsdom plays no transition: the Popover's show is played.
+    wrapper!.findComponent(Popover).vm.$emit('show')
+    await settle()
 
     expect(pick.getAttribute('aria-expanded')).toBe('true')
     // The calendar shows the field's month, its day selected.
@@ -197,6 +201,21 @@ describe('DateInput', () => {
     expect(pick.getAttribute('aria-expanded')).toBe('false')
     // Back in the field, which holds nothing to confirm: the next Enter saves the form.
     expect(document.activeElement).toBe(input('day'))
+  })
+
+  it('TXN-10.15 the calendar Button is expanded once the popover shows, not at the click', async () => {
+    // Without `transition: true` jsdom plays no transition, so the Popover's show is held back.
+    await mountInput('2026-10-24')
+    const pick = button('Pick a date')
+    pick.click()
+    await settle()
+    expect(pick.getAttribute('aria-expanded')).toBe('false')
+    wrapper!.findComponent(Popover).vm.$emit('show')
+    await settle()
+    expect(pick.getAttribute('aria-expanded')).toBe('true')
+    wrapper!.findComponent(Popover).vm.$emit('hide')
+    await settle()
+    expect(pick.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('on a phone a pick puts the focus back on the calendar Button', async () => {

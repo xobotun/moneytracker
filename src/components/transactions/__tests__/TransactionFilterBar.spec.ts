@@ -293,10 +293,16 @@ describe('TransactionFilterBar', () => {
   })
 
   const dayField = () => document.querySelector<HTMLInputElement>('#transactions-filter-date')!
-  /** Clicks day `day` of the month the open calendar shows, as the reader does. */
-  async function pickInCalendar(day: string) {
+  /** Clicks the calendar Button; jsdom runs no transitions, so the calendar Popover's show event is played. */
+  async function openCalendar() {
     document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
     await settle()
+    wrapper!.findAllComponents(Popover).slice(-1)[0]!.vm.$emit('show')
+    await settle()
+  }
+  /** Clicks day `day` of the month the open calendar shows, as the reader does. */
+  async function pickInCalendar(day: string) {
+    await openCalendar()
     const cell = [
       ...document.querySelectorAll<HTMLElement>(
         '.p-popover .p-datepicker td:not([data-p-other-month=true]) > span',
@@ -449,8 +455,7 @@ describe('TransactionFilterBar', () => {
     await typeDay('2026-09-09')
     // The click on the calendar Button blurs the field, which commits the typed day.
     dayField().blur()
-    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
-    await settle()
+    await openCalendar()
     // The calendar is drawn outside the panel: the key lands on the document, not in the panel.
     document.body.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
@@ -480,8 +485,7 @@ describe('TransactionFilterBar', () => {
     const remove = vi.spyOn(document, 'removeEventListener')
     const w = mountBar()
     await openPanel(w)
-    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
-    await settle()
+    await openCalendar()
     expect(document.querySelector('#transactions-filter-date-pick')!.getAttribute('aria-expanded')).toBe('true')
     await panelClosesByItself(w)
     // The Escape listener is gone with the calendar, and the next opening starts closed.
@@ -512,8 +516,7 @@ describe('TransactionFilterBar', () => {
     await openPanel(w)
     await typeDay('2026-09-09')
     dayField().blur()
-    document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
-    await settle()
+    await openCalendar()
     await panelClosesByItself(w)
     expect(w.emitted('jump')).toBeUndefined()
   })

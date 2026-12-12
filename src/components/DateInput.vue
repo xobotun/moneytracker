@@ -101,7 +101,6 @@ const pickerDate = computed(() => {
 })
 
 function toggleCalendar(event: Event): void {
-  calendarOpen.value = !calendarOpen.value
   calendar.value?.toggle(event)
 }
 
@@ -112,6 +111,7 @@ function toggleCalendar(event: Event): void {
  * the first cell shown: it is done here.
  */
 function onCalendarShow(): void {
+  calendarOpen.value = true
   const body = calendarBody.value
   if (body === null) return
   const cell =
