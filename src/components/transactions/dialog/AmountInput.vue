@@ -9,6 +9,16 @@ import { currencyFormatOf } from '@/format/currencyFormats'
 import { displayAmount } from '@/money/split'
 import { useLayoutStore } from '@/stores/layout'
 import { formatGuide } from '@/transactions/amountGuide'
+import {
+  BIG,
+  COMPACT_CH,
+  bigFit,
+  compactBoxWidth,
+  compactOverflowing,
+  inputPadding,
+  typedOverflows,
+  type GuideRoom,
+} from '@/transactions/amountMeasure'
 import { sameAmount } from '@/transactions/draftAmounts'
 import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
 
@@ -147,18 +157,13 @@ const PAD_COMPACT = '0.5rem'
 /** The padding after the digits, and before them without a sign. */
 const padEnd = computed(() => (props.compact ? PAD_COMPACT : PAD_X))
 /**
- * The big amount's font (rem) and its floor: it shrinks to fit what it shows, the guide included,
- * rather than cut a digit, down to the floor, past which the input scrolls. Its line stays, so the
- * row's height never moves.
+ * The big amount shrinks to fit what it shows, the guide included, rather than cut a digit, down
+ * to `BIG`'s floor, past which the input scrolls. Its line stays, so the row's height never moves.
+ * Its font, as a share of `BIG.size`:
  */
-const BIG = { size: 2.25, floor: 1.5, line: '2.5rem' } as const
-/** The big amount's font, as a share of `BIG.size`. */
 const fit = ref(1)
-/**
- * A split cell's width in its digits' `ch`, the guide included: at least `123.00€`, at most
- * `1234567.89€`. In between it follows what it shows; past it the input scrolls.
- */
-const COMPACT_CH = { min: 7, max: 11 } as const
+// A split cell's width is `COMPACT_CH` digits, the guide included: at least `123.00€`, at most
+// `1234567.89€`. In between it follows what it shows; past it the input scrolls.
 
 const guideEl = ref<HTMLElement | null>(null)
 const signEl = ref<HTMLElement | null>(null)
@@ -174,9 +179,7 @@ const rulerEl = ref<HTMLElement | null>(null)
  * symbol that comes first), which the input's padding makes room for; of the typed text and the
  * derived value between them; and of the suffix.
  */
-const room = reactive({ sign: 0, minus: 0, before: 0, typed: 0, derived: 0, after: 0 })
-/** Everything before the digits. */
-const lead = () => room.sign + room.minus + room.before
+const room: GuideRoom = reactive({ sign: 0, minus: 0, before: 0, typed: 0, derived: 0, after: 0 })
 /**
  * The typed text is wider than the input, which scrolls it: the guide would not line up, so it
  * hides. Only typed text does: a derived value is the overlay's own, so one too wide is cut by the
@@ -196,11 +199,10 @@ function measure(): void {
   room.typed = widthOf(typedEl.value)
   room.derived = widthOf(derivedEl.value)
   room.after = widthOf(afterEl.value)
-  const typed = room.typed > 0
   if (props.compact) {
     // Right-aligned, the suffix has its room inside the input.
     const widest = widthOf(rulerEl.value)
-    overflowing.value = typed && widest > 0 && lead() + room.typed + room.after > widest + 0.5
+    overflowing.value = compactOverflowing(room, widest)
     return
   }
   const overlay = guideEl.value
@@ -212,14 +214,10 @@ function measure(): void {
   const available =
     overlay.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
   if (props.big) {
-    // Every width but the padding follows the font: weighed at full size, so a shrunk font
-    // never reads as room to spare.
-    const natural = (lead() + room.typed + room.derived + room.after) / fit.value
-    const next = Math.min(1, Math.max(BIG.floor / BIG.size, available / natural))
-    if (Number.isFinite(next) && Math.abs(next - fit.value) > 0.005) fit.value = next
+    fit.value = bigFit(room, available, fit.value)
   }
   // Left-aligned, only the typed text must fit: the suffix after it may be cut.
-  overflowing.value = typed && lead() + room.typed > available + 0.5
+  overflowing.value = typedOverflows(room, available)
 }
 
 /** The big amount's font, inline on the input and its guide alike. */
@@ -234,9 +232,10 @@ const bigFont = computed(() =>
  */
 const inputStyle = computed(() => ({
   ...bigFont.value,
-  paddingLeft: overflowing.value ? padEnd.value : `calc(${padEnd.value} + ${lead()}px)`,
-  paddingRight:
-    props.compact && !overflowing.value ? `calc(${padEnd.value} + ${room.after}px)` : padEnd.value,
+  ...inputPadding(padEnd.value, room, {
+    overflowing: overflowing.value,
+    compact: Boolean(props.compact),
+  }),
 }))
 const guideStyle = computed(() => ({
   ...bigFont.value,
@@ -244,15 +243,9 @@ const guideStyle = computed(() => ({
   paddingRight: padEnd.value,
   color: 'var(--p-inputtext-color)',
 }))
-const boxStyle = computed(() => {
-  if (!props.compact) return undefined
-  const pads = `${padEnd.value} + ${padEnd.value} + 2px`
-  const content = lead() + room.typed + room.derived + room.after
-  const [min, max] = [COMPACT_CH.min, COMPACT_CH.max]
-  return {
-    width: `clamp(calc(${min}ch + ${pads}), calc(${content}px + ${pads}), calc(${max}ch + ${pads}))`,
-  }
-})
+const boxStyle = computed(() =>
+  props.compact ? { width: compactBoxWidth(padEnd.value, room) } : undefined,
+)
 
 // The pieces resize as the text changes and as fonts load; the overlay as the layout changes.
 let observer: ResizeObserver | null = null
