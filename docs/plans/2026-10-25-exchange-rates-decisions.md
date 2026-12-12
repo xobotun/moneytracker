@@ -265,3 +265,11 @@ and file shape, so one parser serves both (`src/money/providers/rateFile.ts`).
 3. openexchangerates (App ID stored per device, like sync credentials).
 4. UI for overrides and the review list.
 5. Optional: Google Sheet provider; CNB / NBP.
+
+## Notes, 2026-12-12
+
+- Pavel chose option A for RATES-04.11 (merged in MTKR-269, d0e48e7e): while a higher level's file of the day is unread, its earlier-day rate never replaces a stored rate of a later day.
+- On a lower level's direct rate beating a bank's cross rate, Pavel: "fawazahmed0 is cross-rates via USD, iirc. So it's a backup plan, not a very precise source of truth." RATES-03.2 stays: the central bank answers first.
+- Pavel's rule, part 1, to be built as MTKR-273: "if https://github.com/xobotun/exchange-rates still updates and has the direct rate data, use it." A bank counts while the current UTC date minus its `meta.json` `last_date` is at most 2 days. `last_date` is the UTC date of the bank's last successful run in that repo, not of its last publication, so holidays don't make it stale (research of 2026-12-12).
+- Correction to "History starts on 2019-12-24" above: research on 2026-12-12 found every bank's history in xobotun/exchange-rates starts on 2022-01-01 (MTKR-275).
+- GitHub switches off a public repository's scheduled workflows after 60 days without activity, around 25 Dec 2026 for that repo (MTKR-274).
