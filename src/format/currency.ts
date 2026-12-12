@@ -8,31 +8,15 @@ import { currencyFormatOf } from './currencyFormats'
 // row in the currency_formats table (src/format/currencyFormats.ts), which has
 // one for every code: a custom one gets the default row, made its own.
 
-const symbols = new Map<string, string | null>()
-
 /**
- * The currency's narrow symbol — '$', '€', '₽' — or null when it has none of
- * its own (Intl falls back to the code, e.g. CHF) or the code is not ISO 4217.
+ * The currency's symbol from its row of the currency formats ('$', '€', '₽';
+ * an edited row's own) or null when it has none of its own (the row's symbol
+ * is the code, e.g. CHF, a custom USDT). Reads the cache a template tracks,
+ * so an edited row shows at once.
  */
 export function currencySymbol(code: string): string | null {
-  let symbol = symbols.get(code)
-  if (symbol === undefined) {
-    symbol = null
-    try {
-      const part = new Intl.NumberFormat('en', {
-        style: 'currency',
-        currency: code,
-        currencyDisplay: 'narrowSymbol',
-      })
-        .formatToParts(0)
-        .find((p) => p.type === 'currency')
-      if (part && part.value !== code) symbol = part.value
-    } catch {
-      // Not a well-formed currency code (USDT, ''): no symbol.
-    }
-    symbols.set(code, symbol)
-  }
-  return symbol
+  const symbol = currencyFormatOf(code).symbol
+  return symbol && symbol !== code ? symbol : null
 }
 
 const names =
