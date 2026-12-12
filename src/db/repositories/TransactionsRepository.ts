@@ -653,7 +653,9 @@ export class TransactionsRepository {
       const before = await accountsOfRow(tx, id)
       await write(tx)
       const after = await accountsOfRow(tx, id)
-      await recalculateBalances(tx, [...new Set([...before, ...after])])
+      // One call per account: a two-account rebuild made the planner fall back
+      // to a range scan plus an automatic index (about 4x one account's).
+      for (const account of new Set([...before, ...after])) await recalculateBalances(tx, [account])
       await this.writeCounts(tx, id, now)
     })
   }
