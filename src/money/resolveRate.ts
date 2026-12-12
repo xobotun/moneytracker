@@ -113,7 +113,7 @@ export function resolveAtLevel(
  * manual row, or a direct rate from the top level published on its own day.
  * Any other row, a rate taken from an earlier day included, is resolved again
  * when asked: from the library first, downloading only the day's files the
- * library does not hold in full (RateService; RATES-04.10). The SQL of
+ * library does not hold in full (RateService; RATES-04.12). The SQL of
  * `AppliedRatesRepository.listOlderWithNewData` mirrors this.
  */
 export function isFinal(row: AppliedRate, providers: readonly RateProvider[]): boolean {

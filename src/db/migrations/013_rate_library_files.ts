@@ -11,9 +11,9 @@ import type { Migration } from './index'
 // before it resolved every older rate again.
 //
 // `exchange_rate_files`: per provider, the days whose files the library holds in full: a day
-// file read once its day had settled (before yesterday), or a year file from its first to its
+// file read once its day had settled (2 full UTC days back, RATES-04.12), or a year file from its first to its
 // newest publication. Such a day's file is not downloaded again, and a rate the day takes from
-// an earlier day's publication at that level is as good as it gets (RATES-04.10, RATES-04.11).
+// an earlier day's publication at that level is as good as it gets (RATES-04.12, RATES-04.11).
 export const migration: Migration = {
   version: 13,
   up: `

@@ -57,6 +57,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [bank, agg],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -167,6 +168,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [slow],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
 
     const ensuring = svc.ensure(TODAY, [['EUR', 'USD']])
@@ -189,6 +191,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [createFawazahmed0(fetchFn)],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     await Promise.all([
       svc.ensure(TODAY, [['EUR', 'USD']]),
@@ -253,7 +256,7 @@ describe('RateService', () => {
     expect(await applied.find('2026-09-02', 'EUR', 'USD')).toMatchObject({ rate: 3, provider: 'manual' })
   })
 
-  it('RATES-04.10 asks again for a settled fallback day whose own file the library does not hold', async () => {
+  it('RATES-04.12 asks again for a settled fallback day whose own file the library does not hold', async () => {
     await library.save(eur('bank', '2026-10-18', { USD: 2 }))
     await service.ensure('2026-10-20', [['EUR', 'USD']])
     expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.reference_date).toBe('2026-10-18')
@@ -265,6 +268,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [bank, agg],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     await later.ensure('2026-10-20', [['EUR', 'USD']])
     expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({
@@ -273,7 +277,7 @@ describe('RateService', () => {
     })
   })
 
-  it('RATES-04.10 keeps a settled fallback day whose own file was read, and never downloads that file again', async () => {
+  it('RATES-04.12 keeps a settled fallback day whose own file was read, and never downloads that file again', async () => {
     await library.save(eur('bank', '2026-10-18', { USD: 2 }))
     // The bank published nothing on the 20th: its file repeats the 18th's publication.
     bank.answers = { '2026-10-20': [eur('bank', '2026-10-18', { USD: 2 })] }
@@ -287,6 +291,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [bank, agg],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     await later.ensure('2026-10-20', [['EUR', 'USD']])
     expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({
@@ -351,6 +356,7 @@ describe('RateService', () => {
         appliedRates: applied,
         providers: [bank, agg],
         today: () => TODAY,
+        utcToday: () => TODAY,
         online: () => online,
         now: () => clock,
       })
@@ -380,6 +386,7 @@ describe('RateService', () => {
         appliedRates: applied,
         providers: [bank, agg],
         today: () => TODAY,
+        utcToday: () => TODAY,
       })
       await restarted.refresh()
       expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({ rate: 2 })
@@ -506,6 +513,7 @@ describe('RateService', () => {
         appliedRates: applied,
         providers: [yb],
         today: () => TODAY,
+        utcToday: () => TODAY,
         online,
       })
     }

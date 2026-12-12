@@ -12,6 +12,12 @@ export interface RateServiceDeps {
   providers: readonly RateProvider[]
   /** The device's date, 'YYYY-MM-DD'. */
   today: () => string
+  /**
+   * The current UTC date, 'YYYY-MM-DD': what "has the bank's file of day D
+   * settled" is measured against (the rates repo publishes by UTC); by default
+   * from `now`.
+   */
+  utcToday?: () => string
   /** Whether the browser thinks it is online; by default `navigator.onLine`. */
   online?: () => boolean
   /** Milliseconds since the epoch; by default `Date.now`. */
@@ -26,6 +32,16 @@ export interface RateServiceDeps {
  * `online` event forgets failures sooner (`forgetFailures`).
  */
 export const RETRY_FAILED_FETCH_MS = 5 * 60_000
+
+/**
+ * A day's file is settled, so final, when the day is at least this many full
+ * UTC days before the current UTC date. The rates repo publishes by UTC on a
+ * cron at 06:00 and 18:00 UTC, often hours late, so a bank's rate for a day can
+ * reach it about 38 h after that day's 00:00 UTC (the ECB's 5 Nov rate came at
+ * 13:50 UTC on 6 Nov); 2 days (48 h) covers that with 10 h to spare, which a
+ * device's own date (up to 14 h ahead of UTC) did not (RATES-04.12).
+ */
+export const SETTLE_DAYS = 2
 
 const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 
@@ -278,10 +294,15 @@ export class RateService {
    * Fetches and stores the provider's file for `date`, once per session for
    * every date it serves; true when it answered. The newest file is kept per
    * device day, so it is asked for again after midnight. A day file that
-   * answered once its day had settled (before yesterday) is recorded as held
+   * answered once its day had settled (SETTLE_DAYS full UTC days back) is recorded as held
    * in full; one that answered nothing (not found) is not, and is asked again
    * in a later session. Offline: false, without asking or remembering anything.
    */
+  private utcToday(): string {
+    const { utcToday, now } = this.deps
+    return utcToday ? utcToday() : new Date((now ?? Date.now)()).toISOString().slice(0, 10)
+  }
+
   private fetchDay(provider: RateProvider, date: string): Promise<boolean> {
     const today = this.deps.today()
     const file = fileOf(provider, date, today)
@@ -293,7 +314,7 @@ export class RateService {
         const newest = rows.reduce<string | null>((m, r) => (m === null || r.date > m ? r.date : m), null)
         if (newest === null) this.latestNewest.delete(provider.id)
         else this.latestNewest.set(provider.id, { day: today, newest })
-      } else if (rows.length > 0 && date < addDays(today, -1)) {
+      } else if (rows.length > 0 && date <= addDays(this.utcToday(), -SETTLE_DAYS)) {
         await this.deps.exchangeRates.recordHeld(provider.id, date, date)
       }
     })

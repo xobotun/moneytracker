@@ -3,6 +3,7 @@ import { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { dayIn } from '@/test-utils/zones'
 import { addDays } from '../dates'
 import type { RateProvider } from '../providers'
 import { LATEST_FILE } from '../providers/rateFile'
@@ -64,6 +65,8 @@ describe('RateService over whole sequences', () => {
   let applied: AppliedRatesRepository
   let library: ExchangeRatesRepository
   let today: string
+  /** The current UTC date when it is not the device's `today` (a device far ahead of UTC). */
+  let utcDay: string | null
   let online: boolean
 
   async function openDatabase(): Promise<void> {
@@ -81,6 +84,7 @@ describe('RateService over whole sequences', () => {
       appliedRates: applied,
       providers,
       today: () => today,
+      utcToday: () => utcDay ?? today,
       online: () => online,
     })
 
@@ -96,6 +100,7 @@ describe('RateService over whole sequences', () => {
 
   beforeEach(async () => {
     online = true
+    utcDay = null
     await openDatabase()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -105,7 +110,7 @@ describe('RateService over whole sequences', () => {
     await db.close()
   })
 
-  it('RATES-04.10 RATES-08.9 an offline span: the start-up refresh gives each day its own rate, and each day file is downloaded once', async () => {
+  it('RATES-04.12 RATES-08.9 an offline span: the start-up refresh gives each day its own rate, and each day file is downloaded once', async () => {
     const ecb = source('ecb', 10, 'EUR', (d) => (weekday(d) ? { USD: rate(d) } : null), { lag: 1 })
     const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
     const providers = [ecb, agg]
@@ -150,7 +155,7 @@ describe('RateService over whole sequences', () => {
     expect(datedFiles(agg)).toEqual([])
   })
 
-  it('RATES-04.10 a weekday rate taken from the day before takes the day’s own rate once the library holds it', async () => {
+  it('RATES-04.12 a weekday rate taken from the day before takes the day’s own rate once the library holds it', async () => {
     const ecb = source('ecb', 10, 'EUR', (d) => (weekday(d) ? { USD: rate(d) } : null), { lag: 1 })
     const nbk = source('nbk', 10, 'KZT', () => ({ EUR: 1 / 520, USD: 1 / 480 }))
     const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
@@ -179,6 +184,38 @@ describe('RateService over whole sequences', () => {
     }
     expect(new Set(ecb.files).size).toBe(ecb.files.length)
     expect(new Set(nbk.files).size).toBe(nbk.files.length)
+  })
+
+  it('RATES-04.12 a device far ahead of UTC does not record a day file as final before the UTC margin: a later read takes the bank’s real rate', async () => {
+    // Thursday 22 Oct: the bank's rate for it reaches the repo about 38 h after its 00:00 UTC.
+    let published = false
+    const ecb = source('ecb', 10, 'EUR', (d) =>
+      weekday(d) && (d !== '2026-10-22' || published) ? { USD: rate(d) } : null,
+    )
+    const providers = [ecb]
+    // 11:00 UTC on Fri 23 Oct is already Sat 24 Oct at 01:00 in Kiritimati (UTC+14): the
+    // device's "before yesterday" is the 22nd, UTC's is the 21st.
+    const at = new Date('2026-10-23T11:00:00Z')
+    today = dayIn('Pacific/Kiritimati', at)
+    utcDay = dayIn('UTC', at)
+    expect([today, utcDay]).toEqual(['2026-10-24', '2026-10-23'])
+    await start(providers).ensure('2026-10-22', PAIR)
+    expect(await rowOf('2026-10-22')).toMatchObject({ reference_date: '2026-10-21' })
+    // The bank's rate arrives; the device reads the day again (a new start, as later).
+    published = true
+    await start(providers).ensure('2026-10-22', PAIR)
+    expect(await rowOf('2026-10-22')).toEqual({
+      rate: rate('2026-10-22'),
+      provider: 'ecb',
+      reference_date: '2026-10-22',
+    })
+    // Two full UTC days on, a day file that answers is final: not downloaded again.
+    utcDay = '2026-10-24'
+    today = '2026-10-25'
+    await start(providers).ensure('2026-10-22', PAIR)
+    const before = ecb.files.length
+    await start(providers).ensure('2026-10-22', PAIR)
+    expect(ecb.files.length).toBe(before)
   })
 
   it('RATES-04.11 a refresh does not swap a same-day aggregator rate for an older bank rate while the bank’s file of the day was never read', async () => {
