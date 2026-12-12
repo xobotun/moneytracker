@@ -996,7 +996,7 @@ Modify: `src/test-utils/journey.ts` (more `seed` helpers, if needed: a journey t
 - Consumes: `startJourney`, `Journey` (J1); `listenForMerges` inside `startAppWide()` (F11).
 - Produces, in `src/test-utils/zones.ts`: `aheadZone(at: Date): string | null`, the first of a literal list (e.g. Pacific/Kiritimati, Pacific/Tongatapu, Asia/Tokyo, Asia/Tbilisi) whose date at `at` is later than the run zone's date, or null.
 - "A row from a zone ahead" is ahead of the device's zone, which is the run's `TZ`. Under `MT_TEST_TZ=Asia/Tbilisi` a Tbilisi row is not ahead, and under Pacific/Kiritimati (UTC+14) no zone is. So the TZ-04.6 journey takes its row's zone from `aheadZone(now)`, picks `now` an hour before the run zone's midnight, and is `it.skipIf(aheadZone(now) === null)` with a comment (a run at UTC+14). Check TZ-04.5's journey the same way.
-- Rows of another zone are seeded through the repositories, with an explicit `localMoment(…, 'Asia/Tbilisi')`, as an import or another device writes them (the zone picker is parked).
+- Rows of another zone are seeded through the repositories, with an explicit `localMoment(…, 'Asia/Tbilisi')`, as an import or another device writes them (the zone picker was parked then; built in part 2, Z2).
 - Each journey pins today's kept behaviour.
 
 - [ ] **Step 1: Write the journeys**, each titled with its IDs, with the examples of `time-zones.md` where they fit:

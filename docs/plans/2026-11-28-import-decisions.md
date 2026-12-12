@@ -386,6 +386,8 @@ Please make sure it won't conflict. Otherwise, good." *Folded in:* design §9.7;
 
 **R1.26 `call-file-zone`.** *Card:* each Revolut CSV gets one zone: the one, among Europe/Berlin, the device's zone and the zones of the account's rows in the file's period, under which most of its lines (at least three) are already recorded, else Europe/Berlin; with no overlap on a device outside Berlin's zone, the review shows the assumed zone. **Pick:** OK. **Pavel:** "I think I agree with you on that – but let's discuss timezones a bit later in chat, not via artifacts."
 
+*Note, 2026-12-12:* the threshold of three is now one while none of the file's lines is recorded under the home zone (stories-build part 2, final review I1; TZ-11.1).
+
 **R1.27 `call-zone-change-no-reread`.** *Card:* each line keeps the bank's wall-clock time; changing a file's zone in the review takes effect without dropping the file again. **Pick:** OK. **Pavel:** "Logical, yeah."
 
 **R1.28 `call-new-transaction-zone`.** *Card:* a new transaction takes the zone of the nearest row Pavel typed within 12 hours, else the statement's zone. **Pick:** Change. **Pavel:** "Maybe 36h? If I buy something at 10:00 one day, go on a guided tour, and then sleep until 12:00, and buy something at 13:00, there'll be more than 24 hours between purchases.

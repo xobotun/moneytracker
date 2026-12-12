@@ -30,6 +30,7 @@ Pavel: "When storing histories in a json, please make them cumulative. If only a
 - A changed field is stored **whole**: a new rule is the whole new rule tree, never a patch inside one (Pavel: "that'll be much simpler than doing patches").
 - A field turned off is stored as an explicit `null` (a cap removed).
 - Entries are ordered by `from` ('YYYY-MM-DD'); no two share a date.
+- An entry may also carry a restart marker (PERIOD-13.5, option C, A2 round 4): `from_restart` for a budget's settings or a period's definition, `place_from_restart` for a budget's place or a group's state, beside `follows` and `period_id`. It holds the date of the manual start that the choice saving that entry was counted from (a choice made from a period a restart began). Only the save that creates or changes the entry on a day its choice names sets it; every writer carries it unchanged; it is never inherited, equality ignores it, and a marker alone never makes a write.
 
 ```json
 "history": [

@@ -593,6 +593,8 @@ Where they went: the task file, which the design owner wrote from them, and [its
 
 *Note, 24 Nov 2026:* after reading all 54 decisions the build manager made on his behalf while building the UX fixes, **Pavel:** "Still, I think I agree with all of them." That accepts every call made during the UX-fixes build, including the five the plan's "Left for Pavel's call" still held open: the first container query (a budget's row actions behind the ⋯ menu below 64 rem of list width), the compact row's title at 768 px, a budget whose own start is after today not being archivable, the choice dialogs (Start a new period, Archive, Unarchive, Count in) closing without "Discard your changes?", and a one-off period not being restarted. The early-salary restart rule stays parked for the design owner.
 
+*Note, 2026-12-12:* the early-salary restart rule is settled and built: Pavel picked option A (stories-build decisions, PERIOD-13.5, 10 Dec 2026) and, for a late-entered salary, option C (11 Dec 2026); part 2 of the stories build, Task A2. The design's §6.4 now says so.
+
 ---
 
 ## Open questions (to settle in the design review)
