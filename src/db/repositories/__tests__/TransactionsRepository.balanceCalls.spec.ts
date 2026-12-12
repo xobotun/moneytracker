@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { primeIcon } from '@/icons/sets'
 import type { Database } from '../../Database'
