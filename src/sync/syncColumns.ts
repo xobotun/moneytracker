@@ -63,6 +63,13 @@ export const EQUALITY_IGNORED_COLUMNS: Record<string, readonly string[]> = {
 export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set(['budget_counts', 'applied_rates'])
 
 /**
+ * Tables whose two tombstones for one row are settled without a report: only their delete stamps
+ * differ and the outcome is the same whichever wins (SYNC-06.9). `budget_moves`: a spread redone
+ * on one device and its purchase deleted on another both delete the old moves.
+ */
+export const TOMBSTONES_SETTLED_TABLES: ReadonlySet<string> = new Set(['budget_moves'])
+
+/**
  * Tables whose rows a device may seed on its own (`synced_settings`: the home
  * zone), stamped with the epoch so any pick wins over them. A conflict whose
  * losing copy is such a seed loses nobody's change and is settled without a
