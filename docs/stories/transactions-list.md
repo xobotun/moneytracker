@@ -29,6 +29,9 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-01.9** (screen) While a search or filter that matches nothing is changed and its new list loads, "Nothing matches" stays on screen; the loading line shows only when no filter or search is left (after Clear filters, TXLIST-01.6).
   Example: the search "nowhere" shows "Nothing matches"; the user types one more letter and the block stays through the 250 ms pause and the reload, with no flicker to "Loading transactions…".
   Source: MTKR-119.
+- **TXLIST-01.10** (screen) A failed read of the search's descriptions shows its error message while the search is on; clearing the search takes the message away.
+  Example: the descriptions cannot be read, the user searches "bre" and sees "Could not load the transactions. disk I/O error"; clearing the search box removes the message and the full list stays.
+  Source: MTKR-122.
 
 ## TXLIST-02 Read one transaction at a glance
 The user reads a row to see what it was, where the money came from and what it was for, without opening it.

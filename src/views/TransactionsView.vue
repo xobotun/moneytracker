@@ -165,6 +165,7 @@ function readForSearch(): Promise<void> {
 const searching = computed(() => state.value.q.trim() !== '')
 watch(searching, (on) => {
   if (on) void readForSearch()
+  else searchError.value = null
 })
 
 // --- The list ---
