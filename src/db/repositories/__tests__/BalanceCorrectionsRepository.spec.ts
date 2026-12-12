@@ -64,7 +64,7 @@ describe('BalanceCorrectionsRepository', () => {
 
   const balanceOf = async (id: ShortId) => (await accounts.findById(id))!.balance
 
-  it('ACCT-07.2 ACCT-09.1 ACCT-13.3 stores a correction and sets the cached balance to it', async () => {
+  it('ACCT-07.2 ACCT-09.1 ACCT-13.8 stores a correction and sets the cached balance to it', async () => {
     await income(cash, 15000, '2026-11-01T09:00:00.000+01:00')
     const c = await repo.create({
       account_id: cash,
