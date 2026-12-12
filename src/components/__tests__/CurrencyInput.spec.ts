@@ -3,6 +3,8 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import CurrencyInput from '../CurrencyInput.vue'
+import { setCurrencyFormats } from '@/format/currencyFormats'
+import { CURRENCY_FORMAT_SEED } from '@/db/migrations/005_currency_formats'
 
 describe('CurrencyInput', () => {
   let wrapper: VueWrapper | null = null
@@ -27,6 +29,7 @@ describe('CurrencyInput', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setCurrencyFormats(CURRENCY_FORMAT_SEED)
   })
 
   it('names its dropdown Button', () => {
@@ -38,5 +41,22 @@ describe('CurrencyInput', () => {
     const dropdown = document.querySelector('#c')!.closest('.p-autocomplete')!
     const button = dropdown.querySelector('.p-autocomplete-dropdown')!
     expect(button.getAttribute('aria-label')).toBe('Show currencies')
+  })
+
+  it('RATES-02.11 lists a suggestion with the symbol of an edited currency format', async () => {
+    setCurrencyFormats(
+      CURRENCY_FORMAT_SEED.map((r) => (r.currency === 'EUR' ? { ...r, symbol: 'E!' } : r)),
+    )
+    wrapper = mount(CurrencyInput, {
+      attachTo: document.body,
+      props: { modelValue: '', inputId: 'c', ariaLabel: 'Currency' },
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    const input = document.querySelector<HTMLInputElement>('#c')!
+    input.value = 'EUR'
+    input.dispatchEvent(new Event('input'))
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Euro'))
+    expect(document.body.textContent).toContain('E!')
+    expect(document.body.textContent).not.toContain('€')
   })
 })

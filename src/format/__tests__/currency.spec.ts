@@ -28,6 +28,20 @@ describe('currencySymbol', () => {
     expect(currencySymbol('KZT')).toBe('₸')
   })
 
+  it("RATES-02.11 returns an edited row's symbol, and null once its symbol is the code", () => {
+    setCurrencyFormats(
+      CURRENCY_FORMAT_SEED.map((r) =>
+        r.currency === 'EUR'
+          ? { ...r, symbol: 'E!' }
+          : r.currency === 'USD'
+            ? { ...r, symbol: 'USD' }
+            : r,
+      ),
+    )
+    expect(currencySymbol('EUR')).toBe('E!')
+    expect(currencySymbol('USD')).toBeNull()
+  })
+
   it('returns null when the currency has no symbol of its own', () => {
     expect(currencySymbol('CHF')).toBeNull()
   })

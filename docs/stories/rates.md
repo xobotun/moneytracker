@@ -57,6 +57,9 @@ Where: every page and dialog that shows money (phone and PC)
 - **RATES-02.10** (sync) The currency formats sync like any other table: every device starts with the same seed, which never conflicts, and a deleted format row falls back to the default one. Devices reload their formats after "Sync now".
   Example: a format changed on the laptop (no screen offers this yet) shows on the phone after the phone's "Sync now"; two fresh devices syncing for the first time report no conflict on any format.
   Source: TASKS Done "Currency formats (Pavel, 2026-10-30)"; CLAUDE.md "Sync tables" (`currency_formats`).
+- **RATES-02.11** (screen) The currency picker's suggestions and the account dialog's locked currency show the symbol of the currency's row in the currency formats, edited ones included, not the browser's; a currency whose symbol is its code shows none.
+  Example: with the EUR row's symbol changed to `E!`, the picker lists EUR with `E!` and the account dialog of a EUR account shows `E!`; CHF, whose row symbol is its code, shows no symbol.
+  Source: MTKR-121 (from TASKS To Do "Currency formats").
 
 ## RATES-03 Know which rate a day uses
 The user sees a converted amount and expects it to come from the right source and the right day.
@@ -178,7 +181,6 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 ## Decided, not built yet
 
 - A Settings page to edit currency formats (symbol, placement, decimals, units); until then the formats are only changed through the store. Source: TASKS Done "Currency formats (Pavel, 2026-10-30)" ("no UI"); TASKS To Do "Currency formats".
-- The currency picker and the account dialog showing an edited format's symbol instead of the browser's. Source: TASKS To Do "Currency formats".
 - A screen for manual rates and a review list of the pairs that have no direct rate (a cross rate, or no rate). Source: exchange-rates-decisions "Phases" 4; TASKS To Do "Exchange rates" 4.
 - Re-resolving older automatic rows (over 8 days) when a new source or older data arrives. Source: TASKS To Do "Exchange rates" 2.
 - openexchangerates as a source (App ID per device, last level). Source: exchange-rates-decisions "Providers and priority", "Phases" 3; TASKS To Do "Exchange rates" 3 ("not a priority yet").
