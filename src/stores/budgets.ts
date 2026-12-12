@@ -189,6 +189,13 @@ const LIST_NAMES: readonly ListName[] = [
   'rates',
 ]
 
+/** `TransactionsRepository.list`'s order: the later moment first, a tie by the later id. */
+function newerFirst(a: Transaction, b: Transaction): number {
+  const by = Date.parse(b.transaction_at.local) - Date.parse(a.transaction_at.local)
+  if (by !== 0) return by
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+}
+
 /** The lists a transaction write changes, always read together. */
 const TRANSACTION_LISTS: readonly ListName[] = ['transactions', 'deletedTransactionIds']
 
@@ -711,7 +718,14 @@ export const useBudgetsStore = defineStore('budgets', () => {
         ? [...asked, 'places']
         : asked
     const tickets = names.map((n) => ++runs[n])
-    const values = await Promise.all(names.map((n) => READERS[n]()))
+    const readsTransactions = names.includes('transactions')
+    if (readsTransactions) transactionReads++
+    let values: unknown[]
+    try {
+      values = await Promise.all(names.map((n) => READERS[n]()))
+    } finally {
+      if (readsTransactions) transactionReads--
+    }
     const next: Record<ListName, unknown> = { ...lists.value }
     const overtaken: ListName[] = []
     names.forEach((n, i) => {
@@ -724,6 +738,52 @@ export const useBudgetsStore = defineStore('budgets', () => {
     })
     if (overtaken.length < names.length) lists.value = next as unknown as Lists
     return overtaken
+  }
+
+  /** Reads of all the transactions in flight: a read of the saved ones alone waits for none, it reads all again instead. */
+  let transactionReads = 0
+  /** The reads of saved transactions, one after another: each applies to the list the one before left. */
+  let savedReads: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Reads the transactions `ids` again from the database and puts them in the
+   * lists, in new arrays (the engine's memoization is on identity; the list
+   * keeps its order, `newerFirst`): what a full read of the two lists would
+   * hold, at the cost of the rows asked for (MTKR-188). Falls back to the full
+   * read while one is in flight, whose rows this would otherwise overtake.
+   */
+  function rereadSaved(ids: readonly UUID[]): Promise<void> {
+    const turn = savedReads.then(async () => {
+      if (transactionReads > 0) return void (await reread(TRANSACTION_LISTS))
+      const tickets = [++runs.transactions, ++runs.deletedTransactionIds] as const
+      const repos = getBudgetRepositories()
+      const found = await Promise.all(ids.map((id) => getTransactionsRepository().findById(id)))
+      const gone = ids.filter((_, i) => found[i] === null)
+      const withRows = new Set(await repos.counts.withRows(gone))
+      // A full read that started meanwhile read these rows after the write too.
+      if (tickets[0] !== runs.transactions || tickets[1] !== runs.deletedTransactionIds) return
+      const asked = new Set(ids)
+      const transactions = lists.value.transactions.filter((t) => !asked.has(t.id))
+      for (const t of found) {
+        if (t === null) continue
+        let low = 0
+        let high = transactions.length
+        while (low < high) {
+          const mid = (low + high) >> 1
+          if (newerFirst(transactions[mid]!, t) <= 0) low = mid + 1
+          else high = mid
+        }
+        transactions.splice(low, 0, t)
+      }
+      const deleted = new Set(lists.value.deletedTransactionIds)
+      for (const id of ids) deleted.delete(id)
+      for (const id of gone) if (withRows.has(id)) deleted.add(id)
+      lists.value = { ...lists.value, transactions, deletedTransactionIds: deleted }
+      held.transactions = tickets[0]
+      held.deletedTransactionIds = tickets[1]
+    })
+    savedReads = turn.catch(() => undefined)
+    return turn
   }
 
   /** Re-reads `names`, then recomputes (once loaded). */
@@ -941,7 +1001,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     askedRates.clear()
     loaded.value = true
     recompute()
-    if (transactionsStore.revision !== revision) await readTransactionsAgain()
+    if (transactionsStore.revision !== revision) await readTransactionsAgain(null)
   }
 
   /**
@@ -1000,9 +1060,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
     await load()
   }
 
-  /** After a transaction write: the transactions, the moves (a delete or Undo takes a spread's with it, PILE-08.9) and the tags (a journey's dates, when not typed, come from its transactions). */
-  async function readTransactionsAgain(): Promise<void> {
-    await Promise.all([refresh([...TRANSACTION_LISTS, 'moves']), tags.load()]).catch((e) =>
+  /** After a transaction write: the transactions `saved` names (all when `null`), the moves (a delete or Undo takes a spread's with it, PILE-08.9) and the tags (a journey's dates, when not typed, come from its transactions). */
+  async function readTransactionsAgain(saved: readonly UUID[] | null): Promise<void> {
+    const readTransactions =
+      saved === null
+        ? refresh([...TRANSACTION_LISTS, 'moves'])
+        : Promise.all([rereadSaved(saved), reread(['moves'])]).then(() => {
+            if (loaded.value) recompute()
+          })
+    await Promise.all([readTransactions, tags.load()]).catch((e) =>
       failedInBackground('Could not read the transactions again for the budgets', e),
     )
   }
@@ -1010,7 +1076,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   watch(
     () => transactionsStore.revision,
     () => {
-      if (loaded.value) void readTransactionsAgain()
+      const saved = transactionsStore.takeChanged()
+      if (loaded.value) void readTransactionsAgain(saved)
     },
   )
   watch(

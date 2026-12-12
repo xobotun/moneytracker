@@ -525,6 +525,9 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 - **GAUGE-19.8** (sync) Only the GitHub sync keeps the rows' history; Supabase and S3 keep only their latest state.
   Example: after three syncs to GitHub, the repository's history shows Max's lunch's row as it was at each; with S3, only its current row is stored.
   Source: budgets-data-design §5.
+- **GAUGE-19.9** (calc) After a transaction is saved, deleted or restored, the budgets show, and the counts rows hold, exactly what reading every transaction again would give: the store reads only the transactions that write named, never all of them, unless it cannot tell which changed (a sync merge, an import).
+  Example: with 15,000 transactions, saving Max's lunch reads that one row, and Food's gauge and Max's lunch's row are the same as after a full reload.
+  Source: MTKR-188 (the three-years measurement: 460 ms from a save to the new result); budgets-step2-plan Task 10 final review.
 
 ## Decided, not built yet
 

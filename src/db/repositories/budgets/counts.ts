@@ -112,6 +112,15 @@ export class SqliteBudgetCountsRepository implements BudgetCountsRepository {
     return rows.map((row) => uuidFromColumn(row.id)).sort()
   }
 
+  async withRows(ids: readonly UUID[]): Promise<UUID[]> {
+    if (ids.length === 0) return []
+    const rows = await this.db.exec<{ id: string }>(
+      'SELECT id FROM budget_counts WHERE id IN (SELECT value FROM json_each(?))',
+      [JSON.stringify(ids)],
+    )
+    return rows.map((row) => uuidFromColumn(row.id))
+  }
+
   /**
    * The rows as `writeCountsIn` writes each, in one database transaction of
    * two statements whatever their number: the ones that differ from the
