@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import MoneyText from '@/components/MoneyText.vue'
@@ -30,6 +30,7 @@ import {
 import AmountInput from './AmountInput.vue'
 import TagPicker from './TagPicker.vue'
 import { INPUT_IDS, partInputId, type SaveBlock } from './inputIds'
+import { useTypedHere } from './typedHere'
 import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
 
 /**
@@ -103,8 +104,8 @@ const stacked = computed(() => props.variant === 'line' && sides.value.length > 
 
 /** A part amount's accessible name, which names its currency: "Office amount in EUR". */
 const fieldName = (row: Row, side: Side) => `${row.name} amount in ${props.resolved.currency[side]}`
-/** The part amounts (input ids) the user typed in this dialog. */
-const typedHere = reactive(new Set<string>())
+/** The part amounts (input ids) the user typed in this dialog opening: the dialog keeps them across a layout swap. */
+const typedHere = useTypedHere()
 /**
  * Whether a part amount shows its digits as typed: one the user typed in this dialog, while it is
  * typed. Saved and derived amounts show at the currency's decimals (decisions §2.4: the rounding
