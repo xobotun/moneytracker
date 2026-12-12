@@ -376,11 +376,13 @@ describe('TransactionsView: the dialog in the URL', () => {
    * area its top 60; the rows, ROW px each, stack from there and move up as `main` scrolls. A
    * day starts where its first row does (its header takes no room here).
    */
-  function placeRows(main: HTMLElement) {
+  function placeRows(main: HTMLElement, heightOf: (row: Element) => number = () => ROW) {
     const own = Element.prototype.getBoundingClientRect
     const rowBox = (row: Element) => {
-      const top = 60 + [...document.querySelectorAll('li[data-id]')].indexOf(row) * ROW
-      return { top: top - main.scrollTop, bottom: top + ROW - main.scrollTop } as DOMRect
+      const rows = [...document.querySelectorAll('li[data-id]')]
+      let top = 60
+      for (const above of rows.slice(0, rows.indexOf(row))) top += heightOf(above)
+      return { top: top - main.scrollTop, bottom: top + heightOf(row) - main.scrollTop } as DOMRect
     }
     return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
@@ -507,11 +509,12 @@ describe('TransactionsView: the dialog in the URL', () => {
     query = '',
     over: Partial<TransactionCreateInput> = {},
     at = 10 * ROW,
+    heightOf?: (row: Element) => number,
   ) {
     for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i), over)
     const main = scroller()
     await mountView(query, main)
-    const boxes = placeRows(main)
+    const boxes = placeRows(main, heightOf)
     let top = at
     const tops: number[] = []
     Object.defineProperty(main, 'scrollTop', {
@@ -631,6 +634,50 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(rowTop(held)).toBe(60)
       expect(main.scrollTop).toBe(3 * ROW)
       expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('TXLIST-17.7 the row read first, edited so it grows, stays under the pinned area where it was', async () => {
+    // The edited row shows its note once saved: twice as tall, so the rows below it move down.
+    const grows = (row: Element) => (row.textContent?.includes('receipt checked') ? 2 * ROW : ROW)
+    const { main, boxes, tops } = await readingThirtyDays('', {}, 10 * ROW, grows)
+    try {
+      const [edited, next] = [rowIds()[10] as UUID, rowIds()[11]!]
+      expect(rowTop(edited)).toBe(60)
+      await editNote(edited)
+
+      expect(rowOf(edited).textContent).toContain('receipt checked')
+      // Held by itself, not by the next row, which would carry it up under the pinned area.
+      expect(rowTop(edited)).toBe(60)
+      expect(rowTop(next)).toBe(60 + 2 * ROW)
+      expect(main.scrollTop).toBe(10 * ROW)
+      expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('TXLIST-17.8 near today but not at it, a row saved for today shows, not under the pinned area', async () => {
+    // Half a row down: yesterday's first row is still partly in view, and today has no row yet.
+    const { main, boxes } = await readingThirtyDays('', {}, ROW / 2)
+    try {
+      const first = rowIds()[0]!
+      pcAdd().click()
+      await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+      await settle()
+      await typeInto('transaction-amount', '12,50')
+      await pickCategory()
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(31))
+      await settle()
+
+      const added = rowIds()[0]!
+      expect(rowOf(added as UUID).closest('section')!.dataset.day).toBe(today)
+      expect(added).not.toBe(first)
+      expect(rowTop(added)).toBeGreaterThanOrEqual(60)
+      expect(main.scrollTop).toBe(0)
     } finally {
       boxes.mockRestore()
     }
