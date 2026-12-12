@@ -15,7 +15,7 @@ import type { TransactionRowStyle } from '@/stores/layout-types'
 import { correctionDifference, type CorrectionListRow } from '@/transactions/correctionRows'
 import { COLUMNS, GRID_CLASS, columnLayout, gridColumn, type ColumnKey } from './columns'
 import { CORRECTION_ICON } from './correctionLook'
-import { MUTED, ROW_BUTTON_CLASS, ROW_CONTENT_CLASS, opensRow } from './rowShared'
+import { MUTED, ROW_BUTTON_CLASS, ROW_CONTENT_CLASS, opensRow, useRowOpen } from './rowShared'
 
 /**
  * A balance correction in the Transactions list (docs/plans/2026-11-29-balance-corrections-design.md
@@ -79,9 +79,7 @@ const label = computed(
   () => `Edit the balance correction of ${accountName.value || 'the account'}, ${time.value}`,
 )
 
-function onClick(event: MouseEvent) {
-  if (opensRow(event)) emit('open', props.row)
-}
+const onClick = useRowOpen(opensRow, () => emit('open', props.row))
 </script>
 
 <template>

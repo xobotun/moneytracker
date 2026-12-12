@@ -34,6 +34,7 @@ import {
   ROW_CONTENT_CLASS,
   editLabel,
   opensRow,
+  useRowOpen,
   rowChips,
   rowTitle,
   ruleAbove,
@@ -101,9 +102,10 @@ const layout = useLayoutStore()
 const balanceRevealed = ref(false)
 const label = computed(() => props.buttonLabel ?? editLabel(props.transaction, ctx.value))
 const title = computed(() => rowTitle(props.transaction, ctx.value))
-function onClick(event: MouseEvent) {
-  if (props.interactive && opensRow(event)) emit('open', props.transaction.id)
-}
+const onClick = useRowOpen(
+  (event) => props.interactive && opensRow(event),
+  () => emit('open', props.transaction.id),
+)
 
 /**
  * The neighbour rule, when the setting applies it to full rows: the row shows
