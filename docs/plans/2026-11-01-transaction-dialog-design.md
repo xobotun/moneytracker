@@ -228,7 +228,7 @@ The three rulings on UX round 1 stand as built:
 - **When (§6.6).**
   - The date is typed into a plain field (`DateInput`): ISO 8601 whatever the date setting, with a calendar in a popover behind "Pick a date". This closes the DatePicker defect for the dialog.
   - The time follows the clock preference (`TimeInput`).
-  - An edit saved in another zone names it: "Tbilisi time (UTC+4), kept as saved".
+  - An edit saved in another zone names it: "Tbilisi time (UTC+4), kept as saved". Note, 2026-12-11 (stories build part 2, Z2): the When field's zone picker names the zone, "Tbilisi time (UTC+4)", and the note "kept as saved" went.
   - An "accounted for" day is stored at the transaction's wall time, in its zone (§11). An empty one means none.
 - **Place (UX9–10).**
   - On the phone, when no place matched and places are nearby, the Place field opens by itself below Category. It shows "No saved place here · position ±12 m", the nearby chips (name and distance from the circle's edge, "here" for 0 m) and "New place here".

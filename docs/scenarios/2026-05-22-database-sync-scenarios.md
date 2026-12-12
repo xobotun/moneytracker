@@ -21,7 +21,7 @@ network state, so the user can force a sync. E.g. after interrupting the sync wh
 
 ## 1. No sync needed
 
-A device opens the app and the remote database hash equals the local database hash. Nothing to do.
+A device opens the app and the remote database hash equals the local database hash. Nothing is merged. The sync uploads only when neither this device nor the remote holds a home time zone: it then sets this device's zone as the home zone and uploads it (unless the device cannot tell its zone, or a newer app wrote the remote); Settings then says "Synced at {time}: set the home time zone to this device's ({zone}) and uploaded it." (2026-12-11, stories build part 2, S1 and Z2.)
 
 Rule: same hash → don't sync.
 
@@ -195,6 +195,10 @@ nothing, so the deleting device sees no report when it synced its delete before 
 When the restoring device's upload loses a race with another device's sync, the retry finds the row already live
 and reports nothing: the restore is reported only if the racing device's own merge restored the row too, and
 otherwise on no device. A restored account's plain tags follow step 2's redirect, as a restored tag's parent does.
+
+## Budget repairs
+
+After `repairAccounts`, in the same transaction, `repairMoves` (`src/sync/repairMoves.ts`) soft-deletes every live row of `budget_moves` whose `spread_of` is a deleted transaction (a spread made offline on a purchase another device deleted). Both stamps of such a move are the purchase's `deleted_at_utc`, so every device writes equal rows and the Undo of the delete, whose `restore` matches that stamp, brings the moves back (PILE-08.9). The repair itself reports nothing.
 
 The stamps of steps 1 and 3 and of `repairAccounts` come from the rows, not the clock, and steps 2 and 4 keep
 timestamps, so every device that meets the same state writes the same rows — including a device that restores

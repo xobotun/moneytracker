@@ -288,7 +288,7 @@ A test that checks a rule may change only on purpose, and the purpose is recorde
   - `fill(label, value)` and `choose(label, option)`;
   - `see(text)`, `notSee(text)` and `rowsUnder(dayHeader)`;
   - `seed.account(…)`, `seed.transaction(…)` and `seed.correction(…)` through the repositories.
-- **Cross-zone rows are seeded through the repositories** with an explicit `localMoment(…, 'Asia/Tbilisi')`, as an import or another device would write them, because the zone picker is parked.
+- **Cross-zone rows are seeded through the repositories** with an explicit `localMoment(…, 'Asia/Tbilisi')`, as an import or another device would write them, because the zone picker was parked when this was written (built later in part 2, Z2; `src/journeys/zonePicker.journey.spec.ts` is the one journey that drives it).
 - **The first journeys:**
   - **Accounts:**
     - ACCT-04.2 (the fix);
@@ -566,6 +566,8 @@ Pavel: "As for the new stuff: you are right, let's put it on hold for now. Let's
 
 Note, 2026-12-10: [the part 2 plan](2026-12-10-stories-build-part2-plan.md) builds §8.1, §8.2, the restores of §8.3 and §8.4. The sync history page of §8.3 stays parked (decisions record, "part 2 of the build").
 
+Note, 2026-12-12: part 2 of the stories build built §8.1 (the home zone: `synced_settings`, migration 011), §8.2 (the zone picker), the restores of §8.3 (`repairTags` for merchants, places and journeys, `repairAccounts`, plus A6's `repairMoves`) and all of §8.4 (BUDGET-05.9, TAGS-11.9, MATCH-10.8, MATCH-12.14, PERIOD-13.5, PILE-08.9). Still parked: the sync history page of §8.3.
+
 ### 8.1 Home time zone
 
 Pavel: "add a new selector in the settings page like "home timezone", do not hardcode Berlin".
@@ -627,7 +629,7 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
   - `runSync` returns `{ decision, conflicts, uploaded }` (`src/sync/types.ts:67-71`). Each conflict has a table, a key, both sides' rows, the winner and a resolution, including `loop-undone` and `delete-undone` from `repairTags` (`src/sync/types.ts:35-57`).
   - Settings keeps only the count (`LastSyncOutcome`, `src/views/useSyncSettings.ts:51-56`) in a per-instance ref (`:103`), lost on leaving the page.
   - Whether a merge ran without a base is decided inside `changeDetectorFor` (`src/sync/syncOrchestrator.ts:43-54`) and not reported.
-- **Storage (call): a device-local table `sync_history`** in the app's database, added by a new migration 011. It is never in `SYNC_TABLES` or `SYNC_COLUMNS`, so it is never merged, hashed or exported to GitHub's CSV files.
+- **Storage (call): a device-local table `sync_history`** in the app's database, added by a new migration 011 (note, 2026-12-12: migration 011 is `synced_settings`, built in part 2; sync history takes the next free number when built). It is never in `SYNC_TABLES` or `SYNC_COLUMNS`, so it is never merged, hashed or exported to GitHub's CSV files.
   - A SQLite-blob upload copies the whole database through `VACUUM INTO` (`src/sync/sqliteBlobCodec.ts:47`). The table rides along there, as `settings` and `sync_base` already do, and is never read from a downloaded remote: the merge reads `SYNC_TABLES` only (`src/sync/mergeEngine.ts:140`).
   - localStorage was rejected for this: the losing rows can be large, and it holds about 5 MB.
 - **One entry holds:**
@@ -658,7 +660,7 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
 
 | # | Restores case | After the sync |
 |---|---|---|
-| 1 | An account deleted on A; B, offline, records 2 expenses on it | Restored on both; the expenses count in its balance; an entry on each device |
+| 1 | An account deleted on A; B, offline, records 2 expenses on it | Restored on both; the expenses count in its balance; one entry, on the device whose merge restores it (part 2, call 1; the history page itself stays parked) |
 | 2 | An account deleted on A, no live transaction or correction uses it | Stays deleted; no entry |
 | 3 | An account deleted on A; only a live balance correction on B uses it | Restored |
 | 4 | A merchant deleted on A; B records a row with it | Restored, as a merchant |
@@ -672,7 +674,7 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
 
 ### 8.4 The improvements from Pavel's answers
 
-- **BUDGET-05.9: ask "rewrite history" whenever a change would alter a closed period of any budget.** His note: "Better to notify the user – but sometimes it is unavoidable."
+- **BUDGET-05.9: ask "rewrite history" whenever a change would alter a closed period of any budget.** His note: "Better to notify the user – but sometimes it is unavoidable." Built 2026-12-10 (part 2, Task A1): rows 1–16 of the part 2 plan's table, plus an unarchive from the period's start (row 17) and Keep history (row 18), the manager's rulings; the floors decide only where a place goes.
   - Today the question floors are the budget's own period that holds today: `placeKeptOnStartMove` and `startPlacePeriod` (`src/stores/budgets.ts:1157,1124`) for a start moved earlier, and `saveNew` (`src/components/budgets/BudgetEditDialog.vue:652`) for a new budget.
   - Build: reuse the before-and-after comparison of `tagEditImpact` (`src/stores/budgets.ts:1925-1937`, `pastDifferences` in `src/budgets/tagHistory.ts`) on a snapshot whose budget versions and arrangements carry the edit, and ask when any closed period differs. The floors are replaced by that comparison.
 
@@ -708,7 +710,7 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
   | 8 | The pending row has no started time | by day, as today |
 
 - **PERIOD-13.5, option A: a change saved for the payday applies from an early salary's day, even after a later whole-period restart.** His note: "new limits must apply on the 5-day period from 20th to 25th, and from 25th onwards too."
-  - Today `landingOf` (`src/budgets/engine.ts:520`) and `nearestStartIn` (`src/budgets/periods.ts:205`) let the nearer restart take it; the comment at `src/budgets/periods.ts:91-95` leaves it open. Building A unless Pavel objects.
+  - Today `landingOf` (`src/budgets/engine.ts:520`) and `nearestStartIn` (`src/budgets/periods.ts:205`) let the nearer restart take it; the comment at `src/budgets/periods.ts:91-95` leaves it open. Built (part 2, Task A2): option A, and option C for a late-entered salary (Pavel, 2026-12-11).
   - Build: a stored `from` that is an expected payday which an early salary replaced lands on the salary's start, whatever restart comes later (`restartsLanding`, `src/budgets/periods.ts:247`).
   - Test: his example. Payday 25 Nov, salary Fri 20 Nov, 400 € "from the next period" saved for 25 Nov, restart Thu 26 Nov. 400 € applies from 20 Nov.
 - **PILE-08.9: WAITING for Pavel's yes.** Note, 2026-12-10: Pavel said yes ("Ah, yes.", decisions record); built by part 2, Task A6.
@@ -728,4 +730,5 @@ Pavel: "I'd say we need to create a sync history page that will have local confl
   - Note, 2026-12-10: answered. Pavel made the setting synced ("Let's make this setting synced, then."), so once it is set and synced every device reads files in the same zone. One case is left: with no home zone set, each device falls back to its own zone (part 2 plan, "Risks").
   - Note, 2026-12-10, pre-flight: the first upload to a remote without a home zone now seeds it (§8.1), so the case narrows to a second device importing before its first sync.
   - Note, 2026-12-12, final review of part 2 (I1): the healing above held only for a file sharing at least 3 completed lines with the earlier import, and the narrowing missed a case: a change of the synced home zone splits the keys the same way, on any device. A later export sharing 1 or 2 lines with an import read in the earlier zone was read in the new one, and those lines came in again (2 rows per payment). Fixed by the manager's ruling: `chooseZone` takes a zone that fits at least 1 recorded line while none fits the home zone (TZ-11.1, TZ-16.3). Three cases still bring lines in again (TZ-16.6, a `[gap]`): the earlier zone is no candidate (not this device's zone, and no row of the period carries it), a file shares lines with imports read in both zones, or the only shared lines were pending when imported (pending lines do not choose the zone).
-- **PILE-08.9** waits for his yes or no. Note, 2026-12-10: yes (decisions record).
+  - Note, 2026-12-12: this question is closed. The setting is synced (part 2, S1 and Z1); what stays open is TZ-16.6, a `[gap]` in `docs/stories/time-zones.md`, and Pavel's call on the 1-line rule.
+- **PILE-08.9** waits for his yes or no. Note, 2026-12-10: yes (decisions record). Note, 2026-12-12: closed, built in part 2, Task A6.

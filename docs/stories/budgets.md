@@ -364,7 +364,7 @@ Where: Settings, development builds (CONF holds the page)
 - A starting pile as a setting: offered, not ticked (PILE holds the rest). Source: budgets-decisions 7.2.
 - Zero-based budgeting (every euro assigned): not asked for, left out. Source: budgets-design §2.
 - Open calls with no decision, the behaviour as built stands: a budget with no period changing from the day of the change (BUDGET-03.12); a reorder as an edit of every budget it moves (BUDGET-07.8); "keep history" half-applied across devices (BUDGET-09.9). Source: step1-plan call 73; step2-plan calls 55, 56; TASKS "Budgets (next)", open calls.
-- Starting a new period on an archived budget is not offered (PERIOD's), and an early-salary restart's effect on a saved payday change is parked for the design owner. Source: step1-pages-plan call 40 ("Left for Pavel's call"); TASKS "UX review fixes (18 Nov)", "For the design owner".
+- Starting a new period on an archived budget is not offered (PERIOD's). Source: step1-pages-plan call 40 ("Left for Pavel's call"); TASKS "UX review fixes (18 Nov)". An early-salary restart's effect on a saved payday change is settled: PERIOD-13.5 (Pavel, 2026-12-10, option A; 2026-12-11, option C).
 
 ## Gaps and conflicts
 

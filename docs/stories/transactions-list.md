@@ -342,7 +342,7 @@ Where: the Transactions page (phone and PC)
 The user entered a balance correction and wants to see it in the list in its place, with its difference.
 Where: the Transactions page (phone and PC)
 
-- **TXLIST-13.1** (screen) A correction is a row of the list, in the list's order among the transactions (the day, then the instant; at the same instant after the transactions). Its badge is a bullseye and its title "Balance correction", followed by the account and the note.
+- **TXLIST-13.1** (screen) A correction is a row of the list, in the list's order among the transactions (the day, then the instant; at the same instant after the transactions). Its badge is a check in a circle (`check-circle`, `CORRECTION_ICON`, `src/components/transactions/correctionLook.ts`) and its title "Balance correction", followed by the account and the note.
   Example: Wallet's correction on Mon 26 Oct 18:00 sits under the 26 Oct header after the 09:00 expense, titled "Balance correction · Wallet · counted the wallet".
   Source: balance-corrections-design §3, §4 (The row); TASKS Done "Balance corrections" (Transactions list).
 - **TXLIST-13.2** (screen) The amount column shows the difference, faint and signed, with its source as the title; the difference is the typed amount minus the balance just before.

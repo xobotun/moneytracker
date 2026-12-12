@@ -1081,7 +1081,7 @@ Modify: `src/import/keys.ts`, `src/stores/importReview.ts`, `src/syncRefresh.ts`
 
 #### Routes (from the ledger, 2026-12-11)
 
-- S1's report adds the checklist answers the plan leaves out: reload (write-through: the repository writes, then the store applies), two tabs (a second tab keeps the old home zone until it reloads or a sync's merge re-reads; until then its Import page reads new files in the old fallback, which `chooseZone` heals once 3 lines are recorded), features touched (the import's fallback, the Settings control, the seed in `runSync`) and departures (the seed's epoch stamp). For the import: `zoneOf` awaits `useTimeSettingsStore().hydrate()` (one row) before choosing, so a tab reads the stored zone at each file drop (from scan-p2 M6, reworded for the unclearable, seeded home zone)
+- S1's report adds the checklist answers the plan leaves out: reload (write-through: the repository writes, then the store applies), two tabs (a second tab keeps the old home zone until it reloads or a sync's merge re-reads; until then its Import page reads new files in the old fallback, which `chooseZone` heals once a line is recorded under the old zone and none under the new, or 3 lines are (final review I1)), features touched (the import's fallback, the Settings control, the seed in `runSync`) and departures (the seed's epoch stamp). For the import: `zoneOf` awaits `useTimeSettingsStore().hydrate()` (one row) before choosing, so a tab reads the stored zone at each file drop (from scan-p2 M6, reworded for the unclearable, seeded home zone)
 - `timeSettings.spec.ts` names zones, so the gate's `test-zones-changed` runs it under four zones. S1's rows 1 and 5 set the device's zone inside the test (`process.env.TZ`, as `src/components/import/__tests__/harness.ts:198-200` does, or a stubbed `deviceZone`) and restore it afterwards; the import task's rows 2–3 likewise (from scan-p2 M7)
 - "`startJourney` hydrates them as `main.ts` does" also needs the synced-settings repository in the journey's `held` (`src/test-utils/journey.ts:259-275` fills one slot per repository), or `getSyncedSettingsRepository()` throws in journeys: add the slot that the `dbInitMock` getter reads, beside `held.settings` (from scan-p2 M8)
 - S1 review M4 — `effectiveHomeZone` (src/stores/timeSettings.ts:21) caches the device's zone in a computed over the non-reactive `deviceZone()`; Z1 uses it as the import's fallback: read the device zone when it is needed. M5 — three `deviceZone` functions (src/db/SyncedSettingKey.ts:34, src/format/date.ts:221, src/stores/importReview.ts:343, which passes `Etc/Unknown` through to :980 and :1253): Z1 makes the import use one, S1's (from S1 review r1)
@@ -1421,10 +1421,121 @@ These stand unless the manager or Pavel objects. Items 8, 10, 19, 26, 32 and 33 
 
 ## Risks
 
-- **No home zone yet, two devices in different zones.** Each device then falls back to its own zone, so two devices in different zones that import the same CSV before either has synced its lines key them differently, where before both used Berlin. `chooseZone` heals it once three or more recorded lines have synced. The first upload seeds the home zone (S1, rows 11–14), so the case narrows to imports made on a second device before its first sync.
+- **No home zone yet, two devices in different zones.** Each device then falls back to its own zone, so two devices in different zones that import the same CSV before either has synced its lines key them differently, where before both used Berlin. `chooseZone` heals it once a recorded line has synced and none fits the reading device's home zone, or once three or more recorded lines have synced (final review I1, 2026-12-12). The first upload seeds the home zone (S1, rows 11–14), so the case narrows to imports made on a second device before its first sync. A change of the home zone splits the keys the same way, on any device: a later export is read in the zone its recorded completed lines fit while none fits the new home zone (TZ-16.3), except in the three cases of TZ-16.6 (`[gap]`).
 - **Wave 5 holds four Opus implementers.** The manager starts them as the 5-hour window allows. BUDGET-05.9 and the restores are the largest.
 - **BUDGET-05.9 works the budgets out twice per save,** as tag edits already do. A save on a large history is slower; A1's report gives the time of row 2's save over the demo budgets.
 
 ## Calls made while building
 
-To be filled by D2 from the ledger and the tasks' reports.
+Filled by D2 on 2026-12-12 from the ledger's `Ruling:` lines (`.superpowers/sdd/2026-12-10-stories-build/progress-part2.md`) and the implementers' "Calls made" (`reports/p2-*-impl.md`). Each call is a standalone sentence, labelled "(sensible)" or "(may be controversial)"; a call a later ruling replaced says so and by what. Process calls (staffing, reviewers, file ownership, merge mechanics) and calls about layout or wording only are left out. Calls that went to Pavel's pages are marked so and appear here with their answers where he gave one.
+
+### S1: the `synced_settings` table and the home zone's store
+- The home zone can never be cleared: no delete or null write exists, so the sync never has a delete-against-edit case on it, and a user who wants "no home zone" picks the zone they are in (the manager's ruling B1 after Pavel's answer; it replaced an earlier ruling that kept a live row with a null value). (sensible)
+- The first sync that uploads to a remote with no home zone writes this device's own zone as the home zone, stamped with the epoch so any pick beats it, and a device that cannot tell its zone writes nothing and uses UTC (ruling B1 seed, from Pavel's "Fall back to UTC+0 by default"). (sensible)
+- On an "already in sync" sync (equal hashes), a device with no home-zone row still uploads once so that its seed reaches the remote, so one extra upload per device can happen before a home zone exists. (may be controversial)
+- Saving the home zone that is already stored writes nothing, and saving over a seeded zone rewrites it as a real pick. (sensible)
+- A device whose browser reports a zone this device cannot use is treated as one that cannot tell its zone. (sensible)
+- A failure to read the home zone at the app's start only warns, and the app carries on with the device's own zone. (sensible)
+- A seed that loses to a pick, or to another device's seed, is settled without a conflict note, while a pick against a pick still counts as a conflict. (sensible)
+- A sync does not seed on a remote written by a newer app. (sensible)
+
+### Z1: the import reads in the home zone
+- A file's note "Times are read as X time ..., this device is set to Y" shows whenever the home zone differs from the device's zone and no recorded line decides the zone. (sensible)
+- The import re-reads the home zone from the database for every file, because a second tab or a sync may have changed it meanwhile. (sensible)
+- A file already staged keeps the zone stored with it when the home zone changes later (TZ-16.3). (sensible)
+- The "left lines" guard of MATCH-12.9 blocks only the ±60 s pairing, not the same-second and by-day ones, which follows the story's wording. (sensible)
+
+### Z2: the zone picker and Settings' home zone
+- An edit that changes only a transaction's zone is saved: a `now`, `bank` or `receipt` time keeps its instant and source, a typed or unknown time keeps its wall clock and becomes `typed`, and a date-only time keeps its day (ruling C4). (sensible)
+- A typed or unknown wall clock kept in another zone keeps its seconds, for transactions and corrections alike. (sensible)
+- Whether a `now`, `bank` or `receipt` time is untouched is decided by comparing the shown wall clock with the saved instant's in the current zone, so retyping the same time keeps the bank's instant and source. (sensible)
+- Picking "This device's zone" in a new transaction or correction makes the zone derived again, while in Settings it is stored as a pick. (sensible)
+- A zone picked in a new transaction counts as typed, so closing the dialog asks "Discard your changes?". (sensible)
+- The picker's most-used group also holds the zone it currently shows, so a zone the browser's list lacks (an old alias, UTC) is always available. (sensible)
+- The zone counts that rank the picker's list count transactions only, not balance corrections, and are read once when the list first opens. (sensible)
+- "UTC+0" is stored as `UTC`, the spelling browsers give `Etc/UTC` and `Etc/GMT`. (sensible)
+- An offset such as "+05:00" is stored as its canonical `Etc/GMT` name (the review's M1). This replaced the first call, which stored what the browser gave back. (sensible)
+- A zone-only edit leaves a row's "accounted for" day at its stored moment and zone, since only its day is ever read, so TZ-06.1's "at the transaction's wall time in its zone" holds only for the override as first written. (may be controversial)
+- The import file list's "also" choice offers the file's own zone only, because the other candidates the import tried are not stored with the file. (sensible)
+- A file's zone note keeps the import's own sentence before the picker when there is one. (sensible)
+- A line given a zone whose file's zone changes later keeps its old moment and becomes typed, as every kept time edit already did (deferred to TASKS). (sensible)
+- Z2's edits outside its file list stand: the transaction dialog asks "Discard your changes?" once for an Escape on a closed select, and rows titled with an offset zone now say "UTC+3" (ruling after the review). (sensible)
+
+### A1: BUDGET-05.9, "rewrite history" whenever a closed period would change
+- A start moved earlier leaves out all of the moved budget's own closed periods (the days it gains, the period its old start cut, and what its own carry-over then carries into its later closed periods) as what the start asks for, while carry-over it sends to another budget still counts. (may be controversial; Pavel's page: call-own-start-earlier)
+- Direct acts on a past period (a move dated in a closed period, counting a row in or out, a spread of a purchase) save without the question, as a transaction edit does, and BUDGET-05.9's first sentence says so. (may be controversial; Pavel's page: call-direct-past-acts)
+- Archiving with "drop this period" asks "rewrite history" when it would change another budget's closed period (rows 14 and 15), and a whole-period start inside the current period asks it when it re-cuts another budget's closed period (row 16), following Pavel's pick that the question is asked whenever. (sensible)
+- An unarchive "from the start of the current period" that changes another budget's closed period asks the same question (row 17, the manager's ruling). (sensible)
+- "Keep history" on the Tags page that would itself change a closed period (through the rules it widens and a group's keep-out) lists those periods and needs "rewrite history" typed; a Keep that changes none needs nothing typed (row 18, the manager's ruling). (sensible)
+- A period that a change newly closes inside the current period is not counted as a changed closed period, so only periods closed before the change are compared. (sensible)
+- Every new budget is checked, in a group or not, because what an ungrouped budget's earlier periods carry to another budget can reach that budget's closed periods. (sensible)
+- A row whose total stays but whose result changes is listed, with what is left shown signed ("left +690.00 € → +700.00 €"). (sensible)
+- The store's writes do not refuse by themselves: the asking is in the pages, before each write, and a write added later must call `pastChangeOf`. (sensible)
+- Cancel writes nothing that its question covers, a start that an earlier question of the same save already saved stays saved, and a new budget is made only after its last question. (sensible)
+- The question's Rewrite button keeps its outlined style so that Keep stays the primary choice, and Enter in the Tags dialog never chooses Rewrite when the user means Keep (the fix round's rulings). (sensible)
+
+### A2: PERIOD-13.5, what was saved for the payday after an early salary
+- What was saved for an expected payday applies from an early salary's day, whatever restart comes after the salary's day, including a restart on the payday itself and a one-full-period restart after the salary's day; a late or awaited salary never qualifies. (sensible; Pavel's option A)
+- A restart dated before the salary keeps today's landing in both choices (to the period's end, or one full period). (sensible)
+- An edit made after such a restart writes the change back on the salary's day, and a definition saved "from the next period" follows the same rule. (sensible)
+- Once this merged, closed periods that the old landing had put on the old limit show the new limit with no question asked, since that is the fix Pavel asked for and there is no live data. (sensible)
+- Superseded rulings, all replaced by the option C ruling in the next item (Pavel's answer of 2026-12-11 to call-late-salary-choice): the target "salary-first result in every order"; the refusal of "this period only" for a budget with a pending payday change (call-this-period-only-refused); PERIOD-13.6, which extended that refusal to page orders; the round-2 page-order guard; and the round-3 direction "never move the payday change behind anything saved from the salary's day on" (call-late-salary-after-restart). Each refusal patched one trigger of the same cause, a salary dated before a restart but entered after it.
+- Option C (Pavel, 2026-12-11, call-late-salary-choice, with "make the history less ambiguous"): a history entry saved from a restart's period carries that restart's date (`from_restart` and `place_from_restart`), the choice then stays on its own landing while that restart exists and the salary is dated before it, and something else of the same kind saved between the salary's day and the payday keeps its own day; every history writer carries the marker unchanged. PERIOD-13.6 is retired. (may be controversial; confirmed by Pavel)
+- A restart on the payday itself with an edit made before a late salary is entered, and a page-order or definition edit after a restart between the salary and the payday, stay order-dependent and are stated as limits in PERIOD-13.5 (the limits Pavel accepted with option C). (sensible)
+- An entry on the salary's day itself, such as a budget's own start there, is overridden by the payday change, as it is with no restart. (sensible)
+- A start moved earlier writes its new first version without a marker, since it names a literal day. (sensible)
+- A definition edit made from a restart's period is written into the waiting definition, which lands on the edit's day, so the days from the salary's day to the restart keep the old definition (full days and prorating only). (sensible)
+- A marker alone never makes a write, and an "all history" change sets no marker. (sensible)
+
+### A3: MATCH-12.14 and MATCH-10.8
+- The ±60 s window is the matching's existing "same moment" tolerance (`tolerances.sameMomentSeconds`, 60 by default), counting both ends: 60 s waits and 61 s is new. (sensible)
+- A completed line whose one candidate transaction holds a CSV row found near and a PDF row found by its day waits as `moment` and never completes by itself. (sensible)
+- A reverted line and a completed line that both started near one pending row each wait for it with no default, and each says another line may be it too, rather than letting one take the row. (may be controversial)
+- A reverted line near a pending row proposes deleting that row as its default. (sensible)
+- A staged pending line near a recorded completed line now waits for Pavel's "This is it" instead of going in as `replaced`; the same second still goes in without a tick. (sensible)
+- A staged pending line waiting only on near completed lines also offers "Two separate transactions"; a wait by day or by text keeps "This is it" and Ignore only (MATCH-12.10). (sensible)
+- A pending row completed from a `moment` wait keeps the pending row's time, as a text completion does. (sensible)
+- An evidence pair is matched against the add window first and only then looked at further, and when two far pairs want one row both wait with no default. (sensible)
+- Superseded: the first fix round applied MATCH-12.9 ("a statement lists each payment once") to every pairing, by day and by second too (may be controversial). The ruling after the review narrowed it back to the ±60 s branch, because the widening opened a silent completion that main does not have, so the day and same-second pairings stay as on main.
+- A line or pending row at the synthetic 00:00 UTC still completes at its own exact second as before; only the 60 s window skips it. (sensible)
+
+### A4: the restores of ACCT-11.6 and TAGS-07.7
+- An account, merchant, place or journey comes back only in the race: a live transaction (for an account, also a live correction) uses it, which the side holding the tombstone did not have live before the merge; a delete made with its uses in view stands (ruling B2). (sensible)
+- A restore is reported once, by the device whose merge restores it, and the other device takes the row by plain change detection, so in one sync order the deleting device sees its item come back with no note. (may be controversial)
+- A use counts as the pair (using row, referenced id), so a row later moved onto the deleted thing counts as unseen. (sensible)
+- A thing that only one side has, held there as a tombstone, stays deleted. (sensible)
+- Only a transaction's merchant, place or journey counts as a use: plain #tags, a place's merchant, an account's tags, import rules, budget rules and journey periods do not. (sensible)
+- A restored account keeps its group even when that group is deleted, and shows with the ungrouped accounts. (sensible)
+- A restored account's tags that are not a list are left as they are. (sensible)
+- The limit that a note can be lost with a lost upload is stated in the stories rather than fixed in the orchestrator. (sensible)
+
+### A5: TAGS-11.9
+- A parent that is kept only for its matches ranks by its best child. (sensible)
+
+### A6: PILE-08.9, a deleted purchase takes its spread with it
+- A purchase that another device deleted stays deleted when a later edit of it arrives, because the sync settles delete against edit as delete-wins, and its spread's moves stay deleted with it (the brief's row 14 corrected). (sensible)
+- Overruled: the brief's row 13 stated "A deletes the purchase while B, offline, redoes its spread" as a limit. The ruling after the test-writer's failing test replaced it with a post-merge repair (`repairMoves`) that soft-deletes every live move of a deleted purchase, stamped from the purchase's delete, so every device writes the same rows and an Undo brings them back. (sensible)
+- "Redo the spread" replaces only the moves of that budget, and another budget's spread of the same purchase stays. (sensible)
+- The redo's prefill takes the old spread's borrowed amount out of the period's room, so the offer is not too generous. (sensible)
+- The note that the spread no longer fits appears once the amount is committed, also for a re-typed amount that differs in digits (100 against 100.00), and names every budget that spreads it. (sensible)
+
+### N1 to N6: the minors
+- N1: a pair asked again on `online` that still has no rate of its day is not asked again until the page is opened again, while a thrown ask is asked again on the next `online`. (sensible)
+- N1: another tab's restore removes the row's Undo toast, except while that row's own Undo is running. (sensible)
+- N2: a receiving tab drops its own "last sync" line once another tab's sync is announced. (sensible)
+- N3: a held-back Import's action bar says the reason without counts, while the failed-Import section keeps the exact counts. (sensible)
+- N3: seen-before lines stay staged after a held-back Import until the next Import that writes. (sensible)
+- N4: a trailing unused parameter of a test or hook callback is read as absent in the behaviour check, a timeout statement changed or removed inside a test body counts for nothing, and `goTo` with `remount` to another address pushes a normal history entry. (sensible)
+- N5: a name clash for a Keep is judged against the live tags the store holds, ignoring case and counting synonyms, as the repository does; a Keep refused on a clash saves nothing, the flag included. (sensible)
+- N6: the correct-balance icon is `check-circle` (Pavel is not sold on it and postponed changing it), and the phone's Accounts row is tightened instead of moving a button behind the menu. (may be controversial)
+
+### N7 and the final review
+- N7 got no separate test-writer or reviewer, because its change is test timing only, shown by before and after failure counts. (sensible)
+- Final I1: `chooseZone` takes a zone that fits at least 1 recorded completed line while none fits the home zone, so a home-zone change never imports lines again; a zone fitting recorded lines beats the setting. (sensible)
+- Final I1 departs from R1.26's "at least three", which Pavel agreed to on the import design's card; it stays built and goes to Pavel as one call (call-zone-from-one-line), recommendation keep. (may be controversial)
+- When the home zone fits even 1 recorded line, another zone still needs 3 and more than the home zone to win. (sensible)
+- A zone chosen by 1 or 2 recorded lines carries the source `overlap`, so the file list and the review title say the zone comes from earlier imports. (sensible)
+- Pending lines are no evidence for the file's zone, so an export whose only shared line was pending when imported is read in the new home zone and imports that payment again (TZ-16.6, a `[gap]`). (may be controversial)
+- The two other TZ-16.6 cases (the earlier zone is no candidate, and a file sharing lines with imports read in both zones) are recorded as a `[gap]` and not fixed. (may be controversial)
+- Final I2: the import's Undo of a delete it made brings the purchase back together with the spread moves that went with the delete, stamped with the Undo's own stamp as `restore` does. (sensible)
+- Two devices that each redo a spread offline keep both spreads, stated in PILE-08.9 as a limit, and the report of a redo against a delete (the old moves' two tombstones as conflicts) is deferred to TASKS. (sensible)
