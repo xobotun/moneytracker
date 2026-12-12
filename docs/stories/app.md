@@ -46,6 +46,9 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.12** (screen) A new page keeps whatever scroll offset the content area had: the content area is one element for every page, the router does not reset scroll, and focus moves to it without scrolling.
   Example: The user scrolls the Tags page down and opens Settings: Settings opens at the offset the browser leaves, not necessarily at its top.
   Source: TASKS To Do "Polish & operational gaps" (App shell). app (2026-12-10): `src/components/AppLayout.vue:30-36`; `src/router/index.ts:77-80`.
+- **APP-01.13** (screen) Resizing the window across the phone width (768 px) and back, on any page, throws no error and leaves the page's header and actions where APP-01.9 puts them.
+  Example: on Transactions at 1280 px the user narrows the window to 390 px and widens it again: the search button moves into the top bar and back to the page header, with nothing in the console.
+  Source: MTKR-197 (two Vue errors, `insertBefore` and `emitsOptions` of null, from the Transactions seam review); app (2026-12-12): `src/components/transactions/TransactionFilterBar.vue` (the Teleport waits for the bar's slot).
 
 ## APP-02 Open a link straight to a page
 The user bookmarks a page, reloads, or follows a link into the app and lands on that page.
