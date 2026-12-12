@@ -971,6 +971,51 @@ describe('TransactionDialog on the PC', () => {
       expect(reasonLine()?.textContent?.trim()).toBe('Type the amount in EUR to save')
     })
 
+    it('TXN-11.11 Enter in the currency field picks the first match of its list; the next Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'ge')
+      // The list opens after the AutoComplete's typing delay, with its first match highlighted.
+      await vi.waitFor(() =>
+        expect(document.querySelector('.p-autocomplete-option-selected, [data-p-focused=true]')).not.toBeNull(),
+      )
+
+      await press('Enter')
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(await rows()).toEqual([])
+
+      // Two currencies and no rate: the save is refused for the account's amount.
+      await press('Enter')
+      expect(reasonLine()?.textContent?.trim()).toBe('Type the amount in EUR to save')
+    })
+
+    it('TXN-11.12 a space in the account picker continues its type-ahead instead of picking', async () => {
+      await account('Demo EUR', 'EUR')
+      await account('Demo USD', 'USD')
+      await openNew()
+      await focus('transaction-account')
+      const key = async (k: string) => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: k,
+            code: k === ' ' ? 'Space' : `Key${k.toUpperCase()}`,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+        await settle()
+      }
+      for (const k of 'Demo US') await key(k)
+      // Still open on the match, nothing picked yet: the account is still the last used one.
+      expect(input('transaction-account').getAttribute('aria-expanded')).toBe('true')
+      expect(pageText()).toContain('Revolut')
+      await key('D')
+      await press('Enter')
+      expect(pageText()).toContain('Demo USD')
+      expect(pageText()).not.toContain('Revolut')
+    })
+
     it('a typed time: Enter commits it, no save; Enter again saves', async () => {
       await openNew()
       await fillExpense()

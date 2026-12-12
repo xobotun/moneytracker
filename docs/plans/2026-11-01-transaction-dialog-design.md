@@ -364,6 +364,6 @@ Found in the check, left open:
   - an edit with two amounts scrolls 36 px;
   - the open Place field scrolls 59 px;
   - 2a fits with 14 px to spare (4 px with a derived account amount).
-- Enter in the currency field highlights nothing in its list. It commits the typed code, and the next Enter saves. The tag pickers highlight the first match instead.
-- The account picker (a PrimeVue Select) picks on Space. Typing "Demo EUR" picks at the space; type the first word or use the arrows.
+- Enter in the currency field highlights nothing in its list. It commits the typed code, and the next Enter saves. The tag pickers highlight the first match instead. *(Fixed 2026-12-12, MTKR-203: the list highlights its first match, so Enter picks it; TXN-11.11.)*
+- The account picker (a PrimeVue Select) picks on Space. Typing "Demo EUR" picks at the space; type the first word or use the arrows. *(Fixed 2026-12-12, MTKR-203: a space during a type-ahead continues it; TXN-11.12.)*
 - In an edit, split part digits typed in this opening show rounded to the currency's decimals after the phone turns across `md` (the split's own note of what was typed here goes with the layout); the draft keeps them as typed.
