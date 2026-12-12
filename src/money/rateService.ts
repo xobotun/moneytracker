@@ -122,8 +122,31 @@ export class RateService {
     if (!answered.some(Boolean)) throw new Error('None of the rate sources answered.')
     const recent = await appliedRates.listAuto(addDays(today(), -(LOOKBACK_DAYS + 1)))
     const unsettled = addDays(today(), -1)
+    // A settled day's gap is also asked for when the library holds nothing of
+    // some provider around the day: its download failed or never ran (offline,
+    // in an earlier session). A provider that published nothing that day still
+    // has rows of the days before, so that is not a gap to retry.
+    const rows = recent.length
+      ? await exchangeRates.listBetween(
+          addDays(recent.reduce((m, r) => (r.date < m ? r.date : m), today()), -LOOKBACK_DAYS),
+          today(),
+        )
+      : []
+    const lacksProvider = (date: string) => {
+      const from = addDays(date, -LOOKBACK_DAYS)
+      return providers.some(
+        (p) => !rows.some((row) => row.provider === p.id && row.date >= from && row.date <= date),
+      )
+    }
     await Promise.all(
-      recent.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b, r.date >= unsettled)),
+      recent.map((r) =>
+        this.ensureOne(
+          r.date,
+          r.currency_a,
+          r.currency_b,
+          r.date >= unsettled || (r.rate === null && lacksProvider(r.date)),
+        ),
+      ),
     )
     return { newest: await exchangeRates.newestDate() }
   }
