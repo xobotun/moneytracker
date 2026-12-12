@@ -204,7 +204,7 @@ describe('mergeTable', () => {
     expect((await readRows(local, 'budget_counts')).map((r) => r.counted)).toEqual(['["b"]'])
   })
 
-  it('SYNC-04.9 settles an applied rate resolved at different times, without a conflict, to the same row on both devices', async () => {
+  it('SYNC-04.10 settles an applied rate resolved at different times, without a conflict, to the same row on both devices', async () => {
     local = await newMigratedDb()
     remote = await newMigratedDb()
     const rate = (db: Database, referenceDate: string, updated: string) =>
