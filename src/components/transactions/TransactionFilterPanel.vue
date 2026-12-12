@@ -50,7 +50,7 @@ const count = computed(() => activeFilterCount(props.state))
  * Tells the user when the panel opens and closes: the Transactions page holds
  * the list still meanwhile, as PrimeVue closes a popover whenever its button's
  * scroller scrolls. The panel can still close with the focus in it (the page
- * scrolled by hand, or clamped to a shorter list, or the calendar took it back
+ * scrolled by hand, or the calendar took it back
  * after a pick), and PrimeVue hands the focus back to the Filter button on
  * Escape only: the Filter button takes it then, so it never drops to <body>.
  * A panel closed from inside (`close`) has told its user already; its closing

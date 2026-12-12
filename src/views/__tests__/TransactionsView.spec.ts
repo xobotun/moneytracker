@@ -1101,6 +1101,33 @@ describe('TransactionsView', () => {
     expect(document.activeElement).toBe(filterButton())
   })
 
+  it('TXLIST-09.13 keeps the page as high as it was when the Filter panel opened, until the panel closes', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    const main = scroller()
+    await mountView('', main)
+    const page = () => document.querySelector<HTMLElement>('[data-transactions-page]')!
+    // jsdom has no layout: the page says how high it is.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return { height: this.hasAttribute('data-transactions-page') ? 4000 : 0 } as DOMRect
+    })
+
+    button('Filter').click()
+    await settle()
+    const popover = wrapper!.findComponent(Popover)
+    popover.vm.$emit('show')
+    await settle()
+    // A pick may shorten the list; the browser would clamp the scroll and close the panel.
+    expect(page().style.minHeight).toBe('4000px')
+    rect.mockRestore()
+
+    await closePanel()
+    expect(page().style.minHeight).toBe('')
+  })
+
   it('gives the scroll anchoring back to <main> when the page goes with the Filter panel open', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
