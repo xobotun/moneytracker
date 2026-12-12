@@ -193,11 +193,14 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
   Example: "Refresh rates" is checking a settled day's gap from the library alone while the Transactions list asks for that day's rate; the list's request still downloads the file instead of waiting for the library-only answer.
   Source: MTKR-154.
 
+- **RATES-08.8** (data) "Refresh rates" also resolves again the automatic rows older than 8 days that are not final (RATES-04.8), from the device's library alone and without downloading their days: a bank added later, or older data backfilled, may now have a better rate for them. A final row and a manual row are left alone, and only converted totals change, never stored amounts or balances.
+  Example: a rate of 1 September came from the aggregator; the year file of the bank is downloaded later and holds that day, so after "Refresh rates" the day uses the bank's rate.
+  Source: MTKR-127.
+
 ## Decided, not built yet
 
 - A Settings page to edit currency formats (symbol, placement, decimals, units); until then the formats are only changed through the store. Source: TASKS Done "Currency formats (Pavel, 2026-10-30)" ("no UI"); TASKS To Do "Currency formats".
 - A screen for manual rates and a review list of the pairs that have no direct rate (a cross rate, or no rate). Source: exchange-rates-decisions "Phases" 4; TASKS To Do "Exchange rates" 4.
-- Re-resolving older automatic rows (over 8 days) when a new source or older data arrives. Source: TASKS To Do "Exchange rates" 2.
 - openexchangerates as a source (App ID per device, last level). Source: exchange-rates-decisions "Providers and priority", "Phases" 3; TASKS To Do "Exchange rates" 3 ("not a priority yet").
 - A transfer between two currencies that are both not the base converts both sides to the base at that day's rate and calculates in the base. Source: TASKS To Do "Exchange rates" (decided 2026-10-28; with the reports).
 
