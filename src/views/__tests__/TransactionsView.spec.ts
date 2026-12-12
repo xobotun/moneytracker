@@ -1209,6 +1209,9 @@ describe('TransactionsView', () => {
   const pickDay = async (day: string) => {
     document.querySelector<HTMLButtonElement>('#transactions-filter-date-pick')!.click()
     await settle()
+    // jsdom plays no transition: the calendar Popover's show is played (the last Popover).
+    wrapper!.findAllComponents(Popover).slice(-1)[0]!.vm.$emit('show')
+    await settle()
     const calendars = wrapper!.findAllComponents(DatePicker)
     calendars[calendars.length - 1]!.vm.$emit('update:modelValue', pickerDate(day))
   }
