@@ -38,9 +38,18 @@ function focusContent() {
   if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
 }
 onMounted(focusContent)
+/**
+ * <main> is the one scroller of every page, so a new page would open at the offset the last one
+ * had. The reset runs before the new page renders (a `pre` watcher), so a page that places its own
+ * list while it mounts (Transactions: today, or a jumped-to day) keeps what it sets. A change of
+ * the query only (a filter, a tab, a jump to a date) keeps the offset.
+ */
 watch(
   () => route.path,
-  () => nextTick(focusContent),
+  () => {
+    if (main.value) main.value.scrollTop = 0
+    nextTick(focusContent)
+  },
 )
 
 const position = computed(() => layoutStore.effectivePosition(windowWidth.value))
