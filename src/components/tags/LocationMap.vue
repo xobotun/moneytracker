@@ -140,7 +140,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-1">
-    <form class="flex gap-2" role="search" @submit.prevent="runSearch">
+    <!-- Not a form: the map sits inside the tag dialog's form, whose submit would save the tag. -->
+    <div class="flex gap-2" role="search">
       <InputText
         v-model="query"
         type="search"
@@ -148,9 +149,11 @@ onBeforeUnmount(() => {
         placeholder="Search for a place or an address"
         aria-label="Search for a place or an address"
         autocomplete="off"
+        @keydown.enter.prevent.stop="runSearch"
       />
       <Button
-        type="submit"
+        type="button"
+        @click="runSearch"
         label="Search"
         icon="pi pi-search"
         severity="secondary"
@@ -159,7 +162,7 @@ onBeforeUnmount(() => {
         aria-label="Search for the place or address"
         :pt="{ label: { class: 'hidden md:inline' } }"
       />
-    </form>
+    </div>
     <small v-if="searchNote" class="text-gray-500 dark:text-gray-400">{{ searchNote }}</small>
     <ul v-if="results?.length" class="flex flex-col gap-1" aria-label="Search results">
       <li v-for="(result, index) in results" :key="index">

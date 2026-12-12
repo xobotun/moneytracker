@@ -316,16 +316,37 @@ describe('useSyncSettings — syncNow + lastSyncError', () => {
   })
 
   it('SYNC-04.9 a failed sync leaves the last seen remote row as it was', async () => {
+    const previous = {
+      device: 'Office iMac · 7b22ee01',
+      uploadedAtUtc: '2026-05-22T16:10:00.000Z',
+      hash: 'd12af4',
+      migrationVersion: 2,
+    }
+    saveLastFetchedRemoteSnapshot(previous)
     const db = await migratedDb()
+    // A remote that differs from the cached snapshot, read before the upload fails.
+    const remote = await migratedDb()
     const backend = new FakeSyncBackend()
+    const seen = {
+      device: 'Laptop · 99aa00ff',
+      uploadedAtUtc: '2026-05-23T09:00:00.000Z',
+      hash: 'sha256:another-remote',
+      migrationVersion: ALL_MIGRATIONS.length,
+    }
+    await backend.setRemote(remote, seen)
+    const read = vi.spyOn(backend, 'getMetadata')
     backend.tryUpload = async () => {
       throw new Error('offline')
     }
     const s = useSyncSettings({ db, backend })
+    expect(s.lastFetchedRemoteSnapshot.value).toEqual(previous)
     await s.syncNow()
-    expect(s.lastSyncError.value).not.toBeNull()
-    expect(s.lastFetchedRemoteSnapshot.value).toBeNull()
+    expect(read).toHaveBeenCalled()
+    expect(s.lastSyncError.value?.message).toMatch(/offline/)
+    expect(s.lastFetchedRemoteSnapshot.value).toEqual(previous)
+    expect(loadLastFetchedRemoteSnapshotForTest()).toEqual(previous)
     await db.close()
+    await backend.close()
   })
 
   it('syncNow clears lastSyncError on success', async () => {
