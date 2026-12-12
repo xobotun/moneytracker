@@ -7,8 +7,9 @@ import type { ShortId } from './shortId'
 // accounts page need not sum every transaction to show it. The transactions
 // and the balance corrections are the truth: the cache is for display and for
 // adding up totals, never for deciding anything about money. It is rebuilt
-// here — on every transaction or correction write, after every sync merge, and
-// on demand.
+// here in full — on every correction write, after every sync merge, in the
+// import's bulk writes and on demand; a transaction write updates it from its
+// own legs instead (`updateBalancesFromLegs`).
 //
 // A balance correction (docs/plans/2026-11-29-balance-corrections-design.md)
 // sets the balance at its moment instead of adding to it. An account's history
