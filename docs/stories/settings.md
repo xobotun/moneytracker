@@ -132,9 +132,23 @@ Where: Settings, "Developer" section (development builds only; phone and PC)
   Example: the 15,000-row measuring set may log "no clear slot for a neighbour-rule run"; a 300-row batch never does.
   Source: MTKR-116.
 
+## CONF-09 Keep a copy of all my data as a file
+The user wants a backup of everything on this device that they can keep or open elsewhere.
+Where: Settings → This device (phone and PC)
+
+- **CONF-09.1** (data) Settings → This device has a button "Download .sqlite file" that downloads the app's whole database as one SQLite file named `moneytracker-<today, YYYY-MM-DD>.sqlite`.
+  Example: pressed on 12 Dec 2026, the browser saves `moneytracker-2026-12-12.sqlite`, which opens in any SQLite tool with the accounts and transactions in it.
+  Source: MTKR-31.
+- **CONF-09.2** (data) The file holds the app's database only: the import's staging database (a review in progress) is not in it, and the export changes no row.
+  Example: with an unfinished import review, the file has no staged lines; the app's rows and the sync state are as before.
+  Source: MTKR-31.
+- **CONF-09.3** (screen) When the export fails, the reason shows as a message beside the button and nothing is downloaded.
+  Example: the database cannot be read: "Could not export the database: <reason>" under the button.
+  Source: MTKR-31.
+
 ## Decided, not built yet
 
-- Exporting the whole database as a ".sqlite" file from Settings, and later importing one: the capability exists in code, the Settings control does not. Source: TASKS To Do "Settings refactor (next)", After the refactor, item 2.
+- Importing a ".sqlite" file in Settings (the export is built, CONF-09): the capability exists in code (`openDatabaseFromBlob`), the Settings control does not. Source: TASKS To Do "Settings refactor (next)", After the refactor, item 2.
 - A Settings UI for currency formats (the API exists, "Pavel: overrides later"). Source: TASKS To Do "Currency formats" (RATES' to describe).
 - The "Settings refactor": splitting the Settings page into section components, with accessibility of the sync sections; "what the refactor covers beyond the split is to be discussed with Pavel". Source: TASKS To Do "Settings refactor (next)".
 - Budget notifications on or off in Settings → Budgets, the transaction dialog's budget list; Pavel put the daily digest into TODO. Source: budgets-design §10.6 ("Phase 2"); budgets-decisions (Pavel: "Let's put daily digest into TODO for now.").
