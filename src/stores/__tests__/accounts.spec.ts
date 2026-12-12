@@ -324,7 +324,7 @@ describe('useAccountsStore', () => {
         location_id: null,
       })
 
-    it('ACCT-13.3 shows the cached balance kept by transaction writes', async () => {
+    it('ACCT-13.8 shows the cached balance kept by transaction writes', async () => {
       const store = useAccountsStore()
       const cash = await store.create(input('Cash'))
       await income(cash.id, 1250)

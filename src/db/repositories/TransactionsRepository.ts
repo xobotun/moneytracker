@@ -1,5 +1,5 @@
 import type { Database, SqlExecutor } from '../Database'
-import { recalculateBalances } from '../balances'
+import { legsOfTransaction, recalculateBalances, updateBalancesFromLegs } from '../balances'
 import type {
   BalanceCorrection,
   BudgetCountValues,
@@ -681,21 +681,30 @@ export class TransactionsRepository {
    * Runs `write` on transaction `id`, then refreshes what is cached from it,
    * in one database transaction, so no cache lags behind a committed write:
    * the balance of every account it touches before or after (a moved leg
-   * changes both), and, with a counter set, its `budget_counts` row stamped
+   * changes both), updated from the row's legs alone (`updateBalancesFromLegs`), and, with a counter set, its `budget_counts` row stamped
    * `now`.
    */
   private async writeRefreshingCaches(
     id: UUID,
     now: string,
     write: (tx: SqlExecutor) => Promise<unknown>,
+    // The write also changes a correction, which the row's legs do not tell: rebuild.
+    rebuild = false,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const before = await accountsOfRow(tx, id)
+      const before = await legsOfTransaction(tx, id)
       await write(tx)
-      const after = await accountsOfRow(tx, id)
-      // One call per account: a two-account rebuild made the planner fall back
-      // to a range scan plus an automatic index (about 4x one account's).
-      for (const account of new Set([...before, ...after])) await recalculateBalances(tx, [account])
+      const after = await legsOfTransaction(tx, id)
+      if (rebuild) {
+        for (const a of new Set([...before, ...after].map((l) => l.account_id))) {
+          await recalculateBalances(tx, [a])
+        }
+        await this.writeCounts(tx, id, now)
+        return
+      }
+      // Incremental: the row's legs taken off and added (MTKR-144); the full
+      // rebuild stays for bulk writes, merges and the manual button.
+      await updateBalancesFromLegs(tx, before, after)
       await this.writeCounts(tx, id, now)
     })
   }
@@ -1095,30 +1104,35 @@ export class TransactionsRepository {
   async convertIncomeToCorrection(id: UUID, balance?: MoneyAmount): Promise<BalanceCorrection> {
     const correctionId = newId()
     const now = instantToColumn(new Date())
-    await this.writeRefreshingCaches(id, now, async (tx) => {
-      const rows = await tx.exec<TransactionRow>(
-        'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',
-        [id],
-      )
-      if (rows.length === 0) throw new NotAnIncomeError(`Transaction ${id} not found`)
-      const income = rowToTransaction(rows[0]!)
-      const accountId = income.account_id__to
-      if (income.account_id__from !== null || accountId === null) {
-        throw new NotAnIncomeError('Only an income can become a balance correction')
-      }
-      await softDeleteRow(tx, id, now)
-      await insertCorrection(
-        tx,
-        correctionId,
-        {
-          account_id: accountId,
-          balance: balance ?? income.amount__to,
-          corrected_at: income.transaction_at,
-          note: income.description__user,
-        },
-        now,
-      )
-    })
+    await this.writeRefreshingCaches(
+      id,
+      now,
+      async (tx) => {
+        const rows = await tx.exec<TransactionRow>(
+          'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',
+          [id],
+        )
+        if (rows.length === 0) throw new NotAnIncomeError(`Transaction ${id} not found`)
+        const income = rowToTransaction(rows[0]!)
+        const accountId = income.account_id__to
+        if (income.account_id__from !== null || accountId === null) {
+          throw new NotAnIncomeError('Only an income can become a balance correction')
+        }
+        await softDeleteRow(tx, id, now)
+        await insertCorrection(
+          tx,
+          correctionId,
+          {
+            account_id: accountId,
+            balance: balance ?? income.amount__to,
+            corrected_at: income.transaction_at,
+            note: income.description__user,
+          },
+          now,
+        )
+      },
+      true,
+    )
     return (await new BalanceCorrectionsRepository(this.db).findById(correctionId))!
   }
 

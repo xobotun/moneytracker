@@ -332,7 +332,7 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-13.2** (screen) The dialog's Recalculate message reports the balance it rebuilt, rows dated after today included, under either Balances setting; while the page leaves those rows out, it adds "(rows still to come included)".
   Example: Wallet holds 0.00 € up to today and a refund of +12.50 € is dated next week; under "Up to today", Recalculate in Wallet's dialog reports 12.50 € with "(rows still to come included)".
   Source: transactions-list-design §14 "Other rulings taken during the run" (The Balances setting: "The account dialog keeps the cache"); TASKS Done "Pavel's answers on the refresh (2026-10-30)".
-- **ACCT-13.3** (data) The balance is rebuilt on every transaction or correction write, after every sync merge, and on demand, so a write shows on the Accounts page without Recalculate.
+- **ACCT-13.3** (data) [retired 2026-12-12: replaced by ACCT-13.7 and ACCT-13.8; MTKR-144 updates the balance from a transaction write's legs instead of rebuilding it] The balance is rebuilt on every transaction or correction write, after every sync merge, and on demand, so a write shows on the Accounts page without Recalculate.
   Example: Wallet holds 100.00 €; the user adds an expense of −4.50 €: the Accounts page shows 95.50 € at once.
   Source: CLAUDE.md "Cached (derived) columns"; TASKS Done "Account balances (cache)"; balance-corrections-design §3 (rebuilt on every correction write).
 - **ACCT-13.4** (calc) An account's balance with every row counted equals its statement's running balance after its newest entry.
@@ -341,9 +341,15 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-13.5** (sync) A rebuilt balance is never an edit: devices whose stored balances differ for the same rows report no conflict over it, and after the merge both show the same balance.
   Example: the laptop and the phone hold the same rows, but the phone's stored balance for Wallet is stale at 90.00 € instead of 95.50 €: a sync reports no conflict on Wallet, and afterwards both show 95.50 €.
   Source: CLAUDE.md "Cached (derived) columns" (cache writes never bump `updated_at_utc`; `DERIVED_COLUMNS`); TASKS Done "Account balances (cache)" (Sync).
-- **ACCT-13.6** (data) A transaction write rebuilds each account it touches on its own, one account per rebuild, also for a transfer; the balances come out as a rebuild of all accounts gives.
+- **ACCT-13.6** (data) [retired 2026-12-12: replaced by ACCT-13.7; MTKR-144 updates the cache from the row's legs instead of rebuilding] A transaction write rebuilds each account it touches on its own, one account per rebuild, also for a transfer; the balances come out as a rebuild of all accounts gives.
   Example: a transfer of 40.00 € from Wallet to Card, then moved to Savings: Wallet, Card and Savings show the same balances a full Recalculate gives, and each was rebuilt separately.
   Source: MTKR-145.
+- **ACCT-13.7** (data) A transaction write (create, change, delete, restore) updates the cached balance of each account it touches from the row's own legs, taking the old legs off and adding the new ones, and only legs after the account's last correction count; the balances and their scales come out exactly as a rebuild of all accounts gives, and where they could not (a leg of another scale than the cache's, the last part at the cache's scale removed) that account is rebuilt instead.
+  Example: Wallet holds a correction of 100.00 € dated 1 Nov. A 10.00 € expense dated 20 Oct changes nothing; moved to 5 Nov it brings Wallet to 90.00 €; deleted again, back to 100.00 €; each time Recalculate finds nothing off.
+  Source: MTKR-144.
+- **ACCT-13.8** (data) The balance is kept up to date on every transaction or correction write (a transaction's by ACCT-13.7, a correction's by a rebuild of its account), and rebuilt in full after every sync merge, in the import's bulk writes and on demand, so a write shows on the Accounts page without Recalculate.
+  Example: Wallet holds 100.00 €; the user adds an expense of −4.50 €: the Accounts page shows 95.50 € at once.
+  Source: MTKR-144; CLAUDE.md "Cached (derived) columns"; balance-corrections-design §3.
 
 ## Decided, not built yet
 
