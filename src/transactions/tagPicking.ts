@@ -4,12 +4,12 @@ import { KIND_ICONS, effectiveLook, newTagLook } from '@/tags/look'
 import { foldCase } from '@/tags/otherNames'
 import {
   buildTree,
-  flattenTree,
   heldOption,
   pathLabel,
   tagPath,
   tagMatches,
   tagOptions,
+  type TagNode,
   type TagSuggestion,
 } from '@/tags/tree'
 import type { NewTag } from './draft'
@@ -81,7 +81,9 @@ export function pickerOptions(
     const tag = byId.get(option.id)!
     // A path query ("food ›") keeps its separator, which the loose match would drop.
     const byName = pathQuery
-      ? [tag.name, ...tag.synonyms, ...(merged.get(tag.id) ?? [])].some((n) => foldCase(n).includes(key))
+      ? [tag.name, ...tag.synonyms, ...(merged.get(tag.id) ?? [])].some((n) =>
+          foldCase(n).includes(key),
+        )
       : tagMatches(tag, name, merged.get(tag.id) ?? [])
     if (!byName && !foldCase(option.label).includes(key)) {
       continue
@@ -149,20 +151,28 @@ function browseOptions(
   pending: readonly NewTag[],
   exclude: ReadonlySet<ShortId>,
 ): PickerOption[] {
-  const active = tags.filter((t) => t.archived_at_utc === null && !exclude.has(t.id))
+  const active = tags.filter((t) => t.archived_at_utc === null)
   const offered = new Map(tagOptions(tags, kind).map((o) => [o.id, o]))
   const options: PickerOption[] = []
-  for (const { tag, depth } of flattenTree(buildTree(active, kind), () => true)) {
-    const option = offered.get(tag.id)
-    if (!option || exclude.has(tag.id)) continue
-    options.push({
-      type: 'tag',
-      option: { ...option, name: tag.name },
-      archived: false,
-      pending: false,
-      depth,
-    })
+  // A left-out tag stays in the tree, so its children go up exactly one level,
+  // to its parent's; only the listed ancestors count toward the depth.
+  const visit = (nodes: readonly TagNode[], depth: number) => {
+    for (const { tag, children } of nodes) {
+      const option = offered.get(tag.id)
+      const listed = option !== undefined && !exclude.has(tag.id)
+      if (listed) {
+        options.push({
+          type: 'tag',
+          option: { ...option, name: tag.name },
+          archived: false,
+          pending: false,
+          depth,
+        })
+      }
+      visit(children, listed ? depth + 1 : depth)
+    }
   }
+  visit(buildTree(active, kind), 0)
   for (const p of pending) {
     if (p.kind === kind && !exclude.has(p.id)) {
       options.push({ type: 'tag', option: pendingSuggestion(p), archived: false, pending: true })
