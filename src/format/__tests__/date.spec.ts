@@ -194,6 +194,12 @@ describe('date and time preferences', () => {
     expect(pickerLocale('en-GB').dayNames[0]).toBe('Sunday')
     expect(pickerLocale('en-GB').monthNames[0]).toBe('January')
   })
+
+  it('CONF-03.6 heads the weekday columns with two letters, so no two days look alike', () => {
+    expect(pickerLocale('en-GB').dayNamesMin).toEqual(['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'])
+    expect(pickerLocale('de-DE').dayNamesMin).toEqual(['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'])
+    expect(pickerLocale('ru-RU').dayNamesMin).toEqual(['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'])
+  })
 })
 
 describe('dates without a year', () => {
