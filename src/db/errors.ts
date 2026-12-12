@@ -98,6 +98,14 @@ export class InvalidTagDetailsError extends Error {
   }
 }
 
+/** An Undo of a merge refused: a row the merge changed is not as the merge left it (edited, synced or merged again since). */
+export class MergeUndoStaleError extends Error {
+  constructor() {
+    super('The tags or what they name changed since the merge, so it cannot be undone.')
+    this.name = 'MergeUndoStaleError'
+  }
+}
+
 /** A merge where source and target have different values for the same detail; the caller must resolve them. */
 export class MergeConflictError extends Error {
   constructor(readonly conflicts: TagDetailConflict[]) {

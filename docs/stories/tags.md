@@ -406,9 +406,22 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
   Example: Coffee moves from Food to Leisure with "Keep history": the old Coffee stays under Food, archived, with its description ending "Replaced by Coffee under Leisure on 14 Nov 2026"; a new Coffee sits under Leisure; Food's past is unchanged and a budget on Coffee counts both from this period on.
   Source: budgets-design §7.2; budgets-step1-plan (tag history task, "Keep history"), "Calls made" 33. See also BUDGET-09.9 for what happens when keep history is half-applied across devices.
 
+## TAGS-15 Undo a merge right after it
+The user merges two tags and sees at once that it was the wrong pair ("an Undo right after a merge, while nothing has touched the tags since", Pavel, 2026-10-28).
+Where: the Tags page (phone and PC)
+
+- **TAGS-15.1** (data) After a merge the Tags page shows "Merged “Everyday food” into “Groceries”" with Undo for 10 seconds, the same toast as a deleted transaction. Undo puts back every row the merge changed, exactly as it was, stamps included: the source live again, the transactions' tags and category parts (two parts the merge summed are two again), the accounts' plain tags, a location's merchant, a merchant's default category, the children, budget and named-period histories, import rules, and the target's other names and retired names. All in one database transaction, and the database then equals what it was before the merge. "Keep history" is not a merge and has no Undo.
+  Example: Everyday food holds a 5 € part and Groceries a 5 € part of one 10 € transaction; the merge makes it one 10 € Groceries part; Undo makes it two 5 € parts again, and the budget rule and the import rule name Everyday food as before.
+  Source: MTKR-106; ideas 2026-10-28 group 3, item 4 (narrowed).
+- **TAGS-15.2** (data) Undo is refused, and nothing is written, when any row the merge changed is no longer as the merge left it (a transaction, the target tag, a budget or any other of them edited since); the toast then says "The merge can no longer be undone: something changed since." It is offered only while the page stays open and no tag was created, saved, moved, archived, deleted or restored since.
+  Example: after merging Rewe Markt into Rewe, the user renames Rewe and then presses Undo in the still open toast: refused. Leaving the Tags page and coming back offers no Undo.
+  Source: MTKR-106.
+- **TAGS-15.3** (sync) A sync ends the offer: once a sync has run, the remote may hold the merge, and rows written back with their old stamps would lose to it on the other devices. The Undo record is in memory, never synced.
+  Example: the user merges, then taps Sync in Settings and returns to the Tags page: no Undo is offered.
+  Source: MTKR-106; docs/scenarios/2026-05-22-database-sync-scenarios.md ("Tag repairs").
+
 ## Decided, not built yet
 
-- Undo of a merge, offered right after it while the user has not left the page or touched either tag; a sync in between turns it off. Source: TASKS To Do "Later (decided 2026-10-28, …)"; ideas decisions (Pavel, 2026-10-28, group 3: "4 — later, narrowed to an Undo right after a merge").
 - Probable duplicates, not only exact ones: names equal after folding case, accents and punctuation at any level, nearby places with similar names. Source: ideas decisions (Pavel, 2026-10-28, must-have 6: "later, after real data"); TASKS To Do "Later".
 - Forgiving search: ignoring accents and punctuation, and matching addresses and descriptions. Source: ideas decisions on the must-haves (Pavel, 2026-10-28: "9 — later"); TASKS To Do "Later".
 - A count and a "last used" date per tag; beware false positives (a trip two years ago with another planned does not make its merchants obsolete). Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 1: "later"); TASKS To Do "Later".

@@ -1,5 +1,7 @@
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
+import type { MergeUndo } from '@/db/tagMergeUndo'
+import { MergeUndoStaleError } from '@/db/errors'
 import { getTagDetailsRepository, getTagsRepository } from '@/db/init'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagDetailConflict, TagDetailValues } from '@/db/types'
@@ -102,6 +104,7 @@ export const useTagsStore = defineStore('tags', () => {
   }
 
   async function create(input: TagCreateInput): Promise<Tag> {
+    dropMergeUndo()
     const tag = await getTagsRepository().create(input)
     await load()
     return tag
@@ -112,6 +115,7 @@ export const useTagsStore = defineStore('tags', () => {
     currentId: ShortId,
     input: Omit<TagCreateInput, 'kind' | 'parent_id'>,
   ): Promise<Tag> {
+    dropMergeUndo()
     const tag = await getTagsRepository().continueJourney(currentId, input)
     await load()
     return tag
@@ -119,11 +123,13 @@ export const useTagsStore = defineStore('tags', () => {
 
   /** Ends the journey today, typed (`TagsRepository.endJourney`). */
   async function endJourney(id: ShortId): Promise<void> {
+    dropMergeUndo()
     await getTagsRepository().endJourney(id)
     await load()
   }
 
   async function save(id: ShortId, input: TagSaveInput): Promise<void> {
+    dropMergeUndo()
     await getTagsRepository().save(id, input)
     await load()
   }
@@ -133,27 +139,64 @@ export const useTagsStore = defineStore('tags', () => {
     targetId: ShortId,
     resolved?: Partial<TagDetailValues>,
   ): Promise<void> {
-    await getTagsRepository().merge(sourceId, targetId, resolved)
+    const undo = await getTagsRepository().merge(sourceId, targetId, resolved)
+    mergeUndo.value = {
+      undo,
+      text: `Merged “${byIdNow(sourceId)}” into “${byIdNow(targetId)}”`,
+      key: ++mergeKeys,
+    }
     await load()
   }
 
+  /** The merge that can still be undone (TAGS-15): in memory only, so a reload or another tab has none. */
+  const mergeUndo = shallowRef<{ undo: MergeUndo; text: string; key: number } | null>(null)
+  let mergeKeys = 0
+  const byIdNow = (id: ShortId) => byId.value.get(id)?.name ?? 'tag'
+
+  /**
+   * Undoes the last merge (`TagsRepository.undoMerge`). A stale record
+   * (`MergeUndoStaleError`) is dropped and rethrown; other failures keep it
+   * for another try.
+   */
+  async function undoMerge(): Promise<void> {
+    const pending = mergeUndo.value
+    if (pending === null) return
+    try {
+      await getTagsRepository().undoMerge(pending.undo)
+    } catch (e) {
+      if (e instanceof MergeUndoStaleError) mergeUndo.value = null
+      throw e
+    }
+    mergeUndo.value = null
+    await load()
+  }
+
+  /** Forgets the merge Undo: it expired, or a sync has made it unsafe (the remote may hold the merge). */
+  function dropMergeUndo(): void {
+    mergeUndo.value = null
+  }
+
   async function remove(id: ShortId): Promise<void> {
+    dropMergeUndo()
     await getTagsRepository().softDelete(id)
     await load()
   }
 
   async function restore(id: ShortId): Promise<void> {
+    dropMergeUndo()
     await getTagsRepository().restore(id)
     await load()
   }
 
   /** Stops offering the tag in pickers; it stays on what uses it (see `TagsRepository.archive`). */
   async function archive(id: ShortId): Promise<void> {
+    dropMergeUndo()
     await getTagsRepository().archive(id)
     await load()
   }
 
   async function unarchive(id: ShortId): Promise<void> {
+    dropMergeUndo()
     await getTagsRepository().unarchive(id)
     await load()
   }
@@ -191,6 +234,9 @@ export const useTagsStore = defineStore('tags', () => {
     endJourney,
     save,
     merge,
+    mergeUndo,
+    undoMerge,
+    dropMergeUndo,
     remove,
     restore,
     archive,

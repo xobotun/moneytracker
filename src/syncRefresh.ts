@@ -16,6 +16,9 @@ const CHANNEL_NAME = 'moneytracker-sync'
  * fails to read is logged, the others still read.
  */
 export async function readAgainAfterSync(): Promise<void> {
+  // A tag merge can no longer be undone: the remote may hold it now, and an Undo written
+  // with the old stamps would lose to it (TAGS-15.3). Dropped before the tags are read again.
+  ;(await import('./stores/tags')).useTagsStore().dropMergeUndo()
   const reads: [string, () => Promise<unknown>][] = [
     // Imported when needed, as main.ts does: the stores and the budgets engine stay out of the first bundle.
     ['accounts', async () => (await import('./stores/accounts')).useAccountsStore().load()],

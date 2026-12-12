@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
 import PageTitle from '@/components/PageTitle.vue'
@@ -25,6 +25,9 @@ import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import TagChip from '@/components/tags/TagChip.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import { KIND_NOUNS, KIND_PLURALS } from '@/components/tags/tagForm'
+import UndoToast from '@/components/transactions/UndoToast.vue'
+import { MergeUndoStaleError } from '@/db/errors'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
@@ -514,6 +517,30 @@ function openMerge(tag: Tag) {
 function onMerged() {
   editVisible.value = false
 }
+
+// --- Undo right after a merge (TAGS-15): offered while the page stays open and nothing touched the tags ---
+
+const MERGE_UNDO_SECONDS = 10
+const mergeUndoError = ref<string | null>(null)
+const budgetsStore = useBudgetsStore()
+
+async function undoMerge() {
+  try {
+    await store.undoMerge()
+    mergeUndoError.value = null
+    await budgetsStore
+      .loadAfterWrite()
+      .catch((e) => console.warn('Could not read the budgets again.', e))
+  } catch (e) {
+    mergeUndoError.value =
+      e instanceof MergeUndoStaleError
+        ? 'The merge can no longer be undone: something changed since.'
+        : `The merge could not be undone: ${e instanceof Error ? e.message : String(e)}`
+  }
+}
+
+// A merge Undo does not outlive the page.
+onBeforeUnmount(() => store.dropMergeUndo())
 </script>
 
 <template>
@@ -797,4 +824,17 @@ function onMerged() {
     :source="mergeSource"
     @merged="onMerged"
   />
+  <div
+    v-if="store.mergeUndo || mergeUndoError"
+    class="pointer-events-none fixed bottom-4 left-4 z-40 flex max-w-[calc(100%-2rem)]"
+    data-undo-corner
+  >
+    <UndoToast
+      :key="store.mergeUndo?.key ?? 0"
+      :text="mergeUndoError ?? store.mergeUndo?.text ?? ''"
+      :seconds="MERGE_UNDO_SECONDS"
+      @undo="undoMerge"
+      @expire="store.dropMergeUndo(); mergeUndoError = null"
+    />
+  </div>
 </template>

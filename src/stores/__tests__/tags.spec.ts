@@ -148,6 +148,31 @@ describe('useTagsStore', () => {
       expect(store.byId.get(food.id)?.synonyms).toEqual(['Lunch'])
     })
 
+    it('TAGS-15.1 undoMerge brings the source back and reads the tags again', async () => {
+      const store = useTagsStore()
+      const lunch = await store.create({ kind: 'category', name: 'Lunch' })
+      const food = await store.create({ kind: 'category', name: 'Food' })
+      await store.merge(lunch.id, food.id)
+      expect(store.mergeUndo?.text).toBe('Merged “Lunch” into “Food”')
+
+      await store.undoMerge()
+
+      expect(store.mergeUndo).toBeNull()
+      expect(store.byId.get(lunch.id)).toMatchObject({ merged_into_id: null, deleted_at_utc: null })
+      expect(store.byId.get(food.id)?.synonyms).toEqual([])
+    })
+
+    it('TAGS-15.2 any later tag write ends the offer to undo the merge', async () => {
+      const store = useTagsStore()
+      const lunch = await store.create({ kind: 'category', name: 'Lunch' })
+      const food = await store.create({ kind: 'category', name: 'Food' })
+      await store.merge(lunch.id, food.id)
+
+      await store.create({ kind: 'category', name: 'Rent' })
+
+      expect(store.mergeUndo).toBeNull()
+    })
+
     it('remove and restore', async () => {
       const store = useTagsStore()
       const food = await store.create({ kind: 'category', name: 'Food' })
