@@ -345,6 +345,9 @@ Where: the location dialog and the Locations tab (phone and PC); finding the pla
 - **TAGS-11.11** (screen) The map in a place's dialog has a search box, "Search for a place or an address", answered by Photon (OpenStreetMap data, named under the map). It searches only when submitted (Enter or the Search button), never while typing, at most one request a second, and keeps the answer of each query for the dialog's life. Choosing a result puts the pin at its position, and the map follows. Only the typed text goes to the service. Offline, the box says "Search needs a connection; click the map instead." and nothing is sent; a failed search says so, and the map and the typed coordinates still work.
   Example: typing "Kollwitzplatz" and pressing Enter lists up to 5 results; choosing the first puts the pin there; with the device offline, pressing Enter shows "Search needs a connection".
   Source: MTKR-169 (ideas nice-to-have 5, Pavel 2026-10-28: "belongs to the add/edit transaction UI"); `src/components/tags/placeSearch.ts`, `LocationMap.vue`. Not built: offering the found address as a derived value after the pin is placed.
+- **TAGS-11.13** (screen) Searching for a place (the Search button, or Enter in the search box) only searches: it never submits the place's dialog, so the tag is not saved and the dialog stays open with its unfinished edits.
+  Example: a new place is named "Cafe" and the address is half typed; typing "Marienplatz" in the map's search box and pressing Enter lists results, and the dialog is still open, with nothing saved.
+  Source: MTKR-262 (the search's form nested in the dialog's form, found in review of MTKR-169).
 
 ## TAGS-12 Describe a journey, and be on one
 The user names a trip, sees its dates, continues to the next stage, and ends it, while the phone follows along.

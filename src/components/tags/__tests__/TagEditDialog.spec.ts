@@ -355,6 +355,59 @@ describe('TagEditDialog', () => {
     expect(input('tag-address').value).toBe('Weg 1')
   })
 
+  it('TAGS-11.13 searching for a place, by the button or Enter, never saves or closes the dialog', async () => {
+    const realFetch = globalThis.fetch
+    const fetchMock = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          json: async () => ({
+            features: [
+              {
+                geometry: { coordinates: [11.576124, 48.137154] },
+                properties: { name: 'Marienplatz', city: 'Munich' },
+              },
+            ],
+          }),
+        }) as Response,
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await useTagsStore().load()
+      // The real LocationMap, not the stub: its search sits inside the dialog's form.
+      const w = mount(TagEditDialog, {
+        attachTo: document.body,
+        props: { kind: 'location', tag: null, parentId: null, continues: null, visible: true },
+        global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+      })
+      wrapper = w
+      await settle()
+      await type('tag-name', 'Unfinished')
+      const box = () => document.querySelector<HTMLInputElement>('input[type=search]')!
+      box().value = 'Marienplatz'
+      box().dispatchEvent(new Event('input'))
+      await settle()
+
+      button('Search for the place or address').click()
+      await settle()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(text()).toContain('Marienplatz')
+
+      box().value = 'Marienplatz 2'
+      box().dispatchEvent(new Event('input'))
+      box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      // The searcher spaces requests one second apart.
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 3000 })
+      await settle()
+
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(await tagsRepo.findByName('location', 'Unfinished', null)).toBeNull()
+      expect(text()).toContain('New location')
+    } finally {
+      vi.stubGlobal('fetch', realFetch)
+    }
+  })
+
   it('ignores details that arrive after the dialog moved on', async () => {
     const shop = await tagsRepo.create({ kind: 'location', name: 'Shop' })
     await detailsRepo.setLocation(shop.id, {
