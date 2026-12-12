@@ -62,7 +62,11 @@ export class RateService {
    * fetched, and the device day it was fetched on (RATES-04.9).
    */
   private latestNewest = new Map<string, { day: string; newest: string }>()
-  /** Pairs being resolved: `date|a|b` → whether a row was written. */
+  /**
+   * Pairs being resolved: `date|a|b|download` or `…|library` → whether a row
+   * was written. A run that may download never joins a library-only one in
+   * flight (RATES-08.7): that one would not fetch what it wanted.
+   */
   private ensuring = new Map<string, Promise<boolean>>()
 
   constructor(private readonly deps: RateServiceDeps) {}
@@ -165,7 +169,7 @@ export class RateService {
   private ensureOne(date: string, x: string, y: string, fetch: boolean): Promise<boolean> {
     if (x === y) return Promise.resolve(false)
     const [a, b] = x < y ? [x, y] : [y, x]
-    const key = `${date}|${a}|${b}`
+    const key = `${date}|${a}|${b}|${fetch ? 'download' : 'library'}`
     let job = this.ensuring.get(key)
     if (!job) {
       job = this.resolveAndSave(date, a, b, fetch).finally(() => this.ensuring.delete(key))

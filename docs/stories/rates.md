@@ -189,6 +189,9 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 - **RATES-08.6** (screen) On the Transactions list a pair that has only an earlier day's rate is asked again once per visit when the browser comes back online (RATES-08.4); an ask that threw does not spend that one ask, so a pair that failed and then answered with only an earlier day's rate is asked once more on the next online event.
   Example: a day header's EUR to USD ask fails, fails again on the first online event, and is answered with the previous day's rate on the second; the third online event asks once more, the fourth does not.
   Source: MTKR-216.
+- **RATES-08.7** (data) The work in flight for a day's pair is shared only between runs of the same kind: a run that may download never joins a library-only run already in flight (which would not fetch what it wanted), while runs of the same kind still share one.
+  Example: "Refresh rates" is checking a settled day's gap from the library alone while the Transactions list asks for that day's rate; the list's request still downloads the file instead of waiting for the library-only answer.
+  Source: MTKR-154.
 
 ## Decided, not built yet
 
