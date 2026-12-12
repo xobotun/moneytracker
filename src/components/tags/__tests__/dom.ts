@@ -35,17 +35,30 @@ export async function settle(): Promise<void> {
 }
 
 /**
- * The button whose text or `aria-label` is `text`, in the topmost open dialog
- * when there is one (a modal leaves nothing else to click).
+ * The topmost open dialog, or `undefined`. PrimeVue's overlay panels (the DatePicker's, the
+ * Popover) also carry `role="dialog"`; they sit on a dialog or the page and are not one.
+ */
+export function topmostDialog(): Element | undefined {
+  const dialogs = document.querySelectorAll('[role=dialog]:not(.p-datepicker-panel, .p-popover)')
+  return dialogs[dialogs.length - 1]
+}
+
+/**
+ * The button whose text or `aria-label` is `text`: in an open overlay panel (the DatePicker's, the
+ * Popover; the last one first), else in the topmost open dialog, else on the page.
  */
 export function button(text: string): HTMLButtonElement {
-  const dialogs = document.querySelectorAll('[role=dialog]')
-  const dialog = dialogs[dialogs.length - 1]
-  const found = [...(dialog ?? document).querySelectorAll('button')].find(
-    (b) => b.textContent?.trim() === text || b.getAttribute('aria-label') === text,
-  )
-  if (!found) throw new Error(`no button "${text}"`)
-  return found
+  const overlays = [
+    ...document.querySelectorAll('[role=dialog].p-datepicker-panel, [role=dialog].p-popover'),
+  ]
+  const scopes: ParentNode[] = [...overlays.reverse(), topmostDialog() ?? document]
+  for (const scope of scopes) {
+    const found = [...scope.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === text || b.getAttribute('aria-label') === text,
+    )
+    if (found) return found
+  }
+  throw new Error(`no button "${text}"`)
 }
 
 export function input(id: string): HTMLInputElement {

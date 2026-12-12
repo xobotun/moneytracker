@@ -47,6 +47,7 @@ import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import {
   button,
+  topmostDialog,
   choose as chooseIn,
   pageText,
   settle,
@@ -409,8 +410,7 @@ async function build(
       const headerOf = (day: Element) =>
         day.querySelector('h3[data-day-header], [data-day-header] h3')
       // With a dialog open the search stays in the topmost one (the page behind it has days of its own).
-      const dialogs = document.querySelectorAll('[role="dialog"]')
-      const scope: ParentNode = dialogs[dialogs.length - 1] ?? document
+      const scope: ParentNode = topmostDialog() ?? document
       const section = [...scope.querySelectorAll<HTMLElement>('section[data-day]')].find(
         (day) => {
           const header = headerOf(day)
