@@ -25,6 +25,7 @@ import {
   setOverride,
   setPosition,
   setPriceCurrency,
+  setRefund,
   setTag,
   setTags,
   setWhen,
@@ -1619,5 +1620,75 @@ describe('the transaction draft', () => {
     const transfer = setAccount(switchKind(expense, 'transfer'), 'to', id('Cash'))
     const moved = toCreate(transfer, resolveDraft(transfer, ctx())).input
     expect([moved.location_lat, moved.location_lon]).toEqual([null, null])
+  })
+})
+
+describe('the refund switch of an income', () => {
+  const salary = tag('Salary', { is_income: true })
+  const withSalary = () => ctx({ tagsById: byId(groceries, salary) })
+
+  /** A new income of 30.00 € into Revolut in `category`. */
+  function incomeIn(category: ShortId): TransactionDraft {
+    let d = newDraft('income', OPENED)
+    d = setAccount(d, 'to', id('Revolut'))
+    d = typeAmount(d, 'from', eur(3000))
+    return setTag(d, 'category', category)
+  }
+
+  it('TXN-03.11 shows what the category says until it is typed: earnings in an income category, a refund elsewhere', () => {
+    const earnings = resolveDraft(incomeIn(salary.id), withSalary()).refund
+    expect(earnings).toMatchObject({ value: false, typed: false, byCategory: false })
+    expect(earnings.source).toBe('Salary is an income category')
+    const back = resolveDraft(incomeIn(groceries.id), withSalary()).refund
+    expect(back).toMatchObject({ value: true, typed: false, byCategory: true })
+    expect(back.source).toBe('Groceries is not an income category')
+    // No category yet: not an income category.
+    expect(resolveDraft(newDraft('income', OPENED), withSalary()).refund.value).toBe(true)
+  })
+
+  it('TXN-03.12 saves nothing for a switch left alone, and the typed value when it was set against the category', () => {
+    const untouched = incomeIn(salary.id)
+    expect(toCreate(untouched, resolveDraft(untouched, withSalary())).input.is_refund).toBeNull()
+    const refund = setRefund(untouched, true, false)
+    expect(refund.refund).toBe(true)
+    expect(resolveDraft(refund, withSalary()).refund).toMatchObject({ value: true, typed: true })
+    expect(toCreate(refund, resolveDraft(refund, withSalary())).input.is_refund).toBe(true)
+    const gift = setRefund(incomeIn(groceries.id), false, true)
+    expect(toCreate(gift, resolveDraft(gift, withSalary())).input.is_refund).toBe(false)
+  })
+
+  it('TXN-03.11 picking what the category already says puts the switch back to derived', () => {
+    const typed = setRefund(incomeIn(salary.id), true, false)
+    const back = setRefund(typed, false, false)
+    expect(back.refund).toBeNull()
+    expect(resolveDraft(back, withSalary()).refund.typed).toBe(false)
+  })
+
+  it('TXN-03.12 an expense or a transfer saves no switch, but a kind switch keeps it for coming back', () => {
+    const typed = setRefund(incomeIn(salary.id), true, false)
+    const expense = switchKind(typed, 'expense')
+    expect(toCreate(expense, resolveDraft(expense, withSalary())).input.is_refund).toBeNull()
+    expect(switchKind(expense, 'income').refund).toBe(true)
+  })
+
+  it('TXN-03.12 an edit draft opens with the saved switch and writes only a change', () => {
+    const stored = txn({
+      account_id__from: null,
+      account_id__to: id('Revolut'),
+      amount__from: eur(3000),
+      amount__to: eur(3000),
+      categories: [categoryPart(salary.id, eur(3000), eur(3000))],
+      is_refund: true,
+    })
+    const same = draftFromInput(stored)
+    expect(same.refund).toBe(true)
+    expect(toPatch(same, resolveDraft(same, withSalary()), stored).patch).toEqual({})
+    expect(hasChanges(same, resolveDraft(same, withSalary()), stored)).toBe(false)
+    const off = setRefund(same, false, false)
+    expect(toPatch(off, resolveDraft(off, withSalary()), stored).patch).toEqual({ is_refund: null })
+    const earnings = setRefund(draftFromInput({ ...stored, is_refund: null }), true, false)
+    expect(
+      toPatch(earnings, resolveDraft(earnings, withSalary()), { ...stored, is_refund: null }).patch,
+    ).toEqual({ is_refund: true })
   })
 })

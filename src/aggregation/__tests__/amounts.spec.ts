@@ -126,6 +126,53 @@ describe('countPart', () => {
     expect(countPart(tx({}), 0, 'income', new Set(), OPTIONS, EUR_CTX)).toBeNull()
   })
 
+  it('GAUGE-02.8 an income marked a refund rolls a spending budget back even in an income category', () => {
+    const salaryBack = { ...income('joint', 'Salary', 40_00), is_refund: true }
+    expect(
+      countPart(salaryBack, 0, 'spending', new Set(), OPTIONS, EUR_CTX),
+    ).toMatchObject({ role: 'refund', sign: -1, converted: -0.4 * 100 })
+    expect(
+      countPart(salaryBack, 0, 'spending', new Set(), { ...OPTIONS, refunds: 'ignore' }, EUR_CTX),
+    ).toMatchObject({ role: 'refund_ignored', sign: 0 })
+  })
+
+  it('GAUGE-02.8 an income marked earnings stays out of a spending budget even outside an income category', () => {
+    const gift = { ...income('card', 'Groceries', 1250), is_refund: false }
+    expect(countPart(gift, 0, 'spending', new Set(), OPTIONS, EUR_CTX)).toMatchObject({
+      role: 'earnings_ignored',
+      sign: 0,
+      converted: 0,
+    })
+  })
+
+  it('GAUGE-02.8 an income with no switch set follows its category, as a null one does', () => {
+    for (const is_refund of [undefined, null]) {
+      expect(
+        countPart({ ...income('card', 'Groceries', 1250), is_refund }, 0, 'spending', new Set(), OPTIONS, EUR_CTX),
+      ).toMatchObject({ role: 'refund', sign: -1 })
+      expect(
+        countPart({ ...income('joint', 'Salary', 1250), is_refund }, 0, 'spending', new Set(), OPTIONS, EUR_CTX),
+      ).toMatchObject({ role: 'earnings_ignored', sign: 0 })
+    }
+  })
+
+  it('GAUGE-02.9 an income budget counts an income marked earnings in any category, and not one marked a refund', () => {
+    const gift = { ...income('card', 'Groceries', 1250), is_refund: false }
+    expect(countPart(gift, 0, 'income', new Set(), OPTIONS, EUR_CTX)).toMatchObject({
+      role: 'earnings',
+      sign: 1,
+      converted: 12.5,
+    })
+    const salaryBack = { ...income('joint', 'Salary', 1250), is_refund: true }
+    expect(countPart(salaryBack, 0, 'income', new Set(), OPTIONS, EUR_CTX)).toBeNull()
+  })
+
+  it('GAUGE-02.8 the switch means nothing on an expense', () => {
+    expect(
+      countPart({ ...tx({}), is_refund: true }, 0, 'spending', new Set(), OPTIONS, EUR_CTX),
+    ).toMatchObject({ role: 'expense', sign: 1 })
+  })
+
   it('counts transfers into the chosen accounts', () => {
     const into = new Set([id('savings'), id('savings2')])
     expect(

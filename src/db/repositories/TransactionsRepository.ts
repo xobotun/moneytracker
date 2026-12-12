@@ -10,6 +10,8 @@ import type {
 import type { MoneyAmount } from '../MoneyAmount'
 import { BalanceCorrectionsRepository, insertCorrection } from './BalanceCorrectionsRepository'
 import {
+  booleanFromNullableColumn,
+  booleanToNullableColumn,
   categoryPartsFromColumn,
   categoryPartsToColumn,
   instantFromColumn,
@@ -59,6 +61,7 @@ export type TransactionRow = {
   journey_id: string | null
   description__user: string | null
   description__auto: string | null
+  is_refund: number | null
   created_at_utc: string
   updated_at_utc: string
   deleted_at_utc: string | null
@@ -73,6 +76,7 @@ export type TransactionCreateInput = Omit<
   | 'description__user'
   | 'description__auto'
   | 'transaction_at_source'
+  | 'is_refund'
   | 'created_at_utc'
   | 'updated_at_utc'
   | 'deleted_at_utc'
@@ -85,6 +89,7 @@ export type TransactionCreateInput = Omit<
       | 'description__user'
       | 'description__auto'
       | 'transaction_at_source'
+      | 'is_refund'
     >
   >
 
@@ -220,6 +225,7 @@ export function rowToTransaction(row: TransactionRow): Transaction {
     journey_id: shortIdFromNullableColumn(row.journey_id),
     description__user: row.description__user,
     description__auto: jsonObjectFromNullableColumn<unknown>(row.description__auto),
+    is_refund: booleanFromNullableColumn(row.is_refund),
     created_at_utc: instantFromColumn(row.created_at_utc),
     updated_at_utc: instantFromColumn(row.updated_at_utc),
     deleted_at_utc: instantFromNullableColumn(row.deleted_at_utc),
@@ -441,6 +447,7 @@ const TRANSACTION_COLUMNS = [
   'journey_id',
   'description__user',
   'description__auto',
+  'is_refund',
 ] as const
 
 /** The values of `TRANSACTION_COLUMNS` after `id`, from a create input. */
@@ -472,6 +479,7 @@ function inputColumnValues(input: TransactionCreateInput): unknown[] {
     input.journey_id ?? null,
     optionalTextToColumn(input.description__user),
     jsonObjectToNullableColumn(input.description__auto ?? null),
+    booleanToNullableColumn(input.is_refund ?? null),
   ]
 }
 
@@ -574,6 +582,11 @@ function updateColumns(patch: TransactionUpdateInput): { sets: string[]; params:
   if (patch.description__auto !== undefined) {
     sets.push('description__auto = ?')
     params.push(jsonObjectToNullableColumn(patch.description__auto))
+  }
+
+  if (patch.is_refund !== undefined) {
+    sets.push('is_refund = ?')
+    params.push(booleanToNullableColumn(patch.is_refund))
   }
 
   return { sets, params }

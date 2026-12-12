@@ -37,6 +37,7 @@ import { formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
 import { DEVICE_ZONE_WORDS } from '@/format/zoneName'
 import { emptySplit, recompute, typeTotal, type Side } from '@/money/split'
+import { isIncomeCategory } from '@/tags/income'
 import { effectiveCurrency } from '@/tags/journeys'
 import { newTagLook } from '@/tags/look'
 import {
@@ -86,6 +87,12 @@ export interface TransactionDraft {
   /** Kept on a transfer (hidden, saved as none) for switching back. */
   journey: UserValue<ShortId | null>
   tags: ShortId[]
+  /**
+   * An income's refund switch as typed (budgets design §4.2): true = a refund, false = earnings;
+   * null = by category (derived: `ResolvedDraft.refund`). Saved only on an income; an expense or
+   * a transfer saves none, and keeps this for switching back.
+   */
+  refund: boolean | null
   description: string
   when: UserValue<{ day: string; time: string }>
   /**
@@ -186,6 +193,12 @@ export interface ResolvedDraft {
     dayAmount: MoneyAmount | null
   }
   category: Shown<ShortId | null>
+  /**
+   * An income's refund switch as the dialog shows it: typed, or derived from the category (a
+   * refund unless every category is an income category, `source` names why). Meaningful on an
+   * income only; the dialog shows the switch there alone.
+   */
+  refund: { value: boolean; typed: boolean; source: string | null; byCategory: boolean }
   merchant: Shown<ShortId | null>
   place: Shown<ShortId | null>
   journey: Shown<ShortId | null>
@@ -240,6 +253,7 @@ export function newDraft(kind: TransactionKind, openedAt: LocalMoment): Transact
     place: null,
     journey: null,
     tags: [],
+    refund: null,
     description: '',
     when: null,
     dateOnly: false,
@@ -286,6 +300,7 @@ export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
     place: { value: t.location_id },
     journey: { value: t.journey_id ?? null },
     tags: [...t.tags],
+    refund: t.is_refund ?? null,
     description: t.description__user ?? '',
     when: { value: wallOf(t.transaction_at) },
     dateOnly: t.transaction_at_source === 'date',
@@ -448,6 +463,57 @@ export function shownTagName(
   tagsById: ReadonlyMap<ShortId, Tag>,
 ): string | null {
   return tagsById.get(id)?.name ?? d.newTags.find((t) => t.id === id)?.name ?? null
+}
+
+/**
+ * What the refund switch shows (budgets design §4.2): what was typed, else the category's answer:
+ * earnings when every category of the row is an income category, else a refund (a split mixing the
+ * two, or no category yet, is a refund). A category made in this draft on an income starts as an
+ * income category (`toNewTags`), so it counts as one here.
+ */
+function refundOf(
+  d: TransactionDraft,
+  category: ShortId | null,
+  ctx: DraftContext,
+): ResolvedDraft['refund'] {
+  const ids = d.split ? d.parts.map((p) => p.categoryId) : category === null ? [] : [category]
+  const isIncome = (id: ShortId) =>
+    ctx.tagsById.has(id)
+      ? isIncomeCategory(id, ctx.tagsById)
+      : d.newTags.some((t) => t.id === id && t.kind === 'category')
+  const earnings = ids.length > 0 && ids.every(isIncome)
+  const first = ids[0]
+  const name = first === undefined ? null : shownTagName(d, first, ctx.tagsById)
+  const source =
+    name === null
+      ? 'no category yet'
+      : ids.length > 1
+        ? earnings
+          ? 'every category is an income category'
+          : 'not every category is an income category'
+        : earnings
+          ? `${name} is an income category`
+          : `${name} is not an income category`
+  return d.refund !== null
+    ? { value: d.refund, typed: true, source: null, byCategory: !earnings }
+    : { value: !earnings, typed: false, source, byCategory: !earnings }
+}
+
+/** The refund switch as Save writes it: the typed value on an income, none on any other kind. */
+function refundToSave(d: TransactionDraft): boolean | null {
+  return d.kind === 'income' ? d.refund : null
+}
+
+/**
+ * Sets the refund switch to `value` as the user picked it. Picking what the category already says
+ * (`byCategory`) puts it back to derived, like a zone picked back to the device's.
+ */
+export function setRefund(
+  d: TransactionDraft,
+  value: boolean,
+  byCategory: boolean,
+): TransactionDraft {
+  return { ...d, refund: value === byCategory ? null : value }
 }
 
 export function setWhen(
@@ -797,6 +863,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     twoCurrencies,
     rate,
     category,
+    refund: refundOf(d, category.value, ctx),
     merchant,
     place,
     journey,
@@ -1157,6 +1224,7 @@ export function toCreate(
       location_id: r.place.value,
       journey_id: r.journey.value,
       description__user: descriptionOf(d),
+      is_refund: refundToSave(d),
     },
     newTags: newTagsOf(d, r),
   }
@@ -1222,5 +1290,6 @@ function editPatch(
   if (!staysTransfer && r.journey.value !== stored.journey_id) patch.journey_id = r.journey.value
   const description = descriptionOf(d)
   if (description !== stored.description__user) patch.description__user = description
+  if (refundToSave(d) !== (stored.is_refund ?? null)) patch.is_refund = refundToSave(d)
   return { patch, complete }
 }

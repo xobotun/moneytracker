@@ -24,6 +24,7 @@ import type { KeepAlso } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
 import {
   createTag as draftCreateTag,
+  setRefund,
   setTag,
   switchKind,
   type TransactionDraft,
@@ -35,6 +36,7 @@ import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import JourneyOffer from './JourneyOffer.vue'
+import RefundSwitch from './RefundSwitch.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
 import type { DialogFields, FieldsPosition } from './useDialogFields'
 
@@ -814,6 +816,11 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         @change="dialog.change"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
+      />
+      <RefundSwitch
+        v-if="draft.kind === 'income'"
+        :refund="resolved.refund"
+        @toggle="(on) => dialog.change((d) => setRefund(d, on, resolved!.refund.byCategory))"
       />
     </form>
 

@@ -316,6 +316,26 @@ describe('the budget engine', () => {
     expect(view(r, 'max').also_counted_in).toEqual([])
   })
 
+  it('GAUGE-02.8 GAUGE-02.9 an income marked a refund rolls Food back and is no earnings; one marked earnings is no refund', () => {
+    const groceryRefund = { ...earn('2026-11-06', 30, 'Groceries'), is_refund: false }
+    const salaryBack = { ...earn('2026-11-07', 20, 'Salary'), is_refund: true }
+    const plain = earn('2026-11-08', 10, 'Food')
+    const r = compute({
+      budgets: ['spending', 'pay'].map((b) => budget(b)),
+      budgetVersions: [
+        version('spending', '2026-10-01', settings()),
+        version('pay', '2026-10-01', settings({ flow: 'income', limit_kind: 'at_least' })),
+      ],
+      transactions: [spend('2026-11-04', 100, 'Food'), groceryRefund, salaryBack, plain],
+    })
+    // Spending: 100 spent, minus the Salary marked a refund (20) and the plain Food income (10); the
+    // Groceries income marked earnings counts nothing.
+    expect(shownOf(r, 'spending').spent.value).toBe(70)
+    // Income: the Groceries income marked earnings (30); neither the refund-marked salary nor the
+    // plain Food income (a refund by its category).
+    expect(shownOf(r, 'pay').spent.value).toBe(30)
+  })
+
   it('names in "also counted in" only the budgets that count an amount of the row', () => {
     // Ungrouped, every budget whose rule matches places the row: a spending budget over everything,
     // an income budget over salaries and one over everything.

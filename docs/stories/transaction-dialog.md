@@ -111,6 +111,12 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.10** (data) A kind switch in a new dialog keeps derived values derived and never hides a typed amount: switching a transfer to an expense or income leaves the price's currency following the account (it is typed only when the amount's currency differs from what it would follow), and switching a lone price to a transfer puts it on the account that stays only when its currency is that account's, else it stays on its own side where it shows.
   Example: a EUR to EUR transfer of 50 € switched to Expense, then the account changed to a GEL card: the price follows to GEL. An expense of 50 USD from a EUR account, switched to Transfer, shows 50 USD on To (not hidden under From's €).
   Source: MTKR-208; design §12 "Limits found" (Amounts).
+- **TXN-03.11** (screen) An income shows a "Refund" switch (a checkbox) under the fields, on phone and PC; an expense and a transfer show none. Until the user ticks or unticks it, it shows what the category says in the fainter look of a derived value, with the reason beside it: unticked when every category of the row is an income category, ticked otherwise (a split mixing the two, or no category yet, is ticked). A category made in the dialog on an income starts as an income category (TAGS), so it counts. Picking what the category already says puts the switch back to derived.
+  Example: a new income in Salary (an income category) shows "Refund" unticked and faint with "Salary is an income category"; picking Groceries ticks it with "Groceries is not an income category"; ticking it on Salary makes it typed (no longer faint), and unticking it again gives the faint, derived state back.
+  Source: MTKR-172; budgets-design §4.2 ("a refund switch (shown on incomes into an account)"); CLAUDE.md UI rules (derived values look derived).
+- **TXN-03.12** (data) Save writes the switch only when it was ticked or unticked against what the category says (true: a refund, false: earnings); left alone it saves none (the row follows its category, also when the category's flag changes later). An expense or a transfer saves none, and a kind switch keeps the typed switch for coming back. A saved income opens with its switch as saved and writes it again only when it changed; the value syncs with the row. What it does to budgets is GAUGE-02.8.
+  Example: a Salary income saved with the switch ticked reopens ticked and unchanged; unticking it and saving makes the row follow its category (earnings) again.
+  Source: MTKR-172; budgets-design §4.2; CLAUDE.md (Sync tables, `transactions.is_refund`, migration 012).
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.
@@ -521,7 +527,6 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 ## Decided, not built yet
 
 - The budgets a transaction touches and what is left, shown in the dialog (per device: one budget touched, always shown; several, those past the threshold, fullest first; or all; or none). Source: TASKS To Do "Phase 2, around the app".
-- A refund switch on income transactions, with the transactions view's editing. Source: TASKS To Do "Phase 2, around the app" (budgets design §4.2).
 - How an open dialog learns that a sync changed or deleted its transaction (see TXN-12.7). Source: TASKS To Do "Transaction dialog" (Later; Pavel, 2026-11-01).
 - Receipts and OCR, bank push notifications, recurring transactions, fractional splits and "for whom": named as not in this build. Source: design §2 (non-goals); category-vs-tag-decisions §4.
 - Manual rate overrides in the dialog, a map in the dialog, and searching addresses. Source: design §2 (non-goals); TASKS To Do (search for a place or an address on the location map).
