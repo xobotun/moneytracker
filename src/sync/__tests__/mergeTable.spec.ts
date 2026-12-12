@@ -203,4 +203,34 @@ describe('mergeTable', () => {
     expect(conflicts).toEqual([])
     expect((await readRows(local, 'budget_counts')).map((r) => r.counted)).toEqual(['["b"]'])
   })
+
+  it('SYNC-04.9 settles an applied rate resolved at different times, without a conflict, to the same row on both devices', async () => {
+    local = await newMigratedDb()
+    remote = await newMigratedDb()
+    const rate = (db: Database, referenceDate: string, updated: string) =>
+      db.run(
+        `INSERT INTO applied_rates (id, date, currency_a, currency_b, rate, provider, via,
+           reference_date, created_at_utc, updated_at_utc)
+         VALUES ('r', '2026-05-02', 'EUR', 'USD', 1.1, 'ecb', NULL, ?, ?, ?)`,
+        [referenceDate, updated, updated],
+      )
+    // Each device merges the other's untouched copy, as when both sync in turn.
+    const phone = await newMigratedDb()
+    const laptop = await newMigratedDb()
+    try {
+      await rate(local, '2026-05-01', '2026-05-02T08:00:00.000Z')
+      await rate(remote, '2026-05-02', '2026-05-02T20:00:00.000Z')
+      await rate(phone, '2026-05-01', '2026-05-02T08:00:00.000Z')
+      await rate(laptop, '2026-05-02', '2026-05-02T20:00:00.000Z')
+      const table = { name: 'applied_rates', pk: 'id' }
+      expect(await mergeTable(local, remote, table, cutoffDetector(CUTOFF))).toEqual([])
+      expect(await mergeTable(laptop, phone, table, cutoffDetector(CUTOFF))).toEqual([])
+      const onPhone = (await readRows(local, 'applied_rates'))[0]!
+      expect(onPhone.reference_date).toBe('2026-05-02')
+      expect(onPhone).toEqual((await readRows(laptop, 'applied_rates'))[0])
+    } finally {
+      await phone.close()
+      await laptop.close()
+    }
+  })
 })
