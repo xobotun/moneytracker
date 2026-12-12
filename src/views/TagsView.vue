@@ -375,10 +375,16 @@ const currentSince = computed(() =>
 
 /**
  * The bar shows the journey under way; with none, it shows while On a journey is on, so the
- * switch can still be turned off by hand (design §6.8: it stays on until then).
+ * switch can still be turned off by hand (design §6.8: it stays on until then). On an empty tab
+ * it shows too, above the "Add your first journey" prompt, so the switch can be turned on before
+ * the first journey exists (TAGS-12.12).
  */
 const journeyBarShown = computed(
-  () => kind.value === 'journey' && (current.value !== null || layout.onJourney),
+  () =>
+    kind.value === 'journey' &&
+    store.loaded &&
+    !loadError.value &&
+    (current.value !== null || layout.onJourney || tree.value.length === 0),
 )
 
 /** "On this journey on this device": per device, shown at once, put back if it is not kept. */
@@ -589,6 +595,66 @@ function onMerged() {
         <!-- One panel, the open tab's: PrimeVue gives it the ids that tab points at, and
         the content follows `kind` instead of being built (and the map mounted) per tab. -->
         <TabPanel :value="kind" class="mt-1 flex flex-col gap-3">
+          <!-- The journey under way, and this device's switch for it on a line of its own. -->
+          <div
+            v-if="journeyBarShown"
+            class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-gray-200 px-3 py-2 dark:border-gray-700"
+            :data-current-journey="current ? '' : undefined"
+          >
+            <template v-if="current && currentChip">
+              <span class="text-sm">Current journey:</span>
+              <TagChip v-bind="currentChip" class="flex max-w-full" />
+              <span
+                v-if="currentSince?.start"
+                class="text-sm text-gray-600 dark:text-gray-300"
+                :class="currentSince.startTyped ? undefined : DERIVED_CLASS"
+                :title="
+                  currentSince.startTyped
+                    ? undefined
+                    : 'From its transactions and the journeys under it'
+                "
+              >
+                since {{ formatDay(currentSince.start) }}
+              </span>
+              <Button
+                type="button"
+                label="Continue journey"
+                icon="pi pi-forward"
+                severity="secondary"
+                size="small"
+                class="ml-auto"
+                :aria-label="`Continue ${current.name} with a new journey`"
+                @click="openContinue(current)"
+              />
+              <Button
+                type="button"
+                label="End journey"
+                icon="pi pi-flag"
+                severity="secondary"
+                size="small"
+                :pt="{ label: { class: 'hidden md:inline' } }"
+                :aria-label="`End ${current.name} today`"
+                @click="endJourney(current)"
+              />
+            </template>
+            <span v-else class="text-sm">No journey under way.</span>
+            <div class="flex basis-full items-center gap-2">
+              <ToggleSwitch
+                :model-value="layout.onJourney"
+                input-id="tags-on-journey"
+                @update:model-value="setOnJourney"
+              />
+              <label for="tags-on-journey" class="text-sm">On this journey on this device</label>
+            </div>
+            <small
+              v-if="switchError"
+              role="alert"
+              class="basis-full text-sm text-red-600 dark:text-red-400"
+            >
+              {{ switchError }}
+            </small>
+          </div>
+
           <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
 
           <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading tags…</p>
@@ -606,66 +672,6 @@ function onMerged() {
           </div>
 
           <template v-else>
-            <!-- The journey under way, and this device's switch for it on a line of its own. -->
-            <div
-              v-if="journeyBarShown"
-              class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-gray-200 px-3 py-2 dark:border-gray-700"
-              :data-current-journey="current ? '' : undefined"
-            >
-              <template v-if="current && currentChip">
-                <span class="text-sm">Current journey:</span>
-                <TagChip v-bind="currentChip" class="flex max-w-full" />
-                <span
-                  v-if="currentSince?.start"
-                  class="text-sm text-gray-600 dark:text-gray-300"
-                  :class="currentSince.startTyped ? undefined : DERIVED_CLASS"
-                  :title="
-                    currentSince.startTyped
-                      ? undefined
-                      : 'From its transactions and the journeys under it'
-                  "
-                >
-                  since {{ formatDay(currentSince.start) }}
-                </span>
-                <Button
-                  type="button"
-                  label="Continue journey"
-                  icon="pi pi-forward"
-                  severity="secondary"
-                  size="small"
-                  class="ml-auto"
-                  :aria-label="`Continue ${current.name} with a new journey`"
-                  @click="openContinue(current)"
-                />
-                <Button
-                  type="button"
-                  label="End journey"
-                  icon="pi pi-flag"
-                  severity="secondary"
-                  size="small"
-                  :pt="{ label: { class: 'hidden md:inline' } }"
-                  :aria-label="`End ${current.name} today`"
-                  @click="endJourney(current)"
-                />
-              </template>
-              <span v-else class="text-sm">No journey under way.</span>
-              <div class="flex basis-full items-center gap-2">
-                <ToggleSwitch
-                  :model-value="layout.onJourney"
-                  input-id="tags-on-journey"
-                  @update:model-value="setOnJourney"
-                />
-                <label for="tags-on-journey" class="text-sm">On this journey on this device</label>
-              </div>
-              <small
-                v-if="switchError"
-                role="alert"
-                class="basis-full text-sm text-red-600 dark:text-red-400"
-              >
-                {{ switchError }}
-              </small>
-            </div>
-
             <label v-if="archivedCount > 0" class="flex items-center gap-2 self-start text-sm">
               <ToggleSwitch v-model="showArchived" input-id="tags-show-archived" />
               Show archived {{ nouns }} ({{ archivedCount }})

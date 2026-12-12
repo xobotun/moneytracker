@@ -374,6 +374,9 @@ Where: the journey dialog and the Journeys tab (phone and PC); picking a journey
 - **TAGS-12.11** (sync) The switch is not synced: each device keeps its own, so turning it on on the phone leaves the laptop's as it was.
   Example: the phone turns the switch on; after the sync the laptop's switch is still off.
   Source: category-vs-tag-decisions §2.7 ("per device, not synced"); transaction-dialog-design §6.8 (decided 2026-10-26).
+- **TAGS-12.12** (screen) The journeys tab shows the bar with the switch also when there are no journeys at all, above the "Add your first journey" prompt, so the switch can be turned on before the first journey exists. With journeys but none under way and the switch off, the bar stays hidden (TAGS-12.10).
+  Example: a new install opens Journeys: the bar reads "No journey under way." with the switch off; turning it on is kept on this device.
+  Source: MTKR-225 (transaction-dialog-design §12 "Limits found"; no decision on other UI, so the existing switch is only made reachable).
 
 ## TAGS-13 See my tags the same on every device after a sync
 The user and his wife edit tags offline on two phones; after the sync each tag is one sensible tag again, and nothing a transaction points at is lost. How the rows are merged is SYNC's; this is what the user sees of a tag afterwards.

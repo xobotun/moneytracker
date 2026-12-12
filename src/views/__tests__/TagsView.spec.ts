@@ -819,6 +819,17 @@ describe('TagsView', () => {
       expect(onJourney()).toBeNull()
     })
 
+    it('TAGS-12.12 the switch is reachable on an empty Journeys tab', async () => {
+      await mountView('/tags?kind=journey')
+      expect(pageText()).toContain('Add your first journey')
+      expect(pageText()).toContain('No journey under way.')
+      expect(input('tags-on-journey').checked).toBe(false)
+      input('tags-on-journey').click()
+      await settle()
+      expect(useLayoutStore().onJourney).toBe(true)
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
+    })
+
     it('says so when the switch could not be kept, and shows it as it was', async () => {
       await journey('Georgia', { start: daysAgo(20) })
       await mountView('/tags?kind=journey')
