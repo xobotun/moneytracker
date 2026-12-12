@@ -688,11 +688,20 @@ export class TransactionsRepository {
     id: UUID,
     now: string,
     write: (tx: SqlExecutor) => Promise<unknown>,
+    // The write also changes a correction, which the row's legs do not tell: rebuild.
+    rebuild = false,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
       const before = await legsOfTransaction(tx, id)
       await write(tx)
       const after = await legsOfTransaction(tx, id)
+      if (rebuild) {
+        for (const a of new Set([...before, ...after].map((l) => l.account_id))) {
+          await recalculateBalances(tx, [a])
+        }
+        await this.writeCounts(tx, id, now)
+        return
+      }
       // Incremental: the row's legs taken off and added (MTKR-144); the full
       // rebuild stays for bulk writes, merges and the manual button.
       await updateBalancesFromLegs(tx, before, after)
@@ -1095,30 +1104,35 @@ export class TransactionsRepository {
   async convertIncomeToCorrection(id: UUID, balance?: MoneyAmount): Promise<BalanceCorrection> {
     const correctionId = newId()
     const now = instantToColumn(new Date())
-    await this.writeRefreshingCaches(id, now, async (tx) => {
-      const rows = await tx.exec<TransactionRow>(
-        'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',
-        [id],
-      )
-      if (rows.length === 0) throw new NotAnIncomeError(`Transaction ${id} not found`)
-      const income = rowToTransaction(rows[0]!)
-      const accountId = income.account_id__to
-      if (income.account_id__from !== null || accountId === null) {
-        throw new NotAnIncomeError('Only an income can become a balance correction')
-      }
-      await softDeleteRow(tx, id, now)
-      await insertCorrection(
-        tx,
-        correctionId,
-        {
-          account_id: accountId,
-          balance: balance ?? income.amount__to,
-          corrected_at: income.transaction_at,
-          note: income.description__user,
-        },
-        now,
-      )
-    })
+    await this.writeRefreshingCaches(
+      id,
+      now,
+      async (tx) => {
+        const rows = await tx.exec<TransactionRow>(
+          'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',
+          [id],
+        )
+        if (rows.length === 0) throw new NotAnIncomeError(`Transaction ${id} not found`)
+        const income = rowToTransaction(rows[0]!)
+        const accountId = income.account_id__to
+        if (income.account_id__from !== null || accountId === null) {
+          throw new NotAnIncomeError('Only an income can become a balance correction')
+        }
+        await softDeleteRow(tx, id, now)
+        await insertCorrection(
+          tx,
+          correctionId,
+          {
+            account_id: accountId,
+            balance: balance ?? income.amount__to,
+            corrected_at: income.transaction_at,
+            note: income.description__user,
+          },
+          now,
+        )
+      },
+      true,
+    )
     return (await new BalanceCorrectionsRepository(this.db).findById(correctionId))!
   }
 
