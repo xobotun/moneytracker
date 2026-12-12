@@ -9,6 +9,7 @@ import Aura from '@primevue/themes/aura'
 
 import App from './App.vue'
 import router from './router'
+import { pickerLocale } from './format/date'
 import { initDatabase } from './db/init'
 import { useLayoutStore } from './stores/layout'
 import { useMoneySettingsStore } from './stores/moneySettings'
@@ -27,6 +28,7 @@ async function bootstrap(): Promise<void> {
   app.use(pinia)
   app.use(router)
   app.use(PrimeVue, {
+    locale: pickerLocale(),
     theme: {
       preset: Aura,
       options: {

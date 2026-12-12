@@ -59,6 +59,9 @@ Where: Settings, "Visual" section (phone and PC)
 - **CONF-03.5** (data) The choices are kept on this device only and saved at once; a stored value that is not a known option falls back to the default.
   Example: a damaged stored date format is read as "System" and the Settings page still opens.
   Source: TASKS Done "Persistence layer" ("invalid stored values fall back to defaults"); budgets-ux-fixes-plan Task S5 ("a malformed stored value hydrates as 'like-full'").
+- **CONF-03.6** (calc) The date pickers' month names (in the Day first and Month first orders) and their weekday header come from the browser's locale, not PrimeVue's English (`pickerLocale`, handed to PrimeVue in `src/main.ts`).
+  Example: in a German browser, a picker in the Day first order names October "Oktober" and its weekday header starts on "Montag" for Monday; the picker's day names are indexed from Sunday.
+  Source: MTKR-163 (transactions-list-design §14 "Limits, left open").
 
 ## CONF-04 Group neighbouring transactions the way I like
 The user decides which rows fold into a group when they share their tags.
