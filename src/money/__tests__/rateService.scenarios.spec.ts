@@ -357,9 +357,9 @@ describe('RateService over whole sequences', () => {
 
       expect(await rowOf('2026-10-26')).toEqual(bankRate('2026-10-26'))
       for (const day of days.slice(1)) expect(await rowOf(day)).toEqual(aggRate(day))
-      // No file of the bank after its last update is asked for; its meta.json is read once.
+      // No file of the bank after its last update is asked for; its meta.json is read once per refresh (2).
       expect(datedFiles(ecb).filter((f) => f > '2026-10-26')).toEqual([])
-      expect(ecb.metaReads).toBe(1)
+      expect(ecb.metaReads).toBe(2)
     })
 
     it('RATES-04.13 a bank counts while the UTC date is at most 2 days past its last update', async () => {
@@ -449,6 +449,77 @@ describe('RateService over whole sequences', () => {
       for (const day of days) await saturday.ensure(day, PAIR)
 
       for (const day of days) expect(await rowOf(day)).toEqual(bankRate(day))
+    })
+
+    it('RATES-04.13 a session that crosses midnight UTC judges the bank again: it dies while the app stays open', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      // The repo's last run for the ECB was Tuesday 27 Oct; Thursday 29 Oct (UTC) it still counts.
+      ecb.lastDate = '2026-10-27'
+      today = '2026-10-29'
+      const app = start([ecb, agg])
+      await startUp(app)
+      await app.ensure('2026-10-28', PAIR)
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-27'))
+      // The app stays open past midnight UTC: Friday 30 Oct is 3 days on, no reload.
+      today = '2026-10-30'
+      await app.ensure('2026-10-29', PAIR)
+
+      expect(await rowOf('2026-10-29')).toEqual(aggRate('2026-10-29'))
+      // The day's rate stored with the bank's frozen rate stays (RATES-04.4).
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-27'))
+    })
+
+    it('RATES-04.13 "Refresh rates" reads the bank’s meta.json again, once: a bank that revives counts again in the same session', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      const days = ['2026-10-27', '2026-10-28', '2026-10-30']
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await startUp(app)
+      for (const day of days) await app.ensure(day, PAIR)
+      for (const day of days) expect(await rowOf(day)).toEqual(aggRate(day))
+      const reads = ecb.metaReads
+      // The repo runs for the ECB again and writes the days it missed; the app stays open.
+      ecb.lastDate = '2026-10-31'
+      today = '2026-10-31'
+      await app.refresh()
+      for (const day of days) await app.ensure(day, PAIR)
+
+      expect(ecb.metaReads).toBe(reads + 1)
+      for (const day of days) expect(await rowOf(day)).toEqual(bankRate(day))
+    })
+
+    it('RATES-04.13 "Refresh rates" does not download the newest file of a bank it judged dead', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await app.refresh()
+
+      expect(ecb.files).toEqual([])
+      expect(agg.files).toContain('latest@2026-10-30')
+    })
+
+    it('RATES-04.13 RATES-03.2 another bank’s cross answers the dead bank’s later days before the aggregator does', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      // Another central bank (base GBP) that the repo still updates: EUR/USD = 1 / 0.8 = 1.25.
+      const other = source('other', 10, 'GBP', () => ({ EUR: 0.8, USD: 1 }), { latestFrom: 1 })
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, other, agg])
+      await startUp(app)
+      for (const day of ['2026-10-26', '2026-10-28']) await app.ensure(day, PAIR)
+
+      expect(await rowOf('2026-10-26')).toEqual(bankRate('2026-10-26'))
+      expect(await rowOf('2026-10-28')).toEqual({
+        rate: 1.25,
+        provider: 'other',
+        reference_date: '2026-10-28',
+      })
     })
   })
 })

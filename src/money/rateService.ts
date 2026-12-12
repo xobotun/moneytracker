@@ -95,10 +95,11 @@ export class RateService {
    */
   private ensuring = new Map<string, Promise<boolean>>()
   /**
-   * Each provider's last update, read once per session (`countedOn`): what
-   * `fetchLastDate` answered and the UTC day it was read on.
+   * Each provider's last update as `fetchLastDate` last answered
+   * (`countedOn`); read again once per UTC day and by every `refresh`, and
+   * kept when a read fails.
    */
-  private lastUpdates = new Map<string, { lastDate: string | null; readOn: string }>()
+  private lastUpdates = new Map<string, { lastDate: string | null }>()
 
   constructor(private readonly deps: RateServiceDeps) {}
 
@@ -171,7 +172,9 @@ export class RateService {
     if (!this.isOnline()) throw new Error('The device is offline.')
     // Forget the finished fetches; one still running is as fresh as a new one.
     for (const [key, entry] of this.fetches) if (entry.done) this.fetches.delete(key)
-    const answered = await Promise.all(providers.map((p) => this.fetchDay(p, today())))
+    // A bank judged dead is not asked for its newest file (RATES-04.13).
+    const counted = await this.countedOn(today())
+    const answered = await Promise.all(counted.map((p) => this.fetchDay(p, today())))
     if (!answered.some(Boolean)) throw new Error('None of the rate sources answered.')
     const windowStart = addDays(today(), -(LOOKBACK_DAYS + 1))
     const recent = await appliedRates.listAuto(windowStart)
@@ -280,31 +283,32 @@ export class RateService {
    * The providers that count for `date` (`countsOn`, RATES-04.13): a central
    * bank the rates repo stopped updating gives nothing for the days after its
    * last update, so its rows are not used and its files not asked for. Its
-   * `meta.json` is read once per session and judged as of the UTC day it was
-   * read on, so a session left open for days never takes a live bank for a
-   * dead one (a bank that dies meanwhile counts until the next session). While
-   * it is unread (offline, a failed read, tried again like any download), the
-   * bank counts.
+   * `meta.json` is read once per UTC day and again by every `refresh`, and
+   * judged against the current UTC date at every call, so a session left open
+   * past midnight, or a bank that dies or revives meanwhile, is judged anew.
+   * While it has never been read (offline, a failed read, tried again like any
+   * download), the bank counts; a failed re-read keeps the last answer.
    */
   private async countedOn(date: string): Promise<readonly RateProvider[]> {
     const { providers } = this.deps
     const updates = await Promise.all(providers.map((p) => this.lastUpdateOf(p)))
+    const utcDay = this.utcToday()
     return providers.filter((_, i) => {
       const update = updates[i]
-      return !update || countsOn(date, update.lastDate, update.readOn)
+      return !update || countsOn(date, update.lastDate, utcDay)
     })
   }
 
   private async lastUpdateOf(
     provider: RateProvider,
-  ): Promise<{ lastDate: string | null; readOn: string } | undefined> {
+  ): Promise<{ lastDate: string | null } | undefined> {
     if (!provider.fetchLastDate) return undefined
-    if (!this.lastUpdates.has(provider.id)) {
-      await this.fetchOnce(`${provider.id}|meta`, `the ${provider.id} last update`, async () => {
-        const lastDate = await provider.fetchLastDate!()
-        this.lastUpdates.set(provider.id, { lastDate, readOn: this.utcToday() })
-      })
-    }
+    // Keyed by the UTC day, and forgotten by `refresh` like any finished fetch.
+    const key = `${provider.id}|meta@${this.utcToday()}`
+    await this.fetchOnce(key, `the ${provider.id} last update`, async () => {
+      const lastDate = await provider.fetchLastDate!()
+      this.lastUpdates.set(provider.id, { lastDate })
+    })
     return this.lastUpdates.get(provider.id)
   }
 
