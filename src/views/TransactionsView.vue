@@ -65,6 +65,7 @@ import {
 import { useToday } from '@/composables/useToday'
 import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
+import { useDayHeaderHeight } from './useDayHeaderHeight'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 import { holdStartupWork } from '@/startupWork'
@@ -401,6 +402,11 @@ const pinned = useTemplateRef<HTMLElement>('pinned')
 const heldHeight = ref<number | null>(null)
 // A control reached with Tab is scrolled to below the pinned area, not under it.
 usePinnedHeader(() => pinned.value)
+// ... and below the tallest day header stuck under it (MTKR-165), measured, not a fixed 3.5rem.
+useDayHeaderHeight(
+  () => daysList.value,
+  () => [future.value, past.value],
+)
 
 /**
  * The day a new list opens at: today's (the first day up to today) — or after

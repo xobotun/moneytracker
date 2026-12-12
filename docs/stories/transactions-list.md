@@ -198,6 +198,9 @@ Where: the Transactions page, day headers (phone and PC)
 - **TXLIST-07.9** (screen) A day header's controls and a row's actions that are reached by keyboard are not hidden under the pinned area or a stuck day header.
   Example: Shift+Tab from a row to the previous row's action menu scrolls it clear of the stuck header.
   Source: transactions-list-design §14 (Fixed after the browser check: `usePinnedHeader`).
+- **TXLIST-07.10** (screen) The room kept for a stuck day header is its measured height, not a fixed one: a header that wraps to three lines (a narrow phone with Hide amounts) is cleared too. The tallest header is measured when the list appears, when it changes size and when days are added.
+  Example: at 390 px a day header wraps to 84 px: Shift+Tab to a row's action menu scrolls it below the pinned area and the whole 84 px, where a fixed 3.5rem (56 px) left it half under the header.
+  Source: MTKR-165; transactions-list-design §14 (Refresh round 2, "Limits, left open"). Extends TXLIST-07.9.
 
 ## TXLIST-08 Go line by line against a bank statement
 The user picks one account to match the list with that bank's statement, row by row, and to see the balance after each row.
