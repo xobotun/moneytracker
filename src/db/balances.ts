@@ -220,7 +220,10 @@ export async function updateBalancesFromLegs(
       currency: string
       balance_value: number
       balance_scale: number
-    }>('SELECT currency, balance_value, balance_scale FROM accounts WHERE id = ?', [id])
+    }>(
+      'SELECT balance_currency AS currency, balance_value, balance_scale FROM accounts WHERE id = ?',
+      [id],
+    )
     const account = accounts[0]
     if (account === undefined) continue
     const mine = (legs: readonly LegSnapshot[]) =>
