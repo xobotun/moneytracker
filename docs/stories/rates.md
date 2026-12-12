@@ -115,6 +115,9 @@ Where: the Accounts page ("Refresh rates"), and in the background everywhere
 - **RATES-04.8** (data) A rate taken from an earlier day because its own day had no publication (a fallback) stays open to improvement until the library holds a top-level (central bank) publication dated on or after its day: a day whose own file was never fetched is fetched and replaced, while a weekend day that a later bank publication shows the bank skipped is final once the day has settled (before yesterday).
   Example: the 20 Oct rate came from the bank's 18 Oct row and the library holds no bank row from 20 Oct on: a later look for 20 Oct fetches the file and takes the 20 Oct rate. When the library holds the bank's 23 Oct row, the 20 Oct rate stays.
   Source: MTKR-146.
+- **RATES-04.9** (data) "Refresh rates" does not download a source's file for yesterday (or another recent day) when the source's newest file, fetched that device day, holds a publication dated on or before that day: the day's file would only repeat that publication, which the library now has (a day the bank skipped). It still downloads the file when the newest file's publication is dated after the day.
+  Example: today is Sunday 25 Oct and the bank last published on Friday 23 Oct: "Refresh rates" fetches the bank's newest file and not its file for Saturday 24 Oct; had the bank published on the 25th, Saturday's file is fetched, as it may hold a publication of the 24th.
+  Source: MTKR-152.
 
 ## RATES-05 Set a rate by hand
 The user wants to enter the rate a day really had (for instance what the card was charged), and have it kept over whatever the banks say.

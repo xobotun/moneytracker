@@ -264,6 +264,32 @@ describe('RateService', () => {
     })
   })
 
+  it('RATES-04.9 refresh does not fetch yesterday’s file when the newest file shows the bank skipped yesterday', async () => {
+    // The bank's last publication is Friday 23 Oct; today is Sunday 25 Oct.
+    const friday = [eur('bank', '2026-10-23', { USD: 2 })]
+    bank.answers = { '2026-10-24': friday }
+    await service.ensure('2026-10-24', [['EUR', 'USD']])
+    expect((await applied.find('2026-10-24', 'EUR', 'USD'))!.reference_date).toBe('2026-10-23')
+
+    bank.answers = { [TODAY]: friday }
+    bank.calls.length = 0
+    await service.refresh()
+    expect(bank.calls).toEqual([TODAY])
+  })
+
+  it('RATES-04.9 refresh still fetches yesterday’s file when the newest file’s publication is dated after yesterday', async () => {
+    await library.save(eur('bank', '2026-10-23', { USD: 2 }))
+    await service.ensure('2026-10-24', [['EUR', 'USD']])
+    bank.answers = {
+      [TODAY]: [eur('bank', TODAY, { USD: 2.3 })],
+      '2026-10-24': [eur('bank', '2026-10-24', { USD: 2.2 })],
+    }
+    bank.calls.length = 0
+    await service.refresh()
+    expect(bank.calls.sort()).toEqual(['2026-10-24', TODAY])
+    expect(await applied.find('2026-10-24', 'EUR', 'USD')).toMatchObject({ rate: 2.2 })
+  })
+
   it('refresh fetches yesterday’s file to replace an older rate', async () => {
     await library.save(eur('bank', '2026-10-23', { USD: 2 }))
     await service.ensure('2026-10-24', [['EUR', 'USD']])
