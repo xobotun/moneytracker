@@ -201,6 +201,25 @@ describe('toListFilter', () => {
     expect(toListFilter({ ...EMPTY_FILTER, q: '   ' }, tags, []).search).toBeUndefined()
   })
 
+  it('TXLIST-10.6 folds accents on both sides: "cafe" finds "Café", "café" finds "Cafe"', () => {
+    const descriptions = [
+      { id: D1, description: 'Café Bonanza' },
+      { id: D2, description: 'Cafe Luna' },
+    ]
+    const bar = tag('bar', { kind: 'merchant', name: 'Café Noir' })
+    const all = [bar]
+    for (const q of ['cafe', 'CAFÉ', 'café']) {
+      expect(toListFilter({ ...EMPTY_FILTER, q }, all, descriptions).search).toEqual({
+        ids: [D1, D2],
+        tags: [{ kind: 'merchant', ids: ['bar'] }],
+      })
+    }
+    expect(toListFilter({ ...EMPTY_FILTER, q: 'cafes' }, all, descriptions).search).toEqual({
+      ids: [],
+      tags: [],
+    })
+  })
+
   it('finds descriptions and names ignoring case beyond ASCII', () => {
     const descriptions = [
       { id: D1, description: 'Кофе в Café' },
