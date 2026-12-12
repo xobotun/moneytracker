@@ -3,6 +3,7 @@
 // builds, so production bundles do not carry this module.
 import type { Database } from '@/db/Database'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { noDetails } from '@/db/repositories/TagDetailsRepository'
 import {
@@ -339,6 +340,38 @@ function homeDay(now: number, days: number): [number, number] {
 }
 
 /**
+ * The demo's spending runs ahead of its income on some accounts (the GEL card is only
+ * ever spent from), so they would end below zero. An account that does, gets an opening
+ * balance correction dated before the batch, sized so it ends 100 units above zero.
+ * Balance corrections are the app's way of stating opening money; no row is deleted.
+ */
+async function fundOverdrawn(db: Database, demo: Demo, openingAt: number): Promise<void> {
+  const corrections = new BalanceCorrectionsRepository(db)
+  const balanceOf = async (id: ShortId) => {
+    const [row] = await db.exec<{ v: number; s: number; c: string }>(
+      'SELECT balance_value AS v, balance_scale AS s, currency AS c FROM accounts WHERE id = ?',
+      [id],
+    )
+    return row!
+  }
+  for (const id of [demo.eurCard, demo.kztCard, demo.gelCard, demo.eurCash]) {
+    const before = await balanceOf(id)
+    if (before.v >= 0) continue
+    // With a zero correction first, the balance is what the rows after it add up to.
+    const correction = await corrections.create({
+      account_id: id,
+      balance: moneyAmount(0, before.s, before.c),
+      corrected_at: momentAt(new Date(openingAt), 'Europe/Berlin'),
+      note: 'Demo opening balance',
+    })
+    const rowsAfter = await balanceOf(id)
+    await corrections.update(correction.id, {
+      balance: moneyAmount(100 * 10 ** rowsAfter.s - rowsAfter.v, rowsAfter.s, rowsAfter.c),
+    })
+  }
+}
+
+/**
  * Fixed rows for the cases the random mix may miss, on recent days so they show
  * near the top: an eight-digit KZT balance paying in GEL, the EUR card abroad,
  * a date override inside the visible days, a row later today, a currency no
@@ -505,6 +538,25 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
       description__auto: s.auto ?? null,
     }),
   )
+}
+
+export const RUN_PLACEMENT_ATTEMPTS = 100
+
+/**
+ * Draws start times with `draw` until `isClear` accepts one, up to
+ * `RUN_PLACEMENT_ATTEMPTS` tries. When none fits, the last draw comes back with
+ * `clear: false`, so the caller can say so instead of placing the run unnoticed.
+ */
+export function placeRunStart(
+  draw: () => number,
+  isClear: (start: number) => boolean,
+): { start: number; clear: boolean } {
+  let start = 0
+  for (let attempt = 0; attempt < RUN_PLACEMENT_ATTEMPTS; attempt++) {
+    start = draw()
+    if (isClear(start)) return { start, clear: true }
+  }
+  return { start, clear: false }
 }
 
 /**
@@ -737,12 +789,21 @@ export async function addDemoTransactions(
       ![...times.map((x): [number, number] => [x, x]), ...windows].some(
         ([a, b]) => a <= e + 3_600_000 && b >= s - 3_600_000,
       )
-    let start = 0
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const day = Math.floor(now / DAY_MS) * DAY_MS - int(3, 40) * DAY_MS
-      start = day + (9 + int(0, 8)) * 3_600_000 + int(0, 30) * 60_000
-      if (clear(start, start + span)) break
+    const placed = placeRunStart(
+      () => {
+        const day = Math.floor(now / DAY_MS) * DAY_MS - int(3, 40) * DAY_MS
+        return day + (9 + int(0, 8)) * 3_600_000 + int(0, 30) * 60_000
+      },
+      (s) => clear(s, s + span),
+    )
+    if (!placed.clear) {
+      // A dense batch (the 15,000-row measuring set) can leave no clear slot; the run
+      // still goes in, at the last place tried, and the neighbour rule's rows may touch others.
+      console.warn(
+        `demoData: no clear slot for a neighbour-rule run after ${RUN_PLACEMENT_ATTEMPTS} tries; placed it near other rows`,
+      )
     }
+    const start = placed.start
     windows.push([start, start + span])
     let at = start
     for (let k = 0; k < length; k++) {
@@ -777,5 +838,6 @@ export async function addDemoTransactions(
     await transactions.create(input)
     created++
   }
+  await fundOverdrawn(db, demo, now - (days + 2) * DAY_MS)
   return created
 }

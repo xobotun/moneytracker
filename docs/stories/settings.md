@@ -122,6 +122,13 @@ Where: Settings, "Developer" section (development builds only; phone and PC)
   Example: an empty development database shows "No transactions yet" with a pointer to Settings → Developer.
   Source: transactions-list-design §2 ("Empty states": "in a dev build, a pointer to the demo data button").
 
+- **CONF-08.7** (data) No demo account ends a batch below zero: an account the batch's spending overdraws (the GEL card, the cash) gets an opening balance correction, dated before the batch's oldest row, that leaves it 100 units above zero.
+  Example: after 300 demo rows the Demo GEL card and the Demo EUR cash show a positive balance; the Accounts page shows no red demo balance.
+  Source: MTKR-116; transactions-list-design §14 ("The demo data leaves the KZT, GEL and cash accounts far below zero").
+- **CONF-08.8** (data) When a neighbour-rule run finds no slot clear of other rows within 100 tries (a very dense batch), the run is still added at the last place tried and a `console.warn` says so; it is never placed unnoticed.
+  Example: the 15,000-row measuring set may log "no clear slot for a neighbour-rule run"; a 300-row batch never does.
+  Source: MTKR-116.
+
 ## Decided, not built yet
 
 - Exporting the whole database as a ".sqlite" file from Settings, and later importing one: the capability exists in code, the Settings control does not. Source: TASKS To Do "Settings refactor (next)", After the refactor, item 2.
