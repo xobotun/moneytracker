@@ -167,6 +167,18 @@ describe('countPart', () => {
     expect(countPart(salaryBack, 0, 'income', new Set(), OPTIONS, EUR_CTX)).toBeNull()
   })
 
+  it('GAUGE-02.8 GAUGE-01.6 a mixed split counts part by part with no switch, and as a whole when one is set', () => {
+    const mixed = {
+      ...income('joint', 'Salary', 1020_00),
+      categories: [part('Salary', 1000_00), part('Groceries', 20_00)],
+    }
+    const roles = (t: typeof mixed) =>
+      [0, 1].map((i) => countPart(t, i, 'spending', new Set(), OPTIONS, EUR_CTX)?.role)
+    expect(roles(mixed)).toEqual(['earnings_ignored', 'refund'])
+    expect(roles({ ...mixed, is_refund: true })).toEqual(['refund', 'refund'])
+    expect(roles({ ...mixed, is_refund: false })).toEqual(['earnings_ignored', 'earnings_ignored'])
+  })
+
   it('GAUGE-02.8 the switch means nothing on an expense', () => {
     expect(
       countPart({ ...tx({}), is_refund: true }, 0, 'spending', new Set(), OPTIONS, EUR_CTX),

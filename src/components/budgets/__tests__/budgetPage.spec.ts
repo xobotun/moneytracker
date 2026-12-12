@@ -99,6 +99,20 @@ describe('whyOf', () => {
   })
 })
 
+describe('whyOf and the refund switch', () => {
+  it('GAUGE-10.2 names the switch, with no category link, when it is the reason', () => {
+    const gift = { ...spend('2026-11-05', 30, 'office'), is_refund: false, account_id__from: null }
+    expect(whyOf(row(gift, 'earnings_ignored'), gift, NAMES)).toEqual({
+      text: 'marked as earnings, not counted',
+    })
+    const back = { ...gift, is_refund: true }
+    expect(whyOf(row(back, 'refund'), back, NAMES)).toEqual({ text: 'marked as a refund' })
+    expect(whyOf(row(back, 'refund_ignored'), back, NAMES)).toEqual({
+      text: 'marked as a refund, not counted',
+    })
+  })
+})
+
 describe('movesOfPeriod', () => {
   const NOV: PeriodRange = {
     start: '2026-11-01',

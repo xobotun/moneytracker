@@ -198,7 +198,7 @@ export interface ResolvedDraft {
    * refund unless every category is an income category, `source` names why). Meaningful on an
    * income only; the dialog shows the switch there alone.
    */
-  refund: { value: boolean; typed: boolean; source: string | null; byCategory: boolean }
+  refund: { value: boolean; typed: boolean; source: string | null; byCategory: boolean | null }
   merchant: Shown<ShortId | null>
   place: Shown<ShortId | null>
   journey: Shown<ShortId | null>
@@ -467,9 +467,11 @@ export function shownTagName(
 
 /**
  * What the refund switch shows (budgets design §4.2): what was typed, else the category's answer:
- * earnings when every category of the row is an income category, else a refund (a split mixing the
- * two, or no category yet, is a refund). A category made in this draft on an income starts as an
- * income category (`toNewTags`), so it counts as one here.
+ * earnings when every category of the row is an income category, else a refund (no category yet is
+ * a refund). A split whose parts disagree is mixed: `byCategory` is null, no pick is derived and
+ * with none typed the parts count one by one (GAUGE-01.6); either pick is stored as typed. A
+ * category made in this draft on an income starts as an income category (`toNewTags`), so it counts
+ * as one here.
  */
 function refundOf(
   d: TransactionDraft,
@@ -481,22 +483,26 @@ function refundOf(
     ctx.tagsById.has(id)
       ? isIncomeCategory(id, ctx.tagsById)
       : d.newTags.some((t) => t.id === id && t.kind === 'category')
-  const earnings = ids.length > 0 && ids.every(isIncome)
-  const first = ids[0]
-  const name = first === undefined ? null : shownTagName(d, first, ctx.tagsById)
-  const source =
-    name === null
-      ? 'no category yet'
-      : ids.length > 1
-        ? earnings
-          ? 'every category is an income category'
-          : 'not every category is an income category'
-        : earnings
-          ? `${name} is an income category`
-          : `${name} is not an income category`
+  const income = ids.map(isIncome)
+  const name = (id: ShortId) => shownTagName(d, id, ctx.tagsById) ?? id
+  const mixed = income.some(Boolean) && !income.every(Boolean)
+  const earnings = ids.length > 0 && income.every(Boolean)
+  const byCategory = mixed ? null : !earnings
+  let source: string
+  if (mixed) {
+    source = `Mixed: ${ids.map((id, i) => `${name(id)} ${income[i] ? 'is earnings' : 'a refund'}`).join(', ')}`
+  } else if (ids.length === 0) {
+    source = 'no category yet'
+  } else if (ids.length > 1) {
+    source = earnings
+      ? 'every category is an income category'
+      : 'no category is an income category'
+  } else {
+    source = `${name(ids[0]!)} is${earnings ? '' : ' not'} an income category`
+  }
   return d.refund !== null
-    ? { value: d.refund, typed: true, source: null, byCategory: !earnings }
-    : { value: !earnings, typed: false, source, byCategory: !earnings }
+    ? { value: d.refund, typed: true, source: null, byCategory }
+    : { value: byCategory ?? false, typed: false, source, byCategory }
 }
 
 /** The refund switch as Save writes it: the typed value on an income, none on any other kind. */
@@ -511,7 +517,7 @@ function refundToSave(d: TransactionDraft): boolean | null {
 export function setRefund(
   d: TransactionDraft,
   value: boolean,
-  byCategory: boolean,
+  byCategory: boolean | null,
 ): TransactionDraft {
   return { ...d, refund: value === byCategory ? null : value }
 }
@@ -1290,6 +1296,9 @@ function editPatch(
   if (!staysTransfer && r.journey.value !== stored.journey_id) patch.journey_id = r.journey.value
   const description = descriptionOf(d)
   if (description !== stored.description__user) patch.description__user = description
-  if (refundToSave(d) !== (stored.is_refund ?? null)) patch.is_refund = refundToSave(d)
+  // A stored switch on a row that is no income is stale (the repository clears it on a write): it
+  // is no change while the draft is no income either.
+  const storedSwitch = transactionKind(stored) === 'income' ? (stored.is_refund ?? null) : null
+  if (refundToSave(d) !== storedSwitch) patch.is_refund = refundToSave(d)
   return { patch, complete }
 }

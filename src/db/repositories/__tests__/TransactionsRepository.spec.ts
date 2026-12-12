@@ -552,6 +552,34 @@ describe('TransactionsRepository', () => {
     expect((await repo.findById(plain.id))!.is_refund).toBe(true)
   })
 
+  it('TXN-03.12 keeps the refund switch on incomes only: a row that is no income stores none, also after an update', async () => {
+    const income = {
+      account_id__from: null,
+      account_id__to: asShortId(accountId1),
+      amount__from: moneyAmount(1000, 2, 'USD'),
+      amount__to: moneyAmount(1000, 2, 'USD'),
+      transaction_at: localMoment('2026-03-15T14:30:00.000+00:00', 'UTC'),
+      date_override: null,
+      tags: [],
+      categories: whole(moneyAmount(1000, 2, 'USD'), moneyAmount(1000, 2, 'USD')),
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      is_refund: true,
+    }
+    const created = await repo.create(income)
+    // The same row made a transfer (the import's lone-leg patch does this): the switch goes.
+    await repo.update(created.id, { account_id__from: asShortId(accountId2) })
+    expect((await repo.findById(created.id))!.is_refund).toBeNull()
+    // Created as an expense with a switch: none stored.
+    const expense = await repo.create({
+      ...income,
+      account_id__from: asShortId(accountId1),
+      account_id__to: null,
+    })
+    expect(expense.is_refund).toBeNull()
+  })
+
   describe('descriptions', () => {
     const input = () => ({
       account_id__from: asShortId(accountId1),

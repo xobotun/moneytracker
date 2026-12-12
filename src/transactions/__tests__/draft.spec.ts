@@ -1671,6 +1671,45 @@ describe('the refund switch of an income', () => {
     expect(switchKind(expense, 'income').refund).toBe(true)
   })
 
+  it('TXN-03.11 TXN-03.12 a split whose parts disagree is mixed: neither pick is derived, so either one is stored', () => {
+    const stored = txn({
+      account_id__from: null,
+      account_id__to: id('Revolut'),
+      amount__from: eur(1020_00),
+      amount__to: eur(1020_00),
+      categories: [
+        categoryPart(salary.id, eur(1000_00), eur(1000_00)),
+        categoryPart(groceries.id, eur(20_00), eur(20_00)),
+      ],
+    })
+    const d = draftFromInput(stored)
+    const shown = resolveDraft(d, withSalary()).refund
+    expect(shown).toMatchObject({ typed: false, byCategory: null })
+    expect(shown.source).toBe('Mixed: Salary is earnings, Groceries a refund')
+    const refund = setRefund(d, true, shown.byCategory)
+    expect(refund.refund).toBe(true)
+    expect(toPatch(refund, resolveDraft(refund, withSalary()), stored).patch).toEqual({
+      is_refund: true,
+    })
+    const earnings = setRefund(refund, false, shown.byCategory)
+    expect(toPatch(earnings, resolveDraft(earnings, withSalary()), stored).patch).toEqual({
+      is_refund: false,
+    })
+  })
+
+  it('TXN-03.12 a saved transfer that still carries a switch opens without changes', () => {
+    const stored = txn({
+      account_id__from: id('Cash'),
+      account_id__to: id('Revolut'),
+      amount__from: eur(3000),
+      amount__to: eur(3000),
+      categories: [categoryPart(savings.id, eur(3000), eur(3000))],
+      is_refund: true,
+    })
+    const d = draftFromInput(stored)
+    expect(hasChanges(d, resolveDraft(d, withSalary()), stored)).toBe(false)
+  })
+
   it('TXN-03.12 an edit draft opens with the saved switch and writes only a change', () => {
     const stored = txn({
       account_id__from: null,

@@ -33,9 +33,11 @@ const emit = defineEmits<{ toggle: [on: boolean] }>()
       >
     </div>
     <small class="text-sm text-gray-500 dark:text-gray-400" data-refund-note>{{
-      refund.value
-        ? 'Money back for a purchase: it takes from spending budgets, and is not income.'
-        : 'Earnings: income budgets count it, spending budgets leave it out.'
+      refund.byCategory === null && !refund.typed
+        ? 'Not picked: each part counts by its own category.'
+        : refund.value
+          ? 'Money back for a purchase: it takes from spending budgets, and is not income.'
+          : 'Earnings: income budgets count it, spending budgets leave it out.'
     }}</small>
     <small v-if="refund.source" class="text-sm text-gray-500 dark:text-gray-400" data-refund-source
       >{{ refund.source[0]!.toUpperCase() }}{{ refund.source.slice(1) }}.</small

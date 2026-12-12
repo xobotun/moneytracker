@@ -450,6 +450,11 @@ const TRANSACTION_COLUMNS = [
   'is_refund',
 ] as const
 
+/** Whether the row is an income (no from account, a to account): the only kind that keeps `is_refund`. */
+function isIncomeRow(t: Pick<Transaction, 'account_id__from' | 'account_id__to'>): boolean {
+  return t.account_id__from === null && t.account_id__to !== null
+}
+
 /** The values of `TRANSACTION_COLUMNS` after `id`, from a create input. */
 function inputColumnValues(input: TransactionCreateInput): unknown[] {
   const from = moneyToColumns('amount__from', input.amount__from)
@@ -479,7 +484,8 @@ function inputColumnValues(input: TransactionCreateInput): unknown[] {
     input.journey_id ?? null,
     optionalTextToColumn(input.description__user),
     jsonObjectToNullableColumn(input.description__auto ?? null),
-    booleanToNullableColumn(input.is_refund ?? null),
+    // Only an income carries the switch (migration 012).
+    booleanToNullableColumn(isIncomeRow(input) ? (input.is_refund ?? null) : null),
   ]
 }
 
@@ -619,7 +625,17 @@ async function updateTransaction(
   const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
   if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
   const stored = rowToTransaction(rows[0]!)
-  await assertTransactionRules(tx, withPatch(stored, patch), stored)
+  const after = withPatch(stored, patch)
+  await assertTransactionRules(tx, after, stored)
+  // A row that is no income (an income turned into a transfer) keeps no refund switch.
+  if (!isIncomeRow(after) && (patch.is_refund != null || stored.is_refund != null)) {
+    // `updateColumns` pushes the switch last, with one parameter.
+    if (sets.at(-1) === 'is_refund = ?') {
+      sets.pop()
+      params.pop()
+    }
+    sets.push('is_refund = NULL')
+  }
   if (sets.length === 0) return
   await tx.run(
     `UPDATE transactions SET ${[...sets, 'updated_at_utc = ?'].join(', ')} WHERE id = ?`,
