@@ -205,6 +205,23 @@ describe('useTransactionList', () => {
     expect(l.error.value).toBeNull()
   })
 
+  it('TXLIST-11.8 says a page above the jump is loading, from the ask until its rows are added', async () => {
+    await bulk(
+      Array.from({ length: 120 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })),
+    )
+    const { list: l } = list({ startDay: addDays(TODAY, -100) })
+    await l.reload()
+    expect(l.loadingNewer.value).toBe(false)
+
+    const seen: boolean[] = []
+    const load = l.loadNewer(() => seen.push(l.loadingNewer.value))
+    expect(l.loadingNewer.value).toBe(true)
+    await load
+    // Still said while the rows were measured, gone once they are in.
+    expect(seen).toEqual([true])
+    expect(l.loadingNewer.value).toBe(false)
+  })
+
   it('lands on the oldest day when nothing lies on or before the day jumped to', async () => {
     await bulk([
       ...Array.from({ length: 70 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })),

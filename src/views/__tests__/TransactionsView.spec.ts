@@ -1448,6 +1448,29 @@ describe('TransactionsView', () => {
     return main
   }
 
+  it('TXLIST-11.8 shows a loading sign above the list while a page above a jump is read, and not after', async () => {
+    await jumpedFar()
+    const sign = () => document.querySelector('[data-loading-newer]')
+    expect(sign()).toBeNull()
+
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+    transactionsRepo.listPage = async (q) => {
+      await held
+      return listPage(q)
+    }
+    fireTop()
+    await settle()
+    expect(sign()?.textContent).toContain('Loading newer days')
+    expect(sign()?.getAttribute('role')).toBe('status')
+
+    release()
+    await settle()
+    expect(sign()).toBeNull()
+    expect(shownDays()[0]).toBe(addDays(today, -20))
+  })
+
   it('loads the newer days above a jump as its top comes into view, holding the row the reader sees first', async () => {
     const main = await jumpedFar()
     // Watched with the list's <main> as the root, a margin ahead.

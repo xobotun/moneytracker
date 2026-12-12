@@ -1143,6 +1143,16 @@ const isDev = import.meta.env.DEV
               aria-hidden="true"
               data-sentinel="newer"
             />
+            <!-- While a page above is read (MTKR-167); it goes in the render that adds the rows,
+                 which `loadNewer` holds in place. -->
+            <p
+              v-if="list.loadingNewer.value"
+              role="status"
+              class="text-center text-sm text-gray-500 dark:text-gray-400"
+              data-loading-newer
+            >
+              Loading newer days…
+            </p>
             <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
             <div
               v-if="laterSpan"

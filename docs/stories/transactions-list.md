@@ -329,6 +329,9 @@ Where: the Transactions page, the Filter panel's "Jump to a date" (phone and PC)
 - **TXLIST-11.7** (screen) A day typed into the Jump to a date field in ISO form moves the list to that day on Enter, as in the transaction dialog's date field (the same `DateInput`). The text stays as typed until Enter or a tap outside the panel commits it; a day passed through while typing does not move the list; Escape drops a typed day, and so does a close the reader did not make (the list scrolling, an Undo toast ending); text that is no date moves nothing and the field says why; an emptied field takes the list back to today.
   Example: the user types 2026-10-15 and presses Enter: the list moves to 15 Oct. Typing "2026-10-1" on the way and pausing moves nothing.
   Source: transactions-list-design §14 (7L: "A typed day moves the list on Enter or a tap outside the panel"); TASKS Known defects / open decisions (the DatePicker rewrite); stories-build-design §2.3 (2026-12-10). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:202,319`.
+- **TXLIST-11.8** (screen) While a page of newer days above a jump is being read, a "Loading newer days…" line shows at the top of the list; it goes in the same render that adds the rows, which stay held in place (TXLIST-11.2). Without it the 600 px lead the list loads ahead of the view usually hides the wait, but a reader who is already at the top sees nothing happen.
+  Example: after a jump to 11 Sep the reader flicks to the top on a slow device: the line reads "Loading newer days…" until the days up to today appear in its place.
+  Source: MTKR-167; transactions-list-design §14 (Refresh round 2, "Limits, left open").
 
 ## TXLIST-12 Change a filter without losing my place
 The user scrolled months down, then narrows the list by a merchant or category and wants to stay at that time.

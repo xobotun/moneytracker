@@ -90,6 +90,11 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   /** The account `dayEnds` belong to; null while none are loaded (before the first load, after a failed one, with no account). */
   endsFor: Ref<ShortId | null>
   loading: Ref<boolean>
+  /**
+   * A page above the top (after a jump) is being read: from the ask until its rows are added, in
+   * the same render. `loading` is the other end's and a new list's.
+   */
+  loadingNewer: Ref<boolean>
   /** Nothing older is left to load (or a load failed). */
   done: Ref<boolean>
   /** The top of `past` is the newest row up to today: nothing lies between it and the future block. */
@@ -128,6 +133,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   const dayEnds = shallowRef<ReadonlyMap<string, MoneyAmount>>(new Map())
   const endsFor = ref<ShortId | null>(null)
   const loading = ref(false)
+  const loadingNewer = ref(false)
   const done = ref(false)
   const atTop = ref(true)
   const startDay = ref<string | null>(null)
@@ -440,6 +446,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     }
     const run = generation
     newerRun = run
+    loadingNewer.value = true
     try {
       const next = await pageAbove(params.value, past.value[0]?.cursor ?? null)
       if (run !== generation) return
@@ -449,7 +456,10 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     } catch (e) {
       if (run === generation) fail(e)
     } finally {
-      if (newerRun === run) newerRun = -1
+      if (newerRun === run) {
+        newerRun = -1
+        loadingNewer.value = false
+      }
     }
   }
 
@@ -467,6 +477,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     dayEnds,
     endsFor,
     loading,
+    loadingNewer,
     done,
     atTop,
     startDay,
