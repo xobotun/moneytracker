@@ -113,7 +113,7 @@ At Pavel's request ("just spawn an agent, no need for a ticket"), five Opus revi
 
 **Minor:** MTKR-265, 266, 268, 270 and 272: a timing window, tests that checked less than their titles, stale rules, one-letter weekday headers, a lost reader's place. MTKR-267 is older than today and stays in Backlog.
 
-Every finding became a ticket and was fixed test first, with an ID reserved at dispatch. All were merged the same evening except MTKR-269, which was being rebuilt by one Opus builder as a whole.
+Every finding became a ticket and was fixed test first, with an ID reserved at dispatch. All were merged the same evening. MTKR-269 was rebuilt as a whole by one Opus builder and merged as d0e48e7e, with Pavel's option A for RATES-04.11. Research into xobotun/exchange-rates followed: `meta.json`'s `last_date` tracks the repo's runs, not the banks' publications. Pavel's freshness rule then became MTKR-273 (merged as b8251146): a bank counts until 3 UTC days past its `last_date`. Every rate change of the evening was independently reviewed before it merged.
 
 **What the fix wave taught on top of the list above:**
 - **Reserved story IDs work.** With IDs assigned at dispatch, the eight fix branches had no ID clash.
