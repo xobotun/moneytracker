@@ -279,6 +279,15 @@ describe('TagPicker', () => {
     }
   })
 
+  it('TXN-14.8 a chip of a multiple picker carries its title: the source when derived, else its label', async () => {
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true })
+    const chip = () => document.querySelector<HTMLElement>('.p-autocomplete-chip')!
+    expect(chip().getAttribute('title')).toBe('trip')
+    wrapper?.unmount()
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true, source: 'the journey' })
+    expect(chip().getAttribute('title')).toBe('the journey')
+  })
+
   it('shows a typed value plain', async () => {
     await mountPicker(asShortId('rewe'))
     expect(document.querySelector(`.${DERIVED_CLASS}`)).toBeNull()

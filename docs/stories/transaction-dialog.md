@@ -469,6 +469,9 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - **TXN-14.7** (screen) A picker holding a derived value draws it faint once, on the whole field (its wrapper, which also carries the source as its title), whether it holds one value or several; a typed value is not faint.
   Example: the faint Rewe in Merchant shows 20% lighter, once, not twice as light; a derived journey's chips are faint too.
   Source: MTKR-237; CLAUDE.md "UI rules" (Derived values look derived).
+- **TXN-14.8** (screen) Each chip of a many-value picker (the #tags) carries a title that shows on hover: the source while the picker's value is derived, else its tag's own label.
+  Example: hovering the chip "trip" in Tags shows "trip"; hovering a derived journey's chip shows "from the place".
+  Source: MTKR-238.
 
 ## Decided, not built yet
 
