@@ -38,6 +38,7 @@ import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { chooseZone, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
+import { forEachYielding, yieldNow } from '@/import/yieldToMain'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
 import { compareText } from '@/import/bridges'
@@ -806,7 +807,7 @@ export const useImportStore = defineStore('import', () => {
     let minAt: number | null = null
     let maxAt: number | null = null
     let firstDay: string | null = null
-    for (const l of lines) {
+    await forEachYielding(lines, (l) => {
       const zone = zoneOfFile.get(l.file_id)!
       const key = keyOrNull(l.line, zone)
       if (key !== null)
@@ -818,7 +819,7 @@ export const useImportStore = defineStore('import', () => {
       }
       const day = dayOfLine(l.line)
       if (day !== null && (firstDay === null || day < firstDay)) firstDay = day
-    }
+    })
     const byKeys = (
       await Promise.all(
         [...keysBySource].map(([source, keys]) => importLines.forKeys(source, [...keys])),
@@ -897,7 +898,7 @@ export const useImportStore = defineStore('import', () => {
     const merchantIds = new Set<ShortId>()
     const pickable = new Map<string, Transaction[]>()
     const byAccount = rowsByAccount(rows)
-    for (const k of keys.keyed.values()) {
+    await forEachYielding(keys.keyed.values(), (k) => {
       const line = lineByRef.get(k.ref)!
       textMatches.add(k.text_match)
       const merchant = guessMerchant(
@@ -926,7 +927,7 @@ export const useImportStore = defineStore('import', () => {
           ),
         )
       }
-    }
+    })
     const examples = await importLines.examples([...textMatches], [...merchantIds])
 
     // The one-leg rows of Pavel's accounts around the period that a statement line made.
@@ -1025,7 +1026,9 @@ export const useImportStore = defineStore('import', () => {
     const st = await readStaging()
     const misses = new Map<string, RateMiss>()
     const s = await readSnapshot(st, misses)
+    await yieldNow()
     const { review: r, holds: h } = reviewWithHolds(s)
+    await yieldNow()
     // The tags the proposals name ("To sort", a merchant Pavel ticked) are staged, so their ids
     // stay the same in every rebuild until the Import makes them.
     const held = new Set<string>(st.newTags.map((t) => t.id))

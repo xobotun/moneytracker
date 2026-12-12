@@ -508,6 +508,14 @@ Where: not on a page yet (the records sync with the lines)
   Example: the user imports March, undoes it and imports it again: each line's log holds the first decision marked undone, then the second.
   Source: engine planning call 8; import-design §6.1, §9.6; engine calls 370, 371.
 
+## STAGE-20 Keep the page responsive on a big import
+The user imports a statement of thousands of lines; while the import reads and decides them the page must stay alive, not freeze for most of a second.
+Where: the Import page
+
+- **STAGE-20.1** (data) The import's work over every line, reading what each line needs and building the review, gives the main thread back between chunks of lines, so no stretch of it holds the thread for long however many lines the files hold; the review it builds is the same.
+  Example: a statement of 600 lines is dropped: the store hands the thread back several times while it reads and builds, and the review holds all 600 lines as it would without the yields.
+  Source: MTKR-190 (measured: gaps of up to about 830 ms during a 5,000-line import).
+
 ## Decided, not built yet
 
 - A screen to look back at the decision log and see which pairings were right (the data is collected from the first version). Source: decisions R1.9, R1.11 (Pavel: "make sure that we have a way to look back in time and see which decisions were correct"); design §2 (Non-goals: "No screen for analysing the decision log; the data is collected now").
