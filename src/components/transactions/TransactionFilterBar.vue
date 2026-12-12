@@ -494,7 +494,7 @@ function pickDensity(style: TransactionRowStyle | null) {
       <span
         v-if="selectedAccount && balanceNow"
         data-account-balance
-        class="flex shrink-0 items-center gap-1 text-sm md:hidden"
+        class="flex shrink-0 items-center gap-1 border-l border-gray-200 pl-3 text-sm md:hidden dark:border-gray-700"
       >
         <span class="text-gray-500 dark:text-gray-400">balance now</span>
         <MoneyText :amount="balanceNow" signed />
