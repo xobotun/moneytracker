@@ -198,6 +198,9 @@ Where: the Transactions page, day headers (phone and PC)
 - **TXLIST-07.9** (screen) A day header's controls and a row's actions that are reached by keyboard are not hidden under the pinned area or a stuck day header.
   Example: Shift+Tab from a row to the previous row's action menu scrolls it clear of the stuck header.
   Source: transactions-list-design §14 (Fixed after the browser check: `usePinnedHeader`).
+- **TXLIST-07.10** (screen) The room kept for a stuck day header is its measured height, not a fixed one: a header that wraps to three lines (a narrow phone with Hide amounts) is cleared too. The tallest header is measured when the list appears, when it changes size and when days are added.
+  Example: at 390 px a day header wraps to 84 px: Shift+Tab to a row's action menu scrolls it below the pinned area and the whole 84 px, where a fixed 3.5rem (56 px) left it half under the header.
+  Source: MTKR-165; transactions-list-design §14 (Refresh round 2, "Limits, left open"). Extends TXLIST-07.9.
 
 ## TXLIST-08 Go line by line against a bank statement
 The user picks one account to match the list with that bank's statement, row by row, and to see the balance after each row.
@@ -326,6 +329,9 @@ Where: the Transactions page, the Filter panel's "Jump to a date" (phone and PC)
 - **TXLIST-11.7** (screen) A day typed into the Jump to a date field in ISO form moves the list to that day on Enter, as in the transaction dialog's date field (the same `DateInput`). The text stays as typed until Enter or a tap outside the panel commits it; a day passed through while typing does not move the list; Escape drops a typed day, and so does a close the reader did not make (the list scrolling, an Undo toast ending); text that is no date moves nothing and the field says why; an emptied field takes the list back to today.
   Example: the user types 2026-10-15 and presses Enter: the list moves to 15 Oct. Typing "2026-10-1" on the way and pausing moves nothing.
   Source: transactions-list-design §14 (7L: "A typed day moves the list on Enter or a tap outside the panel"); TASKS Known defects / open decisions (the DatePicker rewrite); stories-build-design §2.3 (2026-12-10). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:202,319`.
+- **TXLIST-11.8** (screen) While a page of newer days above a jump is being read, a "Loading newer days…" line shows at the top of the list; it goes in the same render that adds the rows, which stay held in place (TXLIST-11.2). Without it the 600 px lead the list loads ahead of the view usually hides the wait, but a reader who is already at the top sees nothing happen.
+  Example: after a jump to 11 Sep the reader flicks to the top on a slow device: the line reads "Loading newer days…" until the days up to today appear in its place.
+  Source: MTKR-167; transactions-list-design §14 (Refresh round 2, "Limits, left open").
 
 ## TXLIST-12 Change a filter without losing my place
 The user scrolled months down, then narrows the list by a merchant or category and wants to stay at that time.

@@ -65,6 +65,7 @@ import {
 import { useToday } from '@/composables/useToday'
 import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
+import { useDayHeaderHeight } from './useDayHeaderHeight'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 import { holdStartupWork } from '@/startupWork'
@@ -401,6 +402,11 @@ const pinned = useTemplateRef<HTMLElement>('pinned')
 const heldHeight = ref<number | null>(null)
 // A control reached with Tab is scrolled to below the pinned area, not under it.
 usePinnedHeader(() => pinned.value)
+// ... and below the tallest day header stuck under it (MTKR-165), measured, not a fixed 3.5rem.
+useDayHeaderHeight(
+  () => daysList.value,
+  () => [future.value, past.value],
+)
 
 /**
  * The day a new list opens at: today's (the first day up to today) — or after
@@ -1137,6 +1143,21 @@ const isDev = import.meta.env.DEV
               aria-hidden="true"
               data-sentinel="newer"
             />
+            <!-- While a page above is read (MTKR-167): a pill floating under the pinned area, out of
+                 the flow (a zero-height sticky box; -mb-4 takes back the list's gap), so it moves
+                 no row. -->
+            <div
+              v-if="list.loadingNewer.value"
+              class="sticky top-[var(--pinned-height,0px)] z-[6] -mb-4 h-0"
+            >
+              <p
+                role="status"
+                class="absolute inset-x-0 top-2 mx-auto w-fit rounded-full border border-gray-200 bg-(--p-card-background) px-3 py-1 text-sm text-gray-500 shadow-sm dark:border-gray-700 dark:text-gray-400"
+                data-loading-newer
+              >
+                Loading newer days…
+              </p>
+            </div>
             <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
             <div
               v-if="laterSpan"
