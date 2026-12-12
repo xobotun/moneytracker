@@ -294,6 +294,16 @@ function backToToday(event: Event) {
  * With exactly one account picked (the list is its statement), its balance
  * shows beside the chips (phone; the PC gets the statement header).
  */
+/** The top bar's actions slot, read after the layout flips (it is not there on a PC). */
+const actionsTarget = ref<HTMLElement | null>(null)
+watch(
+  () => bar.inBar.value,
+  (inBar) => {
+    actionsTarget.value = inBar ? document.getElementById(PAGE_ACTIONS_ID) : null
+  },
+  { immediate: true, flush: 'post' },
+)
+
 const selectedAccount = computed(() => {
   const id = statementAccountId(props.state)
   return id === null ? undefined : accounts.byId.get(id)
@@ -318,7 +328,11 @@ function pickDensity(style: TransactionRowStyle | null) {
       <PageTitle :class="titleClass">Transactions</PageTitle>
       <!-- In the app's top bar on a phone with the nav at the top; disabled, it stays
            here (the DOM moves, nothing remounts: typed text and the debounce survive). -->
-      <Teleport defer :to="'#' + PAGE_ACTIONS_ID" :disabled="!bar.inBar.value">
+      <!-- The target is looked up after each flip of the mode, and the Teleport stays disabled
+           while there is none: the bar comes and goes with the nav, and Vue throws `insertBefore`
+           / `emitsOptions` of null when a Teleport is enabled with a target that was missing
+           (MTKR-197). -->
+      <Teleport :to="actionsTarget ?? 'body'" :disabled="!(bar.inBar.value && actionsTarget)">
         <!-- Wrapped: a PrimeVue button's own display would beat a responsive class on it. -->
         <span v-if="!expanded" class="md:hidden">
           <Button
