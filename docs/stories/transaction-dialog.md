@@ -394,6 +394,12 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.10** (data) When the new tags a write carries include one whose parent is also new (same kind), the parent is inserted first, whatever the order the tags were given in; across kinds the order stays category, tag, journey, merchant, location.
   Example: a new category "Cafe" and a new sub-category "Espresso" under it given child first: both are saved, with Espresso under Cafe. The dialog itself makes only top-level tags, so this guards the repository's API.
   Source: MTKR-233.
+- **TXN-11.11** (screen) Enter in the currency field, with its list open, picks the list's first match (as the tag pickers do), so the next Enter saves; with no list open, Enter still commits the typed code.
+  Example: the user types "ge" and presses Enter: the field reads GEL and nothing is saved; a second Enter saves, or is refused for the missing account amount.
+  Source: MTKR-203; design §12 "Limits found".
+- **TXN-11.12** (screen) In the account picker a space typed while a type-ahead is running (a key less than half a second before) continues it instead of picking; with no type-ahead running, Space keeps its meaning of opening the list or picking the highlighted account.
+  Example: with accounts "Demo EUR" and "Demo USD", typing "Demo USD" quickly highlights Demo USD, and Enter picks it; Space after "Demo" does not pick Demo EUR.
+  Source: MTKR-203; design §12 "Limits found".
 
 ## TXN-12 Correct a saved transaction
 The user opens a saved row to fix an amount, a category or a date, and expects it to open exactly as saved.
@@ -492,9 +498,7 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 ## Declined or undecided
 
 - Receipts as several amounts per category, fractional splits and a "for whom" field: not built, no decision either way. Source: design §2 (non-goals); category-vs-tag-decisions §4.
-- Whether Enter in the currency field should highlight the first match as the tag pickers do: named as left open ("it commits the typed code, and the next Enter saves"). Source: design §12 "Limits found"; TASKS To Do follow-ups (Keys).
 - Fit limits: at 1280 × 800 the PC form overflows by 11 px in the till case with a position and by 126 px at an unknown place after a refused Save; at 390 × 520 some states scroll. Named as left open. Source: design §12 "Limits found"; TASKS To Do follow-ups (Fit).
-- The account picker picks on Space, so its type-ahead stops at the first space: named as left open. Source: design §12 "Limits found".
 - Journey long names wrapping the join offer on the phone, and a fresh income's "+ Place" listing places before the nearby chips arrive: named as left open. Source: TASKS To Do follow-ups (Fit; Place and journey).
 - Whether derived values name the tag itself instead of the generic source ("from the place", "from your position"): named as left open. Source: TASKS To Do follow-ups (Amounts).
 - The nearby places' numbers, up to five within 500 m of a circle's edge (TXN-08.3): the design's own call, which Pavel never answered; it stands as made. Source: design §6.7 ("my call on the numbers").

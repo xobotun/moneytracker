@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import Select from 'primevue/select'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { ShortId } from '@/db/shortId'
@@ -87,6 +87,26 @@ const placeholder = computed(() =>
   props.prefix ? `${props.prefix === 'from' ? 'From' : 'To'} which account?` : 'Pick an account',
 )
 
+/** The part of the Select's instance that its type-ahead uses (not in its public types). */
+interface SelectTypeAhead {
+  searchValue: string | null
+  searchOptions(event: KeyboardEvent, char: string): boolean
+}
+const select = ref<SelectTypeAhead | null>(null)
+
+/**
+ * PrimeVue's Select picks on Space, so a name with a space ("Demo EUR") could not be typed
+ * ahead. While a type-ahead is running (a key was typed less than half a second ago), a space is
+ * one more character of it; with none running it keeps its PrimeVue meaning, open or pick.
+ */
+function onSpace(event: KeyboardEvent): void {
+  const typeAhead = select.value
+  if (event.code !== 'Space' || !typeAhead?.searchValue) return
+  event.stopPropagation()
+  event.preventDefault()
+  typeAhead.searchOptions(event, ' ')
+}
+
 const LINE_PT = {
   root: { class: 'border-0! bg-transparent! shadow-none!' },
   label: { class: 'px-0!' },
@@ -105,6 +125,7 @@ const passThrough = computed(() => {
 <template>
   <div class="flex min-w-0 items-center gap-1" :title="source ?? undefined">
     <Select
+      ref="select"
       v-model="model"
       :input-id="inputId"
       :options="groups"
@@ -117,6 +138,7 @@ const passThrough = computed(() => {
       :aria-labelledby="labelledby"
       :pt="passThrough"
       class="min-w-0 flex-1"
+      @keydown.capture="onSpace"
     >
       <!-- One run of text, cut at its end when narrow: the source gives way before the name
            (the phone's line beside the second amount). -->

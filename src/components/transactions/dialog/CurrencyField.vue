@@ -124,6 +124,7 @@ defineExpose({ commit: () => commit() })
         :describedby="error ? `${inputId}-error` : undefined"
         aria-label="Currency"
         fluid
+        auto-option-focus
         :invalid="invalid || error !== null"
         @blur="commit()"
         @option-select="onPick($event.value)"
