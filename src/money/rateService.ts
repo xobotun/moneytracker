@@ -119,7 +119,8 @@ export class RateService {
    * Fetches every provider's newest rates, then resolves again the recent rows
    * that may improve: from yesterday on, fetching what may have changed; the
    * settled days before from the library alone, as their files no longer
-   * change. Rejects when offline or no provider answered. Returns the newest
+   * change; the rows older than that window too, from the library alone
+   * (a newly added source or backfilled older data may improve them). Rejects when offline or no provider answered. Returns the newest
    * date the library now holds.
    */
   async refresh(): Promise<{ newest: string | null }> {
@@ -129,7 +130,10 @@ export class RateService {
     for (const [key, entry] of this.fetches) if (entry.done) this.fetches.delete(key)
     const answered = await Promise.all(providers.map((p) => this.fetchDay(p, today())))
     if (!answered.some(Boolean)) throw new Error('None of the rate sources answered.')
-    const recent = await appliedRates.listAuto(addDays(today(), -(LOOKBACK_DAYS + 1)))
+    const windowStart = addDays(today(), -(LOOKBACK_DAYS + 1))
+    const all = await appliedRates.listAuto('0000-01-01')
+    const recent = all.filter((r) => r.date >= windowStart)
+    const older = all.filter((r) => r.date < windowStart)
     const unsettled = addDays(today(), -1)
     // A settled day's gap is also asked for when the library holds nothing of
     // some provider around the day: its download failed or never ran (offline,
@@ -157,6 +161,9 @@ export class RateService {
         ),
       ),
     )
+    // Older rows: library only (their files are long settled); a final row
+    // returns at once, so only a non-final one is resolved again.
+    await Promise.all(older.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b, false)))
     return { newest: await exchangeRates.newestDate() }
   }
 

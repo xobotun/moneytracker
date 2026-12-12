@@ -223,6 +223,34 @@ describe('RateService', () => {
     expect(agg.calls).toEqual([TODAY])
   })
 
+  it('RATES-08.8 refresh resolves again a non-final row older than 8 days from the library, without fetching its day', async () => {
+    const old = '2026-09-01'
+    agg.answers = { [old]: [eur('agg', old, { USD: 2 })] }
+    await service.ensure(old, [['EUR', 'USD']])
+    expect(await applied.find(old, 'EUR', 'USD')).toMatchObject({ rate: 2, provider: 'agg' })
+    // A bank's older data arrives (a backfilled year, a newly added source).
+    await library.save(eur('bank', old, { USD: 2.2 }))
+    bank.calls.length = 0
+    agg.calls.length = 0
+
+    await service.refresh()
+    expect(await applied.find(old, 'EUR', 'USD')).toMatchObject({ rate: 2.2, provider: 'bank' })
+    expect(bank.calls).toEqual([TODAY])
+    expect(agg.calls).toEqual([TODAY])
+  })
+
+  it('RATES-08.8 refresh leaves a final row and a manual row older than 8 days alone', async () => {
+    const old = '2026-09-01'
+    await library.save(eur('bank', old, { USD: 2.2 }))
+    await service.ensure(old, [['EUR', 'USD']])
+    await applied.setManual('2026-09-02', 'EUR', 'USD', 3)
+    await library.save(eur('bank', '2026-09-02', { USD: 2.3 }))
+    const before = await applied.find(old, 'EUR', 'USD')
+    await service.refresh()
+    expect(await applied.find(old, 'EUR', 'USD')).toEqual(before)
+    expect(await applied.find('2026-09-02', 'EUR', 'USD')).toMatchObject({ rate: 3, provider: 'manual' })
+  })
+
   it('RATES-04.8 asks again for a settled fallback day while the library has no later bank row', async () => {
     await library.save(eur('bank', '2026-10-18', { USD: 2 }))
     await service.ensure('2026-10-20', [['EUR', 'USD']])
