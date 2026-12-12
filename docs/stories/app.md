@@ -43,7 +43,7 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.11** (screen) A collapsed sidebar, which shows icons only, shows which page is current: the current item has a background and an icon in sky blue, which the others do not.
   Example: with "Always collapsed" on Accounts, the Accounts icon sits on a grey tile and is drawn in sky blue; the other icons have neither.
   Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass); stories-build-design §2.1 (2026-12-10); app (2026-12-10): `src/components/AppSidebar.vue`.
-- **APP-01.12** (screen) A new page keeps whatever scroll offset the content area had: the content area is one element for every page, the router does not reset scroll, and focus moves to it without scrolling.
+- **APP-01.12** (screen) [retired 2026-12-12: replaced by APP-09.1; a new page opens at the top of the content area, which contradicts keeping the previous offset; MTKR-272] A new page keeps whatever scroll offset the content area had: the content area is one element for every page, the router does not reset scroll, and focus moves to it without scrolling.
   Example: The user scrolls the Tags page down and opens Settings: Settings opens at the offset the browser leaves, not necessarily at its top.
   Source: TASKS To Do "Polish & operational gaps" (App shell). app (2026-12-10): `src/components/AppLayout.vue:30-36`; `src/router/index.ts:77-80`.
 - **APP-01.13** (screen) Resizing the window across the phone width (768 px) and back, on any page, throws no error and leaves the page's header and actions where APP-01.9 puts them.
