@@ -401,9 +401,12 @@ Where: the Transactions page, the "From the import of …" chip (phone and PC)
 The user turns on Hide amounts in a public place and wants no figure on the page readable.
 Where: the Transactions page (phone and PC); the setting itself is APP's
 
-- **TXLIST-15.2** (screen) Hiding keeps the "−" and "+" signs, the colours, and a day header's sign and relation; on the phone the "= " before a balance shows only once the balance is shown (APP-06.7).
+- **TXLIST-15.2** (screen) [retired 2026-12-12: replaced by TXLIST-15.3, which keeps the signs and colours but no longer shows the phone's "= " before a hidden balance (MTKR-134)] Hiding keeps the "−" and "+" signs, the colours, and a day header's sign and relation; on the phone the "= " before a hidden balance still shows that a balance exists.
   Example: with Hide on, the day header still reads "−" with a blurred number, and the income stays green.
   Source: transactions-list-design §14 (Hide amounts; Refresh round 2 calls: `keepSign`; "Limits, left open"). See also APP-06.5.
+- **TXLIST-15.3** (screen) Hiding keeps the "−" and "+" signs, the colours, and a day header's sign and relation; on the phone the "= " before a balance shows only once the balance is shown, so a hidden balance gives no sign of its line (APP-06.7).
+  Example: on a phone with Hide on, a row's balance line is "•••" alone; pressing it shows "= 1,180.80 ₸".
+  Source: MTKR-134; replaces TXLIST-15.2.
 
 ## TXLIST-16 Use the page on a phone and on a PC
 The user uses the same page on both, with one rule for which is which.
