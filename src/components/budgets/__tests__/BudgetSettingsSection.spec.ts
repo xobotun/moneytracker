@@ -45,10 +45,11 @@ describe('BudgetSettingsSection', () => {
 
   it('APP-08.6 names a gauge select by its visible label, not by its value', async () => {
     await h.mount(BudgetSettingsSection)
-    for (const [id, label] of [
+    const selects: [string, string][] = [
       ['budget-list-gauge', 'Gauges in lists'],
       ['budget-page-gauge', "Gauge on a budget's page"],
-    ]) {
+    ]
+    for (const [id, label] of selects) {
       const combobox = document.getElementById(id)!
       expect(combobox.getAttribute('role')).toBe('combobox')
       const named = combobox.getAttribute('aria-labelledby')
