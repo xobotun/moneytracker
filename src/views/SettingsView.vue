@@ -253,9 +253,10 @@ async function onValidateS3(): Promise<void> {
       </Divider>
       <div class="flex flex-col gap-4">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
-          <label for="theme-preset">Theme preset</label>
+          <label id="theme-preset-label" for="theme-preset">Theme preset</label>
           <Select
             id="theme-preset"
+            aria-labelledby="theme-preset-label"
             v-model="selectedPreset"
             :options="themePresetOptions"
             optionLabel="name"
@@ -270,9 +271,10 @@ async function onValidateS3(): Promise<void> {
           />
         </div>
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
-          <label for="nav-position">Nav position</label>
+          <label id="nav-position-label" for="nav-position">Nav position</label>
           <Select
             id="nav-position"
+            aria-labelledby="nav-position-label"
             v-model="selectedNavPosition"
             :options="navPositionOptions"
             optionLabel="name"
@@ -282,36 +284,40 @@ async function onValidateS3(): Promise<void> {
           v-if="showCollapseMode"
           class="flex flex-col md:flex-row md:items-center md:justify-between gap-1"
         >
-          <label for="collapse-mode">Sidebar mode</label>
+          <label id="collapse-mode-label" for="collapse-mode">Sidebar mode</label>
           <Select
             id="collapse-mode"
+            aria-labelledby="collapse-mode-label"
             v-model="selectedCollapseMode"
             :options="collapseModeOptions"
             optionLabel="name"
           />
         </div>
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
-          <label for="time-format">Time format</label>
+          <label id="time-format-label" for="time-format">Time format</label>
           <Select
             id="time-format"
+            aria-labelledby="time-format-label"
             v-model="selectedTimeFormat"
             :options="timeFormatOptions"
             optionLabel="name"
           />
         </div>
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
-          <label for="date-format">Date format</label>
+          <label id="date-format-label" for="date-format">Date format</label>
           <Select
             id="date-format"
+            aria-labelledby="date-format-label"
             v-model="selectedDateFormat"
             :options="dateFormatOptions"
             optionLabel="name"
           />
         </div>
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
-          <label for="short-date-format">Dates without a year</label>
+          <label id="short-date-format-label" for="short-date-format">Dates without a year</label>
           <Select
             id="short-date-format"
+            aria-labelledby="short-date-format-label"
             v-model="selectedShortDateFormat"
             :options="shortDateFormatOptions"
             optionLabel="name"
@@ -319,9 +325,10 @@ async function onValidateS3(): Promise<void> {
         </div>
         <div class="flex flex-col gap-1">
           <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-            <label for="group-neighbours">Group neighbouring transactions</label>
+            <label id="group-neighbours-label" for="group-neighbours">Group neighbouring transactions</label>
             <Select
               id="group-neighbours"
+              aria-labelledby="group-neighbours-label"
               v-model="selectedGroupNeighbours"
               :options="groupNeighboursOptions"
               optionLabel="name"
@@ -365,9 +372,10 @@ async function onValidateS3(): Promise<void> {
         </div>
         <div class="flex flex-col gap-1">
           <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-            <label for="bound-style">Partly-known totals</label>
+            <label id="bound-style-label" for="bound-style">Partly-known totals</label>
             <Select
               id="bound-style"
+              aria-labelledby="bound-style-label"
               v-model="selectedBoundStyle"
               :options="boundStyleOptions"
               optionLabel="name"
@@ -383,9 +391,10 @@ async function onValidateS3(): Promise<void> {
         </div>
         <div class="flex flex-col gap-1">
           <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-            <label for="balance-rows">Balances</label>
+            <label id="balance-rows-label" for="balance-rows">Balances</label>
             <Select
               id="balance-rows"
+              aria-labelledby="balance-rows-label"
               v-model="selectedBalanceRows"
               :options="balanceRowsOptions"
               optionLabel="name"
@@ -402,9 +411,10 @@ async function onValidateS3(): Promise<void> {
         </div>
         <div class="flex flex-col gap-1">
           <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-            <label for="amount-keyboard">Amount keyboard</label>
+            <label id="amount-keyboard-label" for="amount-keyboard">Amount keyboard</label>
             <Select
               id="amount-keyboard"
+              aria-labelledby="amount-keyboard-label"
               v-model="selectedAmountKeyboard"
               :options="amountKeyboardOptions"
               optionLabel="name"

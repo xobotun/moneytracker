@@ -766,10 +766,11 @@ async function setArchived(archived: boolean) {
 
       <!-- Continuing, the new journey goes next to the current one (the note says where). -->
       <div v-if="!continues" class="flex flex-col gap-1">
-        <label for="tag-parent" class="text-sm font-medium">Under</label>
+        <label id="tag-parent-label" for="tag-parent" class="text-sm font-medium">Under</label>
         <Select
           v-model="draft.parent_id"
           input-id="tag-parent"
+          aria-labelledby="tag-parent-label"
           :options="parentOptions"
           option-label="label"
           option-value="id"
@@ -930,10 +931,11 @@ async function setArchived(archived: boolean) {
           </div>
         </div>
         <div class="flex flex-col gap-1">
-          <label for="tag-merchant" class="text-sm font-medium">Merchant</label>
+          <label id="tag-merchant-label" for="tag-merchant" class="text-sm font-medium">Merchant</label>
           <Select
             v-model="draft.merchant_id"
             input-id="tag-merchant"
+            aria-labelledby="tag-merchant-label"
             :options="merchantOptions"
             option-label="label"
             option-value="id"
@@ -956,10 +958,11 @@ async function setArchived(archived: boolean) {
 
       <template v-if="kind === 'merchant'">
         <div class="flex flex-col gap-1">
-          <label for="tag-default-category" class="text-sm font-medium">Default category</label>
+          <label id="tag-default-category-label" for="tag-default-category" class="text-sm font-medium">Default category</label>
           <Select
             v-model="draft.default_category_id"
             input-id="tag-default-category"
+            aria-labelledby="tag-default-category-label"
             :options="categoryOptions"
             option-label="label"
             option-value="id"

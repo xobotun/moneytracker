@@ -256,10 +256,11 @@ async function answer(choice: 'keep' | 'rewrite') {
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="merge">
       <div class="flex flex-col gap-1">
-        <label for="merge-target" class="text-sm font-medium">Into</label>
+        <label id="merge-target-label" for="merge-target" class="text-sm font-medium">Into</label>
         <Select
           v-model="targetId"
           input-id="merge-target"
+          aria-labelledby="merge-target-label"
           :options="targetOptions"
           option-label="label"
           option-value="id"

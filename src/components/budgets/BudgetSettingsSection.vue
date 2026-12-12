@@ -80,10 +80,11 @@ async function onThresholdsChange() {
   <div class="flex flex-col gap-4">
     <div class="flex flex-col gap-1">
       <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-        <label for="budget-list-gauge">Gauges in lists</label>
+        <label id="budget-list-gauge-label" for="budget-list-gauge">Gauges in lists</label>
         <Select
           v-model="listGauge"
           input-id="budget-list-gauge"
+          aria-labelledby="budget-list-gauge-label"
           :options="LIST_LOOKS"
           option-label="name"
           option-value="value"
@@ -95,10 +96,11 @@ async function onThresholdsChange() {
     </div>
     <div class="flex flex-col gap-1">
       <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-        <label for="budget-page-gauge">Gauge on a budget's page</label>
+        <label id="budget-page-gauge-label" for="budget-page-gauge">Gauge on a budget's page</label>
         <Select
           v-model="pageGauge"
           input-id="budget-page-gauge"
+          aria-labelledby="budget-page-gauge-label"
           :options="PAGE_LOOKS"
           option-label="name"
           option-value="value"
