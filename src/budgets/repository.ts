@@ -218,6 +218,8 @@ export interface BudgetCountsRepository {
    * row needs nothing (a missing row with empty values stays missing).
    */
   deletedTransactionIds(): Promise<UUID[]>
+  /** Which of `ids` have a row (`deletedTransactionIds` for just those once they are known not to be live). */
+  withRows(ids: readonly UUID[]): Promise<UUID[]>
   /**
    * Each row whose values differ from the stored ones (no row = empty), in one database
    * transaction; returns how many it wrote. Never deletes a row. The caller sizes the batch:

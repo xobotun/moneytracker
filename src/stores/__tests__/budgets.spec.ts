@@ -4048,6 +4048,68 @@ describe('useBudgetsStore', () => {
       ])
     })
 
+    it('GAUGE-19.9 a save, a delete and an Undo leave the gauges and the counts as a full read gives them, reading only the saved row', async () => {
+      const old = await transactionsRepo.create(expense(EUR(7), food, '2026-11-02'))
+      const same = await transactionsRepo.create(expense(EUR(9), food, '2026-11-10'))
+      await store.load()
+      await store.whenCountsWritten()
+      const txs = useTransactionsStore()
+      const list = vi.spyOn(transactionsRepo, 'list')
+      const one = vi.spyOn(transactionsRepo, 'findById')
+      const deletedList = vi.spyOn(repos.counts, 'deletedTransactionIds')
+
+      /** What a store that reads everything shows, against this store's lists and counts rows. */
+      async function expectAsFullRead(): Promise<void> {
+        await store.whenCountsWritten()
+        const shown = {
+          transactions: store.transactions,
+          spent: store.view(foodBudget)?.shown?.spent.value,
+          counts: await repos.counts.list(),
+        }
+        const spy = list.mock.calls.length
+        await store.load()
+        await store.whenCountsWritten()
+        expect(list.mock.calls.length).toBeGreaterThan(spy) // the load did read all
+        expect(shown.transactions).toEqual(store.transactions)
+        expect(shown.spent).toBe(store.view(foodBudget)?.shown?.spent.value)
+        expect(shown.counts).toEqual(await repos.counts.list())
+        list.mockClear()
+        one.mockClear()
+        deletedList.mockClear()
+      }
+
+      // A save between the two others in time, one on the same moment as one of them (id order).
+      const added = await txs.create(expense(EUR(20), food, '2026-11-05'))
+      await vi.waitFor(() => expect(store.transactions.some((x) => x.id === added.id)).toBe(true))
+      expect(store.view(foodBudget)?.shown?.spent.value).toBe(36)
+      expect(list).not.toHaveBeenCalled()
+      expect(deletedList).not.toHaveBeenCalled()
+      expect(one.mock.calls.map(([id]) => id)).toContain(added.id)
+      expect(one.mock.calls.every(([id]) => id === added.id)).toBe(true)
+      await expectAsFullRead()
+
+      await txs.update(same.id, {
+        amount__from: EUR(11),
+        amount__to: EUR(11),
+        categories: [{ category_id: food, amount__from: EUR(11), amount__to: EUR(11) }],
+      })
+      await vi.waitFor(() => expect(store.view(foodBudget)?.shown?.spent.value).toBe(38))
+      expect(list).not.toHaveBeenCalled()
+      await expectAsFullRead()
+
+      await txs.remove(old.id)
+      await vi.waitFor(() => expect(store.transactions.some((x) => x.id === old.id)).toBe(false))
+      await vi.waitFor(() => expect(store.view(foodBudget)?.shown?.spent.value).toBe(31))
+      expect(list).not.toHaveBeenCalled()
+      expect(deletedList).not.toHaveBeenCalled()
+      await expectAsFullRead()
+
+      await txs.restore(old.id)
+      await vi.waitFor(() => expect(store.transactions.some((x) => x.id === old.id)).toBe(true))
+      expect(list).not.toHaveBeenCalled()
+      await expectAsFullRead()
+    })
+
     it('a transaction saved after load carries its counts at once', async () => {
       await store.whenCountsWritten()
       const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))

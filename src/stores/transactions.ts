@@ -36,8 +36,23 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const accounts = useAccountsStore()
   const tags = useTagsStore()
 
+  /**
+   * Which transactions the writes since the last `takeChanged` named; `null` = unknown (a sync
+   * merge, the import's bulk write: any row may have changed). Lets a reader that holds the
+   * rows (the budgets store) read just those again (MTKR-188).
+   */
+  let changedIds: Set<UUID> | null = new Set()
+
+  /** The ids of the transactions written since the last call, or `null` when any may have changed; starts the next collection. */
+  function takeChanged(): UUID[] | null {
+    const taken = changedIds === null ? null : [...changedIds]
+    changedIds = new Set()
+    return taken
+  }
+
   /** Tells the list that rows changed without a write of this store (a sync merged some in): it re-reads. */
   function markChanged(): void {
+    changedIds = null
     revision.value++
   }
 
@@ -56,7 +71,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
    * fails is logged, not thrown: the row is written, and a caller told
    * otherwise would write it again.
    */
-  async function written(madeTags: boolean): Promise<void> {
+  async function written(madeTags: boolean, ...ids: UUID[]): Promise<void> {
+    for (const id of ids) changedIds?.add(id)
     try {
       await Promise.all([accounts.load(), madeTags ? tags.load() : undefined])
     } catch (e) {
@@ -66,14 +82,17 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   /** Re-reads what a bulk write (the import's) changed and tells the list; `madeTags` when it made new tags. */
-  const wroteMany = written
+  function wroteMany(madeTags: boolean): Promise<void> {
+    changedIds = null
+    return written(madeTags)
+  }
 
   async function create(
     input: TransactionCreateInput,
     newTags: readonly NewTagInput[] = [],
   ): Promise<Transaction> {
     const transaction = await getTransactionsRepository().create(input, newTags)
-    await written(newTags.length > 0)
+    await written(newTags.length > 0, transaction.id)
     return transaction
   }
 
@@ -83,18 +102,18 @@ export const useTransactionsStore = defineStore('transactions', () => {
     newTags: readonly NewTagInput[] = [],
   ): Promise<void> {
     await getTransactionsRepository().update(id, patch, newTags)
-    await written(newTags.length > 0)
+    await written(newTags.length > 0, id)
   }
 
   /** Soft-deletes the transaction; `restore` brings it back (Undo). */
   async function remove(id: UUID): Promise<void> {
     await getTransactionsRepository().softDelete(id)
-    await written(false)
+    await written(false, id)
   }
 
   async function restore(id: UUID): Promise<void> {
     await getTransactionsRepository().restore(id)
-    await written(false)
+    await written(false, id)
   }
 
   /**
@@ -108,7 +127,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     balance?: MoneyAmount,
   ): Promise<BalanceCorrection> {
     const correction = await getTransactionsRepository().convertIncomeToCorrection(id, balance)
-    await written(false)
+    await written(false, id)
     return correction
   }
 
@@ -144,6 +163,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   return {
     revision,
     markChanged,
+    takeChanged,
     wroteMany,
     find,
     spreadBudgetNames,
