@@ -2,9 +2,9 @@ import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepos
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ExchangeRate } from '@/db/types'
 import { addDays } from './dates'
-import { fileOf, type RateProvider } from './providers'
+import { fileOf, topLevel, type RateProvider } from './providers'
 import { LATEST_FILE } from './providers/rateFile'
-import { isBetter, isFinal, LOOKBACK_DAYS, resolveAtLevel, type Resolution } from './resolveRate'
+import { isBetter, isFinal, isSettledFallback, LOOKBACK_DAYS, resolveAtLevel, type Resolution } from './resolveRate'
 
 export interface RateServiceDeps {
   exchangeRates: ExchangeRatesRepository
@@ -175,9 +175,17 @@ export class RateService {
     b: string,
     fetch: boolean,
   ): Promise<boolean> {
-    const { appliedRates, providers, today } = this.deps
+    const { appliedRates, exchangeRates, providers, today } = this.deps
     const current = await appliedRates.find(date, a, b)
-    if (current && isFinal(current, today(), providers)) return false
+    if (current) {
+      // Only a settled fallback needs the library: has it a later top-level row?
+      const newestTop = isSettledFallback(current, today(), providers)
+        ? await exchangeRates.newestDateOf(
+            providers.filter((p) => p.priority === topLevel(providers)).map((p) => p.id),
+          )
+        : null
+      if (isFinal(current, today(), providers, newestTop)) return false
+    }
     const found = await this.resolve(date, a, b, fetch)
     if (found === null) {
       // Nothing now: keep what is there; record the gap only when there is nothing.

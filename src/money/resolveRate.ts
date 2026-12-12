@@ -109,19 +109,46 @@ export function resolveAtLevel(
 }
 
 /**
+ * Whether a row is a direct top-level rate of a settled day (before
+ * yesterday) that was taken from an earlier day: whether it is final then
+ * depends on what the library holds (`isFinal`).
+ */
+export function isSettledFallback(
+  row: AppliedRate,
+  today: string,
+  providers: readonly RateProvider[],
+): boolean {
+  return (
+    row.provider !== MANUAL_PROVIDER &&
+    row.rate !== null &&
+    row.via === null &&
+    levelOf(row.provider, providers) === topLevel(providers) &&
+    row.reference_date !== row.date &&
+    row.date < addDays(today, -1)
+  )
+}
+
+/**
  * Whether a stored row can no longer improve: a manual row, or a direct rate
- * from the top level that is either of its own day or for a day that has
- * settled (before yesterday — no fresher publication will arrive for it).
+ * from the top level that is of its own day, or a fallback for a settled day
+ * (before yesterday) once the library holds a top-level publication dated on
+ * or after it (`newestTopLevel`, the newest date of any top-level row, or
+ * null): the bank skipped that day. Without one, the day's own file may never
+ * have been fetched.
  */
 export function isFinal(
   row: AppliedRate,
   today: string,
   providers: readonly RateProvider[],
+  newestTopLevel: string | null,
 ): boolean {
   if (row.provider === MANUAL_PROVIDER) return true
   if (row.rate === null || row.via !== null) return false
   if (levelOf(row.provider, providers) !== topLevel(providers)) return false
-  return row.reference_date === row.date || row.date < addDays(today, -1)
+  if (row.reference_date === row.date) return true
+  return (
+    isSettledFallback(row, today, providers) && newestTopLevel !== null && newestTopLevel >= row.date
+  )
 }
 
 /**

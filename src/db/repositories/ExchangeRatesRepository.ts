@@ -129,6 +129,17 @@ export class ExchangeRatesRepository {
     return rows[0]?.newest ?? null
   }
 
+  /** The newest date any live row of one of `providerIds` has, or null when there are none. */
+  async newestDateOf(providerIds: readonly string[]): Promise<string | null> {
+    if (providerIds.length === 0) return null
+    const rows = await this.db.exec<{ newest: string | null }>(
+      `SELECT MAX(date) AS newest FROM exchange_rates
+       WHERE provider IN (${providerIds.map(() => '?').join(', ')}) AND deleted_at_utc IS NULL`,
+      [...providerIds],
+    )
+    return rows[0]?.newest ?? null
+  }
+
   async findRates(date: string, base_currency: string): Promise<ExchangeRate[]> {
     const rows = await this.db.exec<ExchangeRateRow>(
       'SELECT * FROM exchange_rates WHERE date = ? AND base_currency = ? AND deleted_at_utc IS NULL ORDER BY provider',

@@ -223,6 +223,47 @@ describe('RateService', () => {
     expect(agg.calls).toEqual([TODAY])
   })
 
+  it('RATES-04.8 asks again for a settled fallback day while the library has no later bank row', async () => {
+    await library.save(eur('bank', '2026-10-18', { USD: 2 }))
+    await service.ensure('2026-10-20', [['EUR', 'USD']])
+    expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.reference_date).toBe('2026-10-18')
+
+    bank.answers = { '2026-10-20': [eur('bank', '2026-10-20', { USD: 2.5 })] }
+    // A later session: the first one remembers it already asked for that file.
+    const later = new RateService({
+      exchangeRates: library,
+      appliedRates: applied,
+      providers: [bank, agg],
+      today: () => TODAY,
+    })
+    await later.ensure('2026-10-20', [['EUR', 'USD']])
+    expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({
+      rate: 2.5,
+      reference_date: '2026-10-20',
+    })
+  })
+
+  it('RATES-04.8 freezes a settled fallback day once the library has a later bank row', async () => {
+    await library.save(eur('bank', '2026-10-18', { USD: 2 }))
+    await library.save(eur('bank', '2026-10-23', { USD: 2.2 }))
+    await service.ensure('2026-10-20', [['EUR', 'USD']])
+    expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.reference_date).toBe('2026-10-18')
+
+    bank.answers = { '2026-10-20': [eur('bank', '2026-10-20', { USD: 2.5 })] }
+    // A later session: the first one remembers it already asked for that file.
+    const later = new RateService({
+      exchangeRates: library,
+      appliedRates: applied,
+      providers: [bank, agg],
+      today: () => TODAY,
+    })
+    await later.ensure('2026-10-20', [['EUR', 'USD']])
+    expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({
+      rate: 2,
+      reference_date: '2026-10-18',
+    })
+  })
+
   it('refresh fetches yesterday’s file to replace an older rate', async () => {
     await library.save(eur('bank', '2026-10-23', { USD: 2 }))
     await service.ensure('2026-10-24', [['EUR', 'USD']])
