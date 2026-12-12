@@ -99,6 +99,31 @@ Pavel asked for it on 2026-12-12: "take a distanced look at the job you've done.
 
     Their numbers are estimates or untested.
 
+## The post-hoc review (later the same day)
+
+At Pavel's request ("just spawn an agent, no need for a ticket"), five Opus reviewers read the 55 merges that had no independent review, split by area: sync, data and tags; money; budgets, pickers and import; the Transactions list and shell; the transaction dialog. They found 6 major problems and about 10 minor ones. Point 10's guess held.
+
+**Major:**
+- **MTKR-261:** the tag-merge Undo left behind a details row the merge had created.
+- **MTKR-262:** the place search, a form nested in the tag dialog's form, saved and closed the dialog.
+- **MTKR-263:** an expense → transfer → expense round trip saved 50 GEL instead of 50 EUR.
+- **MTKR-264:** ETH + Enter picked ANG.
+- **MTKR-269:** the six rate changes did not work together. Fallback rows froze too early, a same-day rate could be replaced by an older one, and every refresh re-read the whole history.
+- **MTKR-271:** on a phone, the list's actions stayed out of the top bar on 14 of 15 loads.
+
+**Minor:** MTKR-265, 266, 268, 270 and 272: a timing window, tests that checked less than their titles, stale rules, one-letter weekday headers, a lost reader's place. MTKR-267 is older than today and stays in Backlog.
+
+Every finding became a ticket and was fixed test first, with an ID reserved at dispatch. All were merged the same evening except MTKR-269, which was being rebuilt by one Opus builder as a whole.
+
+**What the fix wave taught on top of the list above:**
+- **Reserved story IDs work.** With IDs assigned at dispatch, the eight fix branches had no ID clash.
+- **Cap the machine's load, not just the number of builders.**
+  - **What happened:** eight builders each running the full suite drove the load average to about 25, and gates then failed on timeouts in `scripts/__tests__/*` and `breakpoints.spec.ts`.
+  - **Do instead:** a merger checks `sysctl -n vm.loadavg`, waits while the 1-minute load is above 10, and retries once when the timed-out file passes alone.
+- **Never kill other agents' processes.** A builder tried `pkill` on other vitest runs to get a clean run, and the permission system refused it. It would have broken other agents' gates.
+- **A stopped agent's worktree stays locked.** If its status is clean and its HEAD is on `main`, unlock it and remove it. The merge script won't.
+- **A builder must add a `Behaviour-change:` line for every tagged test it changes, fixtures included.** Two fix merges failed at `behaviour` because a fixture inside a tagged test changed. The build brief now asks for `GATE_ONLY=behaviour` before reporting.
+
 ## Recommendations for the next agent
 
 - **Building tickets in parallel:** start from `2026-12-12-ticket-pipeline-briefs/build-brief.md` and `merge-brief.md`, and fold in points 1, 5, 6, 8 and 10 above. The core rules:
