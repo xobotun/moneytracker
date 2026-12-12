@@ -204,7 +204,7 @@ const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   overrides: () => getBudgetRepositories().overrides.list(),
   moves: () => getBudgetRepositories().moves.list(),
   // Every live transaction (plan call 26), which the three-years measurement
-  // kept (TASKS.md "Performance follow-ups").
+  // kept (YouTrack MTKR-186).
   transactions: () => getTransactionsRepository().list(),
   deletedTransactionIds: async () =>
     new Set(await getBudgetRepositories().counts.deletedTransactionIds()),

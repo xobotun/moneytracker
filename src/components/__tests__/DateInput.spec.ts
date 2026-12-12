@@ -8,7 +8,7 @@ import { todayLocal } from '@/money/dates'
 import { formatShortDate } from '@/format/date'
 import DateInput from '../DateInput.vue'
 
-// A date typed as ISO 8601 (§6.6; TASKS "Known defects": PrimeVue's DatePicker rewrote its own
+// A date typed as ISO 8601 (§6.6; YouTrack MTKR-192: PrimeVue's DatePicker rewrote its own
 // field while "2026-10-15" was typed), or picked in a calendar.
 const NOT_A_DATE = 'Not a date: type it as 2026-10-24'
 

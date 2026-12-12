@@ -53,7 +53,7 @@ File names group the areas for people reading the folder (`budget-…`, `import-
 
 Prefix: ACCT
 Mined: 2026-12-09 at commit 00d1446, from the docs only; not yet checked against the app.
-Sources: docs/plans/2026-11-29-balance-corrections-design.md; TASKS.md "Balance corrections"; …
+Sources: docs/plans/2026-11-29-balance-corrections-design.md; MTKR-<n>; …
 
 ## ACCT-07 Correct a balance to what the wallet holds
 The user counts the cash in their wallet and types what is there, instead of working out the difference.
@@ -95,7 +95,7 @@ A validator reads these lines, so keep the shape exact.
 **Markers**
 - `[gap]`: the records don't say what happens in a case the story clearly meets. Describe the case in the rule and under Example, and don't invent the answer. Under Source, name where the records come closest.
 - `[conflict]`: two records disagree and the precedence below cannot order them: the same level, with no telling which is newer. A call that departs from Pavel's words, with no record that he accepted it, is also a conflict. Give both records briefly, each with its source, and don't pick one. When the precedence does order them, write the winner as the rule and name the record it overrides in Source ("overrides transactions-list-design §3"). A record that contradicts itself is a `[conflict]` too, quoting both of its places.
-- `[known defect]`: the records decide the behaviour, and a record also says the app does not do it yet (TASKS.md "Known defects", a postponed review finding, a defect that is still open). Write the decided behaviour as the rule, and add `Defect:` to Source, naming the record of the defect. A test of such a rule is expected to fail until the defect is fixed.
+- `[known defect]`: the records decide the behaviour, and a record also says the app does not do it yet (the MTKR issue of the defect, cited by its ID, a postponed review finding, a defect that is still open). Write the decided behaviour as the rule, and add `Defect:` to Source, naming the record of the defect. A test of such a rule is expected to fail until the defect is fixed.
 
 Every rule marked `[gap]`, `[conflict]` or `[known defect]` is listed under "Gaps and conflicts".
 
@@ -114,12 +114,12 @@ Every rule marked `[gap]`, `[conflict]` or `[known defect]` is listed under "Gap
 
 **Look and feel across pages is not a story.** One transaction row everywhere, how money is written, dialog anatomy, derived values drawn faint: these live in CLAUDE.md's UI rules and in the pattern inventory of the `ux-consistency-review` skill (`.claude/skills/ux-consistency-review/references/patterns.md`). A rule may refer to them ("drawn like the Transactions row") without restating them.
 
-**Scope.** The catalogue covers what is built. Decided behaviour that is not built yet (TASKS.md "To Do", designs marked as later) goes in one line under "Decided, not built yet".
+**Scope.** The catalogue covers what is built. Decided behaviour that is not built yet (an open MTKR issue, cited by its ID, designs marked as later) goes in one line under "Decided, not built yet".
 
-**Sources and which one wins.** When records disagree, the newer one wins, in this order of authority:
-1. **Pavel's own words:** quoted answers in the `-decisions` records, notes signed "Pavel, <date>" in any doc, TASKS.md or CLAUDE.md, and his answers to calls as the build records quote them. His newest word wins.
+**Sources and which one wins.** A `Source:` that names TASKS.md or REQUIREMENTS.md means the file at commit b6c994b, since both moved to YouTrack MTKR on 2026-12-12; new sources cite the MTKR issue by its ID. When records disagree, the newer one wins, in this order of authority:
+1. **Pavel's own words:** quoted answers in the `-decisions` records, notes signed "Pavel, <date>" in any doc, an MTKR issue or CLAUDE.md, and his answers to calls as the build records quote them. His newest word wins.
 2. **Calls and rulings made during builds:** the "Calls made" sections of plans, and the build records in `.superpowers/sdd/`. Those records are git-ignored and exist only in the main checkout: `/Users/pavel.maminov/work/playground/moneytracker/.superpowers/sdd/`, also from a worktree. They stand as made unless Pavel later answered otherwise. A call made after one of Pavel's answers that departs from it is a `[conflict]`, unless the record says he accepted it.
-3. **Records of what was built, newer than the design:** UX-fix records, dated amendments to a design, TASKS.md "Done" entries, and CLAUDE.md's rules that Pavel did not sign. Within this level the newer one wins; when you cannot tell which is newer, it is a `[conflict]`.
+3. **Records of what was built, newer than the design:** UX-fix records, dated amendments to a design, Done MTKR issues (cited by ID), and CLAUDE.md's rules that Pavel did not sign. Within this level the newer one wins; when you cannot tell which is newer, it is a `[conflict]`.
 4. **The design docs.**
 5. **Earlier decision rounds** that a later round, a design or a call replaced.
 

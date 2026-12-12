@@ -13,7 +13,7 @@ import { useCommittedText } from './useCommittedText'
 
 /**
  * A day, typed as ISO 8601 ("2026-10-15", also "2026-10-5") whatever the date setting, or picked
- * in a calendar. It replaces PrimeVue's DatePicker for typing (TASKS "Known defects": that one
+ * in a calendar. It replaces PrimeVue's DatePicker for typing (YouTrack MTKR-192: that one
  * rewrote its own field while an ISO date was typed): the text is a plain field, committed on
  * blur and on Enter (`useCommittedText`), so Enter's commit lands before the form reads what
  * refuses Save; `commit()` does it at once. The model is 'YYYY-MM-DD', null while the text is no

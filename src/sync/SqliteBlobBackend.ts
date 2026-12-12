@@ -14,7 +14,7 @@ import type { SyncMetadata } from './types'
  *  1. Put the new blob (no CAS — alone, it means nothing).
  *  2. Put the new sidecar with If-Match: <expected etag>. 412 = CAS miss.
  *
- * KNOWN HAZARD (postponed, see TASKS.md): the blob lives under a fixed key,
+ * KNOWN HAZARD (postponed, YouTrack MTKR-79): the blob lives under a fixed key,
  * so step 1 is not harmless. When step 2 loses the race, step 1 has already
  * overwritten the WINNER's blob, while the sidecar still describes the
  * winner. The loser's retry then downloads its own data, merges nothing and
