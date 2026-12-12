@@ -589,6 +589,9 @@ async function save() {
         const keep = async () => {
           // The copy takes the saved names to the new parent and is refused on a clash:
           // look before the first write, so a refusal saves nothing, the flag included.
+          // The store may be older than the repository (a sync landed since the dialog
+          // opened): read it again so the look is at what the repository will check.
+          await store.load()
           assertCopyNamesFree(tag, input, move.parent_id)
           await store.save(tag.id, { ...input, parent_id: parentNow })
           await budgets.keepHistory(move)

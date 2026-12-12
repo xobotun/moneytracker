@@ -304,6 +304,28 @@ describe('installSelectEscape: the other kinds of select', () => {
     await settle()
   }
 
+  it('APP-08.7 Escape after typing into an AutoComplete, before its search has shown the list, leaves the dialog open', async () => {
+    const w = await mountKind('autocomplete')
+    const field = input() as HTMLInputElement
+    field.value = 'O'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(expanded()).toBe('false') // the search delay has not run out
+    const event = pressEscape(field)
+    expect(event.defaultPrevented).toBe(true)
+    await settle()
+    expect(w.emitted('closed')).toBeUndefined()
+    // Once the search has settled, Escape works as on any select: list open closes it, then the dialog.
+    await new Promise((r) => setTimeout(r, 500))
+    await settle()
+    if (expanded() === 'true') {
+      pressEscape(field)
+      await settle()
+    }
+    pressEscape(field)
+    await settle()
+    expect(w.emitted('closed')).toHaveLength(1)
+  })
+
   for (const kind of KINDS) {
     it(`APP-08.5 Escape on a closed ${kind} closes its dialog`, async () => {
       const w = await mountKind(kind)
