@@ -460,6 +460,26 @@ describe('the journey helper', { timeout: 20_000 }, () => {
       }
     })
 
+    it('rowsUnder and click: an open overlay panel (DatePicker, Popover) does not hide the dialog under it', async () => {
+      j = await startJourney({ path: '/tags' })
+      const day = (label: string, row: string) =>
+        `<section data-day="${label}"><h3 data-day-header>${label}</h3><ul><li>${row}</li></ul></section>`
+      const host = document.createElement('div')
+      host.innerHTML =
+        `<div role="dialog">${day('Mon, 9 Nov', 'dialog row')}<button>Save it</button></div>` +
+        `<div role="dialog" class="p-datepicker-panel"><button>Pick</button></div>` +
+        `<div role="dialog" class="p-popover"><button>Pop</button></div>`
+      document.body.appendChild(host)
+      try {
+        expect(j.rowsUnder('Mon, 9 Nov')).toEqual(['dialog row'])
+        await expect(j.click('Save it')).resolves.toBeUndefined()
+        await expect(j.click('Pick')).resolves.toBeUndefined() // an overlay's own button is found first
+        await expect(j.click('Nowhere')).rejects.toThrow(/no button "Nowhere"/)
+      } finally {
+        host.remove()
+      }
+    })
+
     it('a second budgets journey in one file starts with its own budget repositories', async () => {
       const first = await startJourney({ path: '/tags' })
       const firstId = await seedFoodBudget(first)
