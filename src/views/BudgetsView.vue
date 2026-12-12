@@ -161,7 +161,7 @@ function hasPeriodInMonth(id: ShortId, date: string): boolean {
  * Where each budget stands on a date other than today (§10.1): counting then
  * (its settings in effect), not started yet (its first version is later), else
  * ended. Undefined while today shows: the page is then as it always was. The Calendar
- * counts a budget with a period in the month as running, so it gets a lane (GAUGE-14.9).
+ * counts a budget with a period in the month as running, so it gets a lane (GAUGE-14.14).
  */
 const onDate = computed<((b: Budget) => DateState) | undefined>(() => {
   if (showingToday.value) return undefined

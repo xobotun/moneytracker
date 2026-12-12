@@ -243,7 +243,7 @@ describe('BudgetsCalendar', () => {
     expect(calendar()!.querySelector('[data-piles]')).toBeNull()
   })
 
-  it('GAUGE-14.9 budgets with no period in the month and not counting on the date shown are counted in the lines below, not drawn', async () => {
+  it('GAUGE-14.14 budgets with no period in the month and not counting on the date shown are counted in the lines below, not drawn', async () => {
     await h.mount(BudgetsView, { path: '/budgets?date=2026-09-15' })
     expect(calendar()).not.toBeNull()
     expect(weeks()[0]).toBe('2026-08-31')
@@ -254,7 +254,7 @@ describe('BudgetsCalendar', () => {
     )
   })
 
-  it('GAUGE-14.9 a budget not counting on the date shown but with a period in the month gets a lane, not a line below', async () => {
+  it('GAUGE-14.14 a budget not counting on the date shown but with a period in the month gets a lane, not a line below', async () => {
     const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
     h.tick()
     // Starts on the 20th: on 15 Sep it does not count yet, but its first period lies in September.
