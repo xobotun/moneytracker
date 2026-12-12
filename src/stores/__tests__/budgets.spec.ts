@@ -2136,6 +2136,35 @@ describe('useBudgetsStore', () => {
       ).toEqual([['Weekly food', '2026-11-02', 0, 10]])
     })
 
+    it('BUDGET-05.9 a start moved earlier in a list of edits works on the edits before it, not on stored data (MTKR-189)', async () => {
+      const groceries = await inTop('Groceries', '2026-11-10')
+      const start = {
+        kind: 'start',
+        id: groceries,
+        from: '2026-11-01',
+        scope: 'from_this',
+      } as const
+      // Taken out of Top first: its place moved back to 1 Nov is then no place in Top, so no
+      // closed week of Weekly food loses money to it. Stored data still says Top.
+      const leaveTop: BudgetEdit = {
+        kind: 'arrange',
+        change: (a) => ({
+          groups: a.groups.map((g) => ({
+            ...g,
+            budget_ids: g.budget_ids.filter((id) => id !== groceries),
+          })),
+          ungrouped: [...a.ungrouped, groceries],
+        }),
+        scope: 'from_this',
+        period: nov(),
+        period_id: month,
+      }
+      expect(store.pastChangeOf(leaveTop)).toEqual([])
+      expect(store.pastChangeOf([leaveTop, start])).toEqual([])
+      // Alone, the start does keep money out of the closed week: the list is not empty for nothing.
+      expect(listed(store.pastChangeOf(start))).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+    })
+
     it("BUDGET-05.9 an ungrouped budget's start moved earlier lists nothing: its own periods do not count (row 11)", async () => {
       // Loose: weekly, ungrouped, carrying its leftover; it starts on Wednesday 28 Oct, so its
       // first week is cut short and closed, and the next closed week takes what it carries.
