@@ -143,6 +143,29 @@ describe('syncRefresh', () => {
     expect(warn).toHaveBeenCalledOnce()
   })
 
+  it('TXLIST-17.5 readAgainAfterSync still waits for the stores and logs them when the list refresh fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(useAccountsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockRejectedValue(new Error('formats boom'))
+    vi.spyOn(useTimeSettingsStore(), 'hydrate').mockResolvedValue()
+    let budgetsDone = false
+    const budgets = await import('@/stores/budgets')
+    vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockImplementation(async () => {
+      await drain()
+      budgetsDone = true
+    })
+    // The list's refresh fails (a chunk that did not load throws the same way).
+    vi.spyOn(useTransactionsStore(), 'markChanged').mockImplementation(() => {
+      throw new Error('chunk failed')
+    })
+
+    await expect(readAgainAfterSync()).resolves.toBeUndefined()
+
+    expect(budgetsDone).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(2) // the list refresh and the formats
+  })
+
   it('TXLIST-17.4 a merge announced in one tab reads again in another', async () => {
     const onMerge = vi.fn(async () => {})
     const stop = listenForMerges(onMerge)

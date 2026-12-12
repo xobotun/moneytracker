@@ -292,10 +292,18 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     const readAgain = async () => {
       const hadMerged = merged
       merged = false
+      // A tab hidden for good while the re-read runs (closed, reloaded) never reaches the
+      // announcement below: tell the others then, since the merge is in the shared database.
+      const tellOnLeaving = () => {
+        if (hadMerged) announceMerge()
+      }
+      window.addEventListener('pagehide', tellOnLeaving)
       try {
         await deps.afterSync?.()
       } catch (e) {
         console.warn('Could not reload after the sync.', e)
+      } finally {
+        window.removeEventListener('pagehide', tellOnLeaving)
       }
       // Every other open tab reads the merged rows again (TXLIST-17.4), told
       // only now: this tab's re-read, the budget counts it rewrites included,
