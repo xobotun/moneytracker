@@ -363,6 +363,35 @@ describe('RateService', () => {
       expect(bank.calls).toEqual([TODAY])
     })
 
+    it('RATES-08.7 a run that may download does not join the library-only run in flight for the same pair', async () => {
+      await library.save(eur('bank', '2026-10-19', { GBP: 1 }))
+      await library.save(eur('agg', '2026-10-19', { GBP: 1 }))
+      await applied.saveAuto({ date: '2026-10-20', x: 'EUR', y: 'USD', resolution: null })
+      bank.answers = { '2026-10-20': [eur('bank', '2026-10-20', { USD: 2 })] }
+
+      // Hold refresh's library-only run of the settled day inside its first read.
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      const find = applied.find.bind(applied)
+      let held = false
+      vi.spyOn(applied, 'find').mockImplementation(async (...args) => {
+        if (args[0] === '2026-10-20' && !held) {
+          held = true
+          await gate
+        }
+        return find(...args)
+      })
+      bank.calls.length = 0
+      const refreshing = svc.refresh()
+      await vi.waitFor(() => expect(held).toBe(true))
+      const ensuring = svc.ensure('2026-10-20', [['EUR', 'USD']])
+      release()
+      await Promise.all([refreshing, ensuring])
+
+      expect(bank.calls).toContain('2026-10-20')
+      expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({ rate: 2 })
+    })
+
     it('fetches nothing while offline: resolves from the library alone', async () => {
       online = false
       await library.save(eur('agg', '2026-10-23', { USD: 2 }))
