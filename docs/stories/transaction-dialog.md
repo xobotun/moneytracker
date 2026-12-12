@@ -353,6 +353,9 @@ Where: the transaction dialog's When field (phone and PC); which day and zone a 
 - **TXN-10.14** (data) A whole-hour offset is picked as "UTC−12" to "UTC+14" and stored as the IANA zone `Etc/GMT∓h`, whose sign IANA inverts ("UTC+3" is `Etc/GMT-3`; UTC itself is stored as `UTC`). Everywhere the app names it, it reads "UTC+3": the picker's list and its closed field ("UTC+3 time"), a list row's hover, the import's file list and its time hint, never "GMT-3".
   Example: a purchase on a train in "UTC+3" is stored with the zone `Etc/GMT-3` at +03:00 and opens again with "UTC+3 time" in its zone picker.
   Source: stories-build-design §8.2 ("Checked for `Etc/GMT-3`"); part 2 plan Review Focus 5; app (2026-12-11): `src/format/zoneName.ts:72` (`zoneName`), `:96` (`etcZoneOf`), `:82` (`zoneTitle`, the rows' hover).
+- **TXN-10.15** (screen) The calendar Button behind "Pick a date" says it is expanded (`aria-expanded`) only while the calendar is shown: it follows the popover's own opening and closing, not the click.
+  Example: a click that does not open the calendar (the popover refuses it, or its opening is still under way) leaves the Button reading "not expanded"; once the calendar shows it reads "expanded", and a pick or Escape sets it back.
+  Source: MTKR-240.
 
 ## TXN-11 Save, and be told what is missing
 The user presses Save and either the row is written or he is told, at the field, what is missing.
