@@ -551,6 +551,19 @@ describe('TransactionRow', () => {
     expect(small.classes()).toEqual(expect.arrayContaining(['min-w-28', 'shrink-0']))
   })
 
+  it('APP-06.7 a hidden running balance shows no "= " until it is revealed', async () => {
+    const balance = moneyAmount(118080, 2, 'KZT')
+    const eq = (w: VueWrapper) => w.find('[data-balance-line] .md\\:hidden[aria-hidden]').exists()
+    const w = row(txn(), { balance, viewAccountId: id('Kaspi') })
+    expect(eq(w)).toBe(true)
+    wrapper!.unmount()
+    useLayoutStore(pinia).hideAmounts = true
+    const hidden = row(txn(), { balance, viewAccountId: id('Kaspi') })
+    expect(eq(hidden)).toBe(false)
+    await hidden.find('[data-balance] button').trigger('click')
+    expect(eq(hidden)).toBe(true)
+  })
+
   it('hides every amount with Hide amounts on', () => {
     useLayoutStore(pinia).hideAmounts = true
     const balance = moneyAmount(118080, 2, 'KZT')

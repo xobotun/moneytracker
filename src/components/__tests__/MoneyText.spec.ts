@@ -140,10 +140,30 @@ describe('MoneyText', () => {
         return t
       }
       expect(text({ keepSign: true })).toBe('≥ −•••')
-      expect(text({})).toBe('≥ •••')
+      expect(text({})).toBe('•••')
       useLayoutStore(pinia).boundStyle = 'after-sign'
       expect(text({ keepSign: true })).toBe('−≥•••')
       expect(text({})).not.toContain('−')
+    })
+
+    it('APP-06.7 a hidden bound is the same mask whatever the sign or the relation', () => {
+      const html = (value: number, prefix: '≥' | '≤', style: (typeof BOUND_STYLES)[number]) => {
+        useLayoutStore(pinia).boundStyle = style
+        const w = mountWith(MoneyText, {
+          amount: { value, currency: 'EUR' },
+          prefix,
+          signed: true,
+        })
+        const out = w.html()
+        w.unmount()
+        return out
+      }
+      for (const style of BOUND_STYLES) {
+        const masks = new Set(
+          [50, -50, 123456].flatMap((v) => (['≥', '≤'] as const).map((p) => html(v, p, style))),
+        )
+        expect(masks.size).toBe(1)
+      }
     })
 
     it('shows the amount once the placeholder is pressed', async () => {

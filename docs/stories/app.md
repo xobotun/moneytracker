@@ -128,6 +128,9 @@ Where: Settings; the Transactions page's header; every page with amounts (phone 
 - **APP-06.6** (screen) With Hide amounts on, a hidden amount is a placeholder button labelled "Amount hidden, show it" for screen readers; nothing blurs the app-switcher preview.
   Example: With Hide amounts on, a screen reader on Accounts reads "Amount hidden, show it" instead of the figure.
   Source: ideas item 8 ("Edge cases: screenshots and the app switcher preview; screen readers (announce 'hidden')"). app (2026-12-10): `src/components/MoneyText.vue:80-82`.
+- **APP-06.7** (screen) A hidden amount gives no hint of its value: the mask is always "•••", a hidden ≥ or ≤ bound shows no relation (only ≈, which never flips) unless the sign is kept, and on the phone the "= " before a running balance shows only with the balance.
+  Example: a hidden Accounts total with a missing rate reads "•••" whether it is positive or negative; a hidden balance on a phone Transactions row has no "= " until pressed.
+  Source: MTKR-134.
 
 ## APP-07 Switch between light and dark
 The user wants the app to look right in the daylight and at night.

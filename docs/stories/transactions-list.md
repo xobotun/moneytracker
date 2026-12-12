@@ -401,7 +401,7 @@ Where: the Transactions page, the "From the import of …" chip (phone and PC)
 The user turns on Hide amounts in a public place and wants no figure on the page readable.
 Where: the Transactions page (phone and PC); the setting itself is APP's
 
-- **TXLIST-15.2** (screen) Hiding keeps the "−" and "+" signs, the colours, and a day header's sign and relation; on the phone the "= " before a hidden balance still shows that a balance exists.
+- **TXLIST-15.2** (screen) Hiding keeps the "−" and "+" signs, the colours, and a day header's sign and relation; on the phone the "= " before a balance shows only once the balance is shown (APP-06.7).
   Example: with Hide on, the day header still reads "−" with a blurred number, and the income stays green.
   Source: transactions-list-design §14 (Hide amounts; Refresh round 2 calls: `keepSign`; "Limits, left open"). See also APP-06.5.
 
@@ -449,7 +449,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - A date-range filter: not built, undecided (see TXLIST-09.12). Source: TASKS To Do "CRUD UI".
 - A tiny negative approximation that rounds to zero keeps its minus ("−0 sat", "−0.00€"), and a sub-unit approximation shows at most two decimals: left open. Source: transactions-list-design §14 ("Limits, left open").
 - A list of the iOS Safari behaviours (no native scroll anchoring: the Future bar's and density switch's hold; the page-up hold above a jump): unverified, checked in Chrome only. Source: transactions-list-design §14 ("Limits, left open"); TASKS To Do "CRUD UI".
-- The phone's "= " before a hidden balance shows that a balance exists, and a hidden Accounts total without its sign shows its flipped relation: noted, no decision. Source: transactions-list-design §14 ("Limits, left open").
 - The DatePickers' month names in the Day first and Month first orders come from PrimeVue's locale (English), not the browser's. Source: transactions-list-design §14 ("Limits, left open").
 - On the PC and with the nav at the bottom, a Filter-panel pick that makes the list shorter than the scroll offset closes the panel (the list then opens at the reader's day): a known limit. Source: TASKS Known defects / open decisions.
 - A group's header that wraps to three lines under Hide amounts could still cover part of a focused row action: the scroll margin is a fixed 3.5rem, not measured. Source: transactions-list-design §14 ("Limits, left open").
