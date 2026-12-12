@@ -1626,6 +1626,47 @@ describe('the budget engine', () => {
     })
     const OCT = ['2026-10-01', 300, 'Food']
 
+    it('PERIOD-13.7 an edit from this period on saved on the salary day, after a restart dated that day, survives the salary arriving', () => {
+      // Restart on 20 Nov (the salary's day), the edit saved on 20 Nov before the salary is entered, C waiting for 25 Nov.
+      const edit = chosen('2026-11-20', at(350), '2026-11-20')
+      const s = world({ versions: [A, edit, C], starts: [R('2026-11-20')] })
+      expect(inEffect(s)).toEqual([OCT, ['2026-11-20', 350, 'Food'], ['2026-12-25', 400, 'Food']])
+    })
+
+    it('PERIOD-13.7 a second restart on 23 Nov does not pull the payday change onto itself, written back or not', () => {
+      const edit = chosen('2026-11-20', at(350), '2026-11-20')
+      const s = world({ versions: [A, edit, C], starts: [R('2026-11-20'), R('2026-11-23')] })
+      expect(inEffect(s)).toEqual([OCT, ['2026-11-20', 350, 'Food'], ['2026-12-25', 400, 'Food']])
+      // A save writes C back on its own day, so that undoing the 23 Nov restart cannot land it on the edit.
+      expect(effectiveVersions(s, id('food')).map((v) => v.from)).toEqual([
+        '2026-10-01',
+        '2026-11-20',
+        '2026-11-25',
+      ])
+    })
+
+    it('PERIOD-13.7 a restart made after the payday gives the payday change its start: 10 Dec, or 23 Dec for a one-period restart on 23 Nov', () => {
+      const edit = chosen('2026-11-20', at(350), '2026-11-20')
+      const later = world({ versions: [A, edit, C], starts: [R('2026-11-20'), R('2026-12-10')] })
+      expect(inEffect(later)).toEqual([OCT, ['2026-11-20', 350, 'Food'], ['2026-12-10', 400, 'Food']])
+      const onePeriod = world({
+        versions: [A, edit, C],
+        starts: [R('2026-11-20'), periodStart('payday', null, '2026-11-23', 'one_period')],
+      })
+      expect(inEffect(onePeriod)).toEqual([OCT, ['2026-11-20', 350, 'Food'], ['2026-12-23', 400, 'Food']])
+    })
+
+    it('PERIOD-13.7 a restart on the payday itself gives the payday change that day', () => {
+      const edit = chosen('2026-11-20', at(350), '2026-11-20')
+      const s = world({ versions: [A, edit, C], starts: [R('2026-11-20'), R('2026-11-25')] })
+      expect(inEffect(s)).toEqual([OCT, ['2026-11-20', 350, 'Food'], ['2026-11-25', 400, 'Food']])
+    })
+
+    it('PERIOD-13.7 an edit whose restart was undone no longer holds the payday change off the salary day', () => {
+      const edit = chosen('2026-11-20', at(350), '2026-11-20')
+      expect(inEffect(world({ versions: [A, edit, C], starts: [] }))).toEqual([OCT, ['2026-11-20', 400, 'Food']])
+    })
+
     it('PERIOD-13.5 S5: this period only from the restart, C waiting and left unmarked', () => {
       const v = [A, chosen('2026-11-22', at(350), '2026-11-22'), C]
       expect(inEffect(world({ versions: v }))).toEqual([
