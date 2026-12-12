@@ -201,10 +201,10 @@ describe('PlaceField', () => {
 
     expect(place()!.value).toBe('Rewe Alexanderplatz')
     expect(place()!.closest(`.${DERIVED_CLASS}`)).not.toBeNull()
-    expect(place()!.closest('[title]')!.getAttribute('title')).toBe('from your position')
+    expect(place()!.closest('[title]')!.getAttribute('title')).toBe('from your position at Rewe Alexanderplatz')
     // A phone has no hover: the source is a faint line under the field, which it describes.
     const described = place()!.getAttribute('aria-describedby')!
-    expect(document.getElementById(described)!.textContent).toBe('from your position')
+    expect(document.getElementById(described)!.textContent).toBe('from your position at Rewe Alexanderplatz')
     expect(count(noPlaceHere(12))).toBe(0)
     wrapper!.unmount()
     document.body.innerHTML = ''
@@ -213,8 +213,8 @@ describe('PlaceField', () => {
     await mountLayout(DialogFieldsPc, expense(), atRewe, { ...ABROAD, nearby: [] })
     expect(place()!.value).toBe('Rewe Alexanderplatz')
     expect(place()!.closest(`.${DERIVED_CLASS}`)).not.toBeNull()
-    expect(place()!.closest('[title]')!.getAttribute('title')).toBe('from your position')
-    expect(count('from your position')).toBe(0)
+    expect(place()!.closest('[title]')!.getAttribute('title')).toBe('from your position at Rewe Alexanderplatz')
+    expect(count('from your position at Rewe Alexanderplatz')).toBe(0)
   })
 
   it('opens by itself with nearby chips when nothing matched', async () => {
@@ -274,7 +274,7 @@ describe('PlaceField', () => {
     expect(place()!.closest(`.${DERIVED_CLASS}`)).toBeNull()
     const merchant = input('transaction-merchant')
     expect(merchant.value).toBe('Stamba')
-    expect(merchant.closest('[title]')!.getAttribute('title')).toBe('from the place')
+    expect(merchant.closest('[title]')!.getAttribute('title')).toBe('from the place Stamba Café')
   })
 
   it("New place here types the merchant's name into the Place picker and offers Create", async () => {

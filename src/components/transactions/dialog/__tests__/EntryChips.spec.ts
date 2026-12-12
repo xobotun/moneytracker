@@ -103,7 +103,7 @@ describe('EntryChips', () => {
         text: 'Rewe Alexanderplatz',
         outlined: false,
         faint: true,
-        title: 'from your position',
+        title: 'from your position at Rewe Alexanderplatz',
       },
       { text: 'Journey', outlined: true, faint: false, title: null },
       { text: 'Tags', outlined: true, faint: false, title: null },

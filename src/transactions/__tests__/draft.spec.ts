@@ -774,18 +774,24 @@ describe('the transaction draft', () => {
     })
   })
 
+  it('TXN-14.9 names the place and the tag a derived place and merchant come from', () => {
+    const r = resolveDraft(newDraft('expense', OPENED), ctx({ matchedPlace: reweAlex.id }))
+    expect(r.place.source).toBe('from your position at Rewe Alexanderplatz')
+    expect(r.merchant.source).toBe('from the place Rewe Alexanderplatz')
+  })
+
   it('follows the place to the merchant and the merchant to its category', () => {
     const d = newDraft('expense', OPENED)
     const r = resolveDraft(d, ctx({ matchedPlace: reweAlex.id }))
     expect(r.place).toEqual({
       value: reweAlex.id,
       typed: false,
-      source: 'from your position',
+      source: 'from your position at Rewe Alexanderplatz',
     })
     expect(r.merchant).toEqual({
       value: rewe.id,
       typed: false,
-      source: 'from the place',
+      source: 'from the place Rewe Alexanderplatz',
     })
     expect(r.category).toEqual({
       value: groceries.id,
@@ -795,7 +801,7 @@ describe('the transaction draft', () => {
 
     const picked = resolveDraft(setTag(d, 'place', dmAlexa.id), ctx({ matchedPlace: reweAlex.id }))
     expect(picked.place).toEqual({ value: dmAlexa.id, typed: true, source: null })
-    expect(picked.merchant).toMatchObject({ value: dm.id, typed: false, source: 'from the place' })
+    expect(picked.merchant).toMatchObject({ value: dm.id, typed: false, source: 'from the place dm Alexa' })
     expect(picked.category).toMatchObject({ value: drugstore.id, source: "dm's default" })
 
     // Only a new expense takes the place from the position.

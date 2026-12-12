@@ -850,14 +850,14 @@ describe('DialogFieldsPhone', () => {
     mountFields(DialogFieldsPhone, newDraft('expense', OPENED))
 
     expect((wrapper!.find('#transaction-merchant').element as HTMLInputElement).value).toBe('Rewe')
-    expect(sourceOf('transaction-merchant')).toBe('from the place')
+    expect(sourceOf('transaction-merchant')).toBe('from the place Rewe Alexanderplatz')
     expect((wrapper!.find('#transaction-category').element as HTMLInputElement).value).toBe(
       'Groceries',
     )
     expect(sourceOf('transaction-category')).toBe("Rewe's default")
     // Faint, like the account line's "· last used"; the title stays for a mouse.
     expect(wrapper!.find('#transaction-category-source').classes()).toContain('text-gray-500')
-    expect(wrapper!.find('[title="from the place"]').exists()).toBe(true)
+    expect(wrapper!.find('[title="from the place Rewe Alexanderplatz"]').exists()).toBe(true)
   })
 
   it('no reset Buttons over values typed where derived ones were (Pavel, 2026-11-03)', async () => {
@@ -896,7 +896,7 @@ describe('DialogFieldsPhone', () => {
   it('the PC names the source in the title only', () => {
     mountFields(DialogFieldsPc, newDraft('expense', OPENED))
 
-    expect(wrapper!.find('[title="from the place"]').exists()).toBe(true)
+    expect(wrapper!.find('[title="from the place Rewe Alexanderplatz"]').exists()).toBe(true)
     expect(wrapper!.find('#transaction-merchant-source').exists()).toBe(false)
     expect(wrapper!.text()).not.toContain("Rewe's default")
   })

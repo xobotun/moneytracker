@@ -463,8 +463,8 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - **TXN-14.3** (screen) On the PC every field stays open, in this tab order: Amount, currency, Account, account amount, Merchant, Category, Date, Time, "No exact time", Place, Journey, Tags, Note; the pickers' dropdown buttons leave the tab order where the focus already lists the options.
   Example: from the amount, Tab reaches the currency, then Account, with no chip step in between.
   Source: UX16; design §12 (Pickers: Tab stops). app (2026-12-10): `src/components/transactions/dialog/WhenField.vue:200`, pinned by `TransactionDialog.spec.ts` › "tab order follows the form"; the "No exact time" checkbox is a stop the record does not list.
-- **TXN-14.4** (screen) On the phone a derived merchant or category names its source in a faint line under it ("from the place", "Rewe's default"); the PC names it on hover or focus. The price's currency names its source in its title only.
-  Example: the phone shows "from the place" under the faint Rewe.
+- **TXN-14.4** (screen) On the phone a derived merchant or category names its source in a faint line under it ("from the place Rewe Alexanderplatz", "Rewe's default"); the PC names it on hover or focus. The price's currency names its source in its title only.
+  Example: the phone shows "from the place Rewe Alexanderplatz" under the faint Rewe.
   Source: design §12 (Layout); CLAUDE.md "UI rules" (derived values look derived).
 - **TXN-14.5** (screen) Derived values in this dialog look faint, name their source, follow it until typed, and typing over one makes it typed; the dialog has no reset buttons except "Use the rate" (TXN-05.8).
   Example: the faint 2.00 € becomes normal text once typed over, and no ↺ button appears beside the typed value.
@@ -476,8 +476,11 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
   Example: the faint Rewe in Merchant shows 20% lighter, once, not twice as light; a derived journey's chips are faint too.
   Source: MTKR-237; CLAUDE.md "UI rules" (Derived values look derived).
 - **TXN-14.8** (screen) Each chip of a many-value picker (the #tags) carries a title that shows on hover: the source while the picker's value is derived, else its tag's own label.
-  Example: hovering the chip "trip" in Tags shows "trip"; hovering a derived journey's chip shows "from the place".
+  Example: hovering the chip "trip" in Tags shows "trip"; hovering a derived journey's chip shows "under way".
   Source: MTKR-238.
+- **TXN-14.9** (screen) A derived place or merchant names its real source, the tag it comes from, not a generic one: a place from the phone's position says "from your position at <place>", a merchant from the place says "from the place <place>" (the category's "<merchant>'s default" already named its tag).
+  Example: standing in Rewe Alexanderplatz, the faint place says "from your position at Rewe Alexanderplatz" and the faint merchant Rewe says "from the place Rewe Alexanderplatz".
+  Source: MTKR-209; design §12 "Limits found".
 
 ## Decided, not built yet
 
@@ -496,7 +499,6 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - Fit limits: at 1280 × 800 the PC form overflows by 11 px in the till case with a position and by 126 px at an unknown place after a refused Save; at 390 × 520 some states scroll. Named as left open. Source: design §12 "Limits found"; TASKS To Do follow-ups (Fit).
 - The account picker picks on Space, so its type-ahead stops at the first space: named as left open. Source: design §12 "Limits found".
 - Journey long names wrapping the join offer on the phone, and a fresh income's "+ Place" listing places before the nearby chips arrive: named as left open. Source: TASKS To Do follow-ups (Fit; Place and journey).
-- Whether derived values name the tag itself instead of the generic source ("from the place", "from your position"): named as left open. Source: TASKS To Do follow-ups (Amounts).
 - The nearby places' numbers, up to five within 500 m of a circle's edge (TXN-08.3): the design's own call, which Pavel never answered; it stands as made. Source: design §6.7 ("my call on the numbers").
 
 ## Gaps and conflicts
