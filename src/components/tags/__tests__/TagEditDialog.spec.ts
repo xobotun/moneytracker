@@ -1681,6 +1681,19 @@ describe('TagEditDialog', () => {
           ).toMatchObject({ parent_id: leisure.id, is_income: true })
         }
 
+        it('GAUGE-02.7 a clash that arrived after the dialog opened (a sync) still refuses Keep before the flag is written', async () => {
+          const w = await open('category', coffee)
+          await choose('tag-parent', 'Leisure')
+          switchEl().click()
+          await settle()
+          await save()
+          // The store, which the dialog read when it opened, does not know this row yet.
+          await tagsRepo.create({ kind: 'category', name: 'coffee', parent_id: leisure.id })
+          button('Keep history').click()
+          await settle()
+          await refusedAndUntouched(w)
+        })
+
         it('GAUGE-02.7 a sibling at the new parent with the name as a synonym refuses Keep, and nothing is saved', async () => {
           await tagsRepo.create({
             kind: 'category',

@@ -11,13 +11,31 @@
 //   - open list: the select closes its list as it does now, and a listener on the
 //     select's own element, one step after the select's handler, stops the key so
 //     the dialog stays.
+//   - an AutoComplete whose search has not run yet (typing starts a delay, 300 ms by
+//     default, before its list shows): Escape then means "close the list that is
+//     about to come", so it is swallowed and the dialog stays (APP-08.6).
 // A Popover also has role="dialog" but closes by its own rules: only a Dialog counts.
 
 const SELECT_KINDS = ['select', 'multiselect', 'autocomplete', 'treeselect']
 const SELECTOR = SELECT_KINDS.map((k) => `[data-pc-name="${k}"]`).join(',')
 
+/** How long after typing an AutoComplete counts as searching: its default delay (300 ms) and a margin. */
+const SEARCH_PENDING_MS = 400
+/** The AutoCompletes typed into a moment ago, whose search may not have shown its list yet. */
+const searching = new WeakSet<Element>()
+
+function onInput(event: Event): void {
+  if (!(event.target instanceof Element)) return
+  const select = event.target.closest('[data-pc-name="autocomplete"]')
+  if (!select) return
+  searching.add(select)
+  setTimeout(() => searching.delete(select), SEARCH_PENDING_MS)
+}
+
 /** Per document: how many installs have not been stopped yet. The listener stays until the last stop. */
 const live = new WeakMap<Document, number>()
+/** Per document: ends the typing listener (an abort, so the keydown listener's removal stays the one call). */
+const typing = new WeakMap<Document, AbortController>()
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' && event.code !== 'Escape') return
@@ -35,6 +53,7 @@ function onKeydown(event: KeyboardEvent): void {
   }
   event.stopPropagation()
   event.preventDefault()
+  if (searching.has(select)) return
   const doc = event.target.ownerDocument
   doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
 }
@@ -46,7 +65,12 @@ function onKeydown(event: KeyboardEvent): void {
  */
 export function installSelectEscape(doc: Document = document): () => void {
   const count = live.get(doc) ?? 0
-  if (count === 0) doc.addEventListener('keydown', onKeydown, true)
+  if (count === 0) {
+    doc.addEventListener('keydown', onKeydown, true)
+    const controller = new AbortController()
+    typing.set(doc, controller)
+    doc.addEventListener('input', onInput, { capture: true, signal: controller.signal })
+  }
   live.set(doc, count + 1)
   let active = true
   return () => {
@@ -59,5 +83,7 @@ export function installSelectEscape(doc: Document = document): () => void {
     }
     live.delete(doc)
     doc.removeEventListener('keydown', onKeydown, true)
+    typing.get(doc)?.abort()
+    typing.delete(doc)
   }
 }
