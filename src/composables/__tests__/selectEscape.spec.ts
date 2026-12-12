@@ -304,7 +304,7 @@ describe('installSelectEscape: the other kinds of select', () => {
     await settle()
   }
 
-  it('APP-08.6 Escape after typing into an AutoComplete, before its search has shown the list, leaves the dialog open', async () => {
+  it('APP-08.7 Escape after typing into an AutoComplete, before its search has shown the list, leaves the dialog open', async () => {
     const w = await mountKind('autocomplete')
     const field = input() as HTMLInputElement
     field.value = 'O'

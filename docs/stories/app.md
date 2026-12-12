@@ -168,7 +168,7 @@ Where: every page and dialog (phone and PC)
 - **APP-08.6** (screen) A select is named by its visible label, not by the value it shows: a screen reader on the select reads "Kind", not "Calendar month".
   Example: on the period dialog, the select under "Kind" is announced as "Kind" whichever period kind is picked.
   Source: MTKR-198 (TASKS "Known defects / open decisions", budgets browser pass P7); every `<Select>` carries `aria-labelledby` (the label's id) or `aria-label`, checked over `src/` by `src/components/__tests__/selectNames.spec.ts`; a `<label for>` names nothing, since PrimeVue's combobox is a span.
-- **APP-08.6** (screen) Escape pressed in an AutoComplete of a dialog right after typing, before its search has shown the list, closes nothing: the dialog stays. Once the search has settled, Escape works as APP-08.5 says.
+- **APP-08.7** (screen) Escape pressed in an AutoComplete of a dialog right after typing, before its search has shown the list, closes nothing: the dialog stays. Once the search has settled, Escape works as APP-08.5 says.
   Example: in the tag dialog the user types "Cof" into a search-as-you-type field and presses Escape within a third of a second: the dialog stays open; a second Escape, with no list, closes it (or asks "Discard your changes?").
   Source: MTKR-222; `src/composables/selectEscape.ts` (the typing listener, 400 ms window).
 

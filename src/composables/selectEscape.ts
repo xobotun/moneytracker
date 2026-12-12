@@ -13,7 +13,7 @@
 //     the dialog stays.
 //   - an AutoComplete whose search has not run yet (typing starts a delay, 300 ms by
 //     default, before its list shows): Escape then means "close the list that is
-//     about to come", so it is swallowed and the dialog stays (APP-08.6).
+//     about to come", so it is swallowed and the dialog stays (APP-08.7).
 // A Popover also has role="dialog" but closes by its own rules: only a Dialog counts.
 
 const SELECT_KINDS = ['select', 'multiselect', 'autocomplete', 'treeselect']
