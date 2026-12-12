@@ -3,6 +3,7 @@ import {
   computed,
   nextTick,
   onBeforeUnmount,
+  onMounted,
   ref,
   useTemplateRef,
   watch,
@@ -296,13 +297,13 @@ function backToToday(event: Event) {
  */
 /** The top bar's actions slot, read after the layout flips (it is not there on a PC). */
 const actionsTarget = ref<HTMLElement | null>(null)
-watch(
-  () => bar.inBar.value,
-  (inBar) => {
-    actionsTarget.value = inBar ? document.getElementById(PAGE_ACTIONS_ID) : null
-  },
-  { immediate: true, flush: 'post' },
-)
+function lookUpActionsTarget() {
+  actionsTarget.value = bar.inBar.value ? document.getElementById(PAGE_ACTIONS_ID) : null
+}
+watch(() => bar.inBar.value, lookUpActionsTarget, { immediate: true, flush: 'post' })
+// On a first render (a reload) the immediate run above happens while the app is not yet in the
+// document, so it finds no slot; look again once mounted (MTKR-271).
+onMounted(lookUpActionsTarget)
 
 const selectedAccount = computed(() => {
   const id = statementAccountId(props.state)
