@@ -132,12 +132,12 @@ const PHONE_CLASSES = [
  * From `md` up the dialog hangs from a fixed top instead of being centred: a centred dialog moves
  * every field whenever its height changes (the journey offer going, a split part added, the Place
  * field opening), so here it grows and shrinks at the bottom only (UX12: fields never move under
- * the user). As tall as PrimeVue's centred one may be (90%), its fields scrolling inside beyond
- * that. The mask's alignment is an inline style, hence the `!`.
+ * the user). 2vh down and at most 96vh tall (MTKR-204: at 1280 × 800 the form needs about 730 px,
+ * more than the 90vh it had), its fields scrolling inside beyond that. The mask's alignment is an inline style, hence the `!`.
  */
 const PC_TOP = {
   mask: 'md:items-start!',
-  root: 'md:mt-[5vh]! md:max-h-[90vh]!',
+  root: 'md:mt-[2vh]! md:max-h-[96vh]!',
 }
 /** Tighter edges on the phone (2a), so the till case fits above the number pad at 520 px. */
 const PHONE_PADDING = {

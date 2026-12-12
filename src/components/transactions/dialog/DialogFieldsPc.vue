@@ -137,7 +137,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
 </script>
 
 <template>
-  <div class="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3">
+  <div class="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
     <!-- Amount and its currency (a transfer's amounts are in their accounts' currencies). -->
     <label :for="INPUT_IDS.amount" :class="LABEL">Amount</label>
     <div class="flex min-w-0 flex-col gap-1">

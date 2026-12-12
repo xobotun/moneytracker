@@ -491,6 +491,18 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
   Example: standing in Rewe Alexanderplatz, the faint place says "from your position at Rewe Alexanderplatz" and the faint merchant Rewe says "from the place Rewe Alexanderplatz".
   Source: MTKR-209; design §12 "Limits found".
 
+- **TXN-14.10** (screen) On the PC the dialog hangs 2vh from the top and is at most 96vh tall, its rows 0.5 rem apart, so at 1280 x 800 the till case and a refused Save show every field without the form scrolling; Save stays pinned.
+  Example: at 1280 x 800 a new expense with no place, after a refused Save, shows Amount to Note and the reason line with no scrollbar.
+  Source: MTKR-204; design §12 "Limits found".
+
+- **TXN-14.11** (screen) The offer to join a journey stays one line at any name length: the name is cut with an ellipsis (whole in the line's title), "is under way." and both buttons keep their width, and below `md` the question "Join it on this device?" gives way, the Join button naming what it joins.
+  Example: on a phone, "A very long journey name tha… is under way.", Not now, Join, on one line.
+  Source: MTKR-205; design §12 "Limits found".
+
+- **TXN-14.12** (screen) A derived account's source ("· last used") never drops for a long name: the name is cut with an ellipsis first, on the PC and on the phone.
+  Example: an account named "Joint household account with a very long name" shows "Joint household acc… · last used".
+  Source: MTKR-205; design §12 "Limits found".
+
 ## Decided, not built yet
 
 - The budgets a transaction touches and what is left, shown in the dialog (per device: one budget touched, always shown; several, those past the threshold, fullest first; or all; or none). Source: TASKS To Do "Phase 2, around the app".
@@ -504,8 +516,8 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 ## Declined or undecided
 
 - Receipts as several amounts per category, fractional splits and a "for whom" field: not built, no decision either way. Source: design §2 (non-goals); category-vs-tag-decisions §4.
-- Fit limits: at 1280 × 800 the PC form overflows by 11 px in the till case with a position and by 126 px at an unknown place after a refused Save; at 390 × 520 some states scroll. Named as left open. Source: design §12 "Limits found"; TASKS To Do follow-ups (Fit).
-- Journey long names wrapping the join offer on the phone, and a fresh income's "+ Place" listing places before the nearby chips arrive: named as left open. Source: TASKS To Do follow-ups (Fit; Place and journey).
+- Fit limits: at 390 × 520 some states scroll (an edit with two amounts, the open Place field); the PC's fit at 1280 × 800 is TXN-14.10. Named as left open. Source: design §12 "Limits found"; TASKS To Do follow-ups (Fit).
+- A fresh income's "+ Place" listing places before the nearby chips arrive: named as left open. Source: TASKS To Do follow-ups (Fit; Place and journey).
 - The nearby places' numbers, up to five within 500 m of a circle's edge (TXN-08.3): the design's own call, which Pavel never answered; it stands as made. Source: design §6.7 ("my call on the numbers").
 
 ## Gaps and conflicts

@@ -1609,16 +1609,18 @@ describe('TransactionDialog on the PC', () => {
     expect(dialog.value!.hasChanges).toBe(false)
   })
 
-  it('hangs from a fixed top from md up, so its fields stay put as it grows or shrinks', async () => {
+  it('TXN-14.10 hangs from a fixed top from md up, so its fields stay put as it grows or shrinks', async () => {
     await openNew()
-    // The mask aligns it to the top (over PrimeVue's inline centring), 5vh down, at most 90vh
-    // tall; below md the phone's full-screen classes rule, as before.
+    // The mask aligns it to the top (over PrimeVue's inline centring), 2vh down, at most 96vh
+    // tall so the till case and a refused Save fit at 1280 × 800 (MTKR-204); below md the
+    // phone's full-screen classes rule, as before. The PC grid's rows are 0.5rem apart.
+    expect(document.querySelector('form > div.grid')!.className).toContain('gap-y-2')
     const mask = dialogEl().closest('.p-dialog-mask')!
     expect(mask.className.split(' ')).toContain('md:items-start!')
     expect(dialogEl().className.split(' ')).toEqual(
       expect.arrayContaining([
-        'md:mt-[5vh]!',
-        'md:max-h-[90vh]!',
+        'md:mt-[2vh]!',
+        'md:max-h-[96vh]!',
         'max-md:m-0!',
         'max-md:top-[var(--vv-top,0px)]!',
       ]),
