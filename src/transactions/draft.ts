@@ -528,15 +528,20 @@ function accountCurrency(id: ShortId | null, ctx: DraftContext): string | null {
   return id === null ? null : (ctx.accountsById.get(id)?.balance.currency ?? null)
 }
 
-/** A live, unarchived tag of `kind` (a merged one: the tag it went into), offered with `source`. */
+/**
+ * A live, unarchived tag of `kind` (a merged one: the tag it went into), offered with `source`
+ * (a text, or the text worded from the tag offered, so a source names the real tag).
+ */
 function tagOffer(
   id: ShortId | null,
   kind: TagKind,
   ctx: DraftContext,
-  source: string,
+  source: string | ((tag: Tag) => string),
 ): Derived<ShortId | null> {
   const tag = liveTag(id, ctx.tagsById)
-  return tag && tag.kind === kind && tag.archived_at_utc === null ? { value: tag.id, source } : null
+  return tag && tag.kind === kind && tag.archived_at_utc === null
+    ? { value: tag.id, source: typeof source === 'string' ? source : source(tag) }
+    : null
 }
 
 /**
@@ -617,7 +622,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     derive,
     d.place,
     derive && kind === 'expense'
-      ? tagOffer(ctx.matchedPlace, 'location', ctx, 'from your position')
+      ? tagOffer(ctx.matchedPlace, 'location', ctx, (tag) => `from your position at ${tag.name}`)
       : null,
     null,
   )
@@ -626,7 +631,14 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   const merchant = shown(
     derive,
     d.merchant,
-    derive ? tagOffer(placeMerchant, 'merchant', ctx, 'from the place') : null,
+    derive
+      ? tagOffer(
+          placeMerchant,
+          'merchant',
+          ctx,
+          () => `from the place ${ctx.tagsById.get(place.value!)?.name ?? ''}`.trimEnd(),
+        )
+      : null,
     null,
   )
   const merchantTag = merchant.value === null ? undefined : ctx.tagsById.get(merchant.value)
