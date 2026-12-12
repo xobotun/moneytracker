@@ -163,6 +163,19 @@ describe('pickerOptions with a blank query, in tree order', () => {
     expect(shown(options)).toEqual(['Food › Groceries', 'Food › Groceries › Bread'])
     expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 1])
   })
+
+  it('TXN-07.12 lifts a grandchild of an excluded parent exactly one level, to its grandparent', () => {
+    const tags = [
+      tag('bills', { name: 'Bills' }),
+      tag('food', { name: 'Food' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+      tag('bread', { name: 'Bread', parent_id: asShortId('groceries') }),
+      tag('zoo', { name: 'Zoo' }),
+    ]
+    const options = pickerOptions(tags, 'category', '', none, [], new Set([asShortId('groceries')]))
+    expect(shown(options)).toEqual(['Bills', 'Food', 'Food › Groceries › Bread', 'Zoo'])
+    expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 0, 1, 0])
+  })
 })
 
 describe('heldPickerOption', () => {

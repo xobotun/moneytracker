@@ -243,7 +243,7 @@ describe('BudgetsCalendar', () => {
     expect(calendar()!.querySelector('[data-piles]')).toBeNull()
   })
 
-  it('GAUGE-14.14 budgets with no period in the month and not counting on the date shown are counted in the lines below, not drawn', async () => {
+  it('GAUGE-14.15 budgets with no period in the month and not counting on the date shown are counted in the lines below, not drawn', async () => {
     await h.mount(BudgetsView, { path: '/budgets?date=2026-09-15' })
     expect(calendar()).not.toBeNull()
     expect(weeks()[0]).toBe('2026-08-31')
@@ -254,7 +254,7 @@ describe('BudgetsCalendar', () => {
     )
   })
 
-  it('GAUGE-14.14 a budget not counting on the date shown but with a period in the month gets a lane, not a line below', async () => {
+  it('GAUGE-14.15 a budget not counting on the date shown but with a period in the month gets a lane, not a line below', async () => {
     const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
     h.tick()
     // Starts on the 20th: on 15 Sep it does not count yet, but its first period lies in September.
@@ -274,6 +274,59 @@ describe('BudgetsCalendar', () => {
     expect(pageText()).toContain(
       `3 budgets start after ${formatShortDate('2026-09-15', '2026-11-14')}`,
     )
+  })
+
+  it('GAUGE-14.15 the lane sits in the budget\'s group as on the date shown: under "No group" when not grouped yet then', async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const gym = await h.store.createBudget(
+      { name: 'Gym', colour: null, icon: null },
+      { ...food },
+      '2026-09-20',
+    )
+    h.tick()
+    // Gym joins Household on 25 Sep only; on 15 Sep it has no group yet.
+    await h.repos.groups.replaceArrangements([
+      {
+        from: '2026-09-25',
+        value: {
+          groups: [
+            {
+              group_id: h.ids.household,
+              inside: 'shared',
+              below: { kind: 'shared' },
+              budget_ids: [gym.id],
+            },
+          ],
+          ungrouped: [],
+        },
+      },
+    ])
+    await h.store.load()
+    await h.mount(BudgetsView, { path: '/budgets?date=2026-09-15' })
+    const cells = () =>
+      new Set([...document.querySelectorAll('[data-group-cell]')].map((c) => text(c)))
+    const lanes = () =>
+      new Set([...document.querySelectorAll('[data-lane-name]')].map((n) => text(n)))
+    expect(lanes()).toEqual(new Set(['Gym']))
+    expect(cells()).toEqual(new Set(['No group']))
+    await h.mount(BudgetsView, { path: '/budgets?date=2026-09-26' })
+    expect(cells()).toEqual(new Set(['Household']))
+  })
+
+  it('GAUGE-14.15 an archived budget gets no lane, even with a period in the month shown', async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const gym = await h.store.createBudget(
+      { name: 'Gym', colour: null, icon: null },
+      { ...food },
+      '2026-09-20',
+    )
+    h.tick()
+    await h.store.archive(gym.id, 'stop_today', null)
+    await h.mount(BudgetsView, { path: '/budgets?date=2026-09-15' })
+    expect(calendar()).not.toBeNull()
+    expect(document.querySelectorAll('[data-lane-name]')).toHaveLength(0)
   })
 
   it('a period on an expected payday looks derived', async () => {
