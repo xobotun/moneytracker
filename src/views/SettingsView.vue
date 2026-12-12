@@ -12,6 +12,7 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
+import DatabaseExportSetting from '@/components/DatabaseExportSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { zoneName } from '@/format/zoneName'
@@ -456,6 +457,7 @@ async function onValidateS3(): Promise<void> {
           it triggers one harmless re-merge on the next sync.
         </p>
       </div>
+      <DatabaseExportSetting class="mt-4" />
 
       <Divider align="left" type="solid">
         <b>Sync status</b>
