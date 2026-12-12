@@ -44,3 +44,27 @@ export function firstRowEndingBelow(list: HTMLElement, y: number): HTMLElement |
   }
   return null
 }
+
+/** A row to keep on screen: its transaction, and how far its top lies below the scroller's top. */
+export interface HeldRow {
+  id: string
+  offset: number
+}
+
+/**
+ * Where the list comes into view, as a viewport y: below the pinned area and
+ * below the day header stuck under it (a day's header sticks while its rows
+ * scroll under it; one pushed out by the next day still covers a part). The
+ * headers come in order: after the first one clear of the pinned area, none is
+ * stuck. A px of slack: the headers stick at the pinned area's whole-px height.
+ */
+export function listShowsFrom(area: HTMLElement, list: HTMLElement): number {
+  const pinnedBottom = area.getBoundingClientRect().bottom
+  let y = pinnedBottom
+  for (const header of list.querySelectorAll('[data-day-header]')) {
+    const box = header.getBoundingClientRect()
+    if (box.top > pinnedBottom + 1) break
+    y = Math.max(y, box.bottom)
+  }
+  return y
+}

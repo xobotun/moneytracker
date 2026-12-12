@@ -66,7 +66,14 @@ import { useToday } from '@/composables/useToday'
 import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
 import { useDayHeaderHeight } from './useDayHeaderHeight'
-import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
+import {
+  anchorOffset,
+  firstRowEndingBelow,
+  listShowsFrom,
+  restoreAnchor,
+  type HeldRow,
+} from './scrollAnchor'
+import { saveHeld, useScrollHold } from './useScrollHold'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 import { holdStartupWork } from '@/startupWork'
 
@@ -396,6 +403,17 @@ onMounted(async () => {
 const daysList = useTemplateRef<HTMLElement>('daysList')
 // The one pinned area: title, toolbar, chips. It stays at the top while the list scrolls.
 const pinned = useTemplateRef<HTMLElement>('pinned')
+// Holding a row where it is on screen while the rows around it change (useScrollHold.ts).
+const {
+  rowInView,
+  firstRowInView,
+  topRow,
+  holdRow,
+  sectionOf,
+  rowIdsShown,
+  previousRowId,
+  stayedInPlace,
+} = useScrollHold({ pinned: () => pinned.value, daysList: () => daysList.value })
 // The page's height as the Filter panel opened, kept while it is open (MTKR-196): a pick may
 // make the list shorter than the scroll offset, and the browser's clamp of the scroll would
 // close the panel (PrimeVue closes a popover whenever its button's scroller scrolls).
@@ -445,12 +463,6 @@ function openAtToday() {
 
 /** Whether a list at today has days above its first day up to today: the Later rows unfolded. */
 const todayHasAbove = () => layout.transactionsLaterOpen && showsFuture.value
-
-/** The section of `day`; null with none. */
-const sectionOf = (day: string | undefined) =>
-  day === undefined
-    ? null
-    : (daysList.value?.querySelector<HTMLElement>(`section[data-day="${day}"]`) ?? null)
 
 /**
  * Whether the list sits exactly where a list opened at today puts it: at the page's top, or with
@@ -522,11 +534,6 @@ function placeList(day: string | undefined, above: boolean) {
  */
 let filterPanelOpen = false
 let openPending = false
-/** A row to keep on screen: its transaction, and how far its top lies below the scroller's top. */
-interface HeldRow {
-  id: string
-  offset: number
-}
 /** The row a density switch made in the open Filter panel holds in place once it closes. */
 let heldForPanel: HeldRow | null = null
 function openIfReady() {
@@ -563,7 +570,9 @@ function onFilterPanel(open: boolean) {
   unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
   unanchored?.addEventListener('scroll', onPanelScroll)
-  heldHeight.value = open ? (pinned.value?.closest('[data-transactions-page]')?.getBoundingClientRect().height ?? null) : null
+  heldHeight.value = open
+    ? (pinned.value?.closest('[data-transactions-page]')?.getBoundingClientRect().height ?? null)
+    : null
   if (open) {
     panelPlace = readerPlace()
     return
@@ -720,60 +729,6 @@ async function loadNewer() {
 
 // --- Row density (per device, see the layout store) ---
 
-/**
- * Where the list comes into view, as a viewport y: below the pinned area and
- * below the day header stuck under it (a day's header sticks while its rows
- * scroll under it; one pushed out by the next day still covers a part). The
- * headers come in order: after the first one clear of the pinned area, none is
- * stuck. A px of slack: the headers stick at the pinned area's whole-px height.
- */
-function listShowsFrom(area: HTMLElement, list: HTMLElement): number {
-  const pinnedBottom = area.getBoundingClientRect().bottom
-  let y = pinnedBottom
-  for (const header of list.querySelectorAll('[data-day-header]')) {
-    const box = header.getBoundingClientRect()
-    if (box.top > pinnedBottom + 1) break
-    y = Math.max(y, box.bottom)
-  }
-  return y
-}
-
-/** The row `find` picks against where the list comes into view (`listShowsFrom`). Null with no rows. */
-function rowInView(find: (list: HTMLElement, y: number) => HTMLElement | null): HTMLElement | null {
-  const area = pinned.value
-  const list = daysList.value
-  return area && list ? find(list, listShowsFrom(area, list)) : null
-}
-
-/** The row the reader sees first: the first to start in view. Null with no rows. */
-function firstRowInView(): HTMLElement | null {
-  return rowInView(firstRowBelow)
-}
-
-/**
- * The row the reader sees first — passing over `skip`, a row being saved — and how far below the
- * scroller's top it lies. Null with no rows.
- */
-function topRow(skip: string | null = null): HeldRow | null {
-  const main = pinned.value?.closest('main')
-  const row = rowInView((list, y) => firstRowBelow(list, y, skip))
-  const id = row?.dataset.id
-  return main && row && id ? { id, offset: anchorOffset(main, row) } : null
-}
-
-/**
- * Puts the row back where it was on screen once the rows have re-rendered —
- * also when a switch and the Filter panel's closing land in one render (on the
- * PC a click on the toolbar's switch closes the open panel). A row no longer
- * listed is let go.
- */
-async function holdRow({ id, offset }: HeldRow) {
-  await nextTick()
-  const main = pinned.value?.closest('main')
-  const row = daysList.value?.querySelector(`li[data-id="${id}"]`)
-  if (main && row) restoreAnchor(main, row, offset)
-}
-
 const actionError = ref<string | null>(null)
 /**
  * Switches the rows between full and compact with the row the reader sees
@@ -794,16 +749,9 @@ async function setDensity(style: TransactionRowStyle) {
     else await holdRow(held)
   }
   actionError.value = null
-  // A failure comes back as a value: the rows change, and the row is held, before the save settles.
-  const failed = layout.setTransactionRows(style).then(
-    () => null,
-    (e: unknown) => e as Error,
-  )
-  await hold()
-  const error = await failed
-  if (!error) return
-  await hold()
-  actionError.value = `Could not keep the row style on this device. ${error.message}`
+  await saveHeld(layout.setTransactionRows(style), hold, (error) => {
+    actionError.value = `Could not keep the row style on this device. ${error.message}`
+  })
 }
 
 async function setHideAmounts(on: boolean) {
@@ -839,18 +787,11 @@ async function toggleLater(event: MouseEvent) {
   }
   const open = !layout.transactionsLaterOpen
   actionError.value = null
-  // A failure comes back as a value: the rows change, and the bar is held, before the save settles.
-  const failed = layout.setTransactionsLaterOpen(open).then(
-    () => null,
-    (e: unknown) => e as Error,
-  )
-  await holdBar()
-  const error = await failed
-  if (!error) return
   // The rows as they were: the bar where it was. Then the message, with no hold after
   // it — holding the bar would scroll the message up under the pinned area.
-  await holdBar()
-  actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
+  await saveHeld(layout.setTransactionsLaterOpen(open), holdBar, (error) => {
+    actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
+  })
 }
 
 // --- The transaction dialog, kept in the URL (design §4): opened from Add, N and the rows ---
@@ -927,27 +868,6 @@ async function refreshInPlace(editing: UUID | null) {
   if (before) revealNewRow(before, editing)
 }
 
-/** The ids of the rows in the list, as it is drawn now. */
-function rowIdsShown(): Set<string> {
-  const ids = new Set<string>()
-  for (const row of daysList.value?.querySelectorAll<HTMLElement>('li[data-id]') ?? []) {
-    if (row.dataset.id) ids.add(row.dataset.id)
-  }
-  return ids
-}
-
-/** The id of the row listed before row `id`: null for the first, undefined when `id` is not listed. */
-function previousRowId(id: string): string | null | undefined {
-  const rows = [...(daysList.value?.querySelectorAll<HTMLElement>('li[data-id]') ?? [])]
-  const at = rows.findIndex((r) => r.dataset.id === id)
-  return at < 0 ? undefined : (rows[at - 1]?.dataset.id ?? null)
-}
-
-/** Whether the row read first before a save, if it was the one saved, is listed after the same row as before. */
-function stayedInPlace(edited: (HeldRow & { prev: string | null | undefined }) | null): boolean {
-  return edited !== null && previousRowId(edited.id) === edited.prev
-}
-
 /**
  * Whether the reader is near today's position: the first row of the first day up to today still
  * shows, at least partly, below the pinned area. Further down, a row saved for today lies far
@@ -957,7 +877,12 @@ function todaysFirstRowInView(): boolean {
   const area = pinned.value
   const list = daysList.value
   const first = sectionOf(pastEntries.value[0]?.day)?.querySelector('li[data-id]')
-  return !!(area && list && first && first.getBoundingClientRect().bottom > listShowsFrom(area, list))
+  return !!(
+    area &&
+    list &&
+    first &&
+    first.getBoundingClientRect().bottom > listShowsFrom(area, list)
+  )
 }
 
 /**
@@ -1066,7 +991,8 @@ async function dropRestoredUndos(): Promise<void> {
           ? await getBalanceCorrectionsRepository().findById(entry.id)
           : await getTransactionsRepository().findById(entry.id)
       // Still the same entry: not one that a new delete of the row put there meanwhile.
-      if (live !== null && undoEntry(entry.id) === entry && !undoing.has(entry.id)) dropUndo(entry.id)
+      if (live !== null && undoEntry(entry.id) === entry && !undoing.has(entry.id))
+        dropUndo(entry.id)
     } catch (e) {
       console.warn('Could not check whether a deleted row is back.', e)
     }
