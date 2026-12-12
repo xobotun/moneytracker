@@ -944,6 +944,50 @@ describe('useSyncSettings — TXLIST-17.4 the merge is announced after this tab 
   })
 })
 
+describe('useSyncSettings — TXLIST-17.5 a tab closing during the re-read', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(announceMerge).mockReset()
+  })
+
+  it('TXLIST-17.5 a tab hidden for good while its re-read runs still tells the other tabs', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    let release!: () => void
+    let started!: () => void
+    const reading = new Promise<void>((resolve) => (started = resolve))
+    const afterSync = () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+        started()
+      })
+
+    const syncing = useSyncSettings({ db, backend, afterSync }).syncNow()
+    await reading
+    expect(announceMerge).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(announceMerge).toHaveBeenCalledTimes(1)
+    release()
+    await syncing
+
+    // Settled rows are announced as before; the listener is gone afterwards.
+    expect(announceMerge).toHaveBeenCalledTimes(2)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(announceMerge).toHaveBeenCalledTimes(2)
+    await db.close()
+    await backend.close()
+  })
+})
+
 describe('useSyncSettings — TXLIST-17.4 two instances, a merging tab and a receiving tab', () => {
   beforeEach(() => {
     localStorage.clear()

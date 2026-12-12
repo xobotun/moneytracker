@@ -33,12 +33,18 @@ export async function readAgainAfterSync(): Promise<void> {
   ]
   const started = reads.map(([, read]) => read())
   // The list re-reads once the balances and tags it shows are in, so a row that came with a new tag does not flash without it.
-  await Promise.allSettled(started.slice(0, 2))
-  ;(await import('./stores/transactions')).useTransactionsStore().markChanged()
-  const results = await Promise.allSettled(started)
+  // It is one more read among the others: a chunk that fails to load is logged and skips only the list.
+  const list = Promise.allSettled(started.slice(0, 2)).then(async () =>
+    (await import('./stores/transactions')).useTransactionsStore().markChanged(),
+  )
+  const all: [string, Promise<unknown>][] = [
+    ...reads.map(([name], i): [string, Promise<unknown>] => [name, started[i]!]),
+    ['list', list],
+  ]
+  const results = await Promise.allSettled(all.map(([, p]) => p))
   results.forEach((result, i) => {
     if (result.status === 'rejected') {
-      console.warn(`Could not read the ${reads[i]![0]} again after the sync.`, result.reason)
+      console.warn(`Could not read the ${all[i]![0]} again after the sync.`, result.reason)
     }
   })
 }

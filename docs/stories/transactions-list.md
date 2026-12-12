@@ -438,6 +438,9 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - **TXLIST-17.4** (sync) Rows a sync merges into the database appear on an open Transactions page without reopening it, in the tab that synced and in every other open tab: the tab that merged tells the transactions store (`markChanged` bumps `revision`, which the page re-reads on) and reads the accounts, tags, currency formats and budgets again; it then posts `{ merged: true }` on the `moneytracker-sync` BroadcastChannel, which carries no data, and each other tab does the same reading. A sync that only uploaded merged nothing and refreshes no tab; a merge whose upload then failed still refreshes them.
   Example: tab A syncs and the remote brings one row of 5 Dec while tab B shows the list: B shows the row and the day total of 5 Dec changes, with no reload; a sync that only uploaded changes nothing in B.
   Source: transactions-list-design §10 ("live updates while it is open are not needed in this slice"); SYNC holds when sync runs; stories-build-design §2.3 (2026-12-10). app (2026-12-10): `src/syncRefresh.ts` (`readAgainAfterSync`, `announceMerge`, `listenForMerges`); `src/startupWork.ts` (`startAppWide`); `src/views/useSyncSettings.ts` (`onMerged`); `src/stores/transactions.ts` (`markChanged`).
+- **TXLIST-17.5** (sync) The merge is announced to the other tabs even when the tab that merged is closed or reloaded while it re-reads: the tab tells them as it is hidden for good (`pagehide`), without waiting for its re-read. A list that cannot refresh (its code did not load) is logged and does not stop the other stores from reading again.
+  Example: tab A syncs and brings a row, and the user closes A while it re-reads the budgets: tab B still shows the row, with no reload.
+  Source: MTKR-160 (from the stories build, part 2, task N2).
 
 ## Decided, not built yet
 
