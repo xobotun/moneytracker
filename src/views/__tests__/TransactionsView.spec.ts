@@ -2510,6 +2510,18 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['bread'])
   })
 
+  it('TXLIST-01.10 drops the descriptions read error that failed the mount when the search is cleared', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    transactionsRepo.descriptions = () => Promise.reject(new Error('disk I/O error'))
+    await mountView('?q=bre')
+    expect(pageText()).toContain('Could not load the transactions. disk I/O error')
+
+    await search('')
+    expect(pageText()).not.toContain('Could not load the transactions')
+  })
+
   it('shows a load error without claiming there are no transactions', async () => {
     accountsRepo.list = () => Promise.reject(new Error('disk I/O error'))
     await mountView()

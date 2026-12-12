@@ -385,7 +385,8 @@ onMounted(async () => {
     await Promise.all([
       accounts.load(),
       tags.load(),
-      searching.value ? readDescriptions() : undefined,
+      // A failure goes to the search's own error, which clearing the search takes away.
+      searching.value ? readForSearch() : undefined,
     ])
     await repairUrl()
     await list.reload()
