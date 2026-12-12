@@ -415,7 +415,7 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.10** (data) When the new tags a write carries include one whose parent is also new (same kind), the parent is inserted first, whatever the order the tags were given in; across kinds the order stays category, tag, journey, merchant, location.
   Example: a new category "Cafe" and a new sub-category "Espresso" under it given child first: both are saved, with Espresso under Cafe. The dialog itself makes only top-level tags, so this guards the repository's API.
   Source: MTKR-233.
-- **TXN-11.11** (screen) Enter in the currency field, with its list open, picks the list's first match (as the tag pickers do), so the next Enter saves; with no list open, Enter still commits the typed code.
+- **TXN-11.11** (screen) [retired 2026-12-12: replaced by TXN-11.14; MTKR-264 found that a first match by name only (ETH, whose first match was ANG) was picked too] Enter in the currency field, with its list open, picks the list's first match (as the tag pickers do), so the next Enter saves; with no list open, Enter still commits the typed code.
   Example: the user types "ge" and presses Enter: the field reads GEL and nothing is saved; a second Enter saves, or is refused for the missing account amount.
   Source: MTKR-203; design §12 "Limits found".
 - **TXN-11.12** (screen) In the account picker a space typed while a type-ahead is running (a key less than half a second before) continues it instead of picking; with no type-ahead running, Space keeps its meaning of opening the list or picking the highlighted account.
@@ -424,6 +424,9 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.13** (screen) A kind switch takes the reason of a refused write away, in a saved transaction as in a new one: the reason was about the other kind. What was typed stays.
   Example: an edit of a saved expense fails to save with "Could not save. disk full"; switching to Income removes the message, and the typed amount is still there.
   Source: MTKR-242 (`pickKind` in `TransactionDialog.vue`).
+- **TXN-11.14** (screen) Enter in the currency field, with its list open, picks the list's first option only when that is a code starting with the typed text (the typed code itself, or a longer one); an option that matches by name only is never picked, so Enter keeps the typed text as a custom code. Tab never picks an option: the typed text stays and is committed on leaving the field.
+  Example: "eu" and Enter picks EUR; "ETH" and Enter keeps ETH (not ANG, whose name holds "eth"); "SOL" and Tab keeps SOL (not PEN).
+  Source: MTKR-264; MTKR-203.
 
 ## TXN-12 Correct a saved transaction
 The user opens a saved row to fix an amount, a category or a date, and expects it to open exactly as saved.

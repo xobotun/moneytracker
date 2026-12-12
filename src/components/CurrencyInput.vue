@@ -14,14 +14,25 @@ const props = withDefaults(
     preferred?: readonly string[]
     /** Id of the hint or error describing the field. */
     describedby?: string
+    /**
+     * Highlights the first suggestion (so Enter picks it) only when it is a code starting with
+     * the typed text, never a name-only match ('ETH' matches the name of ANG).
+     */
+    focusCodeMatch?: boolean
   }>(),
-  { preferred: () => [], describedby: undefined },
+  { preferred: () => [], describedby: undefined, focusCodeMatch: false },
 )
 
 const options = ref<string[]>([])
+const firstIsCodeMatch = ref(false)
 function complete(event: AutoCompleteCompleteEvent) {
   options.value = currencySuggestions(event.query, props.preferred)
+  const first = options.value[0]
+  firstIsCodeMatch.value = first !== undefined && first.startsWith(event.query.trim().toUpperCase())
 }
+
+const field = ref<{ hide: (isFocus?: boolean) => void } | null>(null)
+defineExpose({ hide: () => field.value?.hide() })
 </script>
 
 <template>
@@ -31,7 +42,9 @@ function complete(event: AutoCompleteCompleteEvent) {
        PrimeVue greys the input but leaves the dropdown button looking
        clickable; dim it too. -->
   <AutoComplete
+    ref="field"
     v-model="code"
+    :auto-option-focus="focusCodeMatch && firstIsCodeMatch"
     :suggestions="options"
     dropdown
     class="[&_.p-autocomplete-dropdown:disabled]:cursor-not-allowed! [&_.p-autocomplete-dropdown:disabled]:opacity-50 [&_input:disabled]:cursor-not-allowed"
