@@ -760,8 +760,8 @@ function effectiveVersionsOf(
           ) &&
           list.some((o) => o !== v && o.from === salaryDay && o.from_restart === salaryDay)
         ) {
-          const next = periodsBetween(ctx, addDays(v.from, 1), addDays(v.from, 3659)).find(
-            (p) => p.start > v.from,
+          const next = periodsBetween(ctx, v.from, addDays(v.from, 3659)).find(
+            (p) => p.start >= v.from,
           )
           from =
             forWriting
