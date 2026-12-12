@@ -379,6 +379,9 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.9** (screen) A refused Save on the phone's second amount first turns the dashed button into its field and focuses it; a refusal that points at the dashed button makes it red.
   Example: a GEL expense with no rate on a phone: Save turns the dashed button into the field with the cursor in it, with the refusal "Type the amount in EUR to save".
   Source: plan Task 11; design §12 (Amounts and currencies).
+- **TXN-11.10** (data) When the new tags a write carries include one whose parent is also new (same kind), the parent is inserted first, whatever the order the tags were given in; across kinds the order stays category, tag, journey, merchant, location.
+  Example: a new category "Cafe" and a new sub-category "Espresso" under it given child first: both are saved, with Espresso under Cafe. The dialog itself makes only top-level tags, so this guards the repository's API.
+  Source: MTKR-233.
 
 ## TXN-12 Correct a saved transaction
 The user opens a saved row to fix an amount, a category or a date, and expects it to open exactly as saved.

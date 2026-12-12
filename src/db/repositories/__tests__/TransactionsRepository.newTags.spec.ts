@@ -4,6 +4,7 @@ import type { Database } from '../../Database'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import {
   TransactionsRepository,
+  NEW_TAG_KIND_ORDER,
   type NewTagInput,
   type TransactionCreateInput,
 } from '../TransactionsRepository'
@@ -15,6 +16,9 @@ import { localMoment } from '../../LocalMoment'
 import { newShortId, type ShortId } from '../../shortId'
 import { DuplicateTagNameError, PartsSumError } from '../../errors'
 import type { UUID } from '../../uuid'
+import type { TagKind } from '../../types'
+
+const ALL_TAG_KINDS = ['category', 'merchant', 'location', 'journey', 'tag'] as const satisfies readonly TagKind[]
 
 const usd = (value: number) => moneyAmount(value, 2, 'USD')
 
@@ -131,7 +135,44 @@ describe('TransactionsRepository: new tags in the write, restore', () => {
     expect(placeValues.merchant_id).toBe(lolita)
     expect(placeValues.position).toEqual({ latitude: 41.7, longitude: 44.8 })
     for (const t of live) expect(t.created_at_utc).toBeInstanceOf(Date)
+    // Every new tag carries the write's `now`, the transaction's own stamp.
+    const stamps = await db.exec<{ id: string; c: string }>(
+      'SELECT id, created_at_utc AS c FROM tags WHERE id IN (?, ?, ?, ?)',
+      [khachapuri, lolita, place, plain],
+    )
+    expect(stamps).toHaveLength(4)
+    for (const { c } of stamps) expect(c).toBe(created.created_at_utc.toISOString())
     expect(await balance()).toBe(-1250)
+  })
+
+  it('TXN-11.10 inserts a new parent before its new child, whatever the order given', async () => {
+    const cafe = newShortId()
+    const espresso = newShortId()
+    const created = await repo.create(input({ category: espresso }), [
+      { id: espresso, input: { kind: 'category', name: 'Espresso', parent_id: cafe } },
+      { id: cafe, input: { kind: 'category', name: 'Cafe' } },
+    ])
+    expect(created.categories.map((p) => p.category_id)).toEqual([espresso])
+    const live = await tags.list()
+    expect(live.find((t) => t.id === espresso)!.parent_id).toBe(cafe)
+    expect(live.some((t) => t.id === cafe)).toBe(true)
+  })
+
+  it('TXN-11.10 inserts a three-level chain of new tags given deepest first', async () => {
+    const [a, b, c] = [newShortId(), newShortId(), newShortId()]
+    await repo.create(input(), [
+      { id: c, input: { kind: 'tag', name: 'c', parent_id: b } },
+      { id: b, input: { kind: 'tag', name: 'b', parent_id: a } },
+      { id: a, input: { kind: 'tag', name: 'a' } },
+    ])
+    const live = await tags.list()
+    expect(live.find((t) => t.id === c)!.parent_id).toBe(b)
+    expect(live.find((t) => t.id === b)!.parent_id).toBe(a)
+  })
+
+  it('NEW_TAG_KIND_ORDER lists every tag kind exactly once', async () => {
+    expect([...NEW_TAG_KIND_ORDER].sort()).toEqual([...ALL_TAG_KINDS].sort())
+    expect(new Set(NEW_TAG_KIND_ORDER).size).toBe(ALL_TAG_KINDS.length)
   })
 
   it('creates nothing when the transaction is refused', async () => {

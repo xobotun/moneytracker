@@ -151,7 +151,7 @@ export interface NewTagInput {
 }
 
 /** Kinds in the order new tags are inserted: a merchant's default category and a place's merchant may be new too. */
-const NEW_TAG_KIND_ORDER: readonly TagKind[] = [
+export const NEW_TAG_KIND_ORDER: readonly TagKind[] = [
   'category',
   'tag',
   'journey',
@@ -159,16 +159,27 @@ const NEW_TAG_KIND_ORDER: readonly TagKind[] = [
   'location',
 ]
 
-/** Inserts `newTags` (kind order, then given order) with the write's `now`; the caller holds the transaction. */
+/** Inserts `newTags` (kind order; within a kind a new parent before its new children, else given order) with the write's `now`; the caller holds the transaction. */
 async function insertNewTags(
   tx: SqlExecutor,
   newTags: readonly NewTagInput[],
   now: string,
 ): Promise<void> {
   for (const kind of NEW_TAG_KIND_ORDER) {
-    for (const { id, input } of newTags) {
-      if (input.kind === kind) await insertTag(tx, id, input, now)
+    const ofKind = newTags.filter((t) => t.input.kind === kind)
+    const newIds = new Set(ofKind.map((t) => t.id))
+    const done = new Set<ShortId>()
+    const insert = async (t: NewTagInput, path: ReadonlySet<ShortId>): Promise<void> => {
+      if (done.has(t.id)) return
+      const parent = t.input.parent_id
+      if (parent && newIds.has(parent) && !path.has(parent)) {
+        const parentTag = ofKind.find((p) => p.id === parent)!
+        await insert(parentTag, new Set(path).add(t.id))
+      }
+      await insertTag(tx, t.id, t.input, now)
+      done.add(t.id)
     }
+    for (const t of ofKind) await insert(t, new Set())
   }
 }
 
