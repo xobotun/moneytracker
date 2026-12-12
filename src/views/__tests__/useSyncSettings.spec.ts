@@ -24,6 +24,7 @@ import {
   saveSyncError,
   loadSyncError,
   loadLastKnownRemoteState as loadLastKnownRemoteStateForTest,
+  loadLastFetchedRemoteSnapshot as loadLastFetchedRemoteSnapshotForTest,
 } from '../../sync/localState'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -299,6 +300,32 @@ describe('useSyncSettings — syncNow + lastSyncError', () => {
     expect(s.syncing.value).toBe(false)
     await db.close()
     await backend.close()
+  })
+
+  it('SYNC-04.9 a successful sync now fills the last seen remote row', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const s = useSyncSettings({ db, backend })
+    expect(s.lastFetchedRemoteSnapshot.value).toBeNull()
+    await s.syncNow()
+    const meta = await backend.getMetadata()
+    expect(meta).not.toBeNull()
+    expect(s.lastFetchedRemoteSnapshot.value).toEqual(meta)
+    expect(loadLastFetchedRemoteSnapshotForTest()).toEqual(meta)
+    await db.close()
+  })
+
+  it('SYNC-04.9 a failed sync leaves the last seen remote row as it was', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    backend.tryUpload = async () => {
+      throw new Error('offline')
+    }
+    const s = useSyncSettings({ db, backend })
+    await s.syncNow()
+    expect(s.lastSyncError.value).not.toBeNull()
+    expect(s.lastFetchedRemoteSnapshot.value).toBeNull()
+    await db.close()
   })
 
   it('syncNow clears lastSyncError on success', async () => {

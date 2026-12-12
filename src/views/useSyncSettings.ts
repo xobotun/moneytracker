@@ -19,6 +19,7 @@ import {
   loadLastKnownRemoteState,
   saveLastKnownRemoteState,
   loadLastFetchedRemoteSnapshot,
+  saveLastFetchedRemoteSnapshot,
   loadProviderConfig,
   saveProviderConfig,
   loadSyncError,
@@ -269,6 +270,21 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     }
   }
 
+  /**
+   * Caches what a successful sync saw of the remote for the "Last seen remote"
+   * row (SYNC-04.9). A refused store leaves the row as it was and never fails
+   * the sync that has already succeeded.
+   */
+  function cacheRemoteSnapshot(snapshot: SyncMetadata | null): void {
+    if (!snapshot) return
+    try {
+      saveLastFetchedRemoteSnapshot(snapshot)
+      lastFetchedRemoteSnapshot.value = snapshot
+    } catch {
+      // The browser refuses to store it: keep the row as it was.
+    }
+  }
+
   /** One sync of `db` through `backend`, with its outcome or error recorded for display. */
   async function syncWith(db: Database, backend: SyncBackend): Promise<void> {
     // Set when a merge is in the database, cleared once afterSync has run.
@@ -286,9 +302,23 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       // is done, so they read rows already settled. An upload alone changed nothing here.
       if (hadMerged) announceMerge()
     }
+    // What the sync saw of the remote: the metadata it read, or the upload it
+    // made (SYNC-04.9). Recorded as the sync goes, so no extra request is made.
+    let seenRemote: SyncMetadata | null = null
+    const watched: SyncBackend = {
+      remoteId: backend.remoteId,
+      getMetadata: async () => (seenRemote = await backend.getMetadata()),
+      downloadDatabase: () => backend.downloadDatabase(),
+      hashDatabase: (d) => backend.hashDatabase(d),
+      tryUpload: async (local, metadata, expected) => {
+        const ok = await backend.tryUpload(local, metadata, expected)
+        if (ok) seenRemote = metadata
+        return ok
+      },
+    }
     try {
       const outcome = await runSync(db, {
-        backend,
+        backend: watched,
         // The stored name, never a half-typed one still in the field.
         deviceName: nameInUse,
         now: () => new Date(),
@@ -331,6 +361,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       }
       // Refresh displayed snapshots on success.
       lastKnownRemoteState.value = loadLastKnownRemoteState()
+      cacheRemoteSnapshot(seenRemote)
       await readAgain()
       await recomputeLocalHash()
     } catch (e) {

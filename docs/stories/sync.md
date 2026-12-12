@@ -109,9 +109,12 @@ Where: Settings, "Sync status" section (phone and PC)
 - **SYNC-04.1** (screen) "Sync status" shows the last sync of this device (when, who uploaded, the data's short hash), the hash of the current local database with a "Recompute" button and whether it matches the last sync, and the last seen remote; it is read from this device's own record.
   Example: after a sync the row reads "Uploaded by: Office laptop (this device)"; the local hash shows "(matches last sync)" until the user adds a transaction and presses Recompute, which then shows a different hash.
   Source: sync-settings-design "Settings UI" (Sync status) and "useSyncSettings"; REQUIREMENTS "Sync".
-- **SYNC-04.2** (screen) The "Last seen remote" row says "No remote connection" until a snapshot of the remote has been cached; today nothing caches one, so it keeps saying so even after a successful Sync now.
+- **SYNC-04.2** (screen) [retired 2026-12-12: replaced by SYNC-04.9; Sync now caches the remote snapshot] The "Last seen remote" row says "No remote connection" until a snapshot of the remote has been cached; today nothing caches one, so it keeps saying so even after a successful Sync now.
   Example: a device that has synced ten times shows "No remote connection" under "Last seen remote".
-  Source: sync-settings-design "Cache the remote snapshot"; TASKS To Do "Settings refactor (next)" (item 3: "nothing writes `lastFetchedRemoteSnapshot` today"). app (2026-12-10): `src/views/SettingsView.vue:498`; `src/sync/localState/remoteSnapshots.ts:39`.
+  Source: sync-settings-design "Cache the remote snapshot"; TASKS To Do "Settings refactor (next)" (item 3: "nothing writes `lastFetchedRemoteSnapshot` today").
+- **SYNC-04.9** (screen) The "Last seen remote" row says "No remote connection" until a snapshot of the remote has been cached; a successful Sync now caches the remote's metadata (uploader, time, hash) as it is after the sync, and the row shows it. A remote that cannot be read, or storage that refuses the write, leaves the row as it was and does not fail the sync.
+  Example: a device that has never synced shows "No remote connection"; after its first successful Sync now the row shows this device's name as the uploader.
+  Source: MTKR-32.
 - **SYNC-04.3** (screen) The sync times in Settings are written in the user's time and date format setting (CONF).
   Example: with the 24-hour time setting the "Last sync" row reads a 24-hour time.
   Source: TASKS Done "Navigation & layout" (the format settings apply to "sync times"); transactions-list-design §14 (Pavel's additions, 7B: "Settings sync times").
@@ -312,7 +315,7 @@ Where: the provider's own site; Settings for the choice
 - Sync on its own at app open: check the network, do nothing offline, sync when the network is fast, never automatically on a metered or roaming one, and a manual "Sync now" always available. Source: scenarios "When sync runs"; TASKS To Do "External sync" (network state and auto-sync trigger policy).
 - A blocking overlay while a sync runs, with a "use the local database" button that lets the user stop waiting and carry on. Source: scenarios (intro and "When sync runs"); TASKS To Do "External sync".
 - Freezing every control that writes while a sync runs, with a visible "sync in progress" and an unfreeze on every exit. Source: TASKS To Do "External sync" ("not a priority yet").
-- App-launch fetch that fills the "Last seen remote" row, and "Sync now" filling it too. Source: TASKS To Do "External sync" and "Settings refactor (next)" item 3.
+- App-launch fetch that fills the "Last seen remote" row (Sync now fills it: SYNC-04.9). Source: TASKS To Do "External sync" and "Settings refactor (next)" item 3.
 - Conflict-notification email carrying every discarded row off the device (needs a Supabase Edge Function). Source: scenarios "Conflict resolution"; TASKS To Do "External sync".
 - Settings sync sections made accessible: the provider choice as a real radio group, distinct names for the three Validate buttons, results announced. Source: TASKS To Do "Settings refactor (next)".
 - The first real sync against a dedicated GitHub data repository once migrations stop changing, with a browser CORS check; live verification of all three providers. Source: TASKS To Do "External sync" (follow-up items); "Settings refactor (next)" item 1.

@@ -10,11 +10,12 @@ import { nullableJsonStore } from './storage'
 //                               sync base) and is displayed in Settings as
 //                               "Last sync (this device)".
 //
-//  - lastFetchedRemoteSnapshot — populated by the future app-launch fetch
-//                               (deferred to the External-sync plan). Settings
-//                               reads only the cache; it never triggers a
-//                               network call. Until the fetch is wired in, the
-//                               slot stays empty and Settings shows
+//  - lastFetchedRemoteSnapshot — written by "Sync now" with the
+//                               remote it saw or uploaded (SYNC-04.9); the future
+//                               app-launch fetch (deferred to the External-sync
+//                               plan) would write it too. Settings reads only the
+//                               cache; it never triggers a network call. Until a
+//                               sync has run, the slot is empty and Settings shows
 //                               "no remote connection".
 
 const lastKnown = nullableJsonStore<RemoteState>('lastKnownRemoteState')
