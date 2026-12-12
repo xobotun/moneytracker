@@ -235,7 +235,14 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
           :class="continuation ? 'sr-only' : 'mt-1 flex flex-wrap items-center gap-1'"
           data-chips
         >
-          <template v-for="chip in chips" :key="chip.key">
+          <!-- A chip with its part amount and "+n" is one item of the wrapping row: they move
+               to a new line together, never apart. -->
+          <span
+            v-for="chip in chips"
+            :key="chip.key"
+            class="flex max-w-full min-w-0 flex-nowrap items-center gap-1"
+            data-chip-group
+          >
             <TagChip
               class="flex"
               :label="chip.label"
@@ -251,13 +258,13 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
             <MoneyText
               v-if="chip.part"
               :amount="chip.part"
-              class="text-xs tabular-nums"
+              class="shrink-0 text-xs tabular-nums"
               data-part
             />
-            <span v-if="chip.extra > 0" class="text-xs" :class="MUTED" data-extra
+            <span v-if="chip.extra > 0" class="shrink-0 text-xs" :class="MUTED" data-extra
               >+{{ chip.extra }}</span
             >
-          </template>
+          </span>
         </div>
       </div>
       <!-- After the title in the document (its phone twin is in line 2); the grid puts it first, so
@@ -284,8 +291,8 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
             class="mr-1 text-sm md:hidden"
             :class="MUTED"
             aria-hidden="true"
-            >= </span
-          >
+            >=
+          </span>
           <span
             class="text-right text-sm whitespace-nowrap tabular-nums"
             :style="{ gridColumn: balanceColumn }"

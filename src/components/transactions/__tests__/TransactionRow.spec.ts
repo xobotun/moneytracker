@@ -420,6 +420,24 @@ describe('TransactionRow', () => {
     expect(focused.find('[data-extra]').text()).toBe('+1')
   })
 
+  it('TXLIST-16.5 keeps a category chip\'s part amount and "+n" in one unbreakable group with the chip', () => {
+    seedStores(pinia, [tag('Clothing'), tag('Office')])
+    const split = txn({
+      account_id__from: id('Revolut'),
+      amount__from: moneyAmount(14000, 2, 'EUR'),
+      amount__to: moneyAmount(14000, 2, 'EUR'),
+      categories: [part('Office', 8000), part('Clothing', 6000)],
+    })
+    const chips = row(split, { focus: new Set([id('Clothing')]) }).find('[data-chips]')
+    const group = chips.find('[data-chip-group]')
+    expect(group.exists()).toBe(true)
+    expect(group.find('[data-tag-chip]').exists()).toBe(true)
+    expect(group.find('[data-part]').exists()).toBe(true)
+    expect(group.find('[data-extra]').exists()).toBe(true)
+    // One flex item that never breaks inside: the amount and "+1" cannot wrap onto a line of their own.
+    expect(group.classes()).toEqual(expect.arrayContaining(['flex-nowrap', 'max-w-full']))
+  })
+
   it("shows a category's own name, with its parents lighter on the PC and the full path on hover", () => {
     seedStores(pinia, [tag('Food'), tag('Groceries', { parent_id: id('Food') })])
     const w = row(txn({ categories: [part('Groceries', 1000000)] }))

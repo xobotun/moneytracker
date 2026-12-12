@@ -427,6 +427,9 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-16.4** (screen) With the navigation at the bottom the same controls sit in the page's own pinned toolbar row; the search is an icon button there too.
   Example: A phone with the bottom navigation: Filter and Hide amounts sit in the pinned toolbar row, and the search is an icon.
   Source: transactions-list-design §14 (CP 1; Refresh round 2 calls: "Phone search sits behind an icon button whatever the nav position"; "Title and actions go in the top bar only below `md`"). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:260`.
+- **TXLIST-16.5** (screen) On a phone a row's category chip stays together with its part amount (under a category filter) and its "+n" (the other parts): they wrap to the next line together, never leaving the amount or "+n" alone on a line.
+  Example: at 390 px under a Clothing filter, a split row's "Clothing", "€60.00" and "+1" sit on one line or move down as one.
+  Source: MTKR-85; transactions-list-design §14 ("Limits found, left open").
 
 ## TXLIST-17 Open, add and edit from the list
 The user taps a row to fix it, adds a new one, and expects the list to follow.
