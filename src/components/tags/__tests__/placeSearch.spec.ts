@@ -122,7 +122,7 @@ describe('LocationMap search', () => {
     const w = mountMap({ fetch, wait: async () => {}, now: () => 0 })
     await w.find('input[type="search"]').setValue('Einstein')
     expect(fetch).not.toHaveBeenCalled() // typing alone sends nothing
-    await w.find('form').trigger('submit')
+    await w.find('input[type="search"]').trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(fetch).toHaveBeenCalledTimes(1)
     await w.find('[aria-label="Put the pin at Café Einstein"]').trigger('click')
@@ -133,7 +133,7 @@ describe('LocationMap search', () => {
     const fetch = vi.fn()
     const w = mountMap({ fetch, isOnline: () => false })
     await w.find('input[type="search"]').setValue('Berlin')
-    await w.find('form').trigger('submit')
+    await w.find('[aria-label="Search for the place or address"]').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('Search needs a connection')
     expect(fetch).not.toHaveBeenCalled()
