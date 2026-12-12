@@ -1692,6 +1692,7 @@ describe('TagEditDialog', () => {
           button('Keep history').click()
           await settle()
           await refusedAndUntouched(w)
+          expect(pageText()).toContain('is already called')
         })
 
         it('GAUGE-02.7 a sibling at the new parent with the name as a synonym refuses Keep, and nothing is saved', async () => {
