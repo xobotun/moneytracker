@@ -13,7 +13,7 @@ export interface Fix {
  * Asks the device for its position once per `request()`. Unlike the tag dialog's
  * button it reports the accuracy, so the dialog can say "position ±12 m". No
  * geolocation API, a refusal or a timeout all end as `unavailable`; a request while
- * one is under way does nothing; an answer that comes after the scope is disposed
+ * one is under way does nothing, and nor does one after the scope is disposed; an answer that comes after the scope is disposed
  * (the dialog closed) is dropped.
  */
 export function useGeolocation(): {
@@ -29,7 +29,7 @@ export function useGeolocation(): {
   })
 
   function request() {
-    if (status.value === 'locating') return
+    if (disposed || status.value === 'locating') return
     if (!('geolocation' in navigator)) {
       status.value = 'unavailable'
       return
