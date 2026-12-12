@@ -25,6 +25,7 @@ import {
   writeDetailValues,
 } from './TagDetailsRepository'
 import { countTagUsage, redirectTagReferences } from '../tagReferences'
+import { applyUndo, recordMerge, type MergeUndo } from '../tagMergeUndo'
 import {
   applyOtherNames,
   carriedNames,
@@ -763,9 +764,31 @@ export class TagsRepository {
     sourceId: ShortId,
     targetId: ShortId,
     resolved: Partial<TagDetailValues> = {},
-  ): Promise<void> {
+  ): Promise<MergeUndo> {
     const now = instantToColumn(new Date())
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction((tx) => recordMerge(tx, () => this.mergeIn(tx, now, sourceId, targetId, resolved)))
+  }
+
+  /**
+   * Puts back what `merge` changed, exactly (every row as it was, stamps
+   * included), in one transaction, while every one of those rows is still as
+   * the merge left it; else throws `MergeUndoStaleError` and writes nothing
+   * (TAGS-15.2). Nothing is written to be synced: the rows are as they were
+   * before the merge, so a device that never saw the merge agrees with them.
+   * Offer it only before a sync (see `src/db/tagMergeUndo.ts`).
+   */
+  async undoMerge(undo: MergeUndo): Promise<void> {
+    await this.db.transaction((tx) => applyUndo(tx, undo))
+  }
+
+  private async mergeIn(
+    tx: SqlExecutor,
+    now: string,
+    sourceId: ShortId,
+    targetId: ShortId,
+    resolved: Partial<TagDetailValues>,
+  ): Promise<void> {
+    {
       const { source, target } = await mergePair(tx, sourceId, targetId)
       const path = await loopPath(tx, sourceId, targetId)
       if (path) throw new TagLoopError(path)
@@ -820,7 +843,7 @@ export class TagsRepository {
          WHERE id = ?`,
         [targetId, now, now, sourceId],
       )
-    })
+    }
   }
 
   /**

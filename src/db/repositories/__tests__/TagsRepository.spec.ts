@@ -8,6 +8,7 @@ import {
   DuplicateTagNameError,
   InvalidTagDetailsError,
   MergeConflictError,
+  MergeUndoStaleError,
   TagKindMismatchError,
   TagLoopError,
   TagNotFoundError,
@@ -20,7 +21,12 @@ import { moneyAmount, zeroMoney } from '../../MoneyAmount'
 import { AccountsRepository } from '../AccountsRepository'
 import { TransactionsRepository } from '../TransactionsRepository'
 import { TagsRepository, type TagSaveInput } from '../TagsRepository'
-import { TagDetailsRepository, noDetails, readDetailValues } from '../TagDetailsRepository'
+import {
+  TagDetailsRepository,
+  noDetails,
+  readDetailValues,
+  writeDetailValues,
+} from '../TagDetailsRepository'
 import { effectiveLook } from '@/tags/look'
 
 const AT = '2026-10-01T00:00:00.000Z'
@@ -2023,6 +2029,116 @@ describe('TagsRepository', () => {
       const gone = await journey('Georgia', { start_date: '2026-10-01', end_date: null })
       await repo.softDelete(gone.id)
       await expect(repo.endJourney(gone.id, TODAY)).rejects.toThrow(DeletedTagError)
+    })
+  })
+
+  describe('undoing a merge', () => {
+    /** Every row of every table, as a plain value: what "equal to before" compares. */
+    async function dump(): Promise<Record<string, unknown[]>> {
+      const tables = await db.exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      const out: Record<string, unknown[]> = {}
+      for (const { name } of tables) {
+        const rows = await db.exec(`SELECT * FROM ${name}`)
+        out[name] = rows.map((r) => JSON.stringify(r)).sort()
+      }
+      return out
+    }
+
+    /** Two categories, a child and a merchant on the source, transactions of both with parts to sum, a budget and an import rule naming the source. */
+    async function fixture() {
+      const x = await repo.create({ kind: 'category', name: 'Everyday food', synonyms: ['eats'] })
+      const y = await repo.create({ kind: 'category', name: 'Groceries' })
+      await repo.create({ kind: 'category', name: 'Snacks', parent_id: x.id })
+      const shop = await repo.create({ kind: 'merchant', name: 'Rewe' })
+      await writeDetailValues(
+        db,
+        shop.id,
+        'merchant',
+        { ...noDetails(), default_category_id: x.id },
+        AT,
+      )
+      const acc = await wallet()
+      const onX = await spend(acc.id, x.id, { merchant_id: shop.id })
+      await spend(acc.id, y.id)
+      const eur = moneyAmount(500, 2, 'EUR')
+      const both = await new TransactionsRepository(db).create({
+        account_id__from: acc.id,
+        account_id__to: null,
+        amount__from: moneyAmount(1000, 2, 'EUR'),
+        amount__to: moneyAmount(1000, 2, 'EUR'),
+        transaction_at: localMoment('2026-10-26T12:00:00.000+02:00', 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [
+          { category_id: x.id, amount__from: eur, amount__to: eur },
+          { category_id: y.id, amount__from: eur, amount__to: eur },
+        ],
+        merchant_id: null,
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      })
+      await db.run(
+        `INSERT INTO budgets (id, name, history, created_at_utc, updated_at_utc)
+         VALUES ('budget000001', 'Food', ?, ?, ?)`,
+        [
+          JSON.stringify([
+            { from: '2026-10-01', set: { rule: { type: 'tag', negated: false, tag_id: x.id } } },
+          ]),
+          AT,
+          AT,
+        ],
+      )
+      await db.run(
+        `INSERT INTO import_rules (id, source, account_id, pattern, outcome,
+                                   created_at_utc, updated_at_utc)
+         VALUES ('rule00000001', NULL, NULL, '{"type":"fee"}', ?, ?, ?)`,
+        [JSON.stringify({ category_id: x.id }), AT, AT],
+      )
+      return { x, y, onX, both }
+    }
+
+    it('TAGS-15.1 puts every row a merge changed back, so the database equals what it was', async () => {
+      const { x, y, both } = await fixture()
+      const before = await dump()
+
+      const undo = await repo.merge(x.id, y.id)
+      expect(await dump()).not.toEqual(before)
+      // The merge really rewrote what this test is about: two parts became one.
+      expect((await new TransactionsRepository(db).findById(both.id))!.categories).toHaveLength(1)
+
+      await repo.undoMerge(undo)
+
+      expect(await dump()).toEqual(before)
+      expect((await repo.findById(x.id))!.deleted_at_utc).toBeNull()
+    })
+
+    it('TAGS-15.2 refuses an Undo once a row the merge changed was edited, and changes nothing', async () => {
+      const { x, y, onX } = await fixture()
+      const undo = await repo.merge(x.id, y.id)
+      await db.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', [
+        '2026-11-01T00:00:00.000Z',
+        onX.id,
+      ])
+      const edited = await dump()
+
+      await expect(repo.undoMerge(undo)).rejects.toThrow(MergeUndoStaleError)
+      expect(await dump()).toEqual(edited)
+    })
+
+    it('TAGS-15.2 refuses an Undo once the target tag was renamed', async () => {
+      const a = await repo.create({ kind: 'merchant', name: 'A' })
+      const b = await repo.create({ kind: 'merchant', name: 'B' })
+      const undo = await repo.merge(a.id, b.id)
+      await db.run("UPDATE tags SET name = 'B2', updated_at_utc = ? WHERE id = ?", [
+        '2026-11-01T00:00:00.000Z',
+        b.id,
+      ])
+
+      await expect(repo.undoMerge(undo)).rejects.toThrow(MergeUndoStaleError)
+      expect(await repo.findById(a.id)).toBeNull()
     })
   })
 })

@@ -79,6 +79,21 @@ describe('syncRefresh', () => {
     expect(loadBudgets).toHaveBeenCalledOnce()
   })
 
+  it('TAGS-15.3 a sync ends the offer to undo a tag merge', async () => {
+    vi.spyOn(useAccountsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useTagsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useTimeSettingsStore(), 'hydrate').mockResolvedValue()
+    const budgets = await import('@/stores/budgets')
+    vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const tags = useTagsStore()
+    tags.mergeUndo = { undo: { rows: [] }, text: 'Merged', key: 1 }
+
+    await readAgainAfterSync()
+
+    expect(tags.mergeUndo).toBeNull()
+  })
+
   it('TZ-16.1 TZ-11.1 a home zone set on another device is the import fallback after the sync reads again', async () => {
     const db = new Database()
     await db.init()
