@@ -81,4 +81,14 @@ describe('useGeolocation', () => {
     expect(g.status.value).toBe('locating')
     expect(g.fix.value).toBeNull()
   })
+
+  it('TXN-08.10 does not ask the browser when requested after disposal', () => {
+    const { getCurrentPosition } = stub()
+    const scope = effectScope()
+    const g = scope.run(() => useGeolocation())!
+    scope.stop()
+    g.request()
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+    expect(g.status.value).toBe('idle')
+  })
 })

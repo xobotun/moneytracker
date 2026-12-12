@@ -286,6 +286,9 @@ Where: the transaction dialog's Place field (phone and PC)
 - **TXN-08.9** (screen) Which place a position falls in, and the zone a place gives, are TZ's; the place picker lists every place on focus only while the position is not being found and no chips show.
   Example: with the nearby chips showing, focusing Place lists nothing until the user types or presses the dropdown; with no position, focusing lists all places.
   Source: design §12 (Place: "The Place picker lists every place on focus only while…").
+- **TXN-08.10** (data) Once the dialog is closed, a late request for the position (a focus on Place after the close) does not ask the browser for it.
+  Example: the user closes the dialog and a pending Place focus handler runs afterwards: the browser's position prompt does not appear.
+  Source: MTKR-227.
 
 ## TXN-09 Tag a transaction with a journey
 The user is on a trip and wants new transactions to join it, or gives one transaction a journey by hand.
