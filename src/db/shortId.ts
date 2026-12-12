@@ -31,6 +31,13 @@ export function newShortId(): ShortId {
   return id as ShortId
 }
 
+const SHORT_ID_SHAPE = new RegExp(`^[0-9A-Za-z]{${SHORT_ID_LENGTH}}$`)
+
+/** Whether a value has the shape of a short id: a string of exactly 12 letters and digits. */
+export function isShortId(value: unknown): value is ShortId {
+  return typeof value === 'string' && SHORT_ID_SHAPE.test(value)
+}
+
 /** Adopts an existing string as a short id (trust-the-caller cast, no validation). */
 export function asShortId(value: string): ShortId {
   return value as ShortId

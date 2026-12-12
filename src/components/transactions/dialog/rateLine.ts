@@ -1,18 +1,7 @@
 // The texts of the dialog's rate line (UX8, §6.2): a transaction's own rate once both amounts are
 // typed ("423.28 AMD per €") and its gap to the day's rate ("+1.6% over the rate of 24 Oct").
+import { cachedNumberFormat } from '@/format/currency'
 import { currencyFormatOf } from '@/format/currencyFormats'
-
-const rateFormats = new Map<string, Intl.NumberFormat>()
-
-function numberFormat(locale: string | undefined, options: Intl.NumberFormatOptions) {
-  const key = `${locale ?? ''}|${JSON.stringify(options)}`
-  let format = rateFormats.get(key)
-  if (!format) {
-    format = new Intl.NumberFormat(locale, options)
-    rateFormats.set(key, format)
-  }
-  return format
-}
 
 /**
  * A rate: 2 decimals from 1 up (423.28, 1.00), else 4 significant digits (0.002326), so a small
@@ -23,7 +12,7 @@ export function formatRate(n: number, locale?: string): string {
     n === 0 || Math.abs(n) >= 1
       ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
       : { minimumSignificantDigits: 4, maximumSignificantDigits: 4 }
-  return numberFormat(locale, options).format(n)
+  return cachedNumberFormat(locale, options).format(n)
 }
 
 /**
@@ -41,7 +30,7 @@ export function ownRateText(own: number, over: string, under: string, locale?: s
  */
 export function gapText(gapPercent: number, rateName: string, locale?: string): string {
   if (Math.abs(gapPercent) < 0.05) return `at the ${rateName}`
-  const digits = numberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const digits = cachedNumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const size = digits.format(Math.abs(gapPercent))
   return gapPercent > 0 ? `+${size}% over the ${rateName}` : `−${size}% under the ${rateName}`
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { newShortId, asShortId, SHORT_ID_LENGTH } from '../shortId'
+import { newShortId, asShortId, isShortId, SHORT_ID_LENGTH } from '../shortId'
 
 describe('newShortId', () => {
   afterEach(() => {
@@ -37,6 +37,20 @@ describe('newShortId', () => {
       },
     )
     expect(newShortId()).toBe('111111111111')
+  })
+})
+
+describe('isShortId', () => {
+  it('accepts a generated id', () => {
+    expect(isShortId(newShortId())).toBe(true)
+  })
+
+  it('rejects other lengths, other characters and non-strings', () => {
+    expect(isShortId('4kQ9xZr2BvL')).toBe(false)
+    expect(isShortId('4kQ9xZr2BvLmX')).toBe(false)
+    expect(isShortId('4kQ9xZr2Bv-m')).toBe(false)
+    expect(isShortId(null)).toBe(false)
+    expect(isShortId(123456789012)).toBe(false)
   })
 })
 

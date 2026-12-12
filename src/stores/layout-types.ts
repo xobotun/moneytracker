@@ -4,7 +4,7 @@ import Material from '@primevue/themes/material'
 import Lara from '@primevue/themes/lara'
 import Nora from '@primevue/themes/nora'
 import { settingsKey } from '@/db/SettingsKey'
-import { SHORT_ID_LENGTH, type ShortId } from '@/db/shortId'
+import { isShortId, type ShortId } from '@/db/shortId'
 import { BOUND_STYLES, type BoundStyle } from '@/format/bound'
 import {
   DATE_FORMATS,
@@ -200,12 +200,6 @@ export function isBudgetThresholds(value: unknown): value is number[] {
       t <= BUDGET_THRESHOLD_RANGE.max &&
       (i === 0 || t > (value[i - 1] as number)),
   )
-}
-
-const SHORT_ID_SHAPE = new RegExp(`^[0-9A-Za-z]{${SHORT_ID_LENGTH}}$`)
-
-function isShortId(value: unknown): value is ShortId {
-  return typeof value === 'string' && SHORT_ID_SHAPE.test(value)
 }
 
 export function isLastAccounts(value: unknown): value is LastAccounts {

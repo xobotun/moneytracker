@@ -119,7 +119,21 @@ const MAX_FRACTION_DIGITS = 20
 const clampDigits = (n: number) =>
   Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 0), MAX_FRACTION_DIGITS) : 0
 
-const digitFormats = new Map<string, Intl.NumberFormat>()
+const numberFormats = new Map<string, Intl.NumberFormat>()
+
+/** The locale's number formatter for these options, built on first use and then reused (the app's one cache). */
+export function cachedNumberFormat(
+  locale: string | undefined,
+  options: Intl.NumberFormatOptions,
+): Intl.NumberFormat {
+  const key = `${locale ?? ''}|${JSON.stringify(options)}`
+  let format = numberFormats.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat(locale, options)
+    numberFormats.set(key, format)
+  }
+  return format
+}
 
 /** The locale's plain number formatter for these fraction digits, built on first use and then reused. */
 function digitFormat(
@@ -129,17 +143,11 @@ function digitFormat(
   // A synced row skips the repository's validation: a bad one must still render, so clamp to what Intl takes.
   const min = clampDigits(wantedMin)
   const max = Math.max(min, clampDigits(wantedMax))
-  const key = `${locale ?? ''}|${min}|${max}`
-  let format = digitFormats.get(key)
-  if (!format) {
-    format = new Intl.NumberFormat(locale, {
-      style: 'decimal',
-      minimumFractionDigits: min,
-      maximumFractionDigits: max,
-    })
-    digitFormats.set(key, format)
-  }
-  return format
+  return cachedNumberFormat(locale, {
+    style: 'decimal',
+    minimumFractionDigits: min,
+    maximumFractionDigits: max,
+  })
 }
 
 /** The locale's decimal separator, as `formatMoney` writes it ('.' in en, ',' in de-DE). */
