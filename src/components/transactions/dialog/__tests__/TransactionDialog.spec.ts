@@ -2390,6 +2390,28 @@ describe('TransactionDialog on the PC', () => {
       expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon, porto])
     })
 
+    it('TXN-09.3 a journey that gets under way while "Discard your changes?" shows is marked offered only once its line shows', async () => {
+      await openNew()
+      await typeInto('transaction-amount', '12,50')
+      await press('Escape')
+      expect(pageText()).toContain('Discard your changes?')
+
+      // A sync brings a journey under way: the question stands in for the line, so nothing is marked.
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await useTagsStore().load()
+      await settle()
+      expect(offer()).toBeNull()
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toBeNull()
+
+      // The question goes away: the offer comes, and is marked as it shows.
+      await press('Escape')
+      expect(pageText()).not.toContain('Discard your changes?')
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+      await vi.waitFor(async () =>
+        expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon]),
+      )
+    })
+
     it('Join fills in the journey; a price already typed keeps the currency it was typed in', async () => {
       const lisbon = await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
       await openNew()

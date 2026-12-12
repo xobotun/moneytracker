@@ -143,9 +143,11 @@ export interface TransactionDialog {
   }
   /**
    * The journey under way to offer joining (design §6.8, UX12); null when there is none to offer.
-   * The device notes it offered at once, so the next new draft offers it no more.
+   * Not marked offered here: the page calls `noteOfferShown` once the line shows.
    */
   journeyOffer: ComputedRef<Tag | null>
+  /** The offer line for this journey is on screen: the device notes it offered, so the next new draft offers it no more. */
+  noteOfferShown(id: ShortId): void
   change(edit: (d: TransactionDraft) => TransactionDraft): void
   /** A tag typed by name; created on Save with the transaction, never before (§7). */
   createTag(kind: TagKind, name: string): ShortId
@@ -481,17 +483,14 @@ export function useTransactionDialog(
    */
   const memory = inTurn()
 
-  // The device remembers each journey it offered, once offered (§6.8: once per device). This
-  // draft keeps offering it (`offeredAtOpen`); the next one does not.
-  watch(
-    () => journeyOffer.value?.id ?? null,
-    (id) => {
-      if (id === null) return
-      memory(() => layout.markJourneyOffered(id)).catch((e) =>
-        console.warn('Could not note on this device that the journey was offered.', e),
-      )
-    },
-  )
+  // The device remembers each journey it offered, once the offer line is actually shown (§6.8:
+  // once per device; the page calls this, since "Discard your changes?" can take the line's
+  // place). This draft keeps offering it (`offeredAtOpen`); the next one does not.
+  function noteOfferShown(id: ShortId): void {
+    memory(() => layout.markJourneyOffered(id)).catch((e) =>
+      console.warn('Could not note on this device that the journey was offered.', e),
+    )
+  }
 
   const hasChanges = computed(() => {
     if (draft.value === null || resolved.value === null) return false
@@ -666,6 +665,7 @@ export function useTransactionDialog(
     saveError,
     position,
     journeyOffer,
+    noteOfferShown,
     change,
     createTag,
     hasChanges,

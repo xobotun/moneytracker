@@ -593,6 +593,10 @@ describe('useTransactionDialog', () => {
     it('marks the journey offered as the offer shows, one write at a time', async () => {
       const lisbon = await tag('journey', 'Lisbon', { start_date: today })
       await openNew()
+      // The composable marks nothing by itself: the page says when the line shows.
+      await new Promise((r) => setTimeout(r, 0))
+      expect(writes).toHaveLength(0)
+      dialog.noteOfferShown(lisbon)
       await vi.waitFor(() => expect(keysAsked()).toEqual(['transactions.offeredJourneys']))
       expect(dialog.journeyOffer.value?.id).toBe(lisbon)
 
@@ -608,6 +612,7 @@ describe('useTransactionDialog', () => {
       ).id
       await useTagsStore().load()
       expect(dialog.journeyOffer.value?.id).toBe(porto)
+      dialog.noteOfferShown(porto)
       await new Promise((r) => setTimeout(r, 0))
       expect(writes).toHaveLength(1)
 
@@ -623,8 +628,9 @@ describe('useTransactionDialog', () => {
     })
 
     it("the accounts a Save remembers wait for the offered journey's write", async () => {
-      await tag('journey', 'Lisbon', { start_date: today })
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
       await openNew()
+      dialog.noteOfferShown(lisbon)
       await vi.waitFor(() => expect(keysAsked()).toEqual(['transactions.offeredJourneys']))
       dialog.change((d) => setTag(d, 'category', groceries))
       typePrice(eur(1250))
@@ -648,6 +654,7 @@ describe('useTransactionDialog', () => {
       vi.spyOn(settingsRepo, 'set').mockRejectedValue(new Error('disk full'))
       const lisbon = await tag('journey', 'Lisbon', { start_date: today })
       await openNew()
+      dialog.noteOfferShown(lisbon)
       await vi.waitFor(() =>
         expect(warn).toHaveBeenCalledWith(
           'Could not note on this device that the journey was offered.',

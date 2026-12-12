@@ -350,6 +350,14 @@ const shownOffer = computed(() => {
     ? null
     : journey
 })
+// The device marks a journey offered once its line is shown, not while a question stands in for it.
+watch(
+  () => shownOffer.value?.id ?? null,
+  (id) => {
+    if (id !== null) dialog.noteOfferShown(id)
+  },
+  { immediate: true },
+)
 
 /**
  * The line goes with the Button pressed: on the PC the focus goes back to the amount; on the
