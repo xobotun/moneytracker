@@ -2644,7 +2644,10 @@ describe('TransactionDialog on the PC', () => {
       expect(activeId()).toBe('transaction-amount')
     })
 
-    it('TXN-09.8 Join and Not now leave the focus alone on the phone, where it would raise the keyboard', async () => {
+    it.each([
+      ['Join', 'Join Lisbon on this device'],
+      ['Not now', 'Not now'],
+    ])('TXN-09.8 %s leaves the focus alone on the phone, where it would raise the keyboard', async (_, label) => {
       await tag('journey', 'Lisbon', { start_date: today })
       // A phone-wide window: the dialog reads it as it is set up, so it is mounted again.
       wrapper?.unmount()
@@ -2681,7 +2684,7 @@ describe('TransactionDialog on the PC', () => {
       // The focus is elsewhere (on no field): a press of either Button leaves it so.
       ;(document.activeElement as HTMLElement).blur()
       expect(document.activeElement).toBe(document.body)
-      button('Not now').click()
+      button(label).click()
       await settle()
       expect(offer()).toBeNull()
       expect(document.activeElement).toBe(document.body)

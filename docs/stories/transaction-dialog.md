@@ -64,7 +64,7 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.9** (screen) On the phone the dialog is full screen; on the PC it is a dialog with the list dimmed behind it.
   Example: at 390 px the dialog fills the screen; at 1280 px the Transactions list is visible, dimmed, around it.
   Source: design §4 (Pavel: "Phone: full screen. PC: a centred dialog, the list dimmed behind").
-- **TXN-02.10** (screen) On a PC the transaction dialog hangs from a fixed top (5vh down, at most 90vh tall, the fields scrolling inside), as design §12 and TASKS Done record; this follows those newer records over the centred dialog of design §4.
+- **TXN-02.10** (screen) [retired 2026-12-12: replaced by TXN-14.10; MTKR-204 changed the hang from 5vh / 90vh to 2vh / 96vh so the till case and a refused Save fit at 1280 × 800] On a PC the transaction dialog hangs from a fixed top (5vh down, at most 90vh tall, the fields scrolling inside), as design §12 and TASKS Done record; this follows those newer records over the centred dialog of design §4.
   Example: At 1280 × 800 the dialog's top edge is 40 px below the top of the page.
   Source: design §4 (Pavel: centred); design §12 "What differs from the design" (fixed top); TASKS Done "Transaction dialog" (Layouts: "hung from a fixed top"); plan Task 12 ("a centred modal", the older record). app (2026-12-10): `src/components/transactions/dialog/TransactionDialog.vue:131-139`.
 - **TXN-02.11** (screen) Escape in the calendar popover closes only the calendar; Escape in the delete question keeps the transaction.

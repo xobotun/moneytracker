@@ -489,7 +489,7 @@ describe('TransactionDialog on the phone', () => {
     expect(chips).toContain('Tags')
   })
 
-  it('a refused save opens and focuses the second amount', async () => {
+  it('TXN-11.9 a refused save opens and focuses the second amount', async () => {
     // A KZT card paying GEL, with no rate known: the account amount must be typed.
     useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
     await openNew()
@@ -518,9 +518,9 @@ describe('TransactionDialog on the phone', () => {
     // Left empty, it is the Button again, still marked; the next Save opens it again.
     await focusOn('transaction-category')
     expect(input('transaction-second-amount')).toBeNull()
-    expect(
-      dialogEl().querySelector('button[data-amount-button]')!.getAttribute('aria-invalid'),
-    ).toBe('true')
+    const dashed = dialogEl().querySelector('button[data-amount-button]')!
+    expect(dashed.getAttribute('aria-invalid')).toBe('true')
+    expect(dashed.classList).toContain('border-red-500!') // the red border itself
     button('Save').click()
     await settle()
     expect(activeId()).toBe('transaction-second-amount')
