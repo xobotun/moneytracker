@@ -212,7 +212,13 @@ export function toListFilter(
     const merged = mergedNamesByTag(tags)
     const byKind = new Map<TagKind, ShortId[]>()
     for (const t of tags) {
-      if (t.deleted_at_utc !== null || ![t.name, ...t.synonyms, ...(merged.get(t.id) ?? [])].some((n) => foldSearch(n).includes(folded))) continue
+      if (
+        t.deleted_at_utc !== null ||
+        ![t.name, ...t.synonyms, ...(merged.get(t.id) ?? [])].some((n) =>
+          foldSearch(n).includes(folded),
+        )
+      )
+        continue
       byKind.set(t.kind, [...(byKind.get(t.kind) ?? []), t.id])
     }
     filter.search = {
