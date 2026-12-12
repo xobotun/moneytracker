@@ -200,7 +200,7 @@ describe('PlaceField', () => {
     await settle()
 
     expect(place()!.value).toBe('Rewe Alexanderplatz')
-    expect(place()!.className).toContain(DERIVED_CLASS)
+    expect(place()!.closest(`.${DERIVED_CLASS}`)).not.toBeNull()
     expect(place()!.closest('[title]')!.getAttribute('title')).toBe('from your position')
     // A phone has no hover: the source is a faint line under the field, which it describes.
     const described = place()!.getAttribute('aria-describedby')!
@@ -212,7 +212,7 @@ describe('PlaceField', () => {
     // The PC names it in the title only.
     await mountLayout(DialogFieldsPc, expense(), atRewe, { ...ABROAD, nearby: [] })
     expect(place()!.value).toBe('Rewe Alexanderplatz')
-    expect(place()!.className).toContain(DERIVED_CLASS)
+    expect(place()!.closest(`.${DERIVED_CLASS}`)).not.toBeNull()
     expect(place()!.closest('[title]')!.getAttribute('title')).toBe('from your position')
     expect(count('from your position')).toBe(0)
   })
@@ -271,7 +271,7 @@ describe('PlaceField', () => {
 
     expect(draft.value!.place).toEqual({ value: stambaCafe.id })
     expect(place()!.value).toBe('Stamba Café')
-    expect(place()!.className).not.toContain(DERIVED_CLASS)
+    expect(place()!.closest(`.${DERIVED_CLASS}`)).toBeNull()
     const merchant = input('transaction-merchant')
     expect(merchant.value).toBe('Stamba')
     expect(merchant.closest('[title]')!.getAttribute('title')).toBe('from the place')

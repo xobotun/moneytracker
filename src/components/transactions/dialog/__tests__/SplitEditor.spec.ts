@@ -230,7 +230,7 @@ describe('SplitEditor', () => {
     await mountLayout(DialogFieldsPhone, setTag(expense(eur(14000)), 'merchant', amazon.id), ctx)
     // Amazon's default, faint.
     expect(input('transaction-category').value).toBe('Clothing')
-    expect(input('transaction-category').className).toContain(DERIVED_CLASS)
+    expect(input('transaction-category').closest(`.${DERIVED_CLASS}`)).not.toBeNull()
 
     button('Split').click()
     await settle()

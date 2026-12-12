@@ -449,7 +449,7 @@ describe('TransactionDialog on the PC', () => {
     })
     line.input.merchant_id = rewe.id
     await openImport(line)
-    const faint = (id: string) => input(id).classList.contains(DERIVED_CLASS)
+    const faint = (id: string) => input(id).closest(`.${DERIVED_CLASS}`) !== null
     expect(faint('transaction-category')).toBe(true)
     expect(faint('transaction-merchant')).toBe(true)
     expect(document.querySelector('[data-hint=category]')?.textContent).toBe(

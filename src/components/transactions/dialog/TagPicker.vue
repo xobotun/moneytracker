@@ -27,7 +27,9 @@ import {
  * empty picker leaves it empty). Enter in an open list (picking or only shutting
  * it) is prevented, so it confirms the field and never also saves the form; with
  * the list shut it is the form's, which saves. A `source` marks the
- * value as derived: faint, with the source as its title. `describedby`: the id of
+ * value as derived: the whole field faint (the class is set once, on the wrapper), with the source as
+ * its title, also on each chip of a many-value picker (a chip without a source titles itself with its
+ * label). `describedby`: the id of
  * what describes the input (the reason under it). `openOnFocus` false keeps
  * the list shut on focus, for what shows under the field (the Place field's
  * nearby chips); typing or the dropdown Button still opens it. `exclude`: tags
@@ -208,7 +210,8 @@ function focus(query?: string): void {
 /** A press on an option keeps the focus in the input, so blurring does not drop the text first. */
 const keepFocus = (e: MouseEvent) => e.preventDefault()
 
-const inputClass = computed(() => (props.source ? DERIVED_CLASS : undefined))
+/** A chip's hover text: the source while the value is derived, else the tag's own label. */
+const chipTitle = (value: string | PickerOption): string => props.source ?? optionText(value)
 /**
  * The dropdown Button stays clickable, but is a Tab stop only while the focus does not list the
  * options (the Place field beside its nearby chips): elsewhere it would add a Tab per field to the
@@ -222,8 +225,8 @@ const passThrough = computed(() => ({
     'aria-label': `Show ${PLURALS[props.kind]}`,
     tabindex: props.openOnFocus ? -1 : undefined,
   },
-  pcInputText: { root: { class: inputClass.value, 'aria-describedby': props.describedby } },
-  input: { class: inputClass.value, 'aria-describedby': props.describedby },
+  pcInputText: { root: { 'aria-describedby': props.describedby } },
+  input: { 'aria-describedby': props.describedby },
 }))
 
 defineExpose({ focus })
@@ -231,7 +234,7 @@ defineExpose({ focus })
 
 <template>
   <div
-    class="flex items-center gap-1"
+    :class="['flex items-center gap-1', source && DERIVED_CLASS]"
     :title="source ?? undefined"
     @keydown.capture="pickedByKey = false"
   >
@@ -276,6 +279,7 @@ defineExpose({ focus })
         <Chip
           class="p-autocomplete-chip"
           :label="optionText(value)"
+          :title="chipTitle(value)"
           removable
           @remove="removeCallback"
         >

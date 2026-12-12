@@ -256,7 +256,7 @@ describe('TagPicker', () => {
 
   it('shows a derived value faint with its source, and no reset Button', async () => {
     await mountPicker(asShortId('rewe'), { source: 'the place Rewe' })
-    expect(input().className).toContain(DERIVED_CLASS)
+    expect(input().closest(`.${DERIVED_CLASS}`)).not.toBeNull()
     expect(input().closest('[title]')?.getAttribute('title')).toBe('the place Rewe')
     // The picker's own dropdown Button is its only one (Pavel, 2026-11-03: no resets).
     expect(
@@ -264,9 +264,33 @@ describe('TagPicker', () => {
     ).toEqual(['Show merchants'])
   })
 
+  it('TXN-14.7 sets the derived class once, on the wrapper that holds the source title', async () => {
+    const cases: [ShortId | ShortId[], Record<string, unknown>][] = [
+      [asShortId('rewe'), {}],
+      [[asShortId('rewe')], { multiple: true }],
+    ]
+    for (const [start, props] of cases) {
+      await mountPicker(start, { source: 'the place Rewe', ...props })
+      const faint = [...document.querySelectorAll(`.${DERIVED_CLASS}`)]
+      expect(faint).toHaveLength(1)
+      expect(faint[0]!.getAttribute('title')).toBe('the place Rewe')
+      expect(faint[0]!.contains(input())).toBe(true)
+      wrapper?.unmount()
+    }
+  })
+
+  it('TXN-14.8 a chip of a multiple picker carries its title: the source when derived, else its label', async () => {
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true })
+    const chip = () => document.querySelector<HTMLElement>('.p-autocomplete-chip')!
+    expect(chip().getAttribute('title')).toBe('trip')
+    wrapper?.unmount()
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true, source: 'the journey' })
+    expect(chip().getAttribute('title')).toBe('the journey')
+  })
+
   it('shows a typed value plain', async () => {
     await mountPicker(asShortId('rewe'))
-    expect(input().className).not.toContain(DERIVED_CLASS)
+    expect(document.querySelector(`.${DERIVED_CLASS}`)).toBeNull()
   })
 
   it('Enter picks the highlighted option without submitting', async () => {
