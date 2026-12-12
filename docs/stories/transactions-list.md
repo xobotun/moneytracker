@@ -462,6 +462,9 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - **TXLIST-17.5** (sync) The merge is announced to the other tabs even when the tab that merged is closed or reloaded while it re-reads: the tab tells them as it is hidden for good (`pagehide`), without waiting for its re-read. A list that cannot refresh (its code did not load) is logged and does not stop the other stores from reading again.
   Example: tab A syncs and brings a row, and the user closes A while it re-reads the budgets: tab B still shows the row, with no reload.
   Source: MTKR-160 (from the stories build, part 2, task N2).
+- **TXLIST-17.6** (screen) A double-click on a row, to select a word in it, does not open the dialog: a mouse click waits a moment (a quarter of a second) for a second click, and a second click cancels the opening. A touch tap, and Enter or Space on the row's button, open at once. A drag that ends with text selected in the row opens nothing, as before.
+  Example: the user double-clicks "milk" in the Rewe row: the word is selected and the dialog stays shut; a single click opens it a moment later.
+  Source: MTKR-230.
 - **TXLIST-17.7** (screen) After a save the list holds the row the reader sees first where it is. When that row is the one saved and it is listed after the same row as before (it did not move), it is the row held, so it stays put under the pinned area as it changes height; otherwise the next row is held, as the saved row may go to another place.
   Example: the user reads from the Rewe row at the top of the view and adds a long note to it: the row grows, and its top stays where it was, not carried up under the pinned area.
   Source: MTKR-228 (transaction-dialog-design §12, "Limits found", List).

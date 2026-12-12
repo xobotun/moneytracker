@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { localMoment } from '@/db/LocalMoment'
@@ -711,6 +711,37 @@ describe('TransactionRow', () => {
       wrapper!.unmount()
     }
     elsewhere.remove()
+  })
+
+  it('TXLIST-17.6 a double-click does not open the row; a lone mouse click opens after a wait, a tap at once', async () => {
+    vi.useFakeTimers()
+    try {
+      const t = txn()
+      for (const mountRow of [row, compact]) {
+        const w = mountRow(t)
+        const time = w.find('[data-row-content] time')
+        const click = (detail: number) =>
+          time.element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+        // A mouse click (detail 1) waits for a possible second click.
+        click(1)
+        expect(w.emitted('open')).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(400)
+        expect(w.emitted('open')).toEqual([[t.id]])
+        // A double-click: both clicks, then nothing opens.
+        click(1)
+        click(2)
+        await vi.advanceTimersByTimeAsync(400)
+        expect(w.emitted('open')).toHaveLength(1)
+        // A tap opens at once.
+        const tap = new MouseEvent('click', { bubbles: true, detail: 1 })
+        Object.defineProperty(tap, 'pointerType', { value: 'touch' })
+        time.element.dispatchEvent(tap)
+        expect(w.emitted('open')).toHaveLength(2)
+        wrapper!.unmount()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('TZ-08.1 looks up the rates of the day it happened, not its override', () => {

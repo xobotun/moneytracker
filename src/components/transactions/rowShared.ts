@@ -1,4 +1,4 @@
-import { computed, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, onBeforeUnmount, watch, type ComputedRef, type Ref } from 'vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
@@ -162,6 +162,39 @@ export function opensRow(event: MouseEvent): boolean {
     row instanceof Node &&
     (row.contains(selection.anchorNode) || row.contains(selection.focusNode))
   return !selecting
+}
+
+/** A mouse click waits this long for a second click (TXLIST-17.6). */
+export const DOUBLE_CLICK_WAIT_MS = 250
+
+/**
+ * The row's click handler (TXLIST-17.6). `opens` says whether a click may open the row at all
+ * (`opensRow` and more), `open` opens it. A double-click that selects a word has no selection yet
+ * at its first click, so a mouse click waits for a possible second click (which cancels it) and
+ * looks at the selection once more; keys (detail 0), a tap and a pen open at once.
+ */
+export function useRowOpen(opens: (event: MouseEvent) => boolean, open: () => void) {
+  let pending: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => {
+    clearTimeout(pending)
+    pending = undefined
+  }
+  onBeforeUnmount(cancel)
+  return (event: MouseEvent) => {
+    // The second (or later) click of a double-click selects a word and opens nothing.
+    if (event.detail > 1) return cancel()
+    if (!opens(event)) return
+    cancel()
+    const { pointerType } = event as PointerEvent
+    if (event.detail === 0 || pointerType === 'touch' || pointerType === 'pen') return open()
+    const row = event.currentTarget instanceof Node ? event.currentTarget : null
+    pending = setTimeout(() => {
+      pending = undefined
+      const selection = document.getSelection()
+      if (selection !== null && !selection.isCollapsed && row?.contains(selection.anchorNode)) return
+      open()
+    }, DOUBLE_CLICK_WAIT_MS)
+  }
 }
 
 /** The rule above a row: every row but the day's first, and but one that continues the row above (the neighbour rule). */

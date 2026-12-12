@@ -39,6 +39,7 @@ import {
   approxOf,
   editLabel,
   opensRow,
+  useRowOpen,
   rowChips,
   rowTitle,
   ruleAbove,
@@ -103,9 +104,10 @@ const settings = useMoneySettingsStore()
 const layout = useLayoutStore()
 const label = computed(() => props.buttonLabel ?? editLabel(props.transaction, ctx.value))
 const title = computed(() => rowTitle(props.transaction, ctx.value))
-function onClick(event: MouseEvent) {
-  if (props.interactive && opensRow(event)) emit('open', props.transaction.id)
-}
+const onClick = useRowOpen(
+  (event) => props.interactive && opensRow(event),
+  () => emit('open', props.transaction.id),
+)
 
 /** The row above for the neighbour rule: none when the setting leaves compact rows alone. */
 const groupAbove = computed(() =>
