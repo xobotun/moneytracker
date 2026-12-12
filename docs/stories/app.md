@@ -49,6 +49,9 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.13** (screen) Resizing the window across the phone width (768 px) and back, on any page, throws no error and leaves the page's header and actions where APP-01.9 puts them.
   Example: on Transactions at 1280 px the user narrows the window to 390 px and widens it again: the search button moves into the top bar and back to the page header, with nothing in the console.
   Source: MTKR-197 (two Vue errors, `insertBefore` and `emitsOptions` of null, from the Transactions seam review); app (2026-12-12): `src/components/transactions/TransactionFilterBar.vue` (the Teleport waits for the bar's slot).
+- **APP-01.14** (screen) Opening or reloading a page on a phone with the navigation at the top puts the page's actions in the top bar from the first render, not only after a resize.
+  Example: the user reloads Transactions at 390 px: the search, Filter and Hide amounts buttons are in the top bar, not above the list.
+  Source: MTKR-271 (the Transactions actions stayed in the page on most cold loads); app (2026-12-12): `src/components/transactions/TransactionFilterBar.vue` (the slot is looked up again once mounted).
 
 ## APP-02 Open a link straight to a page
 The user bookmarks a page, reloads, or follows a link into the app and lands on that page.
