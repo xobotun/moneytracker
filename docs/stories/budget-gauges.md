@@ -407,9 +407,9 @@ Where: the Budgets page, Calendar view (phone and PC)
 - **GAUGE-14.8** (screen) Envelopes and other budgets whose shown period has no end get no lane: they show below the weeks as dials under "Budgets with no period". Every listed budget is a lane or a dial, exactly once.
   Example: the Vacation fund and the open-ended "Renovation" are dials below the calendar; Food has a lane and no dial.
   Source: calendar-dials-plan "What Pavel asked (24 Nov)" (Pavel: "For the calendar, please show the envelopes/piles below the calendar in form [of] dials"), R5, P10, P24, Review Focus 2, Task 3 calls (every budget whose shown period has no end); budgets-design §10.1.
-- **GAUGE-14.9** (screen) On a date other than today, a budget not counting on that date gets no lane, even when one of its periods lies in the month; it is counted in the collapsed lines below instead.
-  Example: "Gym", a monthly budget whose start was typed as 20 Sep, shown on 15 Sep: its first period, 20–30 Sep, lies in September, but Gym gets no lane and is counted in "N budgets start after 15 Sep".
-  Source: calendar-dials-plan Task 4 calls (Known limit), Review Focus 2; budgets-design §10.1; TASKS "Budgets (next)" (Calendar and Dials views: "Known limit").
+- **GAUGE-14.9** (screen) On a date other than today, a budget not counting on that date but with a period in the month shown gets a lane with those periods, in its group, and is not counted in the collapsed lines below; a budget with no period in the month is counted in those lines and gets no lane. (Replaces the known limit of calendar-dials-plan R3: such a budget used to get no lane.)
+  Example: "Gym", a monthly budget whose start was typed as 20 Sep, shown on 15 Sep: its first period, 20-30 Sep, lies in September, so Gym has a lane with that bar and is not in "N budgets start after 15 Sep"; a budget starting in October is counted there and has no lane.
+  Source: MTKR-182; calendar-dials-plan Task 4 calls (Known limit), Review Focus 2; budgets-design §10.1.
 - **GAUGE-14.10** (screen) A legend above the weeks reads "under 80 %", "80 % or more", "over or short", "target reached", "so far" and "still to come", where 80 is the device's first warning threshold.
   Example: with the thresholds "70, 100" the legend reads "under 70 %" and "70 % or more".
   Source: calendar-dials-plan P25, Task 4 calls (the legend above the weeks).

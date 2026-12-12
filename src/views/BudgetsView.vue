@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
@@ -137,16 +146,31 @@ const offering = computed(() => store.loaded && !readFailed.value && !isEmpty.va
 const gaugeLook = computed(() => layout.budgetListGauge)
 const totals = computed(() => store.result?.group_totals ?? new Map<ShortId, null>())
 
+/** Whether the budget has a period overlapping the calendar month that holds `date` (not just the grid's edge days). */
+function hasPeriodInMonth(id: ShortId, date: string): boolean {
+  const month = date.slice(0, 7)
+  return store
+    .monthPeriods(id)
+    .some(
+      ({ period }) =>
+        period.start <= `${month}-31` && (period.end === null || period.end >= `${month}-01`),
+    )
+}
+
 /**
  * Where each budget stands on a date other than today (§10.1): counting then
  * (its settings in effect), not started yet (its first version is later), else
- * ended. Undefined while today shows: the page is then as it always was.
+ * ended. Undefined while today shows: the page is then as it always was. The Calendar
+ * counts a budget with a period in the month as running, so it gets a lane (GAUGE-14.9).
  */
 const onDate = computed<((b: Budget) => DateState) | undefined>(() => {
   if (showingToday.value) return undefined
   const date = store.shownDate
   return (b) => {
     if (store.settingsAt(b.id, date) !== null) return 'running'
+    // The calendar draws a lane for a budget with a period in the month shown, counting that day or not.
+    if (calendar.value && b.archived_at_utc === null && hasPeriodInMonth(b.id, date))
+      return 'running'
     const start = store.versionsOf(b.id)[0]?.from
     return start !== undefined && start > date ? 'upcoming' : 'ended'
   }
@@ -345,7 +369,9 @@ async function onDialogHidden() {
   pendingScrollId = null
   await nextTick()
   document
-    .querySelector(`[data-budget-list] [data-budget-id="${id}"], [data-dials] [data-budget-id="${id}"]`)
+    .querySelector(
+      `[data-budget-list] [data-budget-id="${id}"], [data-dials] [data-budget-id="${id}"]`,
+    )
     ?.scrollIntoView({ behavior: 'instant', block: 'center' })
 }
 
@@ -762,13 +788,7 @@ async function arrange(scope: ChangeScope) {
               :disabled="saving"
               @click="stopReordering"
             />
-            <Button
-              label="Done"
-              icon="pi pi-check"
-              size="small"
-              :loading="saving"
-              @click="done"
-            />
+            <Button label="Done" icon="pi pi-check" size="small" :loading="saving" @click="done" />
             <Button
               label="Add group"
               icon="pi pi-folder-plus"
@@ -804,7 +824,10 @@ async function arrange(scope: ChangeScope) {
           :pt="{ label: { class: 'hidden md:inline' } }"
           @click="show(monthBefore)"
         />
-        <h2 data-month class="min-w-0 px-1 text-center text-base font-semibold md:min-w-40 md:text-lg">
+        <h2
+          data-month
+          class="min-w-0 px-1 text-center text-base font-semibold md:min-w-40 md:text-lg"
+        >
           {{ monthTitle(store.shownDate) }}
         </h2>
         <Button
@@ -1231,11 +1254,7 @@ async function arrange(scope: ChangeScope) {
               {{ archivedLabel }}
             </p>
           </div>
-          <div
-            v-if="archivedOpen"
-            id="archived-budgets"
-            class="flex flex-col gap-2"
-          >
+          <div v-if="archivedOpen" id="archived-budgets" class="flex flex-col gap-2">
             <ul v-if="archived.length > 0" class="flex flex-col gap-2">
               <li v-for="budget in archived" :key="budget.id">
                 <BudgetRow
