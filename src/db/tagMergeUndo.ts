@@ -26,8 +26,14 @@ type Row = Record<string, unknown>
 /** One row a merge changed: whole as it was, and whole as the merge left it. */
 type ChangedRow = { table: string; key: string; before: Row; after: Row }
 
+/** One row a merge inserted (a details row the target had none of): as the merge left it. */
+type InsertedRow = { table: string; key: string; after: Row }
+
 /** What an Undo needs; opaque to callers. */
-export type MergeUndo = { readonly rows: readonly ChangedRow[] }
+export type MergeUndo = {
+  readonly rows: readonly ChangedRow[]
+  readonly inserted: readonly InsertedRow[]
+}
 
 async function readTables(tx: SqlExecutor): Promise<Map<string, Row>> {
   const rows = new Map<string, Row>()
@@ -51,13 +57,19 @@ export async function recordMerge(tx: SqlExecutor, merge: () => Promise<void>): 
     const [table, key] = id.split('\u0000') as [string, string]
     rows.push({ table, key, before: was, after: now })
   }
-  return { rows }
+  const inserted: InsertedRow[] = []
+  for (const [id, now] of after) {
+    if (before.has(id)) continue
+    const [table, key] = id.split('\u0000') as [string, string]
+    inserted.push({ table, key, after: now })
+  }
+  return { rows, inserted }
 }
 
 /** Puts the recorded rows back. Throws `MergeUndoStaleError` and writes nothing when any is not as the merge left it. */
 export async function applyUndo(tx: SqlExecutor, undo: MergeUndo): Promise<void> {
   const keyOf = new Map<string, string>(TABLES)
-  for (const { table, key, after } of undo.rows) {
+  for (const { table, key, after } of [...undo.rows, ...undo.inserted]) {
     const keyColumn = keyOf.get(table)!
     const [row] = await tx.exec<Row>(`SELECT * FROM ${table} WHERE ${keyColumn} = ?`, [key])
     if (row === undefined || JSON.stringify(row) !== JSON.stringify(after)) {
@@ -71,5 +83,12 @@ export async function applyUndo(tx: SqlExecutor, undo: MergeUndo): Promise<void>
       `UPDATE ${table} SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE ${keyColumn} = ?`,
       [...columns.map((c) => before[c]), key],
     )
+  }
+  // A row the merge inserted never left this device (Undo is offered before a
+  // sync), so it is deleted outright: no tombstone to sync, no sync-base entry
+  // to go stale. Nothing references a details row (its `tag_id` is its own key,
+  // a reference to `tags`), so no foreign key blocks the DELETE.
+  for (const { table, key } of undo.inserted) {
+    await tx.run(`DELETE FROM ${table} WHERE ${keyOf.get(table)!} = ?`, [key])
   }
 }

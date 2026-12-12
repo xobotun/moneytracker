@@ -2115,6 +2115,39 @@ describe('TagsRepository', () => {
       expect((await repo.findById(x.id))!.deleted_at_utc).toBeNull()
     })
 
+    it('TAGS-15.1 removes the details rows a merge inserted for a target that had none', async () => {
+      const cat = await repo.create({ kind: 'category', name: 'Food' })
+      const shopA = await repo.create({ kind: 'merchant', name: 'ShopA' })
+      const shopB = await repo.create({ kind: 'merchant', name: 'ShopB' })
+      await writeDetailValues(
+        db,
+        shopA.id,
+        'merchant',
+        { ...noDetails(), default_category_id: cat.id },
+        AT,
+      )
+      const placeA = await repo.create({ kind: 'location', name: 'PlaceA' })
+      const placeB = await repo.create({ kind: 'location', name: 'PlaceB' })
+      await writeDetailValues(
+        db,
+        placeA.id,
+        'location',
+        { ...noDetails(), address: 'Main St 1', position: { latitude: 52.5, longitude: 13.4 } },
+        AT,
+      )
+      const before = await dump()
+
+      const u1 = await repo.merge(shopA.id, shopB.id)
+      const u2 = await repo.merge(placeA.id, placeB.id)
+      expect(await db.exec('SELECT * FROM merchant_details WHERE tag_id = ?', [shopB.id])).toHaveLength(1)
+      expect(await db.exec('SELECT * FROM location_details WHERE tag_id = ?', [placeB.id])).toHaveLength(1)
+
+      await repo.undoMerge(u2)
+      await repo.undoMerge(u1)
+
+      expect(await dump()).toEqual(before)
+    })
+
     it('TAGS-15.2 refuses an Undo once a row the merge changed was edited, and changes nothing', async () => {
       const { x, y, onX } = await fixture()
       const undo = await repo.merge(x.id, y.id)
