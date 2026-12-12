@@ -315,7 +315,11 @@ export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
  * Amounts that both stay keep their sides, so nothing is relabelled. The last amount edit can no
  * longer be undone: its amounts were on the old sides.
  */
-export function switchKind(d: TransactionDraft, kind: TransactionKind): TransactionDraft {
+export function switchKind(
+  d: TransactionDraft,
+  kind: TransactionKind,
+  ctx?: DraftContext,
+): TransactionDraft {
   if (kind === d.kind) return d
   const noUndo = { lastEdit: null, undo: null }
   if (kind !== 'transfer' && d.kind !== 'transfer') {
@@ -330,19 +334,36 @@ export function switchKind(d: TransactionDraft, kind: TransactionKind): Transact
   }
   if (kind === 'transfer') {
     const kept = ACCOUNT_SIDES[d.kind][0]!
-    return { ...d, ...noUndo, kind, ...withLoneMoved(d, other(kept), kept) }
+    const world = other(kept)
+    const staying = { ...d, ...noUndo, kind }
+    const moved = { ...staying, ...withLoneMoved(d, world, kept) }
+    const lone = d.amount[world]
+    // A lone price moves onto the account that stays only where its currency fits that account
+    // (MTKR-208); elsewhere it would be hidden there. It stays on its side when that fits, whose
+    // account may be picked later.
+    if (ctx && moved.amount !== d.amount && lone !== null) {
+      const fits = (c: TransactionDraft, side: Side) =>
+        resolveDraft(c, ctx).currency[side] === lone.currency
+      if (!fits(moved, kept) && fits(staying, world)) return staying
+    }
+    return moved
   }
   const kept = ACCOUNT_SIDES[kind][0]!
   const world = other(kept)
   const moved = withLoneMoved(d, kept, world)
   const price = moved.amount[world]
+  const next = { ...d, ...noUndo, kind, account: { ...d.account, [world]: null }, ...moved }
+  if (price === null) return { ...next, priceCurrency: d.priceCurrency }
+  // The price's currency is typed only when it differs from what it would follow: the account's
+  // that stays, or the journey's. A one-currency transfer leaves it derived, so a later account
+  // change still moves it (MTKR-208). An edit derives nothing, so it is always typed.
+  const follows =
+    ctx &&
+    d.mode === 'new' &&
+    resolveDraft({ ...next, priceCurrency: null }, ctx).priceCurrency.value
   return {
-    ...d,
-    ...noUndo,
-    kind,
-    account: { ...d.account, [world]: null },
-    ...moved,
-    priceCurrency: price === null ? d.priceCurrency : { value: price.currency },
+    ...next,
+    priceCurrency: follows === price.currency ? null : { value: price.currency },
   }
 }
 
@@ -955,7 +976,10 @@ function editedTime(
   if (kept) return { at: kept, source: savedSource }
   if (!wallChanged && !d.dateOnly) {
     const { local } = saved.transaction_at
-    return { at: momentFromWallSeconds(local.slice(0, 10), local.slice(11, 19), d.zone), source: 'typed' }
+    return {
+      at: momentFromWallSeconds(local.slice(0, 10), local.slice(11, 19), d.zone),
+      source: 'typed',
+    }
   }
   return { at: r.moment, source: editedSource(d) }
 }
