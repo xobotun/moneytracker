@@ -293,6 +293,8 @@ describe('addDemoTransactions', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await addDemoTransactions(db, { count: 300, seed: 42, now: NOW })
     expect(warn).not.toHaveBeenCalled()
+    await addDemoTransactions(db, { count: 1500, seed: 42, now: NOW, days: 40 })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no clear slot'))
     warn.mockRestore()
   })
 })
