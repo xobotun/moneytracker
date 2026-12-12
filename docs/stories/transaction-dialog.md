@@ -70,6 +70,9 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.11** (screen) Escape in the calendar popover closes only the calendar; Escape in the delete question keeps the transaction.
   Example: the date's calendar is open and the user presses Escape: the calendar closes and the dialog stays; with the delete question showing, Escape returns to the footer and nothing is deleted.
   Source: design §12 "Rulings made during the build" (When; Delete and Undo (UX19)).
+- **TXN-02.12** (screen) Closing the dialog twice before the first close has landed (a double tap on the close button) closes it once: the second request does nothing, and the dialog can be closed again after it is reopened.
+  Example: with a new expense open from the list, tapping the close button twice quickly leaves the user on the list with the dialog gone, not one entry further back or on a replaced address.
+  Source: MTKR-231.
 
 ## TXN-03 Choose the kind: expense, income or transfer
 The user records money going out to the world, coming in from it, or moving between his own accounts.

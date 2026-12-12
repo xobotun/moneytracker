@@ -76,8 +76,13 @@ export function useDialogOpeners(page: {
 
   /** Whether this page pushed the history entry the dialog is open on. */
   let pushedDialogEntry = false
+  /** Whether a close is under way: its navigation has been asked for and has not landed yet. */
+  let closing = false
   watch(dialogTarget, (now) => {
-    if (now === null) pushedDialogEntry = false
+    if (now === null) {
+      pushedDialogEntry = false
+      closing = false
+    }
   })
 
   // --- Opening, and the focus back --------------------------------------------------------------
@@ -162,12 +167,19 @@ export function useDialogOpeners(page: {
   // --- Closing ---------------------------------------------------------------------------------
 
   function closeDialog() {
-    if (dialogTarget.value === null) return
+    if (dialogTarget.value === null || closing) return
+    closing = true
+    // Whatever the navigation ends in, a refused one (the discard question) included, the close
+    // is over: closing can be asked for again.
+    const stop = router.afterEach(() => {
+      closing = false
+      stop()
+    })
     if (pushedDialogEntry) {
       pushedDialogEntry = false
       router.back()
     } else {
-      router.replace({ query: listQuery() })
+      void router.replace({ query: listQuery() })
     }
   }
 
