@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type * as Leaflet from 'leaflet'
+import InputText from 'primevue/inputtext'
+import Button from 'primevue/button'
 import { initialView, roundCoordinate, type LatLon } from './mapView'
 import { createOsmMap, loadLeaflet, type LeafletModule } from './osm'
+import { createPlaceSearch, type PlaceResult, type PlaceSearchDeps } from './placeSearch'
 
 /**
  * An OpenStreetMap map for picking a location's position: a click puts the
@@ -15,8 +18,41 @@ const props = defineProps<{
   radius: number
   /** Where to open when the location has no position yet (an ancestor's). */
   fallback: LatLon | null
+  /** Test seam for the place search (fetch, clock). */
+  searchDeps?: PlaceSearchDeps
 }>()
 const emit = defineEmits<{ pick: [latitude: number, longitude: number] }>()
+
+// Place search (Photon): only on a submit, never per keystroke.
+const query = ref('')
+const results = ref<PlaceResult[] | null>(null)
+const searching = ref(false)
+const searchNote = ref<string | null>(null)
+const searcher = createPlaceSearch(props.searchDeps)
+
+async function runSearch() {
+  if (!query.value.trim()) return
+  searching.value = true
+  searchNote.value = null
+  const outcome = await searcher.search(query.value)
+  if (!outcome) return // a newer search is on its way
+  searching.value = false
+  if (outcome.kind === 'offline') {
+    results.value = null
+    searchNote.value = 'Search needs a connection; click the map instead.'
+  } else if (outcome.kind === 'failed') {
+    results.value = null
+    searchNote.value = 'The search did not work; try again, or click the map.'
+  } else {
+    results.value = outcome.results
+    if (!outcome.results.length) searchNote.value = 'Nothing found.'
+  }
+}
+
+function choose(result: PlaceResult) {
+  emit('pick', result.latitude, result.longitude)
+  results.value = null
+}
 
 const container = useTemplateRef<HTMLDivElement>('container')
 const failed = ref(false)
@@ -104,6 +140,47 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-1">
+    <form class="flex gap-2" role="search" @submit.prevent="runSearch">
+      <InputText
+        v-model="query"
+        type="search"
+        class="min-w-0 flex-1"
+        placeholder="Search for a place or an address"
+        aria-label="Search for a place or an address"
+        autocomplete="off"
+      />
+      <Button
+        type="submit"
+        label="Search"
+        icon="pi pi-search"
+        severity="secondary"
+        :loading="searching"
+        :disabled="!query.trim()"
+        aria-label="Search for the place or address"
+        :pt="{ label: { class: 'hidden md:inline' } }"
+      />
+    </form>
+    <small v-if="searchNote" class="text-gray-500 dark:text-gray-400">{{ searchNote }}</small>
+    <ul v-if="results?.length" class="flex flex-col gap-1" aria-label="Search results">
+      <li v-for="(result, index) in results" :key="index">
+        <Button
+          type="button"
+          severity="secondary"
+          text
+          size="small"
+          class="w-full !justify-start text-left"
+          :aria-label="`Put the pin at ${result.title}`"
+          @click="choose(result)"
+        >
+          <span class="flex flex-col items-start">
+            <span>{{ result.title }}</span>
+            <span v-if="result.detail" class="text-xs text-gray-500 dark:text-gray-400">
+              {{ result.detail }}
+            </span>
+          </span>
+        </Button>
+      </li>
+    </ul>
     <div
       ref="container"
       class="location-map h-56 overflow-hidden rounded-md border border-gray-200 dark:border-gray-700"
@@ -112,7 +189,9 @@ onBeforeUnmount(() => {
     />
     <small v-if="failed" class="text-red-600">The map could not load; type the coordinates.</small>
     <small v-else class="text-gray-500 dark:text-gray-400">
-      Click the map to put the pin there, or drag the pin.
+      Click the map to put the pin there, or drag the pin. Search uses
+      <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a>
+      (OpenStreetMap data); only the text you search for is sent.
     </small>
   </div>
 </template>
