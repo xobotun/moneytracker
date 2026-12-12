@@ -1015,6 +1015,43 @@ describe('the transaction draft', () => {
     expect(switchKind(expense, 'transfer').amount).toEqual(t.amount)
   })
 
+  it('TXN-03.10 a kind switch from a one-currency transfer leaves the price currency derived', () => {
+    let t = setAccount(
+      setAccount(newDraft('transfer', OPENED), 'from', id('Revolut')),
+      'to',
+      id('Cash'),
+    )
+    t = typeAmount(t, 'from', eur(5000))
+    const expense = switchKind(t, 'expense', ctx())
+    expect(expense.priceCurrency).toBeNull()
+    expect(expense.amount.to).toEqual(eur(5000))
+    // A later account change still moves the price with the account.
+    const later = resolveDraft(setAccount(expense, 'from', GEL_CARD.id), ctx())
+    expect(later.priceCurrency).toMatchObject({ value: 'GEL', typed: false })
+    expect(later.twoCurrencies).toBe(false)
+    // Two currencies in the transfer: the price's differs from the account's, so it is typed.
+    const kaspi = typeAmount(setAccount(t, 'to', id('Kaspi')), 'to', money(5000000, 2, 'KZT'))
+    expect(switchKind(kaspi, 'income', ctx()).priceCurrency).toEqual({ value: 'EUR' })
+    expect(switchKind(kaspi, 'expense', ctx()).priceCurrency).toEqual({ value: 'KZT' })
+  })
+
+  it('TXN-03.10 a lone price in another currency stays visible in a transfer', () => {
+    // 50 USD paid from Revolut (EUR): it does not fit Revolut, so it stays on To.
+    let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
+    d = setPriceCurrency(typeAmount(d, 'to', money(5000, 2, 'USD')), 'USD')
+    const transfer = switchKind(d, 'transfer', ctx())
+    expect(transfer.amount).toEqual({ from: null, to: money(5000, 2, 'USD') })
+    const r = resolveDraft(transfer, ctx())
+    expect(r.amount.to).toMatchObject({ value: money(5000, 2, 'USD'), typed: true })
+    // In the account's own currency it moves onto the account, as before.
+    const own = typeAmount(
+      setAccount(newDraft('expense', OPENED), 'from', id('Revolut')),
+      'to',
+      eur(5000),
+    )
+    expect(switchKind(own, 'transfer', ctx()).amount).toEqual({ from: eur(5000), to: null })
+  })
+
   it('retyping the price drops a bank charge hidden under one currency', () => {
     const charged = typeAmount(payingAmd(), 'from', eur(189))
     const euros = setPriceCurrency(charged, 'EUR')

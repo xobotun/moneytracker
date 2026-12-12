@@ -200,7 +200,7 @@ function pickKind(kind: TransactionKind): void {
   // A field may move to another row (the account amount), or go: its typed text is committed
   // first, as for a layout swap.
   fields.value?.commit()
-  dialog.change((d) => switchKind(d, kind))
+  dialog.change((d, ctx) => switchKind(d, kind, ctx))
   // The reason was about the other kind.
   saveError.value = null
   emit('kind', kind)

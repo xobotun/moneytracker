@@ -148,7 +148,8 @@ export interface TransactionDialog {
   journeyOffer: ComputedRef<Tag | null>
   /** The offer line for this journey is on screen: the device notes it offered, so the next new draft offers it no more. */
   noteOfferShown(id: ShortId): void
-  change(edit: (d: TransactionDraft) => TransactionDraft): void
+  /** `edit` gets the draft and the context it resolves in (a kind switch needs the accounts' currencies). */
+  change(edit: (d: TransactionDraft, ctx: DraftContext) => TransactionDraft): void
   /** A tag typed by name; created on Save with the transaction, never before (§7). */
   createTag(kind: TagKind, name: string): ShortId
   hasChanges: ComputedRef<boolean>
@@ -398,7 +399,7 @@ export function useTransactionDialog(
       if (sameTarget(next, last)) return
       const d = draft.value
       if (next?.mode === 'new' && last?.mode === 'new' && d?.mode === 'new') {
-        draft.value = switchKind(d, next.kind)
+        draft.value = switchKind(d, next.kind, context.value)
         saveError.value = null
         askForPositionIfExpense()
         return
@@ -522,8 +523,8 @@ export function useTransactionDialog(
 
   // --- editing -------------------------------------------------------------------------------
 
-  function change(edit: (d: TransactionDraft) => TransactionDraft): void {
-    if (draft.value !== null) draft.value = edit(draft.value)
+  function change(edit: (d: TransactionDraft, ctx: DraftContext) => TransactionDraft): void {
+    if (draft.value !== null) draft.value = edit(draft.value, context.value)
   }
 
   function createTag(kind: TagKind, name: string): ShortId {

@@ -105,6 +105,9 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.9** (data) A transfer has a category like every transaction (Savings, Cash withdrawal), but no journey; the journey field and the join offer are not shown on a transfer.
   Example: an ATM withdrawal from Revolut EUR into Wallet has the category Cash withdrawal and shows no journey chip, even with On a journey on.
   Source: design §3, §6.8, §12 (Journey); category-vs-tag-decisions §2.8.
+- **TXN-03.10** (data) A kind switch in a new dialog keeps derived values derived and never hides a typed amount: switching a transfer to an expense or income leaves the price's currency following the account (it is typed only when the amount's currency differs from what it would follow), and switching a lone price to a transfer puts it on the account that stays only when its currency is that account's, else it stays on its own side where it shows.
+  Example: a EUR to EUR transfer of 50 € switched to Expense, then the account changed to a GEL card: the price follows to GEL. An expense of 50 USD from a EUR account, switched to Transfer, shows 50 USD on To (not hidden under From's €).
+  Source: MTKR-208; design §12 "Limits found" (Amounts).
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.
