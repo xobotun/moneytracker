@@ -336,6 +336,33 @@ describe('useDayRates', () => {
       expect(call(2).pairs).toEqual(PAIR)
     })
 
+    it('RATES-08.6 a pair that failed twice and then got only an earlier day\'s rate is asked once more on the next online', async () => {
+      const { need } = useDayRates()
+      need('2026-10-27', PAIR)
+      await flush()
+      call(0).d.reject(new Error('offline'))
+      await flush()
+      online()
+      await flush()
+      call(1).d.reject(new Error('offline'))
+      await flush()
+      // The third ask is answered, but only with an earlier day's rate.
+      stored['2026-10-27'] = [eurUsd(1.1)]
+      online()
+      await flush()
+      call(2).d.resolve(0)
+      await flush()
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(4)
+      call(3).d.resolve(0)
+      await flush()
+      // Then the visit's one ask without a failure is spent.
+      online()
+      await flush()
+      expect(ensureCalls).toHaveLength(4)
+    })
+
     it('RATES-08.4 a pair a partly written batch resolved counts as resolved', async () => {
       const { need } = useDayRates()
       need('2026-10-27', [...PAIR, ['EUR', 'KZT']])

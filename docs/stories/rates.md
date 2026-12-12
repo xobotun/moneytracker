@@ -186,6 +186,9 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 - **RATES-08.5** (data) A day's pair that found nothing is asked for again by "Refresh rates", even when its day is settled, when the device's library holds nothing of some source around that day (within the look-back window): its download failed or never ran, also in an earlier session (the failed download itself waits the 5 minutes of RATES-08.2). A source that published nothing that day still has rows of the days before, so that gap is not asked again.
   Example: a phone offline on 20 Oct wrote "no rate" for a transaction of that day; started online the next day, "Refresh rates" fetches the file and the pair gets its rate.
   Source: MTKR-153.
+- **RATES-08.6** (screen) On the Transactions list a pair that has only an earlier day's rate is asked again once per visit when the browser comes back online (RATES-08.4); an ask that threw does not spend that one ask, so a pair that failed and then answered with only an earlier day's rate is asked once more on the next online event.
+  Example: a day header's EUR to USD ask fails, fails again on the first online event, and is answered with the previous day's rate on the second; the third online event asks once more, the fourth does not.
+  Source: MTKR-216.
 
 ## Decided, not built yet
 

@@ -17,6 +17,8 @@ interface DayState {
   unresolved: Pair[]
   /** Pairs asked for again on `online` and still without the day's rate: not asked a second time (RATES-08.4, once per visit). */
   retried: Set<string>
+  /** Pairs whose last ask threw: the next ask on `online` does not spend the once-per-visit ask (RATES-08.6). */
+  threw: Set<string>
   /** Whether the day holds a slot (queued or running). */
   queued: boolean
 }
@@ -97,7 +99,11 @@ export function useDayRates(): {
     const table = tableFor(day)
     for (const pair of pairs) {
       if (table.source(pair[0], pair[1])?.date === day) continue
-      if (!failed && state.retried.has(`${pair[0]}|${pair[1]}`)) continue
+      const key = `${pair[0]}|${pair[1]}`
+      if (failed) {
+        state.threw.add(key)
+        state.retried.delete(key)
+      } else if (state.retried.has(key)) continue
       state.unresolved.push(pair)
     }
   }
@@ -132,7 +138,9 @@ export function useDayRates(): {
       const again = state.unresolved.splice(0)
       for (const pair of again) {
         state.seen.delete(`${pair[0]}|${pair[1]}`)
-        state.retried.add(`${pair[0]}|${pair[1]}`)
+        const key = `${pair[0]}|${pair[1]}`
+        // An ask after a throw is not the visit's one ask: only an ask that did not fail spends it.
+        if (!state.threw.delete(key)) state.retried.add(key)
       }
       if (again.length > 0) add(day, state, again, Promise.resolve())
     }
@@ -145,7 +153,7 @@ export function useDayRates(): {
     let state = days.get(day)
     const isNew = !state
     if (!state) {
-      state = { seen: new Set(), pending: [], unresolved: [], retried: new Set(), queued: false }
+      state = { seen: new Set(), pending: [], unresolved: [], retried: new Set(), threw: new Set(), queued: false }
       days.set(day, state)
     }
     add(day, state, pairs, isNew ? load(day) : Promise.resolve())
