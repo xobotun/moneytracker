@@ -104,6 +104,38 @@ describe('central bank providers', () => {
     ).rejects.toThrow()
   })
 
+  describe('the last update (meta.json)', () => {
+    const ecb = { id: 'ecb', home: 'EUR' }
+
+    it('RATES-04.13 read the day of the repo’s last run for the bank from its meta.json, bypassing the browser cache', async () => {
+      const { urls, inits, fetchFn } = stubFetch(
+        json({ provider: 'ecb', first_date: '2022-01-01', last_date: '2026-12-12' }),
+      )
+      expect(await createCentralBank(ecb, fetchFn).fetchLastDate!()).toBe('2026-12-12')
+      expect(urls).toEqual([
+        'https://raw.githubusercontent.com/xobotun/exchange-rates/main/v1/ecb/meta.json',
+      ])
+      expect(inits[0]?.cache).toBe('no-store')
+    })
+
+    it('say nothing for a missing meta.json or one without a valid last_date', async () => {
+      for (const answer of [
+        status(404),
+        json({ provider: 'ecb' }),
+        json({ last_date: '2026-02-30' }),
+        json({ last_date: 20261212 }),
+      ]) {
+        const { fetchFn } = stubFetch(answer)
+        expect(await createCentralBank(ecb, fetchFn).fetchLastDate!()).toBeNull()
+      }
+    })
+
+    it('reject when the repo cannot be reached', async () => {
+      const { fetchFn } = stubFetch(new TypeError('Failed to fetch'))
+      await expect(createCentralBank(ecb, fetchFn).fetchLastDate!()).rejects.toThrow()
+    })
+  })
+
   describe('year files', () => {
     const kzt = { id: 'nbk', home: 'KZT' }
 

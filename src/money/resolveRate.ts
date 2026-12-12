@@ -13,8 +13,30 @@ import { levelOf, topLevel, type RateProvider } from './providers'
 //     one intermediate currency. The two legs of a cross may come from
 //     different providers of the level.
 //   - The newest rate on or before the day counts, up to LOOKBACK_DAYS back.
+//   - A central bank the rates repo stopped updating gives nothing for the
+//     days after its last update (countsOn).
 
 export const LOOKBACK_DAYS = 7
+
+/**
+ * How many days the current UTC date may be past a source's last update (a
+ * central bank's `last_date` in the rates repo's `meta.json`: the UTC day of
+ * the repo's last run for it, which moves on days the bank does not publish
+ * too) while the source still counts for the days after it. The repo runs at
+ * least once every UTC day; 2 allows for a whole lost UTC day (RATES-04.13).
+ */
+export const ALIVE_DAYS = 2
+
+/**
+ * Whether a source counts for `date`: always for the days up to its last
+ * update `lastDate`; for the days after it only while the UTC date `utcDay` is
+ * at most ALIVE_DAYS past it. A source that does not say (null) always counts.
+ * The UTC date, never the device's: a device up to 14 h ahead of UTC would
+ * drop every bank each morning (RATES-04.13).
+ */
+export function countsOn(date: string, lastDate: string | null, utcDay: string): boolean {
+  return lastDate === null || date <= lastDate || utcDay <= addDays(lastDate, ALIVE_DAYS)
+}
 
 /** A resolved rate: `rate` units of the second currency per one of the first. */
 export interface Resolution {
