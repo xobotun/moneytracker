@@ -274,6 +274,9 @@ Where: the Transactions page, the Filter panel and the chips (phone and PC)
 - **TXLIST-09.12** (screen) There is no date-range filter: Jump to a date moves the list and filters nothing.
   Example: The user wants only rows of 1 to 15 Nov: they jump to 15 Nov and scroll; nothing is filtered by date.
   Source: TASKS To Do "CRUD UI" (Transactions: "Not built: a date range filter"). app (2026-12-10): `src/components/transactions/TransactionFilterBar.vue:319`.
+- **TXLIST-09.13** (screen) A pick in the Filter panel keeps the panel open also when it makes the list shorter than the scroll offset, on the PC and on a phone with the nav at the bottom: while the panel is open the page keeps the height it had as the panel opened, so the browser's scroll clamp (which PrimeVue takes for a scroll and closes the popover on) does not happen. The list opens at the reader's day once the panel closes.
+  Example: the user is two months down the list, opens Filter and picks an account with a few rows only: the panel stays open; closing it shows the short list at the reader's day.
+  Source: MTKR-196.
 
 ## TXLIST-10 Find one transaction by what I remember of it
 The user types a word to find a transaction every couple of months.
@@ -457,7 +460,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - A date-range filter: not built, undecided (see TXLIST-09.12). Source: TASKS To Do "CRUD UI".
 - A tiny negative approximation that rounds to zero keeps its minus ("−0 sat", "−0.00€"), and a sub-unit approximation shows at most two decimals: left open. Source: transactions-list-design §14 ("Limits, left open").
 - A list of the iOS Safari behaviours (no native scroll anchoring: the Future bar's and density switch's hold; the page-up hold above a jump): unverified, checked in Chrome only. Source: transactions-list-design §14 ("Limits, left open"); TASKS To Do "CRUD UI".
-- On the PC and with the nav at the bottom, a Filter-panel pick that makes the list shorter than the scroll offset closes the panel (the list then opens at the reader's day): a known limit. Source: TASKS Known defects / open decisions.
 - A group's header that wraps to three lines under Hide amounts could still cover part of a focused row action: the scroll margin is a fixed 3.5rem, not measured. Source: transactions-list-design §14 ("Limits, left open").
 - The import chip's Filter-button count and its hiding of corrections (TXLIST-14.5): import-page-plan call 55, a sensible call Pavel never answered; it stands as made. Source: import-page-plan "Calls made" 55.
 - A warning for two corrections close together, a "checked on" marker and a report line for corrections: not built, no decision either way (see ACCT's lists). Source: balance-corrections-design "Calls made" (Not built).

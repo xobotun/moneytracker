@@ -395,6 +395,10 @@ onMounted(async () => {
 const daysList = useTemplateRef<HTMLElement>('daysList')
 // The one pinned area: title, toolbar, chips. It stays at the top while the list scrolls.
 const pinned = useTemplateRef<HTMLElement>('pinned')
+// The page's height as the Filter panel opened, kept while it is open (MTKR-196): a pick may
+// make the list shorter than the scroll offset, and the browser's clamp of the scroll would
+// close the panel (PrimeVue closes a popover whenever its button's scroller scrolls).
+const heldHeight = ref<number | null>(null)
 // A control reached with Tab is scrolled to below the pinned area, not under it.
 usePinnedHeader(() => pinned.value)
 
@@ -499,8 +503,9 @@ function placeList(day: string | undefined, above: boolean) {
  * together, so filter picks keep it open; each pick puts the reader's place
  * as the panel opened in the URL (`panelPlace`), and the list opens there
  * once the panel closes (the focus stays with the Filter button, or wherever
- * the closing click put it). Only a new list too short for the old offset
- * still scrolls, and closes the panel: the Filter button then keeps the focus.
+ * the closing click put it). A new list too short for the old offset does
+ * not scroll either: the page keeps the height it had as the panel
+ * opened (`heldHeight`) until the panel closes, so the browser has nothing to clamp (MTKR-196).
  * A day picked in Jump to a date is one move, not a filter: the pick closes
  * the panel, and the bar tells the jump before the closing; `jumpTo` drops an
  * opening held back for the closing (a filter picked first in the same visit)
@@ -552,6 +557,7 @@ function onFilterPanel(open: boolean) {
   unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
   unanchored?.addEventListener('scroll', onPanelScroll)
+  heldHeight.value = open ? (pinned.value?.closest('[data-transactions-page]')?.getBoundingClientRect().height ?? null) : null
   if (open) {
     panelPlace = readerPlace()
     return
@@ -1034,6 +1040,8 @@ const isDev = import.meta.env.DEV
        then reaches the screen's bottom corner even on a short list. -->
   <Card
     class="flex min-h-full flex-col"
+    data-transactions-page
+    :style="heldHeight ? { minHeight: `${heldHeight}px` } : undefined"
     :pt="{ body: { class: 'flex-1' }, content: { class: 'flex flex-1 flex-col' } }"
   >
     <template #content>
