@@ -1626,6 +1626,13 @@ describe('the budget engine', () => {
     })
     const OCT = ['2026-10-01', 300, 'Food']
 
+    it('PERIOD-13.7 an edit from this period on saved on the salary day, after a restart dated that day, survives the salary arriving', () => {
+      // Restart on 20 Nov (the salary's day), the edit saved on 20 Nov before the salary is entered, C waiting for 25 Nov.
+      const edit = chosen('2026-11-20', at(350), '2026-11-20')
+      const s = world({ versions: [A, edit, C], starts: [R('2026-11-20')] })
+      expect(inEffect(s)).toEqual([OCT, ['2026-11-20', 350, 'Food'], ['2026-12-25', 400, 'Food']])
+    })
+
     it('PERIOD-13.5 S5: this period only from the restart, C waiting and left unmarked', () => {
       const v = [A, chosen('2026-11-22', at(350), '2026-11-22'), C]
       expect(inEffect(world({ versions: v }))).toEqual([

@@ -324,6 +324,10 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
   Example: payday Wed 25 Nov 2026, 400.00 € saved "from the next period" for it, the period restarted on Sun 22 Nov, no salary yet: on Mon 23 Nov, 350.00 € "this period only" was refused, naming 25 Nov and 22 Nov.
   Source: A2 review round 2, R2-I1 (2026-12-11); the manager's rulings on it (2026-12-11), superseded the same day by the round-3 and round-4 rulings (option C).
 
+- **PERIOD-13.7** (calc) A change of a budget's settings saved "from this period on" on the day the whole period was restarted, before the salary dated that same day is entered, stays when the salary arrives: the change saved for the expected payday applies from the period after, not from the salary's day, so it does not overwrite the later choice.
+  Example: payday Wed 25 Nov 2026, the Food limit 400.00 € saved "from the next period" for it on 14 Nov, the period restarted on Fri 20 Nov and 350.00 € saved "from this period on" the same day; when the salary dated 20 Nov is entered, Food has 350.00 € from 20 Nov and 400.00 € from 25 Dec, not 400.00 € from 20 Nov.
+  Source: MTKR-191 (deferred from the stories build, part 2, Task A2); PERIOD-13.5's second reason to stay off the salary's day, which this closes for a restart dated the salary's day itself; settings only (a page order, a definition, an archive or a switch saved that way is not covered).
+
 ## Decided, not built yet
 
 - Journeys and the named periods usable as intervals in reports ("Usable as aggregation intervals"). Source: REQUIREMENTS.md "Time Periods"; TASKS.md "Budgets (next)" (reports, "Later, with analytics").

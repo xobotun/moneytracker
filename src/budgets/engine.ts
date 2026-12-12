@@ -746,6 +746,20 @@ function effectiveVersionsOf(
         ) {
           from = land(false)
         }
+        // MTKR-191: a restart dated the salary's day leaves the salary's day a start of its own, so
+        // an edit from this period on, saved on that day (it carries the restart's date), is the
+        // later choice: the payday's change waits for the period after it instead of overwriting it.
+        const salaryDay = from
+        if (
+          salaryDay !== null &&
+          salaryDay === earlySalaryStart(ctx, v.from) &&
+          list.some((o) => o !== v && o.from === salaryDay && o.from_restart === salaryDay)
+        ) {
+          const next = periodsBetween(ctx, addDays(salaryDay, 1), addDays(salaryDay, 3659)).find(
+            (p) => p.start > salaryDay,
+          )
+          from = next === undefined || (span.to !== null && next.start >= span.to) ? null : next.start
+        }
       }
       return from === null ? [] : [{ from, version: v }]
     })
