@@ -274,7 +274,8 @@ describe('mergeDatabases', () => {
 
       const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
 
-      expect(conflicts.map((c) => c.resolution)).toEqual(['rank-wins'])
+      // The rank still decides; applied rates are not reported (MTKR-148).
+      expect(conflicts).toEqual([])
       expect(await new AppliedRatesRepository(local).find(D, 'EUR', 'USD')).toMatchObject({
         rate: 1.5,
         provider: 'manual',
@@ -320,7 +321,7 @@ describe('mergeDatabases', () => {
 
       const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
 
-      expect(conflicts.map((c) => c.resolution)).toEqual(['rank-wins'])
+      expect(conflicts).toEqual([]) // the rank still decides, unreported (MTKR-148)
       expect((await new AppliedRatesRepository(local).find(D, 'EUR', 'USD'))!.provider).toBe(
         'ecb+nbk',
       )

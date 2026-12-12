@@ -54,12 +54,13 @@ export const EQUALITY_IGNORED_COLUMNS: Record<string, readonly string[]> = {
 
 /**
  * Tables each device recomputes from the other tables (`budget_counts`, from
- * the transactions and the budgets). A conflict on one of their rows is
- * settled as any other (delete wins, then the newest) but not reported: the
- * next computation on this device rewrites the row from the merged data
- * anyway, so nobody's change is lost.
+ * the transactions and the budgets) or resolves on its own (`applied_rates`:
+ * two devices resolving a day at different times differ in `reference_date`).
+ * A conflict on one of their rows is settled as any other (delete wins, then
+ * `ROW_RANK`, then the newest) but not reported: nobody typed the row, so no
+ * change of a user is lost (a manual override outranks and still wins).
  */
-export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set(['budget_counts'])
+export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set(['budget_counts', 'applied_rates'])
 
 /**
  * Tables whose rows a device may seed on its own (`synced_settings`: the home
