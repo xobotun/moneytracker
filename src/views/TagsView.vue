@@ -315,9 +315,15 @@ function merchantNamesOf(t: Tag): string[] {
   if (!merchant || merchant.kind !== 'merchant' || merchant.deleted_at_utc !== null) return []
   return [merchant.name, ...otherNames(merchant)]
 }
-/** How a tag matches the typed text: a place also by its merchant's names. */
+/** How a tag matches the typed text: a place also by its merchant's names and its address. */
 const matchOf = (t: Tag) =>
-  placeMatch(t, query.value, merged.value.get(t.id) ?? [], merchantNamesOf(t))
+  placeMatch(
+    t,
+    query.value,
+    merged.value.get(t.id) ?? [],
+    merchantNamesOf(t),
+    t.kind === 'location' ? (store.detailsById.get(t.id)?.address ?? null) : null,
+  )
 const shows = (t: Tag) =>
   (showArchived.value || t.archived_at_utc === null) && matchOf(t) !== null && linkKeeps.value(t)
 const nothingMatches = computed(() => {
@@ -327,12 +333,12 @@ const nothingMatches = computed(() => {
 })
 const shownTree = computed(() => {
   const kept = filterTree(tree.value, shows)
-  // Places found by their own names come before those found through the merchant.
+  // Places found by their own names come before those found through the merchant, then by address.
   return kind.value === 'location' && typed.value
     ? orderByMatch(kept, (t) => {
         const how = matchOf(t)
         // An ancestor kept only for its matches ranks by them.
-        return how === 'own' ? 0 : how === 'merchant' ? 1 : Infinity
+        return how === 'own' ? 0 : how === 'merchant' ? 1 : how === 'address' ? 2 : Infinity
       })
     : kept
 })

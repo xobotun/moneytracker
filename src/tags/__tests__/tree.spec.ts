@@ -156,10 +156,31 @@ describe('placeMatch', () => {
 describe('placeMatch names', () => {
   const place = tag('p', { kind: 'location', name: 'Alexanderplatz' })
 
-  it('TAGS-11.9 TAGS-01.5 matches a merchant\u2019s name ignoring case, with accents as typed, as own names do', () => {
+  it('TAGS-11.9 TAGS-01.12 matches a merchant\u2019s name ignoring case and accents, as own names do', () => {
     expect(placeMatch(place, 'CAF\u00c9', [], ['Caf\u00e9 Kranz'])).toBe('merchant')
-    expect(placeMatch(place, 'cafe', [], ['Caf\u00e9 Kranz'])).toBeNull()
-    expect(tagMatches(tag('c', { name: 'Caf\u00e9' }), 'cafe', [])).toBe(false)
+    expect(placeMatch(place, 'cafe', [], ['Caf\u00e9 Kranz'])).toBe('merchant')
+    expect(tagMatches(tag('c', { name: 'Caf\u00e9' }), 'cafe', [])).toBe(true)
+  })
+
+  it('TAGS-01.12 ignores punctuation and spaces in names and in the query', () => {
+    expect(tagMatches(tag('ca', { name: 'C&A' }), 'ca', [])).toBe(true)
+    expect(tagMatches(tag('ca', { name: 'CA' }), 'c&a', [])).toBe(true)
+    expect(tagMatches(tag('r', { name: 'Rewe-Markt' }), 'rewe markt', [])).toBe(true)
+    // A query of punctuation only still has to be found as typed, not match everything.
+    expect(tagMatches(tag('x', { name: 'Rewe' }), '&', [])).toBe(false)
+    expect(tagMatches(tag('ca', { name: 'C&A' }), '&', [])).toBe(true)
+  })
+
+  it('TAGS-11.12 finds a place by its address after its own and its merchant\u2019s names', () => {
+    const alex = tag('a', { kind: 'location', name: 'Alexanderplatz' })
+    expect(placeMatch(alex, 'kollwitz', [], [], 'Kollwitzplatz 3, Berlin')).toBe('address')
+    expect(placeMatch(alex, 'KOLLWITZPLATZ', [], [], 'Kollwitzplatz 3')).toBe('address')
+    expect(placeMatch(alex, 'strasse', [], [], 'Stra\u00dfe 5')).toBeNull()
+    expect(placeMatch(alex, 'strase', [], [], 'Stra\u00dfe 5')).toBeNull()
+    expect(placeMatch(alex, 'platz 3', [], [], 'Kollwitzplatz 3')).toBe('address')
+    expect(placeMatch(alex, 'alex', [], ['Rewe'], 'Alex street')).toBe('own')
+    expect(placeMatch(alex, 'rewe', [], ['Rewe'], 'Rewe street')).toBe('merchant')
+    expect(placeMatch(alex, 'berlin', [], [], null)).toBeNull()
   })
 
   it('TAGS-11.9 takes the place\u2019s own merged names as own matches', () => {

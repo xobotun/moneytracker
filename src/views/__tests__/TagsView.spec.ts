@@ -1103,14 +1103,24 @@ describe('TagsView', () => {
       expect(treeRows()).toEqual(['Alexanderplatz'])
     })
 
-    it('TAGS-11.9 TAGS-01.5 matches a merchant\u2019s name ignoring case, with accents as typed, as own names match', async () => {
+    it('TAGS-11.9 TAGS-01.12 matches a merchant\u2019s name ignoring case and accents, as own names match', async () => {
       const cafe = await tagsRepo.create({ kind: 'merchant', name: 'Caf\u00e9 Kranz' })
       await placeOf('Hauptbahnhof', cafe)
       await mountView('/tags?kind=location')
       await find('CAF\u00c9 kr')
       expect(treeRows()).toEqual(['Hauptbahnhof'])
       await find('cafe')
-      expect(treeRows()).toEqual([])
+      expect(treeRows()).toEqual(['Hauptbahnhof'])
+    })
+
+    it('TAGS-11.12 finds a place by its address, after the places found by name', async () => {
+      const home = await tagsRepo.create({ kind: 'location', name: 'Home' })
+      await detailsRepo.setLocation(home.id, { address: 'Kollwitzplatz 3, Berlin', latitude: null, longitude: null, merchant_id: null })
+      await placeOf('Kollwitz Bakery', null)
+      await placeOf('Alexanderplatz', null)
+      await mountView('/tags?kind=location')
+      await find('kollwitz')
+      expect(treeRows()).toEqual(['Kollwitz Bakery', 'Home'])
     })
 
     it('TAGS-11.9 still finds a place through an archived merchant', async () => {

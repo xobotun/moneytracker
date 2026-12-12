@@ -21,6 +21,13 @@ function shown(options: PickerOption[]): string[] {
 }
 
 describe('pickerOptions', () => {
+  it('TAGS-01.12 offers a tag ignoring accents and punctuation in the typed text', () => {
+    const tags = [tag('cafe', { name: 'Caf\u00e9' }), tag('ca', { name: 'C&A', kind: 'merchant' })]
+    const names = mergedNamesByTag(tags)
+    expect(shown(pickerOptions(tags, 'category', 'cafe', names, []))).toContain('Caf\u00e9')
+    expect(shown(pickerOptions(tags, 'merchant', 'ca', names, []))).toContain('C&A')
+  })
+
   it('offers active tags by name, other name or path', () => {
     const tags = [
       tag('food', { name: 'Food' }),

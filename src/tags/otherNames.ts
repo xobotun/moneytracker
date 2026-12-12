@@ -19,6 +19,16 @@ export function foldSearch(text: string): string {
   return foldCase(text.normalize('NFD').replace(/\p{M}/gu, ''))
 }
 
+/**
+ * `foldSearch` that also drops punctuation and spaces ("C&A" and "ca", "Rewe-Markt" and "rewe markt" are alike), for
+ * the tag pickers' and the Tags page's matching. Never for identity. Text of punctuation only keeps its characters,
+ * so such a query still finds only names that contain it.
+ */
+export function foldLoose(text: string): string {
+  const folded = foldSearch(text)
+  return folded.replace(/[^\p{L}\p{N}]/gu, '') || folded
+}
+
 /** `names` without repeats ignoring case (the first spelling stays) or the names in `without`. */
 function distinct(names: readonly string[], without: readonly string[] = []): string[] {
   const seen = new Set(without.map(foldCase))

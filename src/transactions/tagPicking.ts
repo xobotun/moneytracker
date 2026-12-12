@@ -69,6 +69,7 @@ export function pickerOptions(
   const name = query.trim()
   if (name === '') return browseOptions(tags, kind, pending, exclude)
   const key = foldCase(name)
+  const pathQuery = name.includes('›')
   const byId = new Map(tags.map((t) => [t.id, t]))
   const live = tags.filter((t) => t.kind === kind && t.deleted_at_utc === null)
   const isCalled = (t: Tag) =>
@@ -78,7 +79,11 @@ export function pickerOptions(
   const options: PickerOption[] = []
   for (const option of tagOptions(tags, kind, exclude)) {
     const tag = byId.get(option.id)!
-    if (!tagMatches(tag, name, merged.get(tag.id) ?? []) && !foldCase(option.label).includes(key)) {
+    // A path query ("food ›") keeps its separator, which the loose match would drop.
+    const byName = pathQuery
+      ? [tag.name, ...tag.synonyms, ...(merged.get(tag.id) ?? [])].some((n) => foldCase(n).includes(key))
+      : tagMatches(tag, name, merged.get(tag.id) ?? [])
+    if (!byName && !foldCase(option.label).includes(key)) {
       continue
     }
     options.push({

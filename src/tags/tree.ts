@@ -1,7 +1,7 @@
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { effectiveLook, type TagLook } from './look'
-import { foldCase } from './otherNames'
+import { foldCase, foldLoose } from './otherNames'
 import { subtreesOf } from './subtrees'
 
 // The tags of one kind as the Tags page shows them: a tree, its filter, and
@@ -112,28 +112,36 @@ export function flattenTree(
   return rows
 }
 
-/** Whether the tag's name, a synonym or one of its `merged` names contains `query`, ignoring case. */
+/** Whether `text` contains `query` ignoring case, accents and punctuation; `q` is the folded query (`foldLoose`). */
+function looselyHas(text: string, q: string): boolean {
+  const folded = foldLoose(text)
+  return folded.includes(q) || (q !== '' && foldCase(text).includes(q))
+}
+
+/** Whether the tag's name, a synonym or one of its `merged` names contains `query`, ignoring case, accents and punctuation. */
 export function tagMatches(tag: Tag, query: string, merged: readonly string[]): boolean {
-  const q = foldCase(query.trim())
-  if (q === '') return true
-  return [tag.name, ...tag.synonyms, ...merged].some((name) => foldCase(name).includes(q))
+  if (query.trim() === '') return true
+  const q = foldLoose(query.trim())
+  return [tag.name, ...tag.synonyms, ...merged].some((name) => looselyHas(name, q))
 }
 
 /**
  * How a place matches `query`: 'own' by its name, a synonym or a merged name,
  * 'merchant' by one of its merchant's names (`merchantNames`: the live
  * merchant's name, synonyms and merged names; empty for none or a deleted one),
- * null when neither. A blank query matches as 'own'.
+ * 'address' by its address, null when none. A blank query matches as 'own'.
  */
 export function placeMatch(
   tag: Tag,
   query: string,
   merged: readonly string[],
   merchantNames: readonly string[],
-): 'own' | 'merchant' | null {
+  address: string | null = null,
+): 'own' | 'merchant' | 'address' | null {
   if (tagMatches(tag, query, merged)) return 'own'
-  const q = foldCase(query.trim())
-  return merchantNames.some((name) => foldCase(name).includes(q)) ? 'merchant' : null
+  const q = foldLoose(query.trim())
+  if (merchantNames.some((name) => looselyHas(name, q))) return 'merchant'
+  return address !== null && looselyHas(address, q) ? 'address' : null
 }
 
 /**
