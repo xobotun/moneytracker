@@ -194,6 +194,7 @@ Limits found, left open:
 - Search folds case, not accents: "cafe" does not find "Café".
 - A negative balance prints a hyphen ("-₸1,260,242.66", from `formatMoney`), the row amounts a minus sign.
 - The demo data leaves the KZT, GEL and cash accounts far below zero.
+  - 2026-12-12 (MTKR-116): fixed for the GEL card and the cash by an opening balance correction (CONF-08.7); the KZT card ends far above zero.
 - Keyboard focus and scrolling were checked in Chromium only.
 
 ### Refresh (round 2), 2026-10-30

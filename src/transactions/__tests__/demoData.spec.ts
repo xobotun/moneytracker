@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { Database } from '@/db/Database'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
-import { addDemoTransactions } from '../demoData'
+import { addDemoTransactions, placeRunStart, RUN_PLACEMENT_ATTEMPTS } from '../demoData'
 
 const NOW = new Date('2026-10-28T12:00:00.000Z')
 
@@ -258,5 +258,43 @@ describe('addDemoTransactions', () => {
       .sort()
     await other.close()
     expect(second).toEqual(first)
+  })
+
+  it('CONF-08.7 leaves no demo account below zero', async () => {
+    for (const [count, seed] of [
+      [300, 42],
+      [300, 1],
+      [60, 7],
+    ] as const) {
+      const fresh = await newMigratedDb()
+      await addDemoTransactions(fresh, { count, seed, now: NOW })
+      const accounts = await fresh.exec<{ name: string; balance_value: number }>(
+        'SELECT name, balance_value FROM accounts',
+      )
+      expect(accounts.filter((a) => a.balance_value < 0).map((a) => a.name)).toEqual([])
+      await fresh.close()
+    }
+  })
+
+  it('CONF-08.8 a dense batch places a run anyway and says so; a normal batch is quiet', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let draws = 0
+    const placed = placeRunStart(
+      () => ++draws,
+      () => false,
+    )
+    expect(draws).toBe(RUN_PLACEMENT_ATTEMPTS)
+    expect(placed).toEqual({ start: RUN_PLACEMENT_ATTEMPTS, clear: false })
+    expect(placeRunStart(() => 7, () => true)).toEqual({ start: 7, clear: true })
+    warn.mockRestore()
+  })
+
+  it('CONF-08.8 warns from addDemoTransactions when no slot is clear', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await addDemoTransactions(db, { count: 300, seed: 42, now: NOW })
+    expect(warn).not.toHaveBeenCalled()
+    await addDemoTransactions(db, { count: 1500, seed: 42, now: NOW, days: 40 })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no clear slot'))
+    warn.mockRestore()
   })
 })
