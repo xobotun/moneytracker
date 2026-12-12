@@ -57,6 +57,11 @@ export class RateService {
    * (`provider|years/YYYY`, see `yearKey`); null when it holds none.
    */
   private yearNewest = new Map<string, string | null>()
+  /**
+   * The newest publication each provider's newest file held when it was
+   * fetched, and the device day it was fetched on (RATES-04.9).
+   */
+  private latestNewest = new Map<string, { day: string; newest: string }>()
   /** Pairs being resolved: `date|a|b` → whether a row was written. */
   private ensuring = new Map<string, Promise<boolean>>()
 
@@ -237,6 +242,11 @@ export class RateService {
     // publication up to it, so the day file has nothing more.
     const newest = this.yearNewest.get(this.yearKey(provider, Number(date.slice(0, 4))))
     if (newest != null && newest >= date) return false
+    // The newest file, fetched today, shows the provider's last publication up
+    // to today: a day on or after it (a day the bank skipped) has that very
+    // publication in its file, which the library now holds.
+    const latest = this.latestNewest.get(provider.id)
+    if (latest && latest.day === this.deps.today() && latest.newest <= date) return false
     if (fileOf(provider, date, this.deps.today()) === LATEST_FILE) return true
     return !rows.some((r) => r.provider === provider.id && r.date === date)
   }
@@ -260,6 +270,11 @@ export class RateService {
     return this.fetchOnce(key, `the ${provider.id} rates for ${date}`, async () => {
       const rows = await provider.fetchDay(date, today)
       for (const row of rows) await this.deps.exchangeRates.save(row)
+      if (file === LATEST_FILE) {
+        const newest = rows.reduce<string | null>((m, r) => (m === null || r.date > m ? r.date : m), null)
+        if (newest === null) this.latestNewest.delete(provider.id)
+        else this.latestNewest.set(provider.id, { day: today, newest })
+      }
     })
   }
 
