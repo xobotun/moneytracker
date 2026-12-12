@@ -1109,7 +1109,7 @@ describe('TransactionsView', () => {
     await mountView('', main)
     const page = () => document.querySelector<HTMLElement>('[data-transactions-page]')!
     // jsdom has no layout: the page says how high it is.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
       return { height: this.hasAttribute('data-transactions-page') ? 4000 : 0 } as DOMRect
@@ -1122,6 +1122,7 @@ describe('TransactionsView', () => {
     await settle()
     // A pick may shorten the list; the browser would clamp the scroll and close the panel.
     expect(page().style.minHeight).toBe('4000px')
+    rect.mockRestore()
 
     await closePanel()
     expect(page().style.minHeight).toBe('')
