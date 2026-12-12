@@ -254,6 +254,9 @@ Where: the transaction dialog's pickers (phone and PC)
 - **TXN-07.11** (screen) Clearing a derived merchant, place or category leaves it empty; erasing is typing "none".
   Example: the merchant Rewe is filled in faint from the place; the user clears it: no merchant is saved, and picking another place later does not bring one back unless the place gives one (see the gap TXN-01.5 for a late fix).
   Source: category-vs-tag-decisions §2.3 ("Clearing a field counts as typing: the user chose none").
+- **TXN-07.12** (screen) A picker that leaves a tag out (one already chosen, or the tag being edited) lists its children one level up, as it does under an archived parent: the left-out tag is not shown and the children's indent counts only the tags listed above them.
+  Example: with Food left out, Food › Groceries is listed at the top level and Food › Groceries › Bread one level in.
+  Source: MTKR-239.
 
 ## TXN-08 Match the place from my position
 The user is standing in a shop, and the app offers the place the phone is in, plus nearby ones for when the position drifts.
