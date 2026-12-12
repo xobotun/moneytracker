@@ -126,8 +126,8 @@ Pavel asked for it on 2026-12-12: "take a distanced look at the job you've done.
 
 ## Left open
 
-- **MTKR-230:** its branch `mtkr-230-row-double-click` and worktree are kept, waiting for Pavel's A, B or C on the ticket.
-- **Old worktrees:** 90 from earlier builds sat under `.claude/worktrees/` (`budgets*`, `budgets2-*`, `import-*` and others). They were removed later on 2026-12-12, at Pavel's request; each had its HEAD on `main` and no uncommitted work. Only MTKR-230's worktree remains, and `scripts/hooks/guard-npm-install.sh` refuses `npm install` while it exists.
+- **MTKR-230:** Pavel chose A later the same day ("250ms is fine, merge as is"). It was rebased and merged in c5418f81.
+- **Old worktrees:** 90 from earlier builds sat under `.claude/worktrees/` (`budgets*`, `budgets2-*`, `import-*` and others). They were removed later on 2026-12-12, at Pavel's request; each had its HEAD on `main` and no uncommitted work. No worktree is left, so `scripts/hooks/guard-npm-install.sh` no longer blocks `npm install`.
 - **Merged branches:** the 59 merged `mtkr-*` branches are kept, as `merge-task.sh` does.
 - **Database reset:** after MTKR-194's in-place edit of migration 002, the local `moneytracker` IndexedDB database (and the Playwright MCP browser's) and any test remote need a reset.
 - **Proposed, not started:** a post-hoc review of the merges that had no independent review (point 10).
