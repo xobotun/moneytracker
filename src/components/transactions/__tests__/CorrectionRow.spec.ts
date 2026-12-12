@@ -100,6 +100,17 @@ describe('CorrectionRow', () => {
     expect(none.find('[data-difference]').text()).toBe('')
   })
 
+  it('APP-06.7 a hidden statement balance shows no "= " until it is revealed', async () => {
+    const eq = (w: VueWrapper) => w.find('[data-balance-line] .md\\:hidden[aria-hidden]').exists()
+    expect(eq(mountRow('full', id('Cash')))).toBe(true)
+    wrapper!.unmount()
+    useLayoutStore(pinia).hideAmounts = true
+    const w = mountRow('full', id('Cash'))
+    expect(eq(w)).toBe(false)
+    await w.find('[data-balance] button').trigger('click')
+    expect(eq(w)).toBe(true)
+  })
+
   it('wears the check-circle, not the "=" that looked like the reorder handle', () => {
     const w = mountRow('full', null)
     expect(w.find('[data-icon] .pi-check-circle').exists()).toBe(true)

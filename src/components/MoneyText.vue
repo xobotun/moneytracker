@@ -22,7 +22,8 @@ import { useLayoutStore } from '@/stores/layout'
  * the sign and the relation are placed together, by the bound style device setting (see
  * src/format/bound.ts): "≥ −10.00€", "≤ −10.00€" or "−≥10.00€" (no space after a sign that comes
  * first; a lone relation keeps it: "≈ 23.40€"). The digits are the magnitude then.
- * Hidden, the relation stays, and the sign only with `keepSign`.
+ * Hidden, the sign stays only with `keepSign`, and so does a ≥ or ≤ (its direction follows the sign
+ * of the amount or of what is missing); without `keepSign` only a ≈, which never flips, stays.
  *
  * Fields where the user types an amount do not use it.
  */
@@ -54,7 +55,12 @@ const text = computed(() => {
   return 'scale' in amount ? formatMoney(amount) : formatApprox(amount)
 })
 /** What stands before the digits, hidden or shown. */
-const lead = computed(() => boundLead(parts.value, !hidden.value || (props.keepSign ?? false)))
+const lead = computed(() => {
+  const showSign = !hidden.value || (props.keepSign ?? false)
+  // A hidden amount without its sign must not give it away through a flipped ≥ / ≤ either.
+  const symbol = showSign || parts.value.symbol === '≈' ? parts.value.symbol : undefined
+  return boundLead({ ...parts.value, symbol }, showSign)
+})
 const red = computed(() =>
   props.signed && props.amount.value < 0 ? 'text-red-600 dark:text-red-400' : undefined,
 )

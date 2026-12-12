@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { zoneTitle } from '@/format/zoneName'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
@@ -97,6 +97,8 @@ const emit = defineEmits<{ open: [id: UUID] }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
 const layout = useLayoutStore()
+/** The running balance is revealed (its "= " shows with it: a hidden balance shows no sign of its line). */
+const balanceRevealed = ref(false)
 const label = computed(() => props.buttonLabel ?? editLabel(props.transaction, ctx.value))
 const title = computed(() => rowTitle(props.transaction, ctx.value))
 function onClick(event: MouseEvent) {
@@ -277,13 +279,19 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
           :layout="columns"
         />
         <span v-if="balance" class="flex justify-end md:contents" data-balance-line>
-          <span class="mr-1 text-sm md:hidden" :class="MUTED" aria-hidden="true">= </span>
+          <span
+            v-if="!layout.hideAmounts || balanceRevealed"
+            class="mr-1 text-sm md:hidden"
+            :class="MUTED"
+            aria-hidden="true"
+            >= </span
+          >
           <span
             class="text-right text-sm whitespace-nowrap tabular-nums"
             :style="{ gridColumn: balanceColumn }"
             data-balance
             ><span class="sr-only">{{ 'balance ' }}</span
-            ><MoneyText :amount="balance" signed
+            ><MoneyText v-model:revealed="balanceRevealed" :amount="balance" signed
           /></span>
         </span>
       </div>

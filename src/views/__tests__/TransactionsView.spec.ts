@@ -2977,8 +2977,9 @@ describe('TransactionsView', () => {
         `${mode}: day flow`,
       ).toMatch(/−•••$/)
       const text = pageText()
-      // Full rows say "paid" and "= "; a compact row has one amount and spells its balance out.
-      const words = mode === 'full' ? ['paid', '= '] : ['balance']
+      // Full rows say "paid" (and keep no "= " before a hidden balance, APP-06.7); a compact row has one amount and spells its balance out.
+      const words = mode === 'full' ? ['paid'] : ['balance']
+      expect(text.includes('= '), `${mode}: no = before a hidden balance`).toBe(false)
       for (const word of [...words, 'end', 'out', 'in', '≈']) {
         expect(text, `${mode}: ${word}`).toContain(word)
       }

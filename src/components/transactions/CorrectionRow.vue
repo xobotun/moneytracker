@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { zoneTitle } from '@/format/zoneName'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
@@ -39,6 +39,8 @@ const emit = defineEmits<{ open: [row: CorrectionListRow] }>()
 
 const accounts = useAccountsStore()
 const layout = useLayoutStore()
+/** The statement balance is revealed (its "= " shows with it: a hidden balance shows no sign of its line). */
+const balanceRevealed = ref(false)
 
 /** The badge: the app's neutral grey, like a transfer's. */
 const LOOK: TagLook = { icon: CORRECTION_ICON, colour: '#64748b', fallback: CORRECTION_ICON }
@@ -181,10 +183,16 @@ function onClick(event: MouseEvent) {
           class="flex justify-end text-sm whitespace-nowrap tabular-nums md:contents"
           data-balance-line
         >
-          <span class="mr-1 md:hidden" :class="MUTED" aria-hidden="true">= </span>
+          <span
+            v-if="!layout.hideAmounts || balanceRevealed"
+            class="mr-1 md:hidden"
+            :class="MUTED"
+            aria-hidden="true"
+            >= </span
+          >
           <span class="text-right" :style="{ gridColumn: column('balance') }" data-balance
             ><span class="sr-only">{{ 'balance set to ' }}</span
-            ><MoneyText :amount="correction.balance" signed
+            ><MoneyText v-model:revealed="balanceRevealed" :amount="correction.balance" signed
           /></span>
         </span>
       </div>
