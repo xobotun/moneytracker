@@ -257,6 +257,25 @@ describe('RateService', () => {
       })
     })
 
+    it('RATES-08.5 refresh asks again for a settled day whose download failed', async () => {
+      bank.answers = down
+      await svc.ensure('2026-10-20', [['EUR', 'USD']])
+      expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.rate).toBeNull()
+
+      bank.answers = { '2026-10-20': [eur('bank', '2026-10-20', { USD: 2 })] }
+      clock += RETRY_FAILED_FETCH_MS
+      await svc.refresh()
+      expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({ rate: 2 })
+    })
+
+    it('RATES-08.5 refresh leaves a settled day with nothing published alone', async () => {
+      await svc.ensure('2026-10-20', [['EUR', 'USD']])
+      expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.rate).toBeNull()
+      bank.calls.length = 0
+      await svc.refresh()
+      expect(bank.calls).toEqual([TODAY])
+    })
+
     it('fetches nothing while offline: resolves from the library alone', async () => {
       online = false
       await library.save(eur('agg', '2026-10-23', { USD: 2 }))

@@ -59,6 +59,13 @@ export class RateService {
   private yearNewest = new Map<string, string | null>()
   /** Pairs being resolved: `date|a|b` → whether a row was written. */
   private ensuring = new Map<string, Promise<boolean>>()
+  /**
+   * Pairs (`date|a|b`) whose last resolution found nothing while a download
+   * failed (online): `refresh` asks again for them even when their day is
+   * settled, since the gap may only be the failed download. Forgotten once
+   * a resolution sees no failure.
+   */
+  private failedPairs = new Set<string>()
 
   constructor(private readonly deps: RateServiceDeps) {}
 
@@ -123,7 +130,14 @@ export class RateService {
     const recent = await appliedRates.listAuto(addDays(today(), -(LOOKBACK_DAYS + 1)))
     const unsettled = addDays(today(), -1)
     await Promise.all(
-      recent.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b, r.date >= unsettled)),
+      recent.map((r) =>
+        this.ensureOne(
+          r.date,
+          r.currency_a,
+          r.currency_b,
+          r.date >= unsettled || this.failedPairs.has(`${r.date}|${r.currency_a}|${r.currency_b}`),
+        ),
+      ),
     )
     return { newest: await exchangeRates.newestDate() }
   }
@@ -155,7 +169,11 @@ export class RateService {
     const { appliedRates, providers, today } = this.deps
     const current = await appliedRates.find(date, a, b)
     if (current && isFinal(current, today(), providers)) return false
-    const found = await this.resolve(date, a, b, fetch)
+    const failure = { failed: false }
+    const found = await this.resolve(date, a, b, fetch, failure)
+    const pairKey = `${date}|${a}|${b}`
+    if (found === null && failure.failed) this.failedPairs.add(pairKey)
+    else if (fetch) this.failedPairs.delete(pairKey)
     if (found === null) {
       // Nothing now: keep what is there; record the gap only when there is nothing.
       return current ? false : appliedRates.saveAuto({ date, x: a, y: b, resolution: null })
@@ -175,6 +193,7 @@ export class RateService {
     a: string,
     b: string,
     fetch: boolean,
+    failure: { failed: boolean },
   ): Promise<Resolution | null> {
     const { exchangeRates, providers } = this.deps
     const read = () => exchangeRates.listBetween(addDays(date, -LOOKBACK_DAYS), date)
@@ -185,6 +204,7 @@ export class RateService {
       if (fetch && (found === null || found.via !== null || found.referenceDate < date)) {
         const asked = providers.filter((p) => p.priority === level && this.mayAdd(p, date, rows))
         const answered = await Promise.all(asked.map((p) => this.fetchDay(p, date)))
+        if (this.isOnline() && answered.some((ok) => !ok)) failure.failed = true
         if (answered.some(Boolean)) {
           rows = await read()
           found = resolveAtLevel(date, a, b, rows, providers, level)
