@@ -169,6 +169,14 @@ Where: every page and dialog (phone and PC)
   Example: on the period dialog, the select under "Kind" is announced as "Kind" whichever period kind is picked.
   Source: MTKR-198 (TASKS "Known defects / open decisions", budgets browser pass P7); every `<Select>` carries `aria-labelledby` (the label's id) or `aria-label`, checked over `src/` by `src/components/__tests__/selectNames.spec.ts`; a `<label for>` names nothing, since PrimeVue's combobox is a span.
 
+## APP-09 Open a page at its top
+A page opens at its top whatever the page before it was scrolled to.
+Where: every page (phone and PC)
+
+- **APP-09.1** (screen) A new page opens at the top of the content area, not at the offset the previous page had; a change of the query only (a filter, a tab, a jump to a date) keeps the offset. A page that places its own list when it opens (Transactions at today or at a jumped-to day) keeps its own place.
+  Example: the user scrolls the Accounts page down 300 px and opens Tags: Tags shows from its first row; on Transactions, choosing an account filter leaves the scroll where it was.
+  Source: MTKR-143; `src/components/AppLayout.vue`.
+
 ## Decided, not built yet
 
 - A first-run prompt that asks the user to create their first account. Source: TASKS To Do "Polish & operational gaps".

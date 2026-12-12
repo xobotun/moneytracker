@@ -155,4 +155,18 @@ describe('AppLayout', () => {
     await new Promise((r) => setTimeout(r))
     expect(document.activeElement).toBe(main)
   })
+
+  it('APP-09.1 opens a new page at the top of <main>, and keeps the offset on a query change', async () => {
+    useLayoutStore().navPosition = 'left'
+    wrapper = mount(AppLayout, getMountOptions())
+    const main = wrapper.find('main').element as HTMLElement
+    main.scrollTop = 300
+    await router.replace('/?q=milk')
+    await new Promise((r) => setTimeout(r))
+    expect(main.scrollTop).toBe(300)
+
+    await router.push('/transactions')
+    await new Promise((r) => setTimeout(r))
+    expect(main.scrollTop).toBe(0)
+  })
 })
