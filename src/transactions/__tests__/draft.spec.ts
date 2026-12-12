@@ -1016,7 +1016,7 @@ describe('the transaction draft', () => {
     expect(switchKind(expense, 'transfer').amount).toEqual(t.amount)
   })
 
-  it('TXN-03.10 a kind switch from a one-currency transfer leaves the price currency derived', () => {
+  it('TXN-03.13 a kind switch from a one-currency transfer leaves the price currency derived', () => {
     let t = setAccount(
       setAccount(newDraft('transfer', OPENED), 'from', id('Revolut')),
       'to',
@@ -1036,7 +1036,7 @@ describe('the transaction draft', () => {
     expect(switchKind(kaspi, 'expense', ctx()).priceCurrency).toEqual({ value: 'KZT' })
   })
 
-  it('TXN-03.10 a lone price in another currency stays visible in a transfer', () => {
+  it('TXN-03.13 a lone price in another currency stays visible in a transfer', () => {
     // 50 USD paid from Revolut (EUR): it does not fit Revolut, so it stays on To.
     let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
     d = setPriceCurrency(typeAmount(d, 'to', money(5000, 2, 'USD')), 'USD')
@@ -1051,6 +1051,26 @@ describe('the transaction draft', () => {
       eur(5000),
     )
     expect(switchKind(own, 'transfer', ctx()).amount).toEqual({ from: eur(5000), to: null })
+  })
+
+  it('TXN-03.13 a typed price currency survives a kind switch round trip', () => {
+    // 50 typed on a EUR account pins EUR; expense -> transfer -> expense keeps it typed.
+    const typed = typeAmount(
+      setAccount(newDraft('expense', OPENED), 'from', id('Revolut')),
+      'to',
+      eur(5000),
+    )
+    expect(typed.priceCurrency).toEqual({ value: 'EUR' })
+    const round = switchKind(switchKind(typed, 'transfer', ctx()), 'expense', ctx())
+    expect(round.priceCurrency).toEqual({ value: 'EUR' })
+    // A GEL card picked later leaves 50 EUR as typed, as without the round trip.
+    const gelRate = (_day: string, from: string, to: string) =>
+      from === 'GEL' && to === 'EUR' ? { rate: 0.34, date: TODAY } : null
+    const gel = resolveDraft(setAccount(round, 'from', GEL_CARD.id), ctx({ rate: gelRate }))
+    expect(gel.priceCurrency).toMatchObject({ value: 'EUR', typed: true })
+    expect(gel.amount.to).toMatchObject({ value: eur(5000), typed: true })
+    expect(gel.amount.from.value?.currency).toBe('GEL')
+    expect(gel.twoCurrencies).toBe(true)
   })
 
   it('retyping the price drops a bank charge hidden under one currency', () => {

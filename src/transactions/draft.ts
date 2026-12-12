@@ -371,14 +371,18 @@ export function switchKind(
   if (price === null) return { ...next, priceCurrency: d.priceCurrency }
   // The price's currency is typed only when it differs from what it would follow: the account's
   // that stays, or the journey's. A one-currency transfer leaves it derived, so a later account
-  // change still moves it (MTKR-208). An edit derives nothing, so it is always typed.
+  // change still moves it (MTKR-208). An edit derives nothing, so it is always typed. A price
+  // currency already typed (a transfer pins none) stays typed through a round trip (MTKR-263).
   const follows =
     ctx &&
     d.mode === 'new' &&
     resolveDraft({ ...next, priceCurrency: null }, ctx).priceCurrency.value
   return {
     ...next,
-    priceCurrency: follows === price.currency ? null : { value: price.currency },
+    priceCurrency:
+      follows === price.currency && d.priceCurrency?.value !== price.currency
+        ? null
+        : { value: price.currency },
   }
 }
 
