@@ -23,13 +23,19 @@ const SELECTOR = SELECT_KINDS.map((k) => `[data-pc-name="${k}"]`).join(',')
 const SEARCH_PENDING_MS = 400
 /** The AutoCompletes typed into a moment ago, whose search may not have shown its list yet. */
 const searching = new WeakSet<Element>()
+/** Per AutoComplete: the timer that ends its search window; every keystroke restarts it. */
+const searchTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
 
 function onInput(event: Event): void {
   if (!(event.target instanceof Element)) return
   const select = event.target.closest('[data-pc-name="autocomplete"]')
   if (!select) return
   searching.add(select)
-  setTimeout(() => searching.delete(select), SEARCH_PENDING_MS)
+  clearTimeout(searchTimers.get(select))
+  searchTimers.set(
+    select,
+    setTimeout(() => searching.delete(select), SEARCH_PENDING_MS),
+  )
 }
 
 /** Per document: how many installs have not been stopped yet. The listener stays until the last stop. */

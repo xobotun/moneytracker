@@ -326,6 +326,29 @@ describe('installSelectEscape: the other kinds of select', () => {
     expect(w.emitted('closed')).toHaveLength(1)
   })
 
+  it('APP-08.7 the window restarts on every keystroke: Escape within 400 ms of the last one still leaves the dialog open', async () => {
+    const w = await mountKind('autocomplete')
+    const field = input() as HTMLInputElement
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      for (const at of [0, 150, 300]) {
+        if (at > 0) vi.advanceTimersByTime(150)
+        field.value += 'O'
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      vi.advanceTimersByTime(150) // 450 ms after the first keystroke, 150 ms after the last
+      pressEscape(field)
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      expect(w.emitted('closed')).toBeUndefined()
+      vi.advanceTimersByTime(300) // 450 ms after the last keystroke: the window is over
+      pressEscape(field)
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      expect(w.emitted('closed')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   for (const kind of KINDS) {
     it(`APP-08.5 Escape on a closed ${kind} closes its dialog`, async () => {
       const w = await mountKind(kind)
