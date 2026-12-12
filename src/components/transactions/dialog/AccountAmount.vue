@@ -142,6 +142,8 @@ defineExpose({ commit, open })
     type="button"
     outlined
     severity="secondary"
+    data-amount-button
+    :aria-invalid="invalid ? 'true' : undefined"
     :class="[
       'shrink-0 flex-col! items-end! gap-0! border-dashed! px-2! py-1! text-right',
       invalid && 'border-red-500! dark:border-red-400!',

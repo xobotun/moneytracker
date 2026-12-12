@@ -23,6 +23,19 @@ vi.mock('@/db/init', () => ({
   }),
 }))
 
+/** Hydrates a store whose repository holds invalid values, and asserts that each named key was reported once and nothing else. */
+async function hydrateReporting(store: { hydrate(): Promise<void> }, keys: string[]) {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await store.hydrate()
+    expect(warn.mock.calls.map((call) => call[0])).toEqual(
+      keys.map((key) => `Ignoring invalid stored setting ${key}:`),
+    )
+  } finally {
+    warn.mockRestore()
+  }
+}
+
 describe('useLayoutStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -49,8 +62,7 @@ describe('useLayoutStore', () => {
     const other = useLayoutStore()
     mockStore.set('layout.timeFormat', 'weird')
     mockStore.set('layout.dateFormat', 7)
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await other.hydrate()
+    await hydrateReporting(other, ['layout.timeFormat', 'layout.dateFormat'])
     expect(other.timeFormat).toBe('system')
     expect(other.dateFormat).toBe('system')
     expect(formatDay('2026-10-30', 'en-GB')).toBe('30 Oct 2026')
@@ -82,9 +94,7 @@ describe('useLayoutStore', () => {
     setActivePinia(createPinia())
     const other = useLayoutStore()
     mockStore.set('layout.shortDateFormat', 'weird')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await other.hydrate()
-    vi.restoreAllMocks()
+    await hydrateReporting(other, ['layout.shortDateFormat'])
     expect(other.shortDateFormat).toBe('like-full')
 
     mockStore.set('layout.shortDateFormat', 'month-first')
@@ -108,10 +118,8 @@ describe('useLayoutStore', () => {
     setActivePinia(createPinia())
     const other = useLayoutStore()
     mockStore.set('layout.boundStyle', 'sideways')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await other.hydrate()
+    await hydrateReporting(other, ['layout.boundStyle'])
     expect(other.boundStyle).toBe('at-least')
-    vi.restoreAllMocks()
 
     await other.setBoundStyle('value')
     expect(mockStore.get('layout.boundStyle')).toBe('value')
@@ -132,10 +140,8 @@ describe('useLayoutStore', () => {
     setActivePinia(createPinia())
     const other = useLayoutStore()
     mockStore.set('layout.balanceRows', 'tomorrow')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await other.hydrate()
+    await hydrateReporting(other, ['layout.balanceRows'])
     expect(other.balanceRows).toBe('up-to-today')
-    vi.restoreAllMocks()
 
     writeMode.value = 'hang'
     void other.setBalanceRows('including-later')
@@ -189,9 +195,12 @@ describe('useLayoutStore', () => {
     mockStore.set('transactions.offeredJourneys', ['bbbbbbbbbbbb', 7])
     setActivePinia(createPinia())
     const third = useLayoutStore()
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await third.hydrate()
-    vi.restoreAllMocks()
+    // The earlier bad values are still in the repository; the new one is the third.
+    await hydrateReporting(third, [
+      'transactions.amountKeyboard',
+      'transactions.lastAccounts',
+      'transactions.offeredJourneys',
+    ])
     expect(third.offeredJourneys).toEqual([])
 
     await third.setAmountKeyboard('full')
@@ -323,10 +332,8 @@ describe('useLayoutStore', () => {
     setActivePinia(createPinia())
     const other = useLayoutStore()
     mockStore.set('layout.groupNeighbours', 'sometimes')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await other.hydrate()
+    await hydrateReporting(other, ['layout.groupNeighbours'])
     expect(other.groupNeighbours).toBe('compact')
-    vi.restoreAllMocks()
 
     writeMode.value = 'hang'
     void other.setGroupNeighbours('never')

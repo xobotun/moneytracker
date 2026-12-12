@@ -501,7 +501,7 @@ describe('TransactionDialog on the phone', () => {
     await press('Enter')
     // Not typed: the dashed Button stands for it.
     expect(input('transaction-second-amount')).toBeNull()
-    expect(dialogEl().querySelector('button.border-dashed\\!')?.textContent).toContain(
+    expect(dialogEl().querySelector('button[data-amount-button]')?.textContent).toContain(
       'no rate · type it',
     )
 
@@ -512,15 +512,15 @@ describe('TransactionDialog on the phone', () => {
     expect(reasonLine()?.textContent?.trim()).toBe(reason)
     expect(activeId()).toBe('transaction-second-amount')
     expect(input('transaction-second-amount').getAttribute('aria-invalid')).toBe('true')
-    expect(dialogEl().querySelector('button.border-dashed\\!')).toBeNull()
+    expect(dialogEl().querySelector('button[data-amount-button]')).toBeNull()
     expect(await transactionsRepo.list()).toEqual([])
 
     // Left empty, it is the Button again, still marked; the next Save opens it again.
     await focusOn('transaction-category')
     expect(input('transaction-second-amount')).toBeNull()
-    expect(dialogEl().querySelector('button.border-dashed\\!')!.classList).toContain(
-      'border-red-500!',
-    )
+    expect(
+      dialogEl().querySelector('button[data-amount-button]')!.getAttribute('aria-invalid'),
+    ).toBe('true')
     button('Save').click()
     await settle()
     expect(activeId()).toBe('transaction-second-amount')

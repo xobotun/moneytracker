@@ -114,7 +114,12 @@ describe('AccountAmount', () => {
   const field = () =>
     document.getElementById('transaction-second-amount') as HTMLInputElement | null
   /** The dashed Button the phone shows for an amount not typed. */
-  const dashed = () => document.querySelector<HTMLButtonElement>('button.border-dashed\\!')
+  const dashed = () => document.querySelector<HTMLButtonElement>('button[data-amount-button]')
+  /** The rate lines on show ("423.28 AMD per €", with the gap after it): exact, not a search of the page's text. */
+  const rateLines = () =>
+    [...document.querySelectorAll('span')]
+      .filter((el) => el.children.length === 0 && / per /.test(el.textContent ?? ''))
+      .map((el) => el.textContent)
   const text = () => (document.body.textContent ?? '').replace(/\s+/g, ' ')
   /** The derived value shown faint over the empty field; '' when there is none. */
   const derivedShown = () =>
@@ -332,7 +337,7 @@ describe('AccountAmount', () => {
       expect(draft.value!.amount.from).toBeNull()
       expect(shownValue()).toBe('1.86')
       expect(isDerived()).toBe(true)
-      expect(text()).not.toContain(ownRate)
+      expect(rateLines()).toEqual([])
       expect(() => button(useTheRate)).toThrow()
       // The focus stays in the field, not lost with the Button.
       expect(document.activeElement).toBe(field())
@@ -343,7 +348,7 @@ describe('AccountAmount', () => {
       await mountLayout(DialogFieldsPc, typeAmount(expense(price), 'from', eur(0)), atRate)
 
       expect(shownValue()).toBe('0.00')
-      expect(text()).not.toContain('AMD per')
+      expect(rateLines()).toEqual([])
 
       button(useTheRate).click()
       await settle()
@@ -386,8 +391,10 @@ describe('AccountAmount', () => {
     await mountLayout(DialogFieldsPc, draftFromInput(saved), ctx, saved)
 
     expect(shownValue()).toBe('104000.00')
-    expect(text()).toContain(`${formatRate(520)} KZT per €`)
-    expect(text()).not.toMatch(/% (over|under)|at the rate/)
-    expect(text()).not.toContain('Use the rate')
+    // The own rate alone: no gap after it, and no Use the rate.
+    expect(rateLines()).toEqual([`${formatRate(520)} KZT per €`])
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).not.toContainEqual(
+      expect.stringContaining('Use the rate'),
+    )
   })
 })

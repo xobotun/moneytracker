@@ -36,10 +36,11 @@ describe('dialogUrl', () => {
   it('reads an edit that is not a UUID as no dialog', () => {
     expect(dialogTargetFromQuery({ edit: 'nope' })).toBeNull()
     expect(dialogTargetFromQuery({ edit: '' })).toBeNull()
-    expect(dialogTargetFromQuery({ edit: newId(), new: 'income' })).toEqual({
-      mode: 'edit',
-      id: expect.any(String),
-    })
+  })
+
+  it('reads edit= before new=, and a bad edit= with new= as no dialog', () => {
+    const id = newId()
+    expect(dialogTargetFromQuery({ edit: id, new: 'income' })).toEqual({ mode: 'edit', id })
     expect(dialogTargetFromQuery({ edit: 'nope', new: 'income' })).toBeNull()
   })
 
