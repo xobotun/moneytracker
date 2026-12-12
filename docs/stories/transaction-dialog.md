@@ -219,6 +219,9 @@ Where: the transaction dialog's category field and split editor (phone and PC)
 - **TXN-06.14** (screen) A part's amount has no reset button; an erased part is derived again in a new transaction, and is 0 in an edit.
   Example: Gifts typed 600 AMD, then erased in a new transaction: it takes its share of what is left again.
   Source: category-vs-tag-decisions §2.3 (Pavel, 2026-11-02); design §12.
+- **TXN-06.15** (screen) In an edit, a part amount typed in this dialog keeps its exact digits when the layout swaps (a phone turning across `md`); a part not typed here stays shown rounded.
+  Example: a saved 33.333334 € part, typed over as 33.333, still shows 33.333 after the swap; its saved sibling shows 66.67 €.
+  Source: MTKR-207; design §12 (Limits found).
 
 ## TXN-07 Pick or create a merchant, category, place, journey or #tag
 The user names who was paid, what kind of spending it was and what else it belongs to, by picking or typing, and a name that does not exist yet can be made on the spot.

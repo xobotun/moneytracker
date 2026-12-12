@@ -42,6 +42,7 @@ import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
 import { partInputId } from '../inputIds'
+import { provideTypedHere } from '../typedHere'
 
 // The split (2c; §6.5, UX13–15) in both layouts: the category turned into parts, each with its
 // amount, the gap between the parts and the total with its one-tap fixes, and every split note in
@@ -144,6 +145,7 @@ const options = () =>
 describe('SplitEditor', () => {
   let wrapper: VueWrapper | null = null
   const draft = shallowRef<TransactionDraft | null>(null)
+  const layoutNow = shallowRef<object>(DialogFieldsPc)
 
   beforeEach(() => {
     stubBrowser()
@@ -166,9 +168,12 @@ describe('SplitEditor', () => {
     const pinia = createPinia()
     seedStores(pinia, TAGS)
     draft.value = start
+    layoutNow.value = layout
     const Host = defineComponent({
-      setup: () => () =>
-        h(layout, {
+      setup: () => {
+        provideTypedHere()
+        return () =>
+        h(layoutNow.value, {
           draft: draft.value!,
           resolved: resolveDraft(draft.value!, ctx),
           stored,
@@ -176,7 +181,8 @@ describe('SplitEditor', () => {
           onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
             draft.value = edit(draft.value!)
           },
-        }),
+        })
+      },
     })
     wrapper = mount(Host, {
       attachTo: document.body,
@@ -608,6 +614,35 @@ describe('SplitEditor', () => {
     expect(shownPart(clothing.id)).toBe('33.34')
     // The part not typed in this dialog stays rounded.
     expect(shownPart(office.id)).toBe('66.67')
+  })
+
+  it('TXN-06.15 an edit keeps a part typed here unrounded across a layout swap', async () => {
+    const micro = (value: number) => moneyAmount(value, 6, 'EUR')
+    const stored = txn({
+      id: asUuid('thirds-swap'),
+      account_id__from: REVOLUT,
+      amount__from: eur(10000),
+      amount__to: eur(10000),
+      categories: [
+        { category_id: clothing.id, amount__from: micro(33333334), amount__to: micro(33333334) },
+        { category_id: office.id, amount__from: micro(66666666), amount__to: micro(66666666) },
+      ],
+    })
+    const ctx = context()
+    await mountLayout(DialogFieldsPc, draftFromInput(stored), ctx, stored)
+    await typePart(clothing.id, '33.333')
+    expect(shownPart(clothing.id)).toBe('33.333')
+
+    // A phone turning across md: the other layout mounts the editor again.
+    layoutNow.value = DialogFieldsPhone
+    await settle()
+    expect(shownPart(clothing.id)).toBe('33.333')
+    // The part not typed in this dialog stays rounded.
+    expect(shownPart(office.id)).toBe('66.67')
+
+    layoutNow.value = DialogFieldsPc
+    await settle()
+    expect(shownPart(clothing.id)).toBe('33.333')
   })
 
   it('erasing a part in an edit shows it empty, the guide over it, and saves it as 0', async () => {

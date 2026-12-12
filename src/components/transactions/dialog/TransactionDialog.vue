@@ -9,6 +9,7 @@ import SelectButton from 'primevue/selectbutton'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { revealRefusal } from '@/components/refusedSave'
 import { provideUnparsedTexts } from '@/components/unparsedTexts'
+import { provideTypedHere } from './typedHere'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
 import { useVisualViewport } from '@/composables/useVisualViewport'
@@ -225,6 +226,8 @@ watch(phone, () => fields.value?.commit(), { flush: 'sync' })
  * to another account's row on a kind switch) shows its text again and Save still refuses it.
  */
 const unparsed = provideUnparsedTexts()
+/** Part amounts typed in this opening, which the split editor shows as typed, across layout swaps. */
+const typedHere = provideTypedHere()
 /** Fields holding typed text not committed yet. */
 const pendingInputs = reactive(new Set<string>())
 
@@ -694,6 +697,7 @@ watch(draft, (next, previous) => {
   always.value = false
   sending.value = null
   unparsed.clear()
+  typedHere.clear()
   pendingInputs.clear()
   focusOnShow = true
 })
