@@ -73,6 +73,9 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.12** (screen) Closing the dialog twice before the first close has landed (a double tap on the close button) closes it once: the second request does nothing, and the dialog can be closed again after it is reopened.
   Example: with a new expense open from the list, tapping the close button twice quickly leaves the user on the list with the dialog gone, not one entry further back or on a replaced address.
   Source: MTKR-231.
+- **TXN-02.13** (screen) While the dialog opens, the page's scroller takes the focus, and once the dialog has closed the focus goes back to what opened it (the Add button, or the row edited), without scrolling the list; with that gone (the row deleted) the scroller keeps it, never the page body.
+  Example: the user presses Add, closes the dialog with Escape and the Add button has the focus again; they edit a row, delete it, and the focus stays on the list's scroller so the arrow keys still scroll.
+  Source: MTKR-242 (`src/views/useDialogOpeners.ts`, `openDialog`).
 
 ## TXN-03 Choose the kind: expense, income or transfer
 The user records money going out to the world, coming in from it, or moving between his own accounts.
@@ -324,6 +327,9 @@ Where: the transaction dialog's Journey field and join offer; the switch on the 
 - **TXN-09.7** (screen) An edited row keeps its saved journey as typed and the picker holds it with its marker ("(archived)" or "(deleted)"); long journey names are not handled specially in the join offer.
   Example: A saved row's journey "Lisbon 2026" is deleted on the Tags page: the edit dialog still holds it with the deleted marker.
   Source: TASKS Done "Archive" (a picker that already holds one shows "<name> (archived)" and "(deleted)"); TASKS To Do "Transaction dialog" follow-ups (Fit: long journey names wrap the join offer). app (2026-12-10): `src/transactions/tagPicking.ts`; `src/transactions/draft.ts:231-283`.
+- **TXN-09.8** (screen) Join and Not now each take the line away and, on the PC, give the focus back to the amount; on the phone the focus is left alone, since a field focused there raises the keyboard uninvited.
+  Example: on a PC, Join pressed with the focus in Category leaves the cursor in the amount; on a phone, Not now leaves no field focused.
+  Source: MTKR-242 (`afterOffer` in `TransactionDialog.vue`).
 
 ## TXN-10 Set the date, time and zone
 The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed. "No exact time" is a checkbox beside the time (what it stores: TZ-13.1) and "Accounted for another day" sits behind a button of that name (what it stores: TZ-06.1); the zone of a new or edited transaction is TZ-01.1 and TZ-03.1, and the When field's zone picker TXN-10.12 to TXN-10.14.
@@ -403,6 +409,9 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.12** (screen) In the account picker a space typed while a type-ahead is running (a key less than half a second before) continues it instead of picking; with no type-ahead running, Space keeps its meaning of opening the list or picking the highlighted account.
   Example: with accounts "Demo EUR" and "Demo USD", typing "Demo USD" quickly highlights Demo USD, and Enter picks it; Space after "Demo" does not pick Demo EUR.
   Source: MTKR-203; design §12 "Limits found".
+- **TXN-11.11** (screen) A kind switch takes the reason of a refused write away, in a saved transaction as in a new one: the reason was about the other kind. What was typed stays.
+  Example: an edit of a saved expense fails to save with "Could not save. disk full"; switching to Income removes the message, and the typed amount is still there.
+  Source: MTKR-242 (`pickKind` in `TransactionDialog.vue`).
 
 ## TXN-12 Correct a saved transaction
 The user opens a saved row to fix an amount, a category or a date, and expects it to open exactly as saved.
@@ -458,6 +467,9 @@ Where: the transaction dialog's footer in edit mode; the toast at the page's bot
 - **TXN-13.8** (screen) Each delete gets a toast of its own, with its own Undo and its own 10 seconds: a second delete within the first one's time leaves the first toast, the toasts stack with the newest at the bottom, and only the newest shows Ctrl/⌘ + Z and takes it (TXN-13.5). An Undo, a failed Undo (TXN-13.6) or the time running out touches only its own toast, and each Undo restores its own kind, a transaction or a balance correction. Leaving the page takes every toast away, and the rows stay deleted. A row another tab brought back (a sync merged its restore in) loses its toast when the list reads again, as its Undo would do nothing; the other toasts stay. A row deleted again while its toast shows gets a new toast at the end with the whole 10 seconds, the old one gone.
   Example: the user deletes a coffee of 3.20 €, then 6 seconds later a bus ticket of 2.90 €: two toasts show, the coffee's with 4 s left and the ticket's with 10 s. Ctrl+Z brings the ticket back and the coffee's toast stays, its Undo still there for 4 s.
   Source: design §9, §12 (Delete and Undo): one toast is described. Claude's call 2026-12-10: a second delete keeps the first row's Undo. stories-build-design §2.3, §4.3 (2026-12-10). app (2026-12-10): `src/views/TransactionsView.vue:930-998,1162-1182`; `src/components/transactions/UndoToast.vue:21-25,52`.
+- **TXN-13.9** (data) A delete that fails says "Could not delete. <reason>", keeps the row and the open draft, and changes nothing; the next press deletes it.
+  Example: the write fails with "disk full": the dialog shows the reason, the row is still in the list, and Delete pressed again deletes it and clears the reason.
+  Source: MTKR-242 (`deleteRow` in `useTransactionDialog.ts`).
 
 ## TXN-14 Use it on the phone and on the PC
 The user records at the till on a phone with the number pad open, and works through a statement by keyboard on a PC.

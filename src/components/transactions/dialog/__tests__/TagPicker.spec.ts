@@ -330,6 +330,25 @@ describe('TagPicker', () => {
     expect(value.value).toEqual(['b'])
   })
 
+  it('TXN-07.4 multiple holds a tag made in the dialog as a chip by its name, and does not offer it again', async () => {
+    const lunch = asShortId('new-lunch')
+    await mountPicker([asShortId('a'), lunch], { kind: 'tag', multiple: true }, [
+      { id: lunch, kind: 'tag', name: 'lunch' },
+    ])
+    const chips = () =>
+      [...document.querySelectorAll('.p-autocomplete-chip-item')].map((c) => c.textContent?.trim())
+    expect(chips()).toEqual(['trip', 'lunch'])
+    await typeText('lunch')
+    // Held already, and a pending namesake: neither the tag nor Create is offered.
+    expect(options()).toEqual([])
+    // Taking it off the chips drops only that one.
+    ;(document.querySelectorAll('.p-chip-remove-icon')[1] as HTMLElement).dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    )
+    await settle()
+    expect(value.value).toEqual(['a'])
+  })
+
   it('multiple creates by name too', async () => {
     await mountPicker([], { kind: 'tag', multiple: true })
     await typeText('lunch')
