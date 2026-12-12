@@ -874,8 +874,11 @@ defineExpose({ openDialog })
  * A write (a save in the dialog, an undo) changes rows on screen, or adds one: the rows on
  * screen are read again in place (`refresh`), the pages loaded and a jump kept, with the row the
  * reader sees first held where it is — a row saved on a day above it would push it down. That
- * row is measured right before the rows change, so a scroll made meanwhile counts, and is never
- * `editing`, the row saved: held, it would take the list to wherever its new day puts it.
+ * row is measured right before the rows change, so a scroll made meanwhile counts. It is never
+ * `editing`, the row saved, when that row may go elsewhere: held, it would take the list to
+ * wherever its new day puts it. The one exception: `editing` is itself the row read first and
+ * the row above it is the same after the save (`stayedInPlace`, MTKR-228): it is the row held,
+ * since holding the next one would carry it under the pinned area as it changes height.
  *
  * What the filter resolves to may change with the write — new description matches, a new
  * sub-category of a category filtered on. While searching, the search's descriptions are read
@@ -888,7 +891,9 @@ defineExpose({ openDialog })
  * (`atTodaysOpening`) — the list stays there instead, put back as such a list is (`placeAtToday`):
  * held, the row read first would push a row saved or brought back for today above the view — at
  * the till, the reader is at the top and must see the row they just recorded. Scrolled within
- * today, or reading the later rows, the row read first is held as anywhere else. A Filter panel
+ * today, or reading the later rows, the row read first is held as anywhere else; near today's
+ * position but not at it (today's first row still in view), a row that lands for today under the
+ * pinned area is brought down to the view's top (`revealNewRow`, MTKR-229). A Filter panel
  * opened meanwhile keeps the list still.
  */
 async function refreshInPlace(editing: UUID | null) {
@@ -896,10 +901,17 @@ async function refreshInPlace(editing: UUID | null) {
   if (searching.value) await readForSearch()
   else descriptions.value = null
   let held = null as HeldRow | null
+  let edited = null as (HeldRow & { prev: string | null | undefined }) | null
+  let before: Set<string> | null = null
   let atToday = false
   await list.refresh(() => {
     atToday = !filterPanelOpen && readerPlace() === null && atTodaysOpening()
-    if (!atToday) held = heldForPanel ?? topRow(editing)
+    if (atToday) return
+    held = heldForPanel ?? topRow(editing)
+    if (heldForPanel) return
+    const first = editing ? topRow() : null
+    if (first && first.id === editing) edited = { ...first, prev: previousRowId(first.id) }
+    if (todaysFirstRowInView()) before = rowIdsShown()
   })
   if (atToday) {
     await nextTick()
@@ -907,8 +919,67 @@ async function refreshInPlace(editing: UUID | null) {
     return
   }
   if (!held) return
-  if (filterPanelOpen) heldForPanel = held
-  else await holdRow(held)
+  if (filterPanelOpen) {
+    heldForPanel = held
+    return
+  }
+  await holdRow(stayedInPlace(edited) ? edited! : held)
+  if (before) revealNewRow(before, editing)
+}
+
+/** The ids of the rows in the list, as it is drawn now. */
+function rowIdsShown(): Set<string> {
+  const ids = new Set<string>()
+  for (const row of daysList.value?.querySelectorAll<HTMLElement>('li[data-id]') ?? []) {
+    if (row.dataset.id) ids.add(row.dataset.id)
+  }
+  return ids
+}
+
+/** The id of the row listed before row `id`: null for the first, undefined when `id` is not listed. */
+function previousRowId(id: string): string | null | undefined {
+  const rows = [...(daysList.value?.querySelectorAll<HTMLElement>('li[data-id]') ?? [])]
+  const at = rows.findIndex((r) => r.dataset.id === id)
+  return at < 0 ? undefined : (rows[at - 1]?.dataset.id ?? null)
+}
+
+/** Whether the row read first before a save, if it was the one saved, is listed after the same row as before. */
+function stayedInPlace(edited: (HeldRow & { prev: string | null | undefined }) | null): boolean {
+  return edited !== null && previousRowId(edited.id) === edited.prev
+}
+
+/**
+ * Whether the reader is near today's position: the first row of the first day up to today still
+ * shows, at least partly, below the pinned area. Further down, a row saved for today lies far
+ * above the view and the reader's place is theirs to keep.
+ */
+function todaysFirstRowInView(): boolean {
+  const area = pinned.value
+  const list = daysList.value
+  const first = sectionOf(pastEntries.value[0]?.day)?.querySelector('li[data-id]')
+  return !!(area && list && first && first.getBoundingClientRect().bottom > listShowsFrom(area, list))
+}
+
+/**
+ * After a write made near today's position: a row now listed that was not before (or the row
+ * saved, `editing`, if it moved), in a day up to today, that lies under the pinned area or the stuck
+ * day header is scrolled down to the view's top, so the reader sees what they just recorded.
+ */
+function revealNewRow(before: Set<string>, editing: UUID | null) {
+  const area = pinned.value
+  const list = daysList.value
+  const main = area?.closest('main')
+  if (!area || !list || !main) return
+  const days = new Set(pastEntries.value.map((e) => e.day))
+  const y = listShowsFrom(area, list)
+  for (const row of list.querySelectorAll<HTMLElement>('li[data-id]')) {
+    const id = row.dataset.id
+    const day = row.closest<HTMLElement>('section[data-day]')?.dataset.day
+    if (!id || !day || !days.has(day) || (before.has(id) && id !== editing)) continue
+    const top = row.getBoundingClientRect().top
+    if (top < y) main.scrollTop += top - y
+    return
+  }
 }
 watch(
   () => transactions.revision,

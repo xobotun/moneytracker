@@ -462,6 +462,12 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - **TXLIST-17.5** (sync) The merge is announced to the other tabs even when the tab that merged is closed or reloaded while it re-reads: the tab tells them as it is hidden for good (`pagehide`), without waiting for its re-read. A list that cannot refresh (its code did not load) is logged and does not stop the other stores from reading again.
   Example: tab A syncs and brings a row, and the user closes A while it re-reads the budgets: tab B still shows the row, with no reload.
   Source: MTKR-160 (from the stories build, part 2, task N2).
+- **TXLIST-17.7** (screen) After a save the list holds the row the reader sees first where it is. When that row is the one saved and it is listed after the same row as before (it did not move), it is the row held, so it stays put under the pinned area as it changes height; otherwise the next row is held, as the saved row may go to another place.
+  Example: the user reads from the Rewe row at the top of the view and adds a long note to it: the row grows, and its top stays where it was, not carried up under the pinned area.
+  Source: MTKR-228 (transaction-dialog-design §12, "Limits found", List).
+- **TXLIST-17.8** (screen) Near today's position but not at it (the first row of the first day up to today still shows below the pinned area, the Future bar folded or the list short), a row saved or moved for today that would lie under the pinned area or the stuck day header is scrolled down to the top of the view, so the reader sees it. Further down the list the reader's place is kept.
+  Example: the list is scrolled half a row down and today has no row: the user saves an expense for today, and it shows right under the pinned area instead of above the view.
+  Source: MTKR-229 (transaction-dialog-design §12, "Limits found", List); TXLIST-12.2.
 
 ## Decided, not built yet
 
