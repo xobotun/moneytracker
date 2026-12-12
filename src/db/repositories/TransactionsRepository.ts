@@ -630,7 +630,7 @@ async function updateTransaction(
   // A row that is no income (an income turned into a transfer) keeps no refund switch.
   if (!isIncomeRow(after) && (patch.is_refund != null || stored.is_refund != null)) {
     // `updateColumns` pushes the switch last, with one parameter.
-    if (sets.at(-1) === 'is_refund = ?') {
+    if (sets[sets.length - 1] === 'is_refund = ?') {
       sets.pop()
       params.pop()
     }
