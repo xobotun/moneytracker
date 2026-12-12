@@ -2261,6 +2261,27 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   // --- Budget edits that reach the past (BUDGET-05.9) ---
 
+  /** The last "before" pass of a past-changes question, with the snapshot it worked out. */
+  let lastBefore: { snapshot: EngineSnapshot; result: EngineResult } | null = null
+
+  /**
+   * `engine.compute(now)` for a past-changes question, kept while the lists it read are the
+   * same arrays (the radios of one pop-up each ask with the lists unchanged): any write or
+   * reload makes new arrays and so a new pass. The answer is the engine's, never a stale one.
+   */
+  function beforePass(now: EngineSnapshot): EngineResult {
+    const held = lastBefore
+    if (
+      held !== null &&
+      (Object.keys(now) as (keyof EngineSnapshot)[]).every((k) => held.snapshot[k] === now[k])
+    ) {
+      return held.result
+    }
+    const result = createBudgetEngine().compute(now)
+    lastBefore = { snapshot: now, result }
+    return result
+  }
+
   /**
    * The closed periods `edit` would change, per budget, newest first, as
    * `tagEditImpact` finds them for a tag edit: every budget worked out twice
@@ -2283,9 +2304,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     const after = edits.reduce(withEdit, now)
     if (after === now) return []
-    const engine = createBudgetEngine()
     const own = new Set(edits.flatMap((e) => (e.kind === 'start' ? [e.id] : [])))
-    return pastDifferences(engine.compute(now), engine.compute(after)).filter(
+    return pastDifferences(beforePass(now), createBudgetEngine().compute(after)).filter(
       (impact) => !own.has(impact.budget_id),
     )
   }
