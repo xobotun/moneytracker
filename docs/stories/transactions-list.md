@@ -291,9 +291,12 @@ Where: the Transactions page, the search (phone and PC)
 - **TXLIST-10.4** (screen) On the phone the search is an icon button; the field replaces the title while open, stays open while a search is active, and Close clears it and gives the focus back to the search button. On the PC the field is always visible. Typing keeps the focus in the field.
   Example: at 390 px the user taps the search icon, types "rewe", and taps Close: the text is gone and the focus is on the search icon.
   Source: transactions-list-design §14 (CP 1, Refresh round 2 calls; Opening position: the search box keeps the focus while typing).
-- **TXLIST-10.5** (calc) The search folds case but not accents, so "cafe" does not find "Café".
+- **TXLIST-10.5** (calc) [retired 2026-12-12: the search now folds accents too, TXLIST-10.6] The search folds case but not accents, so "cafe" does not find "Café".
   Example: "cafe" finds nothing in a list with the row "Café Bonanza"; "café bonanza" finds it.
   Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI" (a follow-up of the build). app (2026-12-10): `src/transactions/filter.ts:196-226`.
+- **TXLIST-10.6** (calc) The search folds accents as well as case, on both sides: the typed text, the description and the tag names (a combining mark is dropped after canonical decomposition), so "cafe" finds "Café Bonanza" and "café" finds "Cafe Bonanza".
+  Example: with the rows "Café Bonanza" and a merchant "Cafe Luna", "cafe" finds both and "CAFÉ" finds both; "Рынок" and "рынок" still match each other.
+  Source: MTKR-87 (a follow-up of transactions-list-design §14 "Limits found"). app (2026-12-12): `src/transactions/filter.ts`, `src/tags/tree.ts`.
 
 ## TXLIST-11 Jump to an old date
 The user wants the list at 14 September without scrolling there, and to come back to today.
@@ -445,7 +448,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 - Selecting rows, reports and period totals, "who entered a row": non-goals of the list's first slice, not decided later. Source: transactions-list-design §1 (Non-goals).
 - Whether three years of rows scroll smoothly on a mid-range phone (virtualisation): not measured, undecided. Source: transactions-list-design §13, §14 (Pages); TASKS To Do "CRUD UI".
-- Accent-insensitive search: a known limit, undecided (see TXLIST-10.5). Source: transactions-list-design §14 ("Limits found"); TASKS To Do "CRUD UI".
 - A date-range filter: not built, undecided (see TXLIST-09.12). Source: TASKS To Do "CRUD UI".
 - A tiny negative approximation that rounds to zero keeps its minus ("−0 sat", "−0.00€"), and a sub-unit approximation shows at most two decimals: left open. Source: transactions-list-design §14 ("Limits, left open").
 - A list of the iOS Safari behaviours (no native scroll anchoring: the Future bar's and density switch's hold; the page-up hold above a jump): unverified, checked in Chrome only. Source: transactions-list-design §14 ("Limits, left open"); TASKS To Do "CRUD UI".

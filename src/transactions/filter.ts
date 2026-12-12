@@ -4,9 +4,8 @@ import { asShortId, type ShortId } from '@/db/shortId'
 import type { Account, Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { isCalendarDate } from '@/money/dates'
-import { foldCase, mergedNamesByTag } from '@/tags/otherNames'
+import { foldSearch, mergedNamesByTag } from '@/tags/otherNames'
 import { subtreesOf } from '@/tags/subtrees'
-import { tagMatches } from '@/tags/tree'
 import { liveTag } from './rowModel'
 
 /** The tag kinds the list filters by, each its own picker, in the Filter panel's order. */
@@ -209,15 +208,15 @@ export function toListFilter(
   if (Object.keys(picked).length > 0) filter.tags = picked
   const query = state.q.trim()
   if (query !== '') {
-    const folded = foldCase(query)
+    const folded = foldSearch(query)
     const merged = mergedNamesByTag(tags)
     const byKind = new Map<TagKind, ShortId[]>()
     for (const t of tags) {
-      if (t.deleted_at_utc !== null || !tagMatches(t, query, merged.get(t.id) ?? [])) continue
+      if (t.deleted_at_utc !== null || ![t.name, ...t.synonyms, ...(merged.get(t.id) ?? [])].some((n) => foldSearch(n).includes(folded))) continue
       byKind.set(t.kind, [...(byKind.get(t.kind) ?? []), t.id])
     }
     filter.search = {
-      ids: descriptions.filter((d) => foldCase(d.description).includes(folded)).map((d) => d.id),
+      ids: descriptions.filter((d) => foldSearch(d.description).includes(folded)).map((d) => d.id),
       tags: [...byKind].map(([kind, ids]) => ({ kind, ids })),
     }
   }

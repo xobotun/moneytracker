@@ -14,6 +14,11 @@ export function foldCase(name: string): string {
   return name.toLocaleLowerCase()
 }
 
+/** `foldCase` that also drops accents (NFD, combining marks removed), for searches: "cafe" finds "Café". */
+export function foldSearch(text: string): string {
+  return foldCase(text.normalize('NFD').replace(/\p{M}/gu, ''))
+}
+
 /** `names` without repeats ignoring case (the first spelling stays) or the names in `without`. */
 function distinct(names: readonly string[], without: readonly string[] = []): string[] {
   const seen = new Set(without.map(foldCase))
