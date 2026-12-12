@@ -66,7 +66,10 @@ export function pickerLocale(locale?: string): {
   return {
     dayNames: names({ weekday: 'long' }, 7, weekday),
     dayNamesShort: names({ weekday: 'short' }, 7, weekday),
-    dayNamesMin: names({ weekday: 'narrow' }, 7, weekday),
+    // Narrow names ("S M T W T F S") make Tuesday and Thursday look alike: the short ones cut to two letters.
+    dayNamesMin: names({ weekday: 'short' }, 7, weekday).map((n) =>
+      Array.from(n.replace(/\.$/, '')).slice(0, 2).join(''),
+    ),
     monthNames: names({ month: 'long' }, 12, month),
     monthNamesShort: names({ month: 'short' }, 12, month),
   }
