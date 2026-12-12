@@ -45,7 +45,7 @@ const LIVE_CORRECTIONS = `
          c.balance_scale AS scale, substr(c.corrected_at_local, 1, 10) AS day,
          julianday(c.corrected_at_local) AS jd
   FROM balance_corrections c
-  JOIN accounts a ON a.id = c.account_id AND a.currency = c.balance_currency
+  JOIN accounts a ON a.id = c.account_id AND a.balance_currency = c.balance_currency
   WHERE c.deleted_at_utc IS NULL`
 
 /** An amount of one account's balance at one scale: its parts add up to the balance. */
@@ -92,7 +92,7 @@ async function balanceParts(
      SELECT account_id, scale, SUM(value) AS value FROM (
        SELECT a.id AS account_id, l.scale AS scale, l.value AS value
        FROM accounts a
-       JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.currency
+       JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.balance_currency
        LEFT JOIN last c ON c.account_id = a.id
        WHERE ${legsWhere.join(' AND ')}
        UNION ALL
@@ -186,9 +186,9 @@ export async function sumsAfter(db: SqlExecutor, day: string): Promise<Map<Short
     scale: number
     value: number
   }>(
-    `SELECT a.id AS account_id, a.currency AS currency, l.scale AS scale, SUM(l.value) AS value
+    `SELECT a.id AS account_id, a.balance_currency AS currency, l.scale AS scale, SUM(l.value) AS value
      FROM accounts a
-     JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.currency
+     JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.balance_currency
      WHERE l.day > ?
      GROUP BY a.id, l.scale`,
     [day],
@@ -203,7 +203,7 @@ export async function sumsAfter(db: SqlExecutor, day: string): Promise<Map<Short
   )
 
   const corrected = await db.exec<{ account_id: string; currency: string }>(
-    `SELECT DISTINCT c.account_id AS account_id, a.currency AS currency
+    `SELECT DISTINCT c.account_id AS account_id, a.balance_currency AS currency
      FROM (${LIVE_CORRECTIONS}) c JOIN accounts a ON a.id = c.account_id
      WHERE c.day > ?`,
     [day],
@@ -240,7 +240,7 @@ export async function balanceBefore(
   at: Date,
 ): Promise<MoneyAmount> {
   const accounts = await db.exec<{ currency: string; balance_scale: number }>(
-    'SELECT currency, balance_scale FROM accounts WHERE id = ?',
+    'SELECT balance_currency AS currency, balance_scale FROM accounts WHERE id = ?',
     [accountId],
   )
   if (accounts.length === 0) throw new Error(`Account ${accountId} not found`)

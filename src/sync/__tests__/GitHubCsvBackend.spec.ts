@@ -123,7 +123,7 @@ describe('GitHubCsvBackend', () => {
       [locId, CUTOFF, CUTOFF, CUTOFF],
     )
     await src.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale,
+      `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale,
                              colour, icon, created_at_utc, updated_at_utc)
        VALUES (?, 'Checking', 'USD', 0, 2, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
       [accId, CUTOFF, CUTOFF],
@@ -541,7 +541,7 @@ describe('GitHubCsvBackend', () => {
     const local = await migratedDb()
     dbs.push(local)
     await local.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, tags, colour, icon,
+      `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, tags, colour, icon,
          created_at_utc, updated_at_utc)
        VALUES ('cash00000001', 'Cash', 'EUR', 0, 2, '[]', '#000000',
          '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
