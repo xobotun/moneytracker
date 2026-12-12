@@ -192,9 +192,9 @@ describe('BudgetsCalendar', () => {
     await h.mount(BudgetsView)
     const route = () => h.router!.currentRoute.value
     // The first week's name is the lane's Tab stop (the others stay clickable).
-    const name = [...week('2026-10-26').querySelectorAll<HTMLAnchorElement>('[data-lane-name]')].find(
-      (n) => text(n) === 'Food',
-    )!
+    const name = [
+      ...week('2026-10-26').querySelectorAll<HTMLAnchorElement>('[data-lane-name]'),
+    ].find((n) => text(n) === 'Food')!
     expect(name.tagName).toBe('A')
     expect(name.getAttribute('tabindex')).not.toBe('-1')
     expect(name.getAttribute('aria-label')).toBe('Food')
@@ -243,13 +243,37 @@ describe('BudgetsCalendar', () => {
     expect(calendar()!.querySelector('[data-piles]')).toBeNull()
   })
 
-  it('budgets not counting on the date shown are counted in the lines below, not drawn', async () => {
+  it('GAUGE-14.14 budgets with no period in the month and not counting on the date shown are counted in the lines below, not drawn', async () => {
     await h.mount(BudgetsView, { path: '/budgets?date=2026-09-15' })
     expect(calendar()).not.toBeNull()
     expect(weeks()[0]).toBe('2026-08-31')
     expect(document.querySelectorAll('[data-lane-name]')).toHaveLength(0)
     expect(document.querySelectorAll('[data-piece]')).toHaveLength(0)
-    expect(pageText()).toContain(`3 budgets start after ${formatShortDate('2026-09-15', '2026-11-14')}`)
+    expect(pageText()).toContain(
+      `3 budgets start after ${formatShortDate('2026-09-15', '2026-11-14')}`,
+    )
+  })
+
+  it('GAUGE-14.14 a budget not counting on the date shown but with a period in the month gets a lane, not a line below', async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    // Starts on the 20th: on 15 Sep it does not count yet, but its first period lies in September.
+    const gym = await h.store.createBudget(
+      { name: 'Gym', colour: null, icon: null },
+      { ...food },
+      '2026-09-20',
+    )
+    await h.mount(BudgetsView, { path: '/budgets?date=2026-09-15' })
+    expect(calendar()).not.toBeNull()
+    const names = [...document.querySelectorAll('[data-lane-name]')].map((n) => text(n))
+    expect(new Set(names)).toEqual(new Set(['Gym']))
+    expect(
+      document.querySelectorAll(`[data-piece][data-budget-id="${gym.id}"]`).length,
+    ).toBeGreaterThan(0)
+    // Drawn once: the lines below count only the three that have no period in September.
+    expect(pageText()).toContain(
+      `3 budgets start after ${formatShortDate('2026-09-15', '2026-11-14')}`,
+    )
   })
 
   it('a period on an expected payday looks derived', async () => {
@@ -276,7 +300,9 @@ describe('BudgetsCalendar', () => {
       expect(piece.className).not.toContain('opacity-80')
       for (const label of piece.querySelectorAll<HTMLElement>('[data-piece-label]'))
         expect(label.closest('.opacity-80')).toBeNull()
-      expect(piece.getAttribute('title')).toContain('(expected payday; moves when the salary arrives)')
+      expect(piece.getAttribute('title')).toContain(
+        '(expected payday; moves when the salary arrives)',
+      )
     }
     const food = document.querySelectorAll<HTMLElement>(
       `[data-piece][data-budget-id="${h.ids.foodBudget}"]`,

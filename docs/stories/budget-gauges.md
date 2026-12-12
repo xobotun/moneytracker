@@ -407,7 +407,7 @@ Where: the Budgets page, Calendar view (phone and PC)
 - **GAUGE-14.8** (screen) Envelopes and other budgets whose shown period has no end get no lane: they show below the weeks as dials under "Budgets with no period". Every listed budget is a lane or a dial, exactly once.
   Example: the Vacation fund and the open-ended "Renovation" are dials below the calendar; Food has a lane and no dial.
   Source: calendar-dials-plan "What Pavel asked (24 Nov)" (Pavel: "For the calendar, please show the envelopes/piles below the calendar in form [of] dials"), R5, P10, P24, Review Focus 2, Task 3 calls (every budget whose shown period has no end); budgets-design §10.1.
-- **GAUGE-14.9** (screen) On a date other than today, a budget not counting on that date gets no lane, even when one of its periods lies in the month; it is counted in the collapsed lines below instead.
+- **GAUGE-14.9** (screen) [retired 2026-12-12: replaced by GAUGE-14.14; MTKR-182 gave a budget with a period in the month a lane] On a date other than today, a budget not counting on that date gets no lane, even when one of its periods lies in the month; it is counted in the collapsed lines below instead.
   Example: "Gym", a monthly budget whose start was typed as 20 Sep, shown on 15 Sep: its first period, 20–30 Sep, lies in September, but Gym gets no lane and is counted in "N budgets start after 15 Sep".
   Source: calendar-dials-plan Task 4 calls (Known limit), Review Focus 2; budgets-design §10.1; TASKS "Budgets (next)" (Calendar and Dials views: "Known limit").
 - **GAUGE-14.10** (screen) A legend above the weeks reads "under 80 %", "80 % or more", "over or short", "target reached", "so far" and "still to come", where 80 is the device's first warning threshold.
@@ -422,6 +422,9 @@ Where: the Budgets page, Calendar view (phone and PC)
 - **GAUGE-14.13** (screen) While amounts are hidden (APP), no amount shows in any text, title or spoken label of Calendar, of the dials below it, or of Dials.
   Example: with Hide amounts on, hovering Food's November names its dates and "61 % so far" but no euro amount, and the Vacation fund's dial shows no amount.
   Source: budgets-design §10.1 (Views: "no amount while amounts are hidden"); calendar-dials-plan R7, Review Focus 4.
+- **GAUGE-14.14** (screen) On a date other than today, a budget not counting on that date but with a period in the month shown gets a lane with those periods, in its group, and is not counted in the collapsed lines below; a budget with no period in the month gets no lane and is counted in those lines.
+  Example: "Gym", a monthly budget whose start was typed as 20 Sep, shown on 15 Sep: its first period, 20-30 Sep, lies in September, so Gym has a lane with that bar and is not in "N budgets start after 15 Sep"; a budget starting in October gets no lane and is counted there.
+  Source: MTKR-182; calendar-dials-plan Task 4 calls (Known limit), Review Focus 2; budgets-design §10.1.
 
 ## GAUGE-15 See every budget as a dial
 The user wants a compact board of dials, grouped as on the list, envelopes included.
