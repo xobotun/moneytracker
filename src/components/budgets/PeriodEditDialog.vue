@@ -363,10 +363,11 @@ function setArchived(archived: boolean) {
       </div>
 
       <div class="flex flex-col gap-1">
-        <label for="period-kind" class="text-sm font-medium">Kind</label>
+        <label id="period-kind-label" for="period-kind" class="text-sm font-medium">Kind</label>
         <Select
           :model-value="kind"
           input-id="period-kind"
+          aria-labelledby="period-kind-label"
           :options="KIND_OPTIONS"
           option-label="label"
           option-value="value"
@@ -389,10 +390,11 @@ function setArchived(archived: boolean) {
             />
           </div>
           <div class="flex flex-col gap-1">
-            <label for="period-start-on" class="text-sm font-medium">Start on</label>
+            <label id="period-start-on-label" for="period-start-on" class="text-sm font-medium">Start on</label>
             <Select
               v-model="startOn"
               input-id="period-start-on"
+              aria-labelledby="period-start-on-label"
               :options="START_ON_OPTIONS"
               option-label="label"
               option-value="value"
@@ -462,11 +464,12 @@ function setArchived(archived: boolean) {
           </div>
         </template>
         <div class="group flex flex-col gap-1">
-          <label for="period-shift" class="text-sm font-medium">On a weekend day</label>
+          <label id="period-shift-label" for="period-shift" class="text-sm font-medium">On a weekend day</label>
           <div class="flex items-center gap-2">
             <Select
               v-model="shownShift"
               input-id="period-shift"
+              aria-labelledby="period-shift-label"
               :options="SHIFT_OPTIONS"
               option-label="label"
               option-value="value"
@@ -532,10 +535,11 @@ function setArchived(archived: boolean) {
             />
           </div>
           <div class="flex flex-col gap-1">
-            <label for="period-week-start" class="text-sm font-medium">Week starts on</label>
+            <label id="period-week-start-label" for="period-week-start" class="text-sm font-medium">Week starts on</label>
             <Select
               v-model="d.week_start"
               input-id="period-week-start"
+              aria-labelledby="period-week-start-label"
               :options="WEEKDAYS.map((w) => ({ value: w, label: WEEKDAY_NAMES[w] }))"
               option-label="label"
               option-value="value"
@@ -670,10 +674,11 @@ function setArchived(archived: boolean) {
       </div>
 
       <div v-else-if="d.kind === 'journey'" class="flex flex-col gap-1">
-        <label for="period-journey" class="text-sm font-medium">Journey</label>
+        <label id="period-journey-label" for="period-journey" class="text-sm font-medium">Journey</label>
         <Select
           v-model="d.journey_id"
           input-id="period-journey"
+          aria-labelledby="period-journey-label"
           :invalid="bad('period-journey')"
           :options="journeys"
           option-label="label"

@@ -1196,11 +1196,12 @@ async function onScope(scope: ChangeScope) {
         </div>
 
         <div class="flex flex-col gap-1">
-          <label for="budget-period" class="text-sm font-medium">Period</label>
+          <label id="budget-period-label" for="budget-period" class="text-sm font-medium">Period</label>
           <div>
             <Select
               v-model="periodKey"
               input-id="budget-period"
+              aria-labelledby="budget-period-label"
               :class="periodDerived && DERIVED_CLASS"
               :options="periodOptions"
               option-label="label"
@@ -1254,10 +1255,11 @@ async function onScope(scope: ChangeScope) {
         </div>
 
         <div class="flex flex-col gap-1">
-          <label for="budget-group" class="text-sm font-medium">Group</label>
+          <label id="budget-group-label" for="budget-group" class="text-sm font-medium">Group</label>
           <Select
             v-model="draft.group_id"
             input-id="budget-group"
+            aria-labelledby="budget-group-label"
             :options="groupOptions"
             option-label="label"
             option-value="value"
@@ -1389,10 +1391,11 @@ async function onScope(scope: ChangeScope) {
           <fieldset class="flex min-w-0 flex-col gap-3">
             <legend class="mb-2 text-sm font-medium">Counting</legend>
             <div class="flex flex-col gap-1">
-              <label for="budget-date" class="text-sm">Which date counts</label>
+              <label id="budget-date-label" for="budget-date" class="text-sm">Which date counts</label>
               <Select
                 v-model="draft.options.date"
                 input-id="budget-date"
+                aria-labelledby="budget-date-label"
                 :options="DATE_OPTIONS"
                 option-label="label"
                 option-value="value"
@@ -1401,10 +1404,11 @@ async function onScope(scope: ChangeScope) {
               />
             </div>
             <div class="flex flex-col gap-1">
-              <label for="budget-amount-side" class="text-sm">Which amount counts</label>
+              <label id="budget-amount-side-label" for="budget-amount-side" class="text-sm">Which amount counts</label>
               <Select
                 v-model="draft.options.amount_side"
                 input-id="budget-amount-side"
+                aria-labelledby="budget-amount-side-label"
                 :options="AMOUNT_SIDE_OPTIONS"
                 option-label="label"
                 option-value="value"
@@ -1453,10 +1457,11 @@ async function onScope(scope: ChangeScope) {
           </fieldset>
 
           <div class="flex flex-col gap-1">
-            <label for="budget-pace" class="text-sm font-medium">Pace</label>
+            <label id="budget-pace-label" for="budget-pace" class="text-sm font-medium">Pace</label>
             <Select
               v-model="draft.pace"
               input-id="budget-pace"
+              aria-labelledby="budget-pace-label"
               :options="PACE_OPTIONS"
               option-label="label"
               option-value="value"

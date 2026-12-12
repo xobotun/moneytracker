@@ -27,6 +27,8 @@ const model = defineModel<ShortId | null | undefined>()
 const props = withDefaults(
   defineProps<{
     inputId: string
+    /** The id of the element that names this select (its visible label). */
+    labelledby: string
     exclude?: ShortId[]
     outside?: boolean
     placeholder?: string
@@ -91,6 +93,7 @@ const picked = computed<string | null>({
   <Select
     v-model="picked"
     :input-id="inputId"
+    :aria-labelledby="labelledby"
     :options="options"
     option-label="label"
     option-value="value"

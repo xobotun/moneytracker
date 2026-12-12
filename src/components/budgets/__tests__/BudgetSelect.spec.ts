@@ -14,7 +14,7 @@ afterEach(() => teardownHarness(h))
 
 /** Mounts the picker with nothing picked (`undefined`, as an unset draft side binds it), unless `props` say otherwise. */
 async function pick(props: Record<string, unknown> = {}) {
-  return h.mount(BudgetSelect, { props: { inputId: 'budget', modelValue: undefined, ...props } })
+  return h.mount(BudgetSelect, { props: { inputId: 'budget', labelledby: 'budget-label', modelValue: undefined, ...props } })
 }
 
 /** The option labels, opening the list and closing it again. */

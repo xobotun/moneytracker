@@ -165,6 +165,9 @@ Where: every page and dialog (phone and PC)
 - **APP-08.5** (screen) Escape on a focused, closed select of a dialog (a Select, MultiSelect, AutoComplete or TreeSelect) closes the dialog like Escape anywhere else in it; an open list closes first and the dialog stays. A Popover's select is left alone.
   Example: in a dialog the user focuses a Select, leaves it closed and presses Escape: the dialog closes (or asks "Discard your changes?" when it holds changes); with the list open, the first Escape closes the list only.
   Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass); stories-build-design §2.1 (2026-12-10); app (2026-12-10): `src/composables/selectEscape.ts` (all four kinds, by their `data-pc-name`), installed by `startAppWide()` in `src/startupWork.ts`; the transaction dialog's own Escape listener skips an Escape already prevented, so a closed select asks "Discard your changes?" once (`src/components/transactions/dialog/TransactionDialog.vue:625`, stories build part 2, Z2).
+- **APP-08.6** (screen) A select is named by its visible label, not by the value it shows: a screen reader on the select reads "Kind", not "Calendar month".
+  Example: on the period dialog, the select under "Kind" is announced as "Kind" whichever period kind is picked.
+  Source: MTKR-198 (TASKS "Known defects / open decisions", budgets browser pass P7); every `<Select>` carries `aria-labelledby` (the label's id) or `aria-label`, checked over `src/` by `src/components/__tests__/selectNames.spec.ts`; a `<label for>` names nothing, since PrimeVue's combobox is a span.
 
 ## Decided, not built yet
 

@@ -342,12 +342,13 @@ const sides = [
 
       <template v-for="(s, i) in sides" :key="s.which">
         <div class="flex flex-col gap-1" :data-side="s.which">
-          <label :for="`move-${s.which}`">{{ s.title }}</label>
+          <label :id="`move-${s.which}-label`" :for="`move-${s.which}`">{{ s.title }}</label>
           <div class="flex flex-col gap-2 md:flex-row">
             <div class="min-w-0 md:flex-3">
               <BudgetSelect
                 :model-value="draft[s.which].budget_id"
                 :input-id="`move-${s.which}`"
+                :labelledby="`move-${s.which}-label`"
                 :invalid="attempted && errors[s.which] !== undefined"
                 outside
                 :describe="describe"

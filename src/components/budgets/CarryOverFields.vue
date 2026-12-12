@@ -182,7 +182,7 @@ const excluded = computed(() => (props.owner === null ? [] : [props.owner]))
     </div>
 
     <fieldset v-for="key in keys" :key="key" class="flex flex-col gap-2">
-      <legend class="mb-1 text-sm font-medium">{{ words[key] }}</legend>
+      <legend :id="`carry-${key}-legend`" class="mb-1 text-sm font-medium">{{ words[key] }}</legend>
       <Select
         :model-value="ruleOf(key).to"
         :input-id="`carry-${key}-to`"
@@ -198,16 +198,18 @@ const excluded = computed(() => (props.owner === null ? [] : [props.owner]))
         v-if="ruleOf(key).to === 'budget'"
         :model-value="pickedBudget(ruleOf(key))"
         :input-id="`carry-${key}-budget`"
+        :labelledby="`carry-${key}-legend`"
         :exclude="excluded"
         :disabled="disabled"
         @update:model-value="setBudget(key, $event)"
       />
       <template v-if="ruleOf(key).to === 'own'">
         <div class="flex flex-col gap-1">
-          <label :for="`carry-${key}-cap`" class="text-sm">Cap</label>
+          <label :id="`carry-${key}-cap-label`" :for="`carry-${key}-cap`" class="text-sm">Cap</label>
           <Select
             :model-value="own(key).cap?.kind ?? 'none'"
             :input-id="`carry-${key}-cap`"
+            :aria-labelledby="`carry-${key}-cap-label`"
             :options="CAP_OPTIONS"
             option-label="label"
             option-value="value"
@@ -238,10 +240,11 @@ const excluded = computed(() => (props.owner === null ? [] : [props.owner]))
           />
         </div>
         <div v-if="own(key).cap !== null" class="flex flex-col gap-1">
-          <label :for="`carry-${key}-past-cap`" class="text-sm">Past the cap</label>
+          <label :id="`carry-${key}-past-cap-label`" :for="`carry-${key}-past-cap`" class="text-sm">Past the cap</label>
           <Select
             :model-value="own(key).past_cap.to"
             :input-id="`carry-${key}-past-cap`"
+            :aria-labelledby="`carry-${key}-past-cap-label`"
             :options="PAST_CAP_OPTIONS"
             option-label="label"
             option-value="value"
@@ -253,6 +256,7 @@ const excluded = computed(() => (props.owner === null ? [] : [props.owner]))
             v-if="own(key).past_cap.to === 'budget'"
             :model-value="pickedBudget(own(key).past_cap)"
             :input-id="`carry-${key}-past-cap-budget`"
+            :labelledby="`carry-${key}-past-cap-label`"
             :exclude="excluded"
             :disabled="disabled"
             @update:model-value="setPastCapBudget(key, $event)"
@@ -262,10 +266,11 @@ const excluded = computed(() => (props.owner === null ? [] : [props.owner]))
     </fieldset>
 
     <div v-if="keepsPile" class="flex flex-col gap-1">
-      <label for="carry-expiry" class="text-sm font-medium">The pile's money expires</label>
+      <label id="carry-expiry-label" for="carry-expiry" class="text-sm font-medium">The pile's money expires</label>
       <Select
         :model-value="carry.expiry.kind"
         input-id="carry-expiry"
+        aria-labelledby="carry-expiry-label"
         :options="EXPIRY_OPTIONS"
         option-label="label"
         option-value="value"
