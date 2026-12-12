@@ -1248,7 +1248,7 @@ describe('TransactionDialog on the PC', () => {
     expect(alert()).toBeNull()
   })
 
-  it("TXN-11.11 switching the kind of a saved transaction takes the refused write's reason away", async () => {
+  it("TXN-11.13 switching the kind of a saved transaction takes the refused write's reason away", async () => {
     const saved = await savedRow(
       localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
       null,

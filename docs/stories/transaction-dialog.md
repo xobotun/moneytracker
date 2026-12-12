@@ -409,7 +409,7 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.12** (screen) In the account picker a space typed while a type-ahead is running (a key less than half a second before) continues it instead of picking; with no type-ahead running, Space keeps its meaning of opening the list or picking the highlighted account.
   Example: with accounts "Demo EUR" and "Demo USD", typing "Demo USD" quickly highlights Demo USD, and Enter picks it; Space after "Demo" does not pick Demo EUR.
   Source: MTKR-203; design §12 "Limits found".
-- **TXN-11.11** (screen) A kind switch takes the reason of a refused write away, in a saved transaction as in a new one: the reason was about the other kind. What was typed stays.
+- **TXN-11.13** (screen) A kind switch takes the reason of a refused write away, in a saved transaction as in a new one: the reason was about the other kind. What was typed stays.
   Example: an edit of a saved expense fails to save with "Could not save. disk full"; switching to Income removes the message, and the typed amount is still there.
   Source: MTKR-242 (`pickKind` in `TransactionDialog.vue`).
 
