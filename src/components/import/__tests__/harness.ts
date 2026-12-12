@@ -232,7 +232,11 @@ export async function setupImportHarness(): Promise<ImportHarness> {
   held.exchangeRates = new ExchangeRatesRepository(db)
   held.currencyFormats = new CurrencyFormatsRepository(db)
   held.images = new ImagesRepository(db)
-  held.rateService = { ensure: async () => 0, ensureMany: vi.fn(async () => 0) }
+  held.rateService = {
+    ensure: async () => 0,
+    ensureMany: vi.fn(async () => 0),
+    lastAskFailed: () => false,
+  }
 
   // The seed: each write one millisecond after the one before, so every list comes in seed order.
   const account = async (name: string, currency: string, isCash = false) => {

@@ -57,6 +57,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [bank, agg],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -167,6 +168,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [slow],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
 
     const ensuring = svc.ensure(TODAY, [['EUR', 'USD']])
@@ -189,6 +191,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [createFawazahmed0(fetchFn)],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     await Promise.all([
       svc.ensure(TODAY, [['EUR', 'USD']]),
@@ -207,15 +210,17 @@ describe('RateService', () => {
     expect(agg.calls).toEqual([])
   })
 
-  it('refresh re-checks settled days from the library alone, and still fetches the newest files', async () => {
+  it('refresh downloads no settled day’s file the library holds in full, and still fetches the newest files', async () => {
     // Eight days of a pair no source has, the library full around them; the
-    // bank published on a few days only, like a bank skipping weekends.
+    // bank published on a few days only, like a bank skipping weekends, and
+    // its files of the settled days were read in an earlier session.
     for (let day = 17; day <= 25; day++) {
       const date = `2026-10-${day}`
       await library.save(eur('agg', date, { USD: 2 }))
       if ([17, 20, 23].includes(day)) await library.save(eur('bank', date, { USD: 2.1 }))
       await applied.saveAuto({ date, x: 'EUR', y: 'MILES', resolution: null })
     }
+    await library.recordHeld('bank', '2026-10-17', '2026-10-23')
     await service.refresh()
     // Today's newest files, once; yesterday's bank file, which may still change
     // (the bank has nothing dated yesterday); no settled day's file.
@@ -223,7 +228,7 @@ describe('RateService', () => {
     expect(agg.calls).toEqual([TODAY])
   })
 
-  it('RATES-08.8 refresh resolves again a non-final row older than 8 days from the library, without fetching its day', async () => {
+  it('RATES-08.10 refresh resolves again a non-final row older than 8 days from the library once it has a new publication of its window, without fetching its day', async () => {
     const old = '2026-09-01'
     agg.answers = { [old]: [eur('agg', old, { USD: 2 })] }
     await service.ensure(old, [['EUR', 'USD']])
@@ -239,7 +244,7 @@ describe('RateService', () => {
     expect(agg.calls).toEqual([TODAY])
   })
 
-  it('RATES-08.8 refresh leaves a final row and a manual row older than 8 days alone', async () => {
+  it('RATES-08.10 refresh leaves a final row and a manual row older than 8 days alone', async () => {
     const old = '2026-09-01'
     await library.save(eur('bank', old, { USD: 2.2 }))
     await service.ensure(old, [['EUR', 'USD']])
@@ -251,7 +256,7 @@ describe('RateService', () => {
     expect(await applied.find('2026-09-02', 'EUR', 'USD')).toMatchObject({ rate: 3, provider: 'manual' })
   })
 
-  it('RATES-04.8 asks again for a settled fallback day while the library has no later bank row', async () => {
+  it('RATES-04.12 asks again for a settled fallback day whose own file the library does not hold', async () => {
     await library.save(eur('bank', '2026-10-18', { USD: 2 }))
     await service.ensure('2026-10-20', [['EUR', 'USD']])
     expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.reference_date).toBe('2026-10-18')
@@ -263,6 +268,7 @@ describe('RateService', () => {
       appliedRates: applied,
       providers: [bank, agg],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     await later.ensure('2026-10-20', [['EUR', 'USD']])
     expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({
@@ -271,25 +277,28 @@ describe('RateService', () => {
     })
   })
 
-  it('RATES-04.8 freezes a settled fallback day once the library has a later bank row', async () => {
+  it('RATES-04.12 keeps a settled fallback day whose own file was read, and never downloads that file again', async () => {
     await library.save(eur('bank', '2026-10-18', { USD: 2 }))
-    await library.save(eur('bank', '2026-10-23', { USD: 2.2 }))
+    // The bank published nothing on the 20th: its file repeats the 18th's publication.
+    bank.answers = { '2026-10-20': [eur('bank', '2026-10-18', { USD: 2 })] }
     await service.ensure('2026-10-20', [['EUR', 'USD']])
     expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.reference_date).toBe('2026-10-18')
 
     bank.answers = { '2026-10-20': [eur('bank', '2026-10-20', { USD: 2.5 })] }
-    // A later session: the first one remembers it already asked for that file.
+    // A later session, which has not asked for any file yet.
     const later = new RateService({
       exchangeRates: library,
       appliedRates: applied,
       providers: [bank, agg],
       today: () => TODAY,
+      utcToday: () => TODAY,
     })
     await later.ensure('2026-10-20', [['EUR', 'USD']])
     expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({
       rate: 2,
       reference_date: '2026-10-18',
     })
+    expect(bank.calls.filter((d) => d === '2026-10-20')).toHaveLength(1)
   })
 
   it('RATES-04.9 refresh does not fetch yesterday’s file when the newest file shows the bank skipped yesterday', async () => {
@@ -347,12 +356,13 @@ describe('RateService', () => {
         appliedRates: applied,
         providers: [bank, agg],
         today: () => TODAY,
+        utcToday: () => TODAY,
         online: () => online,
         now: () => clock,
       })
     })
 
-    it('RATES-08.5 refresh asks again for a settled day whose download failed', async () => {
+    it('RATES-08.9 refresh asks again for a settled day whose download failed', async () => {
       bank.answers = down
       agg.answers = down
       await svc.ensure('2026-10-20', [['EUR', 'USD']])
@@ -365,7 +375,7 @@ describe('RateService', () => {
       expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({ rate: 2 })
     })
 
-    it('RATES-08.5 a restarted app still asks again for a gap written while offline', async () => {
+    it('RATES-08.9 a restarted app still asks again for a gap written while offline', async () => {
       online = false
       await svc.ensure('2026-10-20', [['EUR', 'USD']])
       expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.rate).toBeNull()
@@ -376,34 +386,40 @@ describe('RateService', () => {
         appliedRates: applied,
         providers: [bank, agg],
         today: () => TODAY,
+        utcToday: () => TODAY,
       })
       await restarted.refresh()
       expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({ rate: 2 })
     })
 
-    it('RATES-08.5 refresh leaves a settled day with nothing published alone', async () => {
-      await library.save(eur('bank', '2026-10-19', { GBP: 1 }))
-      await library.save(eur('agg', '2026-10-19', { GBP: 1 }))
+    it('RATES-08.9 refresh does not download again a settled day’s files read once, though they had nothing for the pair', async () => {
+      // Neither source published on the 20th: each file repeats the 19th's publication.
+      bank.answers = { '2026-10-20': [eur('bank', '2026-10-19', { GBP: 1 })] }
+      agg.answers = { '2026-10-20': [eur('agg', '2026-10-19', { GBP: 1 })] }
       await svc.ensure('2026-10-20', [['EUR', 'USD']])
       expect((await applied.find('2026-10-20', 'EUR', 'USD'))!.rate).toBeNull()
       bank.calls.length = 0
+      agg.calls.length = 0
       await svc.refresh()
       expect(bank.calls).toEqual([TODAY])
+      expect(agg.calls).toEqual([TODAY])
     })
 
     it('RATES-08.7 a run that may download does not join the library-only run in flight for the same pair', async () => {
-      await library.save(eur('bank', '2026-10-19', { GBP: 1 }))
-      await library.save(eur('agg', '2026-10-19', { GBP: 1 }))
-      await applied.saveAuto({ date: '2026-10-20', x: 'EUR', y: 'USD', resolution: null })
-      bank.answers = { '2026-10-20': [eur('bank', '2026-10-20', { USD: 2 })] }
+      // An older day's gap, with a new publication of its window: refresh resolves it from the library alone.
+      const old = '2026-10-01'
+      await library.save(eur('bank', '2026-09-30', { GBP: 1 }))
+      await library.save(eur('agg', '2026-09-30', { GBP: 1 }))
+      await applied.saveAuto({ date: old, x: 'EUR', y: 'USD', resolution: null })
+      bank.answers = { [old]: [eur('bank', old, { USD: 2 })] }
 
-      // Hold refresh's library-only run of the settled day inside its first read.
+      // Hold refresh's library-only run of the older day inside its first read.
       let release!: () => void
       const gate = new Promise<void>((resolve) => (release = resolve))
       const find = applied.find.bind(applied)
       let held = false
       vi.spyOn(applied, 'find').mockImplementation(async (...args) => {
-        if (args[0] === '2026-10-20' && !held) {
+        if (args[0] === old && !held) {
           held = true
           await gate
         }
@@ -412,12 +428,12 @@ describe('RateService', () => {
       bank.calls.length = 0
       const refreshing = svc.refresh()
       await vi.waitFor(() => expect(held).toBe(true))
-      const ensuring = svc.ensure('2026-10-20', [['EUR', 'USD']])
+      const ensuring = svc.ensure(old, [['EUR', 'USD']])
       release()
       await Promise.all([refreshing, ensuring])
 
-      expect(bank.calls).toContain('2026-10-20')
-      expect(await applied.find('2026-10-20', 'EUR', 'USD')).toMatchObject({ rate: 2 })
+      expect(bank.calls).toContain(old)
+      expect(await applied.find(old, 'EUR', 'USD')).toMatchObject({ rate: 2 })
     })
 
     it('fetches nothing while offline: resolves from the library alone', async () => {
@@ -497,6 +513,7 @@ describe('RateService', () => {
         appliedRates: applied,
         providers: [yb],
         today: () => TODAY,
+        utcToday: () => TODAY,
         online,
       })
     }

@@ -109,45 +109,20 @@ export function resolveAtLevel(
 }
 
 /**
- * Whether a row is a direct top-level rate of a settled day (before
- * yesterday) that was taken from an earlier day: whether it is final then
- * depends on what the library holds (`isFinal`).
+ * Whether a stored row can no longer improve, whatever the library holds: a
+ * manual row, or a direct rate from the top level published on its own day.
+ * Any other row, a rate taken from an earlier day included, is resolved again
+ * when asked: from the library first, downloading only the day's files the
+ * library does not hold in full (RateService; RATES-04.12). The SQL of
+ * `AppliedRatesRepository.listOlderWithNewData` mirrors this.
  */
-export function isSettledFallback(
-  row: AppliedRate,
-  today: string,
-  providers: readonly RateProvider[],
-): boolean {
+export function isFinal(row: AppliedRate, providers: readonly RateProvider[]): boolean {
+  if (row.provider === MANUAL_PROVIDER) return true
   return (
-    row.provider !== MANUAL_PROVIDER &&
     row.rate !== null &&
     row.via === null &&
-    levelOf(row.provider, providers) === topLevel(providers) &&
-    row.reference_date !== row.date &&
-    row.date < addDays(today, -1)
-  )
-}
-
-/**
- * Whether a stored row can no longer improve: a manual row, or a direct rate
- * from the top level that is of its own day, or a fallback for a settled day
- * (before yesterday) once the library holds a top-level publication dated on
- * or after it (`newestTopLevel`, the newest date of any top-level row, or
- * null): the bank skipped that day. Without one, the day's own file may never
- * have been fetched.
- */
-export function isFinal(
-  row: AppliedRate,
-  today: string,
-  providers: readonly RateProvider[],
-  newestTopLevel: string | null,
-): boolean {
-  if (row.provider === MANUAL_PROVIDER) return true
-  if (row.rate === null || row.via !== null) return false
-  if (levelOf(row.provider, providers) !== topLevel(providers)) return false
-  if (row.reference_date === row.date) return true
-  return (
-    isSettledFallback(row, today, providers) && newestTopLevel !== null && newestTopLevel >= row.date
+    row.reference_date === row.date &&
+    levelOf(row.provider, providers) === topLevel(providers)
   )
 }
 

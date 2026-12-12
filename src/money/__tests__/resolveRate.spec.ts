@@ -168,33 +168,28 @@ describe('resolveRate', () => {
 })
 
 describe('isFinal', () => {
-  const today = '2026-10-25'
-
   it('holds for a manual row', () => {
-    expect(isFinal(applied({ provider: 'manual', date: today }), today, PROVIDERS, null)).toBe(true)
+    const manual = applied({ provider: 'manual', reference_date: '2026-10-01' })
+    expect(isFinal(manual, PROVIDERS)).toBe(true)
   })
 
   it('never holds for a cross or an empty row', () => {
-    expect(isFinal(applied({ via: 'USD' }), today, PROVIDERS, null)).toBe(false)
+    expect(isFinal(applied({ via: 'USD' }), PROVIDERS)).toBe(false)
     expect(
-      isFinal(applied({ rate: null, provider: null, reference_date: null }), today, PROVIDERS, null),
+      isFinal(applied({ rate: null, provider: null, reference_date: null }), PROVIDERS),
     ).toBe(false)
   })
 
   it('needs the top level', () => {
-    expect(isFinal(applied({ provider: 'agg' }), today, PROVIDERS, null)).toBe(false)
-    expect(isFinal(applied({ provider: 'bank2' }), today, PROVIDERS, null)).toBe(true)
+    expect(isFinal(applied({ provider: 'agg' }), PROVIDERS)).toBe(false)
+    expect(isFinal(applied({ provider: 'bank2' }), PROVIDERS)).toBe(true)
   })
 
-  it('holds for a fallback date only once the day is settled and the library has a later top-level row', () => {
-    const fallback = { reference_date: '2026-10-23' }
-    expect(isFinal(applied({ ...fallback, date: '2026-10-25' }), today, PROVIDERS, today)).toBe(false)
-    expect(isFinal(applied({ ...fallback, date: '2026-10-24' }), today, PROVIDERS, today)).toBe(false)
-    const settled = applied({ ...fallback, date: '2026-10-23', reference_date: '2026-10-22' })
-    expect(isFinal(settled, today, PROVIDERS, '2026-10-23')).toBe(true)
-    expect(isFinal(settled, today, PROVIDERS, '2026-10-22')).toBe(false)
-    expect(isFinal(settled, today, PROVIDERS, null)).toBe(false)
-    expect(isFinal(applied({ date: today, reference_date: today }), today, PROVIDERS, null)).toBe(
+  it('never holds for a rate taken from an earlier day: what the library holds decides (RateService)', () => {
+    expect(isFinal(applied({ date: '2026-10-23', reference_date: '2026-10-22' }), PROVIDERS)).toBe(
+      false,
+    )
+    expect(isFinal(applied({ date: '2026-10-23', reference_date: '2026-10-23' }), PROVIDERS)).toBe(
       true,
     )
   })

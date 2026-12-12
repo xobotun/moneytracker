@@ -4,7 +4,7 @@ import type { ExchangeRate } from '@/db/types'
 import { addDays } from './dates'
 import { fileOf, topLevel, type RateProvider } from './providers'
 import { LATEST_FILE } from './providers/rateFile'
-import { isBetter, isFinal, isSettledFallback, LOOKBACK_DAYS, resolveAtLevel, type Resolution } from './resolveRate'
+import { isBetter, isFinal, LOOKBACK_DAYS, resolveAtLevel, type Resolution } from './resolveRate'
 
 export interface RateServiceDeps {
   exchangeRates: ExchangeRatesRepository
@@ -12,6 +12,12 @@ export interface RateServiceDeps {
   providers: readonly RateProvider[]
   /** The device's date, 'YYYY-MM-DD'. */
   today: () => string
+  /**
+   * The current UTC date, 'YYYY-MM-DD': what "has the bank's file of day D
+   * settled" is measured against (the rates repo publishes by UTC); by default
+   * from `now`.
+   */
+  utcToday?: () => string
   /** Whether the browser thinks it is online; by default `navigator.onLine`. */
   online?: () => boolean
   /** Milliseconds since the epoch; by default `Date.now`. */
@@ -27,6 +33,16 @@ export interface RateServiceDeps {
  */
 export const RETRY_FAILED_FETCH_MS = 5 * 60_000
 
+/**
+ * A day's file is settled, so final, when the day is at least this many full
+ * UTC days before the current UTC date. The rates repo publishes by UTC on a
+ * cron at 06:00 and 18:00 UTC, often hours late, so a bank's rate for a day can
+ * reach it about 38 h after that day's 00:00 UTC (the ECB's 5 Nov rate came at
+ * 13:50 UTC on 6 Nov); 2 days (48 h) covers that with 10 h to spare, which a
+ * device's own date (up to 14 h ahead of UTC) did not (RATES-04.12).
+ */
+export const SETTLE_DAYS = 2
+
 const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 
 /**
@@ -37,11 +53,12 @@ const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine
  * Network work never runs inside a database transaction: each fetch completes
  * before its rows are saved, one statement at a time. Each provider file is
  * downloaded at most once per session (until `refresh`), whichever dates it
- * serves; concurrent callers share the request. A dated file never changes,
- * so one whose day the library already holds is not downloaded again. While
- * the browser is offline nothing is fetched: rates resolve from the library
- * alone. A failed fetch is logged, counts as "nothing there", and is tried
- * again after RETRY_FAILED_FETCH_MS.
+ * serves; concurrent callers share the request. A dated file never changes
+ * once its day has settled: one read then, or a day whose publication the
+ * library holds, is not downloaded again, in any later session either
+ * (`exchange_rate_files`). While the browser is offline nothing is fetched:
+ * rates resolve from the library alone. A failed fetch is logged, counts as
+ * "nothing there", and is tried again after RETRY_FAILED_FETCH_MS.
  */
 export class RateService {
   /**
@@ -53,10 +70,10 @@ export class RateService {
     { job: Promise<boolean>; done: boolean; failedAt: number | null }
   >()
   /**
-   * The newest publication day of each loaded year file, by fetch key
-   * (`provider|years/YYYY`, see `yearKey`); null when it holds none.
+   * Pairs whose last run that may download could not read a file it wanted
+   * (it failed, or the device was offline): `date|a|b` (RATES-08.11).
    */
-  private yearNewest = new Map<string, string | null>()
+  private unread = new Set<string>()
   /**
    * The newest publication each provider's newest file held when it was
    * fetched, and the device day it was fetched on (RATES-04.9).
@@ -79,6 +96,15 @@ export class RateService {
   /** Forgets the failed downloads, so they are tried again at once (on reconnecting). */
   forgetFailures(): void {
     for (const [key, entry] of this.fetches) if (entry.failedAt !== null) this.fetches.delete(key)
+  }
+
+  /**
+   * Whether the last `ensure` of the pair on `date` could not read a file it
+   * needed (a failed download, or offline): asking again once online may bring
+   * the day's own rate, whatever was stored meanwhile (RATES-08.11).
+   */
+  lastAskFailed(date: string, x: string, y: string): boolean {
+    return this.unread.has(x < y ? `${date}|${x}|${y}` : `${date}|${y}|${x}`)
   }
 
   /**
@@ -116,12 +142,15 @@ export class RateService {
   }
 
   /**
-   * Fetches every provider's newest rates, then resolves again the recent rows
-   * that may improve: from yesterday on, fetching what may have changed; the
-   * settled days before from the library alone, as their files no longer
-   * change; the rows older than that window too, from the library alone
-   * (a newly added source or backfilled older data may improve them). Rejects when offline or no provider answered. Returns the newest
-   * date the library now holds.
+   * Fetches every provider's newest rates, then resolves again the rows that
+   * may improve. The recent ones (the look-back window up to today) download
+   * the day files the library does not hold in full: a download that failed
+   * or never ran (offline, an earlier session) is tried, a file read once its
+   * day settled is not (RATES-08.9). The older ones, from the library alone,
+   * only where a publication new since the last refresh falls in their
+   * look-back window (a backfilled year, a newly added source): the work does
+   * not grow with the history (RATES-08.10). Rejects when offline or no
+   * provider answered. Returns the newest date the library now holds.
    */
   async refresh(): Promise<{ newest: string | null }> {
     const { providers, appliedRates, exchangeRates, today } = this.deps
@@ -131,39 +160,14 @@ export class RateService {
     const answered = await Promise.all(providers.map((p) => this.fetchDay(p, today())))
     if (!answered.some(Boolean)) throw new Error('None of the rate sources answered.')
     const windowStart = addDays(today(), -(LOOKBACK_DAYS + 1))
-    const all = await appliedRates.listAuto('0000-01-01')
-    const recent = all.filter((r) => r.date >= windowStart)
-    const older = all.filter((r) => r.date < windowStart)
-    const unsettled = addDays(today(), -1)
-    // A settled day's gap is also asked for when the library holds nothing of
-    // some provider around the day: its download failed or never ran (offline,
-    // in an earlier session). A provider that published nothing that day still
-    // has rows of the days before, so that is not a gap to retry.
-    const rows = recent.length
-      ? await exchangeRates.listBetween(
-          addDays(recent.reduce((m, r) => (r.date < m ? r.date : m), today()), -LOOKBACK_DAYS),
-          today(),
-        )
-      : []
-    const lacksProvider = (date: string) => {
-      const from = addDays(date, -LOOKBACK_DAYS)
-      return providers.some(
-        (p) => !rows.some((row) => row.provider === p.id && row.date >= from && row.date <= date),
-      )
-    }
-    await Promise.all(
-      recent.map((r) =>
-        this.ensureOne(
-          r.date,
-          r.currency_a,
-          r.currency_b,
-          r.date >= unsettled || (r.rate === null && lacksProvider(r.date)),
-        ),
-      ),
-    )
-    // Older rows: library only (their files are long settled); a final row
-    // returns at once, so only a non-final one is resolved again.
+    const recent = await appliedRates.listAuto(windowStart)
+    await Promise.all(recent.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b, true)))
+    // What the library stored from here on stays new for the next refresh.
+    const started = new Date()
+    const top = providers.filter((p) => p.priority === topLevel(providers)).map((p) => p.id)
+    const older = await appliedRates.listOlderWithNewData(windowStart, top, LOOKBACK_DAYS)
     await Promise.all(older.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b, false)))
+    await exchangeRates.markLookedAt(started)
     return { newest: await exchangeRates.newestDate() }
   }
 
@@ -191,55 +195,69 @@ export class RateService {
     b: string,
     fetch: boolean,
   ): Promise<boolean> {
-    const { appliedRates, exchangeRates, providers, today } = this.deps
+    const { appliedRates, providers } = this.deps
+    const key = `${date}|${a}|${b}`
     const current = await appliedRates.find(date, a, b)
-    if (current) {
-      // Only a settled fallback needs the library: has it a later top-level row?
-      const newestTop = isSettledFallback(current, today(), providers)
-        ? await exchangeRates.newestDateOf(
-            providers.filter((p) => p.priority === topLevel(providers)).map((p) => p.id),
-          )
-        : null
-      if (isFinal(current, today(), providers, newestTop)) return false
+    if (current && isFinal(current, providers)) {
+      if (fetch) this.unread.delete(key)
+      return false
     }
-    const found = await this.resolve(date, a, b, fetch)
+    const { found, unread } = await this.resolve(date, a, b, fetch)
+    if (fetch) {
+      if (unread) this.unread.add(key)
+      else this.unread.delete(key)
+    }
     if (found === null) {
       // Nothing now: keep what is there; record the gap only when there is nothing.
       return current ? false : appliedRates.saveAuto({ date, x: a, y: b, resolution: null })
     }
     if (!isBetter(found, current, providers)) return false
+    // An earlier day's rate found while a file of the day is still unread may be
+    // beaten by the day's own publication: it never replaces a rate of a later
+    // day, even a lower level's (RATES-04.11).
+    if (unread && current?.reference_date != null && current.reference_date > found.referenceDate) {
+      return false
+    }
     return appliedRates.saveAuto({ date, x: a, y: b, resolution: found })
   }
 
   /**
    * Level by level: the local library first; when it has nothing, only a
-   * cross, or only an older day, fetch the level's providers for the date
-   * (unless `fetch` is off) and look again. The first level with an answer
-   * wins.
+   * cross, or only an older day, fetch the level's providers whose file of the
+   * date the library lacks (unless `fetch` is off) and look again. The first
+   * level with an answer wins. `unread`: a file of a level up to the answering
+   * one that the library lacks was not read (library only, failed, offline),
+   * so the answer may still be beaten.
    */
   private async resolve(
     date: string,
     a: string,
     b: string,
     fetch: boolean,
-  ): Promise<Resolution | null> {
+  ): Promise<{ found: Resolution | null; unread: boolean }> {
     const { exchangeRates, providers } = this.deps
     const read = () => exchangeRates.listBetween(addDays(date, -LOOKBACK_DAYS), date)
     const levels = [...new Set(providers.map((p) => p.priority))].sort((x, y) => x - y)
     let rows = await read()
+    let held: ReadonlySet<string> | null = null
+    let unread = false
     for (const level of levels) {
       let found = resolveAtLevel(date, a, b, rows, providers, level)
-      if (fetch && (found === null || found.via !== null || found.referenceDate < date)) {
-        const asked = providers.filter((p) => p.priority === level && this.mayAdd(p, date, rows))
-        const answered = await Promise.all(asked.map((p) => this.fetchDay(p, date)))
+      if (found === null || found.via !== null || found.referenceDate < date) {
+        held ??= new Set(await exchangeRates.heldInFull(date))
+        const lacking = providers.filter(
+          (p) => p.priority === level && this.mayAdd(p, date, rows, held!),
+        )
+        const answered = fetch ? await Promise.all(lacking.map((p) => this.fetchDay(p, date))) : []
+        if (answered.length < lacking.length || answered.includes(false)) unread = true
         if (answered.some(Boolean)) {
           rows = await read()
           found = resolveAtLevel(date, a, b, rows, providers, level)
         }
       }
-      if (found) return found
+      if (found) return { found, unread }
     }
-    return null
+    return { found: null, unread }
   }
 
   /**
@@ -248,11 +266,15 @@ export class RateService {
    * newest publication on or before its day, so once the library has the
    * provider's publication of that very day, the file has nothing more.
    */
-  private mayAdd(provider: RateProvider, date: string, rows: readonly ExchangeRate[]): boolean {
-    // A loaded year file with a publication on or after the day holds every
-    // publication up to it, so the day file has nothing more.
-    const newest = this.yearNewest.get(this.yearKey(provider, Number(date.slice(0, 4))))
-    if (newest != null && newest >= date) return false
+  private mayAdd(
+    provider: RateProvider,
+    date: string,
+    rows: readonly ExchangeRate[],
+    held: ReadonlySet<string>,
+  ): boolean {
+    // A day file read once its day had settled, or a year file with a later
+    // publication: the library holds all the day's file has (`recordHeld`).
+    if (held.has(provider.id)) return false
     // The newest file, fetched today, shows the provider's last publication up
     // to today: a day on or after it (a day the bank skipped) has that very
     // publication in its file, which the library now holds.
@@ -271,9 +293,16 @@ export class RateService {
   /**
    * Fetches and stores the provider's file for `date`, once per session for
    * every date it serves; true when it answered. The newest file is kept per
-   * device day, so it is asked for again after midnight. Offline: false,
-   * without asking or remembering anything.
+   * device day, so it is asked for again after midnight. A day file that
+   * answered once its day had settled (SETTLE_DAYS full UTC days back) is recorded as held
+   * in full; one that answered nothing (not found) is not, and is asked again
+   * in a later session. Offline: false, without asking or remembering anything.
    */
+  private utcToday(): string {
+    const { utcToday, now } = this.deps
+    return utcToday ? utcToday() : new Date((now ?? Date.now)()).toISOString().slice(0, 10)
+  }
+
   private fetchDay(provider: RateProvider, date: string): Promise<boolean> {
     const today = this.deps.today()
     const file = fileOf(provider, date, today)
@@ -285,21 +314,26 @@ export class RateService {
         const newest = rows.reduce<string | null>((m, r) => (m === null || r.date > m ? r.date : m), null)
         if (newest === null) this.latestNewest.delete(provider.id)
         else this.latestNewest.set(provider.id, { day: today, newest })
+      } else if (rows.length > 0 && date <= addDays(this.utcToday(), -SETTLE_DAYS)) {
+        await this.deps.exchangeRates.recordHeld(provider.id, date, date)
       }
     })
   }
 
-  /** Like `fetchDay` for a provider's year file; remembers its newest publication day. */
+  /**
+   * Like `fetchDay` for a provider's year file: it holds every publication of
+   * the year up to its newest, so the days from its first publication to its
+   * newest are recorded as held in full.
+   */
   private fetchYear(provider: RateProvider, year: number): Promise<boolean> {
     const key = this.yearKey(provider, year)
     return this.fetchOnce(key, `the ${provider.id} rates of ${year}`, async () => {
       const rows = await provider.fetchYear!(year, this.deps.today())
-      let newest: string | null = null
-      for (const row of rows) {
-        await this.deps.exchangeRates.save(row)
-        if (newest === null || row.date > newest) newest = row.date
+      for (const row of rows) await this.deps.exchangeRates.save(row)
+      const days = rows.map((r) => r.date).sort()
+      if (days.length > 0) {
+        await this.deps.exchangeRates.recordHeld(provider.id, days[0]!, days[days.length - 1]!)
       }
-      this.yearNewest.set(key, newest)
     })
   }
 

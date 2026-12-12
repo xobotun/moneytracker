@@ -287,7 +287,11 @@ async function build(
   held.exchangeRates = new ExchangeRatesRepository(db)
   held.currencyFormats = new CurrencyFormatsRepository(db)
   held.images = new ImagesRepository(db)
-  held.rateService = { ensure: async () => 0, ensureMany: async () => 0 }
+  held.rateService = {
+    ensure: async () => 0,
+    ensureMany: async () => 0,
+    lastAskFailed: () => false,
+  }
 
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(path)

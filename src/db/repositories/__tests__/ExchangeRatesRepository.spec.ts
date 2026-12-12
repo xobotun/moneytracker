@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { Database } from '../../Database'
-import { runMigrations } from '../../migrations'
-import { migration as settingsMigration } from '../../migrations/001_settings'
-import { migration as domainMigration } from '../../migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../migrations'
 import { ExchangeRatesRepository } from '../ExchangeRatesRepository'
 
 describe('ExchangeRatesRepository', () => {
@@ -12,7 +10,7 @@ describe('ExchangeRatesRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainMigration])
+    await runMigrations(db, ALL_MIGRATIONS)
     repo = new ExchangeRatesRepository(db)
   })
 
@@ -193,7 +191,7 @@ describe('ExchangeRatesRepository', () => {
       const otherDb = new Database()
       await otherDb.init()
       try {
-        await runMigrations(otherDb, [settingsMigration, domainMigration])
+        await runMigrations(otherDb, ALL_MIGRATIONS)
         const a = await repo.create(input)
         const b = await new ExchangeRatesRepository(otherDb).create({
           ...input,

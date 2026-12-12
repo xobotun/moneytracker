@@ -120,6 +120,31 @@ export class AppliedRatesRepository {
   }
 
   /**
+   * The app's live rows dated before `before` that may still improve (not a direct rate of
+   * one of `finalProviders` published on its own day; `isFinal` in resolveRate.ts) and whose
+   * look-back window, `lookbackDays` back, holds a library row new since the last refresh
+   * (`exchange_rates.is_new`): what a new publication may change. One statement, whatever the
+   * history's length.
+   */
+  async listOlderWithNewData(
+    before: string,
+    finalProviders: readonly string[],
+    lookbackDays: number,
+  ): Promise<AppliedRate[]> {
+    const rows = await this.db.exec<AppliedRateRow>(
+      `SELECT * FROM applied_rates a
+       WHERE a.date < ? AND a.deleted_at_utc IS NULL AND a.provider IS NOT ?
+         AND NOT (a.rate IS NOT NULL AND a.via IS NULL AND a.reference_date = a.date
+           AND a.provider IN (${finalProviders.map(() => '?').join(', ') || 'NULL'}))
+         AND EXISTS (SELECT 1 FROM exchange_rates e
+           WHERE e.is_new = 1 AND e.date <= a.date AND e.date >= date(a.date, ?))
+       ORDER BY a.date, a.currency_a, a.currency_b`,
+      [before, MANUAL_PROVIDER, ...finalProviders, `-${lookbackDays} days`],
+    )
+    return rows.map(rowToAppliedRate)
+  }
+
+  /**
    * Stores the app's resolution for the day and pair. Never replaces a manual
    * row, and writes nothing when the row would not change. True when written.
    * Whether the resolution is better than the stored one is the caller's call.
