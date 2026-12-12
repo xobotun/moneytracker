@@ -112,6 +112,9 @@ Where: the Accounts page ("Refresh rates"), and in the background everywhere
 - **RATES-04.7** (screen) The Accounts page has a "Refresh rates" button with a status line; the app also refreshes by itself at start when the newest rate is older than yesterday and the device is online.
   Example: the app is opened on Monday with the newest rate from the previous Thursday: rates are fetched in the background. Pressing "Refresh rates" also resolves the pairs the page needs for today.
   Source: exchange-rates-decisions "Refresh"; TASKS Done "Exchange rates — phase 1" (`useRatesStore`).
+- **RATES-04.8** (data) A rate taken from an earlier day because its own day had no publication (a fallback) stays open to improvement until the library holds a top-level (central bank) publication dated on or after its day: a day whose own file was never fetched is fetched and replaced, while a weekend day that a later bank publication shows the bank skipped is final once the day has settled (before yesterday).
+  Example: the 20 Oct rate came from the bank's 18 Oct row and the library holds no bank row from 20 Oct on: a later look for 20 Oct fetches the file and takes the 20 Oct rate. When the library holds the bank's 23 Oct row, the 20 Oct rate stays.
+  Source: MTKR-146.
 
 ## RATES-05 Set a rate by hand
 The user wants to enter the rate a day really had (for instance what the card was charged), and have it kept over whatever the banks say.

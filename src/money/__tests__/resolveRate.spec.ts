@@ -171,33 +171,32 @@ describe('isFinal', () => {
   const today = '2026-10-25'
 
   it('holds for a manual row', () => {
-    expect(isFinal(applied({ provider: 'manual', date: today }), today, PROVIDERS)).toBe(true)
+    expect(isFinal(applied({ provider: 'manual', date: today }), today, PROVIDERS, null)).toBe(true)
   })
 
   it('never holds for a cross or an empty row', () => {
-    expect(isFinal(applied({ via: 'USD' }), today, PROVIDERS)).toBe(false)
+    expect(isFinal(applied({ via: 'USD' }), today, PROVIDERS, null)).toBe(false)
     expect(
-      isFinal(applied({ rate: null, provider: null, reference_date: null }), today, PROVIDERS),
+      isFinal(applied({ rate: null, provider: null, reference_date: null }), today, PROVIDERS, null),
     ).toBe(false)
   })
 
   it('needs the top level', () => {
-    expect(isFinal(applied({ provider: 'agg' }), today, PROVIDERS)).toBe(false)
-    expect(isFinal(applied({ provider: 'bank2' }), today, PROVIDERS)).toBe(true)
+    expect(isFinal(applied({ provider: 'agg' }), today, PROVIDERS, null)).toBe(false)
+    expect(isFinal(applied({ provider: 'bank2' }), today, PROVIDERS, null)).toBe(true)
   })
 
-  it('holds for a fallback date only once the day is settled', () => {
+  it('holds for a fallback date only once the day is settled and the library has a later top-level row', () => {
     const fallback = { reference_date: '2026-10-23' }
-    expect(isFinal(applied({ ...fallback, date: '2026-10-25' }), today, PROVIDERS)).toBe(false)
-    expect(isFinal(applied({ ...fallback, date: '2026-10-24' }), today, PROVIDERS)).toBe(false)
-    expect(
-      isFinal(
-        applied({ ...fallback, date: '2026-10-23', reference_date: '2026-10-22' }),
-        today,
-        PROVIDERS,
-      ),
-    ).toBe(true)
-    expect(isFinal(applied({ date: today, reference_date: today }), today, PROVIDERS)).toBe(true)
+    expect(isFinal(applied({ ...fallback, date: '2026-10-25' }), today, PROVIDERS, today)).toBe(false)
+    expect(isFinal(applied({ ...fallback, date: '2026-10-24' }), today, PROVIDERS, today)).toBe(false)
+    const settled = applied({ ...fallback, date: '2026-10-23', reference_date: '2026-10-22' })
+    expect(isFinal(settled, today, PROVIDERS, '2026-10-23')).toBe(true)
+    expect(isFinal(settled, today, PROVIDERS, '2026-10-22')).toBe(false)
+    expect(isFinal(settled, today, PROVIDERS, null)).toBe(false)
+    expect(isFinal(applied({ date: today, reference_date: today }), today, PROVIDERS, null)).toBe(
+      true,
+    )
   })
 })
 
