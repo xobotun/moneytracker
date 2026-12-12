@@ -1,5 +1,5 @@
 import type { Database, SqlExecutor } from '../Database'
-import { recalculateBalances } from '../balances'
+import { legsOfTransaction, recalculateBalances, updateBalancesFromLegs } from '../balances'
 import type {
   BalanceCorrection,
   BudgetCountValues,
@@ -681,7 +681,7 @@ export class TransactionsRepository {
    * Runs `write` on transaction `id`, then refreshes what is cached from it,
    * in one database transaction, so no cache lags behind a committed write:
    * the balance of every account it touches before or after (a moved leg
-   * changes both), and, with a counter set, its `budget_counts` row stamped
+   * changes both), updated from the row's legs alone (`updateBalancesFromLegs`), and, with a counter set, its `budget_counts` row stamped
    * `now`.
    */
   private async writeRefreshingCaches(
@@ -690,12 +690,12 @@ export class TransactionsRepository {
     write: (tx: SqlExecutor) => Promise<unknown>,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const before = await accountsOfRow(tx, id)
+      const before = await legsOfTransaction(tx, id)
       await write(tx)
-      const after = await accountsOfRow(tx, id)
-      // One call per account: a two-account rebuild made the planner fall back
-      // to a range scan plus an automatic index (about 4x one account's).
-      for (const account of new Set([...before, ...after])) await recalculateBalances(tx, [account])
+      const after = await legsOfTransaction(tx, id)
+      // Incremental: the row's legs taken off and added (MTKR-144); the full
+      // rebuild stays for bulk writes, merges and the manual button.
+      await updateBalancesFromLegs(tx, before, after)
       await this.writeCounts(tx, id, now)
     })
   }

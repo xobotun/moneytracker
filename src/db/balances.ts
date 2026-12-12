@@ -167,6 +167,107 @@ export async function recalculateBalances(
   return changed
 }
 
+/** One live leg of a transaction, as `LIVE_LEGS` reads it: signed, with its day at the place and its instant. */
+export type LegSnapshot = {
+  account_id: ShortId
+  currency: string
+  scale: number
+  value: number
+  day: string
+  jd: number
+}
+
+/** The live legs of transaction `id` now (none when it is deleted or gone). */
+export async function legsOfTransaction(db: SqlExecutor, id: string): Promise<LegSnapshot[]> {
+  const rows = await db.exec<LegSnapshot>(
+    `SELECT account_id__to AS account_id, amount_currency__to AS currency,
+            amount_scale__to AS scale, amount_value__to AS value,
+            substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd
+     FROM transactions WHERE id = ? AND deleted_at_utc IS NULL AND account_id__to IS NOT NULL
+     UNION ALL
+     SELECT account_id__from, amount_currency__from, amount_scale__from, -amount_value__from,
+            substr(transaction_at_local, 1, 10), julianday(transaction_at_local)
+     FROM transactions WHERE id = ? AND deleted_at_utc IS NULL AND account_id__from IS NOT NULL`,
+    [id, id],
+  )
+  return rows.map((r) => ({ ...r, account_id: shortIdFromColumn(r.account_id) }))
+}
+
+/**
+ * Brings the cached balance of every account a write touched up to date from
+ * the transaction's legs before (`before`) and after (`after`) the write,
+ * without reading the account's other rows: each leg in the account's own
+ * currency and after its last live correction (in the statement's order: a
+ * leg at the correction's own day and instant comes before it) is taken off,
+ * resp. added; a leg at or before the correction changes nothing. The result
+ * is exactly `recalculateBalances`'s, or that rebuild runs instead when it
+ * could not be: a counted leg whose scale is not the cache's (the rebuild
+ * takes the largest scale of the parts), a removed leg with no other part left
+ * at the cache's scale (the rebuild's scale may fall), or a balance beyond the
+ * safe-integer range. Returns how many balances changed. Never touches
+ * `updated_at_utc`.
+ */
+export async function updateBalancesFromLegs(
+  db: SqlExecutor,
+  before: readonly LegSnapshot[],
+  after: readonly LegSnapshot[],
+): Promise<number> {
+  const accountIds = [...new Set([...before, ...after].map((l) => l.account_id))]
+  let changed = 0
+  for (const id of accountIds) {
+    const accounts = await db.exec<{
+      currency: string
+      balance_value: number
+      balance_scale: number
+    }>('SELECT currency, balance_value, balance_scale FROM accounts WHERE id = ?', [id])
+    const account = accounts[0]
+    if (account === undefined) continue
+    const mine = (legs: readonly LegSnapshot[]) =>
+      legs.filter((l) => l.account_id === id && l.currency === account.currency)
+    const old = mine(before)
+    const now = mine(after)
+    if (old.length === 0 && now.length === 0) continue
+
+    const last = (
+      await db.exec<{ day: string; jd: number; scale: number }>(
+        `SELECT day, jd, scale FROM (${LIVE_CORRECTIONS}) WHERE account_id = ?
+         ORDER BY day DESC, jd DESC, id DESC LIMIT 1`,
+        [id],
+      )
+    )[0]
+    const counts = (l: LegSnapshot) =>
+      last === undefined || l.day > last.day || (l.day === last.day && l.jd > last.jd)
+    const removed = old.filter(counts)
+    const added = now.filter(counts)
+    if (removed.length === 0 && added.length === 0) continue
+
+    const s = account.balance_scale
+    const value =
+      account.balance_value +
+      added.reduce((sum, l) => sum + l.value, 0) -
+      removed.reduce((sum, l) => sum + l.value, 0)
+    let exact = [...removed, ...added].every((l) => l.scale === s) && Number.isSafeInteger(value)
+    if (exact && added.length === 0 && last?.scale !== s) {
+      const witness = await db.exec(
+        `SELECT 1 FROM (${LIVE_LEGS}) l
+         WHERE l.account_id = ? AND l.currency = ? AND l.scale = ?
+           ${last === undefined ? '' : 'AND (l.day, l.jd) > (?, ?)'} LIMIT 1`,
+        [id, account.currency, s, ...(last === undefined ? [] : [last.day, last.jd])],
+      )
+      exact = witness.length > 0
+    }
+    if (!exact) {
+      changed += await recalculateBalances(db, [id])
+      continue
+    }
+    if (value !== account.balance_value) {
+      await db.run('UPDATE accounts SET balance_value = ? WHERE id = ?', [value, id])
+      changed++
+    }
+  }
+  return changed
+}
+
 /**
  * What the rows dated after `day` ('YYYY-MM-DD', by the day each row happened
  * where it happened) change in each account's balance, in its own currency,
