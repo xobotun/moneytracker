@@ -10,6 +10,8 @@ import type {
 import type { MoneyAmount } from '../MoneyAmount'
 import { BalanceCorrectionsRepository, insertCorrection } from './BalanceCorrectionsRepository'
 import {
+  booleanFromNullableColumn,
+  booleanToNullableColumn,
   categoryPartsFromColumn,
   categoryPartsToColumn,
   instantFromColumn,
@@ -59,6 +61,7 @@ export type TransactionRow = {
   journey_id: string | null
   description__user: string | null
   description__auto: string | null
+  is_refund: number | null
   created_at_utc: string
   updated_at_utc: string
   deleted_at_utc: string | null
@@ -73,6 +76,7 @@ export type TransactionCreateInput = Omit<
   | 'description__user'
   | 'description__auto'
   | 'transaction_at_source'
+  | 'is_refund'
   | 'created_at_utc'
   | 'updated_at_utc'
   | 'deleted_at_utc'
@@ -85,6 +89,7 @@ export type TransactionCreateInput = Omit<
       | 'description__user'
       | 'description__auto'
       | 'transaction_at_source'
+      | 'is_refund'
     >
   >
 
@@ -220,6 +225,7 @@ export function rowToTransaction(row: TransactionRow): Transaction {
     journey_id: shortIdFromNullableColumn(row.journey_id),
     description__user: row.description__user,
     description__auto: jsonObjectFromNullableColumn<unknown>(row.description__auto),
+    is_refund: booleanFromNullableColumn(row.is_refund),
     created_at_utc: instantFromColumn(row.created_at_utc),
     updated_at_utc: instantFromColumn(row.updated_at_utc),
     deleted_at_utc: instantFromNullableColumn(row.deleted_at_utc),
@@ -441,7 +447,13 @@ const TRANSACTION_COLUMNS = [
   'journey_id',
   'description__user',
   'description__auto',
+  'is_refund',
 ] as const
+
+/** Whether the row is an income (no from account, a to account): the only kind that keeps `is_refund`. */
+function isIncomeRow(t: Pick<Transaction, 'account_id__from' | 'account_id__to'>): boolean {
+  return t.account_id__from === null && t.account_id__to !== null
+}
 
 /** The values of `TRANSACTION_COLUMNS` after `id`, from a create input. */
 function inputColumnValues(input: TransactionCreateInput): unknown[] {
@@ -472,6 +484,8 @@ function inputColumnValues(input: TransactionCreateInput): unknown[] {
     input.journey_id ?? null,
     optionalTextToColumn(input.description__user),
     jsonObjectToNullableColumn(input.description__auto ?? null),
+    // Only an income carries the switch (migration 012).
+    booleanToNullableColumn(isIncomeRow(input) ? (input.is_refund ?? null) : null),
   ]
 }
 
@@ -576,6 +590,11 @@ function updateColumns(patch: TransactionUpdateInput): { sets: string[]; params:
     params.push(jsonObjectToNullableColumn(patch.description__auto))
   }
 
+  if (patch.is_refund !== undefined) {
+    sets.push('is_refund = ?')
+    params.push(booleanToNullableColumn(patch.is_refund))
+  }
+
   return { sets, params }
 }
 
@@ -606,7 +625,17 @@ async function updateTransaction(
   const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
   if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
   const stored = rowToTransaction(rows[0]!)
-  await assertTransactionRules(tx, withPatch(stored, patch), stored)
+  const after = withPatch(stored, patch)
+  await assertTransactionRules(tx, after, stored)
+  // A row that is no income (an income turned into a transfer) keeps no refund switch.
+  if (!isIncomeRow(after) && (patch.is_refund != null || stored.is_refund != null)) {
+    // `updateColumns` pushes the switch last, with one parameter.
+    if (sets[sets.length - 1] === 'is_refund = ?') {
+      sets.pop()
+      params.pop()
+    }
+    sets.push('is_refund = NULL')
+  }
   if (sets.length === 0) return
   await tx.run(
     `UPDATE transactions SET ${[...sets, 'updated_at_utc = ?'].join(', ')} WHERE id = ?`,

@@ -34,6 +34,8 @@ export const INPUT_IDS = {
   place: 'transaction-place',
   journey: 'transaction-journey',
   tags: 'transaction-tags',
+  /** An income's refund switch. A checkbox: it never refuses Save, so not in `INPUT_ORDER`. */
+  refund: 'transaction-refund',
   note: 'transaction-note',
   /**
    * What an import read, shown in edit mode only. Read-only, so it never refuses Save and is not

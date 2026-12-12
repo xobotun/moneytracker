@@ -39,16 +39,18 @@ function roleOf(
 ): Role | null {
   const kind = transactionKind(t)
   const inIncomeCategory = ctx.isIncomeCategory(p.category_id)
+  // An income's own refund switch wins over its category (§4.2); it means nothing elsewhere.
+  const earnings = kind === 'income' && t.is_refund != null ? !t.is_refund : inIncomeCategory
   switch (flow) {
     case 'spending':
       if (kind === 'expense') return { role: 'expense', sign: 1 }
       if (kind === 'transfer') return null
-      if (inIncomeCategory) return { role: 'earnings_ignored', sign: 0 }
+      if (earnings) return { role: 'earnings_ignored', sign: 0 }
       return options.refunds === 'ignore'
         ? { role: 'refund_ignored', sign: 0 }
         : { role: 'refund', sign: -1 }
     case 'income':
-      if (!inIncomeCategory || kind === 'transfer') return null
+      if (!earnings || kind === 'transfer') return null
       return kind === 'income' ? { role: 'earnings', sign: 1 } : { role: 'paid_back', sign: -1 }
     case 'transfers_in': {
       const fromInto = t.account_id__from !== null && intoAccounts.has(t.account_id__from)

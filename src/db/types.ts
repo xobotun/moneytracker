@@ -243,6 +243,8 @@ export interface Transaction {
   journey_id: ShortId | null // a `journey` tag
   description__user: string | null // the user's free-text note
   description__auto: Record<string, unknown> | null // what an import read (OCR, bank API, statement, ...); null = entered by hand
+  /** An income's refund switch (migration 012): true = a refund, false = earnings, whatever its category; null = by category (`isIncomeCategory`). Null on an expense or a transfer; a row built without it (an import line, a test) is by category. */
+  is_refund?: boolean | null
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null

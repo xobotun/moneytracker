@@ -52,10 +52,12 @@ export function whyOf(
   }
   switch (row.role) {
     case 'refund':
-      return { text: 'refund' }
+      return { text: t.is_refund === true ? 'marked as a refund' : 'refund' }
     case 'refund_ignored':
-      return { text: 'refund, not counted' }
+      return { text: t.is_refund === true ? 'marked as a refund, not counted' : 'refund, not counted' }
     case 'earnings_ignored': {
+      // The switch, not the category's flag, is the reason: nothing to link.
+      if (t.is_refund === false) return { text: 'marked as earnings, not counted' }
       const category = t.categories[row.part]?.category_id
       return category === undefined
         ? { text: 'earnings, not counted' }

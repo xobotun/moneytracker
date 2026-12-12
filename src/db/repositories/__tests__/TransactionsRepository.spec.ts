@@ -7,6 +7,7 @@ import { migration as domainSchemaMigration } from '../../migrations/002_domain_
 import { migration as incomeMigration } from '../../migrations/007_income_categories'
 import { migration as budgetsMigration } from '../../migrations/008_budgets'
 import { migration as correctionsMigration } from '../../migrations/009_balance_corrections'
+import { migration as refundSwitchMigration } from '../../migrations/012_refund_switch'
 import { TransactionsRepository, TRANSACTION_ORDER_BY } from '../TransactionsRepository'
 import { AccountsRepository } from '../AccountsRepository'
 import { TagsRepository } from '../TagsRepository'
@@ -43,6 +44,7 @@ describe('TransactionsRepository', () => {
       incomeMigration,
       budgetsMigration,
       correctionsMigration,
+      refundSwitchMigration,
     ])
     repo = new TransactionsRepository(db)
 
@@ -520,6 +522,62 @@ describe('TransactionsRepository', () => {
     expect(updated!.amount__to).toEqual(moneyAmount(950, 2, 'EUR')) // unchanged
     // Compare instants: `.not.toBe` on two Date objects compares identity and always passes.
     expect(updated!.updated_at_utc.getTime()).toBeGreaterThan(originalUpdatedAt.getTime())
+  })
+
+  it("TXN-03.12 stores an income's refund switch as true, false or null (by category) and changes it by an update", async () => {
+    const income = {
+      account_id__from: null,
+      account_id__to: asShortId(accountId1),
+      amount__from: moneyAmount(1000, 2, 'USD'),
+      amount__to: moneyAmount(1000, 2, 'USD'),
+      transaction_at: localMoment('2026-03-15T14:30:00.000+00:00', 'UTC'),
+      date_override: null,
+      tags: [],
+      categories: whole(moneyAmount(1000, 2, 'USD'), moneyAmount(1000, 2, 'USD')),
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    }
+    const plain = await repo.create(income)
+    expect(plain.is_refund).toBeNull()
+    const refund = await repo.create({ ...income, is_refund: true })
+    expect((await repo.findById(refund.id))!.is_refund).toBe(true)
+    await repo.update(refund.id, { is_refund: false })
+    expect((await repo.findById(refund.id))!.is_refund).toBe(false)
+    await repo.update(refund.id, { is_refund: null })
+    expect((await repo.findById(refund.id))!.is_refund).toBeNull()
+    // Left out of a patch: untouched.
+    await repo.update(plain.id, { is_refund: true })
+    await repo.update(plain.id, { description__user: 'x' })
+    expect((await repo.findById(plain.id))!.is_refund).toBe(true)
+  })
+
+  it('TXN-03.12 keeps the refund switch on incomes only: a row that is no income stores none, also after an update', async () => {
+    const income = {
+      account_id__from: null,
+      account_id__to: asShortId(accountId1),
+      amount__from: moneyAmount(1000, 2, 'USD'),
+      amount__to: moneyAmount(1000, 2, 'USD'),
+      transaction_at: localMoment('2026-03-15T14:30:00.000+00:00', 'UTC'),
+      date_override: null,
+      tags: [],
+      categories: whole(moneyAmount(1000, 2, 'USD'), moneyAmount(1000, 2, 'USD')),
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      is_refund: true,
+    }
+    const created = await repo.create(income)
+    // The same row made a transfer (the import's lone-leg patch does this): the switch goes.
+    await repo.update(created.id, { account_id__from: asShortId(accountId2) })
+    expect((await repo.findById(created.id))!.is_refund).toBeNull()
+    // Created as an expense with a switch: none stored.
+    const expense = await repo.create({
+      ...income,
+      account_id__from: asShortId(accountId1),
+      account_id__to: null,
+    })
+    expect(expense.is_refund).toBeNull()
   })
 
   describe('descriptions', () => {

@@ -1713,6 +1713,74 @@ describe('TransactionDialog on the PC', () => {
     ])
   })
 
+  describe('the refund switch', () => {
+    const refundBox = () => input('transaction-refund')
+
+    /** A new income of 30,00 into Revolut in `category` (typed by its start). */
+    async function fillIncome(category: string) {
+      await openNew('income')
+      await choose('transaction-account', 'Revolut')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '30,00')
+      await pick('transaction-category', category)
+    }
+
+    it('TXN-03.11 shows on an income only, and follows the category until it is ticked', async () => {
+      await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+      await useTagsStore().load()
+      await openNew()
+      expect(refundBox()).toBeNull()
+
+      button('Income').click()
+      await settle()
+      expect(refundBox()).not.toBeNull()
+      await pick('transaction-category', 'sal')
+      expect(refundBox().checked).toBe(false)
+      expect(dialogEl().textContent).toContain('Salary is an income category')
+
+      await pick('transaction-category', 'gro')
+      expect(refundBox().checked).toBe(true)
+      expect(dialogEl().textContent).toContain('Groceries is not an income category')
+
+      button('Expense').click()
+      await settle()
+      expect(refundBox()).toBeNull()
+    })
+
+    it('TXN-03.12 saves nothing for an income left to its category, and a ticked switch against it', async () => {
+      await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+      await useTagsStore().load()
+      await fillIncome('sal')
+      await press('Enter')
+      const [plain] = await rows()
+      expect(plain!.is_refund).toBeNull()
+
+      target.value = null
+      await settle()
+      await fillIncome('sal')
+      refundBox().click()
+      await settle()
+      expect(refundBox().checked).toBe(true)
+      await focus('transaction-amount')
+      await press('Enter')
+      const marked = (await rows()).find((r) => r.id !== plain!.id)!
+      expect(marked.is_refund).toBe(true)
+
+      // Reopened: ticked, nothing changed; unticked, the saved row follows its category again.
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: marked.id })
+      expect(refundBox().checked).toBe(true)
+      expect(dialog.value!.hasChanges).toBe(false)
+      refundBox().click()
+      await settle()
+      expect(dialog.value!.hasChanges).toBe(true)
+      await focus('transaction-amount')
+      await press('Enter')
+      expect((await transactionsRepo.findById(marked.id))!.is_refund).toBeNull()
+    })
+  })
+
   it('Merchant on an income hides behind a Button', async () => {
     await openNew('income')
     expect(input('transaction-merchant')).toBeNull()
