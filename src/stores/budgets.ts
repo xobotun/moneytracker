@@ -1334,13 +1334,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * "rewrite history" whenever a closed period of any budget would change;
    * step 2 plan call 57, answered by Pavel's dep-group-start pick A).
    */
-  function startPlacePeriod(id: ShortId): PeriodRange | null {
-    const versions = settingsInputs(id)
+  function startPlacePeriod(id: ShortId, s: EngineSnapshot = snapshotNow()): PeriodRange | null {
+    const versions = settingsInputs(id, s)
     const first = versions[0]
     if (first === undefined) return null
     const day = today.value
     const periodId = (lastSettingsAt(versions, day) ?? first.value)?.period_id ?? null
-    const floor = (periodId === null ? null : namedPeriodAt(periodId, day)) ?? {
+    const floor = (periodId === null ? null : engineNamedPeriodAt(s, periodId, day)) ?? {
       start: day,
       end: null,
       cut_short: false,
@@ -1349,7 +1349,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     if (floor.start <= first.from) return floor
     return (
-      periodsOf(id, first.from, first.from)[0] ?? {
+      enginePeriodsOf(s, id, first.from, first.from)[0] ?? {
         start: first.from,
         end: null,
         cut_short: false,
@@ -1421,7 +1421,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     if (from === first.from) return null
-    const floor = scope === 'all_history' ? from : (startPlacePeriod(id)?.start ?? first.from)
+    const floor = scope === 'all_history' ? from : (startPlacePeriod(id, s)?.start ?? first.from)
     // A start date is the day itself (follows false); the later versions keep their markers.
     return { versions: [{ from, value: first.value }, ...versions.slice(1)], floor }
   }
@@ -2261,6 +2261,27 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   // --- Budget edits that reach the past (BUDGET-05.9) ---
 
+  /** The last "before" pass of a past-changes question, with the snapshot it worked out. */
+  let lastBefore: { snapshot: EngineSnapshot; result: EngineResult } | null = null
+
+  /**
+   * `engine.compute(now)` for a past-changes question, kept while the lists it read are the
+   * same arrays (the radios of one pop-up each ask with the lists unchanged): any write or
+   * reload makes new arrays and so a new pass. The answer is the engine's, never a stale one.
+   */
+  function beforePass(now: EngineSnapshot): EngineResult {
+    const held = lastBefore
+    if (
+      held !== null &&
+      (Object.keys(now) as (keyof EngineSnapshot)[]).every((k) => held.snapshot[k] === now[k])
+    ) {
+      return held.result
+    }
+    const result = createBudgetEngine().compute(now)
+    lastBefore = { snapshot: now, result }
+    return result
+  }
+
   /**
    * The closed periods `edit` would change, per budget, newest first, as
    * `tagEditImpact` finds them for a tag edit: every budget worked out twice
@@ -2283,9 +2304,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     const after = edits.reduce(withEdit, now)
     if (after === now) return []
-    const engine = createBudgetEngine()
     const own = new Set(edits.flatMap((e) => (e.kind === 'start' ? [e.id] : [])))
-    return pastDifferences(engine.compute(now), engine.compute(after)).filter(
+    return pastDifferences(beforePass(now), createBudgetEngine().compute(after)).filter(
       (impact) => !own.has(impact.budget_id),
     )
   }
@@ -2302,14 +2322,32 @@ export const useBudgetsStore = defineStore('budgets', () => {
           ...s,
           budgetVersions: withBudgetVersions(s.budgetVersions, edit.id, move.versions),
         }
-        // As the repository moves it (`placesKept`): the budget's first place, on its stored
-        // start, goes back to the new start but not before the floor. The stored places keep
+        // As the repository moves it (`placesKept`): the budget's first place, on its start as
+        // the snapshot holds it, goes back to the new start but not before the floor. While the
+        // snapshot still has the page orders as read, the stored places are its own: they keep
         // each budget's place number, which orders a group's budgets (a group counting once
-        // gives a row to the first): the page orders as read do not show them.
-        const stored = lists.value.places
-        const list = stored.places.get(edit.id) ?? []
+        // gives a row to the first) and the page orders do not show. Once an earlier edit of the
+        // same save changed the page orders, the places are put together from those instead
+        // (`disassembleArrangements`, a place numbered by its position, as `arrangementsAsRead`
+        // does), never from stored data the edits did not see.
+        const stored =
+          s.arrangements === lists.value.arrangements
+            ? lists.value.places
+            : disassembleArrangements(
+                s.arrangements.map(
+                  (a): ArrangementVersionInput => ({
+                    from: a.from,
+                    value: a.arrangement,
+                    period_id: a.period_id,
+                    from_restart: a.from_restart,
+                  }),
+                ),
+                s.budgets.map((b) => b.id),
+                groupIds,
+              )
+        const oldStart = startIn(s.budgetVersions, edit.id)
+        const list = foldedPlaces(stored.places.get(edit.id) ?? [], oldStart)
         const first = list[0]
-        const oldStart = startIn(lists.value.budgetVersions, edit.id)
         const placeFrom = edit.from > move.floor ? edit.from : move.floor
         if (first === undefined || first.from !== oldStart || placeFrom >= first.from) return next
         const places = new Map(stored.places)

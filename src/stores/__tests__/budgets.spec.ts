@@ -69,6 +69,25 @@ let service: {
     typeof vi.fn<(days: string[], pairs: [string, string][]) => Promise<number>>
   >
 }
+// Counts the passes of every engine the store builds (MTKR-187); the engine itself is the real one.
+const enginePasses = vi.hoisted(() => ({ count: 0 }))
+vi.mock('@/budgets/engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/budgets/engine')>()
+  return {
+    ...actual,
+    createBudgetEngine: () => {
+      const engine = actual.createBudgetEngine()
+      const compute = engine.compute
+      return {
+        ...engine,
+        compute: (...args: Parameters<typeof compute>) => {
+          enginePasses.count++
+          return compute(...args)
+        },
+      }
+    },
+  }
+})
 vi.mock('@/db/init', () => ({
   getAccountsRepository: () => accountsRepo,
   getAccountGroupingsRepository: () => groupingsRepo,
@@ -2134,6 +2153,56 @@ describe('useBudgetsStore', () => {
           }),
         ),
       ).toEqual([['Weekly food', '2026-11-02', 0, 10]])
+    })
+
+    it('BUDGET-05.9 a start moved earlier in a list of edits works on the edits before it, not on stored data (MTKR-189)', async () => {
+      const groceries = await inTop('Groceries', '2026-11-10')
+      const start = {
+        kind: 'start',
+        id: groceries,
+        from: '2026-11-01',
+        scope: 'from_this',
+      } as const
+      // Taken out of Top first: its place moved back to 1 Nov is then no place in Top, so no
+      // closed week of Weekly food loses money to it. Stored data still says Top.
+      const leaveTop: BudgetEdit = {
+        kind: 'arrange',
+        change: (a) => ({
+          groups: a.groups.map((g) => ({
+            ...g,
+            budget_ids: g.budget_ids.filter((id) => id !== groceries),
+          })),
+          ungrouped: [...a.ungrouped, groceries],
+        }),
+        scope: 'from_this',
+        period: nov(),
+        period_id: month,
+      }
+      expect(store.pastChangeOf(leaveTop)).toEqual([])
+      expect(store.pastChangeOf([leaveTop, start])).toEqual([])
+      // Alone, the start does keep money out of the closed week: the list is not empty for nothing.
+      expect(listed(store.pastChangeOf(start))).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+    })
+
+    it('BUDGET-05.9 asking again with nothing written works the unchanged budgets out once, with the same answers (MTKR-187)', async () => {
+      const groceries = await inTop('Groceries', '2026-11-10')
+      const ask = (from: string) =>
+        store.pastChangeOf({ kind: 'start', id: groceries, from, scope: 'from_this' })
+      const passes = () => enginePasses.count
+      const first = passes()
+      const answer = ask('2026-11-01')
+      const afterFirst = passes()
+      expect(afterFirst - first).toBe(2) // the unchanged budgets once, the edited ones once
+      const again = ask('2026-11-01')
+      expect(passes() - afterFirst).toBe(1) // the unchanged ones are not worked out again
+      expect(again).toEqual(answer)
+      expect(listed(answer)).toEqual([['Weekly food', '2026-11-02', 10, 0]])
+      // A write makes new lists: the next question works the unchanged budgets out again.
+      await store.setStart(groceries, '2026-11-01')
+      await nextTick()
+      const written = passes()
+      ask('2026-10-26')
+      expect(passes() - written).toBe(2)
     })
 
     it("BUDGET-05.9 an ungrouped budget's start moved earlier lists nothing: its own periods do not count (row 11)", async () => {
