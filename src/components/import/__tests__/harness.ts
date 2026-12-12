@@ -35,6 +35,7 @@ import type { TagDetailValues, Transaction } from '@/db/types'
 import { setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { setYieldForTests } from '@/import/yieldToMain'
 import type { KeptEdit, ReviewLine } from '@/import/types'
 import { routes } from '@/router'
 import { useAccountsStore } from '@/stores/accounts'
@@ -195,6 +196,8 @@ const wrappers: VueWrapper[] = []
 let zoneBefore: { tz: string | undefined } | undefined
 
 export async function setupImportHarness(): Promise<ImportHarness> {
+  // The store's yields (MTKR-190) are macrotasks in the browser; settle()'s fixed waits would race them.
+  setYieldForTests(() => Promise.resolve())
   // The device's zone (Date and Intl follow TZ when it changes): Berlin, as the clock's 12:00.
   zoneBefore ??= { tz: process.env.TZ }
   process.env.TZ = BERLIN
@@ -507,6 +510,7 @@ export async function setupImportHarness(): Promise<ImportHarness> {
 
 /** Unmounts what the test mounted and left mounted, and closes both databases the harness opened. */
 export async function teardownImportHarness(h: ImportHarness | undefined): Promise<void> {
+  setYieldForTests(null)
   // A test that left a page and entered it again has unmounted the first one itself.
   for (const wrapper of wrappers.splice(0)) if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
   document.body.innerHTML = ''
