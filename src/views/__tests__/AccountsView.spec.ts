@@ -1044,6 +1044,17 @@ describe('AccountsView', () => {
       )
     })
 
+    it('ACCT-01.11 the row\'s Correct and Edit buttons are 44 px high on a phone, normal from md', async () => {
+      const cash = await accountIn('Cash', 'EUR')
+      await income(cash.id, 15000, 'EUR')
+      const w = await mountView()
+      for (const label of ['Correct the balance of Cash', 'Edit Cash']) {
+        const button = w.find(`button[aria-label="${label}"]`)
+        expect(button.classes()).toContain('min-h-11')
+        expect(button.classes()).toContain('md:min-h-0')
+      }
+    })
+
     it('ACCT-07.3 "Correct" sets what an account holds: 150 € in the app, 123.79 € found', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 15000, 'EUR')

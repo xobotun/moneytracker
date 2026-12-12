@@ -38,6 +38,9 @@ Where: the Accounts page (phone and PC)
 - **ACCT-01.10** (screen) An account row's Edit button shows its label "Edit" beside its icon from `md` (768 px) up, and the icon alone below.
   Example: at 700 px wide the button is the icon alone; at 768 px and at 1280 px it is the icon and "Edit"; at 390 px the icon alone.
   Source: transactions-list-design §14 "Refresh (round 2)", "Other rulings" (One phone width, Pavel: every `sm:` in the app became `md:`); CLAUDE.md "UI rules"; TASKS Done "Navigation & layout" (no `sm:` classes). Overrides TASKS Done "Accounts UI" (label "from `sm` up"), written before Pavel's ruling.
+- **ACCT-01.11** (screen) Below `md` (768 px), an account row's Correct and Edit buttons are at least 44 px high (`min-h-11`, like the Transactions list's phone rows), so a finger hits them; from `md` up they keep the button's normal height.
+  Example: at 390 px Wallet's Correct and Edit buttons are each 44 px high or more; at 1280 px they are the normal height.
+  Source: MTKR-111 (the phone buttons were 34 px high).
 
 ## ACCT-02 See today's balance, or peek at where it is heading
 The user wants the balances to show what an account holds today, not count rows dated later, and sometimes to peek at the balance with those rows counted.

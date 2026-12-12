@@ -589,6 +589,7 @@ function tintStyle(grouping: AccountGrouping) {
                       text
                       :aria-label="`Correct the balance of ${account.name}`"
                       :pt="{ label: { class: 'hidden md:inline' } }"
+                      class="min-h-11 md:min-h-0"
                       data-correct-balance
                       @click="openCorrection(account)"
                     />
@@ -599,6 +600,7 @@ function tintStyle(grouping: AccountGrouping) {
                       text
                       :aria-label="`Edit ${account.name}`"
                       :pt="{ label: { class: 'hidden md:inline' } }"
+                      class="min-h-11 md:min-h-0"
                       @click="openAccount(account)"
                     />
                   </span>
@@ -699,6 +701,7 @@ function tintStyle(grouping: AccountGrouping) {
                     text
                     :aria-label="`Correct the balance of ${account.name}`"
                     :pt="{ label: { class: 'hidden md:inline' } }"
+                    class="min-h-11 md:min-h-0"
                     data-correct-balance
                     @click="openCorrection(account)"
                   />
@@ -709,6 +712,7 @@ function tintStyle(grouping: AccountGrouping) {
                     text
                     :aria-label="`Edit ${account.name}`"
                     :pt="{ label: { class: 'hidden md:inline' } }"
+                    class="min-h-11 md:min-h-0"
                     @click="openAccount(account)"
                   />
                 </span>
