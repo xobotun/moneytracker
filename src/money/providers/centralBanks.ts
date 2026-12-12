@@ -1,3 +1,4 @@
+import { isCalendarDate } from '../dates'
 import { PROVIDER_LEVELS } from '../levels'
 import type { RateProvider } from '../providers'
 import { downloadRateFile, LATEST_FILE, parseRateFile, parseYearFile } from './rateFile'
@@ -59,6 +60,13 @@ export function createCentralBank(
       // Only the current year's file still grows; earlier ones may be cached.
       const body = await downloadRateFile(fetchFn, [url], String(year) === today.slice(0, 4))
       return body === null ? [] : parseYearFile(body, home, id)
+    },
+    // `last_date` is the UTC day of the repo's last run for the bank, not of
+    // the bank's last publication, so it moves on weekends and holidays too.
+    async fetchLastDate() {
+      const body = await downloadRateFile(fetchFn, [`${RATES_REPO_URL}/${id}/meta.json`], true)
+      const { last_date: last } = (body ?? {}) as Record<string, unknown>
+      return typeof last === 'string' && isCalendarDate(last) ? last : null
     },
   }
 }

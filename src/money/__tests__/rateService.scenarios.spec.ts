@@ -19,6 +19,15 @@ interface Source extends RateProvider {
   /** The files downloaded, in order: a day, or `latest@<device day>`. */
   files: string[]
   down: boolean
+  /**
+   * The `last_date` of its meta.json, the repo's last run for it: no day file after it
+   * exists (404), and `latest` holds the newest publication up to it. null: no limit.
+   */
+  lastDate: string | null
+  /** Whether its meta.json cannot be read (the request fails). */
+  metaDown: boolean
+  /** How many times its meta.json was read. */
+  metaReads: number
 }
 
 type Publish = (day: string) => Record<string, number> | null
@@ -37,18 +46,28 @@ function source(
     priority,
     files: [],
     down: false,
+    lastDate: null,
+    metaDown: false,
+    metaReads: 0,
     fileFor,
     async fetchDay(date, today) {
       const file = fileFor(date, today)
       s.files.push(file === LATEST_FILE ? `latest@${today}` : file)
       if (s.down) throw new TypeError('Failed to fetch')
-      const newest = addDays(today, -lag)
+      if (s.lastDate !== null && file !== LATEST_FILE && date > s.lastDate) return []
+      let newest = addDays(today, -lag)
+      if (s.lastDate !== null && s.lastDate < newest) newest = s.lastDate
       let day = file === LATEST_FILE || date > newest ? newest : date
       for (let i = 0; i < 10; i++, day = addDays(day, -1)) {
         const rates = published(day)
         if (rates) return [{ date: day, base_currency: base, provider: id, rates }]
       }
       return []
+    },
+    async fetchLastDate() {
+      s.metaReads++
+      if (s.metaDown) throw new TypeError('Failed to fetch')
+      return s.lastDate
     },
   }
   return s
@@ -313,4 +332,194 @@ describe('RateService over whole sequences', () => {
       expect(three.downloads).toEqual([`latest@${today}`, `latest@${today}`])
     },
   )
+
+  describe('a bank the rates repo stopped updating', () => {
+    const weekdayRates = (d: string) => (weekday(d) ? { USD: rate(d) } : null)
+    const bankRate = (day: string, ref = day) => ({
+      rate: rate(ref),
+      provider: 'ecb',
+      reference_date: ref,
+    })
+    const aggRate = (day: string) => ({ rate: 9, provider: 'agg', reference_date: day })
+
+    it('RATES-04.13 gives nothing for the days after its last update once the UTC date is 3 days past it: they take the aggregator’s rate, the days up to it keep the bank’s', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      // The repo's last run for the ECB was on Monday 26 Oct; it is Friday 30 Oct (UTC).
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await startUp(app)
+      const days = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-30']
+      for (const day of days) await app.ensure(day, PAIR)
+      await app.refresh()
+      for (const day of days) await app.ensure(day, PAIR)
+
+      expect(await rowOf('2026-10-26')).toEqual(bankRate('2026-10-26'))
+      for (const day of days.slice(1)) expect(await rowOf(day)).toEqual(aggRate(day))
+      // No file of the bank after its last update is asked for; its meta.json is read once per refresh (2).
+      expect(datedFiles(ecb).filter((f) => f > '2026-10-26')).toEqual([])
+      expect(ecb.metaReads).toBe(2)
+    })
+
+    it('RATES-04.13 a bank counts while the UTC date is at most 2 days past its last update', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      // The repo's last run for the ECB was on Tuesday 27 Oct.
+      ecb.lastDate = '2026-10-27'
+      // Thursday 29 Oct (UTC), 2 days on: Wednesday takes the bank's Tuesday rate.
+      today = '2026-10-29'
+      const thursday = start([ecb, agg])
+      await startUp(thursday)
+      await thursday.ensure('2026-10-28', PAIR)
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-27'))
+      // Friday 30 Oct (UTC), 3 days on: Thursday takes the aggregator's rate of the day.
+      today = '2026-10-30'
+      const friday = start([ecb, agg])
+      await startUp(friday)
+      await friday.ensure('2026-10-29', PAIR)
+      expect(await rowOf('2026-10-29')).toEqual(aggRate('2026-10-29'))
+    })
+
+    it('RATES-04.13 a bank that has not published for days still counts while the repo updates it (a holiday)', async () => {
+      // The bank published nothing from Tuesday 27 Oct; the repo still ran on Friday 30 Oct.
+      const ecb = source('ecb', 10, 'EUR', (d) =>
+        weekday(d) && d < '2026-10-27' ? { USD: rate(d) } : null,
+      )
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      ecb.lastDate = '2026-10-30'
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await startUp(app)
+      for (const day of ['2026-10-28', '2026-10-30']) await app.ensure(day, PAIR)
+
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-26'))
+      expect(await rowOf('2026-10-30')).toEqual(bankRate('2026-10-30', '2026-10-26'))
+    })
+
+    it('RATES-04.13 a device far ahead of UTC measures the bank’s last update against the UTC date, not its own', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      // 11:00 UTC on Fri 23 Oct is Sat 24 Oct in Kiritimati (UTC+14). The repo's last run for
+      // the ECB was on Wed 21 Oct: 2 UTC days back (a lost day of runs), 3 by the device's date.
+      const at = new Date('2026-10-23T11:00:00Z')
+      today = dayIn('Pacific/Kiritimati', at)
+      utcDay = dayIn('UTC', at)
+      expect([today, utcDay]).toEqual(['2026-10-24', '2026-10-23'])
+      ecb.lastDate = '2026-10-21'
+      const app = start([ecb, agg])
+      await startUp(app)
+      for (const day of ['2026-10-22', '2026-10-24']) await app.ensure(day, PAIR)
+
+      expect(await rowOf('2026-10-22')).toEqual(bankRate('2026-10-22', '2026-10-21'))
+      expect(await rowOf('2026-10-24')).toEqual(bankRate('2026-10-24', '2026-10-21'))
+    })
+
+    it('RATES-04.13 a bank whose meta.json cannot be read counts as before', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      ecb.lastDate = '2026-10-26'
+      ecb.metaDown = true
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await startUp(app)
+      for (const day of ['2026-10-28', '2026-10-30']) await app.ensure(day, PAIR)
+
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-26'))
+      expect(await rowOf('2026-10-30')).toEqual(bankRate('2026-10-30', '2026-10-26'))
+      expect(ecb.metaReads).toBeGreaterThan(0)
+    })
+
+    it('RATES-04.13 a bank the repo updates again answers the days after its old last update again', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      const days = ['2026-10-27', '2026-10-28', '2026-10-30']
+      // Friday 30 Oct (UTC): the repo's last run for the ECB was on Monday 26 Oct.
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const friday = start([ecb, agg])
+      await startUp(friday)
+      for (const day of days) await friday.ensure(day, PAIR)
+      for (const day of days) expect(await rowOf(day)).toEqual(aggRate(day))
+      // Saturday 31 Oct: the repo runs for the ECB again and writes the days it missed.
+      ecb.lastDate = '2026-10-31'
+      today = '2026-10-31'
+      const saturday = start([ecb, agg])
+      await saturday.refresh()
+      for (const day of days) await saturday.ensure(day, PAIR)
+
+      for (const day of days) expect(await rowOf(day)).toEqual(bankRate(day))
+    })
+
+    it('RATES-04.13 a session that crosses midnight UTC judges the bank again: it dies while the app stays open', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      // The repo's last run for the ECB was Tuesday 27 Oct; Thursday 29 Oct (UTC) it still counts.
+      ecb.lastDate = '2026-10-27'
+      today = '2026-10-29'
+      const app = start([ecb, agg])
+      await startUp(app)
+      await app.ensure('2026-10-28', PAIR)
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-27'))
+      // The app stays open past midnight UTC: Friday 30 Oct is 3 days on, no reload.
+      today = '2026-10-30'
+      await app.ensure('2026-10-29', PAIR)
+
+      expect(await rowOf('2026-10-29')).toEqual(aggRate('2026-10-29'))
+      // The day's rate stored with the bank's frozen rate stays (RATES-04.4).
+      expect(await rowOf('2026-10-28')).toEqual(bankRate('2026-10-28', '2026-10-27'))
+    })
+
+    it('RATES-04.13 "Refresh rates" reads the bank’s meta.json again, once: a bank that revives counts again in the same session', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      const days = ['2026-10-27', '2026-10-28', '2026-10-30']
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await startUp(app)
+      for (const day of days) await app.ensure(day, PAIR)
+      for (const day of days) expect(await rowOf(day)).toEqual(aggRate(day))
+      const reads = ecb.metaReads
+      // The repo runs for the ECB again and writes the days it missed; the app stays open.
+      ecb.lastDate = '2026-10-31'
+      today = '2026-10-31'
+      await app.refresh()
+      for (const day of days) await app.ensure(day, PAIR)
+
+      expect(ecb.metaReads).toBe(reads + 1)
+      for (const day of days) expect(await rowOf(day)).toEqual(bankRate(day))
+    })
+
+    it('RATES-04.13 "Refresh rates" does not download the newest file of a bank it judged dead', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, agg])
+      await app.refresh()
+
+      expect(ecb.files).toEqual([])
+      expect(agg.files).toContain('latest@2026-10-30')
+    })
+
+    it('RATES-04.13 RATES-03.2 another bank’s cross answers the dead bank’s later days before the aggregator does', async () => {
+      const ecb = source('ecb', 10, 'EUR', weekdayRates)
+      // Another central bank (base GBP) that the repo still updates: EUR/USD = 1 / 0.8 = 1.25.
+      const other = source('other', 10, 'GBP', () => ({ EUR: 0.8, USD: 1 }), { latestFrom: 1 })
+      const agg = source('agg', 20, 'EUR', () => ({ USD: 9 }), { latestFrom: 1 })
+      ecb.lastDate = '2026-10-26'
+      today = '2026-10-30'
+      const app = start([ecb, other, agg])
+      await startUp(app)
+      for (const day of ['2026-10-26', '2026-10-28']) await app.ensure(day, PAIR)
+
+      expect(await rowOf('2026-10-26')).toEqual(bankRate('2026-10-26'))
+      expect(await rowOf('2026-10-28')).toEqual({
+        rate: 1.25,
+        provider: 'other',
+        reference_date: '2026-10-28',
+      })
+    })
+  })
 })

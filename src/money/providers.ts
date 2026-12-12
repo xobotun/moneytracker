@@ -37,6 +37,14 @@ export interface RateProvider {
    * network or server errors. Providers without year files omit it.
    */
   fetchYear?(year: number, today: string): Promise<ExchangeRateInput[]>
+  /**
+   * The UTC day the source last updated its files (the rates repo's
+   * `last_date` in the bank's `meta.json`); null when it does not say. Rejects
+   * on network or server errors. Without it, or with null, the provider counts
+   * for every day; with it, it gives nothing for the days after it once the
+   * UTC date is ALIVE_DAYS past it (`countsOn`, RATES-04.13).
+   */
+  fetchLastDate?(): Promise<string | null>
 }
 
 /** The file `provider` serves `date` from (see RateProvider.fileFor). */

@@ -29,6 +29,12 @@ export const test = base.extend({
         url.hostname === 'raw.githubusercontent.com' &&
         url.pathname.includes('/exchange-rates/')
       ) {
+        // A bank's meta.json: the repo ran for it today (UTC), so it counts (RATES-04.13).
+        const meta = /^\/[^/]+\/exchange-rates\/main\/v1\/([a-z]+)\/meta\.json$/.exec(url.pathname)
+        if (meta) {
+          const body = { provider: meta[1], last_date: NOW.toISOString().slice(0, 10) }
+          return route.fulfill({ status: 200, headers: JSON_HEADERS, body: JSON.stringify(body) })
+        }
         const m =
           /^\/[^/]+\/exchange-rates\/main\/v1\/([a-z]+)\/(years\/\d{4}|latest|\d{4}-\d{2}-\d{2})\/currencies\/([a-z]+)\.json$/.exec(
             url.pathname,

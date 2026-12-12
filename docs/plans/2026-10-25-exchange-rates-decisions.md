@@ -237,7 +237,8 @@ and file shape, so one parser serves both (`src/money/providers/rateFile.ts`).
   - `v1/<provider>/meta.json` — `{"provider": "nbk", "name": "National Bank
     of Kazakhstan", "home": "kzt", "source": "<url>", "first_date":
     "2019-12-24", "last_date": "2026-10-25"}`: the span the tree actually
-    holds. The app skips dates before `first_date`. (No `publishes` field:
+    holds. The app skips dates before `first_date`. It reads `last_date`
+    to tell a bank the repo stopped updating (RATES-04.13). (No `publishes` field:
     banks keep their own calendars — the Georgian bank publishes nothing for
     Sundays and Mondays since 2021, the Russian bank's rates run Tuesday to
     Saturday — and the app needs none of it, since every day has a file.)
@@ -270,6 +271,6 @@ and file shape, so one parser serves both (`src/money/providers/rateFile.ts`).
 
 - Pavel chose option A for RATES-04.11 (merged in MTKR-269, d0e48e7e): while a higher level's file of the day is unread, its earlier-day rate never replaces a stored rate of a later day.
 - On a lower level's direct rate beating a bank's cross rate, Pavel: "fawazahmed0 is cross-rates via USD, iirc. So it's a backup plan, not a very precise source of truth." RATES-03.2 stays: the central bank answers first.
-- Pavel's rule, part 1, to be built as MTKR-273: "if https://github.com/xobotun/exchange-rates still updates and has the direct rate data, use it." A bank counts while the current UTC date minus its `meta.json` `last_date` is at most 2 days. `last_date` is the UTC date of the bank's last successful run in that repo, not of its last publication, so holidays don't make it stale (research of 2026-12-12).
+- Pavel's rule, part 1, built in MTKR-273 (RATES-04.13): "if https://github.com/xobotun/exchange-rates still updates and has the direct rate data, use it." A bank counts while the current UTC date minus its `meta.json` `last_date` is at most 2 days; from 3 days on it gives nothing for the days after its `last_date`. `last_date` is the UTC date of the bank's last successful run in that repo, not of its last publication, so holidays don't make it stale (research of 2026-12-12). The app reads each bank's `meta.json` once per session; one it cannot read leaves the bank counted.
 - Correction to "History starts on 2019-12-24" above: research on 2026-12-12 found every bank's history in xobotun/exchange-rates starts on 2022-01-01 (MTKR-275).
 - GitHub switches off a public repository's scheduled workflows after 60 days without activity, around 25 Dec 2026 for that repo (MTKR-274).

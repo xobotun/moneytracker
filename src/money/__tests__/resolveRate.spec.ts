@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { asUuid } from '@/db/uuid'
 import type { AppliedRate, ExchangeRate } from '@/db/types'
 import type { RateProvider } from '../providers'
-import { isBetter, isFinal, resolveAtLevel, type Resolution } from '../resolveRate'
+import { countsOn, isBetter, isFinal, resolveAtLevel, type Resolution } from '../resolveRate'
 
 function provider(id: string, priority: number): RateProvider {
   return { id, priority, fetchDay: async () => [] }
@@ -225,5 +225,21 @@ describe('isBetter', () => {
     expect(
       isBetter(direct, applied({ provider: 'manual', reference_date: '2026-10-01' }), PROVIDERS),
     ).toBe(false)
+  })
+})
+
+describe('countsOn', () => {
+  it('RATES-04.13 a source counts for the days up to its last update, and after them only while the UTC date is at most 2 days past it', () => {
+    const last = '2026-10-26'
+    // The days up to its last update, however long ago.
+    expect(countsOn('2026-10-20', last, '2026-12-01')).toBe(true)
+    expect(countsOn(last, last, '2026-12-01')).toBe(true)
+    // The days after it: up to 2 UTC days past it, not from 3 on.
+    expect(countsOn('2026-10-27', last, '2026-10-27')).toBe(true)
+    expect(countsOn('2026-10-28', last, '2026-10-28')).toBe(true)
+    expect(countsOn('2026-10-28', last, '2026-10-29')).toBe(false)
+    expect(countsOn('2026-10-27', last, '2026-10-30')).toBe(false)
+    // A source that does not say when it last updated always counts.
+    expect(countsOn('2026-10-28', null, '2026-12-01')).toBe(true)
   })
 })
