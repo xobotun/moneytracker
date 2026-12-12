@@ -349,7 +349,7 @@ async function fundOverdrawn(db: Database, demo: Demo, openingAt: number): Promi
   const corrections = new BalanceCorrectionsRepository(db)
   const balanceOf = async (id: ShortId) => {
     const [row] = await db.exec<{ v: number; s: number; c: string }>(
-      'SELECT balance_value AS v, balance_scale AS s, currency AS c FROM accounts WHERE id = ?',
+      'SELECT balance_value AS v, balance_scale AS s, balance_currency AS c FROM accounts WHERE id = ?',
       [id],
     )
     return row!

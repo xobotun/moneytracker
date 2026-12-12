@@ -25,7 +25,7 @@ import { newShortId, type ShortId } from '../shortId'
 type AccountRow = {
   id: string
   name: string
-  currency: string
+  balance_currency: string
   balance_value: number
   balance_scale: number
   is_cash: number
@@ -65,7 +65,7 @@ function rowToAccount(row: AccountRow): Account {
     balance: moneyFromRow('balance', {
       balance_value: row.balance_value,
       balance_scale: row.balance_scale,
-      balance_currency: row.currency,
+      balance_currency: row.balance_currency,
     }),
     is_cash: booleanFromColumn(row.is_cash),
     tags: jsonArrayFromColumn<ShortId>(row.tags),
@@ -109,7 +109,7 @@ export class AccountsRepository {
     await this.db.transaction(async (tx) => {
       await assertAccountTags(tx, input.tags, null)
       await tx.run(
-        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, is_cash, tags, colour, icon, grouping_id, sort_order, created_at_utc, updated_at_utc)
+        `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, is_cash, tags, colour, icon, grouping_id, sort_order, created_at_utc, updated_at_utc)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM accounts WHERE grouping_id IS ?), ?, ?)`,
         [
           id,
@@ -184,7 +184,7 @@ export class AccountsRepository {
       params.push(moneyColumns.balance_value)
       sets.push('balance_scale = ?')
       params.push(moneyColumns.balance_scale)
-      sets.push('currency = ?')
+      sets.push('balance_currency = ?')
       params.push(moneyColumns.balance_currency)
     }
     if (patch.is_cash !== undefined) {

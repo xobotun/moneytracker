@@ -223,7 +223,7 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
   accounts: [
     { name: 'id', sqlType: 'TEXT', nullable: true },
     { name: 'name', sqlType: 'TEXT', nullable: false },
-    { name: 'currency', sqlType: 'TEXT', nullable: false },
+    { name: 'balance_currency', sqlType: 'TEXT', nullable: false },
     { name: 'balance_value', sqlType: 'INTEGER', nullable: false },
     { name: 'balance_scale', sqlType: 'INTEGER', nullable: false },
     { name: 'is_cash', sqlType: 'INTEGER', nullable: false },

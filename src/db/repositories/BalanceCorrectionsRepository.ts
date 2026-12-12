@@ -73,7 +73,7 @@ async function assertCorrection(
   currency: string,
 ): Promise<void> {
   const rows = await tx.exec<{ name: string; currency: string; deleted: number }>(
-    `SELECT name, currency, deleted_at_utc IS NOT NULL AS deleted FROM accounts WHERE id = ?`,
+    `SELECT name, balance_currency AS currency, deleted_at_utc IS NOT NULL AS deleted FROM accounts WHERE id = ?`,
     [accountId],
   )
   const account = rows[0]

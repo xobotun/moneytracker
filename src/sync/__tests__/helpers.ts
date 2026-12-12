@@ -63,7 +63,7 @@ export interface SeedAccountInput {
 export async function seedAccount(db: SqlExecutor, input: SeedAccountInput): Promise<void> {
   await db.run(
     `INSERT INTO accounts
-       (id, name, currency, balance_value, balance_scale, tags, colour, icon,
+       (id, name, balance_currency, balance_value, balance_scale, tags, colour, icon,
         created_at_utc, updated_at_utc)
      VALUES (?, ?, 'USD', 0, 2, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
     [input.id, input.name, JSON.stringify(input.tags ?? []), input.created, input.updated],

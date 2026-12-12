@@ -55,7 +55,7 @@ describe('addDemoTransactions', () => {
     await addDemoTransactions(db, { count: 120, seed: 42, now: NOW })
     const all = await rows()
     const accounts = new Map(
-      (await db.exec<{ id: string; currency: string }>('SELECT id, currency FROM accounts')).map(
+      (await db.exec<{ id: string; currency: string }>('SELECT id, balance_currency AS currency FROM accounts')).map(
         (a) => [a.id, a.currency],
       ),
     )
@@ -161,7 +161,7 @@ describe('addDemoTransactions', () => {
       currency: string
       balance_value: number
       balance_scale: number
-    }>('SELECT id, name, currency, balance_value, balance_scale FROM accounts')
+    }>('SELECT id, name, balance_currency AS currency, balance_value, balance_scale FROM accounts')
     const named = (name: string) => accounts.find((a) => a.name === name)!
     const inCurrency = (code: string) => accounts.find((a) => a.currency === code)!
     const expenseOf = (id: string) => (r: Row) =>

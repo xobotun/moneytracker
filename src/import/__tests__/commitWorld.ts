@@ -42,7 +42,7 @@ export async function newWorld(): Promise<World> {
   await runMigrations(stagingDb, STAGING_MIGRATIONS)
   for (const a of ACCOUNTS) {
     await db.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, is_cash, colour, icon,
+      `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, is_cash, colour, icon,
          created_at_utc, updated_at_utc)
        VALUES (?, ?, ?, 0, 2, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
       [a.id, a.name, a.balance.currency, a.is_cash ? 1 : 0, SEEDED, SEEDED],

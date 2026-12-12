@@ -223,7 +223,7 @@ export async function expectBalancesMatchTransactions(device: Device): Promise<v
     currency: string
     balance_value: number
     balance_scale: number
-  }>('SELECT id, currency, balance_value, balance_scale FROM accounts')
+  }>('SELECT id, balance_currency AS currency, balance_value, balance_scale FROM accounts')
   const legs = await device.db.exec<{
     from_id: string | null
     to_id: string | null

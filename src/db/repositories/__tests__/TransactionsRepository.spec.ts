@@ -53,7 +53,7 @@ describe('TransactionsRepository', () => {
     const now = new Date().toISOString()
 
     await db.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, colour, icon, created_at_utc, updated_at_utc)
+      `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, colour, icon, created_at_utc, updated_at_utc)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         accountId1,
@@ -69,7 +69,7 @@ describe('TransactionsRepository', () => {
     )
 
     await db.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, colour, icon, created_at_utc, updated_at_utc)
+      `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, colour, icon, created_at_utc, updated_at_utc)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         accountId2,

@@ -95,7 +95,7 @@ describe('domain schema migration', () => {
     )
     const insertAccount = (id: string, groupingId: string) =>
       db.run(
-        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale,
+        `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale,
                                grouping_id, colour, icon, created_at_utc, updated_at_utc)
          VALUES (?, 'Acc', 'USD', 0, 2, ?, '#FFFFFF', '{"kind":"set","set":"pi","name":"cash"}', ?, ?)`,
         [id, groupingId, AT, AT],
@@ -152,7 +152,7 @@ describe('domain schema migration', () => {
 
   it('allows account_id__from / account_id__to to be NULL (Global Economy)', async () => {
     await db.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale,
+      `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale,
                              colour, icon, created_at_utc, updated_at_utc)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
@@ -331,7 +331,7 @@ describe('domain schema migration', () => {
   describe('accounts.is_cash', () => {
     const insert = (isCash?: number) =>
       db.run(
-        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, colour, icon,
+        `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, colour, icon,
                                ${isCash === undefined ? '' : 'is_cash,'} created_at_utc, updated_at_utc)
          VALUES (?, ?, ?, ?, ?, ?, ?, ${isCash === undefined ? '' : '?,'} ?, ?)`,
         [
