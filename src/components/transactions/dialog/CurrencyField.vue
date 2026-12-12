@@ -23,6 +23,10 @@ import { useAccountsStore } from '@/stores/accounts'
  * price would follow (the account's, the journey's), comes first, and committing it follows it
  * again (`reset`); any other code is typed. The field is as wide as a three-letter code and its
  * dropdown.
+ *
+ * Enter with the list open picks its first option only when that is a code starting with the typed
+ * text (`focus-code-match`); a name-only match is never highlighted, so Enter keeps the typed text
+ * (a custom code). Tab never picks (MTKR-264).
  */
 const props = defineProps<{
   code: string
@@ -93,6 +97,17 @@ function onPick(code: string): void {
   commit(code)
 }
 
+const input = ref<{ hide: () => void } | null>(null)
+function onKeydownCapture(event: KeyboardEvent): void {
+  pickedByKey = false
+  // Tab never picks (MTKR-264): PrimeVue would select the highlighted option. The key stops here,
+  // the typed text is committed on blur, and the list is shut as PrimeVue's own Tab would.
+  if (event.key === 'Tab') {
+    event.stopPropagation()
+    input.value?.hide()
+  }
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.isComposing) return
   // The list was open (PrimeVue shuts it after this key) or a code was typed: Enter confirms it
@@ -115,8 +130,9 @@ defineExpose({ commit: () => commit() })
 
 <template>
   <div class="flex shrink-0 flex-col gap-1" :title="source ?? undefined">
-    <div @keydown.capture="pickedByKey = false">
+    <div @keydown.capture="onKeydownCapture">
       <CurrencyInput
+        ref="input"
         v-model="text"
         :class="['w-[6.75rem]', source && DERIVED_CLASS]"
         :preferred="preferred"
@@ -124,7 +140,7 @@ defineExpose({ commit: () => commit() })
         :describedby="error ? `${inputId}-error` : undefined"
         aria-label="Currency"
         fluid
-        auto-option-focus
+        focus-code-match
         :invalid="invalid || error !== null"
         @blur="commit()"
         @option-select="onPick($event.value)"

@@ -971,7 +971,7 @@ describe('TransactionDialog on the PC', () => {
       expect(reasonLine()?.textContent?.trim()).toBe('Type the amount in EUR to save')
     })
 
-    it('TXN-11.11 Enter in the currency field picks the first match of its list; the next Enter saves', async () => {
+    it('TXN-11.14 Enter in the currency field picks the first match of its list; the next Enter saves', async () => {
       await openNew()
       await fillExpense()
       await focus('transaction-currency')
@@ -1009,11 +1009,43 @@ describe('TransactionDialog on the PC', () => {
       for (const k of 'Demo US') await key(k)
       // Still open on the match, nothing picked yet: the account is still the last used one.
       expect(input('transaction-account').getAttribute('aria-expanded')).toBe('true')
-      expect(pageText()).toContain('Revolut')
+      const picked = () => input('transaction-account').closest('.p-select')!.textContent?.trim()
+      expect(picked()).toBe('Revolut · last used')
       await key('D')
       await press('Enter')
-      expect(pageText()).toContain('Demo USD')
-      expect(pageText()).not.toContain('Revolut')
+      expect(picked()).toBe('Demo USD')
+    })
+
+    /** Types into the currency field and waits for its list to open. */
+    async function typeCurrencyAndWaitForList(text: string) {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', text)
+      await vi.waitFor(() =>
+        expect(document.querySelector('.p-autocomplete-option')).not.toBeNull(),
+      )
+    }
+
+    it('TXN-11.14 Enter in the currency field keeps typed text whose first match is by name only (ETH is not ANG)', async () => {
+      await typeCurrencyAndWaitForList('ETH')
+      await press('Enter')
+      expect(input('transaction-currency').value).toBe('ETH')
+      expect(reasonLine()).toBeNull()
+      expect(await rows()).toEqual([])
+    })
+
+    it('TXN-11.14 Tab in the currency field never picks a listed option (SOL is not PEN)', async () => {
+      await typeCurrencyAndWaitForList('SOL')
+      await press('Tab')
+      await settle()
+      expect(input('transaction-currency').value).toBe('SOL')
+    })
+
+    it('TXN-11.14 Enter in the currency field picks the first option when it is a code starting with the typed text (EU is EUR)', async () => {
+      await typeCurrencyAndWaitForList('EU')
+      await press('Enter')
+      expect(input('transaction-currency').value).toBe('EUR')
     })
 
     it('a typed time: Enter commits it, no save; Enter again saves', async () => {
