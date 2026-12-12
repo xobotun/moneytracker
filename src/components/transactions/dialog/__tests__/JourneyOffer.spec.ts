@@ -34,6 +34,22 @@ describe('JourneyOffer', () => {
     expect(buttons()[0]!.classes()).toContain('p-button-text')
   })
 
+  it('TXN-14.11 stays one line for a long name: the name is cut, the rest and the buttons keep their width', () => {
+    const long = 'A very long journey name that would not fit a phone'
+    mountOffer({ name: long })
+    const p = wrapper!.get('p')
+    expect(p.classes()).toEqual(expect.arrayContaining(['whitespace-nowrap', 'min-w-0']))
+    const name = wrapper!.get('[data-offer-name]')
+    expect(name.text()).toBe(long)
+    expect(name.classes()).toEqual(expect.arrayContaining(['truncate', 'min-w-0']))
+    expect(p.attributes('title')).toBe(long)
+    // The question gives way below md; "is under way." and the buttons do not shrink.
+    const spans = p.findAll('span')
+    expect(spans[1]!.classes()).toContain('shrink-0')
+    expect(spans[2]!.classes()).toContain('max-md:hidden')
+    expect(buttons().every((b) => b.classes().includes('shrink-0'))).toBe(true)
+  })
+
   it('tells which was pressed', async () => {
     mountOffer({ name: 'Lisbon' })
     await buttons()[0]!.trigger('click')

@@ -143,12 +143,17 @@ const passThrough = computed(() => {
       <!-- One run of text, cut at its end when narrow: the source gives way before the name
            (the phone's line beside the second amount). -->
       <template #value="{ value, placeholder }">
-        <span v-if="value" class="block truncate">
-          <span v-if="prefix">{{ `${prefix} ` }}</span>
-          <span :class="source && DERIVED_CLASS">{{ labelOf(value) }}</span>
-          <span v-if="source && !hideSource" class="text-sm text-gray-500 dark:text-gray-400">{{
-            ` · ${source}`
+        <span v-if="value" class="flex min-w-0 whitespace-nowrap">
+          <span v-if="prefix" class="shrink-0 whitespace-pre">{{ `${prefix} ` }}</span>
+          <span data-account-name :class="['min-w-0 truncate', source && DERIVED_CLASS]">{{
+            labelOf(value)
           }}</span>
+          <span
+            v-if="source && !hideSource"
+            data-account-source
+            class="shrink-0 text-sm whitespace-pre text-gray-500 dark:text-gray-400"
+            >{{ ` · ${source}` }}</span
+          >
         </span>
         <span v-else>{{ placeholder }}</span>
       </template>
