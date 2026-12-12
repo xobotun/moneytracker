@@ -584,6 +584,12 @@ function onFilterPanel(open: boolean) {
     // A new list opens at its own place: the row held belongs to the old one.
     openPending = false
     openIfReady()
+    // The held height goes with this render, and the browser may clamp the scroll to the
+    // shorter list: the day on screen is noted after that, or the next change would read
+    // the clamp as the reader's move and lose their day (MTKR-272, TXLIST-12.3).
+    void nextTick().then(() => {
+      if (!filterPanelOpen) shownWhenPlaced = dayOnScreen()
+    })
   } else if (held) {
     void holdRow(held)
   }

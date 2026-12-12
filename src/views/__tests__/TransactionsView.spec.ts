@@ -1812,6 +1812,45 @@ describe('TransactionsView', () => {
       expect(button('Back to today')).toBeTruthy()
     })
 
+    it('TXLIST-12.3 TXLIST-12.7 keeps the day when a chip is removed after the Filter panel, though the browser clamps the scroll once the held height goes', async () => {
+      const { food, main } = await monthsOfRows()
+      await mountView('', main)
+      readFrom(main, addDays(today, -40))
+
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      // The page is tall as the panel opens: its held height (TXLIST-09.13).
+      const page = document.querySelector<HTMLElement>('[data-transactions-page]')!
+      Object.defineProperty(page, 'getBoundingClientRect', {
+        value: () => ({ height: 4000 }) as DOMRect,
+        configurable: true,
+      })
+      popover.vm.$emit('show')
+      await settle()
+      delete (page as { getBoundingClientRect?: unknown }).getBoundingClientRect
+      await tick('transactions-filter-category', 'Food')
+      expect(query()).toEqual({ category: food, at: addDays(today, -40) })
+
+      // The browser's clamp: the list is shorter than the offset once the held height is released.
+      const clamp = new MutationObserver(() => {
+        if (page.style.minHeight === '') main.scrollTop = 0
+      })
+      clamp.observe(page, { attributes: true, attributeFilter: ['style'] })
+      try {
+        await closePanel()
+        await settle()
+        expect(main.scrollTop).toBe(0)
+        expect(query()).toEqual({ category: food, at: addDays(today, -40) })
+
+        button('Remove filter Category: Food').click()
+        await settle()
+        expect(query()).toEqual({ at: addDays(today, -40) })
+      } finally {
+        clamp.disconnect()
+      }
+    })
+
     it('keeps the day on screen through a search, a removed chip and Clear filters', async () => {
       const { food, main } = await monthsOfRows()
       await mountView(`?category=${food}`, main)

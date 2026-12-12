@@ -355,6 +355,9 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-12.6** (screen) After removing a chip, Back to today or Clear filters, the focus goes to the page's scroller, never to the body, so keyboard scrolling continues; the search box keeps the focus while typing.
   Example: the user presses Clear filters with the keyboard and then Page Down: the list scrolls.
   Source: transactions-list-design §14 (Fixed after the browser check: `focusScrollerOf`; Opening position).
+- **TXLIST-12.7** (screen) After the Filter panel closes, the list's place is noted once the page has dropped the height it held (TXLIST-09.13), so a scroll the browser clamps to the shorter list is not read as the reader's move: removing a chip then still opens the list at the day it was placed at (TXLIST-12.3).
+  Example: on the PC the user scrolls to 6 Dec, opens Filter, picks "Demo BTC wallet", closes the panel and removes the chip: the list opens at `at=2026-12-06`, not at today.
+  Source: MTKR-272 (the review of the MTKR-196 merge).
 
 ## TXLIST-13 See balance corrections among my transactions
 The user entered a balance correction and wants to see it in the list in its place, with its difference.
