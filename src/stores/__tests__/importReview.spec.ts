@@ -100,7 +100,11 @@ function fill(world: World): void {
   held.appliedRates = new AppliedRatesRepository(world.db)
   held.stagingDb = world.stagingDb
   held.staging = world.staging
-  held.rateService = { ensure: async () => 0, ensureMany: vi.fn(async () => 0) }
+  held.rateService = {
+    ensure: async () => 0,
+    ensureMany: vi.fn(async () => 0),
+    lastAskFailed: () => false,
+  }
 }
 
 /** A fresh Pinia and import store over the same two databases, loaded: what a reload finds. */
@@ -781,7 +785,7 @@ describe('useImportStore', () => {
         for (const [x, y] of pairs) await held.appliedRates!.setManual(day, x, y, 390)
       return days.length
     })
-    held.rateService = { ensure: async () => 0, ensureMany }
+    held.rateService = { ensure: async () => 0, ensureMany, lastAskFailed: () => false }
     await store.load()
     const file = await drop(
       'jan.csv',
@@ -817,7 +821,7 @@ describe('useImportStore', () => {
     const ensureMany = vi.fn(async () => {
       throw new Error('offline')
     })
-    held.rateService = { ensure: async () => 0, ensureMany }
+    held.rateService = { ensure: async () => 0, ensureMany, lastAskFailed: () => false }
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await store.load()
     const file = await dropAnswered(

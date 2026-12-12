@@ -168,6 +168,16 @@ For a currency pair on a date:
 - Review-list rows are re-checked about once a day.
 - An improved rate changes only converted totals: the stored amounts of
   transactions and the account balances never depend on rates.
+- **Note 2026-12-12 (MTKR-269).** A rate taken from an earlier day (a
+  fallback) is final in effect once the library holds its day's files at its
+  level: a day file read after its day settled (before yesterday), or a year
+  file with a later publication. The device records those in
+  `exchange_rate_files` (migration 013, device-local like the library) and
+  never downloads them again. Until then, an earlier day's answer never
+  replaces a stored rate of a later day, even a lower level's (RATES-04.11).
+  A refresh resolves the older rates again only where the library stored
+  something new since the last refresh (`exchange_rates.is_new`), so its work
+  does not grow with the history. Rules: RATES-04.10, 04.11, 08.9 to 08.11.
 
 ### Refresh
 

@@ -68,6 +68,7 @@ const rateService = {
     ensureCalls.push({ day, pairs, d })
     return d.promise
   }),
+  lastAskFailed: () => false,
 }
 vi.mock('@/db/init', () => ({
   getTransactionsRepository: () => transactionsRepo,

@@ -31,7 +31,8 @@ export interface SyncTable {
  * device-local-ish and ride along inside the uploaded blob without row merge;
  * migrations are reconciled by the schema gate, not by row merge. Nor is
  * `exchange_rates`, the device-local rate library: it can always be downloaded
- * again (it still rides along inside an uploaded blob, never merged).
+ * again (it still rides along inside an uploaded blob, never merged); nor its
+ * record of the day files it holds in full, `exchange_rate_files` (migration 013).
  * `sync_base` and `sync_base_info` (the per-row hashes of the last agreed
  * state, see syncBase.ts) are device-local in the same way. The import's
  * review in progress and its kept files (`import_staged_files`,

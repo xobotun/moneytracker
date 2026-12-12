@@ -26,6 +26,7 @@ import type { TransactionsRepository } from '@/db/repositories/TransactionsRepos
 export interface StubRateService {
   ensure(day: string, pairs: [string, string][]): Promise<number>
   ensureMany(days: string[], pairs: [string, string][]): Promise<number>
+  lastAskFailed(date: string, x: string, y: string): boolean
 }
 
 /** What the current test's `@/db/init` hands out; null outside a test. */

@@ -86,16 +86,18 @@ export class ExchangeRatesRepository {
   /**
    * Stores a fetched publication: inserts it, or replaces the rates of the row
    * with the same (date, base, provider). False when the stored rates already
-   * match.
+   * match. A row stored or changed is new until a refresh looks at it
+   * (`markLookedAt`).
    */
   async save(input: ExchangeRateCreateInput): Promise<boolean> {
     const now = instantToColumn(new Date())
     const rates = jsonObjectToColumn(input.rates)
     const result = await this.db.run(
-      `INSERT INTO exchange_rates (id, date, base_currency, rates, provider, created_at_utc, updated_at_utc)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO exchange_rates (id, date, base_currency, rates, provider, created_at_utc, updated_at_utc, is_new)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)
        ON CONFLICT(id) DO UPDATE SET
-         rates = excluded.rates, updated_at_utc = excluded.updated_at_utc, deleted_at_utc = NULL
+         rates = excluded.rates, updated_at_utc = excluded.updated_at_utc, deleted_at_utc = NULL,
+         is_new = 1
        WHERE exchange_rates.rates IS NOT excluded.rates OR exchange_rates.deleted_at_utc IS NOT NULL`,
       [
         exchangeRateId(input.date, input.base_currency, input.provider),
@@ -129,15 +131,33 @@ export class ExchangeRatesRepository {
     return rows[0]?.newest ?? null
   }
 
-  /** The newest date any live row of one of `providerIds` has, or null when there are none. */
-  async newestDateOf(providerIds: readonly string[]): Promise<string | null> {
-    if (providerIds.length === 0) return null
-    const rows = await this.db.exec<{ newest: string | null }>(
-      `SELECT MAX(date) AS newest FROM exchange_rates
-       WHERE provider IN (${providerIds.map(() => '?').join(', ')}) AND deleted_at_utc IS NULL`,
-      [...providerIds],
+  /** Marks the rows stored before `before` as looked at by a refresh: no longer new. */
+  async markLookedAt(before: Date): Promise<void> {
+    await this.db.run(
+      'UPDATE exchange_rates SET is_new = 0 WHERE is_new = 1 AND updated_at_utc < ?',
+      [instantToColumn(before)],
     )
-    return rows[0]?.newest ?? null
+  }
+
+  /**
+   * Records that the library holds `provider`'s files of `from` … `to` in full: what they
+   * hold is stored, and they will not change (`exchange_rate_files`, migration 013).
+   */
+  async recordHeld(provider: string, from: string, to: string): Promise<void> {
+    await this.db.run(
+      `INSERT INTO exchange_rate_files (provider, from_date, to_date) VALUES (?, ?, ?)
+       ON CONFLICT(provider, from_date) DO UPDATE SET to_date = MAX(to_date, excluded.to_date)`,
+      [provider, from, to],
+    )
+  }
+
+  /** The providers whose file of `date` the library holds in full (`recordHeld`). */
+  async heldInFull(date: string): Promise<string[]> {
+    const rows = await this.db.exec<{ provider: string }>(
+      'SELECT DISTINCT provider FROM exchange_rate_files WHERE from_date <= ? AND to_date >= ?',
+      [date, date],
+    )
+    return rows.map((r) => r.provider)
   }
 
   async findRates(date: string, base_currency: string): Promise<ExchangeRate[]> {

@@ -71,7 +71,11 @@ beforeEach(async () => {
   held.appliedRates = new AppliedRatesRepository(w.db)
   held.stagingDb = w.stagingDb
   held.staging = w.staging
-  held.rateService = { ensure: async () => 0, ensureMany: vi.fn(async () => 0) }
+  held.rateService = {
+    ensure: async () => 0,
+    ensureMany: vi.fn(async () => 0),
+    lastAskFailed: () => false,
+  }
   // The statements are read in Berlin and matched against rows typed at Berlin wall clocks.
   await new SyncedSettingsRepository(w.db).set(HOME_ZONE, BERLIN)
   mocks.saveFile.mockReset()

@@ -31,6 +31,7 @@ let stored: Record<string, Row[]> = {}
 const ensureCalls: { day: string; pairs: unknown; d: Deferred<number> }[] = []
 const fakeService = {
   forgetFailures: vi.fn(),
+  lastAskFailed: vi.fn(() => false),
   ensure: vi.fn((day: string, pairs: unknown) => {
     const d = deferred<number>()
     ensureCalls.push({ day, pairs, d })
