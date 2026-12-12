@@ -2,10 +2,15 @@ import type { Database, SqlExecutor } from '../db/Database'
 import type { MergeSide, SyncConflict, SyncRow } from './types'
 import type { SyncTable } from './syncTables'
 import type { ChangeDetector } from './changeDetection'
-import { readRows, rowsEqual, upsertRow } from './rows'
+import { isDeleted, readRows, rowsEqual, upsertRow } from './rows'
 import { resolveConflict } from './resolveConflict'
 import { SYNC_TABLES } from './syncTables'
-import { EQUALITY_IGNORED_COLUMNS, RECOMPUTED_TABLES, ROW_RANK } from './syncColumns'
+import {
+  EQUALITY_IGNORED_COLUMNS,
+  RECOMPUTED_TABLES,
+  ROW_RANK,
+  TOMBSTONES_SETTLED_TABLES,
+} from './syncColumns'
 import { snapshotDatabase, writeSyncBase, type BaseSource } from './syncBase'
 import { recalculateBalances } from '../db/balances'
 import { repairTags } from './repairTags'
@@ -95,6 +100,12 @@ export async function mergeTable(
     // without a stamp. No change is lost: settle them the same way on every
     // device, without a report.
     if (!localChanged && !remoteChanged && changes.exact) continue
+    // Both sides deleted the row of a table that opts in (only the delete stamps differ, as when a spread's old
+    // moves are deleted by a redo here and by the purchase's delete there): the outcome is the
+    // same whichever copy wins, so nothing is lost and nothing is reported (SYNC-06.9).
+    if (TOMBSTONES_SETTLED_TABLES.has(table.name) && isDeleted(localRow) && isDeleted(remoteRow)) {
+      continue
+    }
     // A row this device recomputes (a transaction's budget counts): the next
     // computation rewrites it from the merged data whichever copy won, so the
     // difference loses nobody's change and is not reported.

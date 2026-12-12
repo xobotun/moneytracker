@@ -127,6 +127,49 @@ describe.each(['memory', 'github'] as const)(
       },
     )
 
+    it.each([
+      ['A syncs first', true],
+      ['B syncs first', false],
+    ])(
+      'SYNC-06.9 PILE-08.9 a delete against an offline redo reports no conflict for the old moves, which both deleted: %s',
+      async (_name, aFirst) => {
+        at(minute(1))
+        await a.transactions.softDelete(sofa)
+        at(minute(2))
+        await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
+        const order = aFirst ? [a, b] : [b, a]
+        let t = 3
+        const reported: string[] = []
+        for (const device of [...order, ...order]) {
+          at(minute(t++))
+          const outcome = await device.sync()
+          for (const c of outcome.conflicts) reported.push(`${c.table}:${c.primaryKey}`)
+        }
+        for (const id of first) expect(reported).not.toContain(`budget_moves:${id}`)
+        await expectConverged([a, b], minute(t))
+      },
+    )
+
+    it('SYNC-06.9 a move deleted on both devices raises no conflict, a live edit against a delete still does', async () => {
+      at(minute(1))
+      await a.budgets.moves.remove([first[0]!])
+      at(minute(2))
+      await b.budgets.moves.remove([first[0]!])
+      await b.budgets.moves.remove([first[1]!])
+      at(minute(3))
+      await a.budgets.moves.update(first[1]!, { note: 'edited' })
+      const reported: string[] = []
+      let t = 4
+      for (const device of [a, b, a, b]) {
+        at(minute(t++))
+        for (const c of (await device.sync()).conflicts)
+          reported.push(`${c.primaryKey}:${c.resolution}`)
+      }
+      expect(reported).not.toContain(`${first[0]}:latest-update-wins`)
+      expect(reported).toContain(`${first[1]}:delete-wins`)
+      await expectConverged([a, b], minute(t))
+    })
+
     it('PILE-08.9 a redone spread on a purchase nobody deleted survives the sync on both devices', async () => {
       at(minute(1))
       await b.budgets.moves.replaceSpread(sofa, food, spreadInputs(3, 10000))
