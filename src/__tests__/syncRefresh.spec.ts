@@ -87,7 +87,7 @@ describe('syncRefresh', () => {
     const budgets = await import('@/stores/budgets')
     vi.spyOn(budgets.useBudgetsStore(), 'loadIfAny').mockResolvedValue()
     const tags = useTagsStore()
-    tags.mergeUndo = { undo: { rows: [] }, text: 'Merged', key: 1 }
+    tags.mergeUndo = { undo: { rows: [], inserted: [] }, text: 'Merged', key: 1 }
 
     await readAgainAfterSync()
 
