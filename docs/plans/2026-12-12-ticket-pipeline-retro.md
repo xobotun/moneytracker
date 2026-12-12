@@ -118,7 +118,8 @@ Pavel asked for it on 2026-12-12: "take a distanced look at the job you've done.
   ```
 
 - **YouTrack:**
-  - A ticket's State is its column: Ready For Claude means ready to build; Ready For Human means Pavel must act or decide. Open it with a "Needed from you:" comment that stands alone.
+  - A ticket's State is its column: Ready For Claude means ready to build; Ready For Human means Pavel must act or decide.
+  - The question goes at the top of the description, as a "## ❓ Needed from you" section with the options and a recommendation. A comment alone is missed: the MCP posts under Pavel's own token, so every comment reads as his own note. Pavel, 2026-12-12, on MTKR-230: "I can't see the options anywhere." All 33 Ready For Human tickets were moved to the description format that day.
   - Cite a doc section as a link to its GitHub heading anchor.
   - File each leftover as its own Backlog ticket.
   - The YouTrack tools cannot create tags, delete issues or rewrite a long description byte-exactly; those need the REST API.
