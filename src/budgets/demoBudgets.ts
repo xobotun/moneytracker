@@ -48,7 +48,8 @@ function monthStart(today: string, back: number): string {
  * into the vacation fund. They start on the 1st of the month `monthsBack`
  * (3) months before `today`'s, so the demo transactions' 90 days show as
  * history (36 for the three-years measurement, YouTrack MTKR-186).
- * Returns how many budgets it made: none when "Demo Food" is there already. Throws when the demo transactions' tags are missing.
+ * Returns how many budgets it made: none when "Demo Food" is there already.
+ * Throws when the demo transactions' tags are missing.
  */
 export async function addDemoBudgets(
   repos: BudgetRepositories,
