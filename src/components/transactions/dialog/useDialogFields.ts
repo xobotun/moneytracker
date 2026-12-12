@@ -11,6 +11,10 @@ import type { TagKind, Transaction } from '@/db/types'
 import type { Side } from '@/money/split'
 import {
   createTag,
+  resetPriceCurrency,
+  setAccount,
+  setDescription,
+  setPriceCurrency,
   setTag,
   setTags,
   typeAmount,
@@ -23,7 +27,7 @@ import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import { startSplit } from '@/transactions/draftSplit'
 import type { Nearby } from '@/transactions/placeMatch'
 import type { ImportHints } from '@/views/useTransactionDialog'
-import { INPUT_IDS, type SaveBlock } from './inputIds'
+import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
 
 /** This opening's position as the fields show it: `useTransactionDialog`'s `position`, read. */
 export interface FieldsPosition {
@@ -162,7 +166,12 @@ interface SecondAmountField extends Committable {
  * `amountField`, `secondField`, `currencyField`, `splitField`, `whenField` and `overrideField` are
  * the layout's template refs (by those names), which `commit()` commits.
  */
-export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) => void) {
+export function useDialogFields(
+  props: DialogFieldsProps,
+  change: (edit: Edit) => void,
+  /** What the layout emits besides `change`: a field's pending text, and the Place field's locate. */
+  up: { pending: (inputId: string, pending: boolean) => void; locate: () => void },
+) {
   const kind = computed(() => props.draft.kind)
   const main = computed(() => mainSide(kind.value))
   const second = computed(() => other(main.value))
@@ -298,7 +307,147 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     overrideField.value?.commit()
   }
 
+  // --- the bindings both layouts repeat ------------------------------------------------------
+  // Each returns the props and listeners of one child as a `v-bind` object; what differs between
+  // the layouts (the variant, classes, `aria-describedby`, the ref) stays in the layout's template.
+
+  const pendingAt = (inputId: string) => ({
+    onPending: (pending: boolean) => up.pending(inputId, pending),
+  })
+  /** For the fields that report their own input ids (`SplitEditor`, `WhenField`). */
+  const onPendingIds = {
+    onPending: (inputId: string, pending: boolean) => up.pending(inputId, pending),
+  }
+
+  const amountBind = () => ({
+    'aria-label': amountLabel.value,
+    inputId: INPUT_IDS.amount,
+    modelValue: props.resolved.amount[main.value].value,
+    currency: props.resolved.currency[main.value],
+    sign: SIGNS[kind.value],
+    source: props.resolved.amount[main.value].source,
+    invalid: marked(INPUT_IDS.amount),
+    reason: reasonAt(INPUT_IDS.amount),
+    'onUpdate:modelValue': (amount: MoneyAmount | null) => typeOn(main.value, amount),
+    ...pendingAt(INPUT_IDS.amount),
+  })
+
+  const currencyBind = () => ({
+    inputId: INPUT_IDS.currency,
+    code: props.resolved.priceCurrency.value,
+    source: props.resolved.priceCurrency.source,
+    offer: props.resolved.priceCurrencyOffer,
+    invalid: marked(INPUT_IDS.currency),
+    onChoose: (code: string) => change((d) => setPriceCurrency(d, code)),
+    onReset: () => change(resetPriceCurrency),
+    ...pendingAt(INPUT_IDS.currency),
+  })
+
+  const accountBind = (side: Side) => {
+    const id = accountInputId(kind.value, side)
+    return {
+      modelValue: props.resolved.account[side].value,
+      inputId: id,
+      labelledby: `${id}-label`,
+      describedby: reasonId(id),
+      source: props.resolved.account[side].source,
+      exclude: excluded(side),
+      heldId: heldAccount(side),
+      invalid: marked(id),
+      'onUpdate:modelValue': (accountId: ShortId | null) =>
+        change((d) => setAccount(d, side, accountId as ShortId)),
+    }
+  }
+
+  /** An imported line's hint under its account: on the side that holds the account it is about. */
+  const accountHint = (side: Side) =>
+    props.hints?.account?.value === props.resolved.account[side].value
+      ? hintAt('account', props.resolved.account[side].source)
+      : null
+
+  const secondBind = () => ({
+    resolved: props.resolved,
+    invalid: marked(INPUT_IDS.secondAmount),
+    reason: reasonAt(INPUT_IDS.secondAmount),
+    onChange: change,
+    ...pendingAt(INPUT_IDS.secondAmount),
+  })
+
+  /** Merchant, Category and Journey: one tag each. */
+  const tagBind = (field: 'merchant' | 'category' | 'journey', placeholder: string) => ({
+    kind: field,
+    modelValue: props.resolved[field].value,
+    pending: props.draft.newTags,
+    source: props.resolved[field].source,
+    inputId: INPUT_IDS[field],
+    placeholder,
+    'onUpdate:modelValue': (id: ShortId | ShortId[] | null) => pickTag(field)(id),
+    onCreate: (name: string) => createIn(field, name),
+  })
+
+  const tagsBind = () => ({
+    kind: 'tag' as const,
+    multiple: true,
+    modelValue: props.draft.tags,
+    pending: props.draft.newTags,
+    inputId: INPUT_IDS.tags,
+    placeholder: '#tags',
+    'onUpdate:modelValue': (ids: ShortId | ShortId[] | null) =>
+      change((d) => setTags(d, ids as ShortId[])),
+    onCreate: createPlainTag,
+  })
+
+  const noteBind = () => ({
+    id: INPUT_IDS.note,
+    modelValue: props.draft.description,
+    placeholder: 'Description',
+    autocomplete: 'off',
+    'data-plain-enter': true,
+    fluid: true,
+    'onUpdate:modelValue': (text: string | undefined) =>
+      change((d) => setDescription(d, text ?? '')),
+  })
+
+  const splitBind = () => ({
+    guessed: guessedPart.value,
+    standIn: props.standIn,
+    draft: props.draft,
+    resolved: props.resolved,
+    block: props.block,
+    onChange: change,
+    ...onPendingIds,
+  })
+
+  /** `WhenField`'s two parts: the date and time, and the day it is accounted for. */
+  const whenBind = (part: 'when' | 'override') => ({
+    part,
+    draft: props.draft,
+    resolved: props.resolved,
+    ...(part === 'when' ? { stored: props.stored } : {}),
+    onChange: change,
+    ...onPendingIds,
+  })
+
+  const placeBind = () => ({
+    draft: props.draft,
+    resolved: props.resolved,
+    position: position.value,
+    onChange: change,
+    onLocate: () => up.locate(),
+  })
+
   return {
+    amountBind,
+    currencyBind,
+    accountBind,
+    accountHint,
+    secondBind,
+    tagBind,
+    tagsBind,
+    noteBind,
+    splitBind,
+    whenBind,
+    placeBind,
     kind,
     main,
     second,
