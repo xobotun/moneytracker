@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { asUuid } from '@/db/uuid'
 import type { AppliedRate, ExchangeRate } from '@/db/types'
 import type { RateProvider } from '../providers'
-import { isBetter, isFinal, resolveRate, type Resolution } from '../resolveRate'
+import { isBetter, isFinal, resolveAtLevel, type Resolution } from '../resolveRate'
 
 function provider(id: string, priority: number): RateProvider {
   return { id, priority, fetchDay: async () => [] }
@@ -46,6 +46,22 @@ function applied(fields: Partial<AppliedRate>): AppliedRate {
 }
 
 const D = '2026-10-20'
+
+/** The first provider level that answers wins (the loop `RateService` runs, without its refetching). */
+function resolveRate(
+  date: string,
+  from: string,
+  to: string,
+  rows: readonly ExchangeRate[],
+  providers: readonly RateProvider[],
+): Resolution | null {
+  const levels = [...new Set(providers.map((p) => p.priority))].sort((x, y) => x - y)
+  for (const level of levels) {
+    const found = resolveAtLevel(date, from, to, rows, providers, level)
+    if (found) return found
+  }
+  return null
+}
 
 describe('resolveRate', () => {
   it('takes a direct rate from the base', () => {

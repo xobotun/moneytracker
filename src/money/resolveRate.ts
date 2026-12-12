@@ -108,22 +108,6 @@ export function resolveAtLevel(
   return best
 }
 
-/** `from` → `to` on `date`: the answer of the first provider level that has one. */
-export function resolveRate(
-  date: string,
-  from: string,
-  to: string,
-  rows: readonly ExchangeRate[],
-  providers: readonly RateProvider[],
-): Resolution | null {
-  const levels = [...new Set(providers.map((p) => p.priority))].sort((x, y) => x - y)
-  for (const level of levels) {
-    const found = resolveAtLevel(date, from, to, rows, providers, level)
-    if (found) return found
-  }
-  return null
-}
-
 /**
  * Whether a stored row can no longer improve: a manual row, or a direct rate
  * from the top level that is either of its own day or for a day that has

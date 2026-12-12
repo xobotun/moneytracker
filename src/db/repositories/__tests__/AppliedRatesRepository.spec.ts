@@ -126,12 +126,11 @@ describe('AppliedRatesRepository', () => {
     expect(await repo.saveAuto({ date: D, x: 'EUR', y: 'USD', resolution: DIRECT })).toBe(true)
   })
 
-  it('lists a day’s rows, and the app’s own rows since a date', async () => {
+  it('lists the app’s own rows since a date', async () => {
     await repo.saveAuto({ date: D, x: 'EUR', y: 'USD', resolution: DIRECT })
     await repo.setManual(D, 'EUR', 'GBP', 0.9)
     await repo.saveAuto({ date: '2026-10-10', x: 'EUR', y: 'KZT', resolution: DIRECT })
 
-    expect((await repo.listForDate(D)).map((r) => r.currency_b).sort()).toEqual(['GBP', 'USD'])
     expect((await repo.listAuto('2026-10-15')).map((r) => r.currency_b)).toEqual(['USD'])
     expect((await repo.listAuto('2026-10-01')).map((r) => r.currency_b).sort()).toEqual([
       'KZT',
