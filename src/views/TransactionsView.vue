@@ -1143,16 +1143,21 @@ const isDev = import.meta.env.DEV
               aria-hidden="true"
               data-sentinel="newer"
             />
-            <!-- While a page above is read (MTKR-167); it goes in the render that adds the rows,
-                 which `loadNewer` holds in place. -->
-            <p
+            <!-- While a page above is read (MTKR-167): a pill floating under the pinned area, out of
+                 the flow (a zero-height sticky box; -mb-4 takes back the list's gap), so it moves
+                 no row. -->
+            <div
               v-if="list.loadingNewer.value"
-              role="status"
-              class="text-center text-sm text-gray-500 dark:text-gray-400"
-              data-loading-newer
+              class="sticky top-[var(--pinned-height,0px)] z-[6] -mb-4 h-0"
             >
-              Loading newer days…
-            </p>
+              <p
+                role="status"
+                class="absolute inset-x-0 top-2 mx-auto w-fit rounded-full border border-gray-200 bg-(--p-card-background) px-3 py-1 text-sm text-gray-500 shadow-sm dark:border-gray-700 dark:text-gray-400"
+                data-loading-newer
+              >
+                Loading newer days…
+              </p>
+            </div>
             <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
             <div
               v-if="laterSpan"
