@@ -1,38 +1,29 @@
 <script setup lang="ts">
-import { nextTick, reactive, watch } from 'vue'
+import { watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
-import { unparsedTextsAround } from '@/components/unparsedTexts'
-import type { ShortId } from '@/db/shortId'
 import type { TagKind } from '@/db/types'
 import { setIconClass } from '@/icons/sets'
 import type { Side } from '@/money/split'
 import { KIND_ICONS } from '@/tags/look'
-import {
-  ACCOUNT_SIDES,
-  resetPriceCurrency,
-  setAccount,
-  setDescription,
-  setPriceCurrency,
-  setTags,
-  type TransactionDraft,
-} from '@/transactions/draft'
+import { ACCOUNT_SIDES, type TransactionDraft } from '@/transactions/draft'
 import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CreateMerchantOffer from './CreateMerchantOffer.vue'
 import CurrencyField from './CurrencyField.vue'
-import EntryChips, { chipId, type ChipField } from './EntryChips.vue'
+import EntryChips from './EntryChips.vue'
+import PhoneRowLabel from './PhoneRowLabel.vue'
 import PlaceField from './PlaceField.vue'
 import SplitEditor from './SplitEditor.vue'
 import TagPicker from './TagPicker.vue'
 import WhenField from './WhenField.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
+import { usePhoneChips } from './usePhoneChips'
 import {
   ACCOUNT_LABELS,
   AUTO_NOTE_FIELD,
-  SIGNS,
   SPLIT_BUTTON,
   useDialogFields,
   type DialogFieldsProps,
@@ -51,7 +42,8 @@ import {
  * A tapped chip opens its field above the row, focused, and it stays open (Accounted for closes
  * on its Remove, the focus back on its chip; When holds the date and the time, `WhenField`);
  * `reveal(inputId)` opens the one a refused Save is about to focus (the second amount's dashed
- * Button turns into its field). The inputs keep the PC's ids (`INPUT_IDS`), so one focus map
+ * Button turns into its field). Which chips are open and how they open is `usePhoneChips`. The
+ * inputs keep the PC's ids (`INPUT_IDS`), so one focus map
  * serves both. The Place field (`PlaceField`) asks for the position through `locate`, and opens
  * by itself when nothing matched the position and places are nearby (UX9). In edit mode the Auto
  * note (what an import read, read-only) follows the chips when the row has one; an edit is not the
@@ -61,7 +53,7 @@ import {
  * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; a chip whose
  * field holds some, typed on the PC before a layout swap, opens), `commit()` commits typed text,
  * and `block` marks the input that keeps Save from writing, with the reason under it. What it
- * shares with the PC's layout is `useDialogFields`.
+ * shares with the PC's layout, the fields' bindings included, is `useDialogFields`.
  */
 const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{
@@ -73,12 +65,21 @@ const emit = defineEmits<{
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
 const {
+  amountBind,
+  currencyBind,
+  accountBind,
+  accountHint,
+  secondBind,
+  tagBind,
+  tagsBind,
+  noteBind,
+  splitBind,
+  whenBind,
+  placeBind,
   kind,
-  main,
   second,
   position,
   hintAt,
-  guessedPart,
   marked,
   reasonAt,
   reasonId,
@@ -86,13 +87,6 @@ const {
   secondField,
   currencyField,
   showSecond,
-  amountLabel,
-  typeOn,
-  heldAccount,
-  excluded,
-  createIn,
-  createPlainTag,
-  pickTag,
   merchantShown,
   openMerchant,
   autoNote,
@@ -101,7 +95,10 @@ const {
   whenField,
   overrideField,
   commit,
-} = useDialogFields(props, change)
+} = useDialogFields(props, change, {
+  pending: (inputId, pending) => emit('input-pending', inputId, pending),
+  locate: () => emit('locate'),
+})
 
 /** The account's name, read out for its line: "Account", "From account". */
 const accountLabel = (side: Side) =>
@@ -114,55 +111,7 @@ const sourceId = (inputId: string, source: string | null) =>
 const describedBy = (inputId: string, source: string | null) =>
   [reasonId(inputId), sourceId(inputId, source)].filter(Boolean).join(' ') || undefined
 
-// --- chips -------------------------------------------------------------------------------------
-
-/** The chips whose field is open, above the row. */
-const opened = reactive(new Set<ChipField>())
-/** The inputs in each chip's field; a tapped chip focuses the first (When: the date). */
-const CHIP_INPUTS: Record<ChipField, readonly string[]> = {
-  when: [INPUT_IDS.date, INPUT_IDS.time],
-  place: [INPUT_IDS.place],
-  journey: [INPUT_IDS.journey],
-  tags: [INPUT_IDS.tags],
-  note: [INPUT_IDS.note],
-  override: [INPUT_IDS.override],
-}
-
-// A field that holds text the dialog kept (typed on the PC, before the layouts swapped) shows it.
-const unparsed = unparsedTextsAround()
-for (const field of Object.keys(CHIP_INPUTS) as ChipField[]) {
-  if (CHIP_INPUTS[field].some((id) => unparsed.has(id))) opened.add(field)
-}
-
-async function openChip(field: ChipField): Promise<void> {
-  opened.add(field)
-  await nextTick()
-  document.getElementById(CHIP_INPUTS[field][0]!)?.focus()
-}
-
-/** Remove took the day away: its field closes, and the focus goes back to its chip. */
-async function closeOverride(): Promise<void> {
-  opened.delete('override')
-  await nextTick()
-  document.getElementById(chipId('override'))?.focus()
-}
-
-/**
- * Shows the input a refused Save is about to focus: the second amount's dashed Button turns into
- * the field (F4); a field behind a chip opens the chip.
- */
-async function reveal(inputId: string): Promise<void> {
-  if (inputId === INPUT_IDS.secondAmount) {
-    await secondField.value[0]?.open()
-    return
-  }
-  const field = (Object.keys(CHIP_INPUTS) as ChipField[]).find((f) =>
-    CHIP_INPUTS[f].includes(inputId),
-  )
-  if (field === undefined || opened.has(field)) return
-  opened.add(field)
-  await nextTick()
-}
+const { opened, openChip, closeOverride, reveal } = usePhoneChips(secondField)
 
 // UX9: at a place the app does not know, with places nearby, the Place field opens by itself —
 // below Category, so nothing the user types in moves, and without the focus (the amount keeps it).
@@ -188,44 +137,18 @@ const ROW_LABEL = 'flex justify-center pt-2.5 text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
 /** A derived value's source, said under it (as the account line's "· last used"). */
 const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
-/** An imported line's hint under its account: on the side that holds the account it is about. */
-const accountHint = (side: Side) =>
-  props.hints?.account?.value === props.resolved.account[side].value
-    ? hintAt('account', props.resolved.account[side].source)
-    : null
 </script>
 
 <template>
   <div class="flex flex-col gap-3">
     <!-- The amount and its currency (a transfer's amounts are in their accounts' currencies). -->
     <div class="flex min-w-0 items-start gap-2">
-      <AmountInput
-        ref="amountField"
-        class="flex-1"
-        big
-        :aria-label="amountLabel"
-        :input-id="INPUT_IDS.amount"
-        :model-value="resolved.amount[main].value"
-        :currency="resolved.currency[main]"
-        :sign="SIGNS[kind]"
-        :source="resolved.amount[main].source"
-        :invalid="marked(INPUT_IDS.amount)"
-        :reason="reasonAt(INPUT_IDS.amount)"
-        @update:model-value="typeOn(main, $event)"
-        @pending="emit('input-pending', INPUT_IDS.amount, $event)"
-      />
+      <AmountInput ref="amountField" class="flex-1" big v-bind="amountBind()" />
       <CurrencyField
         v-if="resolved.priceSide !== null"
         ref="currencyField"
         class="pt-1.5"
-        :input-id="INPUT_IDS.currency"
-        :code="resolved.priceCurrency.value"
-        :source="resolved.priceCurrency.source"
-        :offer="resolved.priceCurrencyOffer"
-        :invalid="marked(INPUT_IDS.currency)"
-        @choose="(code) => change((d) => setPriceCurrency(d, code))"
-        @reset="change(resetPriceCurrency)"
-        @pending="emit('input-pending', INPUT_IDS.currency, $event)"
+        v-bind="currencyBind()"
       />
     </div>
     <small v-if="hintAt('amount')" data-hint="amount" :class="SOURCE">{{ hintAt('amount') }}</small>
@@ -243,19 +166,7 @@ const accountHint = (side: Side) =>
         >
         <div class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
           <div class="flex min-w-0 flex-1 flex-col gap-1">
-            <AccountPicker
-              variant="line"
-              :prefix="side"
-              :model-value="resolved.account[side].value"
-              :input-id="accountInputId(kind, side)"
-              :labelledby="`${accountInputId(kind, side)}-label`"
-              :describedby="reasonId(accountInputId(kind, side))"
-              :source="resolved.account[side].source"
-              :exclude="excluded(side)"
-              :held-id="heldAccount(side)"
-              :invalid="marked(accountInputId(kind, side))"
-              @update:model-value="(id) => change((d) => setAccount(d, side, id))"
-            />
+            <AccountPicker variant="line" :prefix="side" v-bind="accountBind(side)" />
             <small v-if="accountHint(side)" data-hint="account" :class="SOURCE">{{
               accountHint(side)
             }}</small>
@@ -270,32 +181,17 @@ const accountHint = (side: Side) =>
             v-if="showSecond && side === second"
             ref="secondField"
             variant="line"
-            :resolved="resolved"
-            :invalid="marked(INPUT_IDS.secondAmount)"
-            :reason="reasonAt(INPUT_IDS.secondAmount)"
-            @change="change"
-            @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
+            v-bind="secondBind()"
           />
         </div>
       </template>
 
       <template v-if="merchantShown">
-        <label :for="INPUT_IDS.merchant" :class="ROW_LABEL"
-          ><span :class="kindIcon('merchant')" aria-hidden="true" /><span class="sr-only"
-            >Merchant</span
-          ></label
-        >
+        <PhoneRowLabel :for="INPUT_IDS.merchant" :icon="kindIcon('merchant')" name="Merchant" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <TagPicker
-            kind="merchant"
-            :model-value="resolved.merchant.value"
-            :pending="draft.newTags"
-            :source="resolved.merchant.source"
-            :input-id="INPUT_IDS.merchant"
+            v-bind="tagBind('merchant', 'Merchant')"
             :describedby="describedBy(INPUT_IDS.merchant, resolved.merchant.source)"
-            placeholder="Merchant"
-            @update:model-value="pickTag('merchant')($event)"
-            @create="createIn('merchant', $event)"
           />
           <small
             v-if="resolved.merchant.source"
@@ -330,24 +226,10 @@ const accountHint = (side: Side) =>
         />
       </div>
 
-      <label :for="INPUT_IDS.category" :class="ROW_LABEL"
-        ><span :class="kindIcon('category')" aria-hidden="true" /><span class="sr-only"
-          >Category</span
-        ></label
-      >
+      <PhoneRowLabel :for="INPUT_IDS.category" :icon="kindIcon('category')" name="Category" />
       <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
       <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
-        <SplitEditor
-          :guessed="guessedPart"
-          :stand-in="standIn"
-          ref="splitField"
-          variant="line"
-          :draft="draft"
-          :resolved="resolved"
-          :block="block"
-          @change="change"
-          @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
-        />
+        <SplitEditor ref="splitField" variant="line" v-bind="splitBind()" />
         <small v-if="hintAt('category')" data-hint="category" :class="SOURCE">{{
           hintAt('category')
         }}</small>
@@ -356,16 +238,9 @@ const accountHint = (side: Side) =>
         <div class="flex min-w-0 items-start gap-1">
           <TagPicker
             class="flex-1"
-            kind="category"
-            :model-value="resolved.category.value"
-            :pending="draft.newTags"
-            :source="resolved.category.source"
-            :input-id="INPUT_IDS.category"
+            v-bind="tagBind('category', 'Category')"
             :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
             :invalid="marked(INPUT_IDS.category)"
-            placeholder="Category"
-            @update:model-value="pickTag('category')($event)"
-            @create="createIn('category', $event)"
           />
           <Button v-bind="SPLIT_BUTTON" @click="split" />
         </div>
@@ -391,52 +266,19 @@ const accountHint = (side: Side) =>
 
       <!-- The fields opened from their chips, in the chips' order. -->
       <template v-if="opened.has('when')">
-        <label :for="INPUT_IDS.date" :class="ROW_LABEL"
-          ><span class="pi pi-clock" aria-hidden="true" /><span class="sr-only">When</span></label
-        >
-        <WhenField
-          ref="whenField"
-          variant="line"
-          part="when"
-          :draft="draft"
-          :resolved="resolved"
-          :stored="stored"
-          @change="change"
-          @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
-        />
+        <PhoneRowLabel :for="INPUT_IDS.date" icon="pi pi-clock" name="When" />
+        <WhenField ref="whenField" variant="line" v-bind="whenBind('when')" />
       </template>
       <template v-if="opened.has('place')">
-        <label :for="INPUT_IDS.place" :class="ROW_LABEL"
-          ><span :class="kindIcon('location')" aria-hidden="true" /><span class="sr-only"
-            >Place</span
-          ></label
-        >
-        <PlaceField
-          variant="line"
-          :draft="draft"
-          :resolved="resolved"
-          :position="position"
-          @change="change"
-          @locate="emit('locate')"
-        />
+        <PhoneRowLabel :for="INPUT_IDS.place" :icon="kindIcon('location')" name="Place" />
+        <PlaceField variant="line" v-bind="placeBind()" />
       </template>
       <template v-if="opened.has('journey') && kind !== 'transfer'">
-        <label :for="INPUT_IDS.journey" :class="ROW_LABEL"
-          ><span :class="kindIcon('journey')" aria-hidden="true" /><span class="sr-only"
-            >Journey</span
-          ></label
-        >
+        <PhoneRowLabel :for="INPUT_IDS.journey" :icon="kindIcon('journey')" name="Journey" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <TagPicker
-            kind="journey"
-            :model-value="resolved.journey.value"
-            :pending="draft.newTags"
-            :source="resolved.journey.source"
-            :input-id="INPUT_IDS.journey"
+            v-bind="tagBind('journey', 'Journey')"
             :describedby="sourceId(INPUT_IDS.journey, resolved.journey.source)"
-            placeholder="Journey"
-            @update:model-value="pickTag('journey')($event)"
-            @create="createIn('journey', $event)"
           />
           <small
             v-if="resolved.journey.source"
@@ -447,52 +289,19 @@ const accountHint = (side: Side) =>
         </div>
       </template>
       <template v-if="opened.has('tags')">
-        <label :for="INPUT_IDS.tags" :class="ROW_LABEL"
-          ><span :class="kindIcon('tag')" aria-hidden="true" /><span class="sr-only"
-            >Tags</span
-          ></label
-        >
-        <TagPicker
-          kind="tag"
-          multiple
-          :model-value="draft.tags"
-          :pending="draft.newTags"
-          :input-id="INPUT_IDS.tags"
-          placeholder="#tags"
-          @update:model-value="(ids) => change((d) => setTags(d, ids as ShortId[]))"
-          @create="createPlainTag"
-        />
+        <PhoneRowLabel :for="INPUT_IDS.tags" :icon="kindIcon('tag')" name="Tags" />
+        <TagPicker v-bind="tagsBind()" />
       </template>
       <template v-if="opened.has('note')">
-        <label :for="INPUT_IDS.note" :class="ROW_LABEL"
-          ><span class="pi pi-align-left" aria-hidden="true" /><span class="sr-only"
-            >Note</span
-          ></label
-        >
-        <InputText
-          :id="INPUT_IDS.note"
-          :model-value="draft.description"
-          placeholder="Description"
-          autocomplete="off"
-          data-plain-enter
-          fluid
-          @update:model-value="(text) => change((d) => setDescription(d, text ?? ''))"
-        />
+        <PhoneRowLabel :for="INPUT_IDS.note" icon="pi pi-align-left" name="Note" />
+        <InputText v-bind="noteBind()" />
       </template>
       <template v-if="opened.has('override')">
-        <label :for="INPUT_IDS.override" :class="ROW_LABEL"
-          ><span class="pi pi-calendar" aria-hidden="true" /><span class="sr-only"
-            >Accounted for</span
-          ></label
-        >
+        <PhoneRowLabel :for="INPUT_IDS.override" icon="pi pi-calendar" name="Accounted for" />
         <WhenField
           ref="overrideField"
           variant="line"
-          part="override"
-          :draft="draft"
-          :resolved="resolved"
-          @change="change"
-          @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+          v-bind="whenBind('override')"
           @remove-override="closeOverride"
         />
       </template>
