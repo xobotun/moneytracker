@@ -80,14 +80,6 @@ export class AppliedRatesRepository {
     return rows.length === 0 ? null : rowToAppliedRate(rows[0]!)
   }
 
-  async listForDate(date: string): Promise<AppliedRate[]> {
-    const rows = await this.db.exec<AppliedRateRow>(
-      'SELECT * FROM applied_rates WHERE date = ? AND deleted_at_utc IS NULL ORDER BY currency_a, currency_b',
-      [date],
-    )
-    return rows.map(rowToAppliedRate)
-  }
-
   /**
    * Each pair's newest live row that has a rate, dated `date` or earlier: the
    * rates to show on `date` while it has none of its own (yet).

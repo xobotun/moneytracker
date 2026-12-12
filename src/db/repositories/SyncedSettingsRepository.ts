@@ -1,7 +1,7 @@
 import type { Database } from '../Database'
 import type { SyncedSettingKey } from '../SyncedSettingKey'
 import { nameBasedId } from '../uuid'
-import { EPOCH_UTC } from '../../sync/types'
+import { EPOCH_UTC } from '../epoch'
 
 type Row = { value: string; updated_at_utc: string }
 
