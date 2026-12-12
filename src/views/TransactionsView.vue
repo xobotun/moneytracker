@@ -1076,9 +1076,11 @@ const isDev = import.meta.env.DEV
         <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
 
         <!-- Also while a new list loads after an empty one (Clear filters): the
-             old emptiness says nothing about the new list. -->
+             old emptiness says nothing about the new list. While a filter or search is
+             still on, "Nothing matches" stays up through the reload, so typing on does
+             not flicker. -->
         <p
-          v-if="!ready || (isEmpty && list.loading.value)"
+          v-if="!ready || (isEmpty && list.loading.value && !filtering)"
           role="status"
           class="text-gray-500 dark:text-gray-400"
         >

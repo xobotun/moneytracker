@@ -2413,6 +2413,34 @@ describe('TransactionsView', () => {
     expect(pageText()).not.toContain('Loading transactions…')
   })
 
+  it('TXLIST-01.9 keeps "Nothing matches" on screen while a search that matches nothing is typed on and its list loads', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await mountView('?q=nowhere')
+    expect(pageText()).toContain('Nothing matches')
+
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+    transactionsRepo.listPage = async (q) => {
+      await held
+      return listPage(q)
+    }
+    const box = document.querySelector<HTMLInputElement>('input[type=search]')!
+    box.value = 'nowhere2'
+    box.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    expect(query()).toEqual({ q: 'nowhere2' })
+    expect(pageText()).toContain('Nothing matches')
+    expect(pageText()).not.toContain('Loading transactions…')
+
+    release()
+    await settle()
+    expect(pageText()).toContain('Nothing matches')
+  })
+
   it('shows a load error without claiming there are no transactions', async () => {
     accountsRepo.list = () => Promise.reject(new Error('disk I/O error'))
     await mountView()
