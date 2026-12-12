@@ -128,4 +128,12 @@ describe('zoneNote', () => {
       'London time (UTC)',
     )
   })
+
+  it('TZ-03.1 names a moment written with Z as UTC', () => {
+    expect(zoneNote(localMoment('2026-01-27T01:05:00.000Z', 'Europe/London'))).toBe(
+      'London time (UTC)',
+    )
+    // A fixed offset is its own name, whatever the moment is written with.
+    expect(zoneNote(localMoment('2026-01-27T01:05:00.000Z', 'Etc/GMT-3'))).toBe('UTC+3 time')
+  })
 })

@@ -172,6 +172,17 @@ describe('heldPickerOption', () => {
     expect(label('new-Lolita')).toBe('Lolita')
     expect(label('missing')).toBeUndefined()
   })
+
+  it('TXN-12.5 holds a deleted tag by its name, marked "(deleted)", keeping its own name for the chip', () => {
+    const tags = [
+      tag('food', { name: 'Food' }),
+      tag('gone', { name: 'Groceries', parent_id: asShortId('food'), deleted_at_utc: ARCHIVED }),
+    ]
+    const held = heldPickerOption(asShortId('gone'), tags, [])
+    // Marked with the tag's own name: a deleted tag is no longer offered under its path.
+    expect(held?.label).toBe('Groceries (deleted)')
+    expect(held?.name).toBe('Groceries')
+  })
 })
 
 describe('KIND_NOUNS', () => {

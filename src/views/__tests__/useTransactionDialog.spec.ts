@@ -833,4 +833,24 @@ describe('useTransactionDialog', () => {
     expect(await transactionsRepo.findById(id)).toBeNull()
     expect(useTransactionsStore().revision).toBe(2)
   })
+
+  it('TXN-13.9 a failed delete says why, keeps the row and the draft, and a second press tries again', async () => {
+    await openNew()
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(eur(1250))
+    const id = await dialog.save()
+    target.value = { mode: 'edit', id }
+    await vi.waitFor(() => expect(dialog.stored.value?.id).toBe(id))
+    vi.spyOn(transactionsRepo, 'softDelete').mockRejectedValueOnce(new Error('disk full'))
+
+    await expect(dialog.remove()).rejects.toThrow('disk full')
+    expect(dialog.saveError.value).toBe('Could not delete. disk full')
+    expect(await transactionsRepo.findById(id)).not.toBeNull()
+    expect(dialog.draft.value?.mode).toBe('edit')
+
+    // The failed press is over: the next one deletes, and the reason goes.
+    expect(await dialog.remove()).toBe(id)
+    expect(dialog.saveError.value).toBeNull()
+    expect(await transactionsRepo.findById(id)).toBeNull()
+  })
 })

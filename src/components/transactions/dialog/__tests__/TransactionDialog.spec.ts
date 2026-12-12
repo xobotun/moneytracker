@@ -1248,6 +1248,48 @@ describe('TransactionDialog on the PC', () => {
     expect(alert()).toBeNull()
   })
 
+  it("TXN-11.13 switching the kind of a saved transaction takes the refused write's reason away", async () => {
+    const saved = await savedRow(
+      localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      null,
+    )
+    // The page keeps a saved row's address when its kind switches (the kind is only news), so
+    // the target stays: this host does not rewrite it, as the suite's own host does for a new one.
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+    wrapper = mount(
+      defineComponent({
+        setup: () => () =>
+          h(TransactionDialog, {
+            target: target.value,
+            listAccountId: null,
+            refusal: null,
+            onKind: (kind: TransactionKind) => events.kind.push(kind),
+          }),
+      }),
+      {
+        attachTo: document.body,
+        global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+      },
+    )
+    await open({ mode: 'edit', id: saved.id })
+    vi.spyOn(transactionsRepo, 'update').mockRejectedValueOnce(new Error('disk full'))
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '13,00')
+    button('Save').click()
+    await settle()
+    const alert = () => dialogEl().querySelector('[role=alert]')
+    expect(alert()?.textContent).toContain('Could not save. disk full')
+
+    button('Income').click()
+    await settle()
+    expect(events.kind).toEqual(['income'])
+    expect(alert()).toBeNull()
+    // Still the same saved row, with what was typed.
+    expect(input('transaction-amount').value).toBe('13,00')
+    expect(dialogEl().textContent).toContain('Edit income')
+  })
+
   it('Escape with typed input asks before closing', async () => {
     await openNew()
     await typeInto('transaction-amount', '12,50')
@@ -2518,6 +2560,63 @@ describe('TransactionDialog on the PC', () => {
       expect(useLayoutStore().onJourney).toBe(false)
       expect(offerText()).toContain('Could not join Lisbon on this device. disk full')
       expect(input('transaction-journey').value).toBe('')
+    })
+
+    it.each([
+      ['Join', 'Join Lisbon on this device'],
+      ['Not now', 'Not now'],
+    ])('TXN-09.8 %s gives the focus back to the amount on the PC', async (_, label) => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await focus('transaction-category')
+      expect(activeId()).toBe('transaction-category')
+      button(label).click()
+      await settle()
+      expect(offer()).toBeNull()
+      expect(activeId()).toBe('transaction-amount')
+    })
+
+    it('TXN-09.8 Join and Not now leave the focus alone on the phone, where it would raise the keyboard', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      // A phone-wide window: the dialog reads it as it is set up, so it is mounted again.
+      wrapper?.unmount()
+      document.body.innerHTML = ''
+      vi.stubGlobal(
+        'matchMedia',
+        (query: string) =>
+          ({
+            matches: query === '(max-width: 767.98px)',
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList,
+      )
+      target.value = null
+      wrapper = mount(
+        defineComponent({
+          setup: () => () =>
+            h(TransactionDialog, {
+              target: target.value,
+              listAccountId: null,
+              refusal: null,
+              onClose: () => events.close++,
+            }),
+        }),
+        {
+          attachTo: document.body,
+          global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+        },
+      )
+      target.value = { mode: 'new', kind: 'expense' }
+      await vi.waitFor(() => expect(offer()).not.toBeNull())
+      await settle()
+      // The focus is elsewhere (on no field): a press of either Button leaves it so.
+      ;(document.activeElement as HTMLElement).blur()
+      expect(document.activeElement).toBe(document.body)
+      button('Not now').click()
+      await settle()
+      expect(offer()).toBeNull()
+      expect(document.activeElement).toBe(document.body)
     })
 
     it('not on transfers', async () => {
