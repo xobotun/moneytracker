@@ -7,6 +7,7 @@ import {
   formatTimeOfDay,
   formatMoment,
   pickerDateFormat,
+  pickerLocale,
   setDateTimeDisplay,
   deviceZone,
 } from '../date'
@@ -179,6 +180,19 @@ describe('date and time preferences', () => {
     expect(pickerDateFormat()).toBe('dd M yy')
     show('month-first')
     expect(pickerDateFormat()).toBe('M dd, yy')
+  })
+
+  it("CONF-03.6 gives the date pickers the locale's month and weekday names", () => {
+    const de = pickerLocale('de-DE')
+    expect(de.monthNames[9]).toBe('Oktober')
+    expect(de.monthNamesShort[2]).toMatch(/^Mär/)
+    expect(de.dayNames[1]).toBe('Montag')
+    expect(de.dayNamesShort[1]).toMatch(/^Mo\.?$/)
+    expect(de.monthNames).toHaveLength(12)
+    expect(de.dayNames).toHaveLength(7)
+    // Sunday first, as PrimeVue indexes the days.
+    expect(pickerLocale('en-GB').dayNames[0]).toBe('Sunday')
+    expect(pickerLocale('en-GB').monthNames[0]).toBe('January')
   })
 })
 

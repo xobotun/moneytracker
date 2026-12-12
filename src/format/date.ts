@@ -44,6 +44,34 @@ export function pickerDateFormat(display: DateTimeDisplay = current.value): stri
   return 'yy-mm-dd'
 }
 
+/**
+ * The names PrimeVue's DatePicker shows (month names for `M` and `MM` in its date format, the
+ * weekday header), from the browser's locale (or `locale`) instead of PrimeVue's English.
+ * Days are indexed from Sunday, as PrimeVue does.
+ */
+export function pickerLocale(locale?: string): {
+  dayNames: string[]
+  dayNamesShort: string[]
+  dayNamesMin: string[]
+  monthNames: string[]
+  monthNamesShort: string[]
+} {
+  const names = (options: Intl.DateTimeFormatOptions, count: number, day: (i: number) => Date) =>
+    Array.from({ length: count }, (_, i) =>
+      dateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(day(i)),
+    )
+  // 2026-01-04 is a Sunday.
+  const weekday = (i: number) => new Date(Date.UTC(2026, 0, 4 + i))
+  const month = (i: number) => new Date(Date.UTC(2026, i, 1))
+  return {
+    dayNames: names({ weekday: 'long' }, 7, weekday),
+    dayNamesShort: names({ weekday: 'short' }, 7, weekday),
+    dayNamesMin: names({ weekday: 'narrow' }, 7, weekday),
+    monthNames: names({ month: 'long' }, 12, month),
+    monthNamesShort: names({ month: 'short' }, 12, month),
+  }
+}
+
 const formats = new Map<string, Intl.DateTimeFormat>()
 
 /**
