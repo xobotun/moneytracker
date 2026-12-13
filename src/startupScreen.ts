@@ -16,7 +16,7 @@ export function showStartupError(
     'max-width: 32rem; margin: 4rem auto; padding: 0 1rem; font-family: system-ui, sans-serif;'
 
   const title = document.createElement('h1')
-  title.textContent = "Money Tracker couldn't start"
+  title.textContent = "Moneytracker couldn't start"
   title.style.cssText = 'font-size: 1.25rem; margin-bottom: 0.5rem;'
 
   const hint = document.createElement('p')
