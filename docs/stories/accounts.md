@@ -151,6 +151,12 @@ Where: the Accounts page, reorder mode (phone and PC)
 - **ACCT-05.8** (sync) An account whose group was deleted on another device shows with the accounts in no group.
   Example: the laptop deletes the group "Travel" while the phone, offline, moves N26 into Travel; after both sync, N26 shows below the groups.
   Source: TASKS Done "Accounts UI" ("An account pointing at a deleted group (sync race) shows with the ungrouped ones").
+- **ACCT-05.9** (screen) Each group's header has a chevron button, "Collapse Cards" / "Expand Cards", that folds the group's accounts away and back; a folded group keeps its header with its total. The fold is remembered on this device, across reloads, and is not synced. Reorder mode shows every group open.
+  Example: the user folds "Cards": only its header and total stay; after a reload it is still folded; "Reorder & group" shows its accounts again, and "Done" folds it back.
+  Source: MTKR-285 (Pavel, 2026-12-13: "Still, add collapsibility."); Claude's call: remembered per device, the total stays.
+- **ACCT-05.10** (screen) The button that turns reorder mode on is named "Reorder & group", as grouping is done there (ACCT-05.1).
+  Example: the page's action reads "Reorder & group"; while on, it reads "Done".
+  Source: MTKR-285 (Pavel, 2026-12-13: "rename \"Reorder\" into \"Reorder & group\", maybe?").
 
 ## ACCT-06 Put away an account I no longer use
 The user archives a closed card or a finished deposit so it stops cluttering the page and the totals, without losing its history.
@@ -324,6 +330,9 @@ Where: the Accounts page, "Show by currency" (phone and PC)
 - **ACCT-12.6** (screen) Archived accounts are left out of "Show by currency" and of its totals.
   Example: with "Old card" (40.00 €, EUR) archived, the EUR group neither lists it nor counts its 40.00 €.
   Source: TASKS Done "Hide amounts and Show by currency" (silent); transactions-list-design §14 (The Balances setting names the archived and "Show by currency" totals apart). App today (2026-12-10): archived accounts are left out of "Show by currency" and of its totals, `src/stores/accounts.ts:56`; `src/components/accounts/byCurrency.ts:42`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/stores/accounts.ts:56`; `src/components/accounts/byCurrency.ts:42`.
+- **ACCT-12.7** (screen) In "Show by currency", each currency block has the same chevron button ("Collapse EUR" / "Expand EUR"): a folded block keeps its header and total and hides its cash and bank lists; the fold is remembered on this device like a group's (ACCT-05.9).
+  Example: the user folds the EUR block: "Cash" and "Bank" in EUR disappear and the EUR total stays; USD is unchanged.
+  Source: MTKR-285 (Pavel, 2026-12-13: collapsible "when with the by-currency grouping").
 
 ## ACCT-13 Check that the balances are right
 The user wants to trust the balances shown, and to have them rebuilt when something looks off.

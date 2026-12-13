@@ -332,6 +332,15 @@ function onGripDown(event: PointerEvent, item: Dragged) {
   if (element) pointerDrag.start(event, element, () => (dragged.value = item))
 }
 
+// A failed save puts the old state back (the store reverts), so there is nothing more to show.
+const foldGroup = (id: string) => void layout.toggleAccountBlock(id).catch(() => {})
+
+/** A group folded by the user; reorder mode shows every group open, whatever was folded. */
+const isCollapsed = (section: AccountSection) =>
+  !reordering.value &&
+  section.grouping !== null &&
+  layout.collapsedAccountBlocks.includes(section.grouping.id)
+
 const dropHighlight = (key: string) =>
   dropKey.value === key ? 'border-(--p-primary-color)' : 'border-gray-200 dark:border-gray-700'
 
@@ -362,11 +371,12 @@ function tintStyle(grouping: AccountGrouping) {
           />
           <Button
             v-if="!isEmpty && !byCurrency"
-            :label="reordering ? 'Done' : 'Reorder'"
+            :label="reordering ? 'Done' : 'Reorder & group'"
             :icon="reordering ? 'pi pi-check' : 'pi pi-sort-alt'"
             severity="secondary"
             outlined
             size="small"
+            :aria-label="reordering ? 'Done' : 'Reorder and group accounts'"
             @click="reordering = !reordering"
           />
           <Button
@@ -476,6 +486,19 @@ function tintStyle(grouping: AccountGrouping) {
               >
                 <span class="pi pi-bars" />
               </span>
+              <Button
+                v-if="!reordering"
+                type="button"
+                :icon="isCollapsed(section) ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
+                severity="secondary"
+                text
+                rounded
+                :aria-label="`${isCollapsed(section) ? 'Expand' : 'Collapse'} ${section.grouping.name}`"
+                :aria-expanded="!isCollapsed(section)"
+                :aria-controls="`group-accounts-${section.grouping.id}`"
+                :data-collapse-group="section.grouping.id"
+                @click="foldGroup(section.grouping.id)"
+              />
               <IconBadge
                 :icon="section.grouping.icon"
                 :colour="section.grouping.colour"
@@ -523,6 +546,8 @@ function tintStyle(grouping: AccountGrouping) {
             </div>
 
             <TransitionGroup
+              v-if="!isCollapsed(section)"
+              :id="section.grouping ? `group-accounts-${section.grouping.id}` : undefined"
               tag="ul"
               move-class="transition-transform duration-200"
               class="flex flex-col gap-2"
@@ -633,7 +658,9 @@ function tintStyle(grouping: AccountGrouping) {
             <!-- Empty group (or, while reordering, the empty no-group area): a drop target. -->
             <p
               v-if="
-                section.accounts.length === 0 && (section.grouping || store.groupings.length > 0)
+                section.accounts.length === 0 &&
+                (section.grouping || store.groupings.length > 0) &&
+                !isCollapsed(section)
               "
               class="rounded-lg border-2 border-dashed px-3 py-3 text-center text-sm text-gray-500 dark:text-gray-400"
               :class="dropHighlight(`empty:${sectionKey(section)}`)"

@@ -19,6 +19,7 @@ import {
   isBudgetsPageView,
   isBudgetThresholds,
   isBoolean,
+  isStringArray,
   isBoundStyle,
   isGroupNeighbours,
   isCollapseMode,
@@ -138,6 +139,8 @@ export const useLayoutStore = defineStore('layout', () => {
   /** The transaction dialog's per-device memory (keys `transactions.*`). */
   const amountKeyboard = ref<AmountKeyboard>('number-pad')
   const lastAccounts = ref<LastAccounts>({ from: null, to: null })
+  /** Accounts-page blocks folded on this device (see LayoutKeys.collapsedAccountBlocks). */
+  const collapsedAccountBlocks = ref<string[]>([])
   const onJourney = ref(false)
   const offeredJourneys = ref<ShortId[]>([])
   /** Settings → Budgets (keys `budgets.*`): how gauges are drawn and where they turn amber. */
@@ -174,6 +177,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.groupNeighbours, groupNeighbours, isGroupNeighbours),
       hydrateRef(LayoutKeys.amountKeyboard, amountKeyboard, isAmountKeyboard),
       hydrateRef(LayoutKeys.lastAccounts, lastAccounts, isLastAccounts),
+      hydrateRef(LayoutKeys.collapsedAccountBlocks, collapsedAccountBlocks, isStringArray),
       hydrateRef(LayoutKeys.onJourney, onJourney, isBoolean),
       hydrateRef(LayoutKeys.offeredJourneys, offeredJourneys, isShortIdArray),
       hydrateRef(LayoutKeys.budgetListGauge, budgetListGauge, isBudgetGaugeLook),
@@ -228,6 +232,18 @@ export const useLayoutStore = defineStore('layout', () => {
       from: sides.from ?? lastAccounts.value.from,
       to: sides.to ?? lastAccounts.value.to,
     })
+  }
+
+  /** Folds or unfolds one Accounts-page block; saved at once, put back if saving fails. */
+  async function toggleAccountBlock(blockKey: string): Promise<void> {
+    const open = collapsedAccountBlocks.value.includes(blockKey)
+    await persistOptimistic(
+      LayoutKeys.collapsedAccountBlocks,
+      collapsedAccountBlocks,
+      open
+        ? collapsedAccountBlocks.value.filter((key) => key !== blockKey)
+        : [...collapsedAccountBlocks.value, blockKey],
+    )
   }
 
   async function setOnJourney(on: boolean): Promise<void> {
@@ -330,6 +346,7 @@ export const useLayoutStore = defineStore('layout', () => {
     groupNeighbours,
     amountKeyboard,
     lastAccounts,
+    collapsedAccountBlocks,
     onJourney,
     offeredJourneys,
     budgetListGauge,
@@ -356,6 +373,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setGroupNeighbours,
     setAmountKeyboard,
     rememberAccounts,
+    toggleAccountBlock,
     setOnJourney,
     markJourneyOffered,
     setBudgetListGauge,

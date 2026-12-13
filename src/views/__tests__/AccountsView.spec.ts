@@ -43,7 +43,10 @@ let transactionsRepo: TransactionsRepository
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
 let correctionsRepo: BalanceCorrectionsRepository
+// The layout store saves a fold here; its test only reads the store's own state back.
+const settingsRepo = { get: async () => null, set: async () => {} }
 vi.mock('@/db/init', () => ({
+  getSettingsRepository: () => settingsRepo,
   getBalanceCorrectionsRepository: () => correctionsRepo,
   getAccountsRepository: () => accountsRepo,
   getAppliedRatesRepository: () => appliedRepo,
@@ -478,7 +481,7 @@ describe('AccountsView', () => {
     await seed('C')
     const w = await mountView()
 
-    buttonByText('Reorder').click()
+    buttonByText('Reorder & group').click()
     await settle()
     expect(w.find('[aria-label="Move A up"]').attributes('disabled')).toBeDefined()
 
@@ -633,7 +636,7 @@ describe('AccountsView', () => {
       await seed('Cash')
       const w = await mountView()
       expect(w.text()).not.toContain('Add group')
-      buttonByText('Reorder').click()
+      buttonByText('Reorder & group').click()
       await settle()
       expect(buttonByText('Add group')).toBeTruthy()
       expect(w.text()).not.toContain('Add account')
@@ -643,7 +646,7 @@ describe('AccountsView', () => {
       await seed('Cash')
       await seed('Card')
       const w = await mountView()
-      buttonByText('Reorder').click()
+      buttonByText('Reorder & group').click()
       await settle()
       await addGroup('Trip')
       expect(layout(w)).toEqual({ Trip: [], 'Accounts in no group': ['Cash', 'Card'] })
@@ -684,7 +687,7 @@ describe('AccountsView', () => {
       await groupingsRepo.create({ name: 'Trip', colour: '#000000', icon: primeIcon('car') })
       await groupingsRepo.create({ name: 'Home', colour: '#000000', icon: primeIcon('home') })
       const w = await mountView()
-      buttonByText('Reorder').click()
+      buttonByText('Reorder & group').click()
       await settle()
       await w.find('[aria-label="Move group Home up"]').trigger('click')
       await settle()
@@ -707,7 +710,7 @@ describe('AccountsView', () => {
         icon: primeIcon('credit-card'),
       })
       const w = await mountView()
-      buttonByText('Reorder').click()
+      buttonByText('Reorder & group').click()
       await settle()
       await w.find('[aria-label="Edit group Trip"]').trigger('click')
       await settle()
@@ -760,7 +763,7 @@ describe('AccountsView', () => {
       await seed('B')
       await seed('C')
       const w = await mountView()
-      buttonByText('Reorder').click()
+      buttonByText('Reorder & group').click()
       await settle()
       return w
     }
@@ -1323,7 +1326,7 @@ describe('AccountsView', () => {
         await accountsRepo.archive(old.id)
         const w = await mountSettled()
         expect(archivedSection(w).exists()).toBe(true)
-        buttonByText('Reorder').click()
+        buttonByText('Reorder & group').click()
         await settle()
         expect(archivedSection(w).exists()).toBe(false)
         expect(w.find('[aria-label="Move Old card up"]').exists()).toBe(false)
@@ -1492,6 +1495,51 @@ describe('AccountsView', () => {
       })
     })
 
+    it('ACCT-05.9 ACCT-05.10 folds a group to its header and total, remembers it, and shows it open while reordering', async () => {
+      const trip = await groupingsRepo.create({
+        name: 'Trip',
+        colour: '#000000',
+        icon: primeIcon('car'),
+      })
+      const card = await accountIn('Card', 'EUR', trip.id)
+      await income(card.id, 1000, 'EUR')
+      const w = await mountSettled()
+      const layout = (w: VueWrapper) =>
+        Object.fromEntries(
+          w
+            .findAll('section')
+            .map((s) => [s.attributes('aria-label'), s.findAll('li .font-medium').map((n) => n.text())]),
+        )
+      const chevron = () => w.find('button[data-collapse-group]')
+      expect(chevron().attributes('aria-label')).toBe('Collapse Trip')
+      expect(chevron().attributes('aria-expanded')).toBe('true')
+      expect(layout(w).Trip).toEqual(['Card'])
+
+      await chevron().trigger('click')
+      await settle()
+
+      expect(chevron().attributes('aria-label')).toBe('Expand Trip')
+      expect(chevron().attributes('aria-expanded')).toBe('false')
+      expect(layout(w).Trip).toEqual([])
+      expect(w.find('section[aria-label="Trip"]').text()).toContain(
+        formatMoney(moneyAmount(1000, 2, 'EUR')),
+      )
+      expect(useLayoutStore().collapsedAccountBlocks).toEqual([trip.id])
+
+      buttonByText('Reorder & group').click()
+      await settle()
+      expect(layout(w).Trip).toEqual(['Card'])
+      expect(w.find('button[data-collapse-group]').exists()).toBe(false)
+      buttonByText('Done').click()
+      await settle()
+      expect(layout(w).Trip).toEqual([])
+
+      await chevron().trigger('click')
+      await settle()
+      expect(layout(w).Trip).toEqual(['Card'])
+      expect(useLayoutStore().collapsedAccountBlocks).toEqual([])
+    })
+
     describe('show by currency', () => {
       const toggle = (w: VueWrapper) => w.find('button[aria-label="Show accounts by currency"]')
       const hasButton = (text: string) =>
@@ -1531,6 +1579,28 @@ describe('AccountsView', () => {
         }
         await accountsRepo.archive(accounts[5][0].id)
       }
+
+      it('ACCT-12.7 folds a currency block to its header and total', async () => {
+        await seedCurrencies()
+        const w = await mountSettled()
+        await toggle(w).trigger('click')
+        const eur = () => w.find('[aria-label="Accounts in EUR"]')
+        const chevron = () => eur().find('button[data-collapse-currency="EUR"]')
+        expect(chevron().attributes('aria-label')).toBe('Collapse EUR')
+        expect(chevron().attributes('aria-expanded')).toBe('true')
+
+        await chevron().trigger('click')
+        await settle()
+
+        expect(chevron().attributes('aria-label')).toBe('Expand EUR')
+        expect(chevron().attributes('aria-expanded')).toBe('false')
+        expect(eur().find('[data-kind]').exists()).toBe(false)
+        expect(eur().find('[data-currency-total]').text()).toBe(
+          formatMoney(moneyAmount(1300, 2, 'EUR')),
+        )
+        expect(w.find('[aria-label="Accounts in USD"] [data-kind]').exists()).toBe(true)
+        expect(useLayoutStore().collapsedAccountBlocks).toEqual(['currency:EUR'])
+      })
 
       it('ACCT-12.1 ACCT-12.2 ACCT-12.3 ACCT-12.6 regroups the active accounts by currency, then cash and bank, with subtotals', async () => {
         await seedCurrencies()
@@ -1583,10 +1653,10 @@ describe('AccountsView', () => {
         await seedCurrencies()
         const w = await mountSettled()
         await toggle(w).trigger('click')
-        expect(hasButton('Reorder')).toBe(false)
+        expect(hasButton('Reorder & group')).toBe(false)
 
         await toggle(w).trigger('click')
-        buttonByText('Reorder').click()
+        buttonByText('Reorder & group').click()
         await settle()
         expect(toggle(w).exists()).toBe(false)
       })
