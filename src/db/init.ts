@@ -14,6 +14,7 @@ import { TransactionsRepository } from './repositories/TransactionsRepository'
 import { BalanceCorrectionsRepository } from './repositories/BalanceCorrectionsRepository'
 import { SyncedSettingsRepository } from './repositories/SyncedSettingsRepository'
 import { ImagesRepository } from './repositories/ImagesRepository'
+import { LooksRepository } from './repositories/LooksRepository'
 import { ImportLinesRepository } from './repositories/ImportLinesRepository'
 import { ImportRulesRepository } from './repositories/ImportRulesRepository'
 import { ImportStagingRepository } from './repositories/ImportStagingRepository'
@@ -41,6 +42,7 @@ let transactionsRepository: TransactionsRepository | null = null
 let balanceCorrectionsRepository: BalanceCorrectionsRepository | null = null
 let syncedSettingsRepository: SyncedSettingsRepository | null = null
 let imagesRepository: ImagesRepository | null = null
+let looksRepository: LooksRepository | null = null
 let importLinesRepository: ImportLinesRepository | null = null
 let importRulesRepository: ImportRulesRepository | null = null
 let rateService: RateService | null = null
@@ -78,6 +80,7 @@ export async function initDatabase(): Promise<void> {
   balanceCorrectionsRepository = new BalanceCorrectionsRepository(database)
   syncedSettingsRepository = new SyncedSettingsRepository(database)
   imagesRepository = new ImagesRepository(database)
+  looksRepository = new LooksRepository(database)
   importLinesRepository = new ImportLinesRepository(database)
   importRulesRepository = new ImportRulesRepository(database)
   rateService = new RateService({
@@ -205,6 +208,11 @@ export function getBalanceCorrectionsRepository(): BalanceCorrectionsRepository 
 export function getImagesRepository(): ImagesRepository {
   if (!imagesRepository) throw new Error('Database not initialized. Call initDatabase() first.')
   return imagesRepository
+}
+
+export function getLooksRepository(): LooksRepository {
+  if (!looksRepository) throw new Error('Database not initialized. Call initDatabase() first.')
+  return looksRepository
 }
 
 export function getImportLinesRepository(): ImportLinesRepository {

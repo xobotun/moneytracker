@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import LookFields from '../LookFields.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import { GROUPING_ICON } from '@/components/accounts/groupingForm'
+
+// No colour in use: the colour picker offers its presets (ColourPicker.spec covers the rest).
+vi.mock('@/db/init', () => ({ getLooksRepository: () => ({ coloursInUse: async () => [] }) }))
 
 let wrapper: VueWrapper | null = null
 afterEach(() => {

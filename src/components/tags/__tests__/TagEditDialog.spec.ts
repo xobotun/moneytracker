@@ -14,6 +14,7 @@ import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { LooksRepository } from '@/db/repositories/LooksRepository'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { localMoment } from '@/db/LocalMoment'
 import { getBudgetRepositories, setBudgetRepositories } from '@/budgets/init'
@@ -50,6 +51,8 @@ let accountsRepo: AccountsRepository
 let groupingsRepo: AccountGroupingsRepository
 let transactionsRepo: TransactionsRepository
 let appliedRepo: AppliedRatesRepository
+// What the colour picker offers as in use.
+let looksRepo: LooksRepository
 vi.mock('@/db/init', () => ({
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
@@ -58,6 +61,7 @@ vi.mock('@/db/init', () => ({
   getAccountGroupingsRepository: () => groupingsRepo,
   getTransactionsRepository: () => transactionsRepo,
   getAppliedRatesRepository: () => appliedRepo,
+  getLooksRepository: () => looksRepo,
   getRateService: () => ({ ensureMany: async () => 0 }),
 }))
 
@@ -104,6 +108,7 @@ describe('TagEditDialog', () => {
     groupingsRepo = new AccountGroupingsRepository(db)
     transactionsRepo = new TransactionsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
+    looksRepo = new LooksRepository(db)
     // A move or a delete asks the budgets first, whether there are any.
     setBudgetRepositories(createSqliteBudgetRepositories(db, () => new Date()))
   })

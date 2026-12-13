@@ -121,6 +121,7 @@ const TABS: { name: TabName; label: string; icon: string }[] = [
         </TabPanel>
         <TabPanel value="image">
           <ImageTab
+            :icon="icon"
             :current="upload"
             :colour="props.colour"
             :fallback="props.fallback"

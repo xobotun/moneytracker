@@ -7,6 +7,7 @@ import Aura from '@primevue/themes/aura'
 import { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { ImagesRepository } from '@/db/repositories/ImagesRepository'
+import { LooksRepository } from '@/db/repositories/LooksRepository'
 import type { UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { emojiIcon, imageIcon, type Icon } from '@/icons/types'
@@ -18,7 +19,11 @@ import IconDialog from '../IconDialog.vue'
 // replaced at their module boundary: the emoji library (a button that picks
 // 🛒) and the canvas encoder (jsdom has no canvas).
 let imagesRepo: ImagesRepository
-vi.mock('@/db/init', () => ({ getImagesRepository: () => imagesRepo }))
+let looksRepo: LooksRepository
+vi.mock('@/db/init', () => ({
+  getImagesRepository: () => imagesRepo,
+  getLooksRepository: () => looksRepo,
+}))
 
 const { mountEmojiPicker, encodeRaster } = vi.hoisted(() => ({
   mountEmojiPicker: vi.fn(
@@ -83,6 +88,7 @@ describe('IconDialog', () => {
     await db.init()
     await runMigrations(db, ALL_MIGRATIONS)
     imagesRepo = new ImagesRepository(db)
+    looksRepo = new LooksRepository(db)
     mountEmojiPicker.mockClear()
     encodeRaster.mockClear()
   })
@@ -332,6 +338,80 @@ describe('IconDialog', () => {
     await until(() => pageText().includes('This file is not an image.'))
     expect(icon.value).toEqual(primeIcon('shop'))
     expect(await db.exec('SELECT id FROM images')).toEqual([])
+  })
+
+  /** A live merchant named `name` whose icon is `image`. */
+  async function merchantShowing(name: string, image: UUID) {
+    const at = '2026-11-01T10:00:00.000Z'
+    await db.run(
+      `INSERT INTO tags (id, kind, name, moved_at_utc, icon, created_at_utc, updated_at_utc)
+       VALUES (?, 'merchant', ?, ?, ?, ?, ?)`,
+      [`m${name.padEnd(11, '_').slice(0, 11)}`, name, at, JSON.stringify(imageIcon(image)), at, at],
+    )
+  }
+  const inUse = () =>
+    shownPanel().querySelector<HTMLElement>('[role=group][aria-label="Pictures in use"]')
+  const imageCount = async () =>
+    (await db.exec<{ n: number }>('SELECT COUNT(*) AS n FROM images'))[0]!.n
+
+  it('TAGS-04.14 the Image tab first offers the pictures in use; picking one sets the icon, closes and stores nothing', async () => {
+    const logo = await imagesRepo.put({
+      mediaType: 'image/svg+xml',
+      content: svgOf(100),
+      width: 10,
+      height: 10,
+    })
+    const word = await imagesRepo.put({
+      mediaType: 'image/svg+xml',
+      content: wordSvg(WORD),
+      width: 256,
+      height: 256,
+      source: wordSource(WORD),
+    })
+    await merchantShowing('Revolut', logo)
+    await merchantShowing('C&A', word)
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => inUse() !== null)
+
+    // Uploads and words alike, before the file upload.
+    const tiles = [...inUse()!.querySelectorAll('button')]
+    expect(tiles.map((t) => t.getAttribute('aria-label'))).toEqual([
+      'Picture used by Revolut',
+      'Picture used by C&A',
+    ])
+    expect(tiles[0]!.title).toBe('Used by Revolut')
+    expect(tiles.every((t) => t.getAttribute('aria-pressed') === 'false')).toBe(true)
+    const upload = button('Choose a picture file')
+    expect(inUse()!.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    tiles[0]!.click()
+    await settle()
+    expect(icon.value).toEqual(imageIcon(logo))
+    expect(visible.value).toBe(false)
+    expect(await imageCount()).toBe(2)
+  })
+
+  it('TAGS-04.14 shows the current picture selected among those in use', async () => {
+    const logo = await imagesRepo.put({
+      mediaType: 'image/svg+xml',
+      content: svgOf(100),
+      width: 10,
+      height: 10,
+    })
+    await merchantShowing('Revolut', logo)
+    await open(imageIcon(logo))
+    expect(selectedTab()).toBe('Image')
+    await until(() => inUse() !== null)
+    expect(button('Picture used by Revolut').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('TAGS-04.14 with no picture in use the Image tab shows only the upload', async () => {
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await settle()
+    expect(inUse()).toBeNull()
+    expect(shownPanel().textContent).toContain('Choose a file')
   })
 
   it('stores a raster picture as the browser encoded it', async () => {
