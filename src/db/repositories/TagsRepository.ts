@@ -148,20 +148,20 @@ function namesOf(tag: Pick<Tag, 'name' | 'synonyms'>): string[] {
 }
 
 /**
- * The tags called `key` (case-folded): main names first, then synonyms; within
- * each, active tags before archived ones, each in the given order.
+ * The tags called `key` (case-folded): active tags before archived ones; within
+ * each, main names before synonyms, each in the given order.
  */
 function byName(tags: readonly Tag[], key: string): Tag[] {
-  const activeFirst = (list: Tag[]) => [
-    ...list.filter((t) => t.archived_at_utc === null),
-    ...list.filter((t) => t.archived_at_utc !== null),
-  ]
   const named = tags.filter((t) => foldCase(t.name) === key)
+  const synonymed = tags.filter(
+    (t) => !named.includes(t) && t.synonyms.some((s) => foldCase(s) === key),
+  )
+  const active = (t: Tag) => t.archived_at_utc === null
   return [
-    ...activeFirst(named),
-    ...activeFirst(
-      tags.filter((t) => !named.includes(t) && t.synonyms.some((s) => foldCase(s) === key)),
-    ),
+    ...named.filter(active),
+    ...synonymed.filter(active),
+    ...named.filter((t) => !active(t)),
+    ...synonymed.filter((t) => !active(t)),
   ]
 }
 

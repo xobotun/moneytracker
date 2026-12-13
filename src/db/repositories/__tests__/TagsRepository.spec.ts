@@ -379,7 +379,7 @@ describe('TagsRepository', () => {
       expect((await repo.findByName('category', 'coffee', food.id))?.id).toBe(old.id)
     })
 
-    it('still lets an archived main name beat an active synonym', async () => {
+    it('TAGS-08.8 lets an active synonym beat an archived main name', async () => {
       const lidl = await repo.create({ kind: 'merchant', name: 'Lidl' })
       await repo.archive(lidl.id)
       const shops = await repo.create({ kind: 'merchant', name: 'Shops' })
@@ -389,7 +389,21 @@ describe('TagsRepository', () => {
         parent_id: shops.id,
         synonyms: ['Lidl'],
       })
-      expect((await repo.findByName('merchant', 'lidl'))?.id).toBe(lidl.id)
+      const discounter = (await repo.findByName('merchant', 'lidl'))!
+      expect(discounter.name).toBe('Discounter')
+      expect(discounter.id).not.toBe(lidl.id)
+    })
+
+    it('TAGS-08.8 still prefers an active main name to an active synonym', async () => {
+      const shop = await repo.create({ kind: 'merchant', name: 'Lidl' })
+      const shops = await repo.create({ kind: 'merchant', name: 'Shops' })
+      await repo.create({
+        kind: 'merchant',
+        name: 'Discounter',
+        parent_id: shops.id,
+        synonyms: ['Lidl'],
+      })
+      expect((await repo.findByName('merchant', 'lidl'))?.id).toBe(shop.id)
     })
   })
 
