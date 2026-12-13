@@ -199,7 +199,8 @@ export function formatMoney(amount: MoneyAmount, locale?: string): string {
  * ¥5, 1.50 BTC); a sub-unit at least three significant digits, but never
  * finer than the smallest unit (1.2 mBTC, 50,000 sat). An amount that rounds
  * up to 1 of the next larger unit is written in that unit (≈ 0.99999 BTC reads
- * 1.00 BTC, not 1,000 mBTC).
+ * 1.00 BTC, not 1,000 mBTC). A value that rounds to zero has no minus
+ * (RATES-02.12).
  */
 export function formatApprox(amount: { value: number; currency: string }, locale?: string): string {
   const row = currencyFormatOf(amount.currency)
@@ -215,7 +216,11 @@ export function formatApprox(amount: { value: number; currency: string }, locale
   if (i < 0) i = units.length - 1
   for (;;) {
     const unit = units[i]!
-    if (unit.exponent === 0) return format(amount.value, row, [row.decimals, row.decimals], locale)
+    if (unit.exponent === 0) {
+      // A value that rounds to zero has no sign (−0.002 reads 0.00€, not −0.00€).
+      const shown = Number(magnitude.toFixed(row.decimals)) === 0 ? 0 : amount.value
+      return format(shown, row, [row.decimals, row.decimals], locale)
+    }
     const shifted = magnitude * 10 ** -unit.exponent
     const wholeDigits = Math.trunc(shifted).toString().length
     const max = Math.min(Math.max(0, 3 - wholeDigits), unit.exponent - smallest)
@@ -225,7 +230,7 @@ export function formatApprox(amount: { value: number; currency: string }, locale
       i -= 1
       continue
     }
-    const signed = amount.value < 0 ? -shifted : shifted
+    const signed = amount.value < 0 && Number(shifted.toFixed(max)) !== 0 ? -shifted : shifted
     return format(signed, { ...row, symbol: unit.symbol }, [0, max], locale)
   }
 }

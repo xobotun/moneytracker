@@ -221,6 +221,17 @@ describe('formatApprox', () => {
     expect(plain(formatApprox({ value: 1234.5678, currency: 'JPY' }, 'en-US'))).toBe('¥1,235')
     expect(plain(formatApprox({ value: 0.123, currency: 'USDT' }, 'en-US'))).toBe('USDT 0.12')
   })
+
+  it('RATES-02.12 writes an approximation that rounds to zero without a minus', () => {
+    expect(plain(formatApprox({ value: -0.002, currency: 'EUR' }, 'en-US'))).toBe('0.00€')
+    expect(plain(formatApprox({ value: -0.004, currency: 'EUR' }, 'de-DE'))).toBe('0,00€')
+    expect(plain(formatApprox({ value: -0.4, currency: 'JPY' }, 'en-US'))).toBe('¥0')
+    expect(plain(formatApprox({ value: -1e-10, currency: 'BTC' }, 'en-US'))).toBe('0 sat')
+    expect(plain(formatApprox({ value: -0, currency: 'EUR' }, 'en-US'))).toBe('0.00€')
+    // One that still shows a digit keeps its minus.
+    expect(plain(formatApprox({ value: -0.006, currency: 'EUR' }, 'en-US'))).toBe('−0.01€')
+    expect(plain(formatApprox({ value: -1e-8, currency: 'BTC' }, 'en-US'))).toBe('−1 sat')
+  })
 })
 
 describe('decimalString', () => {

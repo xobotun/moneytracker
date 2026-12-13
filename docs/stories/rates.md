@@ -51,9 +51,12 @@ Where: every page and dialog that shows money (phone and PC)
 - **RATES-02.8** (calc) A sub-unit approximation shows at least three significant digits (decimals = max(0, 3 − integer digits), never finer than the row's smallest unit); a sub-unit is used only when the shifted value is 1 or more, so a value below 1 of the smallest unit is written in the next unit down.
   Example: ≈ 123.456 mBTC reads ≈ 123 mBTC; ≈ 1.2345 mBTC reads ≈ 1.23 mBTC; 0.0001234 BTC is written as 12,340 sat.
   Source: transactions-list-design §14 "Other rulings taken during the run" (7F: `max(0, 3 − integer digits)`). app (2026-12-10): fixed, `src/format/currency.ts:212-240`.
-- **RATES-02.9** (calc) A tiny negative approximation that rounds to zero keeps its minus (Intl writes -0.00 and the formatter turns the sign into U+2212).
+- **RATES-02.9** (calc) [retired 2026-12-13: replaced by RATES-02.12; a minus in front of a zero reads as a loss of nothing (MTKR-164)] A tiny negative approximation that rounds to zero keeps its minus (Intl writes -0.00 and the formatter turns the sign into U+2212).
   Example: An approximation of −0.002 EUR is shown as `−0.00€`.
   Source: transactions-list-design §14 "Limits found" and 7E; TASKS To Do "CRUD UI". app (2026-12-10): `src/format/currency.ts:166-171,217`.
+- **RATES-02.12** (calc) A converted (≈) amount that rounds to zero is written without a minus, in the base unit and in a sub-unit alike; one that still shows a nonzero digit keeps its minus.
+  Example: An approximation of −0.002 EUR reads `0.00€`, and −0.0000000001 BTC reads `0 sat`; −0.006 EUR reads `−0.01€`.
+  Source: MTKR-164 (Pavel, 2026-12-13: "Let's go with (a) for now": sub-unit decimals stay at RATES-02.8's cap). app: `src/format/currency.ts` `formatApprox`.
 - **RATES-02.10** (sync) The currency formats sync like any other table: every device starts with the same seed, which never conflicts, and a deleted format row falls back to the default one. Devices reload their formats after "Sync now".
   Example: a format changed on the laptop (no screen offers this yet) shows on the phone after the phone's "Sync now"; two fresh devices syncing for the first time report no conflict on any format.
   Source: TASKS Done "Currency formats (Pavel, 2026-10-30)"; CLAUDE.md "Sync tables" (`currency_formats`).
