@@ -12,6 +12,7 @@ import { byCurrency, type MoneyKind } from './byCurrency'
 import { useAccountsStore } from '@/stores/accounts'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useRatesStore } from '@/stores/rates'
+import { useLayoutStore } from '@/stores/layout'
 import { currencyName } from '@/format/currency'
 import { balanceView, totalView } from '@/money/totals'
 import type { Account } from '@/db/types'
@@ -27,6 +28,14 @@ const emit = defineEmits<{ edit: [account: Account] }>()
 const store = useAccountsStore()
 const money = useMoneySettingsStore()
 const rates = useRatesStore()
+const layout = useLayoutStore()
+
+/** The layout store's key for a currency block folded on this device. */
+const blockKey = (currency: string) => `currency:${currency}`
+// A failed save puts the old state back (the store reverts), so there is nothing more to show.
+const fold = (currency: string) => void layout.toggleAccountBlock(blockKey(currency)).catch(() => {})
+const isCollapsed = (currency: string) =>
+  layout.collapsedAccountBlocks.includes(blockKey(currency))
 
 const baseCurrency = computed(() => money.baseCurrency)
 // Every balance and total as the store shows it (`shownBalance`, by the device's setting).
@@ -51,6 +60,18 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
       data-currency-block
     >
       <div class="flex items-center gap-2 px-1">
+        <Button
+          type="button"
+          :icon="isCollapsed(block.currency) ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
+          severity="secondary"
+          text
+          rounded
+          :aria-label="`${isCollapsed(block.currency) ? 'Expand' : 'Collapse'} ${block.currency}`"
+          :aria-expanded="!isCollapsed(block.currency)"
+          :aria-controls="`currency-accounts-${block.currency}`"
+          :data-collapse-currency="block.currency"
+          @click="fold(block.currency)"
+        />
         <h2 class="font-semibold">{{ block.currency }}</h2>
         <span class="min-w-0 flex-1 truncate text-sm text-gray-500 dark:text-gray-400">
           {{ currencyName(block.currency) }}
@@ -63,7 +84,11 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
         />
       </div>
 
-      <div class="grid gap-2" :class="block.kinds.length === 2 ? 'md:grid-cols-2' : undefined">
+      <div
+        v-if="!isCollapsed(block.currency)"
+        :id="`currency-accounts-${block.currency}`"
+        class="grid gap-2"
+        :class="block.kinds.length === 2 ? 'md:grid-cols-2' : undefined">
         <div
           v-for="group in block.kinds"
           :key="group.kind"

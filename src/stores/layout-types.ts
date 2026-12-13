@@ -87,6 +87,8 @@ export const LayoutKeys = {
   hideAmounts: settingsKey<boolean>('layout.hideAmounts'),
   /** The Transactions list shows its rows dated after today, or keeps them folded in the Later bar. */
   transactionsLaterOpen: settingsKey<boolean>('layout.transactionsLaterOpen'),
+  /** Accounts-page blocks folded on this device: group ids, and `currency:<code>` in "Show by currency". */
+  collapsedAccountBlocks: settingsKey<string[]>('accounts.collapsedBlocks'),
   /** The clock rows and times show: the system's, 24-hour or 12-hour. */
   timeFormat: settingsKey<TimeFormat>('layout.timeFormat'),
   /** The order and shape of dates: the system's, ISO 8601, day first or month first. */
@@ -216,6 +218,10 @@ export function isShortIdArray(value: unknown): value is ShortId[] {
 
 export function isThemePreset(value: unknown): value is ThemePreset {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(themePresets, value)
+}
+
+export function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
 export function isBoolean(value: unknown): value is boolean {
