@@ -4,7 +4,7 @@ import Button from 'primevue/button'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { Converted, Relation } from '@/money/totals'
 import { boundLead, boundedParts } from '@/format/bound'
-import { formatApprox, formatMoney } from '@/format/currency'
+import { formatApprox, formatMoney, roundsToZero } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 
 /**
@@ -45,7 +45,13 @@ const layout = useLayoutStore()
 const hidden = computed(() => layout.hideAmounts && !revealed.value)
 const placed = computed(() => Boolean(props.prefix || props.plus || props.keepSign))
 const parts = computed(() =>
-  boundedParts(props.amount.value, props.prefix, props.plus ?? false, layout.boundStyle),
+  boundedParts(
+    props.amount.value,
+    props.prefix,
+    props.plus ?? false,
+    layout.boundStyle,
+    'scale' in props.amount ? undefined : props.amount.currency,
+  ),
 )
 /** The digits: in full for an exact amount, rounded for a converted one; the magnitude once the sign is placed. */
 const text = computed(() => {
@@ -61,9 +67,11 @@ const lead = computed(() => {
   const symbol = showSign || parts.value.symbol === '≈' ? parts.value.symbol : undefined
   return boundLead({ ...parts.value, symbol }, showSign)
 })
-const red = computed(() =>
-  props.signed && props.amount.value < 0 ? 'text-red-600 dark:text-red-400' : undefined,
+/** Negative as shown: a converted amount that rounds to zero reads without a minus, so it is not red (RATES-02.13). */
+const negative = computed(
+  () => props.amount.value < 0 && ('scale' in props.amount || !roundsToZero(props.amount)),
 )
+const red = computed(() => (props.signed && negative.value ? 'text-red-600 dark:text-red-400' : undefined))
 </script>
 
 <template>

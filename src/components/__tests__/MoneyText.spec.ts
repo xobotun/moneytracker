@@ -102,6 +102,44 @@ describe('MoneyText', () => {
     expect(mountWith(MoneyText, { amount }).text()).toBe(formatMoney(amount))
   })
 
+  it('RATES-02.13 draws an approximation that rounds to zero in the neutral colour', () => {
+    const red = 'text-red-600'
+    for (const amount of [
+      { value: -0.002, currency: 'EUR' },
+      { value: -1e-10, currency: 'BTC' },
+    ]) {
+      const w = mountWith(MoneyText, { amount, signed: true })
+      expect(w.text()).not.toContain('−')
+      expect(w.classes()).not.toContain(red)
+      w.unmount()
+    }
+    // One that still shows a nonzero digit stays red; so does an exact amount.
+    const shown = { value: -0.006, currency: 'EUR' }
+    expect(mountWith(MoneyText, { amount: shown, signed: true }).classes()).toContain(red)
+    wrapper!.unmount()
+    const exact = moneyAmount(-1, 3, 'EUR')
+    expect(mountWith(MoneyText, { amount: exact, signed: true }).classes()).toContain(red)
+  })
+
+  it('RATES-02.13 writes a bound that rounds to zero without a minus', () => {
+    const text = (value: number, style: (typeof BOUND_STYLES)[number]) => {
+      useLayoutStore().boundStyle = style
+      const w = mountWith(MoneyText, {
+        amount: { value, currency: 'EUR' },
+        prefix: '≤',
+        signed: true,
+      })
+      const out = w.text().replace(/\s/g, '')
+      expect(w.classes()).not.toContain(value === -0.002 ? 'text-red-600' : 'nope')
+      w.unmount()
+      return out
+    }
+    for (const style of BOUND_STYLES) {
+      expect(text(-0.002, style)).toBe('≤0.00€')
+    }
+    expect(text(-0.006, 'value')).toBe('≤−0.01€')
+  })
+
   it('is red when negative only if asked to', () => {
     const negative = moneyAmount(-500, 2, 'EUR')
     expect(mountWith(MoneyText, { amount: negative }).classes()).not.toContain('text-red-600')

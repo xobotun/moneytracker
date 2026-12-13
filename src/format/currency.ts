@@ -203,6 +203,26 @@ export function formatMoney(amount: MoneyAmount, locale?: string): string {
  * (RATES-02.12).
  */
 export function formatApprox(amount: { value: number; currency: string }, locale?: string): string {
+  const plan = approxPlan(amount)
+  const { row, unit, shifted, max } = plan
+  // A value that rounds to zero has no sign (−0.002 reads 0.00€, not −0.00€).
+  if (unit.exponent === 0) {
+    return format(plan.zero ? 0 : amount.value, row, [row.decimals, row.decimals], locale)
+  }
+  const signed = amount.value < 0 && !plan.zero ? -shifted : shifted
+  return format(signed, { ...row, symbol: unit.symbol }, [0, max], locale)
+}
+
+/**
+ * Whether `formatApprox` writes this amount with all digits zero (and so without a minus): the
+ * test the formatter and the colour of a negative amount (`MoneyText`) share (RATES-02.13).
+ */
+export function roundsToZero(amount: { value: number; currency: string }): boolean {
+  return approxPlan(amount).zero
+}
+
+/** The unit `formatApprox` writes an amount in, with its shifted magnitude, decimals and whether they all round to zero. */
+function approxPlan(amount: { value: number; currency: string }) {
   const row = currencyFormatOf(amount.currency)
   const units = unitsOf(row)
   const smallest = units[units.length - 1]!.exponent
@@ -217,21 +237,25 @@ export function formatApprox(amount: { value: number; currency: string }, locale
   for (;;) {
     const unit = units[i]!
     if (unit.exponent === 0) {
-      // A value that rounds to zero has no sign (−0.002 reads 0.00€, not −0.00€).
-      const shown = Number(magnitude.toFixed(row.decimals)) === 0 ? 0 : amount.value
-      return format(shown, row, [row.decimals, row.decimals], locale)
+      return {
+        row,
+        unit,
+        shifted: magnitude,
+        max: row.decimals,
+        zero: Number(magnitude.toFixed(row.decimals)) === 0,
+      }
     }
     const shifted = magnitude * 10 ** -unit.exponent
     const wholeDigits = Math.trunc(shifted).toString().length
     const max = Math.min(Math.max(0, 3 - wholeDigits), unit.exponent - smallest)
     // Rounded as Intl will round it (toFixed rounds the same exact value, half away from zero):
     // 1 of the next larger unit is written in that unit.
-    if (Number(shifted.toFixed(max)) >= 10 ** (units[i - 1]!.exponent - unit.exponent)) {
+    const rounded = Number(shifted.toFixed(max))
+    if (rounded >= 10 ** (units[i - 1]!.exponent - unit.exponent)) {
       i -= 1
       continue
     }
-    const signed = amount.value < 0 && Number(shifted.toFixed(max)) !== 0 ? -shifted : shifted
-    return format(signed, { ...row, symbol: unit.symbol }, [0, max], locale)
+    return { row, unit, shifted, max, zero: rounded === 0 }
   }
 }
 
