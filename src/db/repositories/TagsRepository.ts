@@ -37,6 +37,7 @@ import {
 } from '@/tags/otherNames'
 import { newParentName } from '@/tags/journeys'
 import { effectiveLook } from '@/tags/look'
+import { inheritedIncome } from '@/tags/income'
 import { todayLocal } from '@/money/dates'
 import {
   booleanFromNullableColumn,
@@ -909,7 +910,8 @@ export class TagsRepository {
   /**
    * Soft-deletes the tag. Its live children move up to its parent (or to the
    * top level) in the same transaction. References to it stay, so restoring
-   * the tag brings it back everywhere. A category in use cannot be deleted
+   * the tag brings it back everywhere (a child that inherited the deleted
+   * category's own income flag gets it written on itself, TAGS-09.7). A category in use cannot be deleted
    * (every transaction needs one): it is merged into another one instead.
    */
   async softDelete(id: ShortId): Promise<void> {
@@ -922,6 +924,24 @@ export class TagsRepository {
         if (uses > 0) {
           throw new CategoryInUseError(
             `"${tag.name}" is used by ${uses} transaction${uses === 1 ? '' : 's'}; merge it into another category instead`,
+          )
+        }
+      }
+      // A child that inherited the deleted category's own income flag would
+      // inherit something else from its new parent: it keeps the value as its own.
+      if (tag.kind === 'category' && tag.is_income !== null) {
+        const ancestors = new Map<ShortId, Tag>()
+        for (let up = tag.parent_id; up !== null && !ancestors.has(up); ) {
+          const ancestor = await selectTag(tx, up, true)
+          if (!ancestor) break
+          ancestors.set(up, ancestor)
+          up = ancestor.parent_id
+        }
+        if (inheritedIncome(tag.parent_id, ancestors).value !== tag.is_income) {
+          await tx.run(
+            `UPDATE tags SET is_income = ?, updated_at_utc = ?
+             WHERE parent_id = ? AND kind = 'category' AND is_income IS NULL AND deleted_at_utc IS NULL`,
+            [tag.is_income ? 1 : 0, now, id],
           )
         }
       }

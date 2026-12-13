@@ -206,7 +206,7 @@ Where: the tag dialog's "Merge into…" and the merge dialog (phone and PC)
 - **TAGS-06.11** (screen) After a merge both dialogs close and the tree reloads; the source is gone from the tree and from the deleted list, and its names show on the target.
   Example: after merging Lunch into Everyday, the Categories tab has no Lunch, "Show deleted" does not list it, and Everyday shows "Lunch" among its other names.
   Source: tags-page-design §5 (After the merge), §2 (Merged tags are never listed).
-- **TAGS-06.12** (data) A merge keeps the target's own income flag, as it keeps its colour and icon, so the incomes of a merged income category can land in a category that is not one. The call is made, and the record leaves it for Pavel.
+- **TAGS-06.12** (data) A merge keeps the target's own income flag, as it keeps its colour and icon, so the incomes of a merged income category can land in a category that is not one. Decided: kept as built (Pavel, 2026-12-13, MTKR-126).
   Example: Salary (income category) is merged into Misc (no flag): Salary's incomes now sit in Misc, which is not an income category, and a spending budget counts them as refunds.
   Source: budgets-step1-plan "Calls made" 75 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (open calls from building step 1). See also GAUGE-18.12.
 - **TAGS-06.13** (data) A merge cannot be undone: the page offers no Undo.
@@ -284,9 +284,12 @@ Where: the category dialog (phone and PC); what budgets do with it is GAUGE's
 - **TAGS-09.4** (data) A category created in the transaction dialog while entering an income starts as an income category, with the flag stored on it, not as a derived value; one created while entering an expense does not.
   Example: typing the new category "Bonus" on an income stores Bonus with the flag on; typing "Gadgets" on an expense stores it with the flag empty (the dialog's part is TXN's).
   Source: budgets-design §4.2 (my calls); budgets-step1-plan "Calls made" 30.
-- **TAGS-09.5** (data) Deleting a parent category lifts its children to its own parent, and a child that inherited the income flag then inherits it from there, so it can stop being an income category. The call is made, and the record leaves it for Pavel.
+- **TAGS-09.5** (data) [retired 2026-12-13: replaced by TAGS-09.7; Pavel ruled that a deleted income parent's children stay income] Deleting a parent category lifts its children to its own parent, and a child that inherited the income flag then inherits it from there, so it can stop being an income category. The call is made, and the record leaves it for Pavel.
   Example: Salary has the flag empty under Earnings (on); deleting Earnings puts Salary at the top level, where it is no longer income.
   Source: budgets-step1-plan "Calls made" 76 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (open calls from building step 1). See also GAUGE-18.13.
+- **TAGS-09.7** (data) Deleting a parent category lifts its children as before, and a child with no flag of its own that would stop inheriting the parent's own value from its new place gets that value written on itself, in the same transaction, so it keeps its income value. A child with its own flag keeps it; a parent with no flag of its own changes nothing. Only a delete made on this device does this: a delete that arrives by sync lifts the children by the sync repair, which does not write the flag.
+  Example: Salary has the flag empty under Earnings (on); deleting Earnings puts Salary at the top level with the flag on, so it is still income.
+  Source: MTKR-126 (Pavel, 2026-12-13: "deleting a parent income category should keep children as incomes, yeah"). See also GAUGE-18.14.
 - **TAGS-09.6** (sync) The flag syncs like the tag's other columns; a remote written before the flag existed still downloads.
   Example: the phone marks Earnings on; after the sync, the laptop's Earnings is on.
   Source: budgets-design §12 (the nullable `tags.is_income`, synced like the other tags columns).
@@ -456,7 +459,7 @@ Where: the Tags page (phone and PC)
 - Marking a category as for spending, income, transfers or any, with the pickers ordering by it: declined by Pavel ("10, 11, 12 — no"); the income flag of TAGS-09 is a different, built thing. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 12: "no").
 - Suggesting a journey when far from home, and automatic new journeys: declined ("13 — no automatic new journeys"); offering to join an ongoing one, once, was decided and belongs to TXN. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 13).
 - Merchant logos fetched from the web: "not a priority: picking the right logo needs complex rules, a picker UI or an LLM search, and small shops are hard to find online"; logos are uploads (TAGS-04). Source: ideas decisions (Pavel, 2026-10-28, group 3: "7").
-- A merge keeping the target's own income flag, and a lifted child losing an inherited flag: calls made while building and left for Pavel's call, standing as made (TAGS-06.12, TAGS-09.5). Source: budgets-step1-plan "Calls made" 75, 76; TASKS To Do "Budgets (next)".
+- A parent delete that arrives by sync lifts a child without writing the inherited income flag onto it (TAGS-09.7 covers a delete made on this device only); a merge keeping the target's flag is decided as built (TAGS-06.12). Source: budgets-step1-plan "Calls made" 75, 76; TASKS To Do "Budgets (next)".
 - Whether the same SVG uploaded in two different browsers may make two rows: named as a limit, no decision (TAGS-04.11). Source: icons-design "As built (step 2)" (Not done / limits).
 - A true offline run of the Emoji tab was not shown by a browser: the offline behaviour is shown by the precache list. Source: icons-design "As built (step 2)" (Not done / limits).
 - Whether an import rule that matches a name blocks removing that name: named as depending on import rules, now built, with no decision (TAGS-05.7). Source: tags-page-design §4 (What counts as a use).
