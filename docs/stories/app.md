@@ -100,9 +100,15 @@ Where: the browser's install option; the installed app (phone and PC)
 - **APP-04.4** (screen) The app shows no offline banner or icon; the only offline wording is "Refresh rates" (RATES-08.2) and sync's own errors.
   Example: Opening the app in airplane mode shows no sign that the device is offline.
   Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)" (Offline: "Refresh rates" says the device is offline). app (2026-12-10): `src/money/rateService.ts:15,30`.
-- **APP-04.5** (screen) The installed app is named "Money Tracker" (short name "MoneyTracker"), with theme colour #ffffff and the icons `pwa-192x192.png` and `pwa-512x512.png`, which TASKS calls placeholders.
+- **APP-04.5** (screen) [retired 2026-12-13: replaced by APP-04.6 and APP-04.7; the placeholders are gone] The installed app is named "Money Tracker" (short name "MoneyTracker"), with theme colour #ffffff and the icons `pwa-192x192.png` and `pwa-512x512.png`, which TASKS calls placeholders.
   Example: The home-screen label of the installed app reads "MoneyTracker" with the placeholder icon.
   Source: TASKS To Do "Polish & operational gaps" (Real PWA icons; App branding). app (2026-12-10): `vite.config.ts:62-70,98-110`.
+- **APP-04.6** (screen) The installed app is named "Moneytracker" (short name "MoneyTracker", unchanged), and its theme colour and splash background are #e8f5ea, the light green of the icon's tile; the in-app title and navigation text are not changed. The page title is "Moneytracker".
+  Example: The installed app's window title bar and the phone's status bar are light green, and the browser tab reads "Moneytracker".
+  Source: MTKR-139 (Pavel, 2026-12-13: "Moneytracker" is the name; keep the light-green background as a theme colour; no in-app UI changes).
+- **APP-04.7** (screen) The app's icon is the green frog with a euro on its tongue, its tile with transparent corners: `pwa-192x192.png` and `pwa-512x512.png` in the manifest, a maskable variant `pwa-maskable-512x512.png` (the tile on the theme colour, inside the safe zone), `favicon.ico` (16, 32, 48 px) and an opaque `apple-touch-icon.png` (180 px, iOS draws transparency black).
+  Example: On the phone's home screen the icon is the rounded green tile with no white square around it.
+  Source: MTKR-139 (Pavel's image on the ticket, "later revisions may come").
 
 ## APP-05 Get a new version
 The user wants the new version of the app without losing their data.
@@ -194,7 +200,11 @@ Where: every page (phone and PC)
 
 ## Decided, not built yet
 
+<<<<<<< HEAD
 - Real PWA icons, the app's name, theme and favicon (the current ones are placeholders). Source: TASKS To Do "Polish & operational gaps".
+=======
+- Placeholder pages (Page Two, About) replaced with real content or removed. Source: TASKS To Do "Polish & operational gaps".
+>>>>>>> 86a3f879 (MTKR-139: app branding: name Moneytracker, light-green theme colour, frog icons (transparent corners, maskable, favicon, apple-touch))
 - An update prompt for a new version of the app. Source: TASKS To Do "Polish & operational gaps" (PWA update UX, "not a priority yet").
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").
 - An undo after discarding a dialog's changes, app-wide. Source: TASKS To Do "Budgets (next)" (UX review fixes, "Later").

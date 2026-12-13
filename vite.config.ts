@@ -63,10 +63,13 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: precache.maximumFileSizeToCacheInBytes,
       },
       manifest: {
-        name: 'Money Tracker',
+        name: 'Moneytracker',
         short_name: 'MoneyTracker',
         description: 'Personal money tracker',
-        theme_color: '#ffffff',
+        // The light green of the icon's tile (MTKR-139); background_color stays the same
+        // so the splash screen matches the icon.
+        theme_color: '#e8f5ea',
+        background_color: '#e8f5ea',
         // Android's "Send to": a POST of the statement files, which the service
         // worker keeps for the Import page (design §12.1). Relative, so it holds
         // under the base `/moneytracker/` and resolves inside the manifest's scope.
@@ -109,6 +112,12 @@ export default defineConfig({
             src: 'pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
+          },
+          {
+            src: 'pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
       },
