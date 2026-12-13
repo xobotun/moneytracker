@@ -23,6 +23,7 @@ import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
 import { readAgainAfterSync } from '@/syncRefresh'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
+import { githubTokenUrl } from '@/sync/githubTokenUrl'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
 
@@ -178,6 +179,12 @@ const validateMessage = reactive<{ supabase: string; s3: string; github: string 
 
 const canValidateGitHub = computed(
   () => !!sync.providerConfig.value.github.repo && !!sync.providerConfig.value.github.token,
+)
+const gitHubTokenUrl = computed(() =>
+  githubTokenUrl(sync.providerConfig.value.github.repo, sync.deviceName.value),
+)
+const gitHubRepoName = computed(
+  () => sync.providerConfig.value.github.repo.trim(),
 )
 const canValidateSupabase = computed(
   () => !!sync.providerConfig.value.supabase.url && !!sync.providerConfig.value.supabase.anonKey,
@@ -835,14 +842,45 @@ async function onValidateS3(): Promise<void> {
           </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-token">Token (PAT)</label>
-            <Password
-              inputId="gh-token"
-              v-model="sync.providerConfig.value.github.token"
-              :feedback="false"
-              toggleMask
-              inputClass="md:w-80"
-              @blur="saveProvider('gh-token')"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                v-if="!gitHubTokenUrl"
+                id="gh-token-reason"
+                class="text-sm text-gray-500 dark:text-gray-400"
+              >
+                Enter the repository first
+              </span>
+              <Button
+                v-if="gitHubTokenUrl"
+                as="a"
+                :href="gitHubTokenUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                label="Create a token"
+                icon="pi pi-external-link"
+                severity="secondary"
+                :pt="{ label: { class: 'hidden md:inline' } }"
+                :aria-label="`Create a GitHub token for ${gitHubRepoName} (opens GitHub)`"
+              />
+              <Button
+                v-else
+                label="Create a token"
+                icon="pi pi-external-link"
+                severity="secondary"
+                disabled
+                :pt="{ label: { class: 'hidden md:inline' } }"
+                aria-label="Create a GitHub token (enter the repository first)"
+                aria-describedby="gh-token-reason"
+              />
+              <Password
+                inputId="gh-token"
+                v-model="sync.providerConfig.value.github.token"
+                :feedback="false"
+                toggleMask
+                inputClass="md:w-80"
+                @blur="saveProvider('gh-token')"
+              />
+            </div>
           </div>
           <p v-if="refusedAt('gh-token')" class="text-sm text-red-600" role="alert">
             {{ sync.providerConfigError.value }}

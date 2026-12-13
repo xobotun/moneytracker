@@ -124,6 +124,34 @@ describe('SettingsView', () => {
     })
   }
 
+  it('SYNC-01.14 keeps "Create a token" disabled, with its reason, until the repository reads owner/repo', async () => {
+    wrapper = mountSettings()
+    const button = () =>
+      wrapper!.findAll('button').find((b) => b.text().includes('Create a token'))
+    expect(button()!.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Enter the repository first')
+    expect(wrapper.find('a[href^="https://github.com/settings/personal-access-tokens/new"]').exists()).toBe(false)
+    await wrapper.find('#gh-repo').setValue('not a repo')
+    expect(button()!.attributes('disabled')).toBeDefined()
+  })
+
+  it('SYNC-01.14 opens GitHub\'s token page in a new tab once the repository reads owner/repo', async () => {
+    wrapper = mountSettings()
+    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
+    const link = wrapper.find('a[href^="https://github.com/settings/personal-access-tokens/new"]')
+    expect(link.exists()).toBe(true)
+    const url = new URL(link.attributes('href')!)
+    expect(url.searchParams.get('target_name')).toBe('acme-co')
+    expect(url.searchParams.get('contents')).toBe('write')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(link.attributes('aria-label')).toBe(
+      'Create a GitHub token for acme-co/budget-data (opens GitHub)',
+    )
+    expect(link.text()).toContain('Create a token')
+    expect(wrapper.text()).not.toContain('Enter the repository first')
+  })
+
   it('says under the GitHub repository that it should be private', async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
