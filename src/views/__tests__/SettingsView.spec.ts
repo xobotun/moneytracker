@@ -3,8 +3,10 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import type { Database } from '@/db/Database'
-import { FakeGitHubRemote, FakeSyncBackend } from '@/sync/__tests__/fakes'
+import { FakeBucket, FakeGitHubRemote, FakeSyncBackend } from '@/sync/__tests__/fakes'
 import { GitHubCsvBackend } from '@/sync/GitHubCsvBackend'
+import { SqliteBlobBackend } from '@/sync/SqliteBlobBackend'
+import { S3Transport } from '@/sync/S3Transport'
 import { newMigratedDb, seedTag } from '@/sync/__tests__/helpers'
 import { optionsOf, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -29,9 +31,11 @@ let db: Database | null = null
 let backend: FakeSyncBackend | null = null
 /** Set by a test that syncs through the GitHub backend over an in-memory GitHub instead. */
 let githubBackend: GitHubCsvBackend | null = null
+/** Set by a test that syncs through the Supabase/S3 backend over an in-memory bucket instead. */
+let blobBackend: SqliteBlobBackend | null = null
 vi.mock('@/db/init', () => ({
   getDatabase: () => db,
-  getSyncBackend: () => githubBackend ?? backend,
+  getSyncBackend: () => githubBackend ?? blobBackend ?? backend,
   applyProviderConfig: () => {},
   getSettingsRepository: () => ({
     get: async () => null,
@@ -74,6 +78,7 @@ describe('SettingsView', () => {
     wrapper?.unmount()
     wrapper = null
     githubBackend = null
+    blobBackend = null
     await db?.close()
     await backend?.close()
   })
@@ -632,6 +637,51 @@ describe('SettingsView', () => {
     )
     expect(remote.requests.filter((r) => !r.startsWith('GET '))).toEqual([])
     expect(remote.headSha()).toBe(head)
+  })
+
+  it('SYNC-03.11 Sync now to a bucket with the database file but no sidecar names the missing file and the way out, and writes nothing', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const bucket = new FakeBucket()
+    const s3 = () =>
+      new S3Transport(
+        {
+          endpoint: 'https://r2.example.com',
+          region: 'auto',
+          accessKeyId: 'AK',
+          secretKey: 'SK',
+          bucket: 'moneytracker',
+          objectKey: 'moneytracker.sqlite',
+        },
+        'moneytracker.sqlite',
+        'moneytracker.sqlite.json',
+        bucket.fetch,
+      )
+    // Another device's first upload, then its sidecar deleted in the bucket's console.
+    const phone = await newMigratedDb()
+    const phoneBackend = new SqliteBlobBackend(s3())
+    await phoneBackend.getMetadata()
+    const phoneMeta = {
+      device: 'Phone',
+      uploadedAtUtc: '2026-12-01T10:00:00.000Z',
+      hash: await phoneBackend.hashDatabase(phone),
+      migrationVersion: await readSchemaVersion(phone),
+    }
+    expect(await phoneBackend.tryUpload(phone, phoneMeta, null)).toBe(true)
+    await phone.close()
+    bucket.remove('/moneytracker/moneytracker.sqlite.json')
+    const phoneFile = bucket.bytesAt('/moneytracker/moneytracker.sqlite')
+    const from = bucket.requests.length
+    blobBackend = new SqliteBlobBackend(s3())
+    wrapper = mountSettings()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toMatch(
+      /Sync failed at .+: The bucket holds the database file moneytracker\.sqlite but not its metadata file moneytracker\.sqlite\.json, so the app can neither merge it nor write over it\. Restore moneytracker\.sqlite\.json from the bucket's earlier versions if it keeps them, delete moneytracker\.sqlite if a first sync that failed left it there, or point Settings at another bucket or, with S3-compatible, another object key, then sync again\./,
+    )
+    expect(bucket.writesSince(from)).toEqual([])
+    expect(bucket.bytesAt('/moneytracker/moneytracker.sqlite')).toEqual(phoneFile)
   })
 
   it('SYNC-03.3 TZ-16.5 a sync that found both sides equal and uploaded a seed says so', async () => {

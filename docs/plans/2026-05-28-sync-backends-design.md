@@ -375,6 +375,13 @@ need to be parsed to know what's in it.
 ### CAS via ETag on the sidecar
 
 1. `GET db.sqlite.json` → capture ETag (`E1`) and parse JSON.
+   (Note 2026-12-14, MTKR-300: as built, a 404 on the sidecar is followed
+   by a `HEAD` on the blob (`BlobTransport.hasBlob`). When the blob is
+   there, `getMetadata` throws `BlobMissingSidecarError` instead of
+   returning null, and `tryUpload` refuses after such a read too: the
+   remote is not empty, and a first upload would overwrite its blob without
+   a merge. A first upload stopped between steps 2 and 3 leaves the same
+   state, so the message also offers deleting the blob. SYNC-03.11.)
 2. `PUT db.sqlite` with the new blob (no CAS — the blob alone has no
    meaning until the sidecar points at it).
 3. `PUT db.sqlite.json` with `If-Match: E1`.

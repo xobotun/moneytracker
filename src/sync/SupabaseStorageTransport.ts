@@ -21,8 +21,8 @@ export class SupabaseStorageTransport implements BlobTransport {
 
   constructor(
     private readonly cfg: SupabaseConfig,
-    private readonly blobKey: string,
-    private readonly sidecarKey: string,
+    readonly blobKey: string,
+    readonly sidecarKey: string,
     fetchFn: FetchFn = globalThis.fetch.bind(globalThis),
   ) {
     this.fetch = withSyncFetchPolicy(fetchFn)
@@ -57,6 +57,16 @@ export class SupabaseStorageTransport implements BlobTransport {
     const text = await res.text()
     const etag = res.headers.get('etag') ?? ''
     return { text, etag }
+  }
+
+  async hasBlob(): Promise<boolean> {
+    const res = await this.fetch(this.url(this.blobKey), {
+      method: 'HEAD',
+      headers: this.authHeaders(),
+    })
+    if (res.status === 404) return false
+    if (!res.ok) throw new Error(`SupabaseStorageTransport.hasBlob: ${res.status}`)
+    return true
   }
 
   async putBlob(bytes: Uint8Array): Promise<void> {

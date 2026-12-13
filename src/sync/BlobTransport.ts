@@ -11,8 +11,21 @@ export interface BlobTransport {
   /** Where the blob lives, without credentials: see `SyncBackend.remoteId`. */
   readonly remoteId: string
 
-  /** GET the metadata sidecar. null = not yet uploaded. */
+  /** The blob's and the sidecar's object keys in the bucket, named in messages to the user. */
+  readonly blobKey: string
+  readonly sidecarKey: string
+
+  /**
+   * GET the metadata sidecar. null = no sidecar (404): either nothing was
+   * uploaded yet, or the sidecar alone was lost — `hasBlob` tells which.
+   */
   getSidecar(): Promise<{ text: string; etag: string } | null>
+
+  /**
+   * HEAD the database blob: true when it is there, false on 404. Throws on
+   * any other answer, which is never taken for an empty bucket (SYNC-03.11).
+   */
+  hasBlob(): Promise<boolean>
 
   /** Unconditionally PUT the database blob bytes. */
   putBlob(bytes: Uint8Array): Promise<void>
