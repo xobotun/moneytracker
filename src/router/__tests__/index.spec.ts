@@ -14,8 +14,6 @@ vi.mock('../../views/BudgetView.vue', () => ({ default: {} }))
 vi.mock('../../views/ImportView.vue', () => ({ default: {} }))
 vi.mock('../../views/AccountsView.vue', () => ({ default: {} }))
 vi.mock('../../views/TagsView.vue', () => ({ default: {} }))
-vi.mock('../../views/PageTwo.vue', () => ({ default: {} }))
-vi.mock('../../views/AboutView.vue', () => ({ default: {} }))
 vi.mock('../../views/SettingsView.vue', () => ({ default: {} }))
 vi.mock('../../views/NotFoundView.vue', () => ({ default: {} }))
 

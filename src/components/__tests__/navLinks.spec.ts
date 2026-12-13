@@ -23,8 +23,6 @@ async function makeRouter(path: string): Promise<Router> {
       '/budgets/:id',
       '/accounts',
       '/tags',
-      '/page-two',
-      '/about',
       '/settings',
     ].map((p) => ({
       path: p,
@@ -71,11 +69,27 @@ describe('navigation links and accessible names', () => {
   describe('AppSidebar', () => {
     it('renders nav items as real links and marks the current page', async () => {
       useLayoutStore().collapseMode = 'always-expanded'
-      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/about'))
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/tags'))
 
       expect(wrapper.find('a[href="/transactions"]').exists()).toBe(true)
-      expect(wrapper.find('a[href="/about"]').attributes('aria-current')).toBe('page')
+      expect(wrapper.find('a[href="/tags"]').attributes('aria-current')).toBe('page')
       expect(wrapper.find('a[href="/accounts"]').attributes('aria-current')).toBeUndefined()
+    })
+
+    it('APP-01.15 lists exactly Transactions, Import, Budgets, Accounts, Tags and the Settings cog', async () => {
+      useLayoutStore().collapseMode = 'always-expanded'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))
+
+      const hrefs = wrapper.findAll('nav a').map((a) => a.attributes('href'))
+
+      expect(hrefs).toEqual([
+        '/transactions',
+        '/import',
+        '/budgets',
+        '/accounts',
+        '/tags',
+        '/settings',
+      ])
     })
 
     it('lists Transactions first, the page used most', async () => {
@@ -175,10 +189,10 @@ describe('navigation links and accessible names', () => {
 
   describe('AppMenubar', () => {
     it('renders nav items as real links and marks the current page', async () => {
-      const wrapper = mountWith(AppMenubar, pinia, await makeRouter('/page-two'))
+      const wrapper = mountWith(AppMenubar, pinia, await makeRouter('/accounts'))
 
-      expect(wrapper.find('a[href="/page-two"]').attributes('aria-current')).toBe('page')
-      expect(wrapper.find('a[href="/about"]').attributes('aria-current')).toBeUndefined()
+      expect(wrapper.find('a[href="/accounts"]').attributes('aria-current')).toBe('page')
+      expect(wrapper.find('a[href="/tags"]').attributes('aria-current')).toBeUndefined()
     })
 
     it("marks Budgets on a budget's page too", async () => {
