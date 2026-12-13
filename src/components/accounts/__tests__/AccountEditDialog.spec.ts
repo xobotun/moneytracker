@@ -48,7 +48,16 @@ describe('AccountEditDialog', () => {
     const currency = input('account-currency')
     currency.focus()
     await type('account-currency', 'EUR')
-    await new Promise((r) => setTimeout(r, 400))
+    // The list opens after the AutoComplete's 300 ms typing delay and a render: wait for it in real
+    // time (10 s at most) instead of sleeping a fixed while that load can overrun.
+    const expandedIs = async (value: string) => {
+      const started = performance.now()
+      while (currency.getAttribute('aria-expanded') !== value) {
+        if (performance.now() - started >= 10_000) return
+        await new Promise((r) => setTimeout(r, 20))
+      }
+    }
+    await expandedIs('true')
     await settle()
     expect(currency.getAttribute('aria-expanded')).toBe('true')
     const enter = () => {
@@ -63,6 +72,7 @@ describe('AccountEditDialog', () => {
     }
     // The list is open: this Enter is the list's, so the form's submission is stopped.
     expect(enter().defaultPrevented).toBe(true)
+    await expandedIs('false')
     await settle()
     expect(currency.getAttribute('aria-expanded')).toBe('false')
     // Nothing open: Enter goes on to the form, which saves.
