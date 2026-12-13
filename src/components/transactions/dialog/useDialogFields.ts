@@ -383,6 +383,7 @@ export function useDialogFields(
   /** Merchant, Category and Journey: one tag each. */
   const tagBind = (field: 'merchant' | 'category' | 'journey', placeholder: string) => ({
     kind: field,
+    forKind: props.draft.kind,
     modelValue: props.resolved[field].value,
     pending: props.draft.newTags,
     source: props.resolved[field].source,

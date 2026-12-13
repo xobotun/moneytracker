@@ -248,7 +248,7 @@ Where: the transaction dialog's category field and split editor (phone and PC)
 The user names who was paid, what kind of spending it was and what else it belongs to, by picking or typing, and a name that does not exist yet can be made on the spot.
 Where: the transaction dialog's pickers (phone and PC)
 
-- **TXN-07.1** (screen) A picker finds a tag by its name, any of its other names (synonyms, merged names) or its path, and shows the main name; focused with nothing typed it lists the kind's options in tree order, indented, with archived ones left out; the first match is highlighted for Enter.
+- **TXN-07.1** (screen) [retired 2026-12-13: replaced by TXN-07.15; an expense lists non-income categories first (MTKR-278)] A picker finds a tag by its name, any of its other names (synonyms, merged names) or its path, and shows the main name; focused with nothing typed it lists the kind's options in tree order, indented, with archived ones left out; the first match is highlighted for Enter.
   Example: typing "WB" finds the merchant Wildberries and shows "Wildberries"; typing "food gro" finds Food › Groceries by its path.
   Source: design §6.4, §6.9, §12 (Pickers); category-vs-tag-decisions §2.5 (synonyms).
 - **TXN-07.2** (screen) A picker offers "Create “<name>”" when no live tag of that kind has that name or another name (compared ignoring case), and the option says what happens: a new tag of that kind, saved with this transaction.
@@ -290,6 +290,9 @@ Where: the transaction dialog's pickers (phone and PC)
 - **TXN-07.14** (screen) A tap or a click on a one-value picker that holds a value (merchant, category, place, journey) selects its whole text and opens its list of options (the Place field keeps its list shut where nearby places show), so typing replaces the value and the alternatives are one tap away. Reaching it by Tab only selects the text, as before.
   Example: the merchant "Demo Corner Cafe" came from the place; tapping it selects the name and lists the merchants, and typing "taxi" gives "taxi", not "Demo Corner Caftaxie".
   Source: MTKR-278; UX review 2026-12-13 (tapping-prefilled-merchant-appends).
+- **TXN-07.15** (screen) A picker finds a tag by its name, any of its other names (synonyms, merged names) or its path, and shows the main name; focused with nothing typed it lists the kind's options in tree order, indented, with archived ones left out; the first match is highlighted for Enter. In the dialog's category picker (and the split's Add a category) the order follows the transaction's kind: an expense lists the non-income categories first and the income ones after, an income the reverse, each group in tree order; a transfer keeps plain tree order. Typed results keep their ranking inside each group, the kind's group first. A branch is never split: a category goes by its top-level ancestor's income flag, so a sub-category with a different flag stays under its parent.
+  Example: a new expense's empty Category list starts "Demo Food, Demo Groceries, Demo Restaurants…" and ends with "Demo Earnings, Demo Salary"; for a new income it starts "Demo Earnings, Demo Salary", then "Demo Food…".
+  Source: MTKR-278; UX review 2026-12-13 (income-categories-first-in-expense), Pavel: "Oh, good finding! Thanks!"
 
 ## TXN-08 Match the place from my position
 The user is standing in a shop, and the app offers the place the phone is in, plus nearby ones for when the position drifts.

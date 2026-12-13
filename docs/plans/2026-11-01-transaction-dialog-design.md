@@ -313,7 +313,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - The dialog's per-device writes (last-used accounts, journeys offered) go through one queue, so two writes to one key cannot undo each other.
 
 **Pickers**
-- Focused with nothing typed, a picker lists its kind's options in tree order, indented, with archived ones left out.
+- Focused with nothing typed, a picker lists its kind's options in tree order, indented, with archived ones left out. (2026-12-13, MTKR-278: the category picker puts the transaction kind's categories first, an expense's non-income ones, an income's income ones: TXN-07.15.)
 - Typed text matches names, other names and paths, and the first match is highlighted for Enter.
 - A tag created in the dialog shows in the first preset colour until Save.
 - Text typed into a one-value picker and not picked is dropped on blur.

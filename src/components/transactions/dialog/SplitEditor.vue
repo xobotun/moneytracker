@@ -333,6 +333,7 @@ const MESSAGE_PT = {
         <TagPicker
           ref="addPicker"
           kind="category"
+          :for-kind="draft.kind"
           :model-value="null"
           :pending="draft.newTags"
           :exclude="rows.map((row) => row.categoryId)"

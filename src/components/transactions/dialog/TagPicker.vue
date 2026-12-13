@@ -10,6 +10,7 @@ import type { TagKind } from '@/db/types'
 import { useTagsStore } from '@/stores/tags'
 import { mergedNamesByTag } from '@/tags/otherNames'
 import type { NewTag } from '@/transactions/draft'
+import type { TransactionKind } from '@/transactions/rowModel'
 import {
   KIND_NOUNS,
   heldPickerOption,
@@ -51,6 +52,8 @@ const props = withDefaults(
     /** Whether the focus lists every option while nothing is typed. */
     openOnFocus?: boolean
     exclude?: readonly ShortId[]
+    /** The transaction's kind, for a category picker: that kind's categories are listed first (TXN-07.15). */
+    forKind?: TransactionKind
     /** Offers no "Create" option: where a new tag cannot be saved (the Import's first-time questions). */
     noCreate?: boolean
     /** A one-value picker's field shows the tag's name alone, not its path (the phone); the list keeps the path. */
@@ -163,6 +166,7 @@ function complete(event: AutoCompleteCompleteEvent): void {
     merged.value,
     props.pending,
     exclude,
+    props.forKind,
   )
   found.value = props.noCreate ? options.filter((o) => o.type !== 'create') : options
 }

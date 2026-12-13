@@ -216,3 +216,54 @@ describe('KIND_NOUNS', () => {
     })
   })
 })
+
+describe('pickerOptions by transaction kind', () => {
+  const tags = [
+    tag('earn', { name: 'Demo Earnings', is_income: true }),
+    tag('salary', { name: 'Demo Salary', parent_id: asShortId('earn') }),
+    tag('food', { name: 'Demo Food' }),
+    tag('groceries', { name: 'Demo Groceries', parent_id: asShortId('food') }),
+    // Its own flag differs from its parent's: it stays under its parent.
+    tag('refund', { name: 'Demo Refund', parent_id: asShortId('food'), is_income: true }),
+    tag('rent', { name: 'Demo Rent' }),
+  ]
+  const labels = (kind: 'expense' | 'income' | 'transfer' | undefined, query = '') =>
+    shown(pickerOptions(tags, 'category', query, none, [], new Set(), kind))
+
+  it('TXN-07.15 lists non-income categories first for an expense, each group in tree order', () => {
+    expect(labels('expense')).toEqual([
+      'Demo Food',
+      'Demo Food › Demo Groceries',
+      'Demo Food › Demo Refund',
+      'Demo Rent',
+      'Demo Earnings',
+      'Demo Earnings › Demo Salary',
+    ])
+  })
+
+  it('TXN-07.15 lists income categories first for an income', () => {
+    expect(labels('income')).toEqual([
+      'Demo Earnings',
+      'Demo Earnings › Demo Salary',
+      'Demo Food',
+      'Demo Food › Demo Groceries',
+      'Demo Food › Demo Refund',
+      'Demo Rent',
+    ])
+  })
+
+  it('TXN-07.15 keeps plain tree order for a transfer or no kind', () => {
+    const plain = ['Demo Earnings', 'Demo Earnings › Demo Salary', 'Demo Food']
+    expect(labels('transfer').slice(0, 3)).toEqual(plain)
+    expect(labels(undefined).slice(0, 3)).toEqual(plain)
+  })
+
+  it('TXN-07.15 puts the kind’s group first in typed results too, keeping their ranking', () => {
+    expect(labels('expense', 'demo').slice(0, 3)).toEqual([
+      'Demo Food',
+      'Demo Food › Demo Groceries',
+      'Demo Food › Demo Refund',
+    ])
+    expect(labels('income', 'demo')[0]).toBe('Demo Earnings')
+  })
+})
