@@ -1265,6 +1265,21 @@ describe('BudgetView', () => {
       return fund
     }
 
+    it('GAUGE-07.14 lists moves in, moves out and carried in in its Holds breakdown even at zero', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Empty fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      await open(fund.id)
+      expect(number('holds')).toContain('Holds')
+      for (const part of ['moves-in', 'moves-out', 'carried-in']) {
+        expect(number(part), part).toContain('0.00€')
+      }
+    })
+
     it('shows what it holds, its moves and carries, and no spending numbers', async () => {
       const fund = await holidayFund()
       await open(fund.id)
