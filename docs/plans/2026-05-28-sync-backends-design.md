@@ -310,6 +310,17 @@ bytes. The technique is documented in the `reference_sqlite_export` memory.
      `POST /repos/{o}/{r}/git/refs` to create the ref pointing at our new
      commit (which itself has no parent).
 
+     *Note 2026-12-13 (MTKR-284, Pavel's first live sync):* this holds for a
+     branch missing from a repository that has commits. A repository with no
+     commit at all answers `409` "Git Repository is empty." to the ref read
+     and to every other Git Data API call, and GitHub creates no ref in it
+     (docs.github.com, "Using the REST API to interact with your Git
+     database" and "REST API endpoints for Git references"). Pavel chose that
+     the user makes the first commit on GitHub, a README: Settings says so
+     beside a "Create a README" link, and the sync stops with that advice
+     (`GitHubEmptyRepositoryError`). A repository whose only commit is that
+     README syncs as a first upload on top of it, the README kept (SYNC-01.16).
+
 ### Auth and Settings UI
 
 - Fine-grained PAT, scoped to one repo, with `Contents: write` +
@@ -711,6 +722,12 @@ here so future contributors don't re-litigate.
   first so the branch ref exists. Rejected: one extra setup step for no
   technical gain. `POST /git/refs` after a root commit handles empty
   repos cleanly.
+
+  *Note 2026-12-13 (MTKR-284):* it does not. GitHub answers `409` "Git
+  Repository is empty." to a repository with no commit, so that step is
+  needed after all. Pavel, 2026-12-13: "Wait, so the problem is that I need
+  to add a branch and a commit in the repo? I can do it myself. Just add a
+  mention to the settings page." See the note under `tryUpload` step 6.
 
 ### Garbage collection
 

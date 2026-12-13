@@ -140,8 +140,21 @@ export class FakeGitHubRemote {
   private commits = new Map<string, { tree: string; parents: string[]; atUtc: string }>()
   private branchHead: string | null = null
   private nextSha = 1
+  /** No commit at all yet: GitHub's Git Data API answers 409 until the first commit lands. */
+  private empty: boolean
   /** Test introspection: how many POST /git/blobs requests were served. */
   blobPosts = 0
+  /** Test introspection: every request served, as "METHOD /path". */
+  requests: string[] = []
+
+  /**
+   * By default the repository has commits, only not on the branch the tests
+   * use: GitHub answers 404 for the branch. `empty` starts it with no commit
+   * at all, as a repository created on GitHub without a README.
+   */
+  constructor(options: { empty?: boolean } = {}) {
+    this.empty = options.empty === true
+  }
 
   fetch(): GitHubFetch {
     return async (url, init) => {
@@ -150,9 +163,20 @@ export class FakeGitHubRemote {
       const body = init?.body
         ? (JSON.parse(init.body as string) as Record<string, unknown>)
         : undefined
+      this.requests.push(`${method} ${u.pathname}`)
 
       if (method === 'GET' && /^\/repos\/[^/]+\/[^/]+$/.test(u.pathname)) {
         return jsonRes(200, { name: 'mt' })
+      }
+      if (this.empty && /^\/repos\/[^/]+\/[^/]+\/git\//.test(u.pathname)) {
+        // GitHub's answer to the ref read, word for word, as Pavel's first sync got it
+        // (MTKR-284); the rest of the Git Data API refuses an empty repository the same way.
+        return jsonRes(409, {
+          message: 'Git Repository is empty.',
+          documentation_url:
+            'https://docs.github.com/rest/git/refs#get-all-references-in-a-namespace',
+          status: '409',
+        })
       }
       const contentsMatch = u.pathname.match(/^\/repos\/[^/]+\/[^/]+\/contents\/(.+)$/)
       if (method === 'GET' && contentsMatch) {
@@ -250,9 +274,16 @@ export class FakeGitHubRemote {
     return this.branchHead
   }
 
+  /** Test introspection: the parents of a commit. */
+  parentsOf(commitSha: string): string[] {
+    return this.commits.get(commitSha)?.parents ?? []
+  }
+
   /** Test hook: simulate a foreign commit landing while the backend was
-   *  doing other work. Used to test CAS-miss behaviour. */
+   *  doing other work. Used to test CAS-miss behaviour, and to make the
+   *  first commit of an empty repository as the user would on GitHub. */
   injectForeignCommit(treeEntries: Array<{ path: string; content: string }>): void {
+    this.empty = false
     const treeEntriesWithSha = treeEntries.map((e) => {
       const sha = gitBlobId(e.content)
       this.blobs.set(sha, e.content)

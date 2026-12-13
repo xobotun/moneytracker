@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { GitHubTransport, type GitHubFetch } from '../GitHubTransport'
+import { GitHubEmptyRepositoryError, GitHubTransport, type GitHubFetch } from '../GitHubTransport'
 
 function makeFakeFetch(
   routes: Array<{ url: RegExp; method: string; status: number; body: unknown }>,
@@ -42,6 +42,43 @@ describe('GitHubTransport', () => {
       },
     ])
     expect(await new GitHubTransport(cfg, ok).getRef()).toBe('abc')
+  })
+
+  it('SYNC-01.16 getRef turns GitHub\'s 409 "Git Repository is empty" into the advice to add a first commit', async () => {
+    // GitHub's answer, word for word, to Pavel's first sync (MTKR-284).
+    const empty = makeFakeFetch([
+      {
+        url: /git\/refs\/heads\/main/,
+        method: 'GET',
+        status: 409,
+        body: {
+          message: 'Git Repository is empty.',
+          documentation_url:
+            'https://docs.github.com/rest/git/refs#get-all-references-in-a-namespace',
+          status: '409',
+        },
+      },
+    ])
+    const err: unknown = await new GitHubTransport(cfg, empty).getRef().catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(GitHubEmptyRepositoryError)
+    expect((err as Error).message).toBe(
+      'The GitHub repository is empty. Add a first commit on GitHub (Settings → GitHub → Create a README), then sync again.',
+    )
+
+    // Another 409 (GitHub also answers it while it is still creating the repository) keeps GitHub's words.
+    const other = makeFakeFetch([
+      {
+        url: /git\/refs\/heads\/main/,
+        method: 'GET',
+        status: 409,
+        body: { message: 'Repository is not available yet.' },
+      },
+    ])
+    const raw: unknown = await new GitHubTransport(cfg, other).getRef().catch((e: unknown) => e)
+    expect(raw).not.toBeInstanceOf(GitHubEmptyRepositoryError)
+    expect((raw as Error).message).toMatch(
+      /^GitHubTransport\.getRef: 409 .*Repository is not available yet/,
+    )
   })
 
   it('createBlob POSTs base64-encoded content and returns the SHA', async () => {

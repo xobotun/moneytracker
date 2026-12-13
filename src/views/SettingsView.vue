@@ -23,7 +23,7 @@ import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
 import { readAgainAfterSync } from '@/syncRefresh'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
-import { githubTokenUrl, parseGitHubRepo } from '@/sync/githubTokenUrl'
+import { githubReadmeUrl, githubTokenUrl, parseGitHubRepo } from '@/sync/githubTokenUrl'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
 
@@ -182,6 +182,9 @@ const canValidateGitHub = computed(
 )
 const gitHubTokenUrl = computed(() =>
   githubTokenUrl(sync.providerConfig.value.github.repo, sync.deviceName.value),
+)
+const gitHubReadmeUrl = computed(() =>
+  githubReadmeUrl(sync.providerConfig.value.github.repo, sync.providerConfig.value.github.branch),
 )
 const gitHubRepoToPick = computed(
   () => parseGitHubRepo(sync.providerConfig.value.github.repo)?.repo ?? null,
@@ -831,6 +834,46 @@ async function onValidateS3(): Promise<void> {
             Keep this repository private. It holds all your data as plain CSV files, and imports add
             the bank's lines as they came: names, IBANs, card and ID numbers.
           </p>
+          <!-- A sync cannot write into a repository with no commit (MTKR-284). The disabled
+               button's label leaves out "repository": Playwright's getByLabel('Repository')
+               matches any aria-label holding the word. -->
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+              The repository needs at least one commit: create it on GitHub with "Add a README file"
+              ticked.
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                v-if="!gitHubReadmeUrl"
+                id="gh-readme-reason"
+                class="text-sm text-gray-500 dark:text-gray-400"
+              >
+                Enter the repository first
+              </span>
+              <Button
+                v-if="gitHubReadmeUrl"
+                as="a"
+                :href="gitHubReadmeUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                label="Create a README"
+                icon="pi pi-external-link"
+                severity="secondary"
+                :pt="{ label: { class: 'hidden md:inline' } }"
+                :aria-label="`Create a README in ${gitHubRepoName} on GitHub (opens GitHub)`"
+              />
+              <Button
+                v-else
+                label="Create a README"
+                icon="pi pi-external-link"
+                severity="secondary"
+                disabled
+                :pt="{ label: { class: 'hidden md:inline' } }"
+                aria-label="Create a README on GitHub"
+                aria-describedby="gh-readme-reason"
+              />
+            </div>
+          </div>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-branch">Branch</label>
             <InputText

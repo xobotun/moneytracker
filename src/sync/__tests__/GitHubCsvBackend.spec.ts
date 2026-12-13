@@ -13,7 +13,10 @@ import { newId } from '../../db/uuid'
 import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRepository'
 import { HOME_ZONE } from '../../db/SyncedSettingKey'
 import { EPOCH_UTC } from '../types'
-import type { SyncMetadata } from '../types'
+import type { RemoteState, SyncMetadata } from '../types'
+import { GitHubEmptyRepositoryError } from '../GitHubTransport'
+import { runSync, type SyncDeps } from '../syncOrchestrator'
+import { readSyncBaseInfo, readSyncedRows } from '../syncBase'
 
 async function migratedDb(): Promise<Database> {
   const db = new Database()
@@ -56,12 +59,12 @@ describe('GitHubCsvBackend', () => {
     expect(backend.remoteId).toBe('github:me/mt@main')
   })
 
-  it('getMetadata returns null on empty repo', async () => {
+  it('getMetadata returns null when the branch does not exist yet (404)', async () => {
     const { backend } = setup()
     expect(await backend.getMetadata()).toBeNull()
   })
 
-  it('first-sync upload bootstraps an empty repo', async () => {
+  it('first-sync upload creates a branch that does not exist yet (404)', async () => {
     const { backend, remote } = setup()
     const local = await migratedDb()
     dbs.push(local)
@@ -82,7 +85,7 @@ describe('GitHubCsvBackend', () => {
     expect(remote.blobAt('.gitattributes')).toMatch(/\.csv text eol=lf/)
   })
 
-  it('a second first-sync upload to the same empty repo loses the race (returns false)', async () => {
+  it('a second first-sync upload to the same missing branch loses the race (returns false)', async () => {
     const { backend: first, remote } = setup()
     const second = new GitHubCsvBackend(
       remote.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' }),
@@ -97,6 +100,97 @@ describe('GitHubCsvBackend', () => {
     const headAfterFirst = remote.headSha()
     expect(await second.tryUpload(local, META({ device: 'dev-B' }), null)).toBe(false)
     expect(remote.headSha()).toBe(headAfterFirst)
+  })
+
+  describe('SYNC-01.16 a repository with no commit, and one whose only commit is a README', () => {
+    const cfg = { repo: 'me/mt', branch: 'main', token: 't', path: '' }
+
+    /** A device's sync through `backend`, as Settings runs it; `saved` holds what it recorded. */
+    function deviceSync(backend: GitHubCsvBackend) {
+      const saved: RemoteState[] = []
+      const deps: SyncDeps = {
+        backend,
+        deviceName: 'Office laptop',
+        now: () => new Date(LATER),
+        migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+        loadLastKnown: () => saved[saved.length - 1] ?? null,
+        saveLastKnown: (state) => {
+          saved.push(state)
+        },
+        sleep: async () => {},
+      }
+      return { deps, saved }
+    }
+
+    async function localWithData(): Promise<Database> {
+      const local = await migratedDb()
+      dbs.push(local)
+      await local.run(
+        `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+         VALUES (?, 'location', 'Home', '[]', ?, ?, ?)`,
+        [newId(), CUTOFF, CUTOFF, CUTOFF],
+      )
+      await local.run(
+        `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale,
+                               colour, icon, created_at_utc, updated_at_utc)
+         VALUES ('cash00000001', 'Cash', 'EUR', 0, 2, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
+        [CUTOFF, CUTOFF],
+      )
+      return local
+    }
+
+    it('SYNC-01.16 a sync to an empty repository fails with the advice to add a first commit, and writes nothing', async () => {
+      const remote = new FakeGitHubRemote({ empty: true })
+      const local = await localWithData()
+      const before = (await readSyncedRows(local)).databaseHash
+      const { deps, saved } = deviceSync(new GitHubCsvBackend(remote.transport(cfg)))
+
+      const err: unknown = await runSync(local, deps).catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(GitHubEmptyRepositoryError)
+      expect((err as Error).message).toBe(
+        'The GitHub repository is empty. Add a first commit on GitHub (Settings → GitHub → Create a README), then sync again.',
+      )
+      // Nothing was sent, nothing recorded as agreed with the remote, the local rows as they were.
+      expect(remote.requests.filter((r) => !r.startsWith('GET '))).toEqual([])
+      expect(saved).toEqual([])
+      expect(await readSyncBaseInfo(local)).toBeNull()
+      expect((await readSyncedRows(local)).databaseHash).toBe(before)
+    })
+
+    it('SYNC-01.16 a repository whose only commit is a README syncs as a first upload on top of it, and keeps the README', async () => {
+      const remote = new FakeGitHubRemote({ empty: true })
+      // What GitHub's "Add a README file" commits: README.md alone, no data/ files, no metadata.json.
+      remote.injectForeignCommit([{ path: 'README.md', content: '# budget-data\n' }])
+      const readmeCommit = remote.headSha()!
+      const local = await localWithData()
+      const backend = new GitHubCsvBackend(remote.transport(cfg))
+      const { deps, saved } = deviceSync(backend)
+
+      const outcome = await runSync(local, deps)
+
+      expect(outcome).toMatchObject({ decision: 'first-sync-upload', uploaded: true })
+      // One commit on top of the README's, its tree built on the README's tree.
+      expect(remote.parentsOf(remote.headSha()!)).toEqual([readmeCommit])
+      expect(remote.blobAt('README.md')).toBe('# budget-data\n')
+      for (const t of SYNC_TABLES) {
+        expect(remote.blobAt(`data/${t.name}-0001.csv`), t.name).not.toBeNull()
+      }
+      expect(remote.blobAt('data/tags-0001.csv')).toContain('Home')
+      expect(remote.blobAt('data/accounts-0001.csv')).toContain('Cash')
+      expect(JSON.parse(remote.blobAt('metadata.json')!)).toMatchObject({
+        device: 'Office laptop',
+      })
+      expect(saved).toHaveLength(1)
+      expect(await readSyncBaseInfo(local)).toMatchObject({ remoteId: 'github:me/mt@main' })
+
+      // Another device reads back exactly this device's rows.
+      const other = new GitHubCsvBackend(remote.transport(cfg))
+      expect(await other.getMetadata()).toMatchObject({ device: 'Office laptop' })
+      const downloaded = await other.downloadDatabase()
+      dbs.push(downloaded)
+      expect(await other.hashDatabase(downloaded)).toBe(await backend.hashDatabase(local))
+    })
   })
 
   it('getMetadata after first sync returns the uploaded metadata', async () => {

@@ -67,7 +67,9 @@ function csvFilePath(table: string, index: number): string {
  */
 export class GitHubCsvBackend implements SyncBackend {
   /** The commit the most recent getMetadata() saw, with its file list (path → blob SHA).
-   *  null = empty repo (no branch ref) or never called. */
+   *  null = no such branch yet in a repository that has commits (404), or never called.
+   *  A repository with no commit at all has no snapshot: getMetadata() throws
+   *  GitHubEmptyRepositoryError there, as GitHub refuses every write into it (MTKR-284). */
   private snapshot: { headSha: string; treeSha: string; files: Map<string, string> } | null = null
   private getMetadataCalled = false
 
@@ -95,7 +97,9 @@ export class GitHubCsvBackend implements SyncBackend {
     const treeSha = await this.transport.getCommitTreeSha(headSha)
     const files = new Map<string, string>()
     for (const e of await this.transport.listTree(treeSha)) files.set(e.path, e.sha)
-    // Kept even when metadata.json is absent, so an upload builds on this commit.
+    // Kept even when metadata.json is absent, so an upload builds on this commit: a
+    // repository whose only commit is the README the user made on GitHub gets the
+    // first upload on top of it, the README kept (SYNC-01.16).
     this.snapshot = { headSha, treeSha, files }
     const metadataSha = files.get(METADATA_PATH)
     if (metadataSha === undefined) return null

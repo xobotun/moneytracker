@@ -170,7 +170,11 @@ export interface StubbedGitHubRequest {
 /** The requests the stub saw, and those it refused because the journey did not expect them. */
 export type StubbedGitHubLog = StubbedGitHubRequest[] & { unexpected: StubbedGitHubRequest[] }
 
-/** What an empty repository answers to `method` `path`, or null for a request no journey expects. */
+/**
+ * What a repository without the sync branch answers to `method` `path`, or null for a request no
+ * journey expects. (A repository with no commit at all answers 409 instead, and the sync stops
+ * with the advice to add a first commit: MTKR-284.)
+ */
 export function stubGitHubAnswer(
   method: string,
   path: string,
@@ -190,7 +194,7 @@ export function stubGitHubAnswer(
 }
 
 /**
- * Makes the GitHub sync provider answer as an empty repository would, with no network: routes
+ * Makes the GitHub sync provider answer as a repository without the sync branch would, with no network: routes
  * `api.github.com` on the context (so every tab of it), answering the branch as missing, and a
  * blob, tree, commit and branch creation as made. Any other method or path is refused with a 599
  * and listed in `unexpected`, which a journey asserts empty. Returns the requests seen, in order.
@@ -229,8 +233,10 @@ export async function useStubGitHub(context: BrowserContext): Promise<StubbedGit
 export async function selectStubGitHub(page: Page): Promise<void> {
   await page.goto('/settings') // a phone has no Settings link in its menu, only in the header
   await page.getByLabel('GitHub', { exact: true }).check()
-  await page.getByLabel('Repository').fill('example/stub-data')
-  await page.getByLabel('Repository').blur()
+  // Exact: a getByLabel match is any aria-label holding the word, and the disabled "Create a
+  // token" button's reads "… (enter the repository first)".
+  await page.getByLabel('Repository', { exact: true }).fill('example/stub-data')
+  await page.getByLabel('Repository', { exact: true }).blur()
   await page.getByLabel('Token (PAT)').fill('stub-token-not-real')
   await page.getByLabel('Token (PAT)').blur()
 }
