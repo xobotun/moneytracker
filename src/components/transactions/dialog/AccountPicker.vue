@@ -99,12 +99,40 @@ const select = ref<SelectTypeAhead | null>(null)
  * ahead. While a type-ahead is running (a key was typed less than half a second ago), a space is
  * one more character of it; with none running it keeps its PrimeVue meaning, open or pick.
  */
+function onKeys(event: KeyboardEvent): void {
+  onTab(event)
+  onSpace(event)
+}
 function onSpace(event: KeyboardEvent): void {
   const typeAhead = select.value
   if (event.code !== 'Space' || !typeAhead?.searchValue) return
   event.stopPropagation()
   event.preventDefault()
   typeAhead.searchOptions(event, ' ')
+}
+
+/** The part of the Select's instance that Tab uses (not in its public types). */
+interface SelectTab {
+  overlayVisible: boolean
+  focusedOptionIndex: number
+  visibleOptions: unknown[]
+  onOptionSelect(event: Event, option: unknown, hide: boolean): void
+  hide(isFocus?: boolean): void
+}
+
+/**
+ * Tab in an open list (capture, before PrimeVue's own) picks the highlighted account and the key
+ * goes on to the next field. PrimeVue's own Tab picks too, but its pick refocuses the picker a
+ * tick later, after the key has moved the focus on, so the focus came back (TXN-07.13).
+ * Shift+Tab only shuts the list.
+ */
+function onTab(event: KeyboardEvent): void {
+  const open = select.value as unknown as SelectTab | null
+  if (event.key !== 'Tab' || !open?.overlayVisible) return
+  event.stopPropagation()
+  const highlighted = open.visibleOptions[open.focusedOptionIndex]
+  if (!event.shiftKey && highlighted !== undefined) open.onOptionSelect(event, highlighted, false)
+  open.hide()
 }
 
 const LINE_PT = {
@@ -138,7 +166,7 @@ const passThrough = computed(() => {
       :aria-labelledby="labelledby"
       :pt="passThrough"
       class="min-w-0 flex-1"
-      @keydown.capture="onSpace"
+      @keydown.capture="onKeys"
     >
       <!-- One run of text, cut at its end when narrow: the source gives way before the name
            (the phone's line beside the second amount). -->

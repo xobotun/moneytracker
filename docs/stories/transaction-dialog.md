@@ -278,6 +278,12 @@ Where: the transaction dialog's pickers (phone and PC)
 - **TXN-07.12** (screen) A picker that leaves a tag out (one already chosen, or the tag being edited) lists its children one level up, as it does under an archived parent: the left-out tag is not shown and the children's indent counts only the tags listed above them.
   Example: with Food left out, Food › Groceries is listed at the top level and Food › Groceries › Bread one level in.
   Source: MTKR-239.
+- **TXN-07.13** (screen) Tab in a picker with its list open (account, merchant, category, place, journey, #tags; the currency field excepted, TXN-11.14) picks the highlighted existing option and moves the focus to the next field in one press. Tab never creates a tag: with a "Create …" option highlighted it only moves on, and the typed text is left to the field's blur (TXN-07.8). Shift+Tab moves back and picks nothing. Enter keeps its meaning (TXN-11.6): it picks and stays.
+  Example: in Merchant, "taxi" with Demo Taxi Co highlighted, Tab: the merchant is Demo Taxi Co and the cursor is in Category, so the next typing goes there; with "Zebra" typed and Create “Zebra” highlighted, Tab creates nothing.
+  Source: MTKR-278; UX review 2026-12-13 (tab-in-open-picker-does-not-move-on).
+- **TXN-07.14** (screen) A tap or a click on a one-value picker that holds a value (merchant, category, place, journey) selects its whole text and opens its list of options (the Place field keeps its list shut where nearby places show), so typing replaces the value and the alternatives are one tap away. Reaching it by Tab only selects the text, as before.
+  Example: the merchant "Demo Corner Cafe" came from the place; tapping it selects the name and lists the merchants, and typing "taxi" gives "taxi", not "Demo Corner Caftaxie".
+  Source: MTKR-278; UX review 2026-12-13 (tapping-prefilled-merchant-appends).
 
 ## TXN-08 Match the place from my position
 The user is standing in a shop, and the app offers the place the phone is in, plus nearby ones for when the position drifts.
@@ -496,7 +502,7 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - **TXN-14.2** (screen) On the phone, When, Place, Journey, Tags, Note and Accounted for are chips showing their current values (faint if pre-filled); an empty one is an outlined "+ Tags"-like chip, and tapping a chip opens that field. The till case (amount, Save) fits above the number pad without scrolling.
   Example: a filled When chip reads "Now, 14:32" faint; the empty Tags chip reads "+ Tags"; tapping it opens the tags field.
   Source: UX5, UX6; design §12 (the 390 × 520 check applies to 2a).
-- **TXN-14.3** (screen) On the PC every field stays open, in this tab order: Amount, currency, Account, account amount, Merchant, Category, Date, Time, "No exact time", Place, Journey, Tags, Note; the pickers' dropdown buttons leave the tab order where the focus already lists the options.
+- **TXN-14.3** (screen) On the PC every field stays open, in this tab order: Amount, currency, Account, account amount, Merchant, Category, Date, Time, "No exact time", Place, Journey, Tags, Note; the pickers' dropdown buttons leave the tab order where the focus already lists the options (the currency field lists its codes on focus too, MTKR-278).
   Example: from the amount, Tab reaches the currency, then Account, with no chip step in between.
   Source: UX16; design §12 (Pickers: Tab stops). app (2026-12-10): `src/components/transactions/dialog/WhenField.vue:200`, pinned by `TransactionDialog.spec.ts` › "tab order follows the form"; the "No exact time" checkbox is a stop the record does not list.
 - **TXN-14.4** (screen) On the phone a derived merchant or category names its source in a faint line under it ("from the place Rewe Alexanderplatz", "Rewe's default"); the PC names it on hover or focus. The price's currency names its source in its title only.
@@ -529,6 +535,9 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - **TXN-14.12** (screen) A derived account's source ("· last used") never drops for a long name: the name is cut with an ellipsis first, on the PC and on the phone.
   Example: an account named "Joint household account with a very long name" shows "Joint household acc… · last used".
   Source: MTKR-205; design §12 "Limits found".
+- **TXN-14.13** (screen) Below `md` a one-value picker (merchant, category, place, journey) shows the leaf of a nested tag alone, as the Transactions list does (TXLIST-02.5); the open list keeps the path. At any width a value too long for its field ends with an ellipsis, not a cut in the middle of a word.
+  Example: at 390 px the category field reads "Restaurants" (it read "Food › Restaur" cut); at 1440 px it reads "Food › Restaurants".
+  Source: MTKR-278; UX review 2026-12-13 (phone-category-path-cuts-leaf).
 
 ## Decided, not built yet
 

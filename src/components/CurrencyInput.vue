@@ -19,8 +19,13 @@ const props = withDefaults(
      * the typed text, never a name-only match ('ETH' matches the name of ANG).
      */
     focusCodeMatch?: boolean
+    /**
+     * The focus lists every code, nothing highlighted (as the tag pickers do), and the dropdown
+     * Button leaves the tab order: the list is already there.
+     */
+    browseOnFocus?: boolean
   }>(),
-  { preferred: () => [], describedby: undefined, focusCodeMatch: false },
+  { preferred: () => [], describedby: undefined, focusCodeMatch: false, browseOnFocus: false },
 )
 
 const options = ref<string[]>([])
@@ -28,10 +33,21 @@ const firstIsCodeMatch = ref(false)
 function complete(event: AutoCompleteCompleteEvent) {
   options.value = currencySuggestions(event.query, props.preferred)
   const first = options.value[0]
-  firstIsCodeMatch.value = first !== undefined && first.startsWith(event.query.trim().toUpperCase())
+  // Nothing typed (the list on focus only browses): nothing is highlighted, so Enter picks none.
+  firstIsCodeMatch.value =
+    event.query.trim() !== '' &&
+    first !== undefined &&
+    first.startsWith(event.query.trim().toUpperCase())
 }
 
-const field = ref<{ hide: (isFocus?: boolean) => void } | null>(null)
+type Field = {
+  hide: (isFocus?: boolean) => void
+  search: (event: Event, query: string, source: string) => void
+}
+const field = ref<Field | null>(null)
+function browse(event: Event): void {
+  if (props.browseOnFocus) field.value?.search(event, '', 'focus')
+}
 defineExpose({ hide: () => field.value?.hide() })
 </script>
 
@@ -46,13 +62,15 @@ defineExpose({ hide: () => field.value?.hide() })
     v-model="code"
     :auto-option-focus="focusCodeMatch && firstIsCodeMatch"
     :suggestions="options"
+    :min-length="browseOnFocus ? 0 : 1"
     dropdown
     class="[&_.p-autocomplete-dropdown:disabled]:cursor-not-allowed! [&_.p-autocomplete-dropdown:disabled]:opacity-50 [&_input:disabled]:cursor-not-allowed"
     :pt="{
       pcInputText: { root: { 'aria-describedby': describedby } },
-      dropdown: { 'aria-label': 'Show currencies' },
+      dropdown: { 'aria-label': 'Show currencies', tabindex: browseOnFocus ? -1 : undefined },
     }"
     @complete="complete"
+    @focus="browse"
   >
     <template #option="{ option }">
       <span class="flex w-full min-w-0 items-center gap-3">

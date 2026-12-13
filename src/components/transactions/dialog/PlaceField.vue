@@ -43,6 +43,8 @@ const props = defineProps<{
   draft: TransactionDraft
   resolved: ResolvedDraft
   position: FieldsPosition
+  /** The phone: the field shows the place's name alone, not its path. */
+  leafOnly?: boolean
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
@@ -136,6 +138,7 @@ const FAINT = 'text-gray-500 dark:text-gray-400'
       :input-id="INPUT_IDS.place"
       :describedby="line ? LINE_ID : undefined"
       :open-on-focus="openOnFocus"
+      :leaf-only="leafOnly"
       placeholder="Place"
       @update:model-value="pick($event as ShortId | null)"
       @create="emit('change', createdIn('place', $event))"
