@@ -220,24 +220,72 @@ describe('a choice spreads to the lines of its text', () => {
     expect(categoriesOf(ownEdit!)).toEqual([FEES])
   })
 
-  it('MATCH-14.12 once the line it follows is imported, a later line of the text is guessed from it by the memory, an earlier one lacks its category again', async () => {
-    const [before, source, after] = await dropAnswered(
+  it('MATCH-14.12 a line imported with its choice by Save now still leads the lines of its text left in the review, also the earlier ones, until the review ends', async () => {
+    const [first, second, latest] = await dropAnswered(
       'mar.csv',
       pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
       pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
       pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
     )
-    await store.keep(source!, editOf(source!, HOUSEHOLD), NO_ALSO)
-    expect(categoriesOf(before!)).toEqual([HOUSEHOLD])
-    await store.saveNow(source!, null, NO_ALSO)
-    expect(store.staged.map((l) => l.ref)).toEqual([before, after])
-    // The memory reads only the imported lines earlier than a line (MATCH-14.1, MATCH-14.3).
-    expect(lineOf(after!).guess?.category).toMatchObject({
-      value: HOUSEHOLD,
-      source: { kind: 'examples' },
+    const latestId = lineOf(latest!).key!.id
+    await store.saveNow(latest!, editOf(latest!, HOUSEHOLD), NO_ALSO)
+    expect(store.staged.map((l) => l.ref)).toEqual([first, second])
+    // Both are earlier than the line imported: the memory alone (MATCH-14.1) would give them nothing.
+    for (const ref of [first!, second!]) {
+      expect(lineOf(ref).guess?.category).toEqual({
+        value: HOUSEHOLD,
+        source: { kind: 'staged_choice', line_id: latestId, day: '2026-03-04' },
+      })
+      expect(lineOf(ref)).toMatchObject({ group: 'new', missing: [] })
+    }
+    // Discard ends the review: the same lines staged again are the memory's alone.
+    await store.discard()
+    const again = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
+      pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
+    )
+    expect(lineOf(again[0]!).guess?.category).toBeNull()
+    expect(lineOf(again[0]!)).toMatchObject({ group: 'waits', missing: ['category'] })
+  })
+
+  it('MATCH-14.12 the lines of a text left behind by an Import keep following a line it took with its choice', async () => {
+    const [first, second, latest] = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
+      pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
+    )
+    await store.keep(latest!, editOf(latest!, HOUSEHOLD), NO_ALSO)
+    await store.setTicked([first!, second!], false)
+    await store.importSelected()
+    store.dismissResult()
+    expect(store.staged.map((l) => l.ref)).toEqual([first, second])
+    expect(categoriesOf(first!)).toEqual([HOUSEHOLD])
+    expect(lineOf(second!).guess?.category?.source.kind).toBe('staged_choice')
+  })
+
+  it('MATCH-14.17 a line kept with only a note goes on following the choice of its text', async () => {
+    const refs = await dropAnswered(
+      'mar.csv',
+      ...[2, 3, 4, 5, 6].map((day) => pay('Kiosk', `2026-03-0${day} 12:00:00`, `-${day}.00`)),
+    )
+    const [first, noted, third] = refs as [string, string, string]
+    await store.keep(first, editOf(first, HOUSEHOLD), NO_ALSO)
+    // The dialog keeps the whole transaction it showed: the followed category, and a note.
+    await store.keep(noted, { input: { ...inputOf(noted), description__user: 'for the flat' }, newTags: [] }, NO_ALSO)
+    await store.keep(first, editOf(first, GROCERIES), NO_ALSO)
+    for (const ref of refs.slice(1)) expect(categoriesOf(ref), ref).toEqual([GROCERIES])
+    expect(lineOf(noted).guess?.category).toEqual({
+      value: GROCERIES,
+      source: followed(first, '2026-03-02'),
     })
-    expect(lineOf(before!).guess?.category).toBeNull()
-    expect(lineOf(before!)).toMatchObject({ group: 'waits', missing: ['category'] })
+    expect(inputOf(noted).description__user).toBe('for the flat')
+    // A category picked on it is a choice of its own, which the nearer lines follow.
+    await store.keep(noted, editOf(noted, FEES), NO_ALSO)
+    expect(categoriesOf(noted)).toEqual([FEES])
+    expect(categoriesOf(third)).toEqual([FEES])
   })
 
   it('MATCH-14.12 a follower imports with a category the choice creates, made once', async () => {
@@ -344,6 +392,27 @@ describe('a guessed line follows its source', () => {
     expect(categoriesOf(near!)).toEqual([HOUSEHOLD])
     // Alike to both: the nearer day.
     expect(categoriesOf(far!)).toEqual([GROCERIES])
+  })
+})
+
+describe('the dialog says how many lines will follow', () => {
+  it('MATCH-14.18 counts the lines that will follow an edit, against the choices they follow now', async () => {
+    const [first, second, third, last] = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-04 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-09 12:00:00', '-3.00'),
+    )
+    expect(store.followersOf(first!, editOf(first!, HOUSEHOLD))).toBe(3)
+    // "To sort" is no category to follow.
+    expect(store.followersOf(first!, editOf(first!, categoriesOf(first!)[0]!))).toBe(0)
+    await store.keep(last!, editOf(last!, GROCERIES), NO_ALSO)
+    expect(categoriesOf(second!)).toEqual([GROCERIES])
+    // The 2nd and the 3rd lie nearer the first line than the last: they would follow it instead.
+    expect(store.followersOf(first!, editOf(first!, HOUSEHOLD))).toBe(2)
+    // The last line has a choice of its own: it follows none.
+    expect(store.followersOf(third!, editOf(third!, HOUSEHOLD))).toBe(2)
   })
 })
 

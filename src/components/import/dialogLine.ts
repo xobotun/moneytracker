@@ -184,6 +184,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     hints,
     raw,
     crop,
+    followers: (kept) => store.followersOf(line.ref, kept),
     textLabel: text,
     accountLabel:
       line.account_id === null

@@ -197,6 +197,32 @@ describe('ReviewList', () => {
     expect(own.classList.contains(DERIVED_CLASS)).toBe(false)
   })
 
+  it('MATCH-14.17 a row kept with only a note still draws the category it follows faint', async () => {
+    const file = await h.drop(
+      csv(
+        cardPayment('Kiosk', '2026-11-03 12:00:00', '-3.00'),
+        cardPayment('Kiosk', '2026-11-04 12:00:00', '-4.00'),
+      ),
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [first, second] = [`${file.id}:0`, `${file.id}:1`]
+    await h.store.keep(first, h.editOf(h.lineOf(first), h.ids.household), { always: false })
+    const p = h.lineOf(second).proposal
+    if (p?.action !== 'create') throw new Error('no create proposal')
+    await h.store.keep(
+      second,
+      { input: { ...p.input, description__user: 'for the flat' }, newTags: [] },
+      { always: false },
+    )
+    await h.mount(Host)
+    const chip = rowOf(second)!.querySelector('[data-tag-chip]')!
+    expect(chip.textContent).toContain('Household')
+    expect(chip.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(chip.getAttribute('title')).toBe(
+      `from your choice on the Kiosk line of ${formatShortDate('2026-11-03', TODAY)}`,
+    )
+  })
+
   it('a row is the Transactions row with its guesses faint and their source on hover', async () => {
     const m = await h.month()
     await h.mount(Host)

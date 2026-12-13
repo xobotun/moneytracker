@@ -178,6 +178,22 @@ export type Decision =
 export interface KeptEdit {
   input: TransactionCreateInput
   newTags: NewTagInput[]
+  /**
+   * The fields the edit kept as the guess the line followed from another line's choice
+   * (MATCH-14.17), set by the store when it keeps the edit: the main category, the merchant, each
+   * the id it held then. They go on following that choice in the review; the rest is Pavel's.
+   */
+  follows?: { category?: ShortId; merchant?: ShortId }
+}
+/**
+ * A line an Import of this review took with a kept edit of its own (`kept_lines`, MATCH-14.12):
+ * by its import line's id, and whether its category and its merchant were Pavel's choice. The
+ * lines of its text left in the review go on following it until none is left, or Discard.
+ */
+export interface KeptLineChoice {
+  line_id: UUID
+  category: boolean
+  merchant: boolean
 }
 export interface LineChoice {
   ticked?: boolean
@@ -209,7 +225,14 @@ export interface StagedLine {
 }
 // 'failed_import': the last Import that failed after writing some of its batches, its stamp and
 // counts (`FailedImport`, the import store's `lastFailure`), kept so a reload still offers its Undo.
-export type StagedValueKey = 'answers' | 'rules' | 'new_tags' | 'last_commit' | 'failed_import'
+// 'kept_lines': the lines this review's Imports took with a choice of Pavel's (`KeptLineChoice`).
+export type StagedValueKey =
+  | 'answers'
+  | 'rules'
+  | 'new_tags'
+  | 'last_commit'
+  | 'failed_import'
+  | 'kept_lines'
 export interface StagedAnswers {
   cash: Record<string, ShortId>
   fee: ShortId | null

@@ -379,6 +379,32 @@ describe('TransactionDialog on the PC', () => {
     expect(kept.transaction_at_source).toBe('typed')
   })
 
+  it('MATCH-14.18 says, faint, how many other lines of the text will follow the edit, only when some will', async () => {
+    const asked: KeptEdit[] = []
+    let n = 2
+    await openImport(
+      importLine({
+        followers: (edit) => {
+          asked.push(edit)
+          return n
+        },
+      }),
+    )
+    const said = () => document.querySelector('[data-import-followers]')
+    await vi.waitFor(() => expect(said()?.textContent).toBe('2 other lines of this text will follow'))
+    expect(said()!.className).toContain('text-gray-500')
+    // Counted from the edit the draft makes as it stands.
+    expect(asked[asked.length - 1]!.input.categories[0]!.category_id).toBe(
+      importLine().input.categories[0]!.category_id,
+    )
+    n = 1
+    await typeInto('transaction-note', 'bread')
+    await vi.waitFor(() => expect(said()?.textContent).toBe('1 other line of this text will follow'))
+    n = 0
+    await typeInto('transaction-note', 'bread rolls')
+    await vi.waitFor(() => expect(said()).toBeNull())
+  })
+
   it('Always is unticked, and no box offers to copy the edit to other lines', async () => {
     await openImport()
     await typeInto('transaction-note', 'bread') // an untouched line keeps nothing

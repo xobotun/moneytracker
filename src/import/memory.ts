@@ -194,7 +194,7 @@ interface Scored {
 }
 
 /** The account-side amount of the example's transaction on the example line's account, signed. */
-function legOf(example: ImportExample): MoneyAmount | null {
+export function legOf(example: ImportExample): MoneyAmount | null {
   const t = example.transaction
   const account = example.line.account_id
   if (t.account_id__from === account) return { ...t.amount__from, value: -t.amount__from.value }
@@ -330,7 +330,7 @@ function decide<T extends string | null>(
 }
 
 /** The category of a transaction as the examples count it: its biggest part on the line's account side. */
-function mainCategory(t: Transaction): ShortId | null {
+export function mainCategory(t: Transaction): ShortId | null {
   let best: { id: ShortId; size: number } | null = null
   for (const part of t.categories) {
     const size = Math.abs(part.amount__from.value / 10 ** part.amount__from.scale)

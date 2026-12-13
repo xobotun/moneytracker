@@ -434,6 +434,35 @@ async function submit(): Promise<void> {
 
 // --- an imported line ---------------------------------------------------------------------------
 
+/**
+ * How many other lines of the text would follow the edit the draft makes now (MATCH-14.18): 0
+ * while it gives them nothing to follow, or is blocked.
+ */
+const followCount = ref(0)
+let followToken = 0
+watch(
+  [draft, importLine],
+  async () => {
+    const line = importLine.value
+    const at = ++followToken
+    if (line === null || draft.value === null || !line.followers) {
+      followCount.value = 0
+      return
+    }
+    let n = 0
+    try {
+      n = line.followers(await dialog.keep())
+    } catch {
+      n = 0 // blocked for now: nothing to follow
+    }
+    if (at === followToken) followCount.value = n
+  },
+  { immediate: true },
+)
+const followWords = computed(
+  () => `${followCount.value} other ${followCount.value === 1 ? 'line' : 'lines'} of this text will follow`,
+)
+
 /** "Always use this for ...": a text rule, unticked. */
 const always = ref(false)
 /** A Keep for import or Save now is with the page; it answers by closing the dialog or by `refusal`. */
@@ -579,7 +608,9 @@ watch(
     if (was !== 'savedNow' || line === null || mine === null || mine.edit === null) return
     const { useImportStore } = await import('@/stores/importReview')
     const staged = useImportStore().staged.find((l) => l.ref === line.ref)?.choice?.edit
-    if (staged !== undefined && sameEdit(staged, mine.edit)) dialog.markKept(mine.draft)
+    // What the store notes beside the edit (`follows`) is not the dialog's.
+    if (staged !== undefined && sameEdit({ ...staged, follows: undefined }, mine.edit))
+      dialog.markKept(mine.draft)
   },
 )
 
@@ -842,6 +873,9 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       class="mt-4 flex flex-col gap-3"
       data-import-extras
     >
+      <p v-if="followCount > 0" data-import-followers class="text-sm text-gray-500 dark:text-gray-400">
+        {{ followWords }}
+      </p>
       <div class="flex items-start gap-2">
         <Checkbox v-model="always" input-id="import-always" binary />
         <label for="import-always" class="min-w-0 text-sm break-words"
