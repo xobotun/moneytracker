@@ -104,7 +104,7 @@ Where: the budget form's Save, the "from when" pop-up (phone and PC)
   Source: step1-pages-plan call 13.
 - **BUDGET-03.12** (screen) A budget with no period has one period, so the pop-up offers "from today on" instead of "from this period on": a change of what it counts applies from the day it is made, its one limit (with its kind, currency, prorating, pace and carry-over) is always the latest, and "all history" still rewrites everything. Its page and form show the settings of the date shown.
   Example: an envelope-like project budget "Renovation" with no period: the user changes its rule on 18 Nov and picks "from today on": transactions dated before 18 Nov are still counted by the old rule, later ones by the new; the limit change takes effect for the whole budget at once.
-  Source: budgets-design §7 (marked there "a call for Pavel"); step1-plan call 73 and step2-plan call 30 ("Left for Pavel's call", still open: TASKS "Budgets (next)").
+  Source: budgets-design §7 (marked there "a call for Pavel"); step1-plan call 73 and step2-plan call 30 (decided, Pavel 2026-12-13: "Yup, that's the intuitive and expected behaviour. At least, to me." (MTKR-115)).
 - **BUDGET-03.13** (data) A choice that names the next period while the next period's start is an estimate (a payday month waiting for its salary) is saved on the expected payday and applies from the period's actual start once the salary has come, early or late. A choice that names a literal day ("from today on", "stop counting today") keeps its day.
   Example: payday month, expected start 25 Dec; "from the next period on" is saved today for 25 Dec. The salary arrives on 22 Dec: the change applies from 22 Dec. If the user had typed a start date of 25 Dec by hand, it stays on 25 Dec. How periods and salary days are found is PERIOD's.
   Source: budgets-design §7.1 (last bullet); step2-plan calls 31, 32, 37 to 39.
@@ -211,7 +211,7 @@ Where: the Budgets page, Reorder mode (phone and PC)
   Source: calendar-dials-plan Calls R1, P14; TASKS "Calendar and Dials views (24 Nov)".
 - **BUDGET-07.8** (data) A reorder is an edit of every budget it moves, so each moved budget's row is stamped and wins or loses as a whole against another device's edit of that budget, a limit change on another phone included.
   Example: the phone moves Food up two places; the laptop, offline, raises Food's limit to 800.00 € at about the same time: after both sync the later of the two whole rows wins, and the other edit (the move or the new limit) is lost for Food.
-  Source: step2-plan call 55 ("Left for Pavel's call"); budgets-data-design §1 and §3.
+  Source: step2-plan call 55 (decided, Pavel 2026-12-13: "Yeah, budget order is crucial for the spending rules. It's all-or-nothing. I suggest we leave it as is – both devices sync the same data in fullest, not a diff." (MTKR-112)); budgets-data-design §1 and §3.
 - **BUDGET-07.9** (screen) The Budgets page is opened from the navigation (after Transactions) and the navigation marks Budgets as the current page on a budget's own page too, in the sidebar and in the top bar.
   Example: on a budget's page the Budgets item in the sidebar is shown as current.
   Source: budgets-design §10.1; step1-pages-plan call 37.
@@ -282,9 +282,9 @@ Where: the Tags page's dialogs and the Accounts page's account dialog (phone and
 - **BUDGET-09.7** (screen) A deleted tag in a rule keeps matching the transactions that still carry it and shows struck through in the editor; a rule never brings a deleted tag back.
   Example: Food's rule names the deleted tag #lunchbox: the editor shows #lunchbox struck through, and transactions carrying it still count.
   Source: budgets-design §7.2 and §12 (References from JSON).
-- **BUDGET-09.9** (sync) When "keep history" is half-applied across devices, the later whole-row save wins and nothing repairs it: phone A's widened rule can lose to phone B's later save of the same budget while the copied tag and the archived old tag survive, so transactions tagged with the copy stop counting in that budget from that period on. A call left for Pavel and unanswered; it stands as built (the Tags page side is TAGS-14.3, the counts GAUGE-18.1).
+- **BUDGET-09.9** (sync) When "keep history" is half-applied across devices, the later whole-row save wins and nothing repairs it: phone A's widened rule can lose to phone B's later save of the same budget while the copied tag and the archived old tag survive, so transactions tagged with the copy stop counting in that budget from that period on. Decided, Pavel 2026-12-13: "Hmm. Let's keep as-is, but will review in v1.1" (MTKR-113); it stands as built (the Tags page side is TAGS-14.3, the counts GAUGE-18.1).
   Example: on phone A the user moves Coffee under Leisure with "keep history" at 10:00 (Food's rule is widened to name the new Coffee); on phone B, offline, the user raises Food's limit at 10:05; after both sync, B's whole Food row wins and the rule again names only the archived Coffee: purchases tagged with the new Coffee no longer count in Food.
-  Source: step2-plan call 56 ("Left for Pavel's call"; TASKS "Budgets (next)", open calls from building step 2); budgets-data-design §1 ("The cost, accepted").
+  Source: step2-plan call 56 (decided, Pavel 2026-12-13: "Hmm. Let's keep as-is, but will review in v1.1" (MTKR-113)); budgets-data-design §1 ("The cost, accepted").
 
 ## BUDGET-11 Open a budget's page and act on it
 The user opens a budget from the Budgets page and uses the actions on its page.
@@ -363,7 +363,7 @@ Where: Settings, development builds (CONF holds the page)
 - Settings that cascade from app defaults to groups to budgets: not wanted; a choice with several meanings is a selector in the form with a default. Source: budgets-decisions 6.2.
 - A starting pile as a setting: offered, not ticked (PILE holds the rest). Source: budgets-decisions 7.2.
 - Zero-based budgeting (every euro assigned): not asked for, left out. Source: budgets-design §2.
-- Open calls with no decision, the behaviour as built stands: a budget with no period changing from the day of the change (BUDGET-03.12); a reorder as an edit of every budget it moves (BUDGET-07.8); "keep history" half-applied across devices (BUDGET-09.9). Source: step1-plan call 73; step2-plan calls 55, 56; TASKS "Budgets (next)", open calls.
+- Decided, Pavel 2026-12-13, the behaviour as built stands: a budget with no period changing from the day of the change (BUDGET-03.12, MTKR-115: "Yup, that's the intuitive and expected behaviour. At least, to me."); a reorder as an edit of every budget it moves (BUDGET-07.8, MTKR-112: "Yeah, budget order is crucial for the spending rules. It's all-or-nothing. I suggest we leave it as is – both devices sync the same data in fullest, not a diff."); "keep history" half-applied across devices (BUDGET-09.9, MTKR-113: "Hmm. Let's keep as-is, but will review in v1.1"). Source: step1-plan call 73; step2-plan calls 55, 56.
 - Starting a new period on an archived budget is not offered (PERIOD's). Source: step1-pages-plan call 40 ("Left for Pavel's call"); TASKS "UX review fixes (18 Nov)". An early-salary restart's effect on a saved payday change is settled: PERIOD-13.5 (Pavel, 2026-12-10, option A; 2026-12-11, option C).
 
 ## Gaps and conflicts
