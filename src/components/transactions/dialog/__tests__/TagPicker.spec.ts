@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
@@ -43,6 +44,13 @@ describe('TagPicker', () => {
     document.body.innerHTML = ''
   })
 
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: { render: () => null } }, { path: '/tags', component: { render: () => null } }],
+  })
+  const noteLink = () =>
+    document.querySelector<HTMLAnchorElement>('.p-autocomplete-overlay [role=note] a')
+
   async function mountPicker(
     start: ShortId | null | ShortId[],
     props: Record<string, unknown> = {},
@@ -77,7 +85,7 @@ describe('TagPicker', () => {
     })
     wrapper = mount(Host, {
       attachTo: document.body,
-      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }], router] },
     })
     await settle()
   }
@@ -117,6 +125,49 @@ describe('TagPicker', () => {
     await settle()
     expect(events.create).toEqual(['Lolita'])
     expect(value.value).toBeNull()
+  })
+
+  it('TXN-07.16 with no categories, focusing the Category picker opens a line linking to the Tags page', async () => {
+    useTagsStore().tags = [tag('old', { name: 'Old', archived_at_utc: ARCHIVED })]
+    await mountPicker(null, { kind: 'category' })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Create new categories on the Tags page'])
+    const link = noteLink()!
+    expect(link.getAttribute('href')).toBe('/tags')
+    expect(link.querySelector('.pi-tags')).not.toBeNull()
+  })
+
+  it('TXN-07.16 typing a new name with no categories keeps Create, the line below it', async () => {
+    useTagsStore().tags = []
+    await mountPicker(null, { kind: 'category' })
+    await typeText('Food')
+    expect(options()[0]).toBe('Create “Food” New category, saved with this transaction')
+    expect(document.querySelector('.p-autocomplete-overlay')?.textContent).toContain(
+      'Create new categories on the',
+    )
+    expect(noteLink()).not.toBeNull()
+  })
+
+  it('TXN-07.16 says nothing once a category exists, and for other kinds', async () => {
+    useTagsStore().tags = [tag('food', { name: 'Food' })]
+    await mountPicker(null, { kind: 'category' })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Food'])
+    expect(noteLink()).toBeNull()
+  })
+
+  it('STAGE-04.14 the import review picker (no Create) opens the same line when no category exists', async () => {
+    useTagsStore().tags = []
+    await mountPicker(null, { kind: 'category', noCreate: true })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Create new categories on the Tags page'])
+    expect(noteLink()).not.toBeNull()
   })
 
   it('focusing an empty Category picker lists the categories', async () => {

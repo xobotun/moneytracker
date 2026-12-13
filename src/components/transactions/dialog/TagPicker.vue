@@ -4,6 +4,7 @@ import AutoComplete, { type AutoCompleteCompleteEvent } from 'primevue/autocompl
 import Chip from 'primevue/chip'
 import { DERIVED_CLASS } from '@/components/derived'
 import IconBadge from '@/components/icons/IconBadge.vue'
+import NoCategoriesNote from './NoCategoriesNote.vue'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import type { ShortId } from '@/db/shortId'
 import type { TagKind } from '@/db/types'
@@ -78,6 +79,19 @@ const PLURALS: Record<TagKind, string> = {
 }
 const noun = computed(() => KIND_NOUNS[props.kind])
 const CREATE_NOTE = computed(() => `New ${noun.value}, saved with this transaction`)
+
+/**
+ * No category exists at all (none live and not archived): the open list then says where to make
+ * them (TXN-07.16), instead of not opening. Only the category picker, whose kind is the one a
+ * first-time user cannot make from the dialog's own "Create" without knowing the Tags page.
+ */
+const noCategories = computed(
+  () =>
+    props.kind === 'category' &&
+    !tagsStore.tags.some(
+      (t) => t.kind === 'category' && t.deleted_at_utc === null && t.archived_at_utc === null,
+    ),
+)
 
 const field = ref<{ $el: HTMLElement } | null>(null)
 const found = ref<PickerOption[]>([])
@@ -306,7 +320,7 @@ defineExpose({ focus })
       :min-length="0"
       dropdown
       dropdown-mode="blank"
-      :show-empty-message="false"
+      :show-empty-message="noCategories"
       :auto-option-focus="!browsing"
       :pt="passThrough"
       @update:model-value="onUpdate"
@@ -327,6 +341,10 @@ defineExpose({ focus })
           :option="option.depth ? { ...option.option, label: option.option.name } : option.option"
           :style="{ paddingLeft: `${(option.depth ?? 0) * 1.25}rem` }"
         />
+      </template>
+      <template #empty><NoCategoriesNote /></template>
+      <template #footer="{ suggestions }">
+        <NoCategoriesNote v-if="noCategories && suggestions.length > 0" />
       </template>
       <template #chip="{ value, removeCallback }">
         <Chip

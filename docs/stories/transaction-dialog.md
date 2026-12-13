@@ -299,6 +299,9 @@ Where: the transaction dialog's pickers (phone and PC)
 - **TXN-07.15** (screen) A picker finds a tag by its name, any of its other names (synonyms, merged names) or its path, and shows the main name; focused with nothing typed it lists the kind's options in tree order, indented, with archived ones left out; the first match is highlighted for Enter. In the dialog's category picker (and the split's Add a category) the order follows the transaction's kind: an expense lists the non-income categories first and the income ones after, an income the reverse, each group in tree order; a transfer keeps plain tree order. Typed results keep their ranking inside each group, the kind's group first. A branch is never split: a category goes by its top-level ancestor's income flag, so a sub-category with a different flag stays under its parent.
   Example: a new expense's empty Category list starts "Demo Food, Demo Groceries, Demo Restaurants…" and ends with "Demo Earnings, Demo Salary"; for a new income it starts "Demo Earnings, Demo Salary", then "Demo Food…".
   Source: MTKR-278; UX review 2026-12-13 (income-categories-first-in-expense), Pavel: "Oh, good finding! Thanks!"
+- **TXN-07.16** (screen) When no category exists (none live and not archived), a category picker still opens its list on focus, and the list says "Create new categories on the Tags page"; "Tags page" is a link to the Tags page with the Tags navigation icon. When the typed text also offers "Create …", the line sits below that option. Once a category exists the line is gone; other kinds of picker never show it.
+  Example: in a fresh app, focusing the transaction dialog's Category shows the one line; typing "Food" shows Create “Food” and the line under it.
+  Source: MTKR-289 (Pavel, 2026-12-13, from MTKR-288).
 
 ## TXN-08 Match the place from my position
 The user is standing in a shop, and the app offers the place the phone is in, plus nearby ones for when the position drifts.
