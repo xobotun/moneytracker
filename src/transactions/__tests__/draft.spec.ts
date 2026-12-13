@@ -272,7 +272,7 @@ describe('the transaction draft', () => {
       newDraft('expense', OPENED),
       ctx({ listAccountId: id('Kaspi'), lastAccounts: { from: id('Revolut'), to: null } }),
     )
-    expect(listed.account.from).toMatchObject({ value: id('Kaspi'), source: "the list's account" })
+    expect(listed.account.from).toMatchObject({ value: id('Kaspi'), source: 'from the statement' })
     const stale = resolveDraft(
       newDraft('expense', OPENED),
       ctx({ listAccountId: OLD_CARD.id, lastAccounts: { from: id('Closed'), to: null } }),
@@ -284,6 +284,46 @@ describe('the transaction draft', () => {
       side: 'from',
       reason: 'Pick an account to save',
     })
+  })
+
+  it("TXN-03.6 the list's one account is named \"from the statement\"", () => {
+    const listed = resolveDraft(
+      newDraft('expense', OPENED),
+      ctx({ listAccountId: id('Kaspi') }),
+    )
+    expect(listed.account.from.source).toBe('from the statement')
+  })
+
+  it('TXN-03.15 with exactly one active account and nothing else to go by, a new expense fills it in as derived', () => {
+    const only = account('Wallet', 'EUR')
+    const one = ctx({ accountsById: new Map([[only.id, only]]) })
+    const r = resolveDraft(newDraft('expense', OPENED), one)
+    expect(r.account.from).toEqual({ value: only.id, typed: false, source: 'your only account' })
+    // An income takes it on its own (to) side.
+    const income = resolveDraft(newDraft('income', OPENED), one)
+    expect(income.account.to).toMatchObject({ value: only.id, source: 'your only account' })
+    // Last used and the list's account come first.
+    const listed = resolveDraft(newDraft('expense', OPENED), { ...one, listAccountId: only.id })
+    expect(listed.account.from.source).toBe('from the statement')
+    const last = resolveDraft(newDraft('expense', OPENED), {
+      ...one,
+      lastAccounts: { from: only.id, to: null },
+    })
+    expect(last.account.from.source).toBe('last used')
+    // An archived second account does not count; two active ones do not offer either.
+    const archived: Account = { ...account('Old', 'EUR'), archived_at_utc: AT }
+    const withArchived = ctx({
+      accountsById: new Map([only, archived].map((a) => [a.id, a] as const)),
+    })
+    expect(resolveDraft(newDraft('expense', OPENED), withArchived).account.from.value).toBe(only.id)
+    const two = ctx({
+      accountsById: new Map([only, account('Card', 'EUR')].map((a) => [a.id, a] as const)),
+    })
+    expect(resolveDraft(newDraft('expense', OPENED), two).account.from.value).toBeNull()
+    // A transfer's two sides never get the same one.
+    const transfer = resolveDraft(newDraft('transfer', OPENED), one)
+    expect(transfer.account.from.value).toBe(only.id)
+    expect(transfer.account.to.value).toBeNull()
   })
 
   it("TZ-01.4 a new draft's time left to now saves as now, a typed one as typed", () => {

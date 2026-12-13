@@ -2474,6 +2474,45 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['bread'])
   })
 
+  it('TXLIST-01.11 with no account the empty state offers "Add your first account", before the demo-data hint, and it opens the account dialog', async () => {
+    await mountView()
+    const text = pageText()
+    expect(text).toContain('Add your first account')
+    expect(text.indexOf('Add your first account')).toBeLessThan(text.indexOf('Add demo transactions'))
+    expect(pageText()).not.toContain('New account')
+    button('Add your first account').click()
+    await settle()
+    expect(pageText()).toContain('New account')
+
+    // With an account the button is gone.
+    wrapper!.unmount()
+    wrapper = null
+    await account('Revolut EUR', 'EUR')
+    await mountView()
+    expect(pageText()).toContain('No transactions yet')
+    expect(pageText()).not.toContain('Add your first account')
+  })
+
+  it('TXLIST-01.12 the column headers are hidden while the empty state shows, and back with the rows', async () => {
+    await mountView()
+    expect(pageText()).toContain('No transactions yet')
+    expect(document.querySelector('[data-column-labels]')).toBeNull()
+
+    wrapper!.unmount()
+    wrapper = null
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await mountView('?q=nowhere')
+    expect(pageText()).toContain('Nothing matches')
+    expect(document.querySelector('[data-column-labels]')).toBeNull()
+
+    wrapper!.unmount()
+    wrapper = null
+    await mountView()
+    expect(document.querySelector('[data-pinned] [data-column-labels]')).not.toBeNull()
+  })
+
   it('keeps the loading line, not an empty state, until the list after Clear filters arrives', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')

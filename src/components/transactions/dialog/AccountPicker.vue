@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import Button from 'primevue/button'
 import Select from 'primevue/select'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { ShortId } from '@/db/shortId'
@@ -15,6 +16,8 @@ import { useAccountsStore } from '@/stores/accounts'
  * `prefix`, which an empty line asks with: "To which account?"). `ranked`: accounts to offer first,
  * in a "Most likely" group, each with its reasons under it (the Import page's account question);
  * `only`: offers just the accounts it accepts (an archived one the row holds stays).
+ * `canAdd`: an empty list offers a Button "Add an account" (`add`), so a new user is not left at
+ * "No available options" (TXN-03.14).
  */
 const model = defineModel<ShortId | null>({ required: true })
 const props = defineProps<{
@@ -33,7 +36,9 @@ const props = defineProps<{
   labelledby?: string
   /** The id of what describes the picker (the reason under it). */
   describedby?: string
+  canAdd?: boolean
 }>()
+const emit = defineEmits<{ add: [] }>()
 
 const accounts = useAccountsStore()
 
@@ -91,6 +96,7 @@ const placeholder = computed(() =>
 interface SelectTypeAhead {
   searchValue: string | null
   searchOptions(event: KeyboardEvent, char: string): boolean
+  hide(isFocus?: boolean): void
 }
 const select = ref<SelectTypeAhead | null>(null)
 
@@ -135,6 +141,12 @@ function onTab(event: KeyboardEvent): void {
   open.hide()
 }
 
+/** The list is shut first, so the dialog the Button opens is not under it. */
+function addAccount(): void {
+  select.value?.hide(true)
+  emit('add')
+}
+
 const LINE_PT = {
   root: { class: 'border-0! bg-transparent! shadow-none!' },
   label: { class: 'px-0!' },
@@ -171,7 +183,7 @@ const passThrough = computed(() => {
       <!-- One run of text, cut at its end when narrow: the source gives way before the name
            (the phone's line beside the second amount). -->
       <template #value="{ value, placeholder }">
-        <span v-if="value" class="flex min-w-0 whitespace-nowrap">
+        <span v-if="value" class="flex min-w-0 items-baseline whitespace-nowrap">
           <span v-if="prefix" class="shrink-0 whitespace-pre">{{ `${prefix} ` }}</span>
           <span data-account-name :class="['min-w-0 truncate', source && DERIVED_CLASS]">{{
             labelOf(value)
@@ -184,6 +196,19 @@ const passThrough = computed(() => {
           >
         </span>
         <span v-else>{{ placeholder }}</span>
+      </template>
+      <template v-if="canAdd && groups.length === 0" #footer>
+        <div class="p-2">
+          <Button
+            label="Add an account"
+            icon="pi pi-plus"
+            severity="secondary"
+            text
+            size="small"
+            class="w-full"
+            @click="addAccount"
+          />
+        </div>
       </template>
       <template #option="{ option }">
         <div class="flex min-w-0 flex-col">

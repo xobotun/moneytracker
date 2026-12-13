@@ -17,6 +17,7 @@ import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactio
 import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import CorrectionDialog from '@/components/transactions/CorrectionDialog.vue'
+import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
 import UndoToast from '@/components/transactions/UndoToast.vue'
 import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
@@ -340,6 +341,8 @@ const dayProps = computed(() => ({
   deviceZone: zone,
 }))
 const isEmpty = computed(() => !showsFuture.value && pastEntries.value.length === 0)
+/** The first account, asked for from the empty state (TXLIST-01.11). */
+const firstAccountVisible = ref(false)
 
 // --- Rates: each shown day's, resolved in the background (§8) ---
 
@@ -1043,6 +1046,15 @@ async function undoDelete(id: UUID) {
 }
 
 const isDev = import.meta.env.DEV
+/** "No transactions yet" or "Nothing matches" is what the list shows (TXLIST-01.12 hides the column headers over it). */
+const showsEmptyState = computed(
+  () =>
+    ready.value &&
+    isEmpty.value &&
+    !(list.loading.value && !filtering.value) &&
+    !list.error.value &&
+    !pageError.value,
+)
 </script>
 
 <template>
@@ -1083,6 +1095,7 @@ const isDev = import.meta.env.DEV
             @correct="correctBalance"
           />
           <TransactionColumnLabels
+            v-if="!showsEmptyState"
             :layout="columnLayout(layout.transactionRows, oneAccountId !== null)"
             :base="money.baseCurrency"
           />
@@ -1106,7 +1119,7 @@ const isDev = import.meta.env.DEV
           Loading transactions…
         </p>
 
-        <template v-else-if="isEmpty && !list.error.value && !pageError">
+        <template v-else-if="showsEmptyState">
           <div v-if="filtering" class="flex flex-col items-center gap-3 py-10 text-center">
             <span class="pi pi-search text-4xl text-gray-400" aria-hidden="true" />
             <p class="text-gray-600 dark:text-gray-300">Nothing matches</p>
@@ -1120,6 +1133,12 @@ const isDev = import.meta.env.DEV
           <div v-else class="flex flex-col items-center gap-3 py-10 text-center">
             <span class="pi pi-list text-4xl text-gray-400" aria-hidden="true" />
             <p class="text-gray-600 dark:text-gray-300">No transactions yet</p>
+            <Button
+              v-if="accounts.accounts.length === 0"
+              label="Add your first account"
+              icon="pi pi-plus"
+              @click="firstAccountVisible = true"
+            />
             <template v-if="isDev">
               <p class="max-w-sm text-sm text-gray-500 dark:text-gray-400">
                 Development build: Settings has an "Add demo transactions" button.
@@ -1262,6 +1281,7 @@ const isDev = import.meta.env.DEV
         @deleted="onDeleted"
         @kind="onDialogKind"
       />
+      <AccountEditDialog v-model:visible="firstAccountVisible" :account="null" />
       <CorrectionDialog
         v-model:visible="correctionVisible"
         :account-id="correctionFor"

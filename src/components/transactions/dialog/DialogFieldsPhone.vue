@@ -61,6 +61,7 @@ const emit = defineEmits<{
   'input-pending': [inputId: string, pending: boolean]
   locate: []
   'create-merchant': [on: boolean]
+  'add-account': [side: Side]
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
@@ -98,6 +99,7 @@ const {
 } = useDialogFields(props, change, {
   pending: (inputId, pending) => emit('input-pending', inputId, pending),
   locate: () => emit('locate'),
+  addAccount: (side) => emit('add-account', side),
 })
 
 /** The account's name, read out for its line: "Account", "From account". */

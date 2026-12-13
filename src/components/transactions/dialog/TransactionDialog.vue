@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch } from
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
+import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
 import PdfCrop from '@/components/import/PdfCrop.vue'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
@@ -16,7 +17,7 @@ import { useVisualViewport } from '@/composables/useVisualViewport'
 import { wallOf } from '@/db/LocalMoment'
 import { toSortIdOf, type ImportDialogLine } from '@/views/useTransactionDialog'
 import type { ShortId } from '@/db/shortId'
-import type { Tag } from '@/db/types'
+import type { Account, Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatDayHeader } from '@/format/date'
 import type { KeptEdit } from '@/import/types'
@@ -24,11 +25,13 @@ import type { KeepAlso } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
 import {
   createTag as draftCreateTag,
+  setAccount,
   setRefund,
   setTag,
   switchKind,
   type TransactionDraft,
 } from '@/transactions/draft'
+import type { Side } from '@/money/split'
 import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
@@ -604,6 +607,25 @@ watch(
   },
 )
 
+// --- an account made from the list (TXN-03.14) -------------------------------------------------
+
+/** The side whose empty list asked for a new account while the account dialog is open; null when it is shut. */
+const addingAccountFor = ref<Side | null>(null)
+const addingAccount = computed({
+  get: () => addingAccountFor.value !== null,
+  set: (open: boolean) => {
+    if (!open) addingAccountFor.value = null
+  },
+})
+function startAddingAccount(side: Side): void {
+  addingAccountFor.value = side
+}
+/** The account just saved goes in as the pick; the rest of the draft is as it was. */
+function onAccountAdded(account: Account): void {
+  const side = addingAccountFor.value
+  if (side !== null) dialog.change((d) => setAccount(d, side, account.id))
+}
+
 // --- keys -------------------------------------------------------------------------------------
 
 const NOT_ONE_LINE = new Set([
@@ -636,6 +658,7 @@ const ownsEscape = (target: EventTarget | null): boolean =>
 // is installed at the app's start (`startAppWide`), before this one, added when the dialog opens,
 // so it always runs first on the same capture-phase document.
 function onEscape(event: KeyboardEvent): void {
+  if (addingAccount.value) return // the account dialog's own
   if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
   if (ownsEscape(event.target)) return
   event.preventDefault()
@@ -663,6 +686,7 @@ function onFocusIn(event: FocusEvent): void {
  * with nothing to confirm, saves. Ctrl/⌘ + Enter commits everything and saves from anywhere.
  */
 function onEnter(event: KeyboardEvent): void {
+  if (addingAccount.value) return // the account dialog's own
   if (event.key !== 'Enter' || event.isComposing) return
   const target = event.target
   const changed =
@@ -798,6 +822,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :stand-in="standIn"
         :merchant-offer="merchantOffer"
         @create-merchant="toggleCreateMerchant"
+        @add-account="startAddingAccount"
         @change="dialog.change"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
@@ -814,6 +839,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :stand-in="standIn"
         :merchant-offer="merchantOffer"
         @create-merchant="toggleCreateMerchant"
+        @add-account="startAddingAccount"
         @change="dialog.change"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
@@ -826,6 +852,14 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         @toggle="(on) => dialog.change((d) => setRefund(d, on, resolved!.refund.byCategory))"
       />
     </form>
+
+    <!-- Teleported to the body by its Dialog, over this one. -->
+    <AccountEditDialog
+      v-if="draft && resolved"
+      v-model:visible="addingAccount"
+      :account="null"
+      @saved="onAccountAdded"
+    />
 
     <!-- An imported line: what Keep for import and Save now do besides, and the bank's own line. -->
     <div

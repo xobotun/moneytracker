@@ -32,6 +32,12 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-01.10** (screen) A failed read of the search's descriptions shows its error message while the search is on; clearing the search takes the message away.
   Example: the descriptions cannot be read, the user searches "bre" and sees "Could not load the transactions. disk I/O error"; clearing the search box removes the message and the full list stays.
   Source: MTKR-122.
+- **TXLIST-01.11** (screen) With no account at all, the empty state offers a Button "Add your first account" (the Accounts page's own wording and look), before the demo-data hint; it opens the account dialog. With any account the button is not there.
+  Example: a fresh app: Transactions says "No transactions yet" with "Add your first account" under it; pressing it opens "New account". After Wallet is made the page offers no such button.
+  Source: MTKR-278; UX review 2026-12-13 (first-run-account-dead-end).
+- **TXLIST-01.12** (screen) While the list shows its empty state ("No transactions yet" or "Nothing matches"), its column headers ("From account", "Paid") are not shown; they come back with the rows.
+  Example: a fresh app on the PC shows no "FROM ACCOUNT" or "PAID" above "No transactions yet"; a search that matches nothing likewise.
+  Source: MTKR-278; UX review 2026-12-13 (empty-list-column-headers).
 
 ## TXLIST-02 Read one transaction at a glance
 The user reads a row to see what it was, where the money came from and what it was for, without opening it.
