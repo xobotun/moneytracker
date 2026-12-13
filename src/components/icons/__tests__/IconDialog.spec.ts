@@ -407,8 +407,12 @@ describe('IconDialog', () => {
   })
 
   it('TAGS-04.14 with no picture in use the Image tab shows only the upload', async () => {
+    const read = vi.spyOn(looksRepo, 'picturesInUse')
     await open(primeIcon('shop'))
     await showTab('Image')
+    // The tab asked, and heard there is none.
+    await until(() => read.mock.results.length > 0)
+    expect(await read.mock.results[0]!.value).toEqual([])
     await settle()
     expect(inUse()).toBeNull()
     expect(shownPanel().textContent).toContain('Choose a file')
