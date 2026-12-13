@@ -97,7 +97,7 @@ function brought(file: StagedFileView): string | null {
 const reasonOf = (file: StagedFileView): string =>
   file.error ??
   (file.note === 'Not readable'
-    ? 'The file could not be read.'
+    ? `${file.name} could not be read.`
     : 'No reader knows this kind of file yet.')
 
 const unreadable = isUnreadable

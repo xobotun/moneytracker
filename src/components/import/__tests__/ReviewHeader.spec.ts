@@ -56,12 +56,13 @@ async function click(el: HTMLElement): Promise<void> {
 }
 
 describe('ReviewHeader', () => {
-  it('names the files in one line, and each balance before Import', async () => {
+  it('STAGE-07.6 names the files in one line, and each balance before Import', async () => {
     await h.month()
     await h.mount(Host)
     expect(header().querySelector('[data-files-line]')!.textContent).toBe(
       `Revolut CSV · ${periodText('2026-11-01', '2026-11-11')} · 10 lines`,
     )
+    const monthFile = h.store.files.map((f) => `${f.name} (CSV)`).join(', ')
     const balances = [...header().querySelectorAll('[data-balance-before]')].map((li) =>
       li.textContent!.replace(/\s+/g, ' ').trim(),
     )
@@ -71,7 +72,20 @@ describe('ReviewHeader', () => {
     )
     // Rainy day: nothing in the app yet, nothing before the statement's first line on 6 Nov.
     expect(balances[1]).toBe(
-      `Rainy day: the file continues your balance of ${formatShortDate('2026-11-05', today)}`,
+      `Rainy day: ${monthFile} continues your balance of ${formatShortDate('2026-11-05', today)}`,
+    )
+  })
+
+  it('STAGE-07.7 says what the balance lines are for and names no file as "the file"', async () => {
+    await h.month()
+    await h.mount(Host)
+    const balances = [...header().querySelectorAll('[data-balance-before]')].map((li) =>
+      li.textContent!.replace(/\s+/g, ' ').trim(),
+    )
+    expect(balances.length).toBeGreaterThan(0)
+    for (const b of balances) expect(b).not.toContain('the file')
+    expect(header().querySelector('[data-balances-help]')!.textContent).toContain(
+      'a difference is only information and never stops the Import',
     )
   })
 

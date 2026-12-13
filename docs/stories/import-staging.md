@@ -227,6 +227,12 @@ Where: the Import page, above the review (phone and PC)
 - **STAGE-07.5** (screen) The cash question offers only cash accounts in the line's currency.
   Example: an ATM withdrawal of 100.00 € offers Cash EUR, but neither Cash AMD nor the non-cash Revolut EUR.
   Source: page call 38.
+- **STAGE-07.6** (screen) A message of the Import page that speaks of a statement names it: its file name and kind, "<name> (CSV)", "<name> (PDF)" or "<name> (savings statement)", never "the file". The review's balance line names the files whose lines are on its accounts ("Revolut EUR: account-statement.csv (CSV) continues your balance of 31 Oct"; several files, "a.csv (CSV), a.pdf (PDF) continue"), and the account question's "Why" and hover sentences name the file that answered ("Taken because march.csv (CSV) names this account.").
+  Example: two files of one account and bank, a CSV and its PDF, read apart: "Revolut EUR: march.csv (CSV), march.pdf (PDF) continue your balance of 31 Oct".
+  Source: MTKR-290 (Pavel, 2026-12-13: "Please print not \"the file\", but which file was that exactly."); replaces STAGE-14.1's wording.
+- **STAGE-07.7** (screen) Above the review's balance lines one sentence says what they are for: each line compares what the statements say an account held with the balance in the app, nothing is to be done when a file continues your balance, and a difference is only information and never stops the Import.
+  Example: "Before Import, each line compares what the statements say an account held with the balance in the app. Nothing to do when a file continues your balance; a difference is only information and never stops the Import."
+  Source: MTKR-290 (Pavel, 2026-12-13: "explain to the user what these messages are for, they found it confusing"); see STAGE-14.4.
 
 ## STAGE-08 Import the chosen lines
 The user imports the ticked lines, or every line that needs no decision; only complete transactions are created unless the user asked for more.
@@ -406,7 +412,7 @@ Where: the Import page, the result (phone and PC)
 Before and after Import, the user compares what the statement says each account holds with what the app holds, and sees which rows and lines explain a difference.
 Where: the Import page, the review's header and the result's "Balances against the statement" (phone and PC)
 
-- **STAGE-14.1** (screen) Before Import, the review's header compares each balance group's running balance in the file with the app's balance at the same moment: "<accounts>: the file continues your balance of <the day before the first line>" when they agree, "differs by <d> (the statement starts from <s>, your balance is <a>)" when not.
+- **STAGE-14.1** (screen) [retired 2026-12-13: replaced by STAGE-07.6; MTKR-290: the balance line names the files instead of "the file"] Before Import, the review's header compares each balance group's running balance in the file with the app's balance at the same moment: "<accounts>: the file continues your balance of <the day before the first line>" when they agree, "differs by <d> (the statement starts from <s>, your balance is <a>)" when not.
   Example: the statement starts from 1,240.00 € and the app holds 1,227.60 € on 31 Oct: "differs by 12.40 € (the statement starts from 1,240.00 €, your balance is 1,227.60 €)" (1,240.00 − 1,227.60 = 12.40). With 1,240.00 € in the app: "Revolut EUR: the file continues your balance of 31 Oct".
   Source: design §11.2 ("Balances are compared twice", confirmed on the review page), §17; page call 81 (may be controversial).
 - **STAGE-14.2** (screen) After Import, "Balances against the statement" shows one row per balance group, the app's balance beside the statement's last printed balance: "✓ matches", or "differs by <d>: <n> lines still wait for you" (a count, not a sum). A balance held in two currencies says "in different currencies, not compared" and claims no difference.

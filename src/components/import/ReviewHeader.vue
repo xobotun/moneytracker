@@ -5,13 +5,14 @@ import MoneyText from '@/components/MoneyText.vue'
 import { MUTED } from '@/components/transactions/rowShared'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
+import type { UUID } from '@/db/uuid'
 import { formatShortDate } from '@/format/date'
 import { partKeyOf } from '@/import/parts'
 import type { BalanceCheck, Review } from '@/import/types'
 import { addDays, todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore, type StagedFileView } from '@/stores/importReview'
-import { countOf, formatName, periodText } from './fileLabels'
+import { countOf, fileNamed, formatName, periodText } from './fileLabels'
 import ImportFileList from './ImportFileList.vue'
 import ReviewDiscard from './ReviewDiscard.vue'
 
@@ -86,6 +87,8 @@ interface Balance {
   difference: MoneyAmount | null
   /** The day whose balance the file continues: the day before its first line. */
   day: string | null
+  /** The files whose lines are on these accounts, named. */
+  files: string[]
   check: BalanceCheck
 }
 
@@ -103,15 +106,25 @@ const firstDays = computed(() => {
   for (const l of props.review.lines)
     if (l.account_id !== null) for (const ref of l.refs) byRef.set(ref, l.account_id)
   const out = new Map<ShortId, string>()
+  const filesOf = new Map<ShortId, Set<UUID>>()
   for (const s of store.staged) {
     const account = byPart.get(`${s.file_id}|${partKeyOf(s.line)}`) ?? byRef.get(s.ref)
+    if (account === undefined) continue
+    filesOf.set(account, (filesOf.get(account) ?? new Set()).add(s.file_id))
     const day = dayOfLine(s.line)
-    if (account === undefined || day === null) continue
+    if (day === null) continue
     const was = out.get(account)
     if (was === undefined || day < was) out.set(account, day)
   }
-  return out
+  return { days: out, files: filesOf }
 })
+
+/** The files holding staged lines of a balance group's accounts, as the file list names them. */
+function filesNamed(accountIds: readonly ShortId[]): string[] {
+  const ids = new Set<UUID>()
+  for (const a of accountIds) for (const id of firstDays.value.files.get(a) ?? []) ids.add(id)
+  return props.files.filter((f) => ids.has(f.id)).map(fileNamed)
+}
 
 const balances = computed<Balance[]>(() => {
   const today = todayLocal()
@@ -121,7 +134,7 @@ const balances = computed<Balance[]>(() => {
       .join(' + ')
     let first: string | null = null
     for (const id of check.account_ids) {
-      const day = firstDays.value.get(id) ?? null
+      const day = firstDays.value.days.get(id) ?? null
       if (day !== null && (first === null || day < first)) first = day
     }
     return {
@@ -129,10 +142,14 @@ const balances = computed<Balance[]>(() => {
       names,
       difference: minus(check.app, check.statement),
       day: first === null ? null : formatShortDate(addDays(first, -1), today),
+      files: filesNamed(check.account_ids),
       check,
     }
   })
 })
+/** " account-statement.csv (CSV) continues": the files the balance group's lines came from, named. */
+const continuing = (files: readonly string[]) =>
+  ` ${files.length === 0 ? 'the statement' : files.join(', ')} ${files.length > 1 ? 'continue' : 'continues'}`
 const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.currency)
 </script>
 
@@ -174,6 +191,11 @@ const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.
     </div>
     <ImportFileList v-if="filesOpen" :files="files" @add-files="emit('addFiles')" />
     <p v-if="empty" :class="MUTED">Nothing to review in these files.</p>
+    <p v-if="balances.length > 0" :class="['text-sm', MUTED]" data-balances-help>
+      Before Import, each line compares what the statements say an account held with the balance in
+      the app. Nothing to do when a file continues your balance; a difference is
+      only information and never stops the Import.
+    </p>
     <ul
       v-if="balances.length > 0"
       class="flex flex-col gap-0.5 text-sm"
@@ -182,7 +204,7 @@ const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.
       <li v-for="b in balances" :key="b.key" data-balance-before>
         <span class="font-medium">{{ b.names }}:</span>
         <template v-if="b.difference !== null && b.difference.value === 0">
-          the file continues your balance{{ b.day === null ? '' : ` of ${b.day}` }}
+          {{ continuing(b.files) }} your balance{{ b.day === null ? '' : ` of ${b.day}` }}
         </template>
         <template v-else-if="b.difference !== null">
           differs by <MoneyText :amount="magnitude(b.difference)" /> (the statement starts from
