@@ -1,4 +1,3 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Transaction Entry Review</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -269,72 +268,72 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visi
   {
    "id": "first-run-account-dead-end",
    "text": "On a fresh app the account list gets an \"Add an account\" button, and the empty Transactions list offers \"Add your first account\".",
-   "status": "in progress"
+   "status": "Merged in 5903a4a1 (local main, 13 Dec)"
   },
   {
    "id": "tab-in-open-picker-does-not-move-on",
    "text": "Tab in an open list picks the highlighted option and moves on to the next field in one press.",
-   "status": "in progress"
+   "status": "Merged in 05490eb5 (local main, 13 Dec)"
   },
   {
    "id": "tapping-prefilled-merchant-appends",
    "text": "Tapping a pre-filled merchant selects its text and opens the list, so typing replaces it instead of appending.",
-   "status": "in progress"
+   "status": "Merged in 05490eb5 (local main, 13 Dec)"
   },
   {
    "id": "currency-dropdown-extra-tab-stop",
    "text": "The currency's dropdown button leaves the Tab order, so the merchant is three Tabs from the amount.",
-   "status": "in progress"
+   "status": "Merged in 05490eb5 (local main, 13 Dec)"
   },
   {
    "id": "only-account-not-prefilled",
    "text": "With exactly one account, a new expense fills it in, faint, marked as your only account.",
-   "status": "in progress"
+   "status": "Merged in 5903a4a1 (local main, 13 Dec)"
   },
   {
    "id": "phone-category-path-cuts-leaf",
    "text": "On the phone the category field shows the leaf name (with the path on hover and in the list) instead of cutting it off.",
-   "status": "in progress"
+   "status": "Merged in 05490eb5 (local main, 13 Dec)"
   },
   {
    "id": "discard-question-phone-layout",
    "text": "The phone's \"Discard your changes?\" gets the delete question's one-row layout, with a red Discard.",
-   "status": "in progress"
+   "status": "Merged in 6e7b7a97 (local main, 13 Dec)"
   },
   {
    "id": "account-dialog-enter-saves-from-list",
    "text": "In the new-account dialog, Enter in an open currency list only picks, and a second Enter saves.",
-   "status": "in progress"
+   "status": "Merged in 5903a4a1 (local main, 13 Dec)"
   },
   {
    "id": "refund-row-misaligned-pc",
    "text": "The Refund row of an income starts in the field column like the other controls.",
-   "status": "in progress"
+   "status": "Merged in 6e7b7a97 (local main, 13 Dec)"
   },
   {
    "id": "last-used-hint-baseline",
    "text": "\"last used\" beside the account name is aligned on the same baseline.",
-   "status": "in progress"
+   "status": "Merged in 5903a4a1 (local main, 13 Dec)"
   },
   {
    "id": "phone-now-caption-under-zone",
    "text": "On the phone the \"now\" source moves under the date and time row instead of the zone picker.",
-   "status": "in progress"
+   "status": "Merged in 6e7b7a97 (local main, 13 Dec)"
   },
   {
    "id": "close-button-label-differs",
    "text": "The account, tag and correction dialogs show the \"Close\" label beside the cross from md up, as the transaction dialog does.",
-   "status": "in progress"
+   "status": "Merged in 6e7b7a97 (local main, 13 Dec)"
   },
   {
    "id": "statement-source-wording",
    "text": "The source of an account taken from a one-account list and the story TXN-03.6's example get the same wording.",
-   "status": "in progress"
+   "status": "Merged in 5903a4a1 (local main, 13 Dec)"
   },
   {
    "id": "empty-list-column-headers",
    "text": "The empty Transactions list no longer shows its column headers.",
-   "status": "in progress"
+   "status": "Merged in 5903a4a1 (local main, 13 Dec)"
   }
  ],
  "numbers": {
@@ -446,8 +445,18 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visi
 
   <section class="panel" aria-labelledby="fx-h">
     <h2 id="fx-h">Being fixed under your go-ahead</h2>
-    <p class="note">Minor fixes (wording, a button, alignment) go ahead without a verdict from you; these are in progress and need no answer.</p>
+    <p class="note">Minor fixes (wording, a button, alignment) go ahead without a verdict from you; these are merged and need no answer.</p>
     <ul class="plain" id="fixed"></ul>
+  </section>
+
+  <section class="panel" aria-labelledby="ans-h">
+    <h2 id="ans-h">What came of your answers</h2>
+    <ul class="plain">
+      <li><code>filtered-list-no-merchant-category-prefill</code>: built. A list filtered to one merchant pre-fills it with its default category, and one category pre-fills it, derived (TXN-03.16, 03.17). Merged in 39ffccf9.</li>
+      <li><code>income-categories-first-in-expense</code>: built. An expense lists non-income categories first, an income the reverse (TXN-07.15; TXN-07.1 retired). Merged in 9a9b9817.</li>
+      <li><code>budget-page-hidden-n-entry</code>: per your comment, N opens a new transaction only on the Transactions page (TXLIST-17.9); no Add button on budget pages. Merged in 34c6dfeb.</li>
+      <li><code>position-up-to-a-minute-old-reused</code>: kept as is. Your preference (fill before the dialog opens or on request, never mid-edit) is MTKR-279 in Backlog, and is recorded in the TXN stories' "Declined or undecided".</li>
+    </ul>
   </section>
 
   <section class="panel" aria-labelledby="num-h">
@@ -729,5 +738,3 @@ renderList();
 apply();
 connect();
 </script>
-
-</body></html>
