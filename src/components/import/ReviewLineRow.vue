@@ -111,7 +111,12 @@ const guessed = computed(() => {
   return rowGuesses(props.line, d, {
     edited: edited.value,
     tagsById,
-    words: (s) => guessWords(s, tagsById, { text: bankText.value, rule }),
+    words: (s) =>
+      guessWords(s, tagsById, {
+        text: bankText.value,
+        rule,
+        day: (day) => formatShortDate(day, props.support.today),
+      }),
   })
 })
 

@@ -274,6 +274,10 @@ export type GuessSource =
   | { kind: 'coordinates'; transaction_id: UUID }
   | { kind: 'statement' }
   | { kind: 'transfer_category' } // the category Pavel answered for moves between his own accounts
+  // Pavel's kept edit on another staged line of the review with the same `text_match` (MATCH-14.12):
+  // `line_id` its import line's id (`KeyedLine.id`, the one it is recorded under), `day` its day at
+  // the bank ('YYYY-MM-DD'), for the words; the review works it out, nothing is stored for it.
+  | { kind: 'staged_choice'; line_id: UUID; day: string }
 export interface Guessed<T> {
   value: T
   source: GuessSource

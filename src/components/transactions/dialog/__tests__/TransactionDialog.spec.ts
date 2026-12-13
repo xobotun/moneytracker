@@ -273,7 +273,6 @@ describe('TransactionDialog on the PC', () => {
       stagedTags: [],
       hints: {},
       raw: 'CARD_PAYMENT · Current · nahkauf',
-      sameText: 0,
       textLabel: 'nahkauf',
       accountLabel: 'Revolut',
       newMerchant: null,
@@ -342,7 +341,7 @@ describe('TransactionDialog on the PC', () => {
     // Nothing changed: the edit is the line's own transaction, its seconds and source included.
     expect(edit.input).toMatchObject(line.input)
     expect(edit.newTags).toEqual([])
-    expect(also).toEqual({ applyToOthers: false, always: false })
+    expect(also).toEqual({ always: false })
     expect(events.savedNow).toEqual([])
     await expect(rows()).resolves.toEqual([])
     // The page closes it; the dialog does not close itself on a Keep the page may refuse.
@@ -380,32 +379,22 @@ describe('TransactionDialog on the PC', () => {
     expect(kept.transaction_at_source).toBe('typed')
   })
 
-  it('Apply to others is ticked and Always is not', async () => {
-    await openImport(importLine({ sameText: 2 }))
+  it('Always is unticked, and no box offers to copy the edit to other lines', async () => {
+    await openImport()
     await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
-    expect(pageText()).toContain('Apply to the 2 other “nahkauf” lines in this import')
+    expect(pageText()).not.toContain('Apply to the')
     expect(pageText()).toContain(
       'Always use this for “nahkauf” on Revolut (a rule, ahead of the guesses)',
     )
     const box = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!
-    expect(box('import-apply-to-others').checked).toBe(true)
     expect(box('import-always').checked).toBe(false)
     await click('Keep for import')
-    expect(events.kept[0]![2]).toEqual({ applyToOthers: true, always: false })
+    expect(events.kept[0]![2]).toEqual({ always: false })
     await refused()
-    box('import-apply-to-others').click()
     box('import-always').click()
     await settle()
     await click('Save now')
-    expect(events.savedNow[0]![2]).toEqual({ applyToOthers: false, always: true })
-  })
-
-  it('offers no Apply to others when no other line has the text', async () => {
-    await openImport(importLine({ sameText: 0 }))
-    await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
-    expect(document.querySelector('#import-apply-to-others')).toBeNull()
-    await click('Keep for import')
-    expect(events.kept[0]![2].applyToOthers).toBe(false)
+    expect(events.savedNow[0]![2]).toEqual({ always: true })
   })
 
   it('offers to create the new merchant, unticked', async () => {
@@ -575,16 +564,16 @@ describe('TransactionDialog on the PC', () => {
   })
 
   it('an untouched Keep closes the dialog and emits nothing; Always asks for a rule even then', async () => {
-    await openImport(importLine({ sameText: 2 }))
+    await openImport()
     await click('Keep for import')
     expect(events.kept).toEqual([])
     expect(events.close).toBe(1)
-    await openImport(importLine({ sameText: 2 }))
+    await openImport()
     document.querySelector<HTMLInputElement>('#import-always')!.click()
     await settle()
     await click('Keep for import')
     expect(events.kept).toHaveLength(1)
-    expect(events.kept[0]![2]).toEqual({ applyToOthers: true, always: true })
+    expect(events.kept[0]![2]).toEqual({ always: true })
   })
 
   it('the review\'s "To sort" opens as no category; a note keeps the line without one', async () => {

@@ -87,8 +87,9 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * a guess that still stands is drawn derived, its source named under the field), titled "Edit
  * imported line" with its account and moment under the title and no Delete. In place of Save it
  * has "Keep for import" and "Save now"; Enter and Ctrl/⌘ + Enter keep (the safer one: nothing is
- * written). Under the fields: "Apply to the n other ..." (ticked) and "Always use this for ..."
- * (unticked), then the bank's line, read-only. "Discard your changes?" compares with the draft it
+ * written). Under the fields: "Always use this for ..." (unticked), then the bank's line,
+ * read-only; the other lines of the text follow what is kept by themselves, as guesses
+ * (MATCH-14.12). "Discard your changes?" compares with the draft it
  * opened with. A Save now the page refused has kept the edit all the same (the import store keeps
  * it before it checks the line can be imported), so then closing loses nothing and asks nothing.
  */
@@ -433,38 +434,6 @@ async function submit(): Promise<void> {
 
 // --- an imported line ---------------------------------------------------------------------------
 
-/**
- * How many other lines Apply to others would reach with the edit the draft makes now: 0 while it
- * gives the copy nothing (an uncategorized line copies nothing until a category is picked).
- */
-const applyCount = ref(0)
-let countToken = 0
-watch(
-  [draft, importLine],
-  async () => {
-    const line = importLine.value
-    const at = ++countToken
-    if (line === null || draft.value === null) {
-      applyCount.value = 0
-      return
-    }
-    if (!line.applyToOthersCount) {
-      applyCount.value = line.sameText
-      return
-    }
-    let n = 0
-    try {
-      n = line.applyToOthersCount(await dialog.keep())
-    } catch {
-      n = 0 // blocked for now: nothing to copy
-    }
-    if (at === countToken) applyCount.value = n
-  },
-  { immediate: true },
-)
-
-/** "Apply to the n other ... lines": ticked while there are any. */
-const applyToOthers = ref(true)
 /** "Always use this for ...": a text rule, unticked. */
 const always = ref(false)
 /** A Keep for import or Save now is with the page; it answers by closing the dialog or by `refusal`. */
@@ -570,10 +539,7 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
   const sentDraft = draft.value
   sending.value = action
   sent = { edit, draft: sentDraft }
-  const also: KeepAlso = {
-    applyToOthers: applyCount.value > 0 && applyToOthers.value,
-    always: always.value,
-  }
+  const also: KeepAlso = { always: always.value }
   if (action === 'kept') emit('kept', line.ref, edit!, also)
   else emit('savedNow', line.ref, edit, also)
 }
@@ -738,7 +704,6 @@ watch(draft, (next, previous) => {
   question.value = null
   offerDismissed.value = null
   joinError.value = null
-  applyToOthers.value = true
   always.value = false
   sending.value = null
   unparsed.clear()
@@ -877,13 +842,6 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       class="mt-4 flex flex-col gap-3"
       data-import-extras
     >
-      <div v-if="applyCount > 0" class="flex items-start gap-2">
-        <Checkbox v-model="applyToOthers" input-id="import-apply-to-others" binary />
-        <label for="import-apply-to-others" class="min-w-0 text-sm break-words"
-          >Apply to the {{ applyCount }} other “{{ importLine.textLabel }}” lines in this
-          import</label
-        >
-      </div>
       <div class="flex items-start gap-2">
         <Checkbox v-model="always" input-id="import-always" binary />
         <label for="import-always" class="min-w-0 text-sm break-words"

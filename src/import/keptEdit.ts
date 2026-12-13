@@ -1,3 +1,5 @@
+import type { ShortId } from '../db/shortId'
+import type { CategoryPart } from '../db/types'
 import type { KeptEdit, LineChoice } from './types'
 
 // A kept edit holds a whole transaction, amounts included, made for the lines its dialog showed:
@@ -56,6 +58,25 @@ export function withoutKeptEdit(choice: LineChoice | null): LineChoice | null {
   const { edit: _edit, edit_refs: _made, ...rest } = choice
   if (rest.ticked === true) delete rest.ticked
   return Object.keys(rest).length === 0 ? null : rest
+}
+
+/**
+ * The main category of a kept edit, to keep as a rule ("Always") or for the other lines of its
+ * text to follow (MATCH-14.12): its largest part that is not in `skip` (the fee's and the tax's
+ * categories); when every part is (a fee or a tax line kept in that category), its largest part.
+ * "To sort" (`toSort`) never is one, even when Pavel's own edit is in it: it is no answer (the edit
+ * keeps it for its own line); null when nothing else is left.
+ */
+export function mainCategoryOf(
+  input: KeptEdit['input'],
+  skip: ReadonlySet<string>,
+  toSort: ReadonlySet<string>,
+): ShortId | null {
+  const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
+  const bySize = input.categories
+    .filter((c) => !toSort.has(c.category_id))
+    .sort((a, b) => size(b) - size(a))
+  return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
 }
 
 /**

@@ -27,7 +27,7 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText, recordedFieldsOf } from './bridges'
-import { choiceFor, keptEditFor } from './keptEdit'
+import { choiceFor, keptEditFor, mainCategoryOf } from './keptEdit'
 import {
   hasTimeOfDay,
   endsWithHold,
@@ -44,7 +44,7 @@ import {
   type MatchLine,
   type MatchResult,
 } from './match'
-import { guessLine, type MemoryContext } from './memory'
+import { alikeness, guessLine, type AlikeLine, type MemoryContext } from './memory'
 import {
   identifierIn,
   loneLegFor,
@@ -471,6 +471,120 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
     return evidence.get(ref)!
   }
+  // ---- a choice of Pavel's followed by the other lines of its text (MATCH-14.12 to MATCH-14.14) ----
+  interface StagedChoice {
+    ref: string
+    like: AlikeLine
+    at: number
+    category: ShortId | null
+    merchant: ShortId | null
+    source: GuessSource
+  }
+  let choicesByText: Map<string, StagedChoice[]> | null = null
+  /**
+   * The staged lines whose kept edit, made for the line alone, gives a main category (never "To
+   * sort", `mainCategoryOf`) or a merchant, by their `text_match`. A line shown as another
+   * (`shownAs`), in a "Combine into one" group or ignored, or whose text reads as nothing, gives
+   * none; a deleted tag is none, a merged one its live end. Worked out once per review.
+   */
+  const stagedChoices = (): Map<string, StagedChoice[]> => {
+    if (choicesByText !== null) return choicesByText
+    const byText = new Map<string, StagedChoice[]>()
+    const skip = new Set<string>(
+      [answers.fee, answers.tax].filter((x): x is ShortId => x !== null),
+    )
+    const toSort = new Set<string>([...toSortIds, ...stagedToSort()])
+    const live = (id: ShortId | null | undefined) => (id ? resolve(id) : null)
+    for (const x of keys.staged) {
+      const k = keys.keyed.get(x.ref)
+      const edit = keptEditFor(x.choice, x.ref, [x.ref])
+      if (k === undefined || edit === undefined || shownAs.has(x.ref) || k.text_match === '')
+        continue
+      if (x.choice?.combine !== undefined || x.choice?.decision?.kind === 'ignore') continue
+      const category = live(mainCategoryOf(edit.input, skip, toSort))
+      const merchant = live(edit.input.merchant_id)
+      if (category === null && merchant === null) continue
+      const list = byText.get(k.text_match) ?? []
+      list.push({
+        ref: x.ref,
+        like: {
+          amount: accountSide(x.line),
+          account_id: k.account_id,
+          source: x.line.source,
+          kind: x.line.kind,
+        },
+        at: k.line_at.getTime(),
+        category,
+        merchant,
+        source: {
+          kind: 'staged_choice',
+          line_id: k.id,
+          day: x.line.started?.slice(0, 10) ?? x.line.date ?? '',
+        },
+      })
+      byText.set(k.text_match, list)
+    }
+    return (choicesByText = byText)
+  }
+  /**
+   * The choice of its text the line `ref` follows for `field`: the most alike (MATCH-14.2's
+   * weights, `alikeness`), then the nearest in time, then the first by ref; null when none gives it.
+   */
+  const followedChoice = (
+    ref: string,
+    k: KeyedLine,
+    line: ParsedLine,
+    field: 'category' | 'merchant',
+  ): StagedChoice | null => {
+    const all = stagedChoices().get(k.text_match)
+    if (all === undefined) return null
+    const like = {
+      amount: accountSide(line),
+      account_id: k.account_id,
+      source: line.source,
+      kind: line.kind,
+    }
+    let best: { choice: StagedChoice; score: number; gap: number } | null = null
+    for (const c of all) {
+      if (c.ref === ref || c[field] === null) continue
+      const score = alikeness(like, c.like, DEFAULT_TOLERANCES.memory)
+      const gap = Math.abs(c.at - k.line_at.getTime())
+      const better =
+        best === null ||
+        score > best.score ||
+        (score === best.score &&
+          (gap < best.gap || (gap === best.gap && compareText(c.ref, best.choice.ref) < 0)))
+      if (better) best = { choice: c, score, gap }
+    }
+    return best?.choice ?? null
+  }
+  /**
+   * The memory's guess with what Pavel chose on another line of its text where the memory found
+   * nothing (MATCH-14.12, MATCH-14.13): never on a line with a kept edit of its own, never over a
+   * guess of its own (a rule, the examples, the payment it refunds, a merchant's default category,
+   * a rule giving no merchant), and no merchant where he ticked "Create merchant".
+   */
+  const withStagedChoice = (
+    ref: string,
+    k: KeyedLine,
+    line: ParsedLine,
+    g: Omit<Guess, 'zone'>,
+  ): Omit<Guess, 'zone'> => {
+    const own = choiceOf(ref)
+    if (own?.edit !== undefined) return g
+    let out = g
+    if (g.category === null) {
+      const c = followedChoice(ref, k, line, 'category')
+      if (c !== null) out = { ...out, category: { value: c.category!, source: c.source } }
+    }
+    if (g.merchant.value === null && g.merchant.source.kind !== 'rule' && !own?.create_merchant) {
+      const c = followedChoice(ref, k, line, 'merchant')
+      if (c !== null)
+        out = { ...out, merchant: { value: c.merchant, source: c.source }, new_merchant: null }
+    }
+    return out
+  }
+
   const guesses = new Map<string, Guess>()
   const guessOf = (ref: string): Guess => {
     const known = guesses.get(ref)
@@ -478,7 +592,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const k = keyOf(ref)
     const line = lineOf(ref)
     const file = stagedByRef.get(ref)!.file
-    const g = guessLine(
+    const remembered = guessLine(
       {
         ref,
         source: line.source,
@@ -492,6 +606,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       },
       memory,
     )
+    const g = withStagedChoice(ref, k, line, remembered)
     const ev = evidenceOf(ref)
     const guess: Guess = {
       ...g,

@@ -122,10 +122,10 @@ Where: the Import page, the transaction dialog titled "Edit imported line" (phon
 - **STAGE-04.6** (screen) Escape, Close or Cancel after an edit asks "Discard your changes?", and confirming leaves the staged line as it was. An untouched Keep for import just closes; Enter, Ctrl/Cmd+Enter and the form's submit do Keep for import, the action that writes nothing.
   Example: the user changes the category, presses Escape and confirms: the line still shows its guessed category, faint.
   Source: page-constraints.md (Review Focus 4); page plan Task P6; page call 45.
-- **STAGE-04.7** (data) An untouched Save now imports the line's own proposal and keeps no edit; a ticked "Apply to others" is then ignored, since nothing was edited to copy.
+- **STAGE-04.7** (data) [retired 2026-12-13: replaced by STAGE-04.13; MTKR-288 took "Apply to others" out of the dialog, the other lines of the text following a kept edit by themselves (MATCH-14.12)] An untouched Save now imports the line's own proposal and keeps no edit; a ticked "Apply to others" is then ignored, since nothing was edited to copy.
   Example: Save now pressed without a change on an Adds to your row line adds the bank's data to the user's row, as proposed, and changes no other line.
   Source: page call 41 (may be controversial); calls-wave7.md "The transaction dialog opened from the review" 7.
-- **STAGE-04.8** (data) "Apply to the <n> other "<text>" lines in this import", ticked when it shows, copies the edit's merchant and main category to the other lines with the same bank text that have no edit of their own, are single lines proposed as a new expense or income, are not seen before or dropped, and lack nothing but a category. Their fee and tax parts stay, and "To sort" is never copied.
+- **STAGE-04.8** (data) [retired 2026-12-13: replaced by MATCH-14.12, MATCH-14.13 and MATCH-14.16; MTKR-288: the copy skipped every line that also waited on the fee or tax question, and wrote a kept edit on each line it reached; the other lines of the text now follow the edit as guesses, worked out by the review] "Apply to the <n> other "<text>" lines in this import", ticked when it shows, copies the edit's merchant and main category to the other lines with the same bank text that have no edit of their own, are single lines proposed as a new expense or income, are not seen before or dropped, and lack nothing but a category. Their fee and tax parts stay, and "To sort" is never copied.
   Example: the user gives one "PAYPAL *SPOTIFY" line the merchant Spotify and the category Subscriptions, with "Apply to the 3 other "PAYPAL *SPOTIFY" lines in this import" ticked: those 3 waiting lines get Spotify and Subscriptions and move to New; a fourth with a kept edit of its own is not counted and stays as it was.
   Source: page plan Task P6; engine calls 298 (may be controversial), 322, 332, 365; page call 46; calls-wave6-night.md 5, 11.
 - **STAGE-04.9** (data) The "Always use this for …" box, unticked by default, stages a rule for that exact bank text on any source, account, line kind and sign, giving the edit's main category (its largest part outside the fee and tax categories) and, when it has one, its merchant. The rule counts in the review at once and is saved with the next Import; it never gives "To sort", and an edit with neither a merchant nor a category stages none. How the rule then ranks is MATCH-18.1 and MATCH-18.3.
@@ -140,6 +140,9 @@ Where: the Import page, the transaction dialog titled "Edit imported line" (phon
 - **STAGE-04.12** (screen) While the line's PDF is on the device, the dialog shows the line's area of the PDF page under "The bank's line". With Hide amounts on, the crop and the raw line are replaced by a note that it is hidden while Hide amounts is on; when the PDF's bytes are missing or cannot be drawn, there is no crop and the raw line stays.
   Example: a Revolut PDF line opens with a strip of the page showing that row; with Hide amounts on, a note says the line is hidden while Hide amounts is on, and neither the strip nor the raw line shows.
   Source: decisions R1.39 (Pavel: "Maybe even a screenshot from pdf in addition?"); design §12 (Task P12 note, for Pavel, none confirmed); page calls 118, 119, 120. app (2026-12-10): `src/components/transactions/dialog/TransactionDialog.vue:448,833`; the raw line no longer stays while Hide amounts is on.
+- **STAGE-04.13** (data) An untouched Save now imports the line's own proposal and keeps no edit.
+  Example: Save now pressed without a change on an Adds to your row line adds the bank's data to the user's row, as proposed, and changes no other line.
+  Source: page call 41 (may be controversial); calls-wave7.md "The transaction dialog opened from the review" 7; MTKR-288 (STAGE-04.7 without its "Apply to others" clause).
 
 ## STAGE-05 Make several bank lines one transaction
 The bank split one taxi ride into several card payments; the user wants one transaction of their sum, or wants them all to add to one row they typed.
@@ -342,7 +345,7 @@ Where: the Import page's start screen and the review (phone and PC)
 The Import page is open in two tabs, or in the installed app beside a browser tab, over the same review on one device; what one does must never be erased or duplicated by the other.
 Where: the Import page in two tabs or windows of one device
 
-- **STAGE-12.1** (data) A choice made in one tab (a tick, a kept edit, a decision, an account, a new merchant, a Combine, Apply to others) is written onto the choice as stored now, so it never erases what the other tab stored for that line.
+- **STAGE-12.1** (data) [retired 2026-12-13: replaced by STAGE-12.11; MTKR-288 took "Apply to others" out of the dialog] A choice made in one tab (a tick, a kept edit, a decision, an account, a new merchant, a Combine, Apply to others) is written onto the choice as stored now, so it never erases what the other tab stored for that line.
   Example: tab A picks the user's 15:30 row for a Lidl line; tab B, not reloaded, unticks and ticks the same line: the pick stays stored.
   Source: engine call 440; docs/import-map.md (`updateChoices`); final-review-1.md (I1, probe P3e); final-review-2.md (I1 part 2, addressed).
 - **STAGE-12.2** (data) Every commit (Import selected, Import all as is, Ignore selected, Save now) builds the review again from what is stored now. A line whose proposal or choices the other tab changed since this tab showed it is held back once as changed since you looked, even when its proposal is the same, and the user ticks it again.
@@ -372,6 +375,9 @@ Where: the Import page in two tabs or windows of one device
 - **STAGE-12.10** (data) A row decision on a line that is now under Seen before, and whose proposal there is not an add to that row, is refused, so a stale tab can never make Import create a duplicate beside the picked row. For a line seen before that the user did not ignore, the refusal reads "A line seen before adds to no row: import it again as a transaction of its own."
   Example: tab B still shows a Lidl line as waiting after tab A imported it; in tab B the user picks the 15:30 row for it: the pick is checked against the stored review, refused with that sentence, and no second transaction appears beside the 15:30 row.
   Source: engine calls 416, 418, 437; progress.md (R3's review, I1: a Seen before pick made Import create a duplicate, "reachable via P4's bar and a stale tab").
+- **STAGE-12.11** (data) A choice made in one tab (a tick, a kept edit, a decision, an account, a new merchant, a Combine) is written onto the choice as stored now, so it never erases what the other tab stored for that line.
+  Example: tab A picks the user's 15:30 row for a Lidl line; tab B, not reloaded, unticks and ticks the same line: the pick stays stored.
+  Source: engine call 440; docs/import-map.md (`updateChoices`); final-review-1.md (I1, probe P3e); final-review-2.md (I1 part 2, addressed); MTKR-288 (STAGE-12.1 without "Apply to others").
 
 ## STAGE-13 See what the import did
 Right after Import the user reads what happened, jumps to the new rows, or goes back to the lines that still wait.

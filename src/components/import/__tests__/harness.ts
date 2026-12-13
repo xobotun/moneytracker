@@ -401,7 +401,6 @@ export async function setupImportHarness(): Promise<ImportHarness> {
       const ref = refOf(october, position)
       tick()
       await store.saveNow(ref, editOf(lineOf(ref), groceries), {
-        applyToOthers: false,
         always: false,
       })
     }

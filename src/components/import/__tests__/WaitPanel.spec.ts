@@ -309,7 +309,7 @@ describe('WaitPanel', () => {
       description__user: 'Rent share',
     })
     h.tick()
-    await h.store.keep(m.refs.pocketOut, edit, { applyToOthers: false, always: false })
+    await h.store.keep(m.refs.pocketOut, edit, { always: false })
     await typeMove()
     await h.store.load()
     expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'waits', reason: 'edit_and_row' })
@@ -417,7 +417,6 @@ describe('WaitPanel', () => {
     )
     h.tick()
     await h.store.saveNow(pending, h.editOf(h.lineOf(pending), h.ids.household), {
-      applyToOthers: false,
       always: false,
     })
     // Pavel changes the amount of the pending row, then the completed line comes.
@@ -460,7 +459,6 @@ describe('WaitPanel', () => {
     const pending = await dropOne(uber({ State: 'PENDING' }), 'pending.csv')
     h.tick()
     await h.store.saveNow(pending, h.editOf(h.lineOf(pending), h.ids.household), {
-      applyToOthers: false,
       always: false,
     })
     const reverted = await dropOne(uber({ State: 'REVERTED' }), 'reverted.csv')
@@ -504,7 +502,6 @@ describe('WaitPanel', () => {
     )
     h.tick()
     await h.store.saveNow(out, h.editOf(h.lineOf(out), h.ids.household), {
-      applyToOthers: false,
       always: false,
     })
     const into = await dropOne(
@@ -865,7 +862,6 @@ describe('WaitPanel: a pending line and its completed lines', () => {
     const done = await dropOne(uber({ Balance: '100.00' }), 'later.csv')
     h.tick()
     await h.store.saveNow(done, h.editOf(h.lineOf(done), h.ids.household), {
-      applyToOthers: false,
       always: false,
     })
     const pending = await dropOne(

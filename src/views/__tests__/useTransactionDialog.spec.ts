@@ -516,7 +516,6 @@ describe('useTransactionDialog', () => {
       stagedTags: [],
       hints: {},
       raw: 'nahkauf',
-      sameText: 0,
       textLabel: 'nahkauf',
       accountLabel: 'Revolut',
       newMerchant: null,

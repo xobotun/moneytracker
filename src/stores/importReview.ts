@@ -13,10 +13,10 @@ import {
 import { balanceBefore } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
 import { momentAt, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
-import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
-import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
+import type { Account, ImportLine, ImportRule, Transaction } from '@/db/types'
 import type { ImportedSoFar } from '@/db/repositories/ImportLinesRepository'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import type { ChoiceUpdate, KeptFile, StagedGroup } from '@/db/repositories/ImportStagingRepository'
@@ -34,7 +34,7 @@ import {
   type CommitUnit,
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
-import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
+import { keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { chooseZone, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
@@ -231,10 +231,11 @@ export interface AllAsIsCounts {
   incompleteLeft: number
 }
 
-/** What Keep for import and Save now do besides keeping the edit. */
+/**
+ * What Keep for import and Save now do besides keeping the edit. The other staged lines of the
+ * text need nothing: the review has them follow the edit as a guess (MATCH-14.12).
+ */
 export interface KeepAlso {
-  /** Copy the merchant and category to the other staged lines with the same text and no edit of their own. */
-  applyToOthers: boolean
   /** Stage a text rule, saved with the next Import. */
   always: boolean
 }
@@ -1660,123 +1661,19 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * The main category of a kept edit, to copy or keep as a rule: its largest part that is not the
-   * fee's or the tax's category; when every part is (a fee or a tax line kept in that category),
-   * its largest part. "To sort" never is one, even when Pavel's own edit is in it: it is no answer
-   * (the edit keeps it for its own line); null when nothing else is left.
-   */
-  function mainCategoryOf(
-    input: KeptEdit['input'],
-    skip: ReadonlySet<string>,
-    toSort: ReadonlySet<string>,
-  ): ShortId | null {
-    const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
-    const bySize = input.categories
-      .filter((c) => !toSort.has(c.category_id))
-      .sort((a, b) => size(b) - size(a))
-    return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
-  }
-
-  /**
-   * "Apply to others" (design §12): the other staged lines with the line's text and no edit of
-   * their own, each a new expense or income complete but for its category, get an edit of their
-   * own proposal with this merchant and the main category in place of their guessed (or "To
-   * sort") main parts; their fee and tax parts stay.
-   */
-  function copiedTo(ref: string, edit: KeptEdit): ChoiceUpdate[] {
-    return copiesOf(ref, edit).map((c) => ({
-      ref: c.ref,
-      // A line given an edit of its own since (in another tab) keeps it; each copy is made for
-      // its line alone.
-      update: (now) =>
-        keptEditFor(now, c.ref, [c.ref]) !== undefined
-          ? now
-          : withChoice(now, {
-              edit: { input: c.input, newTags: edit.newTags },
-              edit_refs: [c.ref],
-            }),
-    }))
-  }
-
-  /** The lines "Apply to others" reaches with `edit` from the line `ref` (`copiedTo`), each with the input it gets. */
-  function copiesOf(ref: string, edit: KeptEdit): { ref: string; input: TransactionCreateInput }[] {
-    const s = snapshot.value
-    const r = review.value
-    const own = lineOfRef.get(ref)
-    if (s === null || r === null || own?.key === null || own === undefined) return []
-    const resolve = tagResolver(s.tags)
-    const a = resolvedAnswers(s.answers, resolve)
-    const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
-    // "To sort", the review's or Pavel's: never copied into a kept edit (it is no answer).
-    const toSort = toSortIds.value
-    const category = mainCategoryOf(edit.input, skip, toSort)
-    const follow = (id: ShortId | null | undefined) => (id ? (resolve(id) ?? id) : null)
-    const merchant = follow(edit.input.merchant_id)
-    const main = category === null ? null : follow(category)
-    const out: { ref: string; input: TransactionCreateInput }[] = []
-    for (const l of r.lines) {
-      if (l.ref === own.ref || l.refs.length !== 1 || l.key?.text_match !== own.key.text_match)
-        continue
-      if (l.group === 'seen' || l.group === 'dropped' || keptEditOf(l.ref) !== undefined) continue
-      const p = l.proposal
-      if (p === null || (p.action !== 'create' && p.action !== 'revive')) continue
-      if (l.missing.some((m) => m !== 'category')) continue
-      const input = p.input
-      if (input.account_id__from !== null && input.account_id__to !== null) continue
-      // The parts outside the fee and tax categories take the main category; the others stay.
-      const replaced = input.categories.map((c) =>
-        main === null || skip.has(c.category_id) ? c : { ...c, category_id: main },
-      )
-      // A "To sort" part the main category did not replace: nothing to copy for this line.
-      if (replaced.some((c, i) => c === input.categories[i] && toSort.has(c.category_id))) continue
-      let categories = replaced
-      if (main !== null) {
-        const merged: CategoryPart[] = []
-        for (const c of replaced) {
-          const same = merged.findIndex((m) => m.category_id === c.category_id)
-          if (same < 0) merged.push(c)
-          else {
-            const m = merged[same]!
-            merged[same] = {
-              category_id: m.category_id,
-              amount__from: sumMoney([m.amount__from, c.amount__from], c.amount__from.currency),
-              amount__to: sumMoney([m.amount__to, c.amount__to], c.amount__to.currency),
-            }
-          }
-        }
-        categories = merged
-      }
-      out.push({ ref: l.ref, input: { ...input, merchant_id: merchant, categories } })
-    }
-    return out
-  }
-
-  /**
-   * How many other lines "Apply to others" reaches from the line `ref` (`copiedTo`'s lines): with
-   * `edit`, the one the dialog would keep; without, the line's kept edit, else the transaction it
-   * would write (`draftInputOf`). 0 when the review holds no such line.
-   */
-  function applyToOthersCount(ref: string, edit?: KeptEdit): number {
-    const target = lineRef(ref)
-    if (!lineOfRef.has(ref)) return 0
-    const kept = edit ?? keptEditOf(target)
-    const input = kept?.input ?? draftInputOf(target)
-    return input === null ? 0 : copiesOf(target, { input, newTags: kept?.newTags ?? [] }).length
-  }
-
-  /**
-   * Keeps the edit for its line, ticked; with `applyToOthers`, copies it to the lines `copiedTo`
-   * names; with `always`, stages a text rule for the line's text giving the edit's merchant and
-   * main category (none when it would give nothing). One transaction of the staging database.
+   * Keeps the edit for its line, ticked; with `always`, stages a text rule for the line's text
+   * giving the edit's merchant and main category (none when it would give nothing). One
+   * transaction of the staging database, writing this line's choice alone: the other lines of the
+   * text follow the edit in the review as guesses (MATCH-14.12, MATCH-14.16), nothing is written
+   * on them.
    *
    * The edit is made on `on`, the line and the group the dialog opened on (by default as this tab
    * holds them now), and is stamped with the lines of the review line the dialog showed
    * (`LineChoice.edit_refs`): the review uses it only for a review line of exactly those lines.
    * It is kept only while staging still has that line in that group: another tab combined it with
-   * other lines or split its group since, and nothing is kept, no copy and no rule; the review is
-   * built again and it throws `NOT_KEPT_REGROUPED` (the final review's N1). A line `copiedTo`
-   * reaches that another tab regrouped since gets no copy. A line no longer staged is passed over,
-   * as before.
+   * other lines or split its group since, and nothing is kept, no rule either; the review is built
+   * again and it throws `NOT_KEPT_REGROUPED` (the final review's N1). A line no longer staged is
+   * passed over, as before.
    */
   async function keepEdit(
     ref: string,
@@ -1785,18 +1682,15 @@ export const useImportStore = defineStore('import', () => {
     on: MadeOn = madeOn(ref),
   ): Promise<string> {
     const target = lineRef(ref)
-    const copies = also.applyToOthers ? copiedTo(target, edit) : []
     const rule = also.always ? alwaysRule(target, edit) : null
     const repo = staging()
     const kept = await repo.transaction(async (tx) => {
-      const now = await repo.groupsIn(tx, [on.ref, ...copies.map((c) => c.ref)])
+      const now = await repo.groupsIn(tx, [on.ref])
       const own = now.get(on.ref)
       if (own !== undefined && !sameGroup(own, on.group)) return false
-      const changes: ChoiceUpdate[] = [
+      await repo.updateChoicesIn(tx, [
         { ref: target, update: patchOf({ edit, edit_refs: on.refs, ticked: true }) },
-        ...copies.filter((c) => sameGroup(now.get(c.ref), heldGroupOf(c.ref))),
-      ]
-      await repo.updateChoicesIn(tx, changes)
+      ])
       if (rule !== null) {
         const id = ruleId(rule)
         await stageRulesIn(tx, (current) => [...current.filter((x) => ruleId(x) !== id), rule])
@@ -2791,7 +2685,6 @@ export const useImportStore = defineStore('import', () => {
     completedByLine,
     rowChangeOf,
     draftInputOf,
-    applyToOthersCount,
     uncombine,
     importSelected,
     importAllAsIs,

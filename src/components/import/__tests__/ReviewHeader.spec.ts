@@ -106,7 +106,6 @@ describe('ReviewHeader', () => {
     // Save now imports one line: the month's file is read by an Import, and stays on the device.
     h.tick()
     await h.store.saveNow(m.refs.lidl, h.editOf(h.lineOf(m.refs.lidl), h.ids.groceries), {
-      applyToOthers: false,
       always: false,
     })
     expect(h.store.deviceFiles.find((f) => f.id === m.file.id)!.imported_at).not.toBeNull()

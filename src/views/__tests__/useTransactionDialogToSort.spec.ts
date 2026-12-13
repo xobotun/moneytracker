@@ -35,7 +35,7 @@ afterEach(async () => {
   await teardownImportHarness(h)
 })
 
-const NO_ALSO = { applyToOthers: false, always: false }
+const NO_ALSO = { always: false }
 
 /** Opens the review line holding `ref` in the dialog and waits for its draft. */
 async function openLine(lineRef: string) {

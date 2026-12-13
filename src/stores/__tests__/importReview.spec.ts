@@ -329,7 +329,7 @@ describe('useImportStore', () => {
     await store.setTicked([refOf(file, 0)], false)
     await store.decide(refOf(file, 1), { kind: 'ignore' })
     const edit = editOf(lineOf(refOf(file, 2)), HOUSEHOLD)
-    await store.keep(refOf(file, 2), edit, { applyToOthers: false, always: false })
+    await store.keep(refOf(file, 2), edit, { always: false })
     await store.answerPrompt({ kind: 'fee' }, FEES)
 
     const again = await reloaded()
@@ -391,7 +391,7 @@ describe('useImportStore', () => {
     expect(store.staged[0]!.choice).toEqual({ decision: { kind: 'separate' }, ticked: true })
   })
 
-  it('Keep for import with apply to others copies the category to the same text', async () => {
+  it('MATCH-14.12 MATCH-14.13 Keep for import: the other line of the text follows its merchant and category, nothing written on it', async () => {
     const file = await dropAnswered(
       'jan.csv',
       pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
@@ -405,12 +405,11 @@ describe('useImportStore', () => {
       missing: ['category'],
     })
     await store.keep(first!, editOf(lineOf(first!), HOUSEHOLD, { merchant_id: REWE }), {
-      applyToOthers: true,
       always: false,
     })
-    const copied = lineOf(second!)
-    expect(copied.missing).toEqual([])
-    expect(copied.proposal).toMatchObject({
+    const following = lineOf(second!)
+    expect(following.missing).toEqual([])
+    expect(following.proposal).toMatchObject({
       action: 'create',
       input: {
         merchant_id: REWE,
@@ -418,34 +417,10 @@ describe('useImportStore', () => {
         categories: [{ category_id: HOUSEHOLD, amount__from: moneyAmount(420, 2, 'EUR') }],
       },
     })
+    expect(store.staged.find((l) => l.ref === second)!.choice).toBeNull()
     // Another text is left as it was.
     expect(lineOf(other!).missing).toEqual(['category'])
     expect(store.staged.find((l) => l.ref === other)!.choice).toBeNull()
-  })
-
-  it('counts the lines Apply to others reaches as the copy does', async () => {
-    const file = await dropAnswered(
-      'jan.csv',
-      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
-      pay('nahkauf', '2026-01-09 12:00:00', '-4.20'),
-      pay('nahkauf', '2026-01-10 12:00:00', '-2.00'),
-      pay('Lidl', '2026-01-11 12:00:00', '-3.00'),
-    )
-    const [first, second, own] = [0, 1, 2].map((i) => refOf(file, i))
-    // A line with an edit of its own is not copied to.
-    await store.keep(own!, editOf(lineOf(own!), FEES), { applyToOthers: false, always: false })
-    const edit = editOf(lineOf(first!), HOUSEHOLD)
-    expect(store.applyToOthersCount(first!, edit)).toBe(1)
-    // Without an edit, the line as the review has it: "To sort" is no category to copy.
-    expect(store.applyToOthersCount(first!)).toBe(0)
-    expect(store.applyToOthersCount('nowhere:0', edit)).toBe(0)
-    await store.keep(first!, edit, { applyToOthers: true, always: false })
-    expect(store.staged.filter((l) => l.choice?.edit !== undefined).map((l) => l.ref)).toEqual([
-      first,
-      second,
-      own,
-    ])
-    expect(lineOf(own!).proposal).toMatchObject({ input: { categories: [{ category_id: FEES }] } })
   })
 
   it('names the tags the review stages: "To sort", and a merchant made with the Import', async () => {
@@ -544,7 +519,7 @@ describe('useImportStore', () => {
       proposal && 'input' in proposal ? proposal.input : 'no input',
     )
     const edit = editOf(lineOf(incomplete!), HOUSEHOLD)
-    await store.keep(incomplete!, edit, { applyToOthers: false, always: false })
+    await store.keep(incomplete!, edit, { always: false })
     expect(store.draftInputOf(incomplete!)).toEqual(edit.input)
     expect(store.draftInputOf('nowhere:0')).toBeNull()
   })
@@ -606,7 +581,7 @@ describe('useImportStore', () => {
   it('Always stages a rule written with the import', async () => {
     const file = await dropAnswered('jan.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
     const ref = refOf(file, 0)
-    await store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { applyToOthers: false, always: true })
+    await store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { always: true })
     const text = { type: 'text', text: 'nahkauf', prefix: false, kind: null, sign: null }
     expect(await w.staging.value<ImportRuleInput[]>('rules')).toContainEqual({
       source: null,
@@ -636,7 +611,6 @@ describe('useImportStore', () => {
     )
     const ref = refOf(file, 0)
     await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), {
-      applyToOthers: false,
       always: false,
     })
     const rows = await allTransactions()
@@ -678,7 +652,7 @@ describe('useImportStore', () => {
       },
       newTags: [],
     }
-    await expect(store.saveNow(ref, edit, { applyToOthers: false, always: false })).rejects.toThrow(
+    await expect(store.saveNow(ref, edit, { always: false })).rejects.toThrow(
       'Kept for import, but not saved: pick one of its choices first.',
     )
     expect(await allTransactions()).toEqual([])
@@ -1351,7 +1325,6 @@ describe('useImportStore', () => {
     )
     const ref = refOf(file, 0)
     await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD, { merchant_id: REWE }), {
-      applyToOthers: false,
       always: false,
     })
     const [recorded] = await allLines()
@@ -1599,7 +1572,6 @@ describe('useImportStore', () => {
     expect(store.changedSince).toEqual([changed])
     // Save now of another line takes only that line: the mark stays.
     await store.saveNow(other, editOf(lineOf(other), HOUSEHOLD), {
-      applyToOthers: false,
       always: false,
     })
     expect(store.staged.map((l) => l.ref)).toEqual([changed])
@@ -1631,7 +1603,7 @@ describe('useImportStore', () => {
     ['fee', 'Fee', 'Premium plan fee', FEES],
     ['tax', 'Tax', 'Withholding tax', TAXES],
   ] as const) {
-    it(`Apply to others and Always keep a ${answer} line in the ${answer} category`, async () => {
+    it(`Always keeps a ${answer} line in the ${answer} category, and the other line follows it`, async () => {
       await liveRule({
         source: null,
         account_id: null,
@@ -1646,12 +1618,10 @@ describe('useImportStore', () => {
       )
       const [first, second] = [refOf(file, 0), refOf(file, 1)]
       expect(lineOf(second)).toMatchObject({ group: 'waits', missing: ['category'] })
-      await store.keep(first, editOf(lineOf(first), category), {
-        applyToOthers: true,
-        always: true,
-      })
-      const copied = store.staged.find((l) => l.ref === second)!.choice?.edit
-      expect(copied?.input.categories.map((c) => c.category_id)).toEqual([category])
+      await store.keep(first, editOf(lineOf(first), category), { always: true })
+      const followed = lineOf(second).proposal
+      if (followed?.action !== 'create') throw new Error('no create proposal')
+      expect(followed.input.categories.map((c) => c.category_id)).toEqual([category])
       expect(lineOf(second)).toMatchObject({ missing: [] })
       const staged = (await w.staging.value<ImportRuleInput[]>('rules'))!
       expect(staged.filter((r) => r.pattern.type === 'text')).toEqual([
@@ -1665,7 +1635,7 @@ describe('useImportStore', () => {
     })
   }
 
-  it('an edit with no category copies nothing and stages no rule', async () => {
+  it('an edit with no category gives the other line none and stages no rule', async () => {
     const file = await dropAnswered(
       'jan.csv',
       pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
@@ -1673,9 +1643,10 @@ describe('useImportStore', () => {
     )
     const [first, second] = [refOf(file, 0), refOf(file, 1)]
     const edit = editOf(lineOf(first), HOUSEHOLD, { categories: [] })
-    await store.keep(first, edit, { applyToOthers: true, always: true })
-    // Nothing replaces the second line's "To sort": it keeps no edit.
+    await store.keep(first, edit, { always: true })
+    // Nothing replaces the second line's "To sort": it keeps no edit, and lacks its category.
     expect(store.staged.find((l) => l.ref === second)!.choice).toBeNull()
+    expect(lineOf(second).missing).toEqual(['category'])
     const staged = (await w.staging.value<ImportRuleInput[]>('rules'))!
     expect(staged.some((r) => r.pattern.type === 'text')).toBe(false)
   })
@@ -1988,7 +1959,6 @@ describe('useImportStore', () => {
     const [old, saved, ignored] = [0, 1, 2].map((i) => refOf(later, i))
     expect(lineOf(old!).group).toBe('seen')
     await store.saveNow(saved!, editOf(lineOf(saved!), HOUSEHOLD), {
-      applyToOthers: false,
       always: false,
     })
     expect(store.staged.map((l) => l.ref)).toEqual([old, ignored])
@@ -2015,7 +1985,7 @@ describe('useImportStore', () => {
     const before = await w.staging.value<ImportRuleInput[]>('rules')
     vi.spyOn(w.staging, 'valueIn').mockRejectedValueOnce(new Error('disk full'))
     await expect(
-      store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { applyToOthers: false, always: true }),
+      store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { always: true }),
     ).rejects.toThrow('disk full')
     expect((await reloaded()).staged[0]!.choice).toBeNull()
     expect(await w.staging.value('rules')).toEqual(before)
@@ -2143,7 +2113,6 @@ describe('useImportStore', () => {
     expect(bad).toMatchObject({ note: 'Not readable', lines: 0 })
     const ref = refOf(file, 0)
     await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), {
-      applyToOthers: false,
       always: false,
     })
     await store.ignoreSelected()
@@ -2360,7 +2329,7 @@ describe('useImportStore', () => {
     })
   }
 
-  it('"To sort" is never copied to other lines nor kept as a rule, even from an edit in it', async () => {
+  it('"To sort" is never followed by other lines nor kept as a rule, even from an edit in it', async () => {
     const file = await dropAnswered(
       'jan.csv',
       pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
@@ -2372,7 +2341,7 @@ describe('useImportStore', () => {
     expect(
       store.review!.new_tags.length + ((await w.staging.value<unknown[]>('new_tags'))?.length ?? 0),
     ).toBeGreaterThan(0)
-    await store.keep(first, editOf(lineOf(first), toSort!), { applyToOthers: true, always: true })
+    await store.keep(first, editOf(lineOf(first), toSort!), { always: true })
     // His own line keeps his choice.
     expect(
       store.staged
@@ -2577,7 +2546,7 @@ describe('useImportStore: Undo of the last Import', () => {
     )
     const ref = refOf(file, 0)
     const edit = editOf(lineOf(ref), HOUSEHOLD)
-    await store.saveNow(ref, edit, { applyToOthers: false, always: false })
+    await store.saveNow(ref, edit, { always: false })
     expect(await allTransactions()).toHaveLength(1)
     expect(store.canUndo).toBe(true)
 
@@ -2668,7 +2637,6 @@ describe('useImportStore: Undo, fix round 1', () => {
     expect(imported.created).toBe(2)
     // From the summary Pavel opens the waiting line and presses Save now.
     await store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), {
-      applyToOthers: false,
       always: false,
     })
     expect(store.result).toEqual(imported)
@@ -2835,7 +2803,6 @@ describe('useImportStore: Undo, fix round 2', () => {
 
     await expect(
       store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), {
-        applyToOthers: false,
         always: false,
       }),
     ).rejects.toThrow('disk full')
@@ -2851,7 +2818,6 @@ describe('useImportStore: Undo, fix round 2', () => {
     const ref = refOf(file, 0)
 
     const stamp = await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), {
-      applyToOthers: false,
       always: false,
     })
 
@@ -2863,7 +2829,7 @@ describe('useImportStore: Undo, fix round 2', () => {
 })
 
 describe('useImportStore: Combine and Split up drop the kept edits they regroup (R4, P-1)', () => {
-  const NO_ALSO = { applyToOthers: false, always: false }
+  const NO_ALSO = { always: false }
   /** The amounts of the live transactions, in cents, smallest first. */
   const amounts = async () =>
     (await allTransactions()).map((t) => t.amount__from.value).sort((a, b) => a - b)
@@ -2959,7 +2925,7 @@ describe('useImportStore: Combine and Split up drop the kept edits they regroup 
 })
 
 describe('useImportStore: a kept edit applies only to the lines it was made for (R5)', () => {
-  const NO_ALSO = { applyToOthers: false, always: false }
+  const NO_ALSO = { always: false }
   const EUR = (cents: number) => moneyAmount(cents, 2, 'EUR')
   /** The amounts of the live transactions, in cents, smallest first. */
   const amounts = async () =>
@@ -3212,17 +3178,14 @@ describe('useImportStore: a kept edit applies only to the lines it was made for 
     )
   })
 
-  it('Keep for import stamps the lines the edit was made for: a line alone, and a copy for its own line', async () => {
+  it('Keep for import stamps the line the edit was made for, and writes nothing on the other line', async () => {
     const [first, second] = await twoLidls()
-    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), {
-      applyToOthers: true,
-      always: false,
-    })
+    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), { always: false })
     expect(choiceOf(first)?.edit_refs).toEqual([first])
-    // "Apply to others" gives the other Lidl line a copy made for it alone.
-    expect(choiceOf(second)?.edit_refs).toEqual([second])
+    // The other Lidl line keeps no edit, and its rule's guess (MATCH-14.12).
+    expect(choiceOf(second)).toBeNull()
     expect(lineOf(second).proposal).toMatchObject({
-      input: { amount__from: EUR(500), categories: [{ category_id: HOUSEHOLD }] },
+      input: { amount__from: EUR(500), categories: [{ category_id: GROCERIES }] },
     })
   })
 })
@@ -3534,7 +3497,7 @@ describe('useImportStore: a statement lists a payment once, also after part of i
     Balance: '',
   })
   const C = pay('Lidl', '2026-03-03 07:55:40', '-3.80')
-  const NO_ALSO = { applyToOthers: false, always: false }
+  const NO_ALSO = { always: false }
 
   /** What `main` answers for the later payment: a transaction of its own, never the hold's completion. */
   const isNew = (ref: string) => {

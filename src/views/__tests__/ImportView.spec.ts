@@ -140,7 +140,6 @@ function dialogLine(ref: string, from = ref): ImportDialogLine {
     stagedTags: [],
     hints: {},
     raw: 'nahkauf',
-    sameText: 0,
     textLabel: 'nahkauf',
     accountLabel: 'Revolut EUR',
     newMerchant: null,
@@ -370,7 +369,7 @@ describe('ImportView', () => {
     const keep = vi.spyOn(h.store, 'keep')
     const saveNow = vi.spyOn(h.store, 'saveNow')
     const dialog = w.findComponent(TransactionDialog)
-    const also = { applyToOthers: true, always: false }
+    const also = { always: true }
 
     const kept = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
     vi.mocked(dialogLineOf).mockImplementationOnce(() => dialogLine(m.refs.nahkauf))
@@ -405,7 +404,7 @@ describe('ImportView', () => {
     w.findComponent(ReviewList).vm.$emit('open', m.refs.uber)
     await settle()
     const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
-    const also = { applyToOthers: false, always: false }
+    const also = { always: false }
     dialog.vm.$emit('savedNow', m.refs.uber, edit, also)
     await settle()
     const reason = 'Kept for import, but not saved: pick one of its choices first.'
@@ -429,7 +428,7 @@ describe('ImportView', () => {
     await settle()
     const keep = vi.spyOn(h.store, 'keep').mockRejectedValueOnce(new Error('the disk is full'))
     const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
-    const also = { applyToOthers: false, always: false }
+    const also = { always: false }
     dialog.vm.$emit('kept', m.refs.nahkauf, edit, also)
     await settle()
     // The same opening stays, so the dialog keeps what was typed.
@@ -459,7 +458,7 @@ describe('ImportView', () => {
     const keep = vi.spyOn(h.store, 'keep').mockRejectedValue(new Error(NOT_KEPT_REGROUPED))
     const saveNow = vi.spyOn(h.store, 'saveNow').mockRejectedValue(new Error(NOT_KEPT_REGROUPED))
     const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
-    const also = { applyToOthers: false, always: false }
+    const also = { always: false }
 
     dialog.vm.$emit('kept', m.refs.nahkauf, edit, also)
     await settle()
@@ -487,7 +486,7 @@ describe('ImportView', () => {
     await settle()
     vi.spyOn(h.store, 'keep').mockRejectedValueOnce(new Error(NOT_KEPT_REGROUPED))
     const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
-    dialog.vm.$emit('kept', m.refs.nahkauf, edit, { applyToOthers: false, always: false })
+    dialog.vm.$emit('kept', m.refs.nahkauf, edit, { always: false })
     await settle()
     expect(dialog.props('target')).toEqual({ mode: 'import', line })
     expect(dialog.props('refusal')).toBe(
@@ -1054,14 +1053,13 @@ describe('ImportView', () => {
     w.unmount()
   })
 
-  it('Apply to others is ticked and Always is not', async () => {
+  it('Always is offered unticked, and no box copies the edit to the other lines', async () => {
     const m = await h.month()
     const w = await withDialog()
     const keep = vi.spyOn(h.store, 'keep')
     await openRef(w, m.refs.lidl)
-    expect(pageText()).toContain('Apply to the 1 other “Lidl” lines in this import')
+    expect(pageText()).not.toContain('Apply to the')
     expect(pageText()).toContain('Always use this for “Lidl” on Revolut EUR')
-    expect(document.querySelector<HTMLInputElement>('#import-apply-to-others')!.checked).toBe(true)
     expect(document.querySelector<HTMLInputElement>('#import-always')!.checked).toBe(false)
     const bread = input('transaction-note')
     bread.value = 'bread'
@@ -1072,7 +1070,7 @@ describe('ImportView', () => {
     expect(keep).toHaveBeenCalledWith(
       m.refs.lidl,
       expect.anything(),
-      { applyToOthers: true, always: false },
+      { always: false },
       { ref: m.refs.lidl, group: { combine: null, refs: [m.refs.lidl] }, refs: [m.refs.lidl] },
     )
     w.unmount()
@@ -1273,7 +1271,7 @@ describe('ImportView', () => {
     w.unmount()
   })
 
-  it('two lines ticking Create merchant for one text make one merchant', async () => {
+  it('MATCH-14.13 a merchant made by Create merchant on one line is followed by the other line of its text, and made once', async () => {
     await h.month()
     await h.drop(
       csv(
@@ -1288,9 +1286,12 @@ describe('ImportView', () => {
       .map((l) => l.ref)
     expect(refs).toHaveLength(2)
     const w = await withDialog()
-    for (const ref of refs) {
+    for (const [i, ref] of refs.entries()) {
       await openRef(w, ref)
-      document.querySelector<HTMLInputElement>('[data-create-merchant] input')!.click()
+      // The second line follows the first one's merchant (MATCH-14.13): nothing to create again.
+      const offer = document.querySelector<HTMLInputElement>('[data-create-merchant] input')
+      expect(offer === null).toBe(i > 0)
+      offer?.click()
       await vi.waitFor(() => expect(input('transaction-merchant').value).toBe('nahkauf'))
       const category = input('transaction-category')
       category.focus()
@@ -1393,7 +1394,7 @@ describe('ImportView', () => {
     w.unmount()
   })
 
-  it('Apply to others is offered once the draft gives the copy something, and copies to every line', async () => {
+  it('MATCH-14.12 a category picked in the dialog is followed by the other lines of its text, none of them written', async () => {
     await h.month()
     await h.drop(
       csv(
@@ -1407,25 +1408,22 @@ describe('ImportView', () => {
     expect(refs).toHaveLength(3)
     const w = await withDialog()
     await openRef(w, refs[0]!)
-    // Uncategorized: nothing to copy yet.
-    expect(document.querySelector('#import-apply-to-others')).toBeNull()
     await pickCategory('gro')
-    await vi.waitFor(() =>
-      expect(pageText()).toContain('Apply to the 2 other “nahkauf” lines in this import'),
-    )
-    expect(document.querySelector<HTMLInputElement>('#import-apply-to-others')!.checked).toBe(true)
     await click('Keep for import')
-    for (const ref of refs) {
-      const edit = h.store.staged.find((l) => l.ref === ref)!.choice?.edit
-      expect(
-        edit?.input.categories.map((c) => c.category_id),
-        ref,
-      ).toEqual([h.ids.groceries])
+    expect(h.store.staged.find((l) => l.ref === refs[0])!.choice?.edit).toBeDefined()
+    for (const ref of refs.slice(1)) {
+      expect(h.store.staged.find((l) => l.ref === ref)!.choice, ref).toBeNull()
+      const l = h.lineOf(ref)
+      expect(l.guess?.category, ref).toMatchObject({
+        value: h.ids.groceries,
+        source: { kind: 'staged_choice' },
+      })
+      expect(l.missing, ref).toEqual([])
     }
     w.unmount()
   })
 
-  it('an untouched Save now on an "Adds to your row" line adds to the row and keeps no edit', async () => {
+  it('STAGE-04.13 an untouched Save now on an "Adds to your row" line adds to the row and keeps no edit', async () => {
     const m = await h.month()
     expect(h.lineOf(m.refs.rewe).proposal?.action).toBe('add')
     const w = await withDialog()
