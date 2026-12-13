@@ -902,6 +902,8 @@ describe('useTransactionDialog', () => {
         location_id: null,
         description__user: 'lunch',
       })
+    /** What the laptop's import added to the row: the dialog has no field for it, nor for the position. */
+    const LAPTOP_AUTO = { text: 'REWE SAGT DANKE' }
     /** Another device's edit of `id`, a moment later, as a sync merges it in. */
     async function laptopEdits(id: UUID): Promise<void> {
       await new Promise((r) => setTimeout(r, 5)) // its own stamp, later than the opened row's
@@ -912,6 +914,9 @@ describe('useTransactionDialog', () => {
         transaction_at: localMoment('2026-10-30T10:30:00.000+01:00', 'Europe/Berlin'),
         transaction_at_source: 'typed',
         description__user: 'from the laptop',
+        description__auto: LAPTOP_AUTO,
+        location_lat: AT_REWE.lat,
+        location_lon: AT_REWE.lon,
       })
     }
     /** The row as the database holds it, its tombstone too. */
@@ -983,6 +988,9 @@ describe('useTransactionDialog', () => {
       ])
       expect(after.transaction_at).toEqual(BERLIN_0912)
       expect(after.transaction_at_source).toBe('bank')
+      // What the dialog has no field for stays as the laptop left it (TXN-12.4).
+      expect(after.description__auto).toEqual(LAPTOP_AUTO)
+      expect([after.location_lat, after.location_lon]).toEqual([AT_REWE.lat, AT_REWE.lon])
       expect(dialog.saveError.value).toBeNull()
     })
 
@@ -1026,6 +1034,10 @@ describe('useTransactionDialog', () => {
       const tombstone = await rawRow(saved.id)
       expect(tombstone.deleted_at_utc).not.toBeNull()
       const revision = useTransactionsStore().revision
+
+      // With nothing typed there is nothing to lose: Save writes nothing and the page closes.
+      expect(await dialog.save()).toBe(saved.id)
+      expect(await rawRow(saved.id)).toEqual(tombstone)
 
       dialog.change((d) => setDescription(d, 'lunch with Anna'))
       await expect(dialog.save()).rejects.toThrow('deleted on another device')

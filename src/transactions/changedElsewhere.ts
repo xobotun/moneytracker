@@ -20,8 +20,13 @@ export function elsewhereOf(opened: Transaction, now: Transaction | null): Elsew
   return now.updated_at_utc.getTime() === opened.updated_at_utc.getTime() ? null : 'changed'
 }
 
-/** Every field an edit can write: the whole row but its id and stamps (a new column must be named here). */
-const FIELDS: Record<keyof TransactionUpdateInput, true> = {
+/**
+ * Every field of the row but its id and stamps (a new column must be named here): true for those
+ * the dialog shows, which the overwrite writes; false for those it has no field for, the position
+ * and the auto note (TXN-12.4), which keep what the row holds now (an import on another device
+ * may have added the bank's text to it).
+ */
+const FIELDS: Record<keyof TransactionUpdateInput, boolean> = {
   account_id__from: true,
   account_id__to: true,
   amount__from: true,
@@ -32,12 +37,12 @@ const FIELDS: Record<keyof TransactionUpdateInput, true> = {
   tags: true,
   categories: true,
   merchant_id: true,
-  location_lat: true,
-  location_lon: true,
+  location_lat: false,
+  location_lon: false,
   location_id: true,
   journey_id: true,
   description__user: true,
-  description__auto: true,
+  description__auto: false,
   is_refund: true,
 }
 
@@ -45,9 +50,9 @@ const asText = (value: unknown) => JSON.stringify(value ?? null)
 
 /**
  * The patch that turns `now` into the row the dialog shows: `opened` with `edits` (the dialog's
- * patch against `opened`) on it, every field where that differs from `now`, those the dialog did
- * not touch too (TXN-12.9). Values are compared as their JSON text; a field that reads alike is
- * left out.
+ * patch against `opened`) on it, every field the dialog shows where that differs from `now`, those
+ * not touched in the dialog too (TXN-12.9). Values are compared as their JSON text; a field that
+ * reads alike is left out.
  */
 export function overwritePatch(
   opened: Transaction,
@@ -56,6 +61,7 @@ export function overwritePatch(
 ): TransactionUpdateInput {
   const patch: Record<string, unknown> = {}
   for (const field of Object.keys(FIELDS) as (keyof TransactionUpdateInput)[]) {
+    if (!FIELDS[field]) continue
     const shown = edits[field] !== undefined ? edits[field] : opened[field]
     if (asText(shown) !== asText(now[field])) patch[field] = shown ?? null
   }
