@@ -379,7 +379,7 @@ Where: the Budgets page's date controls; a budget's page on a past or future per
   Source: budgets-design §7.1 ("What a future gauge can only estimate"); budgets-step1-pages-plan Task P3.
 - **GAUGE-13.6** (calc) A budget with no period, or a journey not ended, shown on another date holds only what has landed by then: at a past date its Allotted leaves out the moves that came later, while its by the end still counts every row up to today.
   Example: "Renovation" (no period, 10,000.00 €) gets a 2,000.00 € move in on 1 Nov; shown on 15 Oct, its Allotted is 10,000.00 €, while its by the end still includes a 500.00 € purchase of 3 Nov.
-  Source: budgets-design §8 (An open-ended period); budgets-step1-pages-plan calls 41, 46 (left for Pavel's call, still open in TASKS "Budgets (next)"). See also PILE-05.3 for what such a budget holds.
+  Source: budgets-design §8 (An open-ended period); budgets-step1-pages-plan calls 41, 46 (call 46 decided, Pavel 2026-12-13: "I suppose we'll keep it as built for now. If I will feel we'll need to change the behaviour, I'll file a new ticket then. :)" (MTKR-132)). See also PILE-05.3 for what such a budget holds.
 
 - **GAUGE-13.7** (screen) A date before a budget's start has no period of that budget: its page reads "Starts <day>" there, with no numbers, and its arrows step to the nearest periods; what was spent before the start still feeds the limit suggestion (GAUGE-17.2).
   Example: Food starts on 1 Oct; opened on 15 Sep, its page reads "Starts 1 Oct" and Next goes to October.
@@ -564,9 +564,9 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 - More rule terms (purchase currency, cash or not, amount range, text in the note): "Tags only for now", kept as a TODO to decide. Source: budgets-decisions 4.3, 8.8; budgets-design §2, §14; TASKS "Budgets (next)", "TODO, to decide".
 - A daily digest of notifications instead of instant ones: a TODO to decide. Source: budgets-decisions 7.3; budgets-design §14.
 - Left for Pavel's call and not answered (built as the rule says): a refund into a savings budget's account counting nothing (GAUGE-03.4). Source: budgets-step1-plan call 74; TASKS "Budgets (next)", open calls from building step 1.
-- Left for Pavel's call and not answered: an open-ended spending budget at a past date leaving later moves out while counting rows up to today (GAUGE-13.6). Source: budgets-step1-pages-plan call 46; TASKS "Budgets (next)".
+- Decided, Pavel 2026-12-13, built as the rule says: an open-ended spending budget at a past date leaving later moves out while counting rows up to today (GAUGE-13.6; MTKR-132: "I suppose we'll keep it as built for now. If I will feel we'll need to change the behaviour, I'll file a new ticket then. :)"). Source: budgets-step1-pages-plan call 46.
 - A parent delete that arrives by sync does not write the inherited income flag onto the lifted children (GAUGE-18.14 covers a delete made on this device); the merge keeping the target's flag is decided as built (GAUGE-18.12). Source: MTKR-126.
-- Left for Pavel's call and not answered: Keep history half-applied across devices, with no repair (BUDGET-09.9). Source: budgets-step2-plan call 56; TASKS "Budgets (next)", open calls from building step 2.
+- Decided, Pavel 2026-12-13, built as the rule says: Keep history half-applied across devices, with no repair (BUDGET-09.9; MTKR-113: "Hmm. Let's keep as-is, but will review in v1.1"). Source: budgets-step2-plan call 56.
 
 ## Gaps and conflicts
 

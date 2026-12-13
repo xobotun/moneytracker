@@ -148,6 +148,7 @@ export const useLayoutStore = defineStore('layout', () => {
   const budgetPageGauge = ref<BudgetGaugeLook>('dial')
   const budgetThresholds = ref<number[]>([0.8, 1])
   const budgetsPageView = ref<BudgetsPageView>('list')
+  // In memory only, on purpose: the sidebar's temporary pin resets on reload (APP-01.5; Pavel, 2026-12-13, MTKR-199: "Yup, they are very transient.").
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
