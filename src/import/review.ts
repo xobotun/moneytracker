@@ -564,12 +564,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * guess of its own (a rule, the examples, the payment it refunds, a merchant's default category,
    * a rule giving no merchant), and no merchant where he ticked "Create merchant".
    */
-  const withStagedChoice = (
-    ref: string,
-    k: KeyedLine,
-    line: ParsedLine,
-    g: Omit<Guess, 'zone'>,
-  ): Omit<Guess, 'zone'> => {
+  const withStagedChoice = (ref: string, k: KeyedLine, line: ParsedLine, g: Guess): Guess => {
     const own = choiceOf(ref)
     if (own?.edit !== undefined) return g
     let out = g
@@ -592,7 +587,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const k = keyOf(ref)
     const line = lineOf(ref)
     const file = stagedByRef.get(ref)!.file
-    const remembered = guessLine(
+    const g = guessLine(
       {
         ref,
         source: line.source,
@@ -606,7 +601,6 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       },
       memory,
     )
-    const g = withStagedChoice(ref, k, line, remembered)
     const ev = evidenceOf(ref)
     const guess: Guess = {
       ...g,
@@ -622,6 +616,21 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       }),
     }
     guesses.set(ref, guess)
+    return guess
+  }
+  /**
+   * The guess a line's own transaction is planned by (`planOne`): the memory's, with what Pavel
+   * chose on another line of its text where the memory found nothing (`withStagedChoice`). Only
+   * there: matching, an add's patch onto his row and a pair's category read the memory's alone
+   * (`guessOf`), so a choice on one line never moves another line to a row of his.
+   */
+  const followedGuesses = new Map<string, Guess>()
+  const followedGuessOf = (ref: string): Guess => {
+    const known = followedGuesses.get(ref)
+    if (known) return known
+    const remembered = guessOf(ref)
+    const guess = withStagedChoice(ref, keyOf(ref), lineOf(ref), remembered)
+    followedGuesses.set(ref, guess)
     return guess
   }
   const planContext = (guess: Guess): PlanContext => ({
@@ -641,7 +650,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     line = lineOf(ref),
     plain = false,
   ): { planned: Planned; guess: Guess } => {
-    const named = guessOf(ref)
+    const named = followedGuessOf(ref)
     const guess: Guess =
       plain && named.other_account.value !== null
         ? { ...named, other_account: { value: null, source: NO_SOURCE } }

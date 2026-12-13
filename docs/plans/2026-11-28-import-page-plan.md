@@ -442,11 +442,13 @@ Runs in wave 2, after P1 (the route, `mustList` and the shared-files seam) and t
 
 40. P6: A transfer between two currencies whose far side is still 0 refuses both "Keep for import" and "Save now" until the amount is typed (may be controversial).
 41. P6: Once an untouched "Save now" is allowed, a ticked "Apply to others" is ignored by it, because nothing was edited to copy; an untouched "Save now" imports the line's own proposal and keeps no edit (may be controversial).
+    - Note, 2026-12-13 (MTKR-288): "Apply to others" is gone from the dialog; the untouched Save now's half of this call stands as STAGE-04.13.
 42. P6: A kept edit whose category is still the staged "To sort" counts as missing a category, so the line keeps waiting; "Import all as is" nevertheless takes such a line when it is ticked (a kept edit ticks it) and puts it in "To sort", as design §9.5 says (may be controversial).
 43. P6: An ATM line that Pavel kept as an expense with a category no longer asks for the cash account, because that is his explicit edit (may be controversial; the manager kept it).
 44. P6: A "Save now" the page refused has already kept the edit, so closing the dialog then asks nothing, while a refused "Keep for import" still asks "Discard your changes?"; the refusal stays in the dialog until the next try, closing, or opening another line (sensible).
 45. P6: An untouched "Keep for import" (Always unticked) just closes; Enter, Ctrl/Cmd+Enter and the form submit do "Keep for import", the one that writes nothing (sensible).
 46. P6: "Apply to the n other lines" is counted from the draft as it stands, and the checkbox appears only once the draft gives the copy something to copy (sensible).
+    - Note, 2026-12-13 (MTKR-288): the checkbox is gone. A category or merchant kept on one line is followed, as a guess, by the other staged lines of its text that the memory finds nothing for (MATCH-14.12 to MATCH-14.16).
 47. P6: A line blocked by a missing rate, cash account or account still opens, with the reason in the review's own words under the amount; "Keep for import" is not held for a missing cash account, and a line with no account refuses with "Pick an account to save" (sensible).
 48. P6: The "Create merchant" tick reuses a merchant of that name already staged or kept, so ticking it in two dialogs makes one merchant; a merchant made by a line with no category gets no default category (sensible).
 49. P6: With no category guess and a category missing, the hint says "Nothing found to go by: pick a category", and the time-zone hint shows only when the line's zone differs from the device's (sensible).

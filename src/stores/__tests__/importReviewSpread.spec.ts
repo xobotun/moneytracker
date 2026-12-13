@@ -220,6 +220,26 @@ describe('a choice spreads to the lines of its text', () => {
     expect(categoriesOf(ownEdit!)).toEqual([FEES])
   })
 
+  it('MATCH-14.12 once the line it follows is imported, a later line of the text is guessed from it by the memory, an earlier one lacks its category again', async () => {
+    const [before, source, after] = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
+      pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
+    )
+    await store.keep(source!, editOf(source!, HOUSEHOLD), NO_ALSO)
+    expect(categoriesOf(before!)).toEqual([HOUSEHOLD])
+    await store.saveNow(source!, null, NO_ALSO)
+    expect(store.staged.map((l) => l.ref)).toEqual([before, after])
+    // The memory reads only the imported lines earlier than a line (MATCH-14.1, MATCH-14.3).
+    expect(lineOf(after!).guess?.category).toMatchObject({
+      value: HOUSEHOLD,
+      source: { kind: 'examples' },
+    })
+    expect(lineOf(before!).guess?.category).toBeNull()
+    expect(lineOf(before!)).toMatchObject({ group: 'waits', missing: ['category'] })
+  })
+
   it('MATCH-14.12 a follower imports with a category the choice creates, made once', async () => {
     const [first, second] = await dropAnswered(
       'mar.csv',
