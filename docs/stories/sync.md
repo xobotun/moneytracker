@@ -50,7 +50,10 @@ Where: Settings, "Sync provider" section (phone and PC)
   Example: the user who syncs to an S3-compatible bucket opens Settings: the note is under the Bucket field. Validate on the GitHub block of a public repository shows the warning there and nowhere else.
   Source: design §13 (the note is under the GitHub provider's fields); decisions Round 7; Claude's call 2026-12-10 (the unmasked-lines note under every provider); stories-build-design §2.4 (2026-12-10). app (2026-12-10): `src/views/SettingsView.vue:645,731` (the notes), `822` (GitHub's warning).
 - **SYNC-01.14** (screen) Beside the GitHub token field, "Create a token" opens GitHub's fine-grained token page in a new tab, with the name, description, owner, repository, Contents read and write, and expiration pre-filled. It is enabled only once the repository reads `owner/repo`.
-  Example: with "acme-co/budget-data" in the Repository field, the button opens the page with the name "Moneytracker sync · Pixel 8", owner acme-co, Contents read and write and an expiration of 366 days (GitHub's URL has no parameter that selects a repository, so the description names it and the user picks it on GitHub); with the field empty it is disabled and says "Enter the repository first".
+  Example: with "acme-co/budget-data" in the Repository field, the button opens the page with the name "Moneytracker sync · Pixel 8", owner acme-co, Contents read and write and an expiration of 365 days (GitHub's URL has no parameter that selects a repository, so the description names it and the user picks it on GitHub); with the field empty it is disabled and says "Enter the repository first".
+  Source: MTKR-282; Pavel, 2026-12-13 (365 days: GitHub's docs allow 366, its form refuses it).
+- **SYNC-01.15** (screen) While the Repository field reads `owner/repo`, a faint line under the token field says which repository to pick on GitHub, by its name without the owner; with the field empty or malformed the line is absent and "Enter the repository first" shows instead.
+  Example: with "acme-co/budget-data" in the Repository field, the line reads "On GitHub, under Repository access, choose Only select repositories and pick budget-data." (GitHub's URL cannot pre-select the repository).
   Source: MTKR-282; Pavel, 2026-12-13.
 
 ## SYNC-02 Name this device

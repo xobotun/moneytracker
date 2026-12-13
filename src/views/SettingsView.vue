@@ -23,7 +23,7 @@ import { NAME_CLASH_NOTE, useSyncSettings } from './useSyncSettings'
 import { readAgainAfterSync } from '@/syncRefresh'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
-import { githubTokenUrl } from '@/sync/githubTokenUrl'
+import { githubTokenUrl, parseGitHubRepo } from '@/sync/githubTokenUrl'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
 
@@ -182,6 +182,9 @@ const canValidateGitHub = computed(
 )
 const gitHubTokenUrl = computed(() =>
   githubTokenUrl(sync.providerConfig.value.github.repo, sync.deviceName.value),
+)
+const gitHubRepoToPick = computed(
+  () => parseGitHubRepo(sync.providerConfig.value.github.repo)?.repo ?? null,
 )
 const gitHubRepoName = computed(
   () => sync.providerConfig.value.github.repo.trim(),
@@ -882,6 +885,10 @@ async function onValidateS3(): Promise<void> {
               />
             </div>
           </div>
+          <p v-if="gitHubRepoToPick" class="text-sm text-gray-500 dark:text-gray-400">
+            On GitHub, under Repository access, choose Only select repositories and pick
+            {{ gitHubRepoToPick }}.
+          </p>
           <p v-if="refusedAt('gh-token')" class="text-sm text-red-600" role="alert">
             {{ sync.providerConfigError.value }}
           </p>
