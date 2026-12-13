@@ -10,7 +10,7 @@ afterEach(() => {
   wrapper = null
 })
 
-function ask(props: Record<string, unknown>) {
+function ask(props: { question: string; keepLabel: string; confirmLabel: string }) {
   wrapper = mount(FooterQuestion, {
     props,
     attachTo: document.body,
