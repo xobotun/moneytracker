@@ -191,7 +191,7 @@ Where: a budget's page (phone and PC)
 - **GAUGE-07.1** (calc) Spent so far is what counts in the period dated up to today, booked for later what counts in it dated after today, and by the end is both. See also TZ-07.4.
   Example: Food (700.00 €, calendar month), today 14 Nov: November rows of 100.00, 200.00 and 130.00 € and a 50.00 € row on 20 Nov give spent so far 430.00 €, booked for later 50.00 € and by the end 480.00 €.
   Source: budgets-design §11; budgets-decisions 1.2 (Pavel: "what the current limit is, and will be by the end of period (we have transactions that will happen or are accounted in the future)"); budgets-step1-plan Task 9 (engine.spec).
-- **GAUGE-07.2** (calc) Allotted is the limit (prorated when the period is cut short), plus the pile at the start, plus moves in, minus moves out. Its breakdown names each part, and lists moves in, moves out and carried in only when they are not zero.
+- **GAUGE-07.2** (calc) Allotted is the limit (prorated when the period is cut short), plus the pile at the start, plus moves in, minus moves out. Its breakdown names each part, and lists moves in, moves out and carried in only when they are not zero. [retired 2026-12-13: replaced by GAUGE-07.14; Pavel: show them even at zero]
   Example: limit 700.00 €, pile at the start 100.00 €, 50.00 € moved in from Outside and 30.00 € moved out to Travel: Allotted 820.00 €, with all four in the breakdown. With no moves, the breakdown shows only the limit and the pile.
   Source: budgets-design §8 ("What a period has allotted"), §11; budgets-decisions 8.11 (`available-reads-as-left`: Pavel, "Maybe reword 'available' into 'allotted'?"); budgets-ux-fixes §2; budgets-step1-pages-plan call 40 (left for Pavel's call).
 - **GAUGE-07.3** (calc) A period cut short has its limit prorated by days, unless the budget keeps it whole. Which periods are cut short is PERIOD's.
@@ -225,6 +225,9 @@ Where: a budget's page (phone and PC)
 - **GAUGE-07.13** (screen) When refunds exceed expenses and a spending budget's counted total is below zero, the bar and dial draw nothing filled (clamped at zero); the verdict follows Allotted minus by the end, and Fullness is the signed ratio.
   Example: Food, Allotted 700.00 €, has 30.00 € of expenses and a 50.00 € refund: by the end is −20.00 €, the verdict reads "Available 720.00 €", the bar is empty and Fullness is the negative ratio.
   Source: budgets-design §11 (Fullness = by the end / allotted; the verdict); budgets-step1-pages-plan call 33 (the bar's scale); budgets-step1-plan Task 9 (Gauge: fullness has no number only when what is allotted is 0 or less). app (2026-12-10): `src/components/budgets/gaugeModel.ts:92-94`; `src/budgets/gauge.ts:50`.
+- **GAUGE-07.14** (screen) A budget's Allotted breakdown always lists Moves in, Moves out and Carried in, also when each is 0.00, so a period whose carry-ins and move-outs cancel still shows them. An envelope's Holds breakdown shows the three rows at zero too; only the period history's held-flows list (PILE) leaves out parts that are 0.
+  Example: a period with no moves reads "Moves in 0.00 €", "Moves out 0.00 €" and "Carried in 0.00 €" under the limit and the pile; with +50 and +100 carried in and 150 moved out, all three show.
+  Source: MTKR-129 (Pavel, 2026-12-13: "I'd still show them, even at zero"); replaces GAUGE-07.2's last clause.
 ## GAUGE-08 Follow an income or savings target, or a cap, in its own words
 The user tracks a salary he expects at least, savings he wants to reach, or earnings he must stay under, and the page should talk about receiving and saving, not spending ("alternative wording depending on this flag, even if it is derived", Pavel, 18 Nov).
 Where: a budget's page; the Budgets page
@@ -558,7 +561,6 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 - A daily digest of notifications instead of instant ones: a TODO to decide. Source: budgets-decisions 7.3; budgets-design §14.
 - Left for Pavel's call and not answered (built as the rule says): a refund into a savings budget's account counting nothing (GAUGE-03.4). Source: budgets-step1-plan call 74; TASKS "Budgets (next)", open calls from building step 1.
 - Left for Pavel's call and not answered: an open-ended spending budget at a past date leaving later moves out while counting rows up to today (GAUGE-13.6). Source: budgets-step1-pages-plan call 46; TASKS "Budgets (next)".
-- Left for Pavel's call and not answered: the Allotted breakdown listing moves and carried-in only when not zero (GAUGE-07.2). Source: budgets-step1-pages-plan call 40.
 - Left for Pavel's call and not answered: a merge keeping the target's income flag (GAUGE-18.12), and children inheriting the income flag from their new parent after a delete (GAUGE-18.13). Source: budgets-step1-plan calls 75, 76; TASKS "Budgets (next)".
 - Left for Pavel's call and not answered: Keep history half-applied across devices, with no repair (BUDGET-09.9). Source: budgets-step2-plan call 56; TASKS "Budgets (next)", open calls from building step 2.
 
