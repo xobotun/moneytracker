@@ -14,7 +14,7 @@ import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRe
 import { HOME_ZONE } from '../../db/SyncedSettingKey'
 import { EPOCH_UTC } from '../types'
 import type { RemoteState, SyncMetadata } from '../types'
-import { GitHubEmptyRepositoryError } from '../GitHubTransport'
+import { GitHubEmptyRepositoryError, GitHubTransport } from '../GitHubTransport'
 import { runSync, type SyncDeps } from '../syncOrchestrator'
 import { readSyncBaseInfo, readSyncedRows } from '../syncBase'
 
@@ -85,7 +85,7 @@ describe('GitHubCsvBackend', () => {
     expect(remote.blobAt('.gitattributes')).toMatch(/\.csv text eol=lf/)
   })
 
-  it('a second first-sync upload to the same missing branch loses the race (returns false)', async () => {
+  it('SYNC-12.8 a second first-sync upload to the same missing branch loses the race (returns false)', async () => {
     const { backend: first, remote } = setup()
     const second = new GitHubCsvBackend(
       remote.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' }),
@@ -190,6 +190,123 @@ describe('GitHubCsvBackend', () => {
       const downloaded = await other.downloadDatabase()
       dbs.push(downloaded)
       expect(await other.hashDatabase(downloaded)).toBe(await backend.hashDatabase(local))
+    })
+  })
+
+  describe('what the first upload writes besides the data, and on which branch', () => {
+    const cfg = { repo: 'acme-co/budget-data', branch: 'money', token: 't', path: '' }
+
+    /** A device whose Sync now runs as Settings runs it, remembering what it last agreed on. */
+    function device(local: Database, backend: GitHubCsvBackend) {
+      const saved: RemoteState[] = []
+      return () =>
+        runSync(local, {
+          backend,
+          deviceName: 'Office laptop',
+          now: () => new Date(LATER),
+          migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+          loadLastKnown: () => saved[saved.length - 1] ?? null,
+          saveLastKnown: (state) => {
+            saved.push(state)
+          },
+          sleep: async () => {},
+        })
+    }
+
+    async function localWithPlace(name: string): Promise<Database> {
+      const local = await migratedDb()
+      dbs.push(local)
+      await addPlace(local, name)
+      return local
+    }
+
+    async function addPlace(db: Database, name: string): Promise<void> {
+      await db.run(
+        `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+         VALUES (?, 'location', ?, '[]', ?, ?, ?)`,
+        [newId(), name, CUTOFF, CUTOFF, CUTOFF],
+      )
+    }
+
+    const APP_DATA_FILES = ['metadata.json', ...SYNC_TABLES.map((t) => `data/${t.name}-0001.csv`)]
+
+    it('SYNC-12.7 the first upload on top of a README-only commit also writes .gitattributes, and keeps the README', async () => {
+      const remote = new FakeGitHubRemote({ empty: true })
+      remote.injectForeignCommit([{ path: 'README.md', content: '# budget-data\n' }])
+      const local = await localWithPlace('Home')
+
+      const outcome = await device(local, new GitHubCsvBackend(remote.transport(cfg)))()
+
+      expect(outcome).toMatchObject({ decision: 'first-sync-upload', uploaded: true })
+      expect(remote.blobAt('.gitattributes')).toEqual(
+        expect.stringMatching(/^\*\.csv text eol=lf$/m),
+      )
+      expect(remote.blobAt('README.md')).toBe('# budget-data\n')
+      expect(remote.pathsAtHead().sort()).toEqual(
+        ['.gitattributes', 'README.md', ...APP_DATA_FILES].sort(),
+      )
+    })
+
+    it("SYNC-12.7 the first upload keeps a README of another name and a .gitattributes the repository already has", async () => {
+      const remote = new FakeGitHubRemote({ empty: true })
+      remote.injectForeignCommit([
+        { path: 'readme.markdown', content: 'Our notes.\n' },
+        { path: '.gitattributes', content: '* -text\n' },
+      ])
+      const local = await localWithPlace('Home')
+
+      await device(local, new GitHubCsvBackend(remote.transport(cfg)))()
+
+      expect(remote.blobAt('readme.markdown')).toBe('Our notes.\n')
+      expect(remote.blobAt('.gitattributes')).toBe('* -text\n')
+      expect(remote.pathsAtHead().sort()).toEqual(
+        ['.gitattributes', 'readme.markdown', ...APP_DATA_FILES].sort(),
+      )
+    })
+
+    it("SYNC-12.7 an upload to a repository that already holds the app's files adds neither README nor .gitattributes", async () => {
+      const remote = new FakeGitHubRemote()
+      const local = await localWithPlace('Home')
+      const syncNow = device(local, new GitHubCsvBackend(remote.transport(cfg)))
+      await syncNow()
+      // As a repository synced before SYNC-12.7 was built, or one whose owner deleted both.
+      remote.removePath('.gitattributes')
+      remote.removePath('README.md')
+      await addPlace(local, 'Office')
+
+      const outcome = await syncNow()
+
+      expect(outcome).toMatchObject({ uploaded: true })
+      expect(remote.blobAt('data/tags-0001.csv')).toContain('Office')
+      expect(remote.pathsAtHead().sort()).toEqual([...APP_DATA_FILES].sort())
+    })
+
+    it("SYNC-12.8 a Branch missing from a repository with commits is created by the first sync, with one parentless commit holding only the app's files", async () => {
+      // The repository has commits, only not on this branch: GitHub answers 404 for it.
+      const remote = new FakeGitHubRemote()
+      const fakeFetch = remote.fetch()
+      const refsCreated: unknown[] = []
+      const transport = new GitHubTransport(cfg, async (url, init) => {
+        if (init?.method === 'POST' && url.endsWith('/git/refs')) {
+          refsCreated.push(JSON.parse(init.body as string))
+        }
+        return fakeFetch(url, init)
+      })
+      const local = await localWithPlace('Home')
+
+      const outcome = await device(local, new GitHubCsvBackend(transport))()
+
+      expect(outcome).toMatchObject({ decision: 'first-sync-upload', uploaded: true })
+      const head = remote.headSha()!
+      // The branch is made by creating its ref; no other ref is written.
+      expect(refsCreated).toEqual([{ ref: 'refs/heads/money', sha: head }])
+      expect(remote.requests.filter((r) => r.startsWith('PATCH '))).toEqual([])
+      expect(remote.parentsOf(head)).toEqual([])
+      expect(remote.pathsAtHead().sort()).toEqual(
+        ['.gitattributes', 'README.md', ...APP_DATA_FILES].sort(),
+      )
+      expect(remote.blobAt('README.md')).toMatch(/Moneytracker/)
+      expect(remote.blobAt('data/tags-0001.csv')).toContain('Home')
     })
   })
 

@@ -25,6 +25,7 @@ import {
   loadSyncError,
   saveSyncError,
   clearSyncError,
+  githubBranch,
   type ProviderConfig,
   type SyncError,
 } from '@/sync/localState'
@@ -187,6 +188,11 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   }
 
   function saveProviderConfigNow(): void {
+    // The Branch field shows the branch it is saved as: trimmed, and main when
+    // left empty, as the README link and the sync read it (SYNC-01.17).
+    const github = providerConfig.value.github
+    const branch = githubBranch(github.branch)
+    if (github.branch !== branch) github.branch = branch
     try {
       saveProviderConfig(providerConfig.value)
     } catch {

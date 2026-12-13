@@ -1,3 +1,5 @@
+import { githubBranch } from './localState/providerConfig'
+
 export const TOKEN_NAME_LIMIT = 40
 
 const REPO_PATTERN = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/
@@ -53,10 +55,12 @@ export const README_LINE =
 // Not tried against GitHub: whether the page commits to a branch other than the
 // repository's default one while the repository is still empty.
 // Each path part is encoded; a branch's slashes stay, as in GitHub's own branch URLs.
+// The branch is read as the stored setting reads it (`githubBranch`), so the page
+// opens on the branch the sync uses (SYNC-01.17).
 export function githubReadmeUrl(repoText: string, branchText: string): string | null {
   const parsed = parseGitHubRepo(repoText)
   if (!parsed) return null
-  const branch = (branchText.trim() || 'main').split('/').map(encodeURIComponent).join('/')
+  const branch = githubBranch(branchText).split('/').map(encodeURIComponent).join('/')
   const params = new URLSearchParams({ filename: 'README.md', value: README_LINE })
   return `https://github.com/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/new/${branch}?${params.toString()}`
 }

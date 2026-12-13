@@ -274,6 +274,13 @@ export class FakeGitHubRemote {
     return this.branchHead
   }
 
+  /** Test introspection: every file path in the current HEAD's tree (empty without a HEAD). */
+  pathsAtHead(): string[] {
+    if (!this.branchHead) return []
+    const tree = this.trees.get(this.commits.get(this.branchHead)!.tree) ?? []
+    return tree.map((e) => e.path)
+  }
+
   /** Test introspection: the parents of a commit. */
   parentsOf(commitSha: string): string[] {
     return this.commits.get(commitSha)?.parents ?? []
