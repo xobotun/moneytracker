@@ -1730,7 +1730,8 @@ export const useImportStore = defineStore('import', () => {
    * the line alone, whose main category or merchant was Pavel's choice (not one it followed,
    * `KeptEdit.follows`): the lines of their text left in the review go on following them,
    * whatever their dates (MATCH-14.12). Once no line of `s` is left (`gone`: the lines that left
-   * staging) the review is over and the list is emptied; Discard clears it with the rest.
+   * staging) the review is over and nothing is kept: staging empties the list itself whenever its
+   * last line goes (Remove file, an Import's staging step, Discard).
    */
   async function rememberChoices(
     written: readonly CommitUnit[],
@@ -1752,14 +1753,13 @@ export const useImportStore = defineStore('import', () => {
         edit.follows?.merchant === undefined && (edit.input.merchant_id ?? null) !== null
       if (category || merchant) choices.push({ line_id: record.id, category, merchant })
     }
+    // With no line left the review is over: the commit's staging step emptied the list.
     const left = s.lines.some((l) => !gone.has(l.ref))
-    if (left && choices.length === 0) return
+    if (!left || choices.length === 0) return
     const repo = staging()
     await repo.transaction(async (tx) => {
-      if (!left) {
-        await repo.valueIn(tx, 'kept_lines', [])
-        return
-      }
+      // Another tab may have emptied staging since: a review that is over keeps nothing.
+      if ((await tx.exec('SELECT 1 FROM import_staged_lines LIMIT 1')).length === 0) return
       const ids = new Set<string>(choices.map((c) => c.line_id))
       const now = (await repo.readValueIn<KeptLineChoice[]>(tx, 'kept_lines')) ?? []
       await repo.valueIn(tx, 'kept_lines', [...now.filter((c) => !ids.has(c.line_id)), ...choices])

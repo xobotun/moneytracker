@@ -250,6 +250,22 @@ describe('a choice spreads to the lines of its text', () => {
     expect(lineOf(again[0]!)).toMatchObject({ group: 'waits', missing: ['category'] })
   })
 
+  it('MATCH-14.12 a line imported with its choice leads no line once Remove file leaves the review empty', async () => {
+    const [, , latest] = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
+      pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
+    )
+    await store.saveNow(latest!, editOf(latest!, HOUSEHOLD), NO_ALSO)
+    await store.removeFile(store.files.find((f) => f.name === 'mar.csv')!.id)
+    expect(store.staged).toEqual([])
+    // A line earlier than the one imported: the memory gives it nothing (MATCH-14.1).
+    const [february] = await dropAnswered('feb.csv', pay('Kiosk', '2026-02-10 12:00:00', '-6.00'))
+    expect(lineOf(february!).guess?.category).toBeNull()
+    expect(lineOf(february!)).toMatchObject({ group: 'waits', missing: ['category'], ticked: false })
+  })
+
   it('MATCH-14.12 the lines of a text left behind by an Import keep following a line it took with its choice', async () => {
     const [first, second, latest] = await dropAnswered(
       'mar.csv',
