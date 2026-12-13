@@ -200,11 +200,6 @@ Where: every page (phone and PC)
 
 ## Decided, not built yet
 
-<<<<<<< HEAD
-- Real PWA icons, the app's name, theme and favicon (the current ones are placeholders). Source: TASKS To Do "Polish & operational gaps".
-=======
-- Placeholder pages (Page Two, About) replaced with real content or removed. Source: TASKS To Do "Polish & operational gaps".
->>>>>>> 86a3f879 (MTKR-139: app branding: name Moneytracker, light-green theme colour, frog icons (transparent corners, maskable, favicon, apple-touch))
 - An update prompt for a new version of the app. Source: TASKS To Do "Polish & operational gaps" (PWA update UX, "not a priority yet").
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").
 - An undo after discarding a dialog's changes, app-wide. Source: TASKS To Do "Budgets (next)" (UX review fixes, "Later").
