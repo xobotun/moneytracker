@@ -9,7 +9,7 @@ describe('githubTokenUrl', () => {
     expect(url.searchParams.get('description')).toContain('acme-co/budget-data')
     expect(url.searchParams.get('target_name')).toBe('acme-co')
     expect(url.searchParams.get('contents')).toBe('write')
-    expect(url.searchParams.get('expires_in')).toBe('366')
+    expect(url.searchParams.get('expires_in')).toBe('365')
   })
 
   it('SYNC-01.14 cuts the token name to the 40 characters GitHub allows', () => {

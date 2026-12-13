@@ -152,6 +152,17 @@ describe('SettingsView', () => {
     expect(wrapper.text()).not.toContain('Enter the repository first')
   })
 
+  it('SYNC-01.15 tells under the token field which repository to pick on GitHub, once the repository reads owner/repo', async () => {
+    wrapper = mountSettings()
+    const hint = 'On GitHub, under Repository access, choose Only select repositories and pick budget-data.'
+    expect(wrapper.text()).not.toContain('Only select repositories')
+    await wrapper.find('#gh-repo').setValue('not a repo')
+    expect(wrapper.text()).not.toContain('Only select repositories')
+    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
+    expect(wrapper.text()).toContain(hint)
+    expect(wrapper.text()).not.toContain('pick acme-co')
+  })
+
   it('says under the GitHub repository that it should be private', async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
