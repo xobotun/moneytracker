@@ -42,6 +42,33 @@ describe('AccountEditDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  it('ACCT-03.11 Enter in an open currency list only picks or shuts it; the next Enter is left to the form, which saves', async () => {
+    await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
+    await type('account-name', 'Wallet')
+    const currency = input('account-currency')
+    currency.focus()
+    await type('account-currency', 'EUR')
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(currency.getAttribute('aria-expanded')).toBe('true')
+    const enter = () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      })
+      currency.dispatchEvent(event)
+      return event
+    }
+    // The list is open: this Enter is the list's, so the form's submission is stopped.
+    expect(enter().defaultPrevented).toBe(true)
+    await settle()
+    expect(currency.getAttribute('aria-expanded')).toBe('false')
+    // Nothing open: Enter goes on to the form, which saves.
+    expect(enter().defaultPrevented).toBe(false)
+  })
+
   it('ACCT-03.1 renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
     const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
     expect(w.findAllComponents(LookFields)).toHaveLength(1)

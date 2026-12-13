@@ -170,7 +170,12 @@ export function useDialogFields(
   props: DialogFieldsProps,
   change: (edit: Edit) => void,
   /** What the layout emits besides `change`: a field's pending text, and the Place field's locate. */
-  up: { pending: (inputId: string, pending: boolean) => void; locate: () => void },
+  up: {
+    pending: (inputId: string, pending: boolean) => void
+    locate: () => void
+    /** An empty account list's Button "Add an account" was pressed, on `side`. */
+    addAccount: (side: Side) => void
+  },
 ) {
   const kind = computed(() => props.draft.kind)
   const main = computed(() => mainSide(kind.value))
@@ -354,6 +359,8 @@ export function useDialogFields(
       exclude: excluded(side),
       heldId: heldAccount(side),
       invalid: marked(id),
+      canAdd: true,
+      onAdd: () => up.addAccount(side),
       'onUpdate:modelValue': (accountId: ShortId | null) =>
         change((d) => setAccount(d, side, accountId as ShortId)),
     }

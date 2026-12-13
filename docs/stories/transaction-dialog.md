@@ -96,7 +96,7 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.5** (data) A transfer cannot use the same account on both sides; Save is refused.
   Example: From Wallet and To Wallet: Save is refused with a reason next to To.
   Source: design §6.3, §8.
-- **TXN-03.6** (data) In a new transaction the account is pre-filled: the one account when the list shows exactly one (a statement), else the account last used on this device for that side; per device, not synced, shown faint with its source named.
+- **TXN-03.6** (data) In a new transaction the account is pre-filled: the one account when the list shows exactly one (a statement), else the account last used on this device for that side; per device, not synced, shown faint with its source named. The only active account is the last fallback (TXN-03.15).
   Example: the Transactions list is filtered to Revolut EUR alone: a new expense opens on Revolut EUR "from the statement". With no single account, an expense opens on the account the last expense was saved from.
   Source: design §6.3 ("my call"), §10; plan Task 7 (`layout.rememberAccounts` on Save); TASKS Done "Transaction dialog" (Per-device settings). app (2026-12-10): the last-used account is also set by a saved edit, see TXN-11.8 (`src/views/useTransactionDialog.ts:529-552`).
 - **TXN-03.7** (data) An amount of 0 is allowed; a negative total is not.
@@ -120,6 +120,12 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.13** (data) A kind switch in a new dialog keeps derived values derived and never hides a typed amount: switching a transfer to an expense or income leaves the price's currency following the account (typed only when the amount's currency differs from what it would follow, or when it was typed before the switch), and switching a lone price to a transfer puts it on the account that stays only when its currency is that account's, else it stays on its own side where it shows. A price currency typed before a round trip (expense to transfer and back) stays typed.
   Example: a EUR to EUR transfer of 50 € switched to Expense, then the account changed to a GEL card: the price follows to GEL. An expense of 50 typed on a EUR account, switched to Transfer and back, then a GEL card picked: it saves 50 EUR, not 50 GEL.
   Source: MTKR-208, MTKR-263; design §12 "Limits found" (Amounts); TXN-05.5.
+- **TXN-03.14** (screen) When an account picker's list is empty (no active account), the list offers a Button "Add an account". It opens the account dialog on top of the transaction dialog; on Save the dialog returns with the new account picked on that side, and the amount and everything else typed are kept.
+  Example: on a fresh app the user presses Add, types 12.50 and opens the account list: it holds only "Add an account"; they make Wallet EUR and land back with Wallet picked and 12.50 still typed.
+  Source: MTKR-278; UX review 2026-12-13 (first-run-account-dead-end).
+- **TXN-03.15** (data) In a new transaction with no account from the list (TXN-03.6) and none last used on this device for that side, exactly one active account is filled in as derived: faint, its source named "your only account". With no account, or two or more, nothing is filled in. A transfer never gets the same account on both sides.
+  Example: Wallet is the only account and nothing was saved yet: a new expense opens on "Wallet · your only account"; once an expense is saved from Wallet the source reads "last used".
+  Source: MTKR-278; UX review 2026-12-13 (only-account-not-prefilled).
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.

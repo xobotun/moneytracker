@@ -309,6 +309,19 @@ async function setArchived(archived: boolean) {
     saving.value = false
   }
 }
+
+/**
+ * Enter in an open list (the currency's, the tags') is the list's: it picks or only shuts it, and
+ * the form is not submitted; the next Enter saves (ACCT-03.11, as TXN-11.6 in the transaction
+ * dialog). PrimeVue shuts the list after this key, so `aria-expanded` still says it was open.
+ */
+function holdEnterForOpenList(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  const target = event.target
+  if (target instanceof Element && target.getAttribute('aria-expanded') === 'true') {
+    event.preventDefault()
+  }
+}
 </script>
 
 <template>
@@ -321,7 +334,12 @@ async function setArchived(archived: boolean) {
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
     @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
-    <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
+    <form
+      class="flex flex-col gap-5"
+      novalidate
+      @keydown.enter="holdEnterForOpenList"
+      @submit.prevent="save"
+    >
       <div class="flex items-start gap-3">
         <IconBadge
           :icon="draft.icon"

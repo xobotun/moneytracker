@@ -191,7 +191,6 @@ Where: every page (phone and PC)
 
 ## Decided, not built yet
 
-- A first-run prompt that asks the user to create their first account. Source: TASKS To Do "Polish & operational gaps".
 - Real PWA icons, the app's name, theme and favicon (the current ones are placeholders). Source: TASKS To Do "Polish & operational gaps".
 - Placeholder pages (Page Two, About) replaced with real content or removed. Source: TASKS To Do "Polish & operational gaps".
 - An update prompt for a new version of the app. Source: TASKS To Do "Polish & operational gaps" (PWA update UX, "not a priority yet").

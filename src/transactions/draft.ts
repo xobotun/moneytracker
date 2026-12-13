@@ -602,7 +602,16 @@ function usableAccount(id: ShortId, ctx: DraftContext): boolean {
   )
 }
 
-/** The account a new draft fills in on `side`: the list's (the kind's own side), else the last used; never `avoid`. */
+/** The one active account, when exactly one exists. */
+function onlyAccount(ctx: DraftContext): ShortId | null {
+  const usable = [...ctx.accountsById.keys()].filter((id) => usableAccount(id, ctx))
+  return usable.length === 1 ? usable[0]! : null
+}
+
+/**
+ * The account a new draft fills in on `side`: the list's (the kind's own side), else the last
+ * used, else the only active account there is; never `avoid`.
+ */
 function accountOffer(
   kind: TransactionKind,
   side: Side,
@@ -611,9 +620,10 @@ function accountOffer(
 ): Derived<ShortId | null> {
   const offers: [ShortId | null, string][] = [
     ...(ACCOUNT_SIDES[kind][0] === side
-      ? [[ctx.listAccountId, "the list's account"] as [ShortId | null, string]]
+      ? [[ctx.listAccountId, 'from the statement'] as [ShortId | null, string]]
       : []),
     [ctx.lastAccounts[side], 'last used'],
+    [onlyAccount(ctx), 'your only account'],
   ]
   for (const [id, source] of offers) {
     if (id !== null && id !== avoid && usableAccount(id, ctx)) return { value: id, source }

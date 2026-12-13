@@ -99,6 +99,9 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-03.10** (data) The account dialog has a "Cash" checkbox, off by default; an account is cash only when the user ticks it.
   Example: The user adds "Wallet", ticks Cash and saves: Wallet is a cash account. An account added without the tick is not cash.
   Source: REQUIREMENTS "Accounts" (cash or not); TASKS Done "Domain schema & repositories" (`accounts.is_cash`); TASKS Done "Accounts UI" (the dialog's fields, none of them cash). Closest: import-page-plan Task P3 gives the dialog a `preset` with an optional `is_cash`, which implies the dialog carries the value but names no control. app (2026-12-10): `src/components/accounts/AccountEditDialog.vue:392-402`; `src/components/accounts/accountForm.ts:51`.
+- **ACCT-03.11** (screen) In the account dialog, Enter in an open list (the currency's, the tags') only picks the highlighted option or shuts the list; the next Enter saves, as TXN-11.6 does in the transaction dialog.
+  Example: the user types "EUR" in Currency and presses Enter: the list closes with EUR kept and the dialog stays open, so the icon and colour can still be picked; Enter again saves.
+  Source: MTKR-278; UX review 2026-12-13 (account-dialog-enter-saves-from-list).
 
 ## ACCT-04 Change an account's details
 The user renames an account, changes its look or tags, or tries to change its currency.
