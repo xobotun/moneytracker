@@ -38,6 +38,21 @@ export interface ProviderConfig {
   github: GitHubConfig
 }
 
+/** The branch GitHub sync uses when the Branch field is left empty (SYNC-01.4). */
+export const DEFAULT_GITHUB_BRANCH = 'main'
+
+/**
+ * The branch the Branch field's text names: without its leading and trailing
+ * spaces, and `main` when nothing is left (SYNC-01.17). The README link, the
+ * stored setting and so the sync all read the field through this, so they
+ * always name the same branch. A value that is not text (a damaged stored
+ * setting) is read as `main` too. A git branch name holds no spaces, so
+ * trimming never changes the branch of a remote that ever synced.
+ */
+export function githubBranch(text: unknown): string {
+  return (typeof text === 'string' ? text.trim() : '') || DEFAULT_GITHUB_BRANCH
+}
+
 export const EMPTY_PROVIDER_CONFIG: ProviderConfig = {
   active: 'none',
   supabase: { url: '', anonKey: '', bucket: 'moneytracker' },
@@ -49,7 +64,7 @@ export const EMPTY_PROVIDER_CONFIG: ProviderConfig = {
     bucket: 'moneytracker',
     objectKey: 'moneytracker.sqlite',
   },
-  github: { repo: '', branch: 'main', token: '' },
+  github: { repo: '', branch: DEFAULT_GITHUB_BRANCH, token: '' },
 }
 
 const slot = jsonStore<ProviderConfig>('providerConfig', EMPTY_PROVIDER_CONFIG)
@@ -61,9 +76,12 @@ export function loadProviderConfig(): ProviderConfig {
   // A value from a newer build, or a hand-edited one, must not select a
   // provider this build doesn't know.
   if (!PROVIDER_KINDS.includes(cfg.active)) cfg.active = 'none'
+  // An earlier version stored the Branch field as it was typed, empty included.
+  cfg.github.branch = githubBranch(cfg.github.branch)
   return cfg
 }
 
+/** Stores `config`, its GitHub branch as `githubBranch` reads it; `config` itself is not changed. */
 export function saveProviderConfig(config: ProviderConfig): void {
-  slot.save(config)
+  slot.save({ ...config, github: { ...config.github, branch: githubBranch(config.github.branch) } })
 }

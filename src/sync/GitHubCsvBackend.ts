@@ -32,10 +32,17 @@ and the import's lines and rules are not time-ordered, so any file can change.
 1000 rows keep transaction files to a few hundred KB.
 `
 
+// For whoever clones the repository: keeps the files' LF line endings in a clone
+// (a Windows clone with core.autocrlf would turn them into CRLF), as the app writes
+// them (csvCodec pins "\n"). The app itself reads the files through the API and does
+// not need it (MTKR-287).
 const GITATTRIBUTES_CONTENT = `*.csv text eol=lf
 *.json text eol=lf
 *.md text eol=lf
 `
+
+/** A README at the repository's root, of any name GitHub shows as one: README, readme.md, README.txt… */
+const ROOT_README = /^readme(\.[^/]*)?$/i
 
 const SYNTHETIC_EMAIL = 'sync@moneytracker.local'
 
@@ -46,7 +53,8 @@ function csvFilePath(table: string, index: number): string {
 /**
  * GitHub-backed SyncBackend. Encodes the database as numbered CSV files
  * (data/<table>-NNNN.csv, at most ROWS_PER_CSV_FILE rows each) under data/,
- * with metadata.json + README.md + .gitattributes at the root.
+ * with metadata.json + README.md + .gitattributes at the root (the first
+ * upload writes the last two where the repository has none, SYNC-12.7).
  * Commits via the REST data API (blob → tree → commit → ref-update). CAS
  * comes for free from PATCH /git/refs with force: false.
  *
@@ -208,13 +216,22 @@ export class GitHubCsvBackend implements SyncBackend {
       const files = csvs.get(t.name)!
       for (let i = 0; i < files.length; i++) await write(csvFilePath(t.name, i + 1), files[i]!)
     }
-    // Bootstrap files only on first sync (no existing tree to inherit
-    // from). On subsequent syncs base_tree carries them through.
-    const isBootstrap = this.snapshot === null
-    if (isBootstrap) {
-      await write(README_PATH, README_CONTENT)
-      await write(GITATTRIBUTES_PATH, GITATTRIBUTES_CONTENT)
+    // The first upload to a remote without the app's files (no metadata.json:
+    // a branch that does not exist yet, or a repository whose only commit is
+    // the README its owner made on GitHub) adds the app's README and
+    // .gitattributes, each only where the repository has no such file: one of
+    // the owner's is kept (SYNC-12.7). Later uploads write neither; base_tree
+    // carries whatever is there through.
+    const existing = [...(this.snapshot?.files.keys() ?? [])]
+    if (!existing.includes(METADATA_PATH)) {
+      if (!existing.some((path) => ROOT_README.test(path))) await write(README_PATH, README_CONTENT)
+      if (!existing.includes(GITATTRIBUTES_PATH)) {
+        await write(GITATTRIBUTES_PATH, GITATTRIBUTES_CONTENT)
+      }
     }
+    // No such branch yet (getMetadata saw a 404): this upload creates it, from
+    // a commit with no parent that holds the app's files only (SYNC-12.8).
+    const isNewBranch = this.snapshot === null
 
     const treeSha = await this.transport.createTree(blobs, this.snapshot?.treeSha)
     const commitSha = await this.transport.createCommit({
@@ -226,9 +243,9 @@ export class GitHubCsvBackend implements SyncBackend {
       atUtc: metadata.uploadedAtUtc,
     })
 
-    // Bootstrap: creating the branch is the CAS — it fails if another device
+    // A new branch: creating it is the CAS — it fails if another device
     // created it since our getMetadata().
-    const ok = isBootstrap
+    const ok = isNewBranch
       ? await this.transport.createRef(commitSha)
       : await this.transport.updateRef(commitSha)
     if (ok) {

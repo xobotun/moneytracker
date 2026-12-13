@@ -273,6 +273,24 @@ describe('useSyncSettings', () => {
       expect(reloaded.active).toBe('s3')
       expect(reloaded.s3.bucket).toBe('my-bucket')
     })
+
+    it("SYNC-01.17 GitHub's Branch is saved and shown without its spaces, and as main when left empty", () => {
+      const saved = vi.fn()
+      const s = useSyncSettings({ db: NO_DB, backend: null, onProviderConfigSaved: saved })
+      for (const [typed, kept] of [
+        ['   ', 'main'],
+        [' money ', 'money'],
+        ['', 'main'],
+      ] as const) {
+        s.providerConfig.value.github.branch = typed
+        s.saveProviderConfig()
+        expect(s.providerConfig.value.github.branch, JSON.stringify(typed)).toBe(kept)
+        expect(loadProviderConfig().github.branch, JSON.stringify(typed)).toBe(kept)
+        expect(saved).toHaveBeenLastCalledWith(
+          expect.objectContaining({ github: expect.objectContaining({ branch: kept }) }),
+        )
+      }
+    })
   })
 })
 

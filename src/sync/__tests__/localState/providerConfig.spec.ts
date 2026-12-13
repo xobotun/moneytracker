@@ -56,6 +56,44 @@ describe('providerConfig', () => {
     expect(cfg.github).toEqual(EMPTY_PROVIDER_CONFIG.github)
   })
 
+  it("SYNC-01.17 saves GitHub's Branch without its spaces, and an empty one as main", () => {
+    const cases: Array<[string, string]> = [
+      [' money ', 'money'],
+      ['', 'main'],
+      ['   ', 'main'],
+      ['team/data', 'team/data'],
+    ]
+    for (const [typed, stored] of cases) {
+      const cfg: ProviderConfig = {
+        ...EMPTY_PROVIDER_CONFIG,
+        active: 'github',
+        github: { repo: 'me/mt', branch: typed, token: 'ghp_x' },
+      }
+      saveProviderConfig(cfg)
+      const raw = JSON.parse(localStorage.getItem('moneytracker.sync.providerConfig')!) as {
+        github: { branch: string }
+      }
+      expect(raw.github.branch, JSON.stringify(typed)).toBe(stored)
+      expect(loadProviderConfig().github.branch, JSON.stringify(typed)).toBe(stored)
+      // The caller's object is not changed by the save.
+      expect(cfg.github.branch).toBe(typed)
+    }
+  })
+
+  it('SYNC-01.17 reads a Branch an earlier version stored empty, or not as text, as main', () => {
+    for (const branch of ['', '  ', null, 42]) {
+      localStorage.setItem(
+        'moneytracker.sync.providerConfig',
+        JSON.stringify({ active: 'github', github: { repo: 'me/mt', branch, token: 't' } }),
+      )
+      expect(loadProviderConfig().github, JSON.stringify(branch)).toEqual({
+        repo: 'me/mt',
+        branch: 'main',
+        token: 't',
+      })
+    }
+  })
+
   describe('robustness against bad or unavailable storage', () => {
     it('does not let edits to a loaded config leak into the defaults', () => {
       const cfg = loadProviderConfig()

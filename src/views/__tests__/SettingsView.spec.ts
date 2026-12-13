@@ -10,7 +10,12 @@ import { optionsOf, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
-import { saveLastKnownRemoteState, saveSyncError, setDeviceName } from '@/sync/localState'
+import {
+  loadProviderConfig,
+  saveLastKnownRemoteState,
+  saveSyncError,
+  setDeviceName,
+} from '@/sync/localState'
 import { readSchemaVersion } from '@/sync/schemaVersion'
 import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 import { HOME_ZONE, deviceZone } from '@/db/SyncedSettingKey'
@@ -281,6 +286,30 @@ describe('SettingsView', () => {
     await wrapper.find('#gh-branch').setValue('data')
     expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
       '/acme-co/budget-data/new/data',
+    )
+  })
+
+  it('SYNC-01.17 a Branch left empty shows main again once it loses focus, as the README link and the stored setting do', async () => {
+    wrapper = mountSettings()
+    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
+    const branch = wrapper.find<HTMLInputElement>('#gh-branch')
+
+    await branch.setValue('  ')
+    await branch.trigger('blur')
+
+    expect(branch.element.value).toBe('main')
+    expect(loadProviderConfig().github.branch).toBe('main')
+    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
+      '/acme-co/budget-data/new/main',
+    )
+
+    await branch.setValue(' money ')
+    await branch.trigger('blur')
+
+    expect(branch.element.value).toBe('money')
+    expect(loadProviderConfig().github.branch).toBe('money')
+    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
+      '/acme-co/budget-data/new/money',
     )
   })
 

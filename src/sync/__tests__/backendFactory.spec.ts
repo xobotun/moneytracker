@@ -1,8 +1,13 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { buildBackend } from '../backendFactory'
 import { GitHubCsvBackend } from '../GitHubCsvBackend'
 import { SqliteBlobBackend } from '../SqliteBlobBackend'
-import { EMPTY_PROVIDER_CONFIG, type ProviderConfig } from '../localState/providerConfig'
+import {
+  EMPTY_PROVIDER_CONFIG,
+  loadProviderConfig,
+  type ProviderConfig,
+} from '../localState/providerConfig'
+import { FakeGitHubRemote } from './fakes'
 
 describe('buildBackend', () => {
   it('returns null when active is "none"', () => {
@@ -78,5 +83,27 @@ describe('buildBackend', () => {
   it('returns null for an unknown provider kind (e.g. a config written by a newer build)', () => {
     const cfg = { ...EMPTY_PROVIDER_CONFIG, active: 'ftp' } as unknown as ProviderConfig
     expect(buildBackend(cfg)).toBeNull()
+  })
+
+  describe('a Branch stored empty by an earlier version', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      localStorage.clear()
+    })
+
+    it('SYNC-01.17 syncs with the branch main', async () => {
+      localStorage.setItem(
+        'moneytracker.sync.providerConfig',
+        JSON.stringify({ active: 'github', github: { repo: 'me/mt', branch: ' ', token: 't' } }),
+      )
+      const remote = new FakeGitHubRemote()
+      vi.stubGlobal('fetch', remote.fetch())
+
+      const backend = buildBackend(loadProviderConfig())!
+      await backend.getMetadata()
+
+      expect(backend.remoteId).toBe('github:me/mt@main')
+      expect(remote.requests).toEqual(['GET /repos/me/mt/git/refs/heads/main'])
+    })
   })
 })
