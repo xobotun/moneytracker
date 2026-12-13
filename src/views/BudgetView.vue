@@ -1007,15 +1007,15 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                       ><MoneyText :amount="money(shown.ledger.pile_at_start)"
                     /></span>
                   </li>
-                  <li v-if="shown.ledger.moves_in !== 0" data-number="moves-in">
+                  <li data-number="moves-in">
                     Moves in
                     <MoneyText :amount="money(shown.ledger.moves_in)" class="tabular-nums" />
                   </li>
-                  <li v-if="shown.ledger.moves_out !== 0" data-number="moves-out">
+                  <li data-number="moves-out">
                     Moves out
                     <MoneyText :amount="money(-shown.ledger.moves_out)" class="tabular-nums" />
                   </li>
-                  <li v-if="shown.ledger.carried_in !== 0" data-number="carried-in">
+                  <li data-number="carried-in">
                     Carried in
                     <!-- Past today a carry is projected: as the pile in a later period, as what it holds in an open-ended one. -->
                     <span

@@ -209,6 +209,14 @@ describe('BudgetView', () => {
       expect(verdicts()[0]!.className).toContain(GAUGE_COLOURS.spent.neutral)
     })
 
+    it('GAUGE-07.14 lists moves in, moves out and carried in in the Allotted breakdown even at zero', async () => {
+      await open(h.ids.foodBudget)
+      for (const part of ['moves-in', 'moves-out', 'carried-in']) {
+        expect(number(part), part).not.toBeNull()
+        expect(number(part), part).toContain('0.00€')
+      }
+    })
+
     it('explains the ticks beside the gauge', async () => {
       await open(h.ids.foodBudget)
       const hint = el('[data-info-hint]')!
