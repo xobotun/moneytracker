@@ -656,6 +656,16 @@ describe('BudgetView', () => {
     })
   })
 
+  it("TXLIST-17.9 N does nothing on a budget's page", async () => {
+    await open(h.ids.foodBudget)
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', bubbles: true, cancelable: true }),
+    )
+    await settle()
+    expect(query().new).toBeUndefined()
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+  })
+
   it('actions sit in the row on a PC and behind ⋯ on a phone', async () => {
     await open(h.ids.foodBudget)
     const t = seeded(100)

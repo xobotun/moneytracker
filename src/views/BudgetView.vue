@@ -465,6 +465,7 @@ const { dialogTarget, openRow, closeDialog, onDialogKind } = useDialogOpeners({
   list: () => page.value,
   scroller: () => page.value?.closest('main') ?? null,
   panelOpen: () => false,
+  newKey: false,
   rewritten: () => Promise.resolve(),
 })
 

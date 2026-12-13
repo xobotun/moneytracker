@@ -49,6 +49,8 @@ export function useDialogOpeners(page: {
   scroller: () => HTMLElement | null
   /** Whether the Filter panel is open: N waits for it to close. */
   panelOpen: () => boolean
+  /** Whether the N key opens a new expense: only on the Transactions page (TXLIST-17.9). Default true. */
+  newKey?: boolean
   /** The re-read after the latest write: a row's focus waits for it. */
   rewritten: () => Promise<void>
 }): {
@@ -148,12 +150,12 @@ export function useDialogOpeners(page: {
   }
 
   /**
-   * N opens a new expense (UX17): with no modifier, nothing editable focused, and nothing open
+   * N opens a new expense (UX17), on the Transactions page only (TXLIST-17.9): with no modifier, nothing editable focused, and nothing open
    * over the list — the dialog, the Filter panel, any other dialog, or an open menu or list that
    * has the focus. The letter N on a Latin layout; on another (Cyrillic), the key where N is.
    */
   function onKeydown(event: KeyboardEvent) {
-    if (!isLetterKey(event, 'n') || event.ctrlKey || event.metaKey || event.altKey) return
+    if (page.newKey === false || !isLetterKey(event, 'n') || event.ctrlKey || event.metaKey || event.altKey) return
     if (event.shiftKey || event.repeat || event.isComposing || event.defaultPrevented) return
     if (isTyping(event.target) || dialogTarget.value !== null || page.panelOpen()) return
     if (dialogOpen()) return
