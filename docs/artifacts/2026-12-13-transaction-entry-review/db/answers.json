@@ -1,0 +1,46 @@
+[
+  {
+    "id": "finding-budget-page-hidden-n-entry",
+    "data": {
+      "comment": "Hmmm. Well, let's disable N from making a new transaction everywhere but on the transaction pages.",
+      "finding": "budget-page-hidden-n-entry",
+      "severity": null,
+      "updatedAt": "2026-12-13T09:28:14.188Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-12-13T09:28:14.188Z"
+  },
+  {
+    "id": "finding-filtered-list-no-merchant-category-prefill",
+    "data": {
+      "comment": "Good idea, thanks.",
+      "finding": "filtered-list-no-merchant-category-prefill",
+      "severity": null,
+      "updatedAt": "2026-12-13T09:26:49.587Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-12-13T09:26:49.587Z"
+  },
+  {
+    "id": "finding-income-categories-first-in-expense",
+    "data": {
+      "comment": "Oh, good finding! Thanks!",
+      "finding": "income-categories-first-in-expense",
+      "severity": null,
+      "updatedAt": "2026-12-13T09:29:03.976Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-12-13T09:29:03.976Z"
+  },
+  {
+    "id": "finding-position-up-to-a-minute-old-reused",
+    "data": {
+      "comment": "Keep it as is for now.\nI'd prefer either filling the location before the dialog opens – or when the user asks for it. But not in the middle of editing, when it may change a couple of milliseconds before the user presses the \"save\" button.",
+      "finding": "position-up-to-a-minute-old-reused",
+      "severity": null,
+      "updatedAt": "2026-12-13T09:26:22.715Z",
+      "verdict": "wont"
+    },
+    "updatedAt": "2026-12-13T09:26:22.715Z"
+  }
+]

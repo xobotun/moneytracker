@@ -1,0 +1,14 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-11-24T12:00:00Z" },
+  "title": "Budgets calendar mock-up",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1280, "h": 1420, "title": "Calendar mode · desktop", "expand": "fill" },
+    "Phone.dc.html": { "x": 1360, "y": 0, "w": 390, "h": 1280, "title": "Calendar mode · phone" }
+  },
+  "order": ["Main.dc.html", "Phone.dc.html"],
+  "notes": {},
+  "designSystems": []
+}

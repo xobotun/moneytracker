@@ -1,0 +1,1521 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Moneytracker Budgets</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+<style>
+/* Layout: a contents rail on the left (PC), one reading column of about 68ch; mock-ups of the app sit in tinted panels. */
+:root {
+  --bg: #F4F6F9;
+  --surface: #FFFFFF;
+  --panel: #E9EEF4;
+  --ink: #17202B;
+  --muted: #586474;
+  --rule: #D5DCE5;
+  --accent: #2C5BA0;
+  --accent-soft: #9CB6DD;
+  --accent-faint: #DDE7F5;
+  --warn: #A86E06;
+  --warn-faint: #F6E7C8;
+  --over: #BF3A2B;
+  --over-faint: #F7DAD5;
+  --ok: #2D7A4E;
+  --ok-faint: #D6EEDF;
+  --font-display: "Familjen Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F1319; --surface: #151B23; --panel: #1B232D; --ink: #E3E8EF; --muted: #9AA6B5; --rule: #29323E;
+    --accent: #88AAE6; --accent-soft: #46659A; --accent-faint: #1F2E45;
+    --warn: #E3AA3E; --warn-faint: #3A2C12; --over: #EE6C58; --over-faint: #401E19; --ok: #5DBE87; --ok-faint: #183526;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F1319; --surface: #151B23; --panel: #1B232D; --ink: #E3E8EF; --muted: #9AA6B5; --rule: #29323E;
+  --accent: #88AAE6; --accent-soft: #46659A; --accent-faint: #1F2E45;
+  --warn: #E3AA3E; --warn-faint: #3A2C12; --over: #EE6C58; --over-faint: #401E19; --ok: #5DBE87; --ok-faint: #183526;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+a { color: var(--accent); text-underline-offset: 0.15em; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.82em; }
+code { background: var(--panel); padding: 0.05em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h2 { font-size: 1.6rem; font-weight: 700; display: flex; gap: 0.6rem; align-items: baseline; }
+h2 .sec { font-family: var(--font-mono); font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; }
+ul, ol { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+strong { font-weight: 500; }
+
+.page { max-width: 1120px; margin: 0 auto; padding-block: 2.5rem 4rem; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 3rem; }
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; font-family: var(--font-display); font-size: 0.88rem; }
+.rail p { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.72rem; color: var(--muted); margin-bottom: 0.6rem; }
+.rail ol { list-style: none; padding: 0; gap: 0.15rem; }
+.rail a { color: var(--muted); text-decoration: none; display: flex; gap: 0.5rem; padding: 0.15rem 0; }
+.rail a:hover { color: var(--accent); }
+.rail a span { font-family: var(--font-mono); font-size: 0.75rem; min-width: 1.6rem; }
+.toc-phone { display: none; }
+main { min-width: 0; display: grid; gap: 3.25rem; }
+section { display: grid; gap: 1rem; scroll-margin-top: 1.5rem; }
+.prose { max-width: 68ch; display: grid; gap: 0.85rem; }
+
+/* Header */
+.head { display: grid; gap: 1rem; }
+.eyebrow { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.09em; font-size: 0.75rem; color: var(--muted); }
+h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: -0.01em; }
+.lede { font-size: 1.25rem; max-width: 60ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; font-family: var(--font-display); font-size: 0.85rem; }
+.chip { padding: 0.2rem 0.65rem; border-radius: 999px; background: var(--panel); color: var(--ink); }
+.chip.ok { background: var(--ok-faint); color: var(--ok); }
+.chip.wait { background: var(--warn-faint); color: var(--warn); }
+.files { font-size: 0.95rem; color: var(--muted); display: grid; gap: 0.2rem; }
+
+/* Mock-up panels */
+.mock { background: var(--panel); border-radius: 14px; padding: 1.1rem; display: grid; gap: 0.9rem; min-width: 0; }
+.mock-label { font-family: var(--font-display); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.group { background: var(--surface); border-radius: 10px; padding: 0.85rem 1rem; display: grid; gap: 0.75rem; }
+.group-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; align-items: baseline; font-family: var(--font-display); }
+.group-head b { font-weight: 600; }
+.switches { display: flex; flex-wrap: wrap; gap: 0.35rem; font-size: 0.75rem; }
+.switch { border: 1px solid var(--rule); border-radius: 999px; padding: 0.05rem 0.5rem; color: var(--muted); }
+.switch.on { border-color: var(--accent); color: var(--accent); }
+
+.row { display: grid; grid-template-columns: 14px minmax(7rem, 11rem) minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; align-items: center; font-family: var(--font-display); font-size: 0.92rem; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--accent)); }
+.name { display: grid; line-height: 1.2; min-width: 0; }
+.name small { color: var(--muted); font-size: 0.75rem; }
+.amt { font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 0.8rem; text-align: right; white-space: nowrap; }
+.amt.warn { color: var(--warn); }
+.amt.over { color: var(--over); }
+.bar { position: relative; height: 12px; border-radius: 6px; background: var(--accent-faint); overflow: hidden; }
+.bar .seg { position: absolute; top: 0; bottom: 0; }
+.bar .spent { left: 0; width: var(--spent); background: var(--accent); }
+.bar.warn .spent { background: var(--warn); }
+.bar .later { left: var(--spent); width: var(--later, 0%); background: var(--accent-soft); }
+.bar.warn .later { background: var(--warn); opacity: 0.45; }
+.bar .past { left: var(--limit); right: 0; background: var(--over); }
+.bar .tick { position: absolute; top: -2px; bottom: -2px; left: var(--pace); width: 2px; background: var(--ink); }
+.bar .limit-line { position: absolute; top: 0; bottom: 0; left: var(--limit); width: 2px; background: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; font-family: var(--font-display); font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; gap: 0.4rem; align-items: center; }
+.sw { width: 18px; height: 8px; border-radius: 3px; display: inline-block; }
+.sw.tickmark { width: 2px; height: 12px; border-radius: 0; background: var(--ink); }
+
+@media (max-width: 767px) {
+  .row { grid-template-columns: 14px minmax(0, 1fr) auto; }
+  .row .bar { grid-column: 1 / -1; }
+}
+
+.datebar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; align-items: center; }
+.steps { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; font-family: var(--font-display); font-size: 0.8rem; }
+.steps b { font-weight: 600; padding: 0 0.3rem; }
+.step { border: 1px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 0.1rem 0.5rem; color: var(--muted); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.98rem; }
+th { font-family: var(--font-display); font-weight: 600; text-align: left; font-size: 0.85rem; color: var(--muted); }
+th, td { padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td.num { font-family: var(--font-mono); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Notes */
+.call { font-family: var(--font-display); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.05rem 0.45rem; border-radius: 4px; background: var(--warn-faint); color: var(--warn); white-space: nowrap; vertical-align: 0.1em; }
+blockquote { margin: 0; padding: 0.2rem 0 0.2rem 1rem; border-left: 3px solid var(--accent-soft); font-style: italic; max-width: 64ch; }
+blockquote cite { display: block; font-style: normal; font-family: var(--font-display); font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
+.answered { display: grid; gap: 0.8rem; }
+.answered div { display: grid; gap: 0.25rem; }
+.answered b { font-family: var(--font-display); font-weight: 600; }
+
+/* Split example */
+.split { display: grid; gap: 0.6rem; font-family: var(--font-display); font-size: 0.9rem; }
+.split-bar { display: grid; grid-template-columns: 60fr 80fr; border-radius: 6px; overflow: hidden; height: 30px; }
+.split-bar div { display: flex; align-items: center; padding: 0 0.6rem; font-size: 0.8rem; background: var(--accent-faint); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.split-bar div.in { background: var(--accent); color: var(--surface); }
+.split-row { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) 4.5rem; gap: 0.75rem; align-items: center; }
+.split-row .amt { text-align: right; }
+@media (max-width: 767px) { .split-row { grid-template-columns: minmax(0, 1fr) 4rem; } .split-row .split-bar { grid-column: 1 / -1; } }
+
+/* Routes */
+.routes { display: grid; gap: 0.6rem; font-family: var(--font-display); font-size: 0.92rem; }
+.route { display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; align-items: center; background: var(--surface); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.route .arrow { color: var(--muted); }
+.pill { border-radius: 999px; padding: 0.05rem 0.55rem; background: var(--accent-faint); color: var(--accent); }
+.pill.no { background: transparent; color: var(--muted); text-decoration: line-through; }
+
+/* Periods calendar */
+.cal-wrap { overflow-x: auto; }
+.cal { display: grid; grid-template-columns: 9.5rem repeat(30, minmax(18px, 1fr)); gap: 3px 2px; min-width: 760px; font-family: var(--font-display); font-size: 0.72rem; }
+.cal .lab { color: var(--muted); padding-right: 0.5rem; align-self: center; font-size: 0.78rem; }
+.cal .day { text-align: center; color: var(--muted); }
+.cal .day.we { color: var(--ink); font-weight: 600; }
+.cal .c { height: 20px; background: var(--seg); }
+.cal .c.s { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+.cal .c.e { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.cal .c.cut { background: repeating-linear-gradient(135deg, var(--seg) 0 4px, var(--panel) 4px 7px); }
+
+/* Pop-up mock */
+.popup { background: var(--surface); border-radius: 12px; padding: 1.1rem; display: grid; gap: 0.8rem; max-width: 30rem; font-family: var(--font-display); font-size: 0.95rem; box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); }
+.popup h3 { font-size: 1.05rem; }
+.popup p { color: var(--muted); font-size: 0.88rem; }
+.popup label { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.4rem 0.5rem; border-radius: 8px; cursor: pointer; }
+.popup label:hover { background: var(--panel); }
+.popup label small { display: block; color: var(--muted); font-size: 0.8rem; }
+.popup input[type="radio"] { margin-top: 0.25rem; accent-color: var(--accent); }
+.confirm { display: grid; gap: 0.5rem; padding: 0.75rem; border-radius: 8px; background: var(--over-faint); }
+.confirm p { color: var(--ink); }
+.confirm input { font: inherit; font-family: var(--font-mono); font-size: 0.9rem; padding: 0.45rem 0.6rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); width: 100%; }
+.actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.btn { font: inherit; font-family: var(--font-display); font-size: 0.9rem; border: 0; border-radius: 8px; padding: 0.45rem 0.95rem; cursor: pointer; background: var(--accent); color: var(--surface); }
+.btn:hover { filter: brightness(1.08); }
+.btn[disabled] { background: var(--rule); color: var(--muted); cursor: not-allowed; filter: none; }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--panel); }
+.saved { color: var(--ok); font-size: 0.85rem; }
+
+/* Dial */
+.dial-card { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 1.25rem; align-items: center; background: var(--surface); border-radius: 10px; padding: 1rem; }
+.dial-card svg { width: 100%; height: auto; display: block; }
+.dial-num { font-family: var(--font-display); }
+.dial-num .big { font-size: 2rem; font-weight: 700; line-height: 1; }
+.facts { display: grid; grid-template-columns: auto auto; gap: 0.2rem 1rem; font-family: var(--font-display); font-size: 0.88rem; margin-top: 0.6rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; text-align: right; font-variant-numeric: tabular-nums; }
+.hist { display: flex; align-items: flex-end; gap: 6px; height: 64px; position: relative; }
+.hist div { flex: 1; background: var(--accent-soft); border-radius: 3px 3px 0 0; }
+.hist div.over { background: var(--over); }
+.hist div.now { background: var(--accent); }
+.hist .limitline { position: absolute; left: 0; right: 0; bottom: 85%; border-top: 1.5px dashed var(--ink); opacity: 0.55; flex: none; background: none; }
+@media (max-width: 767px) { .dial-card { grid-template-columns: 1fr; } }
+
+/* Formula */
+.formula { font-family: var(--font-mono); font-size: 0.85rem; background: var(--surface); border-radius: 8px; padding: 0.7rem 0.9rem; overflow-x: auto; white-space: nowrap; }
+.code { margin: 0; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.5; background: var(--surface); color: var(--ink); border-radius: 8px; padding: 0.8rem 1rem; white-space: pre; overflow-x: auto; }
+
+/* Outcome of an answered question, set between the question and its answer box. */
+.outcome { display: block; margin-top: 0.45rem; font-family: var(--font-display); font-size: 0.9rem; color: var(--ok); }
+.outcome b { font-weight: 600; }
+
+/* Phases */
+.phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
+.phase { background: var(--surface); border-radius: 10px; padding: 1rem; display: grid; gap: 0.5rem; align-content: start; font-size: 1rem; }
+.phase h3 { font-size: 1rem; }
+.phase .when { font-family: var(--font-display); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.phase.first { outline: 2px solid var(--accent); }
+@media (max-width: 860px) { .phases { grid-template-columns: 1fr; } }
+
+/* Review list */
+.review { background: var(--surface); border-radius: 12px; padding: 1.1rem 1.25rem; display: grid; gap: 0.6rem; }
+.review ul { gap: 0.55rem; font-size: 1.02rem; }
+
+footer { color: var(--muted); font-size: 0.9rem; }
+
+@media (max-width: 960px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-block: 1.5rem 3rem; }
+  .rail { display: none; }
+  .toc-phone { display: block; font-family: var(--font-display); font-size: 0.92rem; background: var(--panel); border-radius: 10px; padding: 0.6rem 0.9rem; }
+  .toc-phone summary { cursor: pointer; color: var(--muted); }
+  .toc-phone ol { list-style: none; padding: 0.5rem 0 0.2rem; gap: 0.2rem; }
+  .toc-phone a { text-decoration: none; color: var(--ink); }
+  .toc-phone a span { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); display: inline-block; min-width: 1.8rem; }
+  body { font-size: 1.06rem; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+<style>
+/* Answer boxes under the §17 questions and calls: quick picks plus a note, saved to the artifact's store. */
+textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.answer { display: grid; gap: 0.55rem; margin: 0.6rem 0 1rem; padding: 0.75rem 0.85rem; border-radius: 10px; background: var(--panel); font-family: var(--font-display); font-size: 0.92rem; line-height: 1.35; }
+.answer-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 0.75rem; min-height: 1.75rem; }
+.answer .answer-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.answer-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.answer-state { font-size: 0.8rem; color: var(--muted); }
+.answer-state.ok { color: var(--ok); }
+.answer-state.err { color: var(--over); }
+.picks { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.pick { font: inherit; font-size: 0.88rem; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 0.4rem 0.85rem; min-height: 2.25rem; cursor: pointer; text-align: left; }
+.pick:hover { border-color: var(--accent); color: var(--accent); }
+.pick:focus-visible { border-radius: 999px; }
+.pick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.pick[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.pick[aria-pressed="true"]:hover { filter: brightness(1.08); color: var(--surface); }
+.pick[disabled] { cursor: not-allowed; opacity: 0.6; }
+.answer textarea[readonly] { opacity: 0.75; }
+.pick[disabled]:hover { border-color: var(--rule); color: var(--ink); }
+.pick[aria-pressed="true"][disabled]:hover { border-color: var(--accent); color: var(--surface); filter: none; }
+.answer .btn.small { font-size: 0.8rem; padding: 0.3rem 0.65rem; }
+.answer .btn.ghost:hover { background: var(--surface); color: var(--ink); }
+.answer label { font-size: 0.8rem; color: var(--muted); }
+.answer textarea { font: inherit; font-family: var(--font-body); font-size: 1rem; line-height: 1.45; padding: 0.5rem 0.65rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); width: 100%; min-height: 4.5rem; max-height: 24rem; resize: vertical; field-sizing: content; }
+.answer textarea:hover:not([readonly]) { border-color: var(--accent-soft); }
+.answer textarea::placeholder { color: var(--muted); opacity: 0.8; }
+.answer .field { display: grid; gap: 0.3rem; }
+/* A one-line comment under each call: no panel, grows with the text. */
+.answer.compact { background: transparent; padding: 0; margin: 0.35rem 0 0.7rem; gap: 0.2rem; }
+.answer.compact .compact-row { display: flex; align-items: flex-start; gap: 0.5rem; }
+.answer.compact label { flex: none; padding-top: 0.4rem; }
+.answer.compact textarea { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0.3rem 0.55rem; font-size: 0.95rem; line-height: 1.4; resize: none; overflow-y: auto; }
+.answer.compact .answer-status:has(.answer-state:empty):has(.answer-retry[hidden]) { display: none; }
+.answer.compact .btn.ghost:hover { background: var(--panel); }
+</style>
+
+<div class="page">
+  <nav class="rail" aria-label="Contents">
+    <p>Contents</p>
+    <ol id="rail-list"></ol>
+  </nav>
+
+  <main>
+    <header class="head">
+      <div class="eyebrow">Moneytracker · design · 10 November 2026, updated 14 November</div>
+      <h1>Budgets</h1>
+      <p class="lede">A budget is a rule over categories and tags with a limit for a period. Its gauge says whether this period is within the limit or over it, where the period will end, and how it compares with earlier ones.</p>
+      <div class="chips">
+        <span class="chip ok">Data design agreed 14 Nov</span>
+        <span class="chip ok">Implementation in progress</span>
+        <span class="chip">No open questions</span>
+      </div>
+      <div class="files">
+        <span>Design: <code>docs/plans/2026-11-10-budgets-design.md</code></span>
+        <span>Data design: <code>docs/plans/2026-11-14-budgets-data-design.md</code></span>
+        <span>Q&amp;A record: <code>docs/plans/2026-11-10-budgets-decisions.md</code></span>
+      </div>
+      <details class="toc-phone">
+        <summary>Contents</summary>
+        <ol id="toc-list"></ol>
+      </details>
+    </header>
+
+    <section aria-label="The Budgets page, as designed">
+      <div class="mock">
+        <div class="datebar"><span class="mock-label">The Budgets page, groups in priority order</span><span class="steps"><span class="step">‹ Month</span><span class="step">‹ Week</span><b>Today, 10 Nov</b><span class="step">Week ›</span><span class="step">Month ›</span><span class="step">Pick a date</span></span></div>
+        <div class="group">
+          <div class="group-head"><b>Personal</b><span class="switches"><span class="switch on">inside: once</span><span class="switch on">below: keep out</span></span></div>
+          <div class="row">
+            <span class="dot" style="--c:#8B6FD1"></span>
+            <span class="name">Max's money<small>Calendar month · carry-over to its pile</small></span>
+            <div class="bar" style="--spent:31%;--pace:33%"><span class="seg spent"></span><span class="tick"></span></div>
+            <span class="amt">48 / 155 €</span>
+          </div>
+        </div>
+        <div class="group">
+          <div class="group-head"><b>Household</b><span class="switches"><span class="switch">inside: shared</span><span class="switch">below: shared</span></span></div>
+          <div class="row">
+            <span class="dot" style="--c:#3E9B6A"></span>
+            <span class="name">Food<small>Payday month · 23 Oct – 24 Nov</small></span>
+            <div class="bar" style="--spent:61.4%;--later:11.4%;--pace:57.6%"><span class="seg spent"></span><span class="seg later"></span><span class="tick"></span></div>
+            <span class="amt">430 / 700 €</span>
+          </div>
+          <div class="row">
+            <span class="dot" style="--c:#D9822B"></span>
+            <span class="name">Eating out<small>Payday month · 23 Oct – 24 Nov</small></span>
+            <div class="bar warn" style="--spent:100%;--limit:96.2%;--pace:55.4%"><span class="seg spent"></span><span class="seg past"></span><span class="limit-line"></span><span class="tick"></span></div>
+            <span class="amt over">260 / 250 €</span>
+          </div>
+        </div>
+        <div class="group">
+          <div class="group-head"><b>Trips</b><span class="switches"><span class="switch">inside: shared</span><span class="switch">below: shared</span></span></div>
+          <div class="row">
+            <span class="dot" style="--c:#2C8FB8"></span>
+            <span class="name">Lisbon 2026<small>Journey · 1 – 14 Nov</small></span>
+            <div class="bar" style="--spent:60%;--later:9.3%;--pace:71%"><span class="seg spent"></span><span class="seg later"></span><span class="tick"></span></div>
+            <span class="amt">900 / 1 500 €</span>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--accent)"></i>spent so far</span>
+          <span><i class="sw" style="background:var(--accent-soft)"></i>booked for later</span>
+          <span><i class="sw tickmark"></i>today's pace</span>
+          <span><i class="sw" style="background:var(--over)"></i>past the limit</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="why" data-sec="1" data-title="Why">
+      <h2><span class="sec">§1</span>Why</h2>
+      <div class="prose">
+        <p>Pavel's wife wants budgeting before reports. The household has its own rhythm: a month that starts on payday (the 25th, or the Friday before when the 25th falls on a weekend: in October 2026 that was the 23rd), weekly and yearly budgets, trips with their own budget, and personal money that must not leak into the family's budgets.</p>
+        <p>Budgets also need the app's first real aggregation: "what went out in Food this period, in euros, at each day's rate". That is the first slice of reports, built so reports can use it later.</p>
+      </div>
+    </section>
+
+    <section id="goals" data-sec="2" data-title="Goals and anti-goals">
+      <h2><span class="sec">§2</span>Goals, non-goals, anti-goals</h2>
+      <div class="prose">
+        <h3>Goals</h3>
+        <ul>
+          <li>Budgets as rules over tags of every kind, accounts and the kind of transaction, joined with and / or / not, reusing other budgets' rules.</li>
+          <li>Every budget's gauge for the current period: spent so far, booked for later, where it will end, today's pace, the limit, the carry-over.</li>
+          <li>Any past period the same way, a budget's history at a glance, and a new limit suggested from past spending or limits.</li>
+          <li>Periods of every common shape, defined once and shared, including a payday month that follows the actual salary.</li>
+          <li>Groups with priorities: a dinner counts in Food and in the Lisbon trip, while Max's personal money counts nowhere else.</li>
+          <li>Everything configurable where more than one sensible meaning exists, preset to a default: a new budget needs only a name, a rule and a limit.</li>
+          <li>Offline, phone and PC, light and dark, touch and keyboard, synced like every other domain table.</li>
+        </ul>
+        <h3>Not in phase 1</h3>
+        <ul>
+          <li>The transaction dialog's budget list, the Transactions page's budget filter and strip, notifications (phase 2).</li>
+          <li>Limits that follow history, a pace that follows the usual spending curve, the overlap map and charts of a budget's history: these wait for analytics.</li>
+          <li>More rule terms and a daily digest (to decide later). Zero-based budgeting <span class="call">my call</span>. Recurring transactions: "booked for later" counts only what is already entered.</li>
+        </ul>
+        <h3>It fails, even if it works, when</h3>
+        <ul>
+          <li>a gauge counts something the user cannot trace: every gauge lists its transactions, the amount each counts with, and why;</li>
+          <li>changing a limit, a rule or a group changes a past period's verdict without the user typing "rewrite history";</li>
+          <li>a missing exchange rate silently makes a total smaller (the gauge shows a bound and names the currency);</li>
+          <li>Max's money shows up in a budget its group keeps it out of;</li>
+          <li>a simple budget ("Food, 700 € a month") takes more than a name, a category and an amount.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="concepts" data-sec="3" data-title="Concepts">
+      <h2><span class="sec">§3</span>Concepts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Budget</strong></td><td>A rule, what it counts, a currency, a limit that can change over time, a period, carry-over settings, counting options, a look.</td></tr>
+            <tr><td><strong>Rule</strong></td><td>Which transactions count, and for a split, which of its parts.</td></tr>
+            <tr><td><strong>Period</strong></td><td>A named, shared way of cutting time ("Payday month", "Calendar week"). Budgets pick one.</td></tr>
+            <tr><td><strong>Group</strong></td><td>An ordered block of budgets with two switches: how its budgets share, and whether what it counts is kept out of groups below.</td></tr>
+            <tr><td><strong>Pile</strong></td><td>What a budget carries from one period to the next, like an envelope.</td></tr>
+            <tr><td><strong>Move</strong></td><td>Money moved from one budget's pile to another's, by hand or by a carry-over rule.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="rules" data-sec="4" data-title="Rules">
+      <h2><span class="sec">§4</span>Rules</h2>
+      <div class="prose">
+        <p>A rule is a tree of conditions joined with <strong>all of</strong>, <strong>any of</strong> and <strong>not</strong>. A condition is a tag of any kind (with its sub-tags, as the Transactions filter does), an account (a transaction with a leg on it), or another budget's rule as written ("Food, but not the rule of Eating out"). A rule that reaches itself is refused. A new budget's rule starts as <strong>Any transaction</strong>; the first condition picked replaces it. An empty rule matches nothing <span class="call">my call</span>. "Any transaction" with an account and no period makes an envelope that lives on a real account: a savings budget into "Vacation account" shows what that account has received from the others.</p>
+        <h3>What a budget counts</h3>
+        <ul>
+          <li><strong>Spending</strong> (default): money from an account to the world. Income the rule matches is a <strong>refund</strong> and rolls the budget back (money back from REWE), unless it is in an <strong>income category</strong>: then it is earnings and is left out (the salary on the joint account). A switch can ignore refunds altogether.</li>
+          <li><strong>Income</strong>: earnings, money from the world into an account in an income category; spending in an income category subtracts. Refunds are not income <span class="call">my call</span>.</li>
+          <li><strong>Transfers into accounts</strong>: a savings goal on real accounts ("move at least 500 € to savings each month"). The budget names the accounts in a required field of its own, "Into accounts"; a rule, if any, only narrows further. It counts transfers into these accounts minus transfers out of them. Spending straight from them subtracts. Interest the bank pays in counts only when a switch on the budget says so <span class="call">my call</span>.</li>
+          <li><strong>Nothing: an envelope.</strong> The budget counts no transactions at all. Money reaches it only through moves and carry-over sent by other budgets, and leaves it by a move to the budget that spends it. A "Vacation fund" fed by Food's leftovers, later moved to "Lisbon 2026", is one. It usually has no period.</li>
+        </ul>
+        <blockquote>I suppose a 'savings budget' is a 'budget with no rules, but with incoming transfers from other budgets'.<cite>Pavel, answers on the page, 14 Nov 2026. He confirmed the two kinds the same day: "Looks good."</cite></blockquote>
+        <p><strong>Income categories.</strong> "Income and refund are different things." A category can be marked as an income category on the Tags page, like an account's cash flag; its sub-categories inherit it. No rule then needs "not Salary". So it is not one more thing to remember: a category created while entering an income starts as one (derived), the starter categories will ship with it on Salary, and a budget's list labels income rows "refund" or "earnings, not counted" with a link to the category <span class="call">my call</span>. Category reports are not affected.</p>
+        <p>The flag comes now, in phase 1 (Pavel, 14 Nov: "please make it an 'income' flag for now"). Later, in phase 2, when the transactions view gets its editing, an income transaction also gets a <strong>refund</strong> switch. It shows on incomes into an account and marks one income as a refund, or not, whatever its category.</p>
+        <p>Transfers between own accounts are never spending or income. The limit means "at most" for spending, and "at least" for income and for transfers into accounts; a switch on the budget can turn either way. An "at least" budget shows no warning colour during a period (income often arrives in one payment), turns red only for a period that ended short, and sorts after the "at most" ones <span class="call">my call</span>.</p>
+        <h3>Splits count part by part</h3>
+        <p>Category conditions look at each part's category; every other condition looks at the whole transaction. Amazon, 140 €, split into Clothing 60 € and Office 80 €, tagged #mia:</p>
+      </div>
+      <div class="mock">
+        <div class="split">
+          <div class="split-row"><span>"Clothing"</span><div class="split-bar"><div class="in">Clothing 60</div><div>Office 80</div></div><span class="amt">60 €</span></div>
+          <div class="split-row"><span>"#mia"</span><div class="split-bar"><div class="in">Clothing 60</div><div class="in">Office 80</div></div><span class="amt">140 €</span></div>
+          <div class="split-row"><span>"#mia and not Office"</span><div class="split-bar"><div class="in">Clothing 60</div><div>Office 80</div></div><span class="amt">60 €</span></div>
+        </div>
+      </div>
+      <div class="prose">
+        <h3>Currency, dates, later rows, forcing</h3>
+        <ul>
+          <li>Each budget has a currency, the base one by default. The side already in that currency counts exactly; otherwise the account side, converted (or always one side, by choice).</li>
+          <li>Conversion uses the rate of the day the money moved, never the date override (the exchange-rates rule; <code>dayTotals</code> does the same). A missing rate shows as a bound: "≥ 430 €, no rate for KZT yet".</li>
+          <li>The period is chosen by the counting date: the accounted-for date when set, else the day it happened (switchable). Always the civil date in the transaction's own zone, never a <code>_utc</code> instant.</li>
+          <li>Rows dated later in the period are "booked for later": their own segment of the bar and part of "by the end" (switchable).</li>
+          <li>On a budget's page, any transaction can be left out or counted in. Forcing wins over the rule and over keep-outs from above; a forced-in transaction counts whole <span class="call">my call</span>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="groups" data-sec="5" data-title="Groups and priority">
+      <h2><span class="sec">§5</span>Groups and priority</h2>
+      <div class="prose">
+        <p>The Budgets page is the priority list: groups top to bottom, budgets inside them top to bottom, arranged in a reorder mode as on Accounts. Each group has two switches:</p>
+        <ul>
+          <li><strong>Inside:</strong> <em>shared</em> (default), a transaction counts in every matching budget of the group; <em>once</em>, only in the first.</li>
+          <li><strong>Toward the groups below:</strong> <em>shared</em> (default), or <em>keep out</em> of every group below, or of chosen groups below.</li>
+        </ul>
+        <p>A group can only keep things out of groups below it, so the page order always says who wins. What a group keeps out is decided per transaction with the rules, switches and order in effect on its counting date. A left-out transaction reaches the groups below. Ungrouped budgets act as a last group with default switches <span class="call">my call</span>.</p>
+      </div>
+      <div class="mock">
+        <div class="mock-label">Two transactions in Lisbon, through the groups above</div>
+        <div class="routes">
+          <div class="route"><span>Max's lunch, #max, Food, journey Lisbon</span><span class="arrow">→</span><span class="pill">Max's money</span><span class="pill no">Food</span><span class="pill no">Eating out</span><span class="pill no">Lisbon 2026</span></div>
+          <div class="route"><span>Family dinner, Food › Restaurants, journey Lisbon</span><span class="arrow">→</span><span class="pill">Food</span><span class="pill">Eating out</span><span class="pill">Lisbon 2026</span></div>
+        </div>
+      </div>
+      <div class="prose">
+        <p>A <strong>group total</strong> shows when all its budgets share a period, each part counted once <span class="call">my call</span>. It has a limit (the sum of its budgets') only in a "once" group: in a shared group, Food and Eating out both count the same restaurant spending, so adding their limits would overstate the room.</p>
+        <p>Pavel's Venn idea is not the editor: a picture shows who overlaps whom, not who wins. It returns with analytics as a read-only overlap map. Until then, a budget's page says in words where else its money counts.</p>
+        <p><strong>Built to be replaced.</strong> Groups with priorities may not be the final shape, so they are one <em>counting policy</em>: a module that takes the transactions' parts and the budgets' rules, and answers which budgets count each part, and why. Nothing else reads groups. Periods, limits, piles, moves, the settings' history and the pages take only that answer. A group's own settings live in the group's row; a budget's row only says which group the budget is in and its place there (§12). Another policy can replace groups later; then only what is computed from the answer is computed again: the totals kept in memory and the record of what counted where.</p>
+      </div>
+    </section>
+
+    <section id="periods" data-sec="6" data-title="Periods">
+      <h2><span class="sec">§6</span>Periods</h2>
+      <div class="prose">
+        <p>Periods are defined once, named, and picked by any number of budgets ("Payday month", "Calendar week", "My wife's payday month"). The app starts with "Calendar month" <span class="call">my call</span>.</p>
+        <ul>
+          <li><strong>Every N days</strong> from a start date.</li>
+          <li><strong>Every N weeks</strong>, three ways (all asked for), shown below for November 2026.</li>
+          <li><strong>Every N months</strong> from a chosen day. The start is either a fixed day, moved off a weekend (previous working day by default; next, or none; which days are the weekend is configurable), or the salary transaction found by a rule. A late salary makes the month run on. The search looks 7 days either side of the expected day, and if nothing arrives the month starts on the expected day <span class="call">my call</span>.</li>
+          <li><strong>Every N years</strong>, from a chosen day and month.</li>
+          <li><strong>One-off:</strong> a date range, a journey's dates, or no period at all for a project ("#renovation: 10 000 € in total").</li>
+          <li><strong>Start a new period now / on a date</strong>, on any budget's page. It asks each time: the whole named period ("Payday month: 8 budgets") or only this budget.</li>
+          <li>A period the calendar cuts short (a short last week, a budget's first period) gets a limit prorated by days, or kept whole, per budget. A 33-day payday month is not cut short.</li>
+        </ul>
+      </div>
+      <div class="mock">
+        <div class="mock-label">November 2026, three kinds of week (hatched = cut short)</div>
+        <div class="cal-wrap"><div class="cal" id="cal" role="img" aria-label="November 2026: calendar weeks from Monday, cut at the month's ends; weeks restarting on the 1st (1–7, 8–14, 15–21, 22–28, 29–30); and 7-day periods chained from 1 January 2026 (29 Oct – 4 Nov, 5–11, 12–18, 19–25, 26 Nov – 2 Dec)."></div></div>
+      </div>
+    </section>
+
+    <section id="history" data-sec="7" data-title="Limits and history">
+      <h2><span class="sec">§7</span>Limits and history</h2>
+      <blockquote>Changing a budget rule that was active for five years will retroactively bastardize the history.<cite>Pavel, review, 10 Nov 2026</cite></blockquote>
+      <div class="prose">
+        <p>In plain words: <strong>a budget remembers its old settings.</strong> Change Food's limit from 700 € to 800 € today, or change its rule, and October still shows October's limit and rule. The change shows from the period you pick when you save. This is about settings; no period is stored (see "What is stored" below).</p>
+        <p>What is remembered is everything that changes what counts or what is available: the limit, the rule and what the budget counts, the counting options, the currency, carry-over, and the period the budget uses. A group's two switches, which group a budget is in, the order on the page and a period's definition are remembered the same way. Names, colours and icons are not remembered per period, so a rename shows everywhere, past periods included <span class="call">my call</span>.</p>
+        <p>Saving such a change opens a pop-up that asks how far it reaches. Try it:</p>
+      </div>
+      <div class="mock">
+        <div class="mock-label">Try it: the pop-up on saving a changed rule</div>
+        <form class="popup" id="history-popup">
+          <h3>Save changes to Food</h3>
+          <p>The rule changed to "Food, but not #work".</p>
+          <div role="radiogroup" aria-label="Apply the change">
+            <label><input type="radio" name="reach" id="reach-this" value="this" checked><span>From this period on<small>Past periods keep the old rule.</small></span></label>
+            <label><input type="radio" name="reach" id="reach-next" value="next"><span>From the next period on<small>This period finishes under the old rule.</small></span></label>
+            <label><input type="radio" name="reach" id="reach-only" value="only"><span>This period only<small>The next period goes back to the old rule.</small></span></label>
+            <label><input type="radio" name="reach" id="reach-all" value="all"><span>All history<small>Every past period is recomputed.</small></span></label>
+          </div>
+          <div class="confirm" id="confirm" hidden>
+            <p>This changes the verdicts of every past period of Food. Type <strong>rewrite history</strong> to go on.</p>
+            <input type="text" id="confirm-text" autocomplete="off" aria-label="Type rewrite history to confirm">
+          </div>
+          <div class="actions">
+            <span class="saved" id="saved" role="status"></span>
+            <button type="button" class="btn ghost" id="cancel">Cancel</button>
+            <button type="submit" class="btn" id="save">Save</button>
+          </div>
+        </form>
+      </div>
+      <div class="prose">
+        <ul>
+          <li><strong>A new budget starts on the day it is created</strong> (Pavel, 14 Nov). A period created together with it that is not tied to the calendar (every N days, or a chain of 7-day weeks from a date) starts that day too. A budget that picks an existing named period joins it as it runs: the period does not restart, and the budget's first period is cut short (its limit prorated by days, unless the budget keeps it whole). Its start date can be set earlier; periods before it show spending only, without a verdict.</li>
+          <li><strong>Suggestions</strong> sit next to the limit field. In phase 1 they are a placeholder (Pavel, 14 Nov: "Phase 1, that'll be a placeholder for now"): one suggestion, the median spending of the last 6 complete periods, rounded to 10 in the budget's currency <span class="call">my call</span>. Later they become configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods, the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.</li>
+          <li>Later, with analytics: a limit that follows history, recomputed each period, shown as a derived value.</li>
+          <li>Budgets are never deleted, only archived (and then possibly hidden). Archiving asks how the current period ends, never touching the past (§10).</li>
+        </ul>
+        <h3>What is stored, and future periods</h3>
+        <ul>
+          <li><strong>No period is stored as the truth, past or future.</strong> A period's gauge is computed from the settings in effect then and the transactions dated in it. The totals stay in memory for speed (§13) and are computed again whenever something under them changes.</li>
+          <li><strong>Why not store past periods?</strong> A stored period would be a second truth that goes stale: a purchase from last month entered today, a better rate for an old day, a row from the other phone, a tag merge. Past verdicts stay put because a budget remembers its old settings. Tests check that the totals in memory always equal a fresh computation.</li>
+          <li><strong>Only decisions are stored, each from a date:</strong> changes to settings (in each budget's, period's and group's history, §12), manual period starts, moves, forced transactions. A future period gets an entry only when something is decided for it; a transaction dated in it needs none.</li>
+          <li><strong>Any period can be shown:</strong> the Budgets page has a date to show (a week or a month back or forward, or a picked date), and a budget's page steps into the future too.</li>
+          <li><strong>Next year's birthday:</strong> step Gifts to November 2027, raise the limit, pick "this period only". That writes two entries in Gifts' history: the new limit from that period, and the old one again from the next.</li>
+          <li><strong>Estimates in a future gauge look derived</strong> (fainter, "≈"): the pile carried into it, a salary-linked period's expected days, and amounts in other currencies at the newest known rate <span class="call">my call</span>.</li>
+        </ul>
+        <h3>Tag changes and history</h3>
+        <p>Rules name tags by id and take each with its sub-tags as the tag tree is <em>now</em>; the tree is not kept per period. So some Tags page edits change budgets' past:</p>
+        <ul>
+          <li><strong>Merging</strong> Supermarket into Groceries rewrites every reference, rules included: a budget on Groceries now also counts Supermarket's old transactions, in past periods too. A merge says "these were always the same thing".</li>
+          <li><strong>Moving</strong> Coffee from Food to Leisure takes it out of Food's past and into Leisure's.</li>
+          <li><strong>Deleting</strong> a tag with sub-tags moves them up, out of its subtree. Deleting keeps references, so a rule naming a deleted tag still matches the transactions that carry it (struck through in the editor).</li>
+          <li>Renaming, recolouring, archiving and other names change nothing.</li>
+        </ul>
+        <blockquote>I'd prefer that tag renames and merges wouldn't affect the historical budgets, somehow.<cite>Pavel, answers on the page, 14 Nov 2026</cite></blockquote>
+        <p>So before such an edit, the Tags page works out which budgets' past periods would change and by how much ("Food: October 612 → 655 €, and 4 earlier periods"), and offers two ways. This is in phase 1.</p>
+        <ul>
+          <li><strong>Rewrite history:</strong> the edit goes ahead as asked, after you type "rewrite history".</li>
+          <li><strong>Keep history:</strong> the old tag is archived and a copy takes its place for what comes next. The archived tag carries a note that says what happened ("Replaced by Coffee under Leisure on 14 Nov 2026"). Budget rules that named the old tag get a new entry in their history, from the current period on, that names the copy (or the merge target) too, so they keep counting what comes next <span class="call">my call</span>.</li>
+        </ul>
+        <p>What "keep history" does for each edit:</p>
+        <ul>
+          <li>Moving Coffee from Food to Leisure: the archived Coffee stays under Food with its old transactions, and a new Coffee under Leisure gets the new ones.</li>
+          <li>Merging Supermarket into Groceries: Supermarket is archived instead of merged, and new purchases go to Groceries.</li>
+          <li>Deleting a parent that has sub-tags: the parent is archived instead, since archiving keeps the tree.</li>
+        </ul>
+        <p>When no budget's past would change, the edit goes ahead without asking. A rename never asks, because rules name tags by id and a rename changes no budget's numbers (Pavel, 14 Nov: "that's just a rename. Maybe for a typo, maybe for a clarification"). A merge that arrives by sync was confirmed on the other phone, so this phone recomputes without asking.</p>
+      </div>
+      <div class="mock">
+        <div class="mock-label">The Tags page, before moving Coffee from Food to Leisure</div>
+        <div class="popup" role="group" aria-labelledby="tag-edit-title">
+          <h3 id="tag-edit-title">Move Coffee under Leisure</h3>
+          <p>This changes the past of 2 budgets. Food: October 612 → 588 €, and 4 earlier periods. Leisure: October 140 → 164 €, and 4 earlier periods.</p>
+          <div role="radiogroup" aria-label="How to move Coffee">
+            <label><input type="radio" name="tag-edit" id="tag-edit-keep" value="keep" checked><span>Keep history<small>Archive this Coffee under Food with a note, and create a new Coffee under Leisure for what comes next. No past period changes. A budget whose rule names Coffee itself counts the new Coffee too, from this period on.</small></span></label>
+            <label><input type="radio" name="tag-edit" id="tag-edit-rewrite" value="rewrite"><span>Rewrite history<small>Move Coffee with all its transactions. Past periods of Food and Leisure change. You type "rewrite history" to go on.</small></span></label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="carry" data-sec="8" data-title="Carry-over">
+      <h2><span class="sec">§8</span>Carry-over</h2>
+      <div class="prose">
+        <p>For its leftover and its overspend (the same way by default, or separately), each budget can <strong>drop it</strong> (default), <strong>keep it in its own pile</strong>, or <strong>send it to another budget's pile</strong> (Food's leftover feeds Travel). Its own pile can have a cap (an amount, or N times the limit) with a destination for what passes it ("Max's overspend past the cap goes into the family budget"), and an expiry (never, after N periods, or at each year's end). A pile starts at 0.</p>
+      </div>
+      <div class="formula">available this period = limit (prorated if cut short) + pile at its start + moves in − moves out</div>
+      <div class="prose">
+        <p>Piles are computed from the history, never stored <span class="call">my call</span>: a corrected transaction from last month corrects this month's pile. For an "at least" budget, the leftover is doing better than the target and the overspend is falling short.</p>
+      </div>
+    </section>
+
+    <section id="moves" data-sec="9" data-title="Moves and spreading">
+      <h2><span class="sec">§9</span>Moves between budgets and periods</h2>
+      <div class="prose">
+        <p><strong>Budgets are envelopes, not accounts.</strong> A move shifts money between piles: from one budget's period to another budget's, between two periods of the same budget, or from or to <em>Outside</em> (a top-up like Max's 120 € already saved, or taking money out). A period is named by a date inside it, so a move survives a change of the period's definition. A move records when it was made, the amount and a note.</p>
+        <p><strong>A move is not a transaction:</strong> no account, merchant, category, place or journey; no bank balance changes; it never counts as spending. The <strong>Move money</strong> dialog on a budget's page asks for the amount, from (budget and period, or Outside), to (budget and period, or Outside) and a note. Moves show in the budget's list as their own rows. Carry-over sending is computed, not written as moves <span class="call">my call</span>.</p>
+        <p><strong>A move can be edited and removed</strong> like a transaction, with Undo (Pavel, 14 Nov). He also asked for "an internal audit log just in case". The GitHub sync gives it: the history of the moves table there shows every move as it was at each sync, so no separate log table is needed (§12).</p>
+        <p><strong>Spreading a purchase.</strong> A transaction row on a budget's page offers <strong>Spread over periods…</strong>: amounts per period, prefilled with this period's room and the rest evenly, all editable. It writes moves that borrow from the later periods into this one, each noted "Spread: IKEA sofa". This is decided: the purchase stays one transaction at one moment, and the spread exists only in budgeting.</p>
+        <blockquote>The purchase happened at one moment in time in bulk sum. That what the bank sees. No, please make it visible only in budgeting.<cite>Pavel, answers on the page, 14 Nov 2026</cite></blockquote>
+      </div>
+      <div class="mock">
+        <div class="mock-label">Furniture, 200 € a month: a 500 € sofa on 12 Nov, spread 200 / 150 / 150</div>
+        <div class="group">
+          <div class="row">
+            <span class="dot" style="--c:#9A6B3E"></span>
+            <span class="name">November<small>200 € + 300 € borrowed</small></span>
+            <div class="bar" style="--spent:100%;--pace:33%"><span class="seg spent"></span><span class="tick"></span></div>
+            <span class="amt">500 / 500 €</span>
+          </div>
+          <div class="row">
+            <span class="dot" style="--c:#9A6B3E"></span>
+            <span class="name">December<small>200 € − 150 € lent to November</small></span>
+            <div class="bar" style="--spent:0%"><span class="seg spent"></span></div>
+            <span class="amt">0 / 50 €</span>
+          </div>
+          <div class="row">
+            <span class="dot" style="--c:#9A6B3E"></span>
+            <span class="name">January<small>200 € − 150 € lent to November</small></span>
+            <div class="bar" style="--spent:0%"><span class="seg spent"></span></div>
+            <span class="amt">0 / 50 €</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pages" data-sec="10" data-title="Pages">
+      <h2><span class="sec">§10</span>Pages</h2>
+      <div class="prose">
+        <ul>
+          <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget. It has a date to show, today by default. The date is a view choice only: leaving the page goes back to today, and nothing is saved on the device (Pavel, 14 Nov: "If that's a UI-only thing, don't make the device remember it").</li>
+          <li><strong>A budget's page</strong>: a dial, previous / next period, history as a list of past periods (a chart waits for analytics), the transactions and moves counted and why ("forced in", "kept out by Personal", "refund"), "also counted in" and "kept out by" lines, and Edit, Move money, Spread, Start a new period.</li>
+          <li><strong>The budget form</strong>: name and look, the rule, the limit with suggestions, the period, the group; everything else under "More". Saving a change opens the §7 pop-up.</li>
+          <li><strong>The rule editor</strong>: "Count transactions that match all of:", conditions with a "not" switch, nested "any of" blocks, a plain summary and a live count underneath. It starts as "Any transaction"; one category replaces it with one condition.</li>
+          <li><strong>Archive, never delete</strong> ("Let's not overwrite the history"). Archive, in the budget form's footer and a budget's page, keeps the history and asks how the current period ends: <em>drop the current period</em>, <em>keep it but stop counting today</em>, or <em>count it and stop at the next period</em>. Never the past; Unarchive offers the same three the other way round <span class="call">my call</span>. Archived budgets sit in a collapsed "Archived budgets (N)" section; Unarchive puts one back. <strong>Hide</strong> takes an archived budget off that list; "Show hidden (N)" brings it back into view <span class="call">my call</span>. Groups are ended and unused periods archived the same way.</li>
+          <li><strong>Settings → Budgets</strong> (per device): bars or dials in lists and on a budget's page; warning thresholds.</li>
+        </ul>
+      </div>
+      <div class="mock">
+        <div class="mock-label">A budget's page: Food, payday month 23 Oct – 24 Nov</div>
+        <div class="dial-card">
+          <svg viewBox="0 0 200 112" role="img" aria-label="Dial: 61 percent spent, 73 percent by the end of the period, pace at 58 percent">
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--accent-faint)" stroke-width="16" stroke-linecap="round" pathLength="100"/>
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--accent-soft)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="72.9 200"/>
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--accent)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="61.4 200"/>
+            <line x1="116.1" y1="33.9" x2="121.8" y2="10.6" stroke="var(--ink)" stroke-width="2.5"/>
+            <text x="100" y="88" text-anchor="middle" fill="var(--ink)" font-family="Familjen Grotesk, Arial, sans-serif" font-size="26" font-weight="700">61 %</text>
+            <text x="100" y="106" text-anchor="middle" fill="var(--muted)" font-family="Familjen Grotesk, Arial, sans-serif" font-size="10">≈ 73 % by 24 Nov</text>
+          </svg>
+          <div>
+            <div class="dial-num"><span class="big">430 €</span> of 700 €</div>
+            <dl class="facts">
+              <dt>Booked for later</dt><dd>80 €</dd>
+              <dt>By the end</dt><dd>510 €</dd>
+              <dt>Left per day</dt><dd>12.67 €</dd>
+              <dt>Last period</dt><dd>690 of 700 €</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="mock-label">History, as a list (a chart waits for analytics)</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Period</th><th>Limit</th><th>Counted</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>25 Sep – 22 Oct</td><td class="num">700 €</td><td class="num">690 €</td><td>within</td></tr>
+              <tr><td>25 Aug – 24 Sep</td><td class="num">700 €</td><td class="num">731 €</td><td style="color:var(--over)">over by 31 €</td></tr>
+              <tr><td>25 Jul – 24 Aug</td><td class="num">650 €</td><td class="num">602 €</td><td>within</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="numbers" data-sec="11" data-title="A gauge's numbers">
+      <h2><span class="sec">§11</span>A gauge's numbers</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Number</th><th>Meaning</th><th>Food today</th></tr></thead>
+          <tbody>
+            <tr><td>Spent so far</td><td>What counts in the period, dated up to today.</td><td class="num">430 €</td></tr>
+            <tr><td>Booked for later</td><td>What counts in the period, dated after today.</td><td class="num">80 €</td></tr>
+            <tr><td>By the end</td><td>Spent so far + booked for later.</td><td class="num">510 €</td></tr>
+            <tr><td>Available</td><td>Limit (prorated if cut short) + pile at the start + moves in − moves out.</td><td class="num">700 €</td></tr>
+            <tr><td>Pace</td><td>Straight: available × days gone / days in the period, or off (a curve from past periods waits for analytics).</td><td class="num">403 € (19 of 33 days)</td></tr>
+            <tr><td>Left per day</td><td>(Available − by the end) / days left, today included.</td><td class="num">12.67 €</td></tr>
+            <tr><td>Last period</td><td>Its available amount and what it counted.</td><td class="num">690 of 700 €</td></tr>
+            <tr><td>Fullness</td><td>By the end / available; sorts the page.</td><td class="num">73 %</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="data" data-sec="12" data-title="Data">
+      <h2><span class="sec">§12</span>Data</h2>
+      <div class="prose">
+        <p>Pavel and Claude agreed the tables on 14 Nov, in the data discussion this design had left open. The details are in the data design (<code>docs/plans/2026-11-14-budgets-data-design.md</code>), which replaces the table list this section had before. Table and column names are proposals for the builder <span class="call">my call</span>, and the CLAUDE.md conventions apply.</p>
+        <p><strong>Fewer tables.</strong> The first proposal had nine tables, because budgets, periods and groups were each split into the thing itself and its versions. Pavel found that too many. Instead, a budget, a period and a group each keep their dated history inside their own row, as a JSON column. That leaves six tables:</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Table</th><th>One row per</th><th>Holds</th></tr></thead>
+          <tbody>
+            <tr><td><code>budgets</code></td><td>budget</td><td>Name, colour, icon, archived, hidden; its history of settings; its own manual period starts.</td></tr>
+            <tr><td><code>budget_periods</code></td><td>named period ("Payday month")</td><td>Name, archived; its history of definitions; the whole period's manual starts.</td></tr>
+            <tr><td><code>budget_groups</code></td><td>group</td><td>Name, icon, colour; its history: its place among groups, its two switches, and when it ended.</td></tr>
+            <tr><td><code>budget_moves</code></td><td>move between budgets, periods or Outside, spreads included</td><td>The day it was made; from and to (a budget and a day inside its period, or Outside); the amount; a note; the purchase it spreads, if any.</td></tr>
+            <tr><td><code>budget_overrides</code></td><td>transaction counted in or left out of a budget</td><td>The budget, the transaction, and "in" or "out". Its id is made from the budget and the transaction, so the same choice made on two phones merges into one row.</td></tr>
+            <tr><td><code>budget_counts</code></td><td>transaction</td><td>Which budgets it counted in, and which matched it but did not count it, with why (below).</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>All six are synced domain tables. A row syncs as a whole, and the latest save wins, as with accounts and tags. If both phones edit the same budget before either syncs, the later save wins for that whole budget. The losing edit can still be seen in the GitHub history. Merging two histories entry by entry is a possible later refinement; it is not built now.</p>
+        <p>Manual period starts are JSON arrays on the period's or the budget's row. Two phones that add a start to the same period before syncing keep only one of them, as with any other edit of one row <span class="call">my call</span>.</p>
+        <h3>Histories are cumulative</h3>
+        <p>Pavel asked that a history not repeat the whole state when only one field changes. So:</p>
+        <ul>
+          <li>The first entry is complete. Each later entry holds only the fields that changed from its date on.</li>
+          <li>A changed field is stored whole: a new rule is the whole new rule tree, never a patch inside one.</li>
+          <li>A field that is turned off is stored as an explicit <code>null</code> (a cap removed, for example).</li>
+          <li>Entries are ordered by their <code>from</code> date, and no two share a date.</li>
+        </ul>
+        <p>Food's history as its row stores it: everything from 25 Aug with a limit of 650 €, a limit of 700 € from 23 Oct, and from 25 Nov a new rule that leaves out #work.</p>
+      </div>
+      <pre class="code" aria-label="Food's history as JSON">"history": [
+  { "from": "2026-08-25",
+    "set": { "flow": "spending", "rule": { "tag": "&lt;Food&gt;" },
+             "limit": { "value": 65000, "scale": 2, "currency": "EUR" }, "currency": "EUR",
+             "period_id": "&lt;Payday month&gt;", "group_id": "&lt;Household&gt;", "place": 1,
+             "carry_over": { … }, "options": { … }, … } },
+  { "from": "2026-10-23", "set": { "limit": { "value": 70000, "scale": 2, "currency": "EUR" } } },
+  { "from": "2026-11-25", "set": { "rule": { "all": [ { "tag": "&lt;Food&gt;" }, { "not": { "tag": "&lt;#work&gt;" } } ] } } }
+]</pre>
+      <div class="prose">
+        <p>What each choice of the save pop-up (§7) writes:</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Choice</th><th>Written</th></tr></thead>
+          <tbody>
+            <tr><td>From this period on</td><td>The changed fields go into the entry at the current period's start, which is created if missing.</td></tr>
+            <tr><td>From the next period on</td><td>The same, at the next period's start.</td></tr>
+            <tr><td>This period only</td><td>The new values at the current period's start, and the old values again at the next period's start.</td></tr>
+            <tr><td>All history (after typing "rewrite history")</td><td>The changed fields go into the first entry and are removed from every later entry; an entry left empty is dropped. The other fields keep their history.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>An example of the last row: setting Food's limit to 750 € for all history sets it in the 25 Aug entry and removes the 23 Oct limit change. That entry is then empty, so it is dropped. The 25 Nov rule change stays.</p>
+        <p>A change scheduled later for <em>another</em> field keeps applying on top: setting the rule from November does not undo a limit change already set for December. A later entry for the <em>same</em> field still wins from its own date, and the pop-up says so ("A change on 25 Dec still sets 900 €") <span class="call">my call</span>. Periods keep the history of their definition the same way, and groups the history of their place, their two switches and their end.</p>
+        <h3>Where the page order lives</h3>
+        <p>As on the Accounts page, where an account's row holds its group and its place in it: a budget's group and its place in the group are fields of the budget's history. A budget with no group sits below the groups. A group's place among groups, its two switches (inside: shared or once; toward the groups below: shared or keep out) and its end are fields of the group's history. The order on any date is put together from both. Two budgets that end up with the same place on two phones are ordered by id, the same way on every phone <span class="call">my call</span>.</p>
+        <h3>A layer in memory between the database and the app</h3>
+        <p>Pavel asked for a layer that reads the budgets at startup and keeps their rules in memory, already expanded. There are well below 100 budgets, and they are mostly read.</p>
+        <ul>
+          <li><strong>At startup</strong> it reads the budgets, periods and groups tables once (a few dozen rows) and replays each history into complete settings per date. Food becomes: from 25 Aug, everything with 650 €; from 23 Oct, the same with 700 €; from 25 Nov, the same with the new rule.</li>
+          <li><strong>Rules are compiled</strong> against the tag tree: each tag condition becomes the set of that tag and its sub-tags, so matching a transaction is a set lookup.</li>
+          <li><strong>The rest of the app reads only this layer:</strong> the budget engine, the pages, and the Tags page's check of what an edit changes in the past. "Food's settings on 3 Sep" is one lookup in memory.</li>
+          <li><strong>Writes go through it</strong>, write-through like the app's stores: it works out the cumulative entry from the expanded settings, writes the row, then updates memory.</li>
+          <li><strong>It refreshes</strong> after a sync merge (it reads the three small tables again) and after a tag edit (it compiles the rules again).</li>
+          <li>Transactions, moves, overrides and counts are read from the database as needed.</li>
+        </ul>
+        <p><strong>Expanded tag sets for the whole app.</strong> Pavel asked that the expanded tag sets also serve the Transactions filter and other parts of the app. Today <code>subtreeIds</code> (<code>src/tags/tree.ts</code>) rebuilds the map of children on every call. The expansion moves next to the tags: a cache of each tag's subtree, rebuilt when tags change, and used by budgets, the Transactions filter and, later, reports. The tags store owns it <span class="call">my call</span>.</p>
+        <h3><code>budget_counts</code>: what counted, and why</h3>
+        <blockquote>Btw, please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI.<cite>Pavel, notes on the calls, 14 Nov 2026</cite></blockquote>
+        <ul>
+          <li>The table has one row per transaction that counted in at least one budget, or that a budget's rule matched but that was kept out. The row's id is the transaction's id.</li>
+          <li><code>counted</code> lists the budgets it counted in. <code>not_counted</code> lists the budgets whose rule matched but that did not count it, each with a short reason: left out by hand, kept out by a group above, or an earlier budget in a group that counts once <span class="call">my call</span>.</li>
+          <li><strong>It is never shown in the app.</strong> It exists so that the GitHub repo holds, at every sync, which transaction counted where. The git history gives the "when"; the other tables at the same commit give the "why". The GitHub sync is the one that keeps this history; Supabase and S3 are backup options and keep only the latest state.</li>
+          <li><strong>It is kept up to date.</strong> A transaction's row is written in the same database transaction that writes the transaction, as the balance cache is. Rows are rewritten for the affected dates when a budget's rule, what it counts, its options or its start change, and when the page order, an override or the tag tree changes. They are checked after every sync merge. A limit or carry-over change counts nothing differently, so it rewrites no row. A transaction that leaves every budget keeps its row with empty lists, so nothing is ever deleted.</li>
+          <li><strong>It is derived, like <code>applied_rates</code>.</strong> Every phone computes the same rows, so their timestamps are left out of the merge comparison and the database hash. A difference in content is fixed by the next computation, not counted as a conflict.</li>
+        </ul>
+        <p>Three transactions, with the groups of §5 (the Personal group keeps whatever it counts out of every group below it):</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Transaction</th><th><code>counted</code></th><th><code>not_counted</code></th></tr></thead>
+          <tbody>
+            <tr><td>Max's lunch in Lisbon: #max, Food, journey Lisbon</td><td>Max's money</td><td>Food, kept out by Personal; Lisbon 2026, kept out by Personal</td></tr>
+            <tr><td>Family dinner in Lisbon: Food › Restaurants, journey Lisbon</td><td>Food, Eating out, Lisbon 2026</td><td>none</td></tr>
+            <tr><td>IKEA sofa, 500 €, Furniture, spread over three months (§9)</td><td>Furniture</td><td>none</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>Eating out's rule (Food › Restaurants) does not match Max's lunch, so the lunch's row does not list it. The sofa's spread lives in the moves table: two moves into November, 150 € from December and 150 € from January, each naming the sofa. The sofa's row in <code>budget_counts</code> does not change.</p>
+        <h3>Also decided</h3>
+        <ul>
+          <li><strong>No cache table.</strong> The totals of closed periods are not stored until a measurement asks for it; totals stay in memory (§13).</li>
+          <li><strong>Migrations:</strong> <code>007</code> adds the income flag on categories and is built, on the <code>budgets</code> branch. <code>008</code> adds the six budget tables.</li>
+          <li><strong>Sync:</strong> <code>SYNC_TABLES</code> lists periods and groups, then budgets, then moves; overrides and counts come after <code>transactions</code>. <code>SYNC_COLUMNS</code> and <code>syncColumns.spec.ts</code> cover all six.</li>
+          <li><strong>Tags in rules:</strong> the tag ids inside every history entry's rule trees become a third kind of reference in <code>tagReferences.ts</code>, so a tag merge and <code>repairTags</code> rewrite them. A deleted tag in a rule keeps matching the transactions that carry it, struck through (§7).</li>
+          <li><strong>Accounts</strong> named by a live rule cannot be deleted <span class="call">my call</span>; archiving stays possible.</li>
+          <li><strong>Budgets</strong> are never deleted, so a rule, a move, an override or a count never points at a missing one.</li>
+          <li><strong>Device-local:</strong> gauge looks and warning thresholds (later: notifications, the pinned strip, the transaction dialog's list). The fullness sort and the date shown on the Budgets page are not stored.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="computing" data-sec="13" data-title="Computing">
+      <h2><span class="sec">§13</span>Computing</h2>
+      <div class="prose">
+        <ul>
+          <li>An aggregation module, reports' first slice: pure functions from transaction rows, a rule, a date range, the options and a rate lookup to totals per period, with "≈" or a bound and the missing currencies. Budgets build periods, groups, piles, moves and suggestions on it.</li>
+          <li>One query reads the live transactions of the dates on screen; rules are evaluated in TypeScript.</li>
+          <li>Rates for each day are ensured with <code>RateService.ensure</code> outside any database transaction; the gauge shows a bound until they arrive. A year of history needs the parked rates backfill from the year files, now a phase 1 dependency.</li>
+          <li><strong>One pass:</strong> every live budget is computed together for the date shown; one query reads the transactions needed, each part is checked once against every rule, then the counting policy assigns it.</li>
+          <li><strong>In memory:</strong> the totals stay in memory until something changes (a transaction, a budget setting, a move, rates for a shown day, a sync). The budgets' settings come from the layer in memory described in §12, which keeps every budget's settings for every date ready.</li>
+          <li><strong>No cache table in the database.</strong> An earlier draft kept closed periods' totals in a device-local table. It is gone: totals stay in memory, and such a table comes only if a measurement asks for one.</li>
+          <li>Tests check that the totals in memory always equal a fresh computation over random edits. Three years of demo data measure the Budgets page and a transaction save on a desktop, with an estimate for phones.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="phases" data-sec="14" data-title="Phases">
+      <h2><span class="sec">§14</span>Phases</h2>
+      <div class="phases">
+        <div class="phase first">
+          <span class="when">Phase 1 · in progress</span>
+          <h3>The core, usable on its own</h3>
+          <ul>
+            <li>The aggregation module, computed in one pass with totals in memory; the rates backfill</li>
+            <li>Budgets: rules from "Any transaction", what they count, income categories, currency, limits, options, forcing, carry-over, versions and the pop-up</li>
+            <li>Moves between budgets and periods; Spread over periods</li>
+            <li>Named periods of every kind, payday by salary, manual starts</li>
+            <li>Groups as a replaceable counting policy</li>
+            <li>Budgets page, a budget's page (history as a list), archive and hide, the Tags page's history warning, Settings → Budgets</li>
+          </ul>
+        </div>
+        <div class="phase">
+          <span class="when">Phase 2</span>
+          <h3>Around the app</h3>
+          <ul>
+            <li>A refund switch on income transactions, with the editing of the transactions view</li>
+            <li>The transaction dialog's list: one budget always shown; several, those past the threshold, fullest first (per device)</li>
+            <li>Transactions: filter by a budget, a strip of pinned budgets</li>
+            <li>Notifications per device and per budget, synced purchases included</li>
+          </ul>
+        </div>
+        <div class="phase">
+          <span class="when">Later, with analytics</span>
+          <h3>Graphs and smart history</h3>
+          <ul>
+            <li>Limits that follow history</li>
+            <li>A pace curve from the last 1–12 periods, optionally without journey periods</li>
+            <li>The overlap map of 2–3 groups</li>
+            <li>Charts of a budget's history</li>
+          </ul>
+        </div>
+      </div>
+      <div class="prose">
+        <p><strong>Phase 1 is built in two steps</strong> (Pavel, 14 Nov).</p>
+        <ul>
+          <li><strong>Step 1, without tables</strong>, in progress on the <code>budgets</code> branch: the logic, the API and the pages, over repository interfaces with an implementation in memory. They are shaped like the app's other repositories and stores, so the SQLite implementation slots in later. This step adds no budget tables. Its one storage change is the income flag on categories (migration <code>007</code>), which is built.</li>
+          <li><strong>Step 2, the tables</strong>, from the data design (§12): migration <code>008</code> with the six tables, their sync, and <code>budget_counts</code>.</li>
+        </ul>
+        <p>To decide later: more rule terms (purchase currency, cash or not, amount range, note text) and a daily digest.</p>
+      </div>
+    </section>
+
+    <section id="constraints" data-sec="15" data-title="Constraints">
+      <h2><span class="sec">§15</span>Constraints</h2>
+      <div class="prose">
+        <ul>
+          <li>Offline-first: only missing rates need the network, and they never block a gauge.</li>
+          <li>Write-through stores; short database transactions that never await the network.</li>
+          <li>Civil dates for periods; exact money until converted; converted totals never stored.</li>
+          <li>The UI rules of CLAUDE.md: Buttons for everything clickable, labels on wide screens, one phone width, derived values look derived.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="answers" data-sec="16" data-title="Answered questions">
+      <h2><span class="sec">§16</span>Answered questions</h2>
+      <div class="answered prose">
+        <div><b>Moves between budgets (10 Nov)</b><span>Envelopes with moves, not accounts.</span></div>
+        <div><b>Start a new period by hand (10 Nov)</b><span>It asks each time: the whole named period, or only this budget.</span></div>
+        <div><b>Rules and groups over time (10 Nov)</b><span>A budget remembers its old settings. A change asks: from this period on (default), from the next, this period only, or all history after typing "rewrite history".</span></div>
+        <div><b>Second review, 11 Nov</b><span>Folded in: "Any transaction" (§4), income categories (§4), a replaceable counting policy (§5), not storing periods and the tag-history effects (§7), moves between periods and spreading (§9), archiving's three choices (§10), totals kept in memory (§13), graphs with analytics (§14).</span></div>
+        <div><b>The five questions of 11 Nov, answered 14 Nov</b><span>The income flag now and a refund switch in phase 2 (§4). Moves can be edited and removed, with Undo (§9). A spread borrows from later periods and exists only in budgeting (§9). A tag edit that changes the past offers "rewrite history" or "keep history" (§7). Suggestions are a phase 1 placeholder (§7). Each answer is also shown under its question below.</span></div>
+        <div><b>Calls confirmed before Pavel left, 14 Nov</b><span>A rename never asks. With "keep history", rules that named the old tag also count the copy from the current period. Envelopes that count nothing are the savings budget, and "transfers into accounts" stays a kind of its own.</span></div>
+        <div><b>Questions for the next session: all resolved</b><span>Envelopes are confirmed (§4). The audit log became the <code>budget_counts</code> table (§12). The tables are the data design agreed on 14 Nov (§12). No question is open.</span></div>
+      </div>
+    </section>
+
+    <section id="calls" data-sec="17" data-title="Calls to check">
+      <h2><span class="sec">§17</span>Calls to check before approving</h2>
+      <div class="review">
+        <ul>
+          <li>An empty rule matches nothing; a new one starts as "Any transaction". A forced-in transaction counts whole and wins over keep-outs.
+            <div class="answer compact" id="answer-call-empty-rule" data-answer="call-empty-rule">
+              <div class="compact-row"><label for="call-empty-rule-text">Comment<span class="vh"> on: An empty rule matches nothing</span></label><textarea id="call-empty-rule-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-empty-rule-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-empty-rule-retry" hidden>Retry<span class="vh"> saving the comment on: An empty rule matches nothing</span></button></span>
+            </div>
+          </li>
+          <li>You answered "Tags only for now" when asked which further terms a rule should filter on. I read that as: in phase 1 a rule has none of the four terms offered then (purchase currency, cash or not, amount range, text in the note); they wait on the list of things to decide later. Tags, accounts and the choice of what a budget counts stay in the rule, since a savings goal needs accounts.
+            <div class="answer compact" id="answer-call-tags-only" data-answer="call-tags-only">
+              <div class="compact-row"><label for="call-tags-only-text">Comment<span class="vh"> on: Rule terms in phase 1</span></label><textarea id="call-tags-only-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-tags-only-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-tags-only-retry" hidden>Retry<span class="vh"> saving the comment on: Rule terms in phase 1</span></button></span>
+            </div>
+          </li>
+          <li>Which amount of a transaction counts is a choice on each budget. By default it is the amount already in the budget's currency; otherwise the amount that left or reached the account, converted.
+            <div class="answer compact" id="answer-call-amount-side" data-answer="call-amount-side">
+              <div class="compact-row"><label for="call-amount-side-text">Comment<span class="vh"> on: The amount side</span></label><textarea id="call-amount-side-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-amount-side-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-amount-side-retry" hidden>Retry<span class="vh"> saving the comment on: The amount side</span></button></span>
+            </div>
+          </li>
+          <li>An "at least" budget (income, or transfers into accounts) shows no warning colour during a period. A period turns red only when it ended short of the target. These budgets sort after the "at most" ones.
+            <div class="answer compact" id="answer-call-at-least" data-answer="call-at-least">
+              <div class="compact-row"><label for="call-at-least-text">Comment<span class="vh"> on: At least budgets</span></label><textarea id="call-at-least-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-at-least-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-at-least-retry" hidden>Retry<span class="vh"> saving the comment on: At least budgets</span></button></span>
+            </div>
+          </li>
+          <li>Income in a category marked as an income category is earnings: a spending budget leaves it out, and an income budget counts only such income. Other income that a spending budget's rule matches is a refund and rolls the budget back. A category created while entering an income starts with the flag on, shown as derived. A budget's transaction list labels income rows "refund" or "earnings, not counted". The flag does not change category reports. In phase 2, an income transaction also gets its own refund switch.
+            <div class="answer compact" id="answer-call-refunds-income" data-answer="call-refunds-income">
+              <div class="compact-row"><label for="call-refunds-income-text">Comment<span class="vh"> on: Refunds, income categories and the refund switch</span></label><textarea id="call-refunds-income-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-refunds-income-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-refunds-income-retry" hidden>Retry<span class="vh"> saving the comment on: Refunds, income categories and the refund switch</span></button></span>
+            </div>
+          </li>
+          <li>Saving comes in two kinds. "Transfers into accounts" is a goal on real accounts: the budget names the accounts in a field of its own, counts transfers into them minus transfers out, and counts the bank's interest only when a switch says so. "Nothing: an envelope" counts no transactions; other budgets feed it with moves and carry-over. Both were confirmed on 14 Nov.
+            <div class="answer compact" id="answer-call-savings-accounts" data-answer="call-savings-accounts">
+              <div class="compact-row"><label for="call-savings-accounts-text">Comment<span class="vh"> on: Two kinds of saving</span></label><textarea id="call-savings-accounts-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-savings-accounts-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-savings-accounts-retry" hidden>Retry<span class="vh"> saving the comment on: Two kinds of saving</span></button></span>
+            </div>
+          </li>
+          <li>A budget remembers its old settings. When you change its limit, its rule, what it counts, its counting options, its currency, carry-over or its period, earlier periods keep the old values, and the change applies from the period you pick when saving. A group's switches, the page order and a period's definition are remembered the same way. This is about settings; no period is stored. Names, colours and icons are not remembered, so a rename shows in past periods too. A budget has no end date; it is archived instead.
+            <div class="answer compact" id="answer-call-kept-per-period" data-answer="call-kept-per-period">
+              <div class="compact-row"><label for="call-kept-per-period-text">Comment<span class="vh"> on: A budget remembers its old settings</span></label><textarea id="call-kept-per-period-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-kept-per-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-kept-per-period-retry" hidden>Retry<span class="vh"> saving the comment on: A budget remembers its old settings</span></button></span>
+            </div>
+          </li>
+          <li>Budgets in no group sit below the groups and behave like one last group with both switches at their defaults. A group shows a total only when all its budgets use the same period, and sets it against a limit only when the group counts each transaction once.
+            <div class="answer compact" id="answer-call-ungrouped-totals" data-answer="call-ungrouped-totals">
+              <div class="compact-row"><label for="call-ungrouped-totals-text">Comment<span class="vh"> on: Ungrouped budgets and group totals</span></label><textarea id="call-ungrouped-totals-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-ungrouped-totals-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-ungrouped-totals-retry" hidden>Retry<span class="vh"> saving the comment on: Ungrouped budgets and group totals</span></button></span>
+            </div>
+          </li>
+          <li>The app starts with one named period, "Calendar month". A payday month looks for the salary from 7 days before to 7 days after the expected day; if no salary arrives by then, the month starts on the expected day.
+            <div class="answer compact" id="answer-call-calendar-month-salary" data-answer="call-calendar-month-salary">
+              <div class="compact-row"><label for="call-calendar-month-salary-text">Comment<span class="vh"> on: Calendar month and the salary search</span></label><textarea id="call-calendar-month-salary-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-calendar-month-salary-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-calendar-month-salary-retry" hidden>Retry<span class="vh"> saving the comment on: Calendar month and the salary search</span></button></span>
+            </div>
+          </li>
+          <li>Picking a journey as the period offers to add it to the rule; "no period" exists for projects.
+            <div class="answer compact" id="answer-call-journey-period" data-answer="call-journey-period">
+              <div class="compact-row"><label for="call-journey-period-text">Comment<span class="vh"> on: A journey as the period</span></label><textarea id="call-journey-period-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-journey-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-journey-period-retry" hidden>Retry<span class="vh"> saving the comment on: A journey as the period</span></button></span>
+            </div>
+          </li>
+          <li>A new budget starts on the day it is created. A period created with it that is not tied to the calendar (every N days, or 7-day weeks from a date) starts that day too. A budget that joins an existing named period does not restart it; the budget's first period is cut short. Budgets can be archived.
+            <div class="answer compact" id="answer-call-new-budget-start" data-answer="call-new-budget-start">
+              <div class="compact-row"><label for="call-new-budget-start-text">Comment<span class="vh"> on: When a new budget starts</span></label><textarea id="call-new-budget-start-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-new-budget-start-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-new-budget-start-retry" hidden>Retry<span class="vh"> saving the comment on: When a new budget starts</span></button></span>
+            </div>
+          </li>
+          <li>Piles are computed from the history, never stored as the truth. Carry-over sent to another budget is computed too; only moves made by hand are stored. A move names its periods by a date inside them, and it can be edited and removed, with Undo. Spread prefills what this period has left, then even amounts over the next periods.
+            <div class="answer compact" id="answer-call-piles-moves" data-answer="call-piles-moves">
+              <div class="compact-row"><label for="call-piles-moves-text">Comment<span class="vh"> on: Piles, carry-over and moves</span></label><textarea id="call-piles-moves-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-piles-moves-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-piles-moves-retry" hidden>Retry<span class="vh"> saving the comment on: Piles, carry-over and moves</span></button></span>
+            </div>
+          </li>
+          <li>A deleted tag in a rule keeps matching the transactions that carry it, shown struck through. An account named by a live rule cannot be deleted. Before a tag edit that would change budgets' past (a merge, a move under another parent, deleting a parent), the Tags page shows the differences and offers "rewrite history" (typed) or "keep history" (the old tag is archived with a note and a copy takes its place). A rename never asks. A merge that arrives by sync recomputes without asking.
+            <div class="answer compact" id="answer-call-deleted-tags" data-answer="call-deleted-tags">
+              <div class="compact-row"><label for="call-deleted-tags-text">Comment<span class="vh"> on: Deleted tags, accounts and tag edits</span></label><textarea id="call-deleted-tags-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-deleted-tags-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-deleted-tags-retry" hidden>Retry<span class="vh"> saving the comment on: Deleted tags, accounts and tag edits</span></button></span>
+            </div>
+          </li>
+          <li>All budgets are computed together in one pass, and the totals stay in memory until something changes. There is no cache table in the database until a measurement asks for one. Tests check the totals against a fresh computation. The Budgets page comes after Transactions in the navigation.
+            <div class="answer compact" id="answer-call-one-pass-cache" data-answer="call-one-pass-cache">
+              <div class="compact-row"><label for="call-one-pass-cache-text">Comment<span class="vh"> on: One pass, totals in memory</span></label><textarea id="call-one-pass-cache-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-one-pass-cache-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-one-pass-cache-retry" hidden>Retry<span class="vh"> saving the comment on: One pass, totals in memory</span></button></span>
+            </div>
+          </li>
+          <li>No period is stored as the truth, and a future period's estimates look derived. The date shown on the Budgets page steps by a week or a month; it is a view choice only, and the device does not remember it. A budget's history is shown as a list of past periods.
+            <div class="answer compact" id="answer-call-no-stored-periods" data-answer="call-no-stored-periods">
+              <div class="compact-row"><label for="call-no-stored-periods-text">Comment<span class="vh"> on: No period stored as the truth</span></label><textarea id="call-no-stored-periods-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-no-stored-periods-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-no-stored-periods-retry" hidden>Retry<span class="vh"> saving the comment on: No period stored as the truth</span></button></span>
+            </div>
+          </li>
+          <li>Archiving: drop the current period / stop counting today / stop at the next; Unarchive the same three the other way round. Hidden budgets come back through "Show hidden (N)". Carry-over and moves toward an archived budget are dropped from its archive date on. Groups are ended and unused periods archived, never deleted.
+            <div class="answer compact" id="answer-call-archiving" data-answer="call-archiving">
+              <div class="compact-row"><label for="call-archiving-text">Comment<span class="vh"> on: Archiving</span></label><textarea id="call-archiving-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-archiving-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-archiving-retry" hidden>Retry<span class="vh"> saving the comment on: Archiving</span></button></span>
+            </div>
+          </li>
+        </ul>
+        <div class="answer" id="answer-calls-notes" data-answer="calls-notes" data-question="Notes on these calls">
+          <div class="answer-head">
+            <label class="answer-title" for="calls-notes-text">Notes on these calls</label>
+            <span class="answer-status"><span class="answer-state" id="calls-notes-state" role="status" aria-live="polite">Loading saved answer…</span><button type="button" class="btn ghost small answer-retry" id="calls-notes-retry" hidden>Retry<span class="vh"> saving the notes on these calls</span></button></span>
+          </div>
+          <textarea id="calls-notes-text" rows="3" maxlength="20000" placeholder="Anything to change in these calls, by its point"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <section id="questions" data-sec="17" data-title="Questions (answered 14 Nov)">
+      <h2><span class="sec">§17</span>Questions of 11 Nov, answered 14 Nov</h2>
+      <div class="review">
+        <ol>
+          <li><strong>Income categories.</strong> A flag on a category, inherited by its sub-categories; a category created on an income starts with it on; income budgets count only income categories. Is this the shape you want, or should income and refunds be told apart another way (by merchant, or a "refund" switch in the transaction dialog)?
+            <span class="outcome"><b>Answered 14 Nov:</b> the income flag on categories now, and a refund switch on income transactions in phase 2 (§4).</span>
+            <div class="answer" id="answer-q1" data-answer="q1" data-question="Income categories">
+              <div class="answer-head">
+                <span class="answer-title" id="q1-title">Your answer<span class="vh"> to question 1, Income categories</span></span>
+                <span class="answer-status"><span class="answer-state" id="q1-state" role="status" aria-live="polite">Loading saved answer…</span><button type="button" class="btn ghost small answer-retry" id="q1-retry" hidden>Retry<span class="vh"> saving the answer to question 1</span></button></span>
+              </div>
+              <div class="picks" role="group" aria-labelledby="q1-title">
+                <button type="button" class="pick" id="q1-pick-1" aria-pressed="false" aria-label="Yes, the flag as designed (question 1, Income categories)">Yes, the flag as designed</button>
+                <button type="button" class="pick" id="q1-pick-2" aria-pressed="false" aria-label="Another way (explained below) (question 1, Income categories)">Another way (explained below)</button>
+                <button type="button" class="btn ghost small answer-clear" id="q1-clear" hidden>Clear pick<span class="vh"> for question 1, Income categories</span></button>
+              </div>
+              <div class="field">
+                <label for="q1-text">Notes, or a different answer<span class="vh"> to question 1, Income categories</span></label>
+                <textarea id="q1-text" rows="2" maxlength="20000"></textarea>
+              </div>
+            </div>
+          </li>
+          <li><strong>Moves once made.</strong> Can a move be edited and removed like a transaction (with Undo), or does it stay once saved and get corrected by a move back, so history is never overwritten?
+            <span class="outcome"><b>Answered 14 Nov:</b> editable and removable, with Undo; the GitHub history of the moves table keeps every version (§9, §12).</span>
+            <div class="answer" id="answer-q2" data-answer="q2" data-question="Moves once made">
+              <div class="answer-head">
+                <span class="answer-title" id="q2-title">Your answer<span class="vh"> to question 2, Moves once made</span></span>
+                <span class="answer-status"><span class="answer-state" id="q2-state" role="status" aria-live="polite">Loading saved answer…</span><button type="button" class="btn ghost small answer-retry" id="q2-retry" hidden>Retry<span class="vh"> saving the answer to question 2</span></button></span>
+              </div>
+              <div class="picks" role="group" aria-labelledby="q2-title">
+                <button type="button" class="pick" id="q2-pick-1" aria-pressed="false" aria-label="Editable and removable, with Undo (question 2, Moves once made)">Editable and removable, with Undo</button>
+                <button type="button" class="pick" id="q2-pick-2" aria-pressed="false" aria-label="Fixed; corrected by a move back (question 2, Moves once made)">Fixed; corrected by a move back</button>
+                <button type="button" class="btn ghost small answer-clear" id="q2-clear" hidden>Clear pick<span class="vh"> for question 2, Moves once made</span></button>
+              </div>
+              <div class="field">
+                <label for="q2-text">Notes, or a different answer<span class="vh"> to question 2, Moves once made</span></label>
+                <textarea id="q2-text" rows="2" maxlength="20000"></textarea>
+              </div>
+            </div>
+          </li>
+          <li><strong>Spreading a purchase.</strong> (a) Moves borrow from the next periods: November counts 500 € of 500 € available, December 0 € of 50 €. Or (b) the purchase itself is split: November counts 200 €, December 150 € of 200 €. The design has (a), since you named moves. Which do you want?
+            <span class="outcome"><b>Answered 14 Nov:</b> (a), moves borrow from later periods; the purchase stays one transaction, and the spread exists only in budgeting (§9).</span>
+            <div class="answer" id="answer-q3" data-answer="q3" data-question="Spreading a purchase">
+              <div class="answer-head">
+                <span class="answer-title" id="q3-title">Your answer<span class="vh"> to question 3, Spreading a purchase</span></span>
+                <span class="answer-status"><span class="answer-state" id="q3-state" role="status" aria-live="polite">Loading saved answer…</span><button type="button" class="btn ghost small answer-retry" id="q3-retry" hidden>Retry<span class="vh"> saving the answer to question 3</span></button></span>
+              </div>
+              <div class="picks" role="group" aria-labelledby="q3-title">
+                <button type="button" class="pick" id="q3-pick-1" aria-pressed="false" aria-label="(a) Moves borrow from later periods (question 3, Spreading a purchase)">(a) Moves borrow from later periods</button>
+                <button type="button" class="pick" id="q3-pick-2" aria-pressed="false" aria-label="(b) Split the purchase itself (question 3, Spreading a purchase)">(b) Split the purchase itself</button>
+                <button type="button" class="btn ghost small answer-clear" id="q3-clear" hidden>Clear pick<span class="vh"> for question 3, Spreading a purchase</span></button>
+              </div>
+              <div class="field">
+                <label for="q3-text">Notes, or a different answer<span class="vh"> to question 3, Spreading a purchase</span></label>
+                <textarea id="q3-text" rows="2" maxlength="20000"></textarea>
+              </div>
+            </div>
+          </li>
+          <li><strong>Tag edits that change the past.</strong> When a merge, a move under another parent or a deleted parent changes past periods, should the Tags page only show the differences, or also ask you to type "rewrite history"?
+            <span class="outcome"><b>Answered 14 Nov:</b> the Tags page offers "rewrite history" (typed) or "keep history" (the old tag archived with a note, and a copy created), in phase 1 (§7).</span>
+            <div class="answer" id="answer-q4" data-answer="q4" data-question="Tag edits that change the past">
+              <div class="answer-head">
+                <span class="answer-title" id="q4-title">Your answer<span class="vh"> to question 4, Tag edits that change the past</span></span>
+                <span class="answer-status"><span class="answer-state" id="q4-state" role="status" aria-live="polite">Loading saved answer…</span><button type="button" class="btn ghost small answer-retry" id="q4-retry" hidden>Retry<span class="vh"> saving the answer to question 4</span></button></span>
+              </div>
+              <div class="picks" role="group" aria-labelledby="q4-title">
+                <button type="button" class="pick" id="q4-pick-1" aria-pressed="false" aria-label="Show the differences only (question 4, Tag edits that change the past)">Show the differences only</button>
+                <button type="button" class="pick" id="q4-pick-2" aria-pressed="false" aria-label="Also ask to type &quot;rewrite history&quot; (question 4, Tag edits that change the past)">Also ask to type "rewrite history"</button>
+                <button type="button" class="btn ghost small answer-clear" id="q4-clear" hidden>Clear pick<span class="vh"> for question 4, Tag edits that change the past</span></button>
+              </div>
+              <div class="field">
+                <label for="q4-text">Notes, or a different answer<span class="vh"> to question 4, Tag edits that change the past</span></label>
+                <textarea id="q4-text" rows="2" maxlength="20000"></textarea>
+              </div>
+            </div>
+          </li>
+          <li><strong>Suggestions for a limit.</strong> You asked for them in the first round (median or average of the last 1–12 periods). Phase 1, or with analytics like the other "smart history"?
+            <span class="outcome"><b>Answered 14 Nov:</b> phase 1, as a placeholder with one default suggestion (§7).</span>
+            <div class="answer" id="answer-q5" data-answer="q5" data-question="Suggestions for a limit">
+              <div class="answer-head">
+                <span class="answer-title" id="q5-title">Your answer<span class="vh"> to question 5, Suggestions for a limit</span></span>
+                <span class="answer-status"><span class="answer-state" id="q5-state" role="status" aria-live="polite">Loading saved answer…</span><button type="button" class="btn ghost small answer-retry" id="q5-retry" hidden>Retry<span class="vh"> saving the answer to question 5</span></button></span>
+              </div>
+              <div class="picks" role="group" aria-labelledby="q5-title">
+                <button type="button" class="pick" id="q5-pick-1" aria-pressed="false" aria-label="Phase 1 (question 5, Suggestions for a limit)">Phase 1</button>
+                <button type="button" class="pick" id="q5-pick-2" aria-pressed="false" aria-label="With analytics (question 5, Suggestions for a limit)">With analytics</button>
+                <button type="button" class="btn ghost small answer-clear" id="q5-clear" hidden>Clear pick<span class="vh"> for question 5, Suggestions for a limit</span></button>
+              </div>
+              <div class="field">
+                <label for="q5-text">Notes, or a different answer<span class="vh"> to question 5, Suggestions for a limit</span></label>
+                <textarea id="q5-text" rows="2" maxlength="20000"></textarea>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="builder" data-sec="18" data-title="Left to the builder">
+      <h2><span class="sec">§18</span>Left to the builder</h2>
+      <div class="prose">
+        <ul>
+          <li>Table and column names, the JSON shapes of rules, period definitions and carry-over, their types and mappers.</li>
+          <li>How deep the rule editor nests and how it reads on a phone.</li>
+          <li>The dial's drawing and exact colours; how much history loads at once; whether the query needs narrowing in SQL; every label's wording.</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>Drawn from the design of 10 November 2026, the data design of 14 November and the Q&amp;A record, as of 14 November. The Markdown files in <code>docs/plans/</code> stay the source of truth.</footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  // Contents, built from the sections' own numbers and titles.
+  var sections = document.querySelectorAll('section[data-sec]');
+  var rail = document.getElementById('rail-list');
+  var toc = document.getElementById('toc-list');
+  sections.forEach(function (s) {
+    [rail, toc].forEach(function (list) {
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + s.id;
+      var n = document.createElement('span');
+      n.textContent = '§' + s.dataset.sec;
+      a.appendChild(n);
+      a.appendChild(document.createTextNode(s.dataset.title));
+      li.appendChild(a);
+      list.appendChild(li);
+    });
+  });
+
+  // November 2026: 1 November is a Sunday.
+  var cal = document.getElementById('cal');
+  var days = 30, firstWeekday = 0; // 0 = Sunday
+  var initials = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  function add(cls, text, style) {
+    var d = document.createElement('div');
+    d.className = cls;
+    if (text) d.textContent = text;
+    if (style) d.setAttribute('style', style);
+    cal.appendChild(d);
+  }
+  add('lab', '');
+  for (var i = 1; i <= days; i++) {
+    var wd = (firstWeekday + i - 1) % 7;
+    add('day' + (wd === 0 || wd === 6 ? ' we' : ''), initials[wd] + '\n' + i, 'white-space:pre-line;line-height:1.15');
+  }
+  var shades = ['var(--accent)', 'var(--accent-soft)'];
+  // Each row: label, segments as [first day, last day, cut short?, runs on past the month's edge ('before' / 'after')].
+  var rows = [
+    ['Calendar weeks, Monday, cut at month ends', [[1, 1, true], [2, 8], [9, 15], [16, 22], [23, 29], [30, 30, true]]],
+    ['Weeks restarting on the 1st', [[1, 7], [8, 14], [15, 21], [22, 28], [29, 30, true]]],
+    ['7 days chained from 1 Jan', [[1, 4, false, 'before'], [5, 11], [12, 18], [19, 25], [26, 30, false, 'after']]]
+  ];
+  rows.forEach(function (row) {
+    add('lab', row[0]);
+    row[1].forEach(function (seg, k) {
+      for (var d = seg[0]; d <= seg[1]; d++) {
+        var starts = d === seg[0] && seg[3] !== 'before';
+        var ends = d === seg[1] && seg[3] !== 'after';
+        var cls = 'c' + (starts ? ' s' : '') + (ends ? ' e' : '') + (seg[2] ? ' cut' : '');
+        add(cls, '', '--seg:' + shades[k % 2]);
+      }
+    });
+  });
+
+  // The history pop-up.
+  var form = document.getElementById('history-popup');
+  var confirmBox = document.getElementById('confirm');
+  var confirmText = document.getElementById('confirm-text');
+  var save = document.getElementById('save');
+  var saved = document.getElementById('saved');
+  function reach() { return form.querySelector('input[name="reach"]:checked').value; }
+  function update() {
+    var all = reach() === 'all';
+    confirmBox.hidden = !all;
+    save.disabled = all && confirmText.value.trim().toLowerCase() !== 'rewrite history';
+    saved.textContent = '';
+  }
+  form.addEventListener('change', update);
+  confirmText.addEventListener('input', update);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var labels = { this: 'from this period on', next: 'from the next period on', only: 'for this period only', all: 'to all history' };
+    saved.textContent = 'Saved ' + labels[reach()] + ' (mock-up)';
+  });
+  document.getElementById('cancel').addEventListener('click', function () {
+    document.getElementById('reach-this').checked = true;
+    confirmText.value = '';
+    update();
+  });
+  update();
+})();
+</script>
+
+<script>
+(function () {
+  // Answer boxes (§17): quick picks and a note per question, kept in the artifact's
+  // shared store: collection "answers", one document per box (q1…q5, calls-notes),
+  // { question, pick, text, savedAt }. A draft in this browser is the safety net
+  // until the store confirms a save.
+  var COLLECTION = 'answers';
+  var DRAFT_PREFIX = 'budgets-design.answer-draft.';
+  var DEBOUNCE_MS = 800;
+  var LOAD_TIMEOUT_MS = 10000;
+  var KEPT = ' What you typed is kept in this browser.';
+  var OFF_MESSAGE = 'Not saved: saving works only with this page open on claude.ai, signed in.' + KEPT;
+  var CUT_OFF = { revoked: 1, not_granted: 1, capability_disabled: 1, capability_removed: 1 };
+  var KNOWN = { invalid_argument: 1, resource_exhausted: 1, quota_exceeded: 1, unavailable: 1, revoked: 1,
+                not_granted: 1, capability_disabled: 1, capability_removed: 1, transform_error: 1 };
+
+  // A call's comment box takes its question from the call's own text, so the id in the
+  // markup, not the position, ties a comment to its call.
+  function entryText(el) {
+    var li = el.closest('li');
+    if (!li) return '';
+    var copy = li.cloneNode(true);
+    Array.prototype.forEach.call(copy.querySelectorAll('.answer'), function (a) { a.remove(); });
+    return copy.textContent.replace(/\s+/g, ' ').trim();
+  }
+
+  var boxes = [];
+  document.querySelectorAll('.answer[data-answer]').forEach(function (el) {
+    boxes.push({
+      id: el.dataset.answer,
+      question: el.dataset.question || entryText(el),
+      compact: el.classList.contains('compact'),
+      picks: Array.prototype.slice.call(el.querySelectorAll('.pick')),
+      clear: el.querySelector('.answer-clear'),
+      text: el.querySelector('textarea'),
+      state: el.querySelector('.answer-state'),
+      retry: el.querySelector('.answer-retry'),
+      stored: null,   // what the store holds, as last seen or sent
+      dirty: false,   // edited here and not yet confirmed saved
+      timer: 0,
+      saving: false,
+      again: false,
+      failed: false
+    });
+  });
+  if (!boxes.length) return;
+
+  var mode = 'loading'; // loading | live | readonly | off
+  var db = null;
+  var loaded = false;   // a snapshot confirmed by the store has arrived
+  var reconciled = false;
+
+  function pickValue(button) { return button.textContent.trim(); }
+  function currentPick(box) {
+    for (var i = 0; i < box.picks.length; i++) {
+      if (box.picks[i].getAttribute('aria-pressed') === 'true') return pickValue(box.picks[i]);
+    }
+    return null;
+  }
+  function setPick(box, value) {
+    box.picks.forEach(function (b) { b.setAttribute('aria-pressed', String(value !== null && pickValue(b) === value)); });
+    if (box.clear) box.clear.hidden = mode === 'readonly' || currentPick(box) === null;
+  }
+  function uiValue(box) { return { pick: currentPick(box), text: box.text.value }; }
+  function same(a, b) { return !!a && !!b && (a.pick || null) === (b.pick || null) && (a.text || '') === (b.text || ''); }
+  function isEmpty(v) { return !v || (!v.pick && !v.text); }
+  function fromStore(data) {
+    if (!data || typeof data !== 'object') return null;
+    return {
+      pick: typeof data.pick === 'string' ? data.pick : null,
+      text: typeof data.text === 'string' ? data.text : '',
+      savedAt: typeof data.savedAt === 'string' ? data.savedAt : ''
+    };
+  }
+  // One-line comments grow with their text; CSS does it where field-sizing is supported.
+  var GROWS = !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+  function fit(box) {
+    if (!box.compact || GROWS) return;
+    var t = box.text;
+    t.style.height = 'auto';
+    t.style.height = (t.scrollHeight + t.offsetHeight - t.clientHeight) + 'px';
+  }
+  function show(box, value) {
+    setPick(box, value ? value.pick : null);
+    box.text.value = value ? value.text : '';
+    fit(box);
+  }
+  function busy(box) { return box.dirty || box.saving || !!box.timer; }
+
+  function setState(box, text, kind, canRetry) {
+    box.state.textContent = text;
+    box.state.className = 'answer-state' + (kind ? ' ' + kind : '');
+    box.retry.hidden = !canRetry;
+  }
+  function savedLabel(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return 'Saved';
+    var time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === new Date().toDateString()) return 'Saved ' + time;
+    return 'Saved ' + d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + time;
+  }
+  function idleState(box) {
+    var prefix = mode === 'readonly' ? 'View only · ' : '';
+    if (box.stored && !isEmpty(box.stored)) setState(box, prefix + savedLabel(box.stored.savedAt), mode === 'readonly' ? '' : 'ok');
+    else if (box.stored) setState(box, prefix + 'Cleared · ' + savedLabel(box.stored.savedAt).toLowerCase(), '');
+    else if (box.compact) setState(box, mode === 'readonly' ? 'View only' : '', ''); // sixteen of these: stay quiet until used
+    else setState(box, prefix + 'Nothing saved yet', '');
+  }
+
+  // Drafts in this browser: written on every change, dropped once the store has the same.
+  function readDraft(box) {
+    try {
+      var raw = window.localStorage.getItem(DRAFT_PREFIX + box.id);
+      if (!raw) return null;
+      var d = JSON.parse(raw);
+      if (!d || typeof d !== 'object' || typeof d.at !== 'string' || typeof d.text !== 'string') return null;
+      return { pick: typeof d.pick === 'string' ? d.pick : null, text: d.text, at: d.at };
+    } catch (e) { return null; }
+  }
+  function writeDraft(box) {
+    try {
+      var v = uiValue(box);
+      window.localStorage.setItem(DRAFT_PREFIX + box.id, JSON.stringify({ pick: v.pick, text: v.text, at: new Date().toISOString() }));
+    } catch (e) { /* no browser storage: the store is the only copy */ }
+  }
+  function clearDraft(box) {
+    try { window.localStorage.removeItem(DRAFT_PREFIX + box.id); } catch (e) { /* nothing to clear */ }
+  }
+
+  function changed(box, now) {
+    box.dirty = true;
+    writeDraft(box);
+    clearTimeout(box.timer);
+    box.timer = 0;
+    if (mode === 'live') {
+      setState(box, 'Saving…', '');
+      if (now) save(box);
+      else box.timer = setTimeout(function () { box.timer = 0; save(box); }, DEBOUNCE_MS);
+    } else if (mode === 'loading') {
+      setState(box, 'Not saved yet: still connecting to the store.' + KEPT, '');
+    } else if (mode === 'off') {
+      setState(box, OFF_MESSAGE, 'err');
+    }
+  }
+
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+  function write(id, body, retry) {
+    return Promise.resolve().then(function () {
+      return db.collection(COLLECTION).doc(id).set(body);
+    }).catch(function (err) {
+      var code = err && err.code;
+      var transient = code === 'unavailable' || code === 'resource_exhausted' || !KNOWN[code];
+      if (!retry || !transient) throw err;
+      return wait(code === 'resource_exhausted' ? 4000 : 600 + Math.random() * 900).then(function () {
+        return write(id, body, false);
+      });
+    });
+  }
+
+  // One write at a time per document; a change made meanwhile is sent right after.
+  function save(box) {
+    if (mode !== 'live') return;
+    clearTimeout(box.timer);
+    box.timer = 0;
+    if (box.saving) { box.again = true; return; }
+    var v = uiValue(box);
+    var sent = { question: box.question, pick: v.pick, text: v.text, savedAt: new Date().toISOString() };
+    box.saving = true;
+    box.again = false;
+    setState(box, 'Saving…', '');
+    write(box.id, sent, true).then(function () {
+      box.saving = false;
+      box.failed = false;
+      box.stored = fromStore(sent);
+      if (same(sent, uiValue(box))) { box.dirty = false; clearDraft(box); }
+      if (box.again || (box.dirty && !box.timer)) { save(box); return; }
+      if (box.timer) setState(box, 'Saving…', '');
+      else idleState(box);
+    }, function (err) {
+      box.saving = false;
+      box.again = false;
+      failed(box, err);
+    });
+  }
+
+  function failed(box, err) {
+    var code = err && err.code;
+    var detail = err && err.message ? ' (' + err.message + ')' : (code ? ' (' + code + ')' : '');
+    box.failed = true;
+    if (code === 'invalid_argument' || code === 'transform_error') {
+      // A well-formed write refused: this viewer may not change shared data.
+      setReadOnly('View only: you can read these answers but not change them.');
+      setState(box, 'Not saved: this view may not change the answers' + detail + '.' + KEPT, 'err');
+    } else if (CUT_OFF[code]) {
+      goOff('Not saved: saving was switched off for this view' + detail + '.' + KEPT);
+    } else if (code === 'quota_exceeded') {
+      setState(box, 'Not saved: the page’s storage is full' + detail + '.' + KEPT, 'err', true);
+    } else if (code === 'resource_exhausted') {
+      setState(box, 'Not saved: too many saves in a short time. Retry in a moment.' + KEPT, 'err', true);
+    } else {
+      setState(box, 'Not saved: the store can’t be reached right now (offline?)' + (code && code !== 'unavailable' ? ' (' + code + ')' : '') + '.' + KEPT, 'err', true);
+    }
+  }
+
+  function setReadOnly(message) {
+    mode = 'readonly';
+    boxes.forEach(function (box) {
+      clearTimeout(box.timer);
+      box.timer = 0;
+      box.picks.forEach(function (b) { b.disabled = true; });
+      if (box.clear) box.clear.hidden = true;
+      box.text.readOnly = true;
+      setState(box, box.compact ? 'View only' : message, '');
+    });
+  }
+
+  function goOff(message) {
+    mode = 'off';
+    clearTimeout(loadTimer);
+    boxes.forEach(function (box) {
+      clearTimeout(box.timer);
+      box.timer = 0;
+      // Nothing comes from the store here: bring back what was typed in this browser.
+      if (!box.dirty) {
+        var draft = readDraft(box);
+        if (draft && !isEmpty(draft)) { show(box, draft); box.dirty = true; }
+      }
+      setState(box, box.compact ? 'Not saved: saving is off in this view. Kept in this browser.' : message, 'err');
+    });
+  }
+
+  // After the first confirmed snapshot: a draft newer than the stored answer was never sent.
+  function reconcileDrafts() {
+    boxes.forEach(function (box) {
+      if (busy(box)) return; // being edited now: its draft is what is on screen
+      var draft = readDraft(box);
+      if (!draft) return;
+      var stale = same(draft, box.stored) || (!box.stored && isEmpty(draft)) ||
+        (box.stored && box.stored.savedAt && draft.at <= box.stored.savedAt);
+      if (stale) { clearDraft(box); return; }
+      if (mode !== 'live') return;
+      show(box, draft);
+      box.dirty = true;
+      save(box);
+    });
+  }
+
+  function onAnswers(snap) {
+    var byId = {};
+    snap.docs.forEach(function (d) { if (d.exists) byId[d.id] = fromStore(d.data()); });
+    var confirmed = !snap.metadata.fromCache;
+    boxes.forEach(function (box) {
+      var known = Object.prototype.hasOwnProperty.call(byId, box.id);
+      if (!known && !confirmed) return; // a partial copy: absence means nothing yet
+      box.stored = known ? byId[box.id] : null;
+      if (busy(box)) return; // what is being typed here wins until it is saved
+      show(box, box.stored);
+      idleState(box);
+    });
+    if (confirmed) {
+      loaded = true;
+      clearTimeout(loadTimer);
+      if (!reconciled) { reconciled = true; reconcileDrafts(); }
+    }
+  }
+
+  function onAnswersError(err) {
+    clearTimeout(loadTimer);
+    var code = (err && err.code) || 'error';
+    if (CUT_OFF[code]) { goOff('Not saved: saving was switched off for this view (' + code + ').' + KEPT); return; }
+    boxes.forEach(function (box) {
+      if (busy(box) || box.failed) return;
+      setState(box, 'Saved answers stopped loading (' + code + '). Reload the page to see them.', 'err');
+    });
+  }
+
+  var loadTimer = setTimeout(function () {
+    if (loaded || mode === 'off') return;
+    boxes.forEach(function (box) {
+      if (busy(box) || box.failed) return;
+      setState(box, box.compact ? 'Can’t reach the store yet; still trying.' : 'Saved answers can’t be reached yet (offline?); still trying. What you type is kept in this browser.', 'err');
+    });
+  }, LOAD_TIMEOUT_MS);
+
+  function flushAll() { boxes.forEach(function (box) { if (box.timer) save(box); }); }
+
+  boxes.forEach(function (box) {
+    box.picks.forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (mode === 'readonly') return;
+        setPick(box, b.getAttribute('aria-pressed') === 'true' ? null : pickValue(b));
+        changed(box, true);
+      });
+    });
+    if (box.clear) {
+      box.clear.addEventListener('click', function () {
+        if (mode === 'readonly') return;
+        setPick(box, null);
+        if (box.picks[0]) box.picks[0].focus();
+        changed(box, true);
+      });
+    }
+    box.text.addEventListener('input', function () { fit(box); if (mode !== 'readonly') changed(box, false); });
+    box.text.addEventListener('blur', function () { if (box.timer) save(box); });
+    box.retry.addEventListener('click', function () {
+      box.text.focus();
+      save(box);
+    });
+  });
+  window.addEventListener('resize', function () { boxes.forEach(fit); });
+  window.addEventListener('pagehide', flushAll);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flushAll(); });
+  window.addEventListener('online', function () {
+    if (mode !== 'live') return;
+    boxes.forEach(function (box) { if (box.failed && box.dirty && !box.saving) save(box); });
+  });
+
+  // The store arrives later, never during this first run; the boxes work without it.
+  var claudeApi = window.claude;
+  if (!claudeApi || typeof claudeApi.use !== 'function') { goOff(OFF_MESSAGE); return; }
+  function use(name) {
+    try { return Promise.resolve(claudeApi.use(name)).catch(function () { return null; }); }
+    catch (e) { return Promise.resolve(null); }
+  }
+  Promise.all([
+    use('db'),
+    use('user').then(function (user) { return user ? user.can('data.write') : null; }).catch(function () { return null; })
+  ]).then(function (got) {
+    db = got[0];
+    if (!db) { goOff(OFF_MESSAGE); return; }
+    if (got[1] === false) setReadOnly('View only: you can read these answers but not change them.');
+    else mode = 'live';
+    try {
+      db.collection(COLLECTION).onSnapshot(onAnswers, onAnswersError);
+    } catch (e) {
+      onAnswersError({ code: 'error' });
+    }
+    if (mode === 'live') boxes.forEach(function (box) { if (box.dirty) save(box); });
+  });
+})();
+</script>
+
+</body></html>

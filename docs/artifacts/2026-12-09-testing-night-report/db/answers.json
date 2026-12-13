@@ -1,0 +1,74 @@
+[
+  {
+    "id": "n-deleted-used",
+    "data": {
+      "at": "2026-12-10T07:39:59.485Z",
+      "note": "Hmm. If that will be easy to recover, then maybe yes. \n\nDo we have a way to notify user about syncs? I'd say we need to create a sync history page that will have local conflicts (or lack of them) listed. Such scenarios as \"something was deleted and then recovered\" will go on this page – and we'll add a small red dot as in \"you've got unread messages\"",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-early-salary",
+    "data": {
+      "at": "2026-12-10T07:51:01.319Z",
+      "note": "I get the general idea – I need an example to be sure. Can be in chat, not in artifact.\n\nBut that is related to manual restarts only, right? I'd say that new limits must apply on the 5-day period from 20th to 25th, and from 25th onwards too. That's going to be a weird 5-day period, but that's what user has selected. ",
+      "pick": "more"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-exchange",
+    "data": {
+      "at": "2026-12-10T07:43:19.788Z",
+      "note": "I don't have AMD accounts in Revolut. We'll decide it later, once it appears – if it ever appears.\nStill, don't go overly heuristic in determining exchanges. Sometimes it's better for the user to figure out what has happened with their money.",
+      "pick": "C"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-first-sync",
+    "data": {
+      "at": "2026-12-10T07:37:21.481Z",
+      "note": "That's impossible on two reasons:\n- independently created entries are highly unlikely to have uuids collided.\n- normal operation of the app is that all devices start empty – or with a couple of transaction – and connect to the existing repo. If it is a new repo, there's just one device that is initializing it. ",
+      "pick": "B"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-go-fixes",
+    "data": {
+      "at": "2026-12-10T07:48:13.360Z",
+      "note": "",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-go-phase3",
+    "data": {
+      "at": "2026-12-10T07:49:35.374Z",
+      "note": "No idea, I just needs tests there. :D\n\nGo as you see fit.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-pending-moment",
+    "data": {
+      "at": "2026-12-10T07:40:55.161Z",
+      "note": "Haven't thought about that. Let's look in ±60s for now, yeah.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "n-spread-edit",
+    "data": {
+      "at": "2026-12-10T07:46:27.815Z",
+      "note": "Hmm, that's unlikely to happen. But if it does, it'd be good to revert the budgets to the previous rules.\n\nStill, a rare case. Worth a warning on the user side. But before doing it, tell me what's the database implementation will look like. Maybe it isn't worth the hassle, and we can just keep the budgets in a slightly damaged state.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  }
+]

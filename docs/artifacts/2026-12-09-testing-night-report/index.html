@@ -1,0 +1,373 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Testing night report</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column; a coverage table with inline bars, then calls with answer boxes, then the fix list. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --warn: #9a5b00; --warn-soft: #fff3df;
+  --s-tested: #1b64be; --s-partly: #338ced; --s-untested: #84b9f3; --s-app: #f47230;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516;
+  --s-tested: #9dc8f7; --s-partly: #338ced; --s-untested: #1757ac; --s-app: #e76624; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516;
+  --s-tested: #9dc8f7; --s-partly: #338ced; --s-untested: #1757ac; --s-app: #e76624; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 820px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 6px; }
+h2 { font-size: 19px; margin: 36px 0 8px; }
+h3 { font-size: 16px; margin: 0; }
+p { margin: 0 0 10px; }
+ul { margin: 0 0 10px; padding-left: 20px; }
+li { margin: 3px 0; }
+.lead, .muted { color: var(--muted); }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 12px 0; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+td.bar { width: 34%; min-width: 140px; }
+.stack { display: flex; gap: 2px; height: 12px; }
+.stack span { display: block; height: 100%; }
+.stack span:first-child { border-radius: 3px 0 0 3px; }
+.stack span:last-child { border-radius: 0 3px 3px 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+tr.total td { font-weight: 600; border-bottom: none; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
+.ids { font-size: 12.5px; color: var(--muted); }
+.row { display: grid; grid-template-columns: 8.5em 1fr; gap: 4px 14px; margin: 6px 0; }
+.row > b { font-weight: 600; font-size: 12.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } td.bar { min-width: 100px; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { margin-top: 4px; accent-color: var(--accent); }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.opt .rec { color: var(--ok); font-weight: 600; font-size: 12.5px; margin-left: 6px; }
+.opt small { display: block; color: var(--muted); }
+textarea { width: 100%; box-sizing: border-box; min-height: 54px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); } .saved.err { color: var(--warn); }
+.status { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 0; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 4px; padding: 0 6px; margin-right: 6px; border: 1px solid var(--line); color: var(--muted); }
+code { font-size: 0.92em; }
+a { color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+
+<div class="wrap">
+  <h1>Testing night report</h1>
+  <p class="lead">9 to 10 December. What was done while you were away, what it found, and eight answers I need from you: six calls and two go/no-go questions. Answers save by themselves; an unanswered call stays as the app does it now.</p>
+  <div class="status"><span class="pill" id="progress">0 of 8 answered</span><span class="pill" id="conn">Connecting…</span></div>
+
+  <h2>What happened</h2>
+  <div class="box">
+    <ul>
+      <li>The story catalogue is in <code>main</code> (<code>docs/stories/</code>, merge f60cb5c, gate green): 210 stories and 1,408 rules in 16 areas, each rule with an example and the record it comes from. About 450 rules were checked against their records by fresh agents, and rules two areas stated twice were kept once.</li>
+      <li>Every rule was compared with today's tests and code (<code>docs/stories/coverage/</code>, merge f2abfa1, gate green). The results and the fixes found are below; the fix list is also in TASKS.md, "Testing".</li>
+      <li>The whole unit suite was run with the machine set to five different zones.</li>
+      <li>Your first calls page is still open: <a href="https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U">Catalogue calls, 9 Dec</a> (time zones and four departures from your answers).</li>
+    </ul>
+  </div>
+
+  <h2>How much the tests protect today</h2>
+  <p class="muted">Per area, how many rules a test checks. "Answered by the app" are rules the records left open and the code settles; counts are from before the open points below were sorted. Read "tested" as an upper bound. A second, independent pass read the test bodies behind 191 sampled "tested" rows: 174 held and 17 were downgraded to partly (included below). At that rate the rows not sampled suggest nearer 890 tested, about 63 %, rather than the 962 shown.</p>
+  <div class="legend">
+    <span><i style="background:var(--s-tested)"></i>Tested</span>
+    <span><i style="background:var(--s-partly)"></i>Partly</span>
+    <span><i style="background:var(--s-untested)"></i>Untested</span>
+    <span><i style="background:var(--s-app)"></i>Answered by the app</span>
+  </div>
+  <div class="box tablewrap">
+    <table id="cov">
+      <thead><tr><th>Area</th><th>Rules</th><th>Tested</th><th>Partly</th><th>Untested</th><th>Code differs</th><th>Defects</th><th class="bar"></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p class="muted">The weakest areas are the app shell (APP: navigation, startup, offline) and time zones, where most rules are tested only within one zone. Logic-heavy areas (budgets, periods, the import's matching) are well covered.</p>
+
+  <h2>Time zones, your question</h2>
+  <div class="box">
+    <ul>
+      <li><b>Typed at the till, in Tbilisi:</b> right everywhere: the list, budgets, the exchange rate, journey dates, every device. That is what the records decide and what the code does as read; no test covers it yet (see the last point).</li>
+      <li><b>Typed later on a phone set to Berlin</b>, <b>imported with no journey covering the trip</b>, and <b>"today" being the device's date</b> are the three places it does not hold; they are calls on the first page.</li>
+      <li><b>Overrides:</b> budgets count a transaction on its "Accounted for another day" day by default. By design the override is ignored for the exchange rate, in one account's statement, for "Up to today" balances and for the start of a payday month.</li>
+      <li><b>The tests:</b> run under Tbilisi, New York, Kiritimati (UTC+14) and UTC, the suite showed no app bug. Five tests fail on a machine outside Berlin because they assume Berlin; nothing pins the zone for the suite. Ten cross-zone cases have no test at all, among them a new entry made outside Berlin, an import landing on the next day, and a transaction synced between devices in different zones.</li>
+    </ul>
+  </div>
+
+  <h2>Calls for you</h2>
+  <p class="muted">Each of these changes what the app counts or keeps, the records do not settle it, and a wrong guess costs data or money.</p>
+  <div id="calls"></div>
+
+  <h2>Fixes found</h2>
+  <p class="muted">Places where the code does something other than what was decided, plus open points I decided myself ("my call"; tell me if you disagree). Each names its rule; its coverage file gives the code location. Nothing is changed in the app yet: see the go/no-go question below the list.</p>
+  <div class="box">
+    <h3>Data</h3>
+    <ul>
+      <li>STAGE-06.9: an edit kept on a staged pending line is still dropped when its completed line replaces it. Today's follow-up only warns.</li>
+      <li>ACCT-04.2: an account with corrections but no transactions can have its currency changed by the store; only the dialog's read-only field stops it.</li>
+      <li>SYNC-02.4 and SYNC-12.6 (known): duplicate device names are not refused; Supabase and S3 can overwrite the winner of a race.</li>
+      <li><span class="tag">my call</span>STAGE-16.10: offer the Undo beside a failed Import's error when some batches were already written.</li>
+    </ul>
+    <h3>Numbers</h3>
+    <ul>
+      <li>MATCH-14.5: archived categories and merchants still drive the import's guesses.</li>
+      <li><span class="tag">my call</span>GAUGE-02.7: switching a category's income flag rewrites closed budget periods unasked; it will list them and offer to keep history, as merges do (your "rewrite history" rule).</li>
+      <li><span class="tag">my call</span>TXLIST-07.8: a split's category chip shows the sum of its parts in the picked category, like the day header.</li>
+      <li><span class="tag">my call</span>PILE-07.4: a move larger than the giving side holds gets a warning (still allowed).</li>
+      <li>Minor: GAUGE-12.1 and GAUGE-17.3 (a group total for budgets with no named period; a missing rate shrinks a limit suggestion's sample).</li>
+    </ul>
+    <h3>Flow</h3>
+    <ul>
+      <li>APP-02.2: an unknown address shows an empty page.</li>
+      <li>SYNC-03.2: "one sync at a time" holds only within one browser tab.</li>
+      <li>SYNC-01.11: with browser storage blocked on a first visit, the Settings page does not render.</li>
+      <li>SYNC-02.2: an emptied device name becomes a new random name after a reload.</li>
+      <li>TXLIST-17.4: rows a sync brings in do not appear on an open Transactions page until it reloads.</li>
+      <li>TZ-04.7: the Journeys tab's "current journey" bar does not move at midnight.</li>
+      <li>RATES-08.4: the Transactions list never retries a failed rate download while open; the Accounts page does when the connection returns.</li>
+      <li><span class="tag">my call</span>TXN-13.8: two deletes within ten seconds keep both Undos (today the first is lost).</li>
+      <li><span class="tag">my call</span>PILE-08.10: no Spread on a budget with no later period (today Save fails with an error).</li>
+      <li><span class="tag">my call</span>STMT-05.8: a PDF or savings row missing only an optional field is named as unreadable while the rest is read, as you chose for CSV; an unreadable amount still refuses the file.</li>
+      <li><span class="tag">my call</span>MATCH-14.11: a merchant with "Match imported lines automatically" off is no longer guessed from earlier lines.</li>
+      <li><span class="tag">my call</span>SYNC-01.13, SYNC-10.3/10.4, SYNC-06.8: the unmasked-lines note under every provider; the sync summary says when a sync ran without its memory or the remote went back in history, and which edit lost a conflict.</li>
+    </ul>
+    <h3>Kept as the app does it (my call)</h3>
+    <p class="muted">Imported lines get no place yet; changing an edited row's account to another currency asks for the amount again; an archived budget's pile and archived accounts in "Show by currency" stay as they are; two banks with the same rate: newest date, then provider order; removing a name an import rule matches is not blocked.</p>
+    <p class="muted">Left open, rare: importing the same file again under a different zone, with none of its lines recorded yet, can bring its lines in twice (STMT-06.13). It stays marked as a gap; I will bring it as a call if it ever happens.</p>
+    <h3>Test setup</h3>
+    <p class="muted">Pin the suite to Berlin time, let the five zone tests choose their "other" zone per run, and add a run of the zone-sensitive tests under several zones.</p>
+  </div>
+
+  <h2>What next</h2>
+  <div id="next"></div>
+
+  <p class="muted" style="margin-top:28px">Where everything is: the goal and the log in <code>docs/plans/2026-12-09-testing-design.md</code>; the catalogue in <code>docs/stories/</code>; coverage in <code>docs/stories/coverage/</code>; the fix list in TASKS.md, "Testing".</p>
+</div>
+
+<script>
+const COV = [
+  ["ACCT", "Accounts, corrections", 90, 61, 15, 7, 1, 6, 0],
+  ["TXLIST", "Transactions list", 113, 88, 7, 6, 0, 11, 1],
+  ["TXN", "Transaction dialog", 125, 89, 25, 3, 1, 7, 0],
+  ["TAGS", "Tags", 108, 78, 18, 6, 2, 4, 0],
+  ["PERIOD", "Budget periods", 84, 65, 11, 5, 0, 3, 0],
+  ["BUDGET", "Budgets", 93, 70, 15, 6, 1, 1, 0],
+  ["GAUGE", "Budget gauges", 141, 108, 23, 6, 0, 4, 0],
+  ["PILE", "Budget piles", 66, 48, 10, 3, 0, 5, 0],
+  ["STMT", "Import: statements", 83, 55, 21, 1, 0, 6, 0],
+  ["MATCH", "Import: matching", 99, 66, 18, 8, 1, 6, 0],
+  ["STAGE", "Import: review", 138, 101, 23, 8, 2, 3, 1],
+  ["SYNC", "Sync", 80, 44, 21, 1, 1, 11, 2],
+  ["CONF", "Settings", 27, 15, 11, 0, 1, 0, 0],
+  ["RATES", "Currencies and rates", 43, 28, 7, 2, 0, 5, 1],
+  ["APP", "The app as a whole", 38, 5, 14, 6, 2, 9, 2],
+  ["TZ", "Time zones", 80, 41, 28, 4, 1, 6, 0]
+];
+(function renderCov() {
+  const tb = document.querySelector("#cov tbody");
+  const tot = [0, 0, 0, 0, 0, 0, 0];
+  const row = (label, title, n, t, p, u, d, a, k, isTotal) => {
+    const pct = x => (100 * x / n).toFixed(2) + "%";
+    const tr = document.createElement("tr");
+    if (isTotal) tr.className = "total";
+    tr.innerHTML = `<td title="${title}">${label}</td><td>${n}</td><td>${t} <span class="muted">(${Math.round(100 * t / n)}%)</span></td><td>${p}</td><td>${u}</td><td>${d}</td><td>${k}</td>
+      <td class="bar"><div class="stack" role="img" aria-label="${label}: ${t} tested, ${p} partly, ${u} untested, ${a} answered by the app">
+        <span style="width:${pct(t)};background:var(--s-tested)" title="Tested: ${t}"></span>
+        <span style="width:${pct(p)};background:var(--s-partly)" title="Partly: ${p}"></span>
+        <span style="width:${pct(u + d + k)};background:var(--s-untested)" title="Untested, differs or defect: ${u + d + k}"></span>
+        <span style="width:${pct(a)};background:var(--s-app)" title="Answered by the app: ${a}"></span>
+      </div></td>`;
+    tb.appendChild(tr);
+  };
+  for (const r of COV) { row(...r, false); for (let i = 0; i < 7; i++) tot[i] += r[2 + i]; }
+  row("All areas", "All areas", ...tot, true);
+})();
+
+const CALLS = [
+  { id: "n-first-sync", host: "calls", ids: "SYNC-03.7",
+    title: "The first sync of a device that already holds its own data",
+    now: "The device merges with the remote: rows of both sides are kept, and rows with the same id but different content are reported as conflicts. Nothing asks first.",
+    example: "The laptop holds 300 transactions typed on its own; you point it at the repository the phone filled with 500. The laptop ends with 800. Purchases typed on both devices stay twice.",
+    cost: "Data: once uploaded, a wrong merge is hard to undo.",
+    options: [
+      { v: "A", label: "Keep merging, but ask once before the first merge when both sides hold data (\"This device has 300 transactions, the remote 500: merge them?\")", rec: true, note: "Small." },
+      { v: "B", label: "Keep it as is: merge without asking" },
+      { v: "C", label: "The remote replaces the device's data", note: "The device's own rows are dropped." }
+    ] },
+  { id: "n-deleted-used", host: "calls", ids: "ACCT-11.6, TAGS-07.7 (your \"3 — no\" of 28 Oct)",
+    title: "Something deleted on one device but used offline on another",
+    now: "If one device deletes an account, merchant, place or journey while another, offline, records transactions with it, after the sync the transactions point at something deleted. An account's money is then in no total, and a merchant or place silently disappears from the rows. Only categories are brought back today. On 28 Oct you answered \"no\" to a repair for accounts, about its cost.",
+    example: "The laptop deletes the unused \"Cash AMD\"; the phone, offline, records two cash expenses of 3,000 AMD on it. After syncing, the 6,000 AMD is in no account's total, and the account cannot be opened to fix it.",
+    cost: "Numbers: money silently missing from totals; links lost on rows.",
+    options: [
+      { v: "A", label: "Bring back anything deleted that a live transaction still uses, as categories are today", rec: true, note: "Small to medium; the repair already exists for categories." },
+      { v: "B", label: "Keep it as is (your earlier \"no\")" },
+      { v: "C", label: "Leave them deleted, but show such rows under a \"deleted account\" group" }
+    ] },
+  { id: "n-pending-moment", host: "calls", ids: "MATCH-12.14",
+    title: "A pending payment whose start time changes before it completes",
+    now: "A completed bank line finds its earlier pending line only when the start time matches to the second. If the bank changes the start time, the import makes a second transaction beside the pending one. No statement so far has shown this.",
+    example: "Pending −38.00 € started at 07:55:12; the completed line says 07:55:40, −38.00 €. You end up with two −38.00 € expenses.",
+    cost: "Numbers: a doubled expense, if the bank ever does this.",
+    options: [
+      { v: "A", label: "Also propose the pending line when account and amount match within about two minutes, as a proposal you tick", rec: true, note: "Small." },
+      { v: "B", label: "Keep exact-second matching only" }
+    ] },
+  { id: "n-exchange", host: "calls", ids: "MATCH-07.9",
+    title: "Currency exchanges within Revolut",
+    now: "An exchange is imported as an ordinary expense on the EUR side and an ordinary income on the other currency's side, each waiting for a category. No statement so far had one.",
+    example: "Before a trip you exchange 100.00 € into 40,000 AMD: spending and earnings both grow by about 100 € unless you fix the two rows by hand.",
+    cost: "Numbers: spending and earnings both overstated.",
+    options: [
+      { v: "A", label: "Treat the two sides as a transfer between your EUR and AMD accounts, like your other own transfers", rec: true, note: "Medium; best built against a real exchange line." },
+      { v: "B", label: "Keep expense plus income" },
+      { v: "C", label: "Decide when the first real exchange line shows up" }
+    ] },
+  { id: "n-spread-edit", host: "calls", ids: "PILE-08.9",
+    title: "A spread purchase that is later edited or deleted",
+    now: "When you spread a purchase over later periods, its moves are written once. Editing or deleting the purchase afterwards leaves the moves as they were.",
+    example: "A 500.00 € IKEA purchase is spread as two 150.00 € moves into the next two months. You return it and delete the purchase: the two moves stay and keep shifting 300.00 € between months.",
+    cost: "Numbers: what a budget has available is off by the old purchase's size.",
+    options: [
+      { v: "A", label: "Deleting the purchase deletes its spread moves; changing its amount warns that the spread no longer fits and offers to redo it", rec: true, note: "Small to medium." },
+      { v: "B", label: "Keep it as is" },
+      { v: "C", label: "The moves always follow the purchase, rescaled without asking" }
+    ] },
+  { id: "n-early-salary", host: "calls", ids: "PERIOD-13.5 (TASKS leaves it to the design owner)",
+    title: "A restart soon after an early salary moves what was saved for the payday",
+    now: "When the salary comes early, the new month starts on the salary's day. If you then restart the whole period, a change you had saved for the payday (for example a new limit \"from the next period\") is applied from the restart instead, so days that already passed go back to the old value.",
+    example: "Payday 25 Nov; the salary arrives on Fri 20 Nov, so the month starts on the 20th. A new limit \"from the next period\" was saved for 25 Nov. On Thu 26 Nov you restart the whole period: 20 to 25 Nov go back to the old limit.",
+    cost: "Numbers: limits of days already past change.",
+    options: [
+      { v: "A", label: "Keep what was saved for the payday on the payday, so no past day changes", rec: true, note: "Small to medium." },
+      { v: "B", label: "Keep it as is" }
+    ] },
+  { id: "n-go-fixes", host: "next", ids: "TASKS.md \"Testing\"",
+    title: "Start on the fixes found tonight?",
+    now: "The list above is recorded in TASKS.md. Each fix would be built test first: a test naming the rule fails, then the fix makes it pass. The import ones would wait until the import session is idle, so the two don't collide.",
+    example: "APP-02.2: a test opens an unknown address and expects a way back; it fails today; a catch-all route makes it pass.",
+    cost: "Nothing is lost by waiting; the defects stay as they are.",
+    options: [
+      { v: "A", label: "Yes, all of them, in parallel worktrees, merged through the gate", rec: true },
+      { v: "B", label: "Only the data and numbers ones first" },
+      { v: "C", label: "Not yet" }
+    ] },
+  { id: "n-go-phase3", host: "next", ids: "testing design §5, phases 3 to 7",
+    title: "How tests get written from now on",
+    now: "Tests don't name the rules they check, so nothing shows which rules are protected, and a test can be changed quietly until it passes.",
+    example: "Proposal: tests name their rule (\"ACCT-04.2 refuses a currency change while corrections exist\"); a script lists untested rules; new journey tests drive a page over a real database step by step; a gate step asks for a Behaviour-change line in the merge commit when a named test's expectation changes; a few real-browser runs at phone and PC width with screenshots; the suite pinned to Berlin plus a run under other zones.",
+    cost: "Choosing the wrong structure means renaming tests later; cheap now, costly once hundreds follow it.",
+    options: [
+      { v: "A", label: "Go as proposed, starting with accounts and time zones", rec: true },
+      { v: "B", label: "Go, but only rule names in tests and the list of untested rules first" },
+      { v: "C", label: "Discuss it first" }
+    ] }
+];
+const MORE = { v: "more", label: "I need more context", note: "Say what is unclear in the note." };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};
+let db = null;
+
+function renderCalls() {
+  for (const host of ["calls", "next"]) {
+    document.getElementById(host).innerHTML = CALLS.filter(c => c.host === host).map(c => `
+      <article class="box card" id="${c.id}">
+        <header><h3>${esc(c.title)}</h3><span class="ids">${esc(c.ids)}</span></header>
+        <div class="row"><b>Now</b><div>${esc(c.now)}</div></div>
+        <div class="row"><b>Example</b><div>${esc(c.example)}</div></div>
+        <div class="row"><b>Wrong guess</b><div>${esc(c.cost)}</div></div>
+        <div class="answer">
+          ${[...c.options, MORE].map(o => `
+            <label class="opt" data-call="${c.id}" data-v="${o.v}">
+              <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${o.v}" value="${o.v}">
+              <span>${esc(o.label)}${o.rec ? '<span class="rec">Recommended</span>' : ""}${o.note ? `<small>${esc(o.note)}</small>` : ""}</span>
+            </label>`).join("")}
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`).join("");
+  }
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 700);
+  }));
+}
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const answered = CALLS.filter(c => state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${answered} of ${CALLS.length} answered`;
+}
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (el) { el.textContent = text; el.className = "saved" + (cls ? " " + cls : ""); }
+}
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+renderCalls();
+CALLS.forEach(c => paint(c.id));
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+  if (!db) { clearTimeout(timer); conn.textContent = "Answers cannot be saved here"; conn.classList.add("warn"); return; }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      if (!CALLS.some(c => c.id === d.id)) continue;
+      const v = d.data();
+      state[d.id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(d.id);
+    }
+  }, () => { clearTimeout(timer); conn.textContent = "Could not read saved answers"; conn.classList.add("warn"); });
+})();
+</script>
+
+</body></html>

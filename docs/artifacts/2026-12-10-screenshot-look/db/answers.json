@@ -1,0 +1,12 @@
+[
+  {
+    "id": "look-e2e-baselines",
+    "data": {
+      "id": "look-e2e-baselines",
+      "note": "Looks almost ok.\n\nThe only thing that is off to me – is the \"correct button\" icon and spacing. I can see that it is \"correct\" on PC, but on the phone – it's just three circles, and these two buttons take too much screen space within a row, that the balance is moved to the center of the screen.\n\nI guess we need to choose a different icon for this button. Also, we need to play with css scripts to utilize screenspace on a phone more efficiently, but not too cramped.",
+      "pick": "Look right",
+      "updatedAt": "2026-12-10T13:34:42.619Z"
+    },
+    "updatedAt": "2026-12-10T13:34:42.619Z"
+  }
+]

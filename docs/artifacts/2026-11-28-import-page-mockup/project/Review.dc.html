@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import: review</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+</style>
+</helmet>
+<div class="mt app" style="width: 100%; min-height: 1500px">
+  <nav class="side" aria-label="Main">
+    <div class="logo">MT</div>
+    <a class="ic" href="#" aria-label="Transactions"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></a>
+    <a class="ic" href="#" aria-label="Budgets"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-9-9v9z"></path></svg></a>
+    <a class="ic" href="#" aria-label="Accounts"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M16 12h2M3 9h15V6"></path></svg></a>
+    <a class="ic" href="#" aria-label="Tags"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="8" cy="8" r="1.5"></circle></svg></a>
+    <a class="ic on" href="#" aria-label="Import" aria-current="page"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5"></path><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path></svg></a>
+    <div class="grow"></div>
+    <a class="ic" href="#" aria-label="Settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg></a>
+  </nav>
+  <main class="main">
+    <div class="wrap">
+      <div class="head">
+        <h1 class="h1">Import</h1>
+        <span class="muted small">Revolut CSV + PDF · 1–28 Nov · 143 lines</span>
+        <div class="grow"></div>
+        <button class="btn text sm" type="button">Add files</button>
+        <button class="btn text sm" type="button">Discard</button>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center">
+        <div class="seg" role="group" aria-label="Show">
+          <button class="o on" type="button">All 143</button>
+          <button class="o" type="button">Wait for you 6</button>
+          <button class="o" type="button">New 38</button>
+          <button class="o" type="button">Transfer pairs 3</button>
+          <button class="o" type="button">Completes a pending one 1</button>
+          <button class="o" type="button">Joins your row 88</button>
+          <button class="o" type="button">Seen before 6</button>
+          <button class="o" type="button">Dropped 1</button>
+        </div>
+        <div class="grow"></div>
+        <span class="muted xs">Click a line to edit it · Shift-click a box to select a range</span>
+      </div>
+
+      <!-- Waits for you -->
+      <div class="ghead" style="margin-top: 10px">
+        <input class="cb" type="checkbox" aria-label="Select all lines that wait for you" style="margin: 0">
+        <span class="badge b-wait"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3 2 21h20z"></path><path d="M12 10v5M12 18h.01"></path></svg>Wait for you · 6</span>
+        <span class="muted xs">Not imported unless you tick them, even by "Import all as is"</span>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select Yerevan City, 3 Nov">
+        <div class="time">Tue, Nov 3<br>13:04</div>
+        <div class="ico" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Yerevan City</div>
+          <div class="sub">Revolut EUR · your row of 13:04</div>
+          <div class="why">Same payment (8,000 ֏ at 13:04), but the euro side differs: yours −18.30 € from the day's rate, the bank's −18.62 €.</div>
+          <div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn sm" type="button">Decide</button><span class="muted xs" style="align-self: center">If ticked: joins your row and keeps your −18.30 €</span></div>
+        </div>
+        <div class="amt">−18.62 €<div class="s">paid 8,000 ֏</div></div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select Uber, 7 Nov">
+        <div class="time">Sat, Nov 7<br>18:30</div>
+        <div class="ico" style="background: #3b82f6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Uber</div>
+          <div class="sub">Revolut EUR</div>
+          <div class="why">Two of your rows fit: Uber −7.90 € at 18:30 and Uber −7.90 € at 18:31.</div>
+          <div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn sm" type="button">Decide</button><span class="muted xs" style="align-self: center">If ticked: joins the nearer one, 18:30</span></div>
+        </div>
+        <div class="amt">−7.90 €</div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select Lidl, 9 Nov">
+        <div class="time">Mon, Nov 9<br>09:12</div>
+        <div class="ico" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Lidl</div>
+          <div class="sub">Revolut EUR</div>
+          <div class="why">Your row Lidl −12.40 € on this day is at 19:40, ten hours later.</div>
+          <div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn sm" type="button">Decide</button><span class="muted xs" style="align-self: center">If ticked: comes in as a new transaction</span></div>
+        </div>
+        <div class="amt">−12.40 €</div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select Stadtwerke, 10 Nov">
+        <div class="time">Tue, Nov 10<br><span class="xs">date only</span></div>
+        <div class="ico" style="background: #f59e0b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Stadtwerke</div>
+          <div class="sub">Revolut EUR · direct debit (the bank writes 01:00 for every direct debit)</div>
+          <div class="why">Nothing on 10 Nov; your row Stadtwerke −63.00 € is on 9 Nov, one day earlier.</div>
+          <div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn sm" type="button">Decide</button><span class="muted xs" style="align-self: center">If ticked: joins your row of 9 Nov</span></div>
+        </div>
+        <div class="amt">−63.00 €</div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select transfer to idbank card, 12 Nov">
+        <div class="time">Thu, Nov 12<br>20:02</div>
+        <div class="ico" style="background: #64748b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h14l-3-3M20 16H6l3 3"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">To card *0000 (idbank)</div>
+          <div class="sub">Revolut EUR</div>
+          <div class="why">Looks like your transfer of 13 Nov into idbank AMD (+77,600 ֏). The same money, or someone else's?</div>
+          <div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn sm" type="button">Decide</button><span class="muted xs" style="align-self: center">If ticked: becomes the other side of that transfer</span></div>
+        </div>
+        <div class="amt">−200.00 €</div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" disabled aria-label="Select pocket withdrawal, 15 Nov (pick a pocket first)">
+        <div class="time">Sun, Nov 15<br>11:20</div>
+        <div class="ico" style="background: #64748b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h14l-3-3M20 16H6l3 3"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">RevPayment supporting withdrawal</div>
+          <div class="sub">Deposit → Revolut EUR · paid a Revolut Pay purchase from a pocket</div>
+          <div class="why">Names no pocket: Rainy day or Holiday?</div>
+          <div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn sm" type="button">Rainy day</button><button class="btn sm" type="button">Holiday</button><span class="muted xs" style="align-self: center">The box unlocks once a pocket is picked</span></div>
+        </div>
+        <div class="amt">−24.99 €</div>
+      </div>
+
+      <!-- New -->
+      <div class="ghead" style="margin-top: 14px">
+        <input class="cb" type="checkbox" aria-label="Select all new lines" style="margin: 0">
+        <span class="badge b-new">New · 38</span>
+        <span class="muted xs">Faint values are guesses; hover one to see where it came from</span>
+      </div>
+
+      <div class="row sel">
+        <input class="cb" type="checkbox" checked aria-label="Select REWE.de, 1 Nov">
+        <div class="time">Sun, Nov 1<br>10:05</div>
+        <div class="ico faint" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab guess" title="Merchant from 12 earlier REWE.de lines">Rewe</div>
+          <div class="sub">REWE.de · Revolut EUR</div>
+          <div class="chips"><button class="btn chipbtn guess" type="button" title="From 12 earlier REWE.de lines" aria-label="Category Food › Groceries, guessed: change">Food › Groceries</button></div>
+        </div>
+        <div class="amt">−31.20 €</div>
+      </div>
+
+      <div class="row sel">
+        <input class="cb" type="checkbox" checked aria-label="Select nahkauf, 1 Nov">
+        <div class="time">Sun, Nov 1<br>16:40</div>
+        <div class="ico" style="background: #cbd5e1"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">nahkauf</div>
+          <div class="sub">Revolut EUR · no merchant: nothing known by this name</div>
+          <div class="chips"><button class="btn chipbtn guess" type="button" title="No guess: the fallback category" aria-label="Category To sort, fallback: change">To sort</button><button class="btn chipbtn" type="button">+ Create merchant "nahkauf"</button></div>
+        </div>
+        <div class="amt">−11.99 €</div>
+      </div>
+
+      <div class="row sel">
+        <input class="cb" type="checkbox" checked aria-label="Select Yerevan City, 7 Nov">
+        <div class="time">Sat, Nov 7<br>12:10</div>
+        <div class="ico faint" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab guess" title="Merchant from 4 earlier Yerevan City lines">Yerevan City</div>
+          <div class="sub">Revolut EUR · weekend fee 0.15 € as its own category part</div>
+          <div class="chips"><button class="btn chipbtn guess" type="button" title="From 4 earlier Yerevan City lines">Food › Groceries 14.78 €</button><span class="chip">Bank fees 0.15 €</span></div>
+        </div>
+        <div class="amt">−14.93 €<div class="s">paid 5,800 ֏</div></div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select interest, Rainy day, 8 Nov">
+        <div class="time">Sun, Nov 8<br>04:11</div>
+        <div class="ico" style="background: #22c55e"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Net interest</div>
+          <div class="sub">Rainy day · one line of the daily interest</div>
+          <div class="chips"><span class="chip">Interest +0.14 €</span><span class="chip">Taxes −0.04 €</span></div>
+        </div>
+        <div class="amt" style="color: #047857">+0.10 €</div>
+      </div>
+
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select cash withdrawal, 9 Nov">
+        <div class="time">Mon, Nov 9<br>18:08</div>
+        <div class="ico" style="background: #64748b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h14l-3-3M20 16H6l3 3"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Cash withdrawal</div>
+          <div class="sub">Revolut EUR → <span class="guess" title="Your rule: ATM lines in EUR go to Cash EUR">Cash EUR</span> · Commerzbank ATM</div>
+          <div class="chips"><span class="chip" title="Your rule for ATM lines">Cash withdrawal</span></div>
+        </div>
+        <div class="amt">−70.00 €</div>
+      </div>
+
+
+      <div style="padding: 10px 0 0 36px"><button class="btn text sm" type="button">Show all 38 new lines</button></div>
+
+      <!-- Transfer pairs -->
+      <div class="ghead" style="margin-top: 14px">
+        <input class="cb" type="checkbox" checked aria-label="Select all transfer pairs" style="margin: 0">
+        <span class="badge b-new">Transfer pairs · 3</span>
+        <span class="muted xs">Two lines of one move between your own accounts, made into one transfer</span>
+      </div>
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select move to Rainy day, 11 Nov">
+        <div class="time">Wed, Nov 11<br>21:04</div>
+        <div class="ico" style="background: #64748b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h14l-3-3M20 16H6l3 3"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">To EUR Rainy day</div>
+          <div class="sub">Revolut EUR → Rainy day · the Current line and the Deposit line, same second</div>
+          <div class="chips"><button class="btn chipbtn guess" type="button" title="From 9 earlier moves into this pocket">Savings</button></div>
+        </div>
+        <div class="amt">200.00 €</div>
+      </div>
+
+
+      <!-- Pending update -->
+      <div class="ghead" style="margin-top: 14px">
+        <input class="cb" type="checkbox" checked aria-label="Select all pending updates" style="margin: 0">
+        <span class="badge b-pend">Completes a pending one · 1</span>
+        <span class="muted xs">Rows an earlier import brought in while still pending</span>
+      </div>
+      <div class="row sel">
+        <input class="cb" type="checkbox" checked aria-label="Select Uber pending update, 28 Oct">
+        <div class="time">Wed, Oct 28<br>18:30</div>
+        <div class="ico" style="background: #3b82f6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0">
+          <div class="lab">Uber</div>
+          <div class="sub">Revolut EUR · Transport › Taxi</div>
+          <div class="why violet">Pending at the last import (−7.90 €), completed now at −8.10 €. Your saved row gets the final amount; you have not edited it since.</div>
+        </div>
+        <div class="amt">−8.10 €<div class="s">was −7.90 €</div></div>
+      </div>
+
+      <!-- Folded groups -->
+      <div class="ghead" style="margin-top: 14px">
+        <input class="cb" type="checkbox" checked aria-label="Select all lines that join your rows" style="margin: 0">
+        <span class="badge b-join">Joins your row · 88</span>
+        <span class="muted xs grow">Same account, amount and minute as a row you typed. Each adds the bank's text to your row; nothing of yours changes.</span>
+        <button class="btn text sm" type="button" aria-expanded="false" aria-label="Unfold Joins your row">Unfold <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg></button>
+      </div>
+      <div class="ghead">
+        <input class="cb" type="checkbox" aria-label="Select all lines seen before" style="margin: 0">
+        <span class="badge b-seen">Seen before · 6</span>
+        <span class="muted xs grow">4 imported from earlier files, 2 skipped by you; unfold to tick a skipped one after all</span>
+        <button class="btn text sm" type="button" aria-expanded="false" aria-label="Unfold Seen before">Unfold <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg></button>
+      </div>
+      <div class="ghead">
+        <span style="width: 18px"></span>
+        <span class="badge b-seen">Dropped · 1</span>
+        <span class="muted xs grow">A card payment the bank reverted; shown for reference, never imported</span>
+        <button class="btn text sm" type="button" aria-expanded="false" aria-label="Unfold Dropped">Unfold <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg></button>
+      </div>
+
+      <div class="actionbar">
+        <span class="strong">92 selected</span>
+        <span class="muted small">3 new, 1 pending completion, 88 joins</span>
+        <div class="grow"></div>
+        <span class="muted xs" style="max-width: 260px; text-align: right">"Import all as is" takes the 130 lines that don't wait; the 6 that wait stay here unless ticked</span>
+        <button class="btn text" type="button">Skip selected</button>
+        <button class="btn" type="button">Import all as is</button>
+        <button class="btn primary" type="button">Import selected</button>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

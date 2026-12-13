@@ -1,0 +1,265 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Catalogue calls, 9 Dec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column of call cards, grouped under two headings; answers sit at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+h2 { font-size: 19px; margin: 36px 0 6px; }
+h3 { font-size: 16.5px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead { color: var(--muted); }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.group-intro { color: var(--muted); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 14px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 6px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { margin-top: 4px; accent-color: var(--accent); }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.opt .rec { color: var(--ok); font-weight: 600; font-size: 12.5px; margin-left: 6px; }
+.opt small { display: block; color: var(--muted); }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+code { font-size: 0.92em; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+
+<div class="wrap">
+  <h1>Catalogue calls, 9 Dec</h1>
+  <p class="lead">These came out of building the story catalogue (<code>docs/stories/</code>) and checking each rule against its records and against the code. Four are about time zones, as you asked; four are places where the app does something other than what you once said. Each card stands alone. Pick an answer, add a note if you like; it saves by itself.</p>
+  <p class="lead">A call you leave unanswered stays as the app does it now. Nothing gets changed in the app until you answer.</p>
+  <div class="status"><span class="pill" id="progress">0 of 8 answered</span><span class="pill" id="conn">Connecting…</span></div>
+
+  <h2>Time zones: your Tbilisi sandwich</h2>
+  <p class="group-intro">Typed at the till in Tbilisi at 01:00 on the 15th, the sandwich stays at 01:00 on the 15th everywhere: in the list, in budgets, for the exchange rate, in journey dates, on every device, and when you edit it. That is what the records decide and what the code does as read; no test covers the cross-zone case yet (an entry made outside Berlin, or a row synced to a device in another zone). A date override ("Accounted for another day") is respected by budgets by default. The four cases below are where it does not hold.</p>
+  <div id="group-tz"></div>
+
+  <h2>Where the app departs from your earlier answers</h2>
+  <p class="group-intro">Each of these was a builder's call that went another way than your recorded answer, and no record shows you accepted it.</p>
+  <div id="group-dep"></div>
+
+  <p class="foot">Sources: each card names its rule IDs in the catalogue on branch <code>test-stories</code>. The facts about today's behaviour were read from the code on 9 Dec. Smaller findings (gaps the code answers, layout points, one bug in the Journeys tab that will simply be fixed) are not here.</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "tz-import-zone", group: "tz", ids: "TZ-12.2",
+    title: "Imported trip purchases with no journey land in Berlin time",
+    now: "An imported line takes its zone from a journey covering that day; otherwise from a row you typed within 36 hours; otherwise from the statement itself, which for Revolut is Berlin. The moment is always right; the wall clock and the day follow that zone.",
+    example: "The sandwich is 22:00 on 14 Jan in a Berlin-time statement. If no journey covers the trip and you typed nothing within 36 hours, it is saved as 22:00 on 14 Jan Berlin time, listed and counted on the 14th. With a journey \"Tbilisi, 10–15 Jan\" it lands at 01:00 on the 15th.",
+    cost: "Low. No amount or moment is wrong; only the day, and so the budget period, of a few late-night trip purchases. A purchase on the last evening of a month can land in the previous month.",
+    options: [
+      { v: "A", label: "Keep it: a journey is how you tell the app where you were", rec: true, note: "No change." },
+      { v: "B", label: "Ask on the review: when lines have no zone evidence, ask once \"Where were you between these days?\"", note: "Medium: a new question on the Import page." },
+      { v: "C", label: "Something else (say in the note)" }
+    ] },
+  { id: "tz-typed-later", group: "tz", ids: "TZ-01.5 (and TZ-10.1 for corrections)",
+    title: "A purchase typed later, back home, is saved in the home zone",
+    now: "The transaction dialog saves the day and time you type in the device's zone; there is no zone field (you declined a zone per place on 28 Oct). The row shows exactly what you typed, but the moment it stands for is off by the zone difference: it sorts wrongly among rows of the other zone that day, and the import does not match it to its bank line by itself. A balance correction works the same way.",
+    example: "On 16 Jan in Berlin you type \"15 Jan 01:00\" for the sandwich. It shows 01:00 on the 15th, but is saved as 00:00 UTC; the bank line says 21:00 UTC on the 14th, so the import does not propose your row. \"Pick one of my rows\" still works by hand.",
+    cost: "No wrong amounts. Trip rows typed later sort wrongly within their day and need a manual match on import.",
+    options: [
+      { v: "A", label: "When a journey covers the day you type, take its zone (as the import does), shown faint as derived; otherwise the device's zone", rec: true, note: "Medium: the dialog and the correction form." },
+      { v: "B", label: "Keep it: the device's zone", note: "No change." },
+      { v: "C", label: "Add a zone picker to the dialog, defaulting to the device's zone", note: "Medium, and one more field." }
+    ] },
+  { id: "tz-today", group: "tz", ids: "TZ-04.6, TZ-04.7",
+    title: "\"Today\" is the device's date, so a row from a zone ahead looks like the future for a few hours",
+    now: "Every \"today\" (the list's Future transactions block, \"Up to today\" balances, budgets' spent so far, the journey under way) is the calendar date on the device. A row from a zone ahead of the device's is \"later\" until the device's midnight, then everything catches up.",
+    example: "A laptop set to Berlin, 22:30 on 14 Jan, sees your 01:00 on 15 Jan Tbilisi sandwich under Future transactions; the account's \"Up to today\" leaves its 6.00 € out; the Food budget shows it as booked for later. At Berlin midnight it moves to the 15th like everything else.",
+    cost: "Transient: for at most the zone difference, some totals are short by trip rows. It corrects itself.",
+    options: [
+      { v: "A", label: "Keep it: it corrects itself within hours", rec: true, note: "Changing it touches the balance queries (medium) and the budget engine (large)." },
+      { v: "B", label: "Treat a row as past once its moment has passed, whatever the device's date", note: "Medium for the list and balances, large for budgets." }
+    ] },
+  { id: "tz-import-candidates", group: "tz", ids: "TZ-11.9",
+    title: "Which zones the import tries when the same CSV is dropped again",
+    now: "To recognise lines already imported, the import tries Berlin, the device's zone, and the zone of any account's rows in the file's period. The card you agreed to in R1.26 said \"the account's rows\". The account is not known yet when the file is dropped; it is asked later.",
+    example: "A personal-account CSV is dropped twice, the first time read as Tbilisi. Tbilisi comes from the joint account's rows that month, so the second drop recognises the 40 lines already imported. With \"this account's rows only\", Tbilisi would not be tried, and those lines would look new (possible duplicates).",
+    cost: "Very low either way: a wrong zone needs at least three already-imported lines to win, and you can change a file's zone on the file list.",
+    options: [
+      { v: "A", label: "Keep it: any account's rows (it can only help recognise a file)", rec: true, note: "No change." },
+      { v: "B", label: "Only the account's rows, as the card said", note: "Medium: the zone choice would wait for the account question." }
+    ] },
+  { id: "dep-group-start", group: "dep", ids: "BUDGET-05.9, GAUGE-04.8 (step-2 calls 51, 57; your decisions §8.2)",
+    title: "Moving a budget's start can change another budget's closed period without asking",
+    now: "When a budget in a group gets an earlier start inside its own current period, or is created, nothing is asked. If its group keeps money out of a group below, a closed period of a shorter budget below can change. You asked for \"rewrite history\" before any change to the past.",
+    example: "Today 14 Nov. Food (weekly, lower group) has a 10.00 € payment on 4 Nov. Groceries (monthly, top group, keeps out what it counts) is placed from 10 Nov. You change Groceries' start to 1 Nov: nothing is asked, and Food's closed week 2–8 Nov drops from 10.00 € to 0.00 €.",
+    cost: "Wrong numbers in past periods, silently. The transactions themselves are untouched, and editing again restores them.",
+    options: [
+      { v: "A", label: "Ask \"rewrite history\" whenever the change would alter a closed period of any budget", rec: true, note: "Small to medium." },
+      { v: "B", label: "Never reach back further than the latest start among the budgets the group keeps money out of; no question", note: "Small." },
+      { v: "C", label: "Keep it as built" }
+    ] },
+  { id: "dep-refund-reference", group: "dep", ids: "MATCH-15.2 (engine call 172; your R2.13)",
+    title: "A refund tied to a payment by its PDF reference has no amount or day limit",
+    now: "When a PDF refund carries the same reference as an earlier payment, the refund takes that payment's category whatever the amounts and however far apart (in practice within the review's 90-day look-back from the files' first day). You OK'd \"the exact amount within 90 days\" for tying a refund to its payment.",
+    example: "A +20.00 € refund with reference ref-1, and a −59.90 € Zalando payment 40 days earlier with the same reference, in Clothes: the refund is guessed as Clothes (a partial refund). Without the reference rule, no exact 20.00 € payment exists, so the usual guesses would decide.",
+    cost: "Low: a guessed category on a refund, shown as a guess before you import.",
+    options: [
+      { v: "A", label: "Keep the reference tie for partial refunds, but only within 90 days before the refund", rec: true, note: "Small." },
+      { v: "B", label: "Exact amount and 90 days even with a reference", note: "Small." },
+      { v: "C", label: "Keep it as built" }
+    ] },
+  { id: "dep-merchant-finds-stores", group: "dep", ids: "TAGS-11.9 (your answer 6, 28 Oct)",
+    title: "Typing a merchant's name in the Places filter does not find its stores",
+    now: "The Places filter on the Tags page matches only a place's own names. A separate Merchant dropdown lists a merchant's stores; it was built \"instead of matching a merchant's names as text\". You had said \"a merchant's name finds its stores\".",
+    example: "\"Mitte branch\" and \"Station kiosk\" are both linked to Rewe. Typing \"Rewe\" finds neither; choosing Rewe in the dropdown finds both.",
+    cost: "Cosmetic: one extra click.",
+    options: [
+      { v: "A", label: "Make typing find them too, and keep the dropdown", rec: true, note: "Small." },
+      { v: "B", label: "Keep the dropdown only" }
+    ] },
+  { id: "dep-transfer-evidence", group: "dep", ids: "MATCH-10.8 (engine call 339; your R1.23)",
+    title: "A transfer pair with evidence waits instead of adding to the transfer you typed",
+    now: "When two statement lines pair as your own transfer because a rule names the card, and you typed that transfer a few hours away from them, the import proposes your row and waits for a tick. A single line with the same evidence is added to your row without asking. You said typed transfers wait \"unless there is direct evidence in the export … that the transfer was made to that specific card\". Rare with one bank today, not impossible.",
+    example: "A rule maps ****5520 to Card AMD. The Revolut line \"Transfer to ****5520\" −150.00 € on 3 Mar pairs with Card AMD +60,000 AMD on 4 Mar; you typed the transfer on 2 Mar. Built: it waits, your row preselected. Your words: added without waiting.",
+    cost: "One extra tick in a rare case; no wrong data.",
+    options: [
+      { v: "A", label: "Follow your R1.23: add to your row without waiting", rec: true, note: "Small." },
+      { v: "B", label: "Keep waiting for a tick" }
+    ] }
+];
+const MORE = { v: "more", label: "I need more context", note: "Say what is unclear in the note." };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};            // id -> { pick, note }
+let db = null;
+
+function render() {
+  for (const g of ["tz", "dep"]) {
+    const host = document.getElementById("group-" + g);
+    host.innerHTML = CALLS.filter(c => c.group === g).map(c => {
+      const opts = [...c.options, MORE].map(o => `
+        <label class="opt" data-call="${c.id}" data-v="${o.v}">
+          <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${o.v}" value="${o.v}">
+          <span>${esc(o.label)}${o.rec ? '<span class="rec">Recommended</span>' : ""}${o.note ? `<small>${esc(o.note)}</small>` : ""}</span>
+        </label>`).join("");
+      return `
+      <article class="card" id="${c.id}">
+        <header><h3>${esc(c.title)}</h3><span class="ids">${esc(c.ids)}</span></header>
+        <div class="row"><b>Now</b><div>${esc(c.now)}</div></div>
+        <div class="row"><b>Example</b><div>${esc(c.example)}</div></div>
+        <div class="row"><b>Wrong guess</b><div>${esc(c.cost)}</div></div>
+        <div class="answer">
+          ${opts}
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`;
+    }).join("");
+  }
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 700);
+  }));
+}
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const answered = CALLS.filter(c => state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${answered} of ${CALLS.length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (!el) return;
+  el.textContent = text; el.className = "saved" + (cls ? " " + cls : "");
+}
+
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+
+render();
+CALLS.forEach(c => paint(c.id));
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try {
+    db = await window.claude?.use?.("db");
+  } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      const v = d.data();
+      const id = d.id;
+      if (!CALLS.some(c => c.id === id)) continue;
+      state[id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(id);
+    }
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
+
+</body></html>

@@ -1,0 +1,832 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Budgets UX Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: one reading column of finding cards under a sticky filter bar; triage controls sit at each card's foot. */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --sunk: #eef1f5;
+  --ink: #1b2230;
+  --muted: #5a6477;
+  --faint: #8590a3;
+  --line: #dce1e9;
+  --accent: #2c5a88;
+  --accent-ink: #ffffff;
+  --major: #b42318;   --major-bg: #fdecea;
+  --moderate: #a15c07; --moderate-bg: #fdf3e2;
+  --minor: #0f6b63;   --minor-bg: #e3f4f1;
+  --polish: #5b6472;  --polish-bg: #eceff3;
+  --fix: #1f7a3d; --wont: #7a3d1f; --discuss: #3d4fa8;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10141b; --surface: #171d26; --sunk: #1d242f; --ink: #e5e9f0; --muted: #a2acbd; --faint: #7a8597; --line: #2a3341;
+    --accent: #84b3e3; --accent-ink: #0d1520;
+    --major: #ff8a80; --major-bg: #3a1c1a; --moderate: #f5c06a; --moderate-bg: #352a14;
+    --minor: #5fd3c4; --minor-bg: #12302c; --polish: #aab3c0; --polish-bg: #252c37;
+    --fix: #6fd28f; --wont: #e3a27e; --discuss: #9fb0ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10141b; --surface: #171d26; --sunk: #1d242f; --ink: #e5e9f0; --muted: #a2acbd; --faint: #7a8597; --line: #2a3341;
+  --accent: #84b3e3; --accent-ink: #0d1520;
+  --major: #ff8a80; --major-bg: #3a1c1a; --moderate: #f5c06a; --moderate-bg: #352a14;
+  --minor: #5fd3c4; --minor-bg: #12302c; --polish: #aab3c0; --polish-bg: #252c37;
+  --fix: #6fd28f; --wont: #e3a27e; --discuss: #9fb0ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 64px;
+}
+.wrap { max-width: 920px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 21px; font-weight: 600; }
+h3 { font-size: 18px; font-weight: 600; line-height: 1.3; }
+p { margin: 0; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+a { color: var(--accent); }
+
+header.top { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); max-width: 68ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--ink); font-weight: 500; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 12px; min-width: 0; }
+.scale { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.scale button {
+  text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink);
+  padding: 10px 12px; cursor: pointer; display: grid; gap: 2px; font: inherit;
+}
+.scale button:hover { background: var(--sunk); }
+.scale button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+.scale .n { font-family: var(--font-display); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.scale .d { font-size: 12.5px; color: var(--muted); }
+.scale .blocker .n { color: var(--faint); }
+
+.sev { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; font-weight: 500; white-space: nowrap; }
+.sev::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sev.major { color: var(--major); background: var(--major-bg); }
+.sev.moderate { color: var(--moderate); background: var(--moderate-bg); }
+.sev.minor { color: var(--minor); background: var(--minor-bg); }
+.sev.polish { color: var(--polish); background: var(--polish-bg); }
+.chip { display: inline-flex; align-items: center; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.contradicts { border-color: var(--major); color: var(--major); }
+.chip.known-call { border-color: var(--discuss); color: var(--discuss); }
+
+.filters {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.fgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fgroup > span { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.fbtn, select.fsel {
+  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 4px 11px; cursor: pointer;
+}
+select.fsel { border-radius: 8px; padding: 4px 8px; }
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.count { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.list { display: grid; gap: 14px; }
+.sevhead { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; }
+.sevhead p { font-size: 13px; color: var(--muted); }
+article.f { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 150px; }
+article.f.triaged { border-color: color-mix(in srgb, var(--line) 50%, var(--accent)); }
+.fhead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.fid { font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+.rows { display: grid; gap: 8px; }
+.row { display: grid; grid-template-columns: 112px 1fr; gap: 12px; min-width: 0; }
+.row dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding-top: 3px; font-family: var(--font-mono); }
+.row dd { margin: 0; min-width: 0; max-width: 72ch; }
+.row.fix dd { color: var(--ink); }
+.ref { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 10px; }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; }
+.shot { margin: 0; display: grid; gap: 4px; width: 260px; max-width: 100%; }
+.shot button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sunk); cursor: zoom-in; display: block; }
+.shot button:hover { border-color: var(--accent); }
+.shot img { display: block; width: 100%; height: 150px; object-fit: cover; object-position: top left; }
+.shot figcaption { font-size: 12px; color: var(--muted); line-height: 1.4; }
+
+.triage { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.verdicts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.verdicts > span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.vbtn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.vbtn:hover { background: var(--sunk); }
+.vbtn[aria-pressed="true"][data-v="fix"] { background: var(--fix); border-color: var(--fix); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="wont"] { background: var(--wont); border-color: var(--wont); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="discuss"] { background: var(--discuss); border-color: var(--discuss); color: var(--surface); }
+.vbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+textarea.cmt {
+  font: inherit; font-size: 14px; width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+.status { font-size: 12px; color: var(--faint); min-height: 1em; }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+ul.plain li { max-width: 70ch; }
+.note { font-size: 13px; color: var(--muted); }
+.dbnote { font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+
+button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, #000 78%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox figure { margin: 0; display: grid; gap: 8px; max-width: min(1400px, 100%); max-height: 100%; }
+.lightbox img { max-width: 100%; max-height: calc(100vh - 90px); object-fit: contain; border-radius: 6px; background: #fff; }
+.lightbox figcaption { color: #e8ecf2; font-size: 13px; text-align: center; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 28px; }
+  .row { grid-template-columns: 1fr; gap: 2px; }
+  .shot { width: 100%; }
+  .count { margin-left: 0; width: 100%; }
+  .filters { position: static; }
+  article.f { scroll-margin-top: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Moneytracker · budgets · black-box review · 18 Nov 2026</div>
+    <h1>Budgets UX Review</h1>
+    <p class="lede">I clicked through the Budgets page, a budget's page and every dialog they open, as a user would, and checked them against what the design docs say each page should show. The 37 findings are ranked by severity. Each one has buttons for your verdict and a comment box, saved with the page so I can read them back.</p>
+    <div class="meta">
+      <span>Build <b class="mono">budgets @ 94a5578</b></span>
+      <span>Served <b class="mono">:5180</b>, opened as <b class="mono">http://[::1]:5180</b> in Edge</span>
+      <span>Data <b>demo transactions + demo budgets</b></span>
+      <span>Widths <b>1440 px and 390 px</b>, light and dark</span>
+    </div>
+  </header>
+
+  <section class="panel" aria-labelledby="scale-h">
+    <h2 id="scale-h">Severity scale</h2>
+    <div class="scale" id="scale"></div>
+    <p class="note">No blocker was found: every flow I tried could be finished, and nothing lost data that Undo or a second edit could not bring back. The design status chip on each finding says whether the docs specify the behaviour: <span class="chip contradicts">Contradicts the design</span>, <span class="chip">Per design, UX suggestion</span>, <span class="chip">Not in the docs</span> or <span class="chip known-call">Known call for Pavel</span>.</p>
+  </section>
+
+  <div class="filters" role="toolbar" aria-label="Filters">
+    <div class="fgroup" id="f-sev"><span>Severity</span></div>
+    <div class="fgroup" id="f-design"><span>Design</span></div>
+    <div class="fgroup"><span>Area</span><select class="fsel" id="f-area" aria-label="Area"></select></div>
+    <div class="fgroup"><button class="fbtn" id="f-open" aria-pressed="false" type="button">Untriaged only</button></div>
+    <div class="count" id="count"></div>
+  </div>
+
+  <div class="dbnote" id="dbnote" hidden></div>
+
+  <main class="list" id="list"></main>
+
+  <div class="two">
+    <section class="panel" aria-labelledby="ok-h">
+      <h2 id="ok-h">Matched the design</h2>
+      <ul class="plain" id="ok"></ul>
+    </section>
+    <section class="panel" aria-labelledby="nc-h">
+      <h2 id="nc-h">Not covered</h2>
+      <ul class="plain" id="nc"></ul>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="data-h">
+    <h2 id="data-h">Test data left behind</h2>
+    <p class="note">All of it is on the separate origin <code>http://[::1]:5180</code>. Your Edge database on <code>localhost:5180</code>, with its "test" budget, was not touched.</p>
+    <ul class="plain" id="leftover"></ul>
+  </section>
+</div>
+
+<script>
+const SEV = {
+  major:    { label: "Major",    desc: "Leads to wrong totals, a dead end or a silent failure in a normal flow." },
+  moderate: { label: "Moderate", desc: "Misleads or slows the user often; the user can still recover alone." },
+  minor:    { label: "Minor",    desc: "Friction or inconsistency that a regular user learns around." },
+  polish:   { label: "Polish",   desc: "Visual or wording detail." }
+};
+const DESIGN = {
+  "contradicts": "Contradicts the design",
+  "per-design":  "Per design, UX suggestion",
+  "unspecified": "Not in the docs",
+  "known-call":  "Known call for Pavel"
+};
+
+const F = [
+  // ---------- MAJOR ----------
+  { id: "empty-block-counts-nothing", sev: "major", area: "Rule editor", design: "unspecified",
+    title: "An empty block makes the budget count nothing, and Save lets it through",
+    did: "On Demo Food's page I opened Edit and pressed Add block twice without putting a condition in either block.",
+    saw: "The summary under the rule changed to \"Demo Food and nothing and nothing\" and the live count dropped to \"0 transactions in this period, 0.00€\". Save went straight to the \"Change Demo Food's settings\" pop-up with no warning, so one more click would have saved a budget that counts nothing.",
+    why: "Add block is the natural first step when building an \"any of\" group, so a user who is interrupted or saves too early empties the budget without noticing. The only hint is the faint word \"nothing\" in the summary.",
+    fix: "Leave empty blocks out when counting and saving, or refuse Save with \"This block is empty: add a condition or remove it.\" next to the block. A new block could also open with a placeholder row such as \"Pick a condition…\" so the empty state is obvious.",
+    ref: "The docs say an empty block's summary reads \"Nothing\" (pages P1). They do not say whether an empty block may be saved.",
+    shots: [["65-phone-nested", "Phone, Edit budget: two empty blocks, the summary reads \"Demo Food and nothing and nothing\" and the count is 0."]] },
+
+  { id: "errors-out-of-view-phone", sev: "major", area: "Budget form", design: "unspecified",
+    title: "On a phone, a refused Save shows its error out of view, so the tap seems to do nothing",
+    did: "At 390 px I opened New budget, picked the Demo Fun category, scrolled down and tapped Add budget without typing a name. In the period dialog I chose \"Start on: The salary\" and tapped Save without describing the salary.",
+    saw: "The budget form put \"Give the budget a name.\" above the Name field at the top of the dialog, while the dialog stayed scrolled to the bottom and focus stayed on the Add budget button. The period dialog put \"Pick what the salary looks like: a category, a merchant or an account.\" below the visible area, and nothing on screen changed.",
+    why: "A user who sees no reaction taps again, then gives up or decides the app is broken. I did not check the same flows on desktop, but a short desktop window would hide the errors the same way.",
+    fix: "On a refused Save, scroll the first invalid field into view and focus it, and repeat a one-line summary of the problem next to the footer buttons.",
+    ref: "The docs leave validation wording to the builder (pages P4, P5) and do not say where errors appear.",
+    shots: [["26-phone-after-add", "Phone, New budget after tapping Add budget: the dialog is still open and no error is visible."], ["69-phone-salary-err", "Phone, New period after tapping Save: the salary error is below the visible area."]] },
+
+  { id: "journey-period-dead-end", sev: "major", area: "Budget page", design: "contradicts",
+    title: "A trip budget's period arrows go dead on a date it does not count",
+    did: "I opened Demo Caucasus trip on today's date, opened its Sep 14 – Sep 30 period from History, and pressed Previous period.",
+    saw: "On today's date the page reads \"Not counting on Nov 18\" and both Previous period and Next period are disabled, although the Sep 14 – Sep 30 period exists. From Sep 14 – Sep 30, Previous period leads to \"Not counting on Sep 13\", where both arrows are disabled again. The only ways out are Back to today and the History list.",
+    why: "The arrows are the main way to browse a budget's periods, and a trip budget is exactly the kind a user wants to compare from trip to trip. Disabled arrows tell the user there is nothing else to see, which is wrong.",
+    fix: "On a date the budget does not count, let Previous period jump to the latest period before that date and Next period to the first one after it, as the docs describe. Naming the target on the button (\"‹ Sep 14 – Sep 30\") would make the jump clear.",
+    ref: "The docs say: \"a date it does not count on: 'Not counting on <day>'; both period Buttons then step by its periods\" (pages P3, pages RF 2).",
+    shots: [["17-trip", "Today: \"Not counting on Nov 18\" with both arrows disabled, and the Sep 14 – Sep 30 period listed in History."], ["73-trip-prev", "After Previous period from Sep 14 – Sep 30: \"Not counting on Sep 13\" with both arrows disabled."]] },
+
+  { id: "new-period-runs-44-days", sev: "major", area: "Budget page", design: "unspecified",
+    title: "Start a new period made a 44-day period with one month's limit and dropped November's own limit",
+    did: "On Demo work money (250.00€ for November only, 200.00€ from Dec 1) I pressed Start a new period, kept \"Now\", picked \"Only Demo work money\" and pressed Start. Afterwards I pressed Undo.",
+    saw: "The new period ran Nov 18 – Dec 31 with Available 200.00€, December's limit, and a pace of 4.55€ a day. The cut-off period became Nov 1 – Nov 17 with the full 250.00€ limit instead of a share of it. The November-only limit of 250.00€ no longer applied to Nov 18 – 30. Undo restored everything.",
+    why: "A user who restarts a budget mid-month expects either the rest of the month or a full month from today, with a limit to match. A 44-day period with a one-month limit quietly cuts the daily allowance by about a third, and the cut-off half month looks comfortably within its limit.",
+    fix: "Show the resulting dates and limits in the dialog before Start, for example \"New period: Nov 18 – Dec 17, limit 250.00€; Nov 1 – Nov 17 gets 141.67€\". Let the user choose where the restarted period ends, and prorate both pieces the way a cut-short period is prorated.",
+    ref: "Start a new period is described in design §6.4 and pages call 47. Neither says how long the new period runs or which limit it gets.",
+    shots: [["57-new-period", "After Start: Nov 18 – Dec 31 with Available 200.00€; the last period Nov 1 – Nov 17 shows 154.30€ of 250.00€."]] },
+
+  // ---------- MODERATE ----------
+  { id: "first-period-prorated", sev: "moderate", area: "Budget form", design: "known-call",
+    title: "A new budget starts today, so its first period shows a fraction of the limit just typed",
+    did: "I created Fun test for the Demo Fun category, picked the suggestion \"Use 830.00€\" and saved.",
+    saw: "Before saving, the dialog showed \"25 transactions in this period, ≥ 961.16€\" and suggested 830.00€ from full months. After saving, the Budgets page row read \"Nov 18 – Nov 30, 28.13€ / 359.67€\", so the period, the amount counted and the limit all differ from the dialog. Only the faint limit and its hover title explain the 359.67€.",
+    why: "The first thing a user checks on a new budget is the number they typed, and 359.67€ instead of 830.00€ looks like a bug. The dialog's 961.16€ includes transactions the budget will never count.",
+    fix: "Default the start to the start of the current period, or say it in the dialog before saving: \"Starts today. This month it gets 359.67€ (13 of 30 days) and counts from Nov 18.\" The live count should use the same start as the gauge.",
+    ref: "Known call left for Pavel: \"A new budget's live count covers the whole period holding today, although its first gauge period starts on the day it is created\" (pages call 17).",
+    shots: [["28-phone-list-bottom", "Phone, Budgets page after saving: Fun test reads Nov 18 – Nov 30, 28.13€ / 359.67€."], ["29-phone-funtest", "Phone, Fun test's page: Limit 359.67€ (faint) against the 830.00€ typed."]] },
+
+  { id: "available-reads-as-left", sev: "moderate", area: "Budget page", design: "per-design",
+    title: "\"Available\" reads as money left, but it shows the limit plus the pile",
+    did: "I opened Demo Food, which had counted about 941.96€ against a 700.00€ limit.",
+    saw: "The numbers read \"Spent so far ≈ 941.96€\", \"Available 700.00€\", \"Left per day 0.00€\" and \"Fullness 135 %\". Nothing on the page says the budget is 241.96€ over.",
+    why: "In everyday money language \"available\" means what is still free to spend, so on an overspent budget \"Available 700.00€\" reads as the opposite of the truth. The amount over has to be worked out by hand.",
+    fix: "Rename the row to what it holds (\"This period's money\" or \"Limit + pile\") and add one plain verdict row, \"Over by 241.96€\" here or \"Left 120.00€\" on a budget within its limit, coloured like the gauge. \"Left per day\" could show a dash instead of 0.00€ when the budget is over.",
+    ref: "The numbers and their names come from design §11: \"Available: limit + pile at the start + moves in − moves out\".",
+    shots: [["04-food-page", "Demo Food's page: Available 700.00€ while about 941.96€ is spent."]] },
+
+  { id: "income-uses-spending-words", sev: "moderate", area: "Budget page", design: "per-design",
+    title: "An income budget's page talks about spending",
+    did: "I opened Demo income, an \"at least\" budget with a 3,000.00€ target.",
+    saw: "The page reads \"Spent so far ≥ 138,419.86€\", \"Available 3,000.00€\", \"Pace 2,538.46€\" and \"Left per day 0.00€\". The Budgets page row and the gauge correctly stay free of warning colours.",
+    why: "Income is not spent and a target is not money available, so the user has to translate every line, and \"Left per day 0.00€\" means nothing for a salary.",
+    fix: "Change the labels by what the budget counts: \"Received so far\", \"Expected later\", \"Target\" and \"Still to reach\" (target minus received, never below 0), and drop \"Left per day\" for \"at least\" budgets. A transfers-into-accounts budget would say \"Saved so far\".",
+    ref: "Design §11 names the numbers once for every kind of budget and gives no separate wording for income.",
+    shots: [["15-income", "Demo income's page with spending labels."]] },
+
+  { id: "scheduled-changes-invisible", sev: "moderate", area: "Budget page", design: "unspecified",
+    title: "A change scheduled for the next period is invisible until you step to it",
+    did: "On Demo work money I saved a 200.00€ limit \"From the next period on\", then looked at the page and opened Edit again.",
+    saw: "Today's page, its History and the Edit form show only the current limit, and nothing mentions 200.00€ from Dec 1. The scheduled change shows up only as a note in the next scope pop-up (\"A change on Dec 1 still sets 200.00€.\") or after pressing Next period.",
+    why: "A user who forgets a scheduled change is surprised next month, and a user who edits the limit again cannot see that a later change will override the new value.",
+    fix: "List upcoming changes at the top of History (\"From Dec 1: Limit 250.00€ → 200.00€, scheduled\") and add a faint line under the Limit field in the form (\"200.00€ from Dec 1\").",
+    ref: "History lists past periods with the settings changes that started them (design §10.2). The docs do not mention future changes.",
+    shots: [["44-history-after-limit", "Today's History after scheduling 200.00€ from Dec 1: the change is not listed."]] },
+
+  { id: "transaction-row-actions", sev: "moderate", area: "Budget page", design: "unspecified",
+    title: "Every transaction row carries two full buttons, which makes the page very long and, on a phone, cryptic",
+    did: "I scrolled through Demo Food's November transactions at 1440 px and at 390 px.",
+    saw: "On desktop each row puts \"Leave out of this budget\" and \"Spread over periods…\" on a line of their own, so each row is about 100 px tall and Demo Food's page is about 4,300 px long. On a phone the same actions shrink to a ⊖ icon and a calendar icon with no labels.",
+    why: "The list is mainly for reading what was counted, and the actions are occasional. The repeated buttons push History far down the page, and on a phone the unlabeled icons invite stray taps on an action that changes the totals at once.",
+    fix: "Keep each row to one or two lines and move the two actions into a row menu (⋯). Alternatively show them on hover and focus on desktop, and in a sheet opened by a swipe or long press on a phone, with their full labels.",
+    ref: "The row actions are specified (design §10.2, pages P3). Their layout is not.",
+    shots: [["05-food-bottom", "Desktop: every row has its own line of two buttons."], ["22-phone-food-tx", "Phone: two unlabeled icons on every row."]] },
+
+  { id: "spread-no-remainder", sev: "moderate", area: "Move & spread", design: "unspecified",
+    title: "Spread over periods makes the user do the arithmetic",
+    did: "On Demo Eating out I opened Spread over periods… for a 54.69€ purchase, pressed Add a period and typed 30 in the first row.",
+    saw: "The second row stayed at 0.00, and Save answered \"The shares add up to 30.00€, not 54.69€.\" The user has to work out 24.69 and type it.",
+    why: "Elsewhere the app fills in a remainder as a faint value the user can type over, for example the split parts in the transaction dialog. Here the dialog knows the total and every other share but leaves the subtraction to the user.",
+    fix: "Let the last row follow the rest (the total minus the other rows), faint until typed over, and keep the error for when the user has typed every row.",
+    ref: "The prefill and the error are specified (pages P6); a following remainder is not. CLAUDE.md lists \"a split remainder\" among the derived values.",
+    shots: [["55-spread-mismatch", "Spread dialog after typing 30: the second row is 0.00 and the error shows under the rows."]] },
+
+  { id: "escape-discards-edits", sev: "moderate", area: "Budget form", design: "unspecified",
+    title: "Escape closes the budget form and throws away unsaved changes without asking",
+    did: "I opened Edit on Demo Food, changed the limit to 999 and pressed Escape.",
+    saw: "The dialog closed and the change was gone, with no question and no undo. I tried only Escape; the close button, Cancel and other dialogs were not checked.",
+    why: "The form is long, with many settings under More, so one stray Escape loses all of the user's work.",
+    fix: "When the form has unsaved changes, ask \"Discard your changes?\" before closing, or keep the draft and restore it on the next Edit.",
+    ref: "The docs do not cover this.",
+    shots: [] },
+
+  { id: "group-rules-invisible", sev: "moderate", area: "Budgets page", design: "unspecified",
+    title: "The Budgets page never shows how a group shares or keeps out transactions",
+    did: "I compared the Budgets page with Demo Food's page and with the Personal group's Edit dialog.",
+    saw: "Demo Food's page says \"Kept out by Personal: 82.51€\", but the Budgets page shows only each group's name and colour. That Personal counts a transaction once and keeps it out of every group below is visible only in Reorder, under Edit group.",
+    why: "The group rules change what each budget counts. Without them a user cannot tell why Food's total is lower than the category's spending.",
+    fix: "Show the two rules as small chips on each group header (\"Once · keeps out below\"), and let \"Kept out by Personal\" name the rule on hover or tap.",
+    ref: "The docs leave open whether a group header shows its switches (spec §6 item 18). The design.html mock-up shows \"inside: once below: keep out\" on the header.",
+    shots: [["03-list-desktop", "Budgets page: the group headers show no rules."], ["40-group-dialog", "Edit group: the only place the rules are shown."]] },
+
+  { id: "live-count-vs-page", sev: "moderate", area: "Budget form", design: "unspecified",
+    title: "The form's live count and the budget's page disagree without saying why",
+    did: "I opened Edit on Demo Food and compared the count under the rule with the page behind the dialog.",
+    saw: "The form said \"33 transactions in this period, ≈ 1,024.47€\" while the page said \"Spent so far ≈ 941.96€\". The difference is the 82.51€ that Personal keeps out, which the form does not mention.",
+    why: "A user checking the rule sees two totals for the same period and stops trusting both.",
+    fix: "Mention the keep-out in the count: \"33 transactions, ≈ 1,024.47€; 82.51€ of it kept out by Personal\".",
+    ref: "The live count reads \"<n> transactions in this period, <total>\" (design §10.4). Keep-outs are not mentioned.",
+    shots: [["06-edit-dialog", "Edit budget over Demo Food's page: 1,024.47€ in the form and 941.96€ on the page."]] },
+
+  { id: "closed-period-labels", sev: "moderate", area: "Budget page", design: "unspecified",
+    title: "A closed period still reads as if it were running",
+    did: "From Demo Caucasus trip's History I opened Sep 14 – Sep 30.",
+    saw: "The page reads \"Spent so far ≈ 1,991.39€\", \"Booked for later 0.00€\" and \"Pace 1,000.00€\" for a period that ended in September.",
+    why: "Pace and booked-for-later only make sense while a period runs, so on a closed one they are noise, and \"so far\" suggests the period is still open.",
+    fix: "For a closed period, show \"Spent\", the limit and the verdict with its amount (\"over by 991.39€\"), and drop Booked for later, Pace and Left per day.",
+    ref: "Design §11 lists the numbers without a variant for closed periods.",
+    shots: [["18-trip-past", "Demo Caucasus trip, Sep 14 – Sep 30: running-period labels on a closed period."]] },
+
+  // ---------- MINOR ----------
+  { id: "rule-summary-unlabelled", sev: "minor", area: "Budget page", design: "per-design",
+    title: "The rule summary under the period has no label",
+    did: "I opened Demo Food, Demo work money and Demo vacation fund.",
+    saw: "Under the period label each page shows a faint line such as \"Demo Food\", \"#Demo work\" or, for the envelope, only \"Nothing\". On Demo Food it repeats the page title.",
+    why: "Without a label the line reads as a repeated title, and \"Nothing\" on the vacation fund looks like an error.",
+    fix: "Prefix the line: \"Counts: Demo Food\", or for an envelope \"Counts no transactions; money comes in by moves\".",
+    ref: "The header shows the rule's plain summary by design (pages P3).",
+    shots: [["16-envelope", "Demo vacation fund: the line under the period reads \"Nothing\"."]] },
+
+  { id: "spread-name-differs", sev: "minor", area: "Move & spread", design: "unspecified",
+    title: "The Spread dialog names the purchase differently from its row",
+    did: "On Demo Eating out I opened Spread over periods… on the row \"Demo Corner Cafe, Nov 12, 54.69€\".",
+    saw: "The dialog is headed \"Dinner 54.69€\", while the row it came from reads \"Demo Corner Cafe\".",
+    why: "The user cannot be sure the dialog opened for the right purchase.",
+    fix: "Use the row's label in the dialog, or show both (\"Dinner · Demo Corner Cafe\").",
+    ref: "The docs do not cover this.",
+    shots: [["54-spread-room", "Spread dialog headed \"Dinner\" over the row \"Demo Corner Cafe\"."]] },
+
+  { id: "move-from-overspent", sev: "minor", area: "Move & spread", design: "per-design",
+    title: "Move money starts from an overspent budget and gives no hint",
+    did: "On Demo Food (about 941.96€ of 700.00€) I opened Move money and moved 50.00€ to Demo vacation fund.",
+    saw: "From defaulted to Demo Food, the move saved without comment and Fullness rose to 145 %. The To list names budgets only, without what they hold or have left.",
+    why: "Moving money out of a budget that is already over is rarely what the user means; an overspent budget more likely needs money moved in.",
+    fix: "Show each side's state in the dialog (\"Demo Food: over by 241.96€\"), add amounts to the To list, and make Swap stand out when the From budget is over.",
+    ref: "A new move starts from this budget's shown period by design (pages call 31). Warnings are not specified.",
+    shots: [["10-move-money", "Move money opened from the overspent Demo Food, with Demo Food as From."]] },
+
+  { id: "count-in-list-context", sev: "minor", area: "Budget page", design: "unspecified",
+    title: "Count a transaction in… lists rows without their category or euro amount",
+    did: "On Demo Food and Demo Eating out I opened Count a transaction in… and searched for \"Cinema\".",
+    saw: "Rows show the description, the date and the original amount only, for example \"Demo Cinema, 9,037.24₸\" without its euro value and \"Arcade tokens, DEMO 3.00\". The search for \"Cinema\" also found \"Evening show\" rows because it matches the category, which the list does not show.",
+    why: "The user picks a transaction to force into a budget, and the category is the main thing that decides it.",
+    fix: "Show the category under each row and the converted amount, the way the budget's own transaction list does.",
+    ref: "The dialog's contents are specified (pages P3, pages call 39). Row details are not.",
+    shots: [["12-count-in", "Count a transaction in…: rows without category."]] },
+
+  { id: "picker-cycle-late", sev: "minor", area: "Rule editor", design: "per-design",
+    title: "The condition picker offers a budget that would form a loop, and two items read \"Demo Food\"",
+    did: "I added Demo Food's rule to Demo Eating out's rule, then opened Demo Food's condition picker and picked Demo Eating out.",
+    saw: "Demo Eating out was offered like any other item, and only after picking it did the picker show \"A budget's rule cannot count the budget itself: Demo Food → Demo Eating out → Demo Food.\" In Eating out's picker the category Demo Food and the budget Demo Food had the same label under different headings.",
+    why: "Offering an item and then refusing it costs a click and reads as an error. Two identical labels make it easy to pick the wrong one.",
+    fix: "Show the looping budget disabled with the reason beside it, and label budget items the way the chip does after picking (\"Demo Food's rule\").",
+    ref: "The refusal and its wording are specified (pages P4).",
+    shots: [["49-cycle", "Condition picker after picking Demo Eating out: the loop refusal."]] },
+
+  { id: "archived-count-zero", sev: "minor", area: "Budgets page", design: "per-design",
+    title: "\"Archived budgets (0)\" hides a hidden budget behind an empty section",
+    did: "I archived Fun test, hid it and went back to the Budgets page.",
+    saw: "The page shows \"Archived budgets (0)\". Opening that empty section reveals \"Show hidden (1)\".",
+    why: "A zero count tells the user there is nothing to open, so a hidden budget is hard to find again.",
+    fix: "Count hidden budgets in the label (\"Archived budgets (0 · 1 hidden)\"), or show \"Show hidden (1)\" without opening an empty section.",
+    ref: "Hidden budgets are left out of the archived list by design (design §10.5).",
+    shots: [["60-show-hidden", "\"Archived budgets (0)\" opened, with \"Show hidden (1)\" inside."]] },
+
+  { id: "pre-start-layout-jumps", sev: "minor", area: "Budgets page", design: "unspecified",
+    title: "Before the budgets started, the page loses its groups and shuffles the order",
+    did: "I set the Budgets page date to 2026-07-15, before every budget's start on Aug 1.",
+    saw: "All six budgets read \"Starts Aug 1\", the groups disappear and the order changes: Demo vacation fund comes first and Demo work money fifth.",
+    why: "Stepping back a month should not rearrange the page; the user loses their place.",
+    fix: "Keep today's groups and order for dates before a budget's start, and dim those rows.",
+    ref: "Group membership is kept per period (design §7). The layout before any start is not specified.",
+    shots: [["74-list-july", "Budgets page on Jul 15: no groups and a different order."]] },
+
+  { id: "envelope-leftovers", sev: "minor", area: "Budget page", design: "per-design",
+    title: "An envelope's page keeps a period arrow, and a new envelope keeps the Calendar month period",
+    did: "I opened Demo vacation fund, then in New budget picked \"Nothing: an envelope\".",
+    saw: "Demo vacation fund's page shows a disabled Previous period although it has no periods. In New budget the Period field stays on Calendar month after picking the envelope.",
+    why: "A disabled arrow suggests periods that do not exist, and a monthly envelope is unusual enough that it should be a deliberate choice.",
+    fix: "Hide the period arrows on a budget with no period, and switch Period to \"No period\" when the user picks an envelope.",
+    ref: "An envelope \"usually has no period\" (design §4.2), and \"Next period\" is hidden for an open-ended period (pages P3).",
+    shots: [["16-envelope", "Demo vacation fund: disabled Previous period with no Next period."]] },
+
+  { id: "history-rows", sev: "minor", area: "Budget page", design: "contradicts",
+    title: "History rows hide how far over a period went",
+    did: "I read the History on Demo Food and Demo work money.",
+    saw: "Each row repeats \"Limit 700.00€\" and \"By the end ≈ 1,839.71€\" and ends in a plain-text \"over\" or \"within\" with no colour or amount. The date, which opens the period, looks like plain text.",
+    why: "The history is where a user decides whether a limit is realistic, and the gap between limit and spending is the number that matters.",
+    fix: "Use a compact table with one header row, a coloured verdict with its amount (\"over by 1,139.71€\", \"within, 81.10€ left\"), and link styling on the dates.",
+    ref: "The design.html mock-up shows \"25 Aug – 24 Sep 700 € 731 € over by 31 €\" (design §10.2).",
+    shots: [["05-food-bottom", "Demo Food's History: plain verdicts without amounts."]] },
+
+  { id: "dial-without-number", sev: "minor", area: "Budget page", design: "contradicts",
+    title: "The dial has no number in it",
+    did: "I opened Demo Food at 1440 px and at 390 px.",
+    saw: "The dial shows coloured arcs and two ticks with no percentage or amount. On a phone it fills most of the first screen while the numbers sit below it.",
+    why: "A gauge is read at a glance; without a number the user still has to scroll to the table.",
+    fix: "Put the fullness or \"spent of available\" in the dial's centre, as the mock-up does, and name the two ticks (pace, limit) on hover.",
+    ref: "The design.html mock-up shows \"61 %\", \"≈ 73 % by 24 Nov\" and \"430 € of 700 €\" in and under the dial (design §10.2).",
+    shots: [["21-phone-food", "Phone, Demo Food: a large dial with no number."]] },
+
+  { id: "scope-popup-no-consequences", sev: "minor", area: "Budget form", design: "contradicts",
+    title: "The scope pop-up does not say what changed or what each choice does",
+    did: "On Demo work money I changed the limit from 150.00€ to 250.00€ and pressed Save.",
+    saw: "The pop-up is titled \"Change Demo work money!'s settings\" and offers four dated choices with no explanation of what each one means.",
+    why: "The choices rewrite how past and future periods count, and the difference between \"from the next period\" and \"this period only\" is not obvious.",
+    fix: "List the changed settings (\"Limit 150.00€ → 250.00€\") and add the one-line consequences from the mock-up, such as \"Past periods keep the old limit\" and \"The next period goes back to the old limit\".",
+    ref: "The design.html mock-up adds explanations such as \"Past periods keep the old rule\" and \"This period finishes under the old rule\" (spec §3.7).",
+    shots: [["41-limit-scope", "Scope pop-up after a limit change: four choices without explanations."]] },
+
+  { id: "add-budget-no-feedback", sev: "minor", area: "Budgets page", design: "unspecified",
+    title: "After Add budget, the new budget lands out of view",
+    did: "At 390 px I saved Fun test from New budget.",
+    saw: "The dialog closed and the list stayed at the top. Fun test was added at the very bottom with no message.",
+    why: "The user cannot see that the budget was created, or what it looks like, without scrolling.",
+    fix: "Open the new budget's page after saving, or scroll to its row and highlight it briefly.",
+    ref: "The docs do not cover this.",
+    shots: [["27-phone-after-save", "Phone, right after saving: the new budget is not in view."]] },
+
+  { id: "together-less-than-sum", sev: "minor", area: "Budgets page", design: "per-design",
+    title: "\"Together\" is less than the sum of the group's rows, with no explanation",
+    did: "I read the Household group on the Budgets page.",
+    saw: "Household showed \"Together ≈ 941.96€\" above Demo Food ≈ 941.96€ and Demo Eating out ≈ 179.29€, because a transaction counted by both is counted once.",
+    why: "The user adds the two rows, gets 1,121.25€ and suspects an error.",
+    fix: "Add a hover title or a short note under the total: \"Each transaction counted once\".",
+    ref: "A group total counts each part once by design (design §5, pages call 6).",
+    shots: [["03-list-desktop", "Household: Together ≈ 941.96€ over rows of 941.96€ and 179.29€."]] },
+
+  { id: "suggestion-unexplained", sev: "minor", area: "Budget form", design: "per-design",
+    title: "The limit suggestion does not say where it comes from",
+    did: "I opened Edit on Demo Food and looked at the Limit field.",
+    saw: "\"Use 1,560.00€\" next to the 700.00€ limit explains itself only in a hover title (\"The middle of what the last periods counted, rounded\"), which a phone never shows.",
+    why: "A suggestion more than twice the current limit needs a reason before the user accepts or ignores it.",
+    fix: "Add a short caption under the button, such as \"median of the last 6 months\".",
+    ref: "One placeholder suggestion is specified (design §7, s1 call 35).",
+    shots: [["06-edit-dialog", "Edit budget: \"Use 1,560.00€\" beside the 700.00€ limit."]] },
+
+  { id: "back-to-rule-no-undo", sev: "minor", area: "Budget page", design: "unspecified",
+    title: "\"Back to the rule\" removes the row at once, unlike \"Leave out\"",
+    did: "On Demo Eating out I forced Cinema tonight in with Count a transaction in…, then pressed Back to the rule.",
+    saw: "\"Leave out of this budget\" keeps the row, marked \"left out\", with \"Count it again\". \"Back to the rule\" made the forced-in row disappear immediately, with no undo.",
+    why: "Two opposite actions that behave differently are easy to get wrong, and the removed row cannot be found again on the page.",
+    fix: "Offer the same Undo toast that removing a move offers.",
+    ref: "The docs do not cover this.",
+    shots: [] },
+
+  // ---------- POLISH ----------
+  { id: "date-field-iso", sev: "polish", area: "Budgets page", design: "unspecified",
+    title: "The date field shows an ISO date while the rest of the page does not",
+    did: "I looked at the date bar on the Budgets page.",
+    saw: "The field reads \"2026-11-18\" while every other date on the page reads like \"Nov 18\", and Settings has the date format set to \"Nov 18, 2026\".",
+    why: "Mixed formats on one screen look unfinished.",
+    fix: "Show the date in the user's format and switch to ISO only while the user types.",
+    ref: "The design mock-up labels the field \"Today, 10 Nov\".",
+    shots: [["03-list-desktop", "Date bar with 2026-11-18."]] },
+
+  { id: "reorder-primary", sev: "polish", area: "Reorder & groups", design: "unspecified",
+    title: "In Reorder mode, Add group is the primary button instead of Done",
+    did: "I opened Reorder on the Budgets page.",
+    saw: "\"Add group\" is the green primary button, and \"Done\", which ends the mode, is a secondary outline button.",
+    why: "The primary button should be the expected next step, which is Done.",
+    fix: "Make Done primary and Add group secondary.",
+    ref: "The docs do not cover this.",
+    shots: [["35-reorder", "Reorder mode: Add group in green, Done in outline."]] },
+
+  { id: "phone-header-labels", sev: "polish", area: "Budgets page", design: "unspecified",
+    title: "On a phone, Sort loses its label but Reorder keeps it",
+    did: "I opened the Budgets page at 390 px and pressed Sort by fullness.",
+    saw: "\"Sort by fullness\" becomes an icon while \"Reorder\" keeps its label, and the pressed Sort button differs from the unpressed one only by a faint grey fill.",
+    why: "Two neighbouring buttons that follow different rules look accidental, and a user cannot easily tell whether sorting is on.",
+    fix: "Treat both buttons the same way, and give the pressed state a clearer fill or a check mark.",
+    ref: "The app rule: icon buttons show their label from 768 px up (CLAUDE.md UI rules).",
+    shots: [["20-phone-list", "Phone header: an icon for Sort and a label for Reorder."]] },
+
+  { id: "group-vs-budget-look", sev: "polish", area: "Reorder & groups", design: "unspecified",
+    title: "The group dialog and the budget dialog lay out colour and icon differently",
+    did: "I opened Edit group for Personal and Edit budget for Demo Food.",
+    saw: "The group dialog shows Icon above Colour and has no custom colour picker, while the budget dialog shows Colour above Icon with a custom colour swatch.",
+    why: "The same choice in two orders makes users hunt for it.",
+    fix: "Use one order and the same picker in both dialogs.",
+    ref: "The docs do not cover this.",
+    shots: [["40-group-dialog", "Edit group: Icon above Colour, no custom picker."]] },
+
+  { id: "two-archive-buttons", sev: "polish", area: "Period dialog", design: "unspecified",
+    title: "The period dialog over the budget form shows two Archive buttons",
+    did: "In Edit budget I pressed Edit Calendar month….",
+    saw: "The period dialog opens over the budget form, and both footers show an \"Archive\" button: one archives the period, the other the budget. Only the budget's has an icon.",
+    why: "A user who means to archive the period can hit the budget's button, or the other way round.",
+    fix: "Label the period's button \"Archive period\" and give both buttons the same icon.",
+    ref: "The docs do not cover this.",
+    shots: [["30-period-editor", "Edit period over Edit budget with two Archive buttons."]] },
+
+  { id: "weekend-days-irrelevant", sev: "polish", area: "Period dialog", design: "unspecified",
+    title: "The weekend day boxes stay visible when they do nothing",
+    did: "I opened the period dialog for Calendar month.",
+    saw: "The Weekend days boxes stay visible while \"On a weekend day\" is set to \"Stay on that day\", where they have no effect.",
+    why: "Settings that do nothing make the dialog longer and suggest an effect that is not there.",
+    fix: "Hide or disable the weekend days while the period stays on the day.",
+    ref: "The docs do not cover this.",
+    shots: [["30-period-editor", "Edit period: Weekend days shown with \"Stay on that day\"."]] },
+
+  { id: "no-back-link", sev: "polish", area: "Budget page", design: "unspecified",
+    title: "A budget's page has no link back to Budgets",
+    did: "I opened budgets from the list at 1440 px and at 390 px.",
+    saw: "Neither width shows a link back to the Budgets page; on a phone the header reads \"Budget\" next to the menu button only.",
+    why: "On a phone, going back means the system back gesture or opening the menu.",
+    fix: "Add \"‹ Budgets\" to the header on a phone and above the title on desktop.",
+    ref: "The docs do not cover this.",
+    shots: [["21-phone-food", "Phone header on a budget's page: \"Budget\" with the menu button only."]] },
+
+  { id: "rate-note-wraps", sev: "polish", area: "Budgets page", design: "unspecified",
+    title: "On a phone, the missing-rate note splits the income row's amounts",
+    did: "I opened the Budgets page at 390 px.",
+    saw: "Demo income's row wraps as \"≥ 138,419.86€ no DEMO → EUR rate / 3,000.00€\", with the missing-rate note between the two amounts.",
+    why: "The fraction is hard to read when the note sits in the middle of it.",
+    fix: "Move the rate note to its own line or behind a small icon with a title.",
+    ref: "The docs specify the note's wording (pages RF 1), not its place.",
+    shots: [["20-phone-list", "Phone: the income row wraps around the rate note."]] }
+];
+
+const OK = [
+  "The empty Budgets page shows its one-sentence explanation and \"Add your first budget\".",
+  "Stepping the date adds ?date= to the address, shows \"Showing Dec 18\" with Back to today, and draws the projected pile and the estimated payday label faint with their hover titles.",
+  "Sort by fullness puts at-most budgets first, then the income target, then rows without a number.",
+  "Reorder's arrows move a budget across a group boundary, and \"This period only\" puts the old order back next month.",
+  "Renaming a budget saves without the scope pop-up, and a limit change opens it with dated choices.",
+  "The \"A change on Dec 1 still sets 200.00€.\" note appears and disappears for All history, and the rewrite-history button stays disabled for \"Rewrite history\" and for a trailing space.",
+  "A rule loop and a later start date are both refused with clear messages.",
+  "The archive dialog offers its three endings, with \"Drop the current period\" disabled in a budget's first period; an archived budget's form locks its settings with \"Unarchive the budget to change its settings.\"",
+  "Hide, \"· Hidden\", Show hidden and Unhide all work.",
+  "Moves save, list and remove with a \"Move removed\" toast whose Undo works; Start a new period offers a working Undo too.",
+  "Count a transaction in… forces a row in as \"forced in\", and a later-dated row shows as \"+89.74€ later\" with lighter bar segments.",
+  "Hide amounts hides every amount on both pages, and no title or spoken label leaks one.",
+  "Dark mode, Escape with focus returning to Edit, no sideways scrolling at 390 px, and ?edit= on a transaction tap with Back closing it all behave as specified."
+];
+
+const NC = [
+  "Unarchive was never clicked.",
+  "Add group, End group and \"keep out of the chosen groups below\" were not tried.",
+  "A spread was never saved, only opened and cancelled.",
+  "A move between two periods of the same budget was not tried.",
+  "A transfers-into-accounts budget was not built end to end.",
+  "Period kinds other than \"Every N months\", the Pick a date calendar and \"Show 12 more\" in History were not tried.",
+  "Settings → Budgets (bars on the budget page, other warning thresholds) was not changed.",
+  "The known issue that a focused Select swallows Escape was not rechecked.",
+  "Desktop was not checked for the off-screen error findings, and other dialogs were not checked for discarding edits on Escape."
+];
+
+const LEFT = [
+  "Demo work money is renamed \"Demo work money!\", with a 250.00€ limit for November only and 200.00€ from Dec 1.",
+  "Demo Eating out's rule is now \"Demo Restaurants and Demo Food's rule\", and for November only it sits in the Trips group.",
+  "Fun test (Demo Fun, 830.00€) is archived and hidden.",
+  "A 30.00€ move from Demo Food to Demo vacation fund is in place.",
+  "Every other change was undone or cancelled."
+];
+
+/* ---------- rendering ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+};
+
+const state = { sev: new Set(), design: new Set(), area: "", openOnly: false };
+const answers = {};       // id -> {verdict, comment}
+let db = null;
+const writeChain = {};    // id -> promise, one write at a time per doc
+
+function countsBySev() {
+  const c = { major: 0, moderate: 0, minor: 0, polish: 0 };
+  F.forEach(f => c[f.sev]++);
+  return c;
+}
+
+function renderScale() {
+  const c = countsBySev();
+  const box = $("#scale");
+  box.append(el("button", { type: "button", class: "blocker", disabled: true, "aria-disabled": "true" },
+    el("span", { class: "sev major", text: "Blocker" }), el("span", { class: "n", text: "0" }),
+    el("span", { class: "d", text: "Stops the user from finishing a task, or loses data for good." })));
+  for (const [k, v] of Object.entries(SEV)) {
+    box.append(el("button", { type: "button", "data-sev": k, "aria-pressed": "false", onclick: () => toggle("sev", k) },
+      el("span", { class: "sev " + k, text: v.label }), el("span", { class: "n", text: String(c[k]) }),
+      el("span", { class: "d", text: v.desc })));
+  }
+}
+
+function renderFilters() {
+  const s = $("#f-sev");
+  for (const [k, v] of Object.entries(SEV)) s.append(el("button", { type: "button", class: "fbtn", "data-sev": k, "aria-pressed": "false", onclick: () => toggle("sev", k) }, v.label));
+  const d = $("#f-design");
+  for (const [k, v] of Object.entries(DESIGN)) {
+    const n = F.filter(f => f.design === k).length;
+    d.append(el("button", { type: "button", class: "fbtn", "data-design": k, "aria-pressed": "false", onclick: () => toggle("design", k) }, `${v} (${n})`));
+  }
+  const a = $("#f-area");
+  a.append(el("option", { value: "" }, "All areas"));
+  [...new Set(F.map(f => f.area))].sort().forEach(x => a.append(el("option", { value: x }, `${x} (${F.filter(f => f.area === x).length})`)));
+  a.addEventListener("change", () => { state.area = a.value; apply(); });
+  $("#f-open").addEventListener("click", e => { state.openOnly = !state.openOnly; e.currentTarget.setAttribute("aria-pressed", String(state.openOnly)); apply(); });
+}
+
+function toggle(kind, k) {
+  const set = state[kind];
+  set.has(k) ? set.delete(k) : set.add(k);
+  document.querySelectorAll(`[data-${kind}="${k}"]`).forEach(b => b.setAttribute("aria-pressed", String(set.has(k))));
+  apply();
+}
+
+function shotFig([file, cap]) {
+  const src = `shots/${file}.webp`;
+  return el("figure", { class: "shot" },
+    el("button", { type: "button", "aria-label": "Enlarge: " + cap, onclick: () => openBox(src, cap) },
+      el("img", { src, alt: cap, loading: "lazy" })),
+    el("figcaption", { text: cap }));
+}
+
+function verdictControls(f) {
+  const a = answers[f.id] || {};
+  const status = el("div", { class: "status", "data-status": f.id });
+  const btns = [["fix", "Fix"], ["wont", "Won't fix"], ["discuss", "Discuss"]].map(([v, label]) =>
+    el("button", { type: "button", class: "vbtn", "data-v": v, "data-for": f.id, "aria-pressed": String(a.verdict === v), disabled: !db,
+      onclick: () => setVerdict(f.id, a2 => (a2.verdict === v ? null : v)) }, label));
+  const ta = el("textarea", { class: "cmt", id: "cmt-" + f.id, "data-for": f.id, placeholder: "Comment (saved with the page)", "aria-label": "Comment on: " + f.title, disabled: !db });
+  ta.value = a.comment || "";
+  let timer = null;
+  ta.addEventListener("input", () => { clearTimeout(timer); status.textContent = "Typing…"; timer = setTimeout(() => saveComment(f.id, ta.value), 900); });
+  ta.addEventListener("blur", () => { clearTimeout(timer); saveComment(f.id, ta.value); });
+  return el("div", { class: "triage" },
+    el("div", { class: "verdicts" }, el("span", { text: "Your call" }), btns), ta, status);
+}
+
+function card(f) {
+  const rows = el("dl", { class: "rows" },
+    el("div", { class: "row" }, el("dt", { text: "What I did" }), el("dd", { text: f.did })),
+    el("div", { class: "row" }, el("dt", { text: "What I saw" }), el("dd", { text: f.saw })),
+    el("div", { class: "row" }, el("dt", { text: "Why it matters" }), el("dd", { text: f.why })),
+    el("div", { class: "row fix" }, el("dt", { text: "Suggestion" }), el("dd", { text: f.fix })));
+  return el("article", { class: "f", id: f.id, "data-id": f.id },
+    el("div", { class: "fhead" },
+      el("span", { class: "sev " + f.sev, text: SEV[f.sev].label }),
+      el("span", { class: "chip " + f.design, text: DESIGN[f.design] }),
+      el("span", { class: "chip", text: f.area }),
+      el("span", { class: "fid", text: "#" + f.id })),
+    el("h3", { text: f.title }),
+    rows,
+    el("p", { class: "ref", text: f.ref }),
+    f.shots.length ? el("div", { class: "shots" }, f.shots.map(shotFig)) : null,
+    verdictControls(f));
+}
+
+function renderList() {
+  const list = $("#list");
+  list.replaceChildren();
+  for (const k of Object.keys(SEV)) {
+    const items = F.filter(f => f.sev === k);
+    list.append(el("div", { class: "sevhead", "data-head": k },
+      el("h2", { text: `${SEV[k].label} · ${items.length}` }), el("p", { text: SEV[k].desc })));
+    items.forEach(f => list.append(card(f)));
+  }
+}
+
+function apply() {
+  let shown = 0;
+  const visibleBySev = {};
+  F.forEach(f => {
+    const ok = (!state.sev.size || state.sev.has(f.sev)) &&
+      (!state.design.size || state.design.has(f.design)) &&
+      (!state.area || state.area === f.area) &&
+      (!state.openOnly || !(answers[f.id] && answers[f.id].verdict));
+    const node = document.getElementById(f.id);
+    if (node) node.hidden = !ok;
+    if (ok) { shown++; visibleBySev[f.sev] = (visibleBySev[f.sev] || 0) + 1; }
+  });
+  document.querySelectorAll("[data-head]").forEach(h => { h.hidden = !visibleBySev[h.dataset.head]; });
+  const triaged = F.filter(f => answers[f.id] && answers[f.id].verdict).length;
+  $("#count").textContent = `Showing ${shown} of ${F.length} · ${triaged} with a verdict`;
+}
+
+function paintAnswer(id) {
+  const a = answers[id] || {};
+  document.querySelectorAll(`.vbtn[data-for="${id}"]`).forEach(b => b.setAttribute("aria-pressed", String(a.verdict === b.dataset.v)));
+  const ta = document.getElementById("cmt-" + id);
+  if (ta && document.activeElement !== ta) ta.value = a.comment || "";
+  const art = document.getElementById(id);
+  if (art) art.classList.toggle("triaged", !!a.verdict);
+}
+
+function queueWrite(id, body) {
+  const status = document.querySelector(`[data-status="${id}"]`);
+  const prev = writeChain[id] || Promise.resolve();
+  const next = prev.then(async () => {
+    if (status) status.textContent = "Saving…";
+    try {
+      await db.doc("answers/finding-" + id).set(body);
+      if (status) status.textContent = "Saved";
+    } catch (e) {
+      if (status) status.textContent = e && e.code === "invalid_argument" ? "You can read this page but not save answers on it." : "Not saved: " + (e && e.message ? e.message : "the store did not answer") + ". Try again.";
+    }
+  });
+  writeChain[id] = next;
+  return next;
+}
+
+function setVerdict(id, pick) {
+  if (!db) return;
+  const cur = answers[id] || {};
+  const verdict = pick(cur);
+  answers[id] = { ...cur, verdict };
+  paintAnswer(id); apply();
+  queueWrite(id, { finding: id, verdict: verdict || null, comment: cur.comment || "", updatedAt: new Date().toISOString() });
+}
+
+function saveComment(id, text) {
+  if (!db) return;
+  const cur = answers[id] || {};
+  if ((cur.comment || "") === text) { const s = document.querySelector(`[data-status="${id}"]`); if (s && s.textContent === "Typing…") s.textContent = ""; return; }
+  answers[id] = { ...cur, comment: text };
+  queueWrite(id, { finding: id, verdict: cur.verdict || null, comment: text, updatedAt: new Date().toISOString() });
+}
+
+function openBox(src, cap) {
+  const box = el("div", { class: "lightbox", role: "dialog", "aria-modal": "true", "aria-label": cap, tabindex: "-1" },
+    el("figure", {}, el("img", { src, alt: cap }), el("figcaption", { text: cap + " · click or press Escape to close" })));
+  const prevFocus = document.activeElement;
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); if (prevFocus) prevFocus.focus(); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.append(box);
+  box.focus();
+}
+
+function renderLists() {
+  OK.forEach(t => $("#ok").append(el("li", { text: t })));
+  NC.forEach(t => $("#nc").append(el("li", { text: t })));
+  LEFT.forEach(t => $("#leftover").append(el("li", { text: t })));
+}
+
+function setDbNote(text) { const n = $("#dbnote"); n.textContent = text; n.hidden = !text; }
+
+async function connect() {
+  setDbNote("Connecting the answer boxes…");
+  let gotData = false;
+  const timer = setTimeout(() => { if (!gotData) setDbNote("Saved answers can't be reached yet. The buttons will light up once they load."); }, 10000);
+  try {
+    db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    setDbNote("Answers can't be saved in this view (signed out or not opened on claude.ai). The findings are all here to read.");
+    return;
+  }
+  document.querySelectorAll(".vbtn, textarea.cmt").forEach(n => { n.disabled = false; });
+  db.collection("answers").onSnapshot(snap => {
+    snap.docs.forEach(d => {
+      const v = d.data() || {};
+      const id = (d.id || "").replace(/^finding-/, "");
+      answers[id] = { verdict: v.verdict || null, comment: typeof v.comment === "string" ? v.comment : "" };
+      paintAnswer(id);
+    });
+    apply();
+    if (!snap.metadata.fromCache) { gotData = true; clearTimeout(timer); setDbNote(""); }
+  }, err => {
+    clearTimeout(timer);
+    setDbNote("Saved answers could not be loaded (" + (err && err.code ? err.code : "error") + "). Reload the page to try again.");
+  });
+}
+
+renderScale();
+renderFilters();
+renderList();
+renderLists();
+apply();
+connect();
+</script>
+
+</body></html>

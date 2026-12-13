@@ -1,0 +1,733 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Transaction Entry Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: one reading column of finding cards under a sticky filter bar; triage controls sit at each card's foot.
+   Only the JSON block #review-data changes per review (and the <title> above). */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --sunk: #eef1f5;
+  --ink: #1b2230;
+  --muted: #5a6477;
+  --faint: #8590a3;
+  --line: #dce1e9;
+  --accent: #2c5a88;
+  --accent-ink: #ffffff;
+  --blocker: #7a0f0a; --blocker-bg: #f9dcd9;
+  --major: #b42318;   --major-bg: #fdecea;
+  --moderate: #a15c07; --moderate-bg: #fdf3e2;
+  --minor: #0f6b63;   --minor-bg: #e3f4f1;
+  --polish: #5b6472;  --polish-bg: #eceff3;
+  --fix: #1f7a3d; --wont: #7a3d1f; --discuss: #3d4fa8;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10141b; --surface: #171d26; --sunk: #1d242f; --ink: #e5e9f0; --muted: #a2acbd; --faint: #7a8597; --line: #2a3341;
+    --accent: #84b3e3; --accent-ink: #0d1520;
+    --blocker: #ffb4ab; --blocker-bg: #4a1410;
+    --major: #ff8a80; --major-bg: #3a1c1a; --moderate: #f5c06a; --moderate-bg: #352a14;
+    --minor: #5fd3c4; --minor-bg: #12302c; --polish: #aab3c0; --polish-bg: #252c37;
+    --fix: #6fd28f; --wont: #e3a27e; --discuss: #9fb0ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10141b; --surface: #171d26; --sunk: #1d242f; --ink: #e5e9f0; --muted: #a2acbd; --faint: #7a8597; --line: #2a3341;
+  --accent: #84b3e3; --accent-ink: #0d1520;
+  --blocker: #ffb4ab; --blocker-bg: #4a1410;
+  --major: #ff8a80; --major-bg: #3a1c1a; --moderate: #f5c06a; --moderate-bg: #352a14;
+  --minor: #5fd3c4; --minor-bg: #12302c; --polish: #aab3c0; --polish-bg: #252c37;
+  --fix: #6fd28f; --wont: #e3a27e; --discuss: #9fb0ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 64px;
+}
+.wrap { max-width: 920px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 21px; font-weight: 600; }
+h3 { font-size: 18px; font-weight: 600; line-height: 1.3; }
+p { margin: 0; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+a { color: var(--accent); }
+
+header.top { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); max-width: 68ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--ink); font-weight: 500; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 12px; min-width: 0; }
+.scale { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.scale button {
+  text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink);
+  padding: 10px 12px; cursor: pointer; display: grid; gap: 2px; font: inherit; align-content: start; justify-items: start;
+}
+.scale button:hover { background: var(--sunk); }
+.scale button:disabled { cursor: default; }
+.scale button:disabled:hover { background: var(--surface); }
+.scale button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+.scale .n { font-family: var(--font-display); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.scale .n.zero { color: var(--faint); }
+.scale .d { font-size: 12.5px; color: var(--muted); }
+
+.sev { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; font-weight: 500; white-space: nowrap; }
+.sev::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sev.blocker { color: var(--blocker); background: var(--blocker-bg); }
+.sev.major { color: var(--major); background: var(--major-bg); }
+.sev.moderate { color: var(--moderate); background: var(--moderate-bg); }
+.sev.minor { color: var(--minor); background: var(--minor-bg); }
+.sev.polish { color: var(--polish); background: var(--polish-bg); }
+.chip { display: inline-flex; align-items: center; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.contradicts { border-color: var(--major); color: var(--major); }
+.chip.known-call { border-color: var(--discuss); color: var(--discuss); }
+.chip.override { border-style: dashed; color: var(--ink); }
+
+.filters {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.fgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fgroup > span { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.fbtn, select.fsel {
+  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 4px 11px; cursor: pointer;
+}
+select.fsel { border-radius: 8px; padding: 4px 8px; }
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.count { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.list { display: grid; gap: 14px; }
+.sevhead { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.sevhead p { font-size: 13px; color: var(--muted); }
+article.f { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 150px; }
+article.f.triaged { border-color: color-mix(in srgb, var(--line) 50%, var(--accent)); }
+.fhead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.fid { font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+.rows { display: grid; gap: 8px; margin: 0; }
+.row { display: grid; grid-template-columns: 112px 1fr; gap: 12px; min-width: 0; }
+.row dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding-top: 3px; font-family: var(--font-mono); }
+.row dd { margin: 0; min-width: 0; max-width: 72ch; }
+.ref { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 10px; }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; }
+.shot { margin: 0; display: grid; gap: 4px; width: 260px; max-width: 100%; }
+.shot button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sunk); cursor: zoom-in; display: block; }
+.shot button:hover { border-color: var(--accent); }
+.shot img { display: block; width: 100%; height: 150px; object-fit: cover; object-position: top left; }
+.shot figcaption { font-size: 12px; color: var(--muted); line-height: 1.4; }
+
+.triage { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.verdicts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.verdicts > span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.vbtn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.vbtn:hover { background: var(--sunk); }
+.vbtn[aria-pressed="true"][data-v="fix"] { background: var(--fix); border-color: var(--fix); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="wont"] { background: var(--wont); border-color: var(--wont); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="discuss"] { background: var(--discuss); border-color: var(--discuss); color: var(--surface); }
+.vbtn:disabled, select.sevsel:disabled { opacity: 0.5; cursor: not-allowed; }
+select.sevsel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); margin-left: auto; }
+textarea.cmt {
+  font: inherit; font-size: 14px; width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+.status { font-size: 12px; color: var(--faint); min-height: 1em; }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+ul.plain li { max-width: 70ch; }
+.note { font-size: 13px; color: var(--muted); }
+.row dd { white-space: pre-line; }
+.numwrap { overflow-x: auto; }
+table.num { border-collapse: collapse; font-size: 14px; min-width: 640px; }
+table.num th, table.num td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+table.num th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.dbnote { font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+
+button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, #000 78%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox figure { margin: 0; display: grid; gap: 8px; max-width: min(1400px, 100%); max-height: 100%; }
+.lightbox img { max-width: 100%; max-height: calc(100vh - 90px); object-fit: contain; border-radius: 6px; background: #fff; }
+.lightbox figcaption { color: #e8ecf2; font-size: 13px; text-align: center; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 28px; }
+  .row { grid-template-columns: 1fr; gap: 2px; }
+  .shot { width: 100%; }
+  .count { margin-left: 0; width: 100%; }
+  .filters { position: static; }
+  article.f { scroll-margin-top: 16px; }
+  select.sevsel { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<!-- The only part that changes per review. Example content below: replace it all. Schema: references/report.md. -->
+<script type="application/json" id="review-data">
+{
+ "eyebrow": "Moneytracker · New transaction · UX review · 13 Dec 2026",
+ "title": "Transaction Entry Review",
+ "lede": "I clicked through adding a transaction at 1440 px by keyboard and 390 px by touch, on an empty and a demo database, against Pavel's MTKR-278 yardstick (the fewest clicks for account, shop, category and amount; few wrong auto-fills). Four calls below are yours; each has a verdict box saved with the page. Everything else is listed as being fixed.",
+ "meta": [
+  {
+   "label": "Build",
+   "value": "main @ 7e316eb5",
+   "mono": true
+  }
+ ],
+ "scaleNote": "No blocker or major was found; 3 moderate, 9 minor and 6 polish found, 14 are being fixed and 4 are proposed to you. The cards below count only the four proposals.",
+ "findings": [
+  {
+   "id": "position-up-to-a-minute-old-reused",
+   "sev": "minor",
+   "area": "New expense, position",
+   "design": "unspecified",
+   "title": "A new expense opened within about a minute of the previous one uses the old position, so it fills in the previous shop's place, merchant and category.",
+   "did": "At 1440 px with the position granted and set inside Demo Cafe on the Corner, I opened a new expense (place filled), closed it, then moved the emulated position about 500 km away and opened new expenses 6 s, 34 s and 67 s after the move. At 390 px I saw the same once and saved that expense.",
+   "saw": "At +6 s and at +34 s after the move the new expense still showed Place \"Demo Cafe on the Corner\", Merchant \"Demo Corner Cafe\" and category \"Demo Food › Demo Restaurants\", all faint as derived; at +67 s it showed \"No saved place here · position ±15 m\". So a position up to somewhere between 34 s and 67 s old is reused. On the phone the saved row reads \"Demo Taxi Co · Demo Cafe on the Corner\": I had fixed the account and the merchant, and the place stayed the cafe's.",
+   "why": "On screen: the second expense got three wrong guesses (place, merchant, category), past Pavel's \"more than one or two\" threshold, and the wrong place sits in a chip where it is easy to miss. Inferred, not seen: in real life this needs two purchases under a minute apart in different shops (market stalls, a mall).",
+   "fix": "What the app does now: when you open a new expense it asks the phone for its position and will accept one up to about a minute old, so right after a purchase in one shop it fills in that shop's place, merchant and category for the next purchase.\nThe alternative: ask only for a fresh position. It is never stale, but the place, merchant and category fill in a second or two later, or not at all when the signal is poor.\nExample: you pay at a cafe, then 40 seconds later at a taxi stand across town; the taxi expense opens saying cafe, cafe merchant, Restaurants, all in faint text.\nRecommendation: show the cached position at once as now, and when a fresh one arrives, match place, merchant and category again, but only the ones still faint (not typed by you). The story TXN-01.4 already lets a late position change faint values.\nA wrong guess costs: with the alternative, a slower fill on every expense; with the recommendation, a short flicker of the faint values when the fresh position differs; leaving it as is keeps three wrong guesses at once in the narrow case above.",
+   "seen": "Seen at 1440 px light and 390 px, with an emulated position jump in headless Edge; not checked on a real GPS.",
+   "ref": "Transaction-dialog design §6.7 and TXN-08.1 (\"the dialog asks for the phone's position when it opens\"), TXN-01.4 (a late fix fills only what is still derived). How old a position may be is not in the design (grep for maximumAge, cached, stale, fresh: no hit).",
+   "shots": [
+    [
+     "ux-txn-46-list-after-save-phone",
+     "Saved row \"Demo Taxi Co · Demo Cafe on …\" (light) after the position had moved."
+    ]
+   ]
+  },
+  {
+   "id": "filtered-list-no-merchant-category-prefill",
+   "sev": "minor",
+   "area": "New expense from a filtered list",
+   "design": "unspecified",
+   "title": "A list filtered to one merchant or one category opens a new expense with neither filled in, while a list filtered to one account fills in that account.",
+   "did": "At 1440 px on Transactions I filtered to the merchant Demo Market and pressed N; then to the category Demo Taxi and pressed N; then to the account Demo GEL card and pressed N.",
+   "saw": "Merchant filter: merchant and category empty. Category filter: category empty. Account filter: \"Demo GEL card · the list's account\" with the currency GEL.",
+   "why": "Working through one merchant's or one category's rows (a receipt pile, a statement) the user retypes what the screen already shows.",
+   "fix": "What the app does now: when the Transactions list is filtered to one account, a new expense opens with that account filled in, faint, marked \"the list's account\". A list filtered to one merchant or one category fills in nothing.\nThe alternative: keep it as is; you type the merchant or category again.\nExample: you filter to the merchant Demo Market and press N to add another of its purchases; today the Merchant and Category fields are empty, though the screen is full of Demo Market rows.\nRecommendation: yes, when exactly one merchant is filtered, fill it in as derived (faint, \"the list's merchant\") with its default category following as usual; when exactly one category is filtered, fill that category in, faint.\nA wrong guess costs: if you open an expense from such a list for a different shop, you replace one faint value, which is one field to retype, the same as with the account.",
+   "seen": "Seen at 1440 px light. Not checked at 390 px.",
+   "ref": "TXN-03.6 (only the account comes from the list).",
+   "shots": []
+  },
+  {
+   "id": "budget-page-hidden-n-entry",
+   "sev": "minor",
+   "area": "Budget page",
+   "design": "unspecified",
+   "title": "On a budget's page N opens a new expense, but no button shows it and nothing from the budget is filled in.",
+   "did": "At 1440 px with demo budgets, I opened Demo Food's page and Demo work money's page and pressed N; on Demo Food I saved 7.77 at Demo Market.",
+   "saw": "The address became /budgets/<id>?new=expense with the usual new expense: account \"Demo EUR card · last used\", no category (the budget counts Demo Food) and no tag (Demo work money counts #Demo work). The page's buttons are Edit, Move money, Start a new period, Archive and \"Count a transaction in…\"; none adds a transaction. N does nothing on /budgets, /accounts, /tags, /settings and /import. The saved expense did show in Demo Food's list at once.",
+   "why": "Adding the purchase that a budget is about, from that budget, is a natural chore; today it works only for someone who knows the key, and still asks for the category or tag the budget already names.",
+   "fix": "What the app does now: on a budget's page the N key opens a new expense, but no visible button says so, and the expense starts with nothing from the budget; other pages (accounts, tags, settings) ignore N.\nThe alternative: make N do nothing on budget pages, like the others, so there is one way in (the Transactions page).\nExample: on the page of the budget Demo Food, which counts the category Demo Food, you want to add a grocery purchase; today you must know N and then pick Demo Food yourself.\nRecommendation: add a visible \"Add\" button with the N hint to the budget page's header. It fills in the budget's category or tag, faint, only when the budget's rule names exactly one of them; for a rule with several, or with accounts only, it fills in nothing.\nA wrong guess costs: a budget whose rule is wider than its one category (it also counts other things) would get a pre-filled category the purchase may not need, one faint field to replace.",
+   "seen": "Seen at 1440 px light. The phone's budget page was not checked for a + button.",
+   "ref": "TXN-02.1 and TXLIST-17.1 list only the Transactions page's entry points; docs/stories/budget*.md say nothing about adding a transaction or N (grep: no hit).",
+   "shots": [
+    [
+     "ux-txn-35-budget-page-pc",
+     "Demo work money's page: Edit, Move money, Start a new period, Archive, \"Count a transaction in…\"; no add button."
+    ]
+   ]
+  },
+  {
+   "id": "income-categories-first-in-expense",
+   "sev": "minor",
+   "area": "New expense, category picker",
+   "design": "per-design",
+   "title": "An expense's category list opens with the income categories at the top (Demo Earnings, Demo Salary).",
+   "did": "At 1440 px and 390 px I focused Category in a new expense with nothing typed (also after a refused Save, which opens it).",
+   "saw": "The list starts \"Demo Earnings, Demo Salary, Demo Food, Demo Groceries, Demo Restaurants…\"; at 1440 px only five rows show, the first two being income categories.",
+   "why": "On the phone the user scrolls past categories an expense almost never takes before reaching the likely ones.",
+   "fix": "What the app does now: the category list shows all categories in tree order, which puts income categories (Demo Earnings, Demo Salary) at the top of an expense's list; this is what TXN-07.1 specifies.\nThe alternative: keep plain tree order for both kinds.\nExample: on a phone, tapping Category in a new expense shows two income categories first, and you scroll past them to reach Demo Food.\nRecommendation: for an expense, list the non-income categories first and the income ones after, each group in tree order; for an income, the reverse. Every category stays in the list and typing still finds any of them. This departs from TXN-07.1, which would be updated.\nA wrong guess costs: a user who books a refund or a rare income as an expense scrolls a bit further for that category; the list's order then differs from the Tags page's tree.",
+   "seen": "Seen at 1440 px light and 390 px.",
+   "ref": "TXN-07.1 (tree order), built as specified.",
+   "shots": [
+    [
+     "ux-txn-50-refused-no-category-pc",
+     "After a refused Save the category list opens with Demo Earnings and Demo Salary first."
+    ]
+   ]
+  }
+ ],
+ "fixed": [
+  {
+   "id": "first-run-account-dead-end",
+   "text": "On a fresh app the account list gets an \"Add an account\" button, and the empty Transactions list offers \"Add your first account\".",
+   "status": "in progress"
+  },
+  {
+   "id": "tab-in-open-picker-does-not-move-on",
+   "text": "Tab in an open list picks the highlighted option and moves on to the next field in one press.",
+   "status": "in progress"
+  },
+  {
+   "id": "tapping-prefilled-merchant-appends",
+   "text": "Tapping a pre-filled merchant selects its text and opens the list, so typing replaces it instead of appending.",
+   "status": "in progress"
+  },
+  {
+   "id": "currency-dropdown-extra-tab-stop",
+   "text": "The currency's dropdown button leaves the Tab order, so the merchant is three Tabs from the amount.",
+   "status": "in progress"
+  },
+  {
+   "id": "only-account-not-prefilled",
+   "text": "With exactly one account, a new expense fills it in, faint, marked as your only account.",
+   "status": "in progress"
+  },
+  {
+   "id": "phone-category-path-cuts-leaf",
+   "text": "On the phone the category field shows the leaf name (with the path on hover and in the list) instead of cutting it off.",
+   "status": "in progress"
+  },
+  {
+   "id": "discard-question-phone-layout",
+   "text": "The phone's \"Discard your changes?\" gets the delete question's one-row layout, with a red Discard.",
+   "status": "in progress"
+  },
+  {
+   "id": "account-dialog-enter-saves-from-list",
+   "text": "In the new-account dialog, Enter in an open currency list only picks, and a second Enter saves.",
+   "status": "in progress"
+  },
+  {
+   "id": "refund-row-misaligned-pc",
+   "text": "The Refund row of an income starts in the field column like the other controls.",
+   "status": "in progress"
+  },
+  {
+   "id": "last-used-hint-baseline",
+   "text": "\"last used\" beside the account name is aligned on the same baseline.",
+   "status": "in progress"
+  },
+  {
+   "id": "phone-now-caption-under-zone",
+   "text": "On the phone the \"now\" source moves under the date and time row instead of the zone picker.",
+   "status": "in progress"
+  },
+  {
+   "id": "close-button-label-differs",
+   "text": "The account, tag and correction dialogs show the \"Close\" label beside the cross from md up, as the transaction dialog does.",
+   "status": "in progress"
+  },
+  {
+   "id": "statement-source-wording",
+   "text": "The source of an account taken from a one-account list and the story TXN-03.6's example get the same wording.",
+   "status": "in progress"
+  },
+  {
+   "id": "empty-list-column-headers",
+   "text": "The empty Transactions list no longer shows its column headers.",
+   "status": "in progress"
+  }
+ ],
+ "numbers": {
+  "columns": [
+   "Case",
+   "390 px, touch",
+   "1440 px, keyboard only"
+  ],
+  "rows": [
+   [
+    "a. Known merchant with a default category",
+    "4 taps and the amount; nothing to correct",
+    "7 keys, the amount and 3 letters; nothing to correct"
+   ],
+   [
+    "b. Known merchant, another account",
+    "6 taps and the amount; the account had to be corrected",
+    "8 keys, the amount and 10 letters; the account had to be corrected"
+   ],
+   [
+    "c. Merchant the app does not know, existing category",
+    "6 taps and 3 typed letters; nothing to correct",
+    "9 keys, the amount and 10 letters; nothing to correct"
+   ],
+   [
+    "d. A second expense straight after",
+    "As a, or as b when the account differs; the account just used is remembered, merchant and category are empty",
+    "The same as at 390 px"
+   ],
+   [
+    "e. At a known place's position",
+    "2 taps and the amount; nothing to correct",
+    "3 keys and the amount; nothing to correct"
+   ],
+   [
+    "c. On a fresh app with no account",
+    "16 taps and 5 typed fields through the Accounts page and back",
+    "Not counted end to end; the same detour"
+   ]
+  ],
+  "text": "Filled in by themselves: the account (the list's account, else the one last used on this device), the place from the position, the merchant from the place, the category from the merchant's default, the date and time (now), the zone (this device's), the currency (the account's) and, while On a journey is on, the journey and its currency. Tags are never filled in. In five of six cases nothing needed correcting beyond the account in case b. The one bad case: a position from another shop under a minute old filled in three wrong things at once (place, merchant and category), which is why the first proposal exists; fixing the merchant on the phone then takes the chevron, since tapping the filled field opens no list (being fixed)."
+ },
+ "matched": [
+  "A new expense opens with the cursor in the amount on the PC and the phone, with the decimal keypad on the phone.",
+  "At a known place's position the place, merchant and category fill in faint with their sources, so N, amount, Enter, Enter (PC) or +, amount, Save (phone) is the whole job.",
+  "Near but outside a place the phone offers the nearest place and \"New place here\"; without permission it says \"Position not available\".",
+  "A known merchant brings its default category, faint, with the source shown.",
+  "The last-used account is remembered per device and a one-account statement fills in its account and currency.",
+  "The Create option says what will happen to the new merchant.",
+  "Save is never disabled; a refused Save focuses the field, marks it red and repeats the reason above Save.",
+  "Enter commits the amount and a second Enter saves; Enter in an open picker only picks; Ctrl+Enter saves from any field.",
+  "Escape closes an open list first, then asks to discard; a dialog with no change closes at once.",
+  "Focus returns to the Add button after closing.",
+  "The kind switch keeps the typed amount and the address follows the kind; an income hides Merchant and shows the Refund switch.",
+  "The delete question replaces the footer with Keep focused and a red Delete.",
+  "After Save the dialog closes and the row shows under Today, with no toast.",
+  "There is no horizontal scroll at 390 px or 1440 px, light or dark, and the phone shows Save without scrolling.",
+  "The PC footer shows the Enter and Esc hint; the phone does not.",
+  "The When field's zone picker is the same widget as in the correction dialog.",
+  "With On a journey on, a new expense shows the journey and its price currency faint, and the account side shows the converted amount with its rate.",
+  "Two taps and the amount saved a phone expense at a known place with the right merchant and category.",
+  "Two probe leads (an error hidden by its list, and \"div\" pickers without a button look) were checked by eye and are not defects."
+ ],
+ "notCovered": [
+  "The Save button above the on-screen keyboard, because headless Edge has no keyboard.",
+  "Real GPS: every position was emulated, with positions I added to two demo places.",
+  "The journey's join offer, because the two browser contexts do not sync.",
+  "A price in another currency than the account, the split editor, and Hide amounts inside the dialog.",
+  "The Android \"New expense\" shortcut, Safari, Firefox, iOS and phone landscape.",
+  "A click outside the PC dialog with changes, and the Undo toast.",
+  "The phone's budget pages, so whether a + button shows there is unknown."
+ ],
+ "leftover": {
+  "note": "Everything lives in the headless browser's in-memory profile and disappears when it closes; your own database was not touched.",
+  "items": [
+   "PC context: account Wallet (EUR), a few merchants, expenses and Test trip (GEL) with On a journey switched on.",
+   "Phone context: account Card (EUR), a few merchants and expenses, dark mode on.",
+   "Both contexts: demo transactions and budgets, and positions added to Demo Cafe on the Corner and Demo Market Hall."
+  ]
+ }
+}
+</script>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow" id="eyebrow"></div>
+    <h1 id="title"></h1>
+    <p class="lede" id="lede"></p>
+    <div class="meta" id="meta"></div>
+  </header>
+
+  <section class="panel" aria-labelledby="scale-h">
+    <h2 id="scale-h">Severity scale</h2>
+    <div class="scale" id="scale"></div>
+    <p class="note"><span id="scale-note"></span> The design status chip on each finding says whether the docs specify the behaviour: <span class="chip contradicts">Contradicts the design</span>, <span class="chip">Per design, UX suggestion</span>, <span class="chip">Not in the docs</span>, <span class="chip">Differs from another page</span> or <span class="chip known-call">Known call for Pavel</span>.</p>
+  </section>
+
+  <div class="filters" role="toolbar" aria-label="Filters">
+    <div class="fgroup" id="f-sev"><span>Severity</span></div>
+    <div class="fgroup" id="f-design"><span>Design</span></div>
+    <div class="fgroup"><span>Area</span><select class="fsel" id="f-area" aria-label="Area"></select></div>
+    <div class="fgroup"><button class="fbtn" id="f-open" aria-pressed="false" type="button">Untriaged only</button></div>
+    <div class="count" id="count"></div>
+  </div>
+
+  <div class="dbnote" id="dbnote" hidden></div>
+
+  <main class="list" id="list"></main>
+
+  <section class="panel" aria-labelledby="fx-h">
+    <h2 id="fx-h">Being fixed under your go-ahead</h2>
+    <p class="note">Minor fixes (wording, a button, alignment) go ahead without a verdict from you; these are in progress and need no answer.</p>
+    <ul class="plain" id="fixed"></ul>
+  </section>
+
+  <section class="panel" aria-labelledby="num-h">
+    <h2 id="num-h">MTKR-278 by the numbers</h2>
+    <div class="numwrap"><table class="num" id="numtable"></table></div>
+    <p id="numtext"></p>
+  </section>
+
+  <div class="two">
+    <section class="panel" aria-labelledby="ok-h">
+      <h2 id="ok-h">Matched the design</h2>
+      <ul class="plain" id="ok"></ul>
+    </section>
+    <section class="panel" aria-labelledby="nc-h">
+      <h2 id="nc-h">Not covered</h2>
+      <ul class="plain" id="nc"></ul>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="data-h">
+    <h2 id="data-h">Test data left behind</h2>
+    <p class="note" id="leftover-note"></p>
+    <ul class="plain" id="leftover"></ul>
+  </section>
+</div>
+
+<script>
+const DATA = JSON.parse(document.getElementById("review-data").textContent);
+const F = DATA.findings || [];
+const SEV = {
+  blocker:  { label: "Blocker",  desc: "Stops the user from finishing a task, or loses data for good." },
+  major:    { label: "Major",    desc: "Leads to wrong totals, a dead end or a silent failure in a normal flow." },
+  moderate: { label: "Moderate", desc: "Misleads or slows the user often; the user can still recover alone." },
+  minor:    { label: "Minor",    desc: "Friction or inconsistency that a regular user learns around." },
+  polish:   { label: "Polish",   desc: "Visual or wording detail." }
+};
+const DESIGN = {
+  "contradicts":  "Contradicts the design",
+  "per-design":   "Per design, UX suggestion",
+  "unspecified":  "Not in the docs",
+  "inconsistent": "Differs from another page",
+  "known-call":   "Known call for Pavel"
+};
+
+/* ---------- helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+};
+
+const state = { sev: new Set(), design: new Set(), area: "", openOnly: false };
+const answers = {};       // id -> {verdict, severity, comment}
+let db = null;
+const writeChain = {};    // id -> promise, one write at a time per doc
+
+/* ---------- static parts ---------- */
+function renderHeader() {
+  $("#eyebrow").textContent = DATA.eyebrow || "";
+  $("#title").textContent = DATA.title || document.title;
+  $("#lede").textContent = DATA.lede || "";
+  (DATA.meta || []).forEach(m => $("#meta").append(el("span", {}, (m.label || "") + " ", el("b", { class: m.mono ? "mono" : "", text: m.value || "" }))));
+  $("#scale-note").textContent = DATA.scaleNote || "";
+  const fxl = $("#fixed");
+  (DATA.fixed || []).forEach(x => fxl.append(el("li", {}, x.text + " ", el("span", { class: "note", text: "(" + x.status + ")" }))));
+  const nm = DATA.numbers || { columns: [], rows: [] };
+  $("#numtable").append(el("thead", {}, el("tr", {}, nm.columns.map(c => el("th", { text: c })))), el("tbody", {}, nm.rows.map(r => el("tr", {}, r.map(c => el("td", { text: c }))))));
+  $("#numtext").textContent = nm.text || "";
+  (DATA.matched || []).forEach(t => $("#ok").append(el("li", { text: t })));
+  (DATA.notCovered || []).forEach(t => $("#nc").append(el("li", { text: t })));
+  const lo = DATA.leftover || {};
+  $("#leftover-note").textContent = lo.note || "";
+  (lo.items || []).forEach(t => $("#leftover").append(el("li", { text: t })));
+}
+
+function renderScale() {
+  const box = $("#scale");
+  for (const [k, v] of Object.entries(SEV)) {
+    const n = F.filter(f => f.sev === k).length;
+    box.append(el("button", { type: "button", "data-sev": k, "aria-pressed": "false", disabled: n === 0, onclick: () => toggle("sev", k) },
+      el("span", { class: "sev " + k, text: v.label }), el("span", { class: "n" + (n ? "" : " zero"), text: String(n) }),
+      el("span", { class: "d", text: v.desc })));
+  }
+}
+
+function renderFilters() {
+  const s = $("#f-sev");
+  for (const [k, v] of Object.entries(SEV)) if (F.some(f => f.sev === k)) s.append(el("button", { type: "button", class: "fbtn", "data-sev": k, "aria-pressed": "false", onclick: () => toggle("sev", k) }, v.label));
+  const d = $("#f-design");
+  for (const [k, v] of Object.entries(DESIGN)) {
+    const n = F.filter(f => f.design === k).length;
+    if (n) d.append(el("button", { type: "button", class: "fbtn", "data-design": k, "aria-pressed": "false", onclick: () => toggle("design", k) }, `${v} (${n})`));
+  }
+  const a = $("#f-area");
+  a.append(el("option", { value: "" }, "All areas"));
+  [...new Set(F.map(f => f.area))].sort().forEach(x => a.append(el("option", { value: x }, `${x} (${F.filter(f => f.area === x).length})`)));
+  a.addEventListener("change", () => { state.area = a.value; apply(); });
+  $("#f-open").addEventListener("click", e => { state.openOnly = !state.openOnly; e.currentTarget.setAttribute("aria-pressed", String(state.openOnly)); apply(); });
+}
+
+function toggle(kind, k) {
+  const set = state[kind];
+  set.has(k) ? set.delete(k) : set.add(k);
+  document.querySelectorAll(`[data-${kind}="${k}"]`).forEach(b => b.setAttribute("aria-pressed", String(set.has(k))));
+  apply();
+}
+
+function shotFig([file, cap]) {
+  const src = /\.[a-z]{3,4}$/i.test(file) ? `shots/${file}` : `shots/${file}.webp`;
+  return el("figure", { class: "shot" },
+    el("button", { type: "button", "aria-label": "Enlarge: " + cap, onclick: () => openBox(src, cap) },
+      el("img", { src, alt: cap, loading: "lazy" })),
+    el("figcaption", { text: cap }));
+}
+
+function verdictControls(f) {
+  const status = el("div", { class: "status", "data-status": f.id });
+  const btns = [["fix", "Fix"], ["wont", "Won't fix"], ["discuss", "Discuss"]].map(([v, label]) =>
+    el("button", { type: "button", class: "vbtn", "data-v": v, "data-for": f.id, "aria-pressed": "false", disabled: true,
+      onclick: () => setField(f.id, "verdict", (answers[f.id] || {}).verdict === v ? null : v) }, label));
+  const sel = el("select", { class: "sevsel", id: "sev-" + f.id, "data-for": f.id, "aria-label": "Severity for: " + f.title, disabled: true,
+    onchange: e => setField(f.id, "severity", e.target.value || null) },
+    el("option", { value: "" }, `Severity: ${SEV[f.sev].label} (as rated)`),
+    Object.entries(SEV).filter(([k]) => k !== f.sev).map(([k, v]) => el("option", { value: k }, `Severity: ${v.label}`)));
+  const ta = el("textarea", { class: "cmt", id: "cmt-" + f.id, "data-for": f.id, placeholder: "Comment (saved with the page)", "aria-label": "Comment on: " + f.title, disabled: true });
+  let timer = null;
+  ta.addEventListener("input", () => { clearTimeout(timer); status.textContent = "Typing…"; timer = setTimeout(() => setField(f.id, "comment", ta.value), 900); });
+  ta.addEventListener("blur", () => { clearTimeout(timer); setField(f.id, "comment", ta.value); });
+  return el("div", { class: "triage" },
+    el("div", { class: "verdicts" }, el("span", { text: "Your call" }), btns, sel), ta, status);
+}
+
+function card(f) {
+  const row = (label, value) => value ? el("div", { class: "row" }, el("dt", { text: label }), el("dd", { text: value })) : null;
+  return el("article", { class: "f", id: f.id, "data-id": f.id },
+    el("div", { class: "fhead" },
+      el("span", { class: "sev " + f.sev, text: SEV[f.sev].label }),
+      el("span", { class: "chip " + f.design, text: DESIGN[f.design] || f.design }),
+      el("span", { class: "chip", text: f.area }),
+      el("span", { class: "chip override", "data-override": f.id, hidden: true }),
+      el("span", { class: "fid", text: "#" + f.id })),
+    el("h3", { text: f.title }),
+    el("dl", { class: "rows" },
+      row("What I did", f.did), row("What I saw", f.saw), row("Why it matters", f.why),
+      row("Suggestion", f.fix), row("Seen at", f.seen)),
+    f.ref ? el("p", { class: "ref", text: f.ref }) : null,
+    (f.shots || []).length ? el("div", { class: "shots" }, f.shots.map(shotFig)) : null,
+    verdictControls(f));
+}
+
+function renderList() {
+  const list = $("#list");
+  list.replaceChildren();
+  for (const k of Object.keys(SEV)) {
+    const items = F.filter(f => f.sev === k);
+    if (!items.length) continue;
+    list.append(el("div", { class: "sevhead", "data-head": k },
+      el("h2", { text: `${SEV[k].label} · ${items.length}` }), el("p", { text: SEV[k].desc })));
+    items.forEach(f => list.append(card(f)));
+  }
+}
+
+function apply() {
+  let shown = 0;
+  const visibleBySev = {};
+  F.forEach(f => {
+    const ok = (!state.sev.size || state.sev.has(f.sev)) &&
+      (!state.design.size || state.design.has(f.design)) &&
+      (!state.area || state.area === f.area) &&
+      (!state.openOnly || !(answers[f.id] && answers[f.id].verdict));
+    const node = document.getElementById(f.id);
+    if (node) node.hidden = !ok;
+    if (ok) { shown++; visibleBySev[f.sev] = (visibleBySev[f.sev] || 0) + 1; }
+  });
+  document.querySelectorAll("[data-head]").forEach(h => { h.hidden = !visibleBySev[h.dataset.head]; });
+  const triaged = F.filter(f => answers[f.id] && answers[f.id].verdict).length;
+  $("#count").textContent = `Showing ${shown} of ${F.length} · ${triaged} with a verdict`;
+}
+
+/* ---------- answers (db) ---------- */
+function paintAnswer(id) {
+  const a = answers[id] || {};
+  document.querySelectorAll(`.vbtn[data-for="${id}"]`).forEach(b => b.setAttribute("aria-pressed", String(a.verdict === b.dataset.v)));
+  const sel = document.getElementById("sev-" + id);
+  if (sel && document.activeElement !== sel) sel.value = a.severity || "";
+  const ta = document.getElementById("cmt-" + id);
+  if (ta && document.activeElement !== ta) ta.value = a.comment || "";
+  const ov = document.querySelector(`[data-override="${id}"]`);
+  if (ov) { ov.hidden = !a.severity; ov.textContent = a.severity ? "Pavel: " + SEV[a.severity].label : ""; }
+  const art = document.getElementById(id);
+  if (art) art.classList.toggle("triaged", !!a.verdict);
+}
+
+function queueWrite(id) {
+  const a = answers[id] || {};
+  const body = { finding: id, verdict: a.verdict || null, severity: a.severity || null, comment: a.comment || "", updatedAt: new Date().toISOString() };
+  const status = document.querySelector(`[data-status="${id}"]`);
+  const prev = writeChain[id] || Promise.resolve();
+  writeChain[id] = prev.then(async () => {
+    if (status) status.textContent = "Saving…";
+    try {
+      await db.doc("answers/finding-" + id).set(body);
+      if (status) status.textContent = "Saved";
+    } catch (e) {
+      if (status) status.textContent = e && e.code === "invalid_argument"
+        ? "You can read this page but not save answers on it."
+        : "Not saved: " + (e && e.message ? e.message : "the store did not answer") + ". Try again.";
+    }
+  });
+  return writeChain[id];
+}
+
+function setField(id, field, value) {
+  if (!db) return;
+  const cur = answers[id] || {};
+  if (field === "comment" && (cur.comment || "") === value) {
+    const s = document.querySelector(`[data-status="${id}"]`);
+    if (s && s.textContent === "Typing…") s.textContent = "";
+    return;
+  }
+  answers[id] = { ...cur, [field]: value };
+  paintAnswer(id); apply();
+  queueWrite(id);
+}
+
+function openBox(src, cap) {
+  const box = el("div", { class: "lightbox", role: "dialog", "aria-modal": "true", "aria-label": cap, tabindex: "-1" },
+    el("figure", {}, el("img", { src, alt: cap }), el("figcaption", { text: cap + " · click or press Escape to close" })));
+  const prevFocus = document.activeElement;
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); if (prevFocus) prevFocus.focus(); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.append(box);
+  box.focus();
+}
+
+function setDbNote(text) { const n = $("#dbnote"); n.textContent = text; n.hidden = !text; }
+
+async function connect() {
+  setDbNote("Connecting the answer boxes…");
+  let gotData = false;
+  const timer = setTimeout(() => { if (!gotData) setDbNote("Saved answers can't be reached yet. The buttons will light up once they load."); }, 10000);
+  try {
+    db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    setDbNote("Answers can't be saved in this view (signed out or not opened on claude.ai). The findings are all here to read.");
+    return;
+  }
+  document.querySelectorAll(".vbtn, select.sevsel, textarea.cmt").forEach(n => { n.disabled = false; });
+  db.collection("answers").onSnapshot(snap => {
+    snap.docs.forEach(d => {
+      const v = d.data() || {};
+      const id = (d.id || "").replace(/^finding-/, "");
+      answers[id] = { verdict: v.verdict || null, severity: SEV[v.severity] ? v.severity : null, comment: typeof v.comment === "string" ? v.comment : "" };
+      paintAnswer(id);
+    });
+    apply();
+    if (!snap.metadata.fromCache) { gotData = true; clearTimeout(timer); setDbNote(""); }
+  }, err => {
+    clearTimeout(timer);
+    setDbNote("Saved answers could not be loaded (" + (err && err.code ? err.code : "error") + "). Reload the page to try again.");
+  });
+}
+
+renderHeader();
+renderScale();
+renderFilters();
+renderList();
+apply();
+connect();
+</script>
+
+</body></html>

@@ -1,0 +1,504 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Budgets calendar (dense)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: the Budgets page in calendar mode. Each week is one grid (group | budget | Mon…Sun);
+   lanes touch, separated by hairlines only: week rule > group rule > lane rule. */
+:root {
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --bg: #ffffff;
+  --head-bg: #f7f8fa;
+  --out-bg: #f1f2f4;
+  --fg: #111827;
+  --fg-2: #374151;
+  --fg-3: #4b5563;
+  --fg-4: #6b7280;
+  --rule-lane: #e9ebef;
+  --rule-group: #d1d5db;
+  --rule-week: #9ca3af;
+  --dash: #9ca3af;
+  --hover-bg: #f3f4f6;
+  --hover-ring: #111827;
+  --track: #f3f4f6;
+  --track-hover: #e5e7eb;
+  --track-on: #ffffff;
+  --track-shadow: rgba(17, 24, 39, 0.14);
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --on-accent: #ffffff;
+  --today-bg: #ecfdf5;
+  --today-ring: #a7f3d0;
+  --today-fg: #047857;
+
+  --within-bar: #10b981;  --within-light: #a7f3d0;  --within-text: #047857;
+  --warning-bar: #f59e0b; --warning-light: #fde68a; --warning-text: #b45309;
+  --over-bar: #dc2626;    --over-light: #fecaca;    --over-text: #b91c1c;
+  --reached-bar: #16a34a; --reached-light: #bbf7d0; --reached-text: #15803d;
+  --pending-bar: #94a3b8; --pending-light: #e2e8f0; --pending-text: #475569;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #18181b;
+    --head-bg: #1f1f23;
+    --out-bg: #242428;
+    --fg: #fafafa;
+    --fg-2: #d4d4d8;
+    --fg-3: #a1a1aa;
+    --fg-4: #8f8f99;
+    --rule-lane: #2a2a2e;
+    --rule-group: #3f3f46;
+    --rule-week: #71717a;
+    --dash: #71717a;
+    --hover-bg: #27272a;
+    --hover-ring: #fafafa;
+    --track: #27272a;
+    --track-hover: #323238;
+    --track-on: #3f3f46;
+    --track-shadow: rgba(0, 0, 0, 0.45);
+    --accent: #34d399;
+    --accent-hover: #6ee7b7;
+    --on-accent: #022c22;
+    --today-bg: #15302a;
+    --today-ring: #2f7d63;
+    --today-fg: #34d399;
+
+    --within-bar: #10b981;  --within-light: #064e3b;  --within-text: #34d399;
+    --warning-bar: #f59e0b; --warning-light: #78350f; --warning-text: #fbbf24;
+    --over-bar: #ef4444;    --over-light: #7f1d1d;    --over-text: #f87171;
+    --reached-bar: #22c55e; --reached-light: #14532d; --reached-text: #4ade80;
+    --pending-bar: #94a3b8; --pending-light: #334155; --pending-text: #cbd5e1;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #18181b;
+  --head-bg: #1f1f23;
+  --out-bg: #242428;
+  --fg: #fafafa;
+  --fg-2: #d4d4d8;
+  --fg-3: #a1a1aa;
+  --fg-4: #8f8f99;
+  --rule-lane: #2a2a2e;
+  --rule-group: #3f3f46;
+  --rule-week: #71717a;
+  --dash: #71717a;
+  --hover-bg: #27272a;
+  --hover-ring: #fafafa;
+  --track: #27272a;
+  --track-hover: #323238;
+  --track-on: #3f3f46;
+  --track-shadow: rgba(0, 0, 0, 0.45);
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --on-accent: #022c22;
+  --today-bg: #15302a;
+  --today-ring: #2f7d63;
+  --today-fg: #34d399;
+
+  --within-bar: #10b981;  --within-light: #064e3b;  --within-text: #34d399;
+  --warning-bar: #f59e0b; --warning-light: #78350f; --warning-text: #fbbf24;
+  --over-bar: #ef4444;    --over-light: #7f1d1d;    --over-text: #f87171;
+  --reached-bar: #22c55e; --reached-light: #14532d; --reached-text: #4ade80;
+  --pending-bar: #94a3b8; --pending-light: #334155; --pending-text: #cbd5e1;
+  color-scheme: dark;
+}
+
+body { background: var(--bg); color: var(--fg); font-family: var(--font); }
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--bg);
+}
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.page {
+  box-sizing: border-box; max-width: 1280px; margin: 0 auto;
+  padding-block: 12px 40px;
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 16px;
+}
+
+/* The strip above the mock-up: not part of the app */
+.mockbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding-bottom: 12px; border-bottom: 1px dashed var(--rule-group);
+  font-size: 12px; color: var(--fg-4);
+}
+.mockbar p { margin: 0; flex: 1 1 320px; min-width: 0; }
+.preview { display: flex; align-items: center; gap: 8px; }
+
+/* The mocked page */
+.mock { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.mock.compact { gap: 12px; }
+.mock.framed {
+  width: 392px; max-width: 100%; margin-inline: auto; box-sizing: border-box; /* 358 px inside, as on a 390 px phone */
+  padding: 16px; border: 1px solid var(--rule-group); border-radius: 16px;
+}
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.toolbar h1 { margin: 0; font-size: 24px; font-weight: 700; flex-grow: 1; text-wrap: balance; }
+.compact .toolbar h1 { font-size: 20px; }
+
+.views { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--track); }
+.views button {
+  display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; padding: 6px 10px;
+  background: transparent; color: var(--fg-3); font: inherit; font-size: 14px; cursor: pointer;
+}
+.views button[aria-pressed="false"]:hover { background: var(--track-hover); color: var(--fg); }
+.views button[aria-pressed="true"] {
+  background: var(--track-on); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px var(--track-shadow);
+}
+.compact .views .lbl { display: none; }
+
+.primary {
+  border: 0; border-radius: 6px; padding: 8px 14px; background: var(--accent); color: var(--on-accent);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.primary:hover { background: var(--accent-hover); }
+
+.monthbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.monthbar h2 { margin: 0; font-size: 18px; font-weight: 600; min-width: 150px; text-align: center; }
+.ghost {
+  border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: var(--fg-2);
+  font: inherit; font-size: 14px; cursor: pointer;
+}
+.ghost:hover { background: var(--hover-bg); color: var(--fg); }
+.outline {
+  border: 1px solid var(--rule-group); border-radius: 6px; padding: 5px 10px; background: var(--bg);
+  color: var(--fg-2); font: inherit; font-size: 13px; cursor: pointer;
+}
+.outline:hover { background: var(--hover-bg); color: var(--fg); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; font-size: 12px; color: var(--fg-3); }
+.legend .item { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 20px; height: 12px; border-radius: 2px; box-sizing: border-box; }
+
+/* The calendar */
+.cal {
+  --group-w: 96px; --name-w: 150px; --day-h: 22px; --lane-h: 22px;
+  --cols: var(--group-w) var(--name-w) repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--rule-week);
+  font-variant-numeric: tabular-nums;
+}
+.compact .cal { --group-w: 40px; --name-w: 52px; --day-h: 18px; --lane-h: 18px; }
+
+.cal-head {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  display: grid; grid-template-columns: var(--cols); background: var(--bg); padding-block: 4px;
+}
+.cal-head > div {
+  font-size: 12px; font-weight: 600; color: var(--fg-4); text-transform: uppercase; letter-spacing: 0.04em;
+  padding: 0 5px; white-space: nowrap; overflow: hidden;
+}
+.cal-head > .lc { padding-left: 8px; }
+
+.week { display: grid; grid-template-columns: var(--cols); border-top: 1px solid var(--rule-week); }
+.week > * { position: relative; min-width: 0; }
+.dayrow { grid-row: 1; grid-column: 1 / -1; background: var(--head-bg); z-index: 0; }
+.band { grid-row: 1 / -1; border-left: 1px solid var(--rule-lane); z-index: 0; }
+.band.first { border-left-color: var(--rule-group); }
+.band.out { background: var(--out-bg); }
+.band.today { background: var(--today-bg); box-shadow: inset 0 0 0 1px var(--today-ring); }
+.date {
+  grid-row: 1; z-index: 2; padding: 0 5px; line-height: var(--day-h);
+  font-size: 12px; font-weight: 500; color: var(--fg-2); white-space: nowrap; overflow: hidden;
+}
+.date.out { color: var(--fg-4); }
+.date.today { color: var(--today-fg); font-weight: 700; }
+.rule { align-self: start; height: 1px; background: var(--rule-lane); z-index: 1; }
+.rule.grp { background: var(--rule-group); }
+.gcell {
+  grid-column: 1; z-index: 2; box-sizing: border-box; padding: 0 8px;
+  background: var(--head-bg); border-top: 1px solid var(--rule-group); border-right: 1px solid var(--rule-group);
+  font-size: 12px; font-weight: 600; color: var(--fg-3); line-height: calc(var(--lane-h) - 1px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.name {
+  grid-column: 2; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 1px 6px 0 8px;
+  font-size: 13px; color: var(--fg-2);
+}
+.name .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.name .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg { z-index: 3; display: flex; align-items: stretch; gap: 4px; padding-top: 1px; text-decoration: none; }
+.bar { flex: 1 1 auto; min-width: 4px; box-sizing: border-box; }
+.bar.future { background: var(--bg); border: 1px dashed var(--dash); }
+.seg:hover .bar { outline: 2px solid var(--hover-ring); outline-offset: -2px; }
+.seg:focus-visible { outline-offset: 1px; }
+.lab { flex: none; align-self: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.lab.est { font-style: italic; font-weight: 500; color: var(--fg-3); }
+
+.compact .cal-head > div { font-size: 11px; padding: 0 3px; }
+.compact .date { font-size: 11px; padding: 0 3px; }
+.compact .gcell { font-size: 10px; padding: 0 2px 0 4px; }
+.compact .name { gap: 4px; padding-left: 4px; padding-right: 2px; font-size: 11px; }
+.compact .name .dot { width: 6px; height: 6px; }
+.compact .seg { gap: 2px; }
+.compact .bar { min-width: 3px; }
+.compact .lab { font-size: 10px; font-variant-numeric: normal; }
+
+.notes { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--fg-3); max-width: 72ch; }
+.notes p { margin: 0; }
+
+@media (max-width: 767.98px) {
+  .page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .preview { display: none; }
+}
+</style>
+
+<div class="page">
+  <div class="mockbar">
+    <p>Mock-up, dense layout: each budget's group sits in a column on the left, and the lanes touch with only hairlines between them.</p>
+    <div class="preview">
+      <span id="preview-label">Preview</span>
+      <div class="views" role="group" aria-labelledby="preview-label">
+        <button type="button" id="pv-desktop" aria-pressed="true">Desktop</button>
+        <button type="button" id="pv-phone" aria-pressed="false">Phone</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="mock" id="mock">
+    <div class="toolbar">
+      <h1>Budgets</h1>
+      <div class="views" role="group" aria-label="View">
+        <button type="button" aria-pressed="false" aria-label="List">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"></path></svg>
+          <span class="lbl">List</span>
+        </button>
+        <button type="button" aria-pressed="true" aria-label="Calendar">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"></rect><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"></path></svg>
+          <span class="lbl">Calendar</span>
+        </button>
+        <button type="button" aria-pressed="false" aria-label="Dials">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 11a5.5 5.5 0 1 1 11 0"></path><path d="M8 11l2.5-3"></path></svg>
+          <span class="lbl">Dials</span>
+        </button>
+      </div>
+      <button type="button" class="primary" id="add">Add budget</button>
+    </div>
+
+    <div class="monthbar">
+      <button type="button" class="ghost" id="prev">‹ October</button>
+      <h2>November 2026</h2>
+      <button type="button" class="ghost" id="next">December ›</button>
+      <button type="button" class="outline">Today</button>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="cal" id="cal"></div>
+
+    <div class="notes">
+      <p>Each bar is one period. Its colour and the % at its end say how full it was when it ended; a running period is striped up to today, and what is still to come is dashed. Click a period to open it on its budget's page.</p>
+      <p>Vacation fund is an envelope with no periods, so it has no lane: it holds 640.00 €.</p>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const DAY = 86400000;
+  const parse = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  const today = parse('2026-11-24');
+  const gridStart = parse('2026-10-26');
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // Tone names to colour tokens; "short" (an "at least" target missed) uses the "over" colours.
+  const TONE_TOKEN = { within: 'within', warning: 'warning', over: 'over', reached: 'reached', short: 'over', pending: 'pending' };
+  const toneOf = (p, running) => {
+    if (p.atLeast) return p.pct >= 100 ? 'reached' : running ? 'pending' : 'short';
+    return p.pct > 100 ? 'over' : p.pct >= 80 ? 'warning' : 'within';
+  };
+
+  const budgets = [
+    { name: "Max's money", short: 'Max', dot: '#8b5cf6', group: 'Personal', periods: [
+      { s: '2026-10-01', e: '2026-10-31', pct: 96, title: 'Oct 1 – Oct 31: 115.20 € of 120.00 €' },
+      { s: '2026-11-01', e: '2026-11-30', pct: 31, by: 40, title: 'Nov 1 – Nov 30: 48.00 € of 155.00 € so far' },
+      { s: '2026-12-01', e: '2026-12-31', title: 'Dec 1 – Dec 31: not started' },
+    ] },
+    { name: 'Food', short: 'Food', dot: '#f97316', group: 'Household', periods: [
+      { s: '2026-10-23', e: '2026-11-24', pct: 94, by: 94, title: 'Oct 23 – Nov 24 (payday month): 658.40 € of 700.00 €, ends today' },
+      { s: '2026-11-25', e: '2026-12-23', title: 'Nov 25 – Dec 23 (payday month): starts tomorrow' },
+    ] },
+    { name: 'Eating out', short: 'Eating', dot: '#ec4899', group: 'Household', periods: [
+      { s: '2026-10-23', e: '2026-11-24', pct: 104, by: 104, title: 'Oct 23 – Nov 24: 262.10 € of 250.00 €, ends today: over by 12.10 €' },
+      { s: '2026-11-25', e: '2026-12-23', title: 'Nov 25 – Dec 23: starts tomorrow' },
+    ] },
+    { name: 'Groceries', short: 'Groc.', dot: '#0ea5e9', group: 'Household', periods: [
+      { s: '2026-10-26', e: '2026-11-01', pct: 98, title: 'Oct 26 – Nov 1: 98.10 € of 100.00 €' },
+      { s: '2026-11-02', e: '2026-11-08', pct: 102, title: 'Nov 2 – Nov 8: 102.40 € of 100.00 €: over by 2.40 €' },
+      { s: '2026-11-09', e: '2026-11-15', pct: 87, title: 'Nov 9 – Nov 15: 87.30 € of 100.00 €' },
+      { s: '2026-11-16', e: '2026-11-22', pct: 71, title: 'Nov 16 – Nov 22: 71.00 € of 100.00 €' },
+      { s: '2026-11-23', e: '2026-11-29', pct: 25, by: 70, title: 'Nov 23 – Nov 29: 25.10 € of 100.00 € so far' },
+      { s: '2026-11-30', e: '2026-12-06', title: 'Nov 30 – Dec 6: not started' },
+    ] },
+    { name: 'Fun', short: 'Fun', dot: '#eab308', group: 'Household', periods: [
+      { s: '2026-10-01', e: '2026-10-31', pct: 58, title: 'Oct 1 – Oct 31: 116.00 € of 200.00 €' },
+      { s: '2026-11-01', e: '2026-11-30', pct: 74, by: 88, title: 'Nov 1 – Nov 30: 148.00 € of 200.00 € so far' },
+      { s: '2026-12-01', e: '2026-12-31', title: 'Dec 1 – Dec 31: not started' },
+    ] },
+    { name: 'Lisbon 2026', short: 'Lisbon', dot: '#0d9488', group: 'Trips', periods: [
+      { s: '2026-11-01', e: '2026-11-14', pct: 82, title: 'Nov 1 – Nov 14 (the journey): 1,230.00 € of 1,500.00 €' },
+    ] },
+    { name: 'Salary', short: 'Salary', dot: '#64748b', group: 'Income', periods: [
+      { s: '2026-10-01', e: '2026-10-31', pct: 104, atLeast: true, title: 'Oct 1 – Oct 31: 3,120.00 € received of a 3,000.00 € target: reached' },
+      { s: '2026-11-01', e: '2026-11-30', pct: 0, by: 102, atLeast: true, title: 'Nov 1 – Nov 30: nothing received yet; 3,050.00 € expected on Nov 25' },
+      { s: '2026-12-01', e: '2026-12-31', atLeast: true, title: 'Dec 1 – Dec 31: not started' },
+    ] },
+  ];
+  const GROUP_SHORT = { Personal: 'Pers.', Household: 'House', Trips: 'Trips', Income: 'Inc.' };
+
+  const lanes = budgets.map((b, i) => ({ ...b, row: i + 2, groupStart: i === 0 || budgets[i - 1].group !== b.group }));
+  const groups = [];
+  lanes.forEach((l) => {
+    if (l.groupStart) groups.push({ name: l.group, row: l.row, span: 1 });
+    else groups[groups.length - 1].span += 1;
+  });
+
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function piecesFor(compact) {
+    const pieces = [];
+    lanes.forEach((b) => {
+      b.periods.forEach((p) => {
+        const s = parse(p.s);
+        const e = parse(p.e);
+        const title = b.name + ' · ' + p.title;
+        if (p.pct == null) {
+          pieces.push({ lane: b, s, e, kind: 'future', tone: null, label: '', startsPeriod: true, endsPeriod: true, title });
+        } else if (e < today) {
+          pieces.push({ lane: b, s, e, kind: 'closed', tone: toneOf(p, false), label: p.pct + '%', startsPeriod: true, endsPeriod: true, title });
+        } else {
+          pieces.push({ lane: b, s, e: today, kind: 'running', tone: toneOf(p, true), label: compact ? p.pct + '%…' : p.pct + '% so far', startsPeriod: true, endsPeriod: e === today, title });
+          if (e > today) {
+            pieces.push({ lane: b, s: today + DAY, e, kind: 'future', tone: null, label: p.by != null ? (compact ? '≈' : '≈ ') + p.by + '%' : '', startsPeriod: false, endsPeriod: true, title: title + '; about ' + p.by + '% by its end' });
+          }
+        }
+      });
+    });
+    return pieces;
+  }
+
+  function barStyle(pc, roundL, roundR) {
+    const r = (on) => (on ? '2px' : '0');
+    let css = 'border-radius: ' + r(roundL) + ' ' + r(roundR) + ' ' + r(roundR) + ' ' + r(roundL) + ';';
+    if (pc.kind === 'future') return css;
+    const t = TONE_TOKEN[pc.tone];
+    if (pc.kind === 'closed') return css + ' background: var(--' + t + '-bar);';
+    return css + ' background: repeating-linear-gradient(135deg, var(--' + t + '-bar) 0 4px, var(--' + t + '-light) 4px 7px);';
+  }
+
+  function weekHtml(w, pieces, compact) {
+    const ws = gridStart + w * 7 * DAY;
+    const we = ws + 6 * DAY;
+    const out = [];
+    out.push('<div class="week" style="grid-template-rows: var(--day-h) repeat(' + lanes.length + ', var(--lane-h));">');
+    out.push('<div class="dayrow" aria-hidden="true"></div>');
+    for (let d = 0; d < 7; d++) {
+      const t = ws + d * DAY;
+      const date = new Date(t);
+      const inMonth = date.getUTCMonth() === 10;
+      const isToday = t === today;
+      const cls = (d === 0 ? ' first' : '') + (!inMonth ? ' out' : '') + (isToday ? ' today' : '');
+      out.push('<div class="band' + cls + '" style="grid-column: ' + (d + 3) + ';" aria-hidden="true"></div>');
+    }
+    for (let d = 0; d < 7; d++) {
+      const t = ws + d * DAY;
+      const date = new Date(t);
+      const inMonth = date.getUTCMonth() === 10;
+      const isToday = t === today;
+      const num = date.getUTCDate();
+      const text = num === 1 ? MONTHS[date.getUTCMonth()] + ' 1' : isToday && !compact ? num + ' · today' : String(num);
+      const cls = (!inMonth ? ' out' : '') + (isToday ? ' today' : '');
+      out.push('<div class="date' + cls + '" style="grid-column: ' + (d + 3) + ';">' + text + '</div>');
+    }
+    lanes.forEach((l) => {
+      out.push('<div class="rule' + (l.groupStart ? ' grp' : '') + '" style="grid-row: ' + l.row + '; grid-column: 2 / -1;" aria-hidden="true"></div>');
+    });
+    groups.forEach((g) => {
+      out.push('<div class="gcell" style="grid-row: ' + g.row + ' / span ' + g.span + ';" title="' + esc(g.name) + '">' + esc(compact ? GROUP_SHORT[g.name] : g.name) + '</div>');
+    });
+    lanes.forEach((l) => {
+      out.push('<div class="name" style="grid-row: ' + l.row + ';" title="' + esc(l.group + ' › ' + l.name) + '"><span class="dot" style="background: ' + l.dot + ';" aria-hidden="true"></span><span class="txt">' + esc(compact ? l.short : l.name) + '</span></div>');
+    });
+    pieces.forEach((pc) => {
+      if (pc.e < ws || pc.s > we) return;
+      const a = Math.max(pc.s, ws);
+      const z = Math.min(pc.e, we);
+      const col = Math.round((a - ws) / DAY) + 3;
+      const span = Math.round((z - a) / DAY) + 1;
+      const roundL = pc.startsPeriod && pc.s >= ws;
+      const roundR = pc.endsPeriod && pc.e <= we;
+      const showLabel = !!pc.label && pc.e <= we;
+      let label = '';
+      if (showLabel) {
+        const est = pc.kind === 'future';
+        const color = est ? '' : ' style="color: var(--' + TONE_TOKEN[pc.tone] + '-text);"';
+        label = '<span class="lab' + (est ? ' est' : '') + '"' + color + '>' + esc(pc.label) + '</span>';
+      }
+      out.push(
+        '<a href="#" class="seg" title="' + esc(pc.title) + '" aria-label="' + esc(pc.title) + '" style="grid-row: ' + pc.lane.row +
+          '; grid-column: ' + col + ' / span ' + span + '; padding-left: ' + (roundL ? '2px' : '0') + '; padding-right: ' + (roundR ? '2px' : '0') + ';">' +
+          '<span class="bar' + (pc.kind === 'future' ? ' future' : '') + '" style="' + barStyle(pc, roundL, roundR) + '"></span>' + label + '</a>'
+      );
+    });
+    out.push('</div>');
+    return out.join('');
+  }
+
+  function legendHtml() {
+    const sw = (css, cls) => '<span class="sw' + (cls ? ' ' + cls : '') + '" style="' + css + '" aria-hidden="true"></span>';
+    const items = [
+      ['under 80 %', sw('background: var(--within-bar);')],
+      ['80 % or more', sw('background: var(--warning-bar);')],
+      ['over', sw('background: var(--over-bar);')],
+      ['target reached', sw('background: var(--reached-bar);')],
+      ['so far', sw('background: repeating-linear-gradient(135deg, var(--within-bar) 0 4px, var(--within-light) 4px 7px);')],
+      ['still to come', sw('background: var(--bg); border: 1px dashed var(--dash);')],
+    ];
+    return items.map(([text, swatch]) => '<span class="item">' + swatch + text + '</span>').join('');
+  }
+
+  const mock = document.getElementById('mock');
+  const cal = document.getElementById('cal');
+  const phoneMq = window.matchMedia('(max-width: 767.98px)');
+  const pvDesktop = document.getElementById('pv-desktop');
+  const pvPhone = document.getElementById('pv-phone');
+  let preview = 'desktop';
+
+  function render() {
+    const onPhone = phoneMq.matches;
+    const compact = onPhone || preview === 'phone';
+    mock.classList.toggle('compact', compact);
+    mock.classList.toggle('framed', !onPhone && preview === 'phone');
+    pvDesktop.setAttribute('aria-pressed', String(preview === 'desktop'));
+    pvPhone.setAttribute('aria-pressed', String(preview === 'phone'));
+    document.getElementById('add').textContent = compact ? 'Add' : 'Add budget';
+    document.getElementById('prev').textContent = compact ? '‹ Oct' : '‹ October';
+    document.getElementById('next').textContent = compact ? 'Dec ›' : 'December ›';
+
+    const names = compact ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const head = '<div class="cal-head"><div class="lc">' + (compact ? '' : 'Group') + '</div><div class="lc">' + (compact ? '' : 'Budget') + '</div>' +
+      names.map((n) => '<div>' + n + '</div>').join('') + '</div>';
+    const pieces = piecesFor(compact);
+    const weeks = [];
+    for (let w = 0; w < 6; w++) weeks.push(weekHtml(w, pieces, compact));
+    cal.innerHTML = head + weeks.join('');
+  }
+
+  document.getElementById('legend').innerHTML = legendHtml();
+  pvDesktop.addEventListener('click', () => { preview = 'desktop'; render(); });
+  pvPhone.addEventListener('click', () => { preview = 'phone'; render(); });
+  phoneMq.addEventListener('change', render);
+  // A period would open on its budget's page; in the mock-up the click does nothing.
+  cal.addEventListener('click', (e) => { if (e.target.closest('a.seg')) e.preventDefault(); });
+  render();
+})();
+</script>
+
+</body></html>

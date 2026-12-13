@@ -130,7 +130,7 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
     The naming rules are in `docs/stories/README.md`, "Naming an area".
   - All 16 areas mined from the docs, 13 agents in parallel. Fresh agents then checked about 450 rules against their cited records and fixed what they found: wrong citations, misreadings, rules a newer record replaced, wrong examples and wrong markers. The changes include eight `[known defect]` rules and several gaps that turned out to be answered.
   - A consolidation pass then removed the rules two areas stated twice, kept each where the areas table puts it, and added cross-references; time-zone rules stay in TZ.
-  - Calls for Pavel: https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U (answers in its database, collection `answers`). It has 8 calls:
+  - Calls for Pavel: [../artifacts/2026-12-09-catalogue-calls/index.html](../artifacts/2026-12-09-catalogue-calls/index.html) (published copy: https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U; answers in its database, collection `answers`, saved as `db/answers.json` beside it). It has 8 calls:
     - four on time zones (TZ-12.2, TZ-01.5, TZ-04.6/04.7, TZ-11.9);
     - four departures from his earlier answers (BUDGET-05.9, MATCH-15.2, TAGS-11.9, MATCH-10.8).
     
@@ -145,4 +145,4 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
   - Gaps and conflicts triaged. The minor ones became rules sourced to the app; the open ones keep their markers, with what the app does today in Source.
   - Fixes found are in TASKS.md "Testing".
   - The unit suite was run under five machine zones: no app bug, 5 tests that assume Berlin.
-  - Night report for Pavel, with five more calls and two go/no-go questions (start the fixes; how tests get written from now on): https://claude.ai/artifact/JvWu6Bch1ue6seTWcAAMyh (answers in its database, collection `answers`). Until he answers, nothing in the app is changed.
+  - Night report for Pavel, with five more calls and two go/no-go questions (start the fixes; how tests get written from now on): [../artifacts/2026-12-09-testing-night-report/index.html](../artifacts/2026-12-09-testing-night-report/index.html) (published copy: https://claude.ai/artifact/JvWu6Bch1ue6seTWcAAMyh; answers in its database, collection `answers`, saved as `db/answers.json` beside it). Until he answers, nothing in the app is changed.

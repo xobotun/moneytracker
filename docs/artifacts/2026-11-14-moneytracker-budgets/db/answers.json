@@ -1,0 +1,222 @@
+[
+  {
+    "id": "call-amount-side",
+    "data": {
+      "pick": null,
+      "question": "The amount side: the one already in the budget's currency, else the account side, converted.",
+      "savedAt": "2026-11-14T09:56:34.110Z",
+      "text": "Make a selector in the budget, yeah"
+    },
+    "updatedAt": "2026-11-14T09:56:34.110Z"
+  },
+  {
+    "id": "call-archiving",
+    "data": {
+      "pick": null,
+      "question": "Archiving: drop the current period / stop counting today / stop at the next; Unarchive the same three the other way round. Hidden budgets come back through \"Show hidden (N)\". Carry-over and moves toward an archived budget are dropped from its archive date on. Groups are ended and unused periods archived, never deleted.",
+      "savedAt": "2026-11-14T10:07:45.862Z",
+      "text": "Yup, looks good."
+    },
+    "updatedAt": "2026-11-14T10:07:45.862Z"
+  },
+  {
+    "id": "call-at-least",
+    "data": {
+      "pick": null,
+      "question": "\"At least\" budgets: no warning colour during a period, red only when one ended short, sorted after the others.",
+      "savedAt": "2026-11-14T09:56:44.313Z",
+      "text": "Makes sense."
+    },
+    "updatedAt": "2026-11-14T09:56:44.313Z"
+  },
+  {
+    "id": "call-calendar-month-salary",
+    "data": {
+      "pick": null,
+      "question": "The app starts with \"Calendar month\". Salary search ±7 days; no salary by then, the month starts on the expected day.",
+      "savedAt": "2026-11-14T09:59:49.094Z",
+      "text": "Good."
+    },
+    "updatedAt": "2026-11-14T09:59:49.094Z"
+  },
+  {
+    "id": "call-deleted-tags",
+    "data": {
+      "pick": null,
+      "question": "A deleted tag in a rule keeps matching its transactions, struck through; an account a live rule names cannot be deleted. Tag edits that change the past are announced with the differences; synced merges recompute silently.",
+      "savedAt": "2026-11-14T10:04:10.064Z",
+      "text": "Hmm. I'd prefer that tag renames and merges wouldn't affect the historical budgets, somehow. Maybe offer two variants when renaming such a tag? One to change history, and another one to archive an old tag an create a new one?"
+    },
+    "updatedAt": "2026-11-14T10:04:10.064Z"
+  },
+  {
+    "id": "call-empty-rule",
+    "data": {
+      "pick": null,
+      "question": "An empty rule matches nothing; a new one starts as \"Any transaction\". A forced-in transaction counts whole and wins over keep-outs.",
+      "savedAt": "2026-11-14T09:54:48.675Z",
+      "text": "+"
+    },
+    "updatedAt": "2026-11-14T09:54:48.675Z"
+  },
+  {
+    "id": "call-journey-period",
+    "data": {
+      "pick": null,
+      "question": "Picking a journey as the period offers to add it to the rule; \"no period\" exists for projects.",
+      "savedAt": "2026-11-14T10:00:07.337Z",
+      "text": "Good idea, thanks!"
+    },
+    "updatedAt": "2026-11-14T10:00:07.337Z"
+  },
+  {
+    "id": "call-kept-per-period",
+    "data": {
+      "pick": null,
+      "question": "Kept per period: everything that changes what counts or what is available; names and looks are not. Archiving uses the same pop-up. No end date on budgets.",
+      "savedAt": "2026-11-14T10:05:07.183Z",
+      "text": "Again, not enough context. Is it about persisting the periods? Store the period names too? Not sure what you meant."
+    },
+    "updatedAt": "2026-11-14T10:05:07.183Z"
+  },
+  {
+    "id": "call-new-budget-start",
+    "data": {
+      "pick": null,
+      "question": "A new budget starts this period; budgets can be archived.",
+      "savedAt": "2026-11-14T10:01:51.599Z",
+      "text": "What is \"this period\"? But yeah, when a budget is created, and a non-calendar-bound period is created alongside it, start the period from the day of creation. If a budget joins an existing period, do not relaunch it. Budgets can be archived."
+    },
+    "updatedAt": "2026-11-14T10:01:51.599Z"
+  },
+  {
+    "id": "call-no-stored-periods",
+    "data": {
+      "pick": null,
+      "question": "No period stored as the truth; a future gauge's estimates look derived. The date to show steps by a week or a month and is not remembered. History on a budget's page is a list.",
+      "savedAt": "2026-11-14T10:07:30.479Z",
+      "text": "> The date to show steps by a week or a month and is not remembered\nAgain, not sure what you meant. If that's a UI-only thing, don't make the device remember it."
+    },
+    "updatedAt": "2026-11-14T10:07:30.479Z"
+  },
+  {
+    "id": "call-one-pass-cache",
+    "data": {
+      "pick": null,
+      "question": "One pass, kept in memory; closed periods cached in a device-local table, tested against fresh computation. The Budgets page comes after Transactions.",
+      "savedAt": "2026-11-14T10:05:18.181Z",
+      "text": "Yup."
+    },
+    "updatedAt": "2026-11-14T10:05:18.181Z"
+  },
+  {
+    "id": "call-piles-moves",
+    "data": {
+      "pick": null,
+      "question": "Piles computed, never stored as the truth; carry-over sending computed, moves by hand stored. A move names its periods by a date inside them; Spread prefills this period's room, then even amounts.",
+      "savedAt": "2026-11-14T10:02:34.250Z",
+      "text": "Looks good. Make sure to dedicate an agent to write tests on that."
+    },
+    "updatedAt": "2026-11-14T10:02:34.250Z"
+  },
+  {
+    "id": "call-refunds-income",
+    "data": {
+      "pick": null,
+      "question": "A refund is income outside income categories; income budgets count only income categories. A category created on an income starts as one (derived); budgets' lists label \"refund\" / \"earnings, not counted\". Category reports are unaffected.",
+      "savedAt": "2026-11-14T09:57:24.501Z",
+      "text": "Not entirely sure on the representation, but please go ahead."
+    },
+    "updatedAt": "2026-11-14T09:57:24.501Z"
+  },
+  {
+    "id": "call-savings-accounts",
+    "data": {
+      "pick": null,
+      "question": "A savings budget names its accounts in its own field; interest only with a switch.",
+      "savedAt": "2026-11-14T09:59:06.006Z",
+      "text": "Err. Interest budgets? Like 4% p.a.? I suppose a \"savings budget\" is a \"budget with no rules, but with incoming transfers from other budgets\". "
+    },
+    "updatedAt": "2026-11-14T09:59:06.006Z"
+  },
+  {
+    "id": "call-tags-only",
+    "data": {
+      "pick": null,
+      "question": "\"Tags only for now\" read as none of the four extra terms; accounts and what a budget counts stay.",
+      "savedAt": "2026-11-14T09:56:22.228Z",
+      "text": "This statement lacks context – please make a note to write a bit fuller sentences rather than referring to \"the four extra terms\" from the beginning of the document. Still, this is true."
+    },
+    "updatedAt": "2026-11-14T09:56:22.228Z"
+  },
+  {
+    "id": "call-ungrouped-totals",
+    "data": {
+      "pick": null,
+      "question": "Ungrouped budgets form a last default group. A group total only for a shared period, with a limit only in a \"once\" group.",
+      "savedAt": "2026-11-14T09:59:39.585Z",
+      "text": "I think so, yeah."
+    },
+    "updatedAt": "2026-11-14T09:59:39.585Z"
+  },
+  {
+    "id": "calls-notes",
+    "data": {
+      "pick": null,
+      "question": "Notes on these calls",
+      "savedAt": "2026-11-14T10:06:59.222Z",
+      "text": "Btw, please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI."
+    },
+    "updatedAt": "2026-11-14T10:06:59.222Z"
+  },
+  {
+    "id": "q1",
+    "data": {
+      "pick": null,
+      "question": "Income categories",
+      "savedAt": "2026-11-14T10:13:31.860Z",
+      "text": "A \"refund\" flag sounds interesting – but please make it an \"income\" flag for now.\n\n...Or maybe both. Let's add a refund flag visible on incomes to the account – but schedule it for later (phase 2, iirc), once we'll edit the transactions view."
+    },
+    "updatedAt": "2026-11-14T10:13:31.860Z"
+  },
+  {
+    "id": "q2",
+    "data": {
+      "pick": "Editable and removable, with Undo",
+      "question": "Moves once made",
+      "savedAt": "2026-11-14T10:10:51.925Z",
+      "text": "Editable and removable – but please create an internal audit log just in case."
+    },
+    "updatedAt": "2026-11-14T10:10:51.925Z"
+  },
+  {
+    "id": "q3",
+    "data": {
+      "pick": "(a) Moves borrow from later periods",
+      "question": "Spreading a purchase",
+      "savedAt": "2026-11-14T10:12:00.176Z",
+      "text": "The purchase happened at one moment in time in bulk sum. That what the bank sees.\nNo, please make it visible only in budgeting."
+    },
+    "updatedAt": "2026-11-14T10:12:00.176Z"
+  },
+  {
+    "id": "q4",
+    "data": {
+      "pick": null,
+      "question": "Tag edits that change the past",
+      "savedAt": "2026-11-14T10:15:03.148Z",
+      "text": "Answered somewhere above – please add an option to enter \"rewrite history\", or to archive the old one, and create a copy of the tag. Maybe add a note to the archived tag what happened to it, as well. May do in the phase 1, I think."
+    },
+    "updatedAt": "2026-11-14T10:15:03.148Z"
+  },
+  {
+    "id": "q5",
+    "data": {
+      "pick": "Phase 1",
+      "question": "Suggestions for a limit",
+      "savedAt": "2026-11-14T10:12:34.009Z",
+      "text": "Phase 1, that'll be a placeholder for now."
+    },
+    "updatedAt": "2026-11-14T10:12:34.009Z"
+  }
+]

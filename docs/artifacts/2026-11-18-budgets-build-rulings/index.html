@@ -1,0 +1,714 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Budgets build rulings</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: one reading column; a sticky bar with the answer counter; one card per ruling in ledger order; the work-process rulings folded away at the end. */
+:root {
+  --bg: #f3f5f2;
+  --surface: #ffffff;
+  --sunk: #eaeee8;
+  --ink: #1c231f;
+  --muted: #56615a;
+  --faint: #86918a;
+  --line: #d8dfd6;
+  --accent: #2f5d50;
+  --accent-ink: #ffffff;
+  --ok: #1f6f3d;    --ok-bg: #e2f2e7;
+  --old: #8a5a12;   --old-bg: #f8eedb;
+  --open: #3a4fa0;  --open-bg: #e6eafa;
+  --keep: #1f6f3d;  --change: #a23d1c;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111613; --surface: #18201b; --sunk: #1f2822; --ink: #e3e9e4; --muted: #a3b0a7; --faint: #7b887f; --line: #2b362f;
+    --accent: #8cc7b2; --accent-ink: #0d1612;
+    --ok: #7dd39b; --ok-bg: #16301f; --old: #e8b766; --old-bg: #33270f; --open: #a5b4ff; --open-bg: #1f2547;
+    --keep: #7dd39b; --change: #f29b7a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111613; --surface: #18201b; --sunk: #1f2822; --ink: #e3e9e4; --muted: #a3b0a7; --faint: #7b887f; --line: #2b362f;
+  --accent: #8cc7b2; --accent-ink: #0d1612;
+  --ok: #7dd39b; --ok-bg: #16301f; --old: #e8b766; --old-bg: #33270f; --open: #a5b4ff; --open-bg: #1f2547;
+  --keep: #7dd39b; --change: #f29b7a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 64px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 880px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 600; }
+p { margin: 0; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+
+header.top { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); max-width: 68ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--ink); font-weight: 500; }
+blockquote.pavel {
+  margin: 0; padding: 12px 16px; border-radius: 8px; background: var(--ok-bg); color: var(--ink);
+  display: grid; gap: 4px; max-width: 72ch;
+}
+blockquote.pavel q { font-style: italic; }
+blockquote.pavel span { font-size: 13px; color: var(--muted); }
+
+.bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+}
+.counter { font-family: var(--font-display); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.counter small { font-family: var(--font-body); font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.meter { flex: 1 1 140px; max-width: 260px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+.fbtn {
+  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 4px 12px; cursor: pointer;
+}
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--muted); align-items: center; }
+.legend .lg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.dbnote { font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+
+.section-head { display: grid; gap: 4px; margin-top: 6px; }
+.section-head p { color: var(--muted); font-size: 14px; max-width: 70ch; }
+.list { display: grid; gap: 14px; }
+
+article.r { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px 18px; display: grid; gap: 10px; min-width: 0; scroll-margin-top: 90px; }
+article.r.answered { border-color: color-mix(in srgb, var(--line) 45%, var(--accent)); }
+article.r.is-accepted { background: color-mix(in srgb, var(--surface) 88%, var(--ok-bg)); }
+.rhead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.lineno { font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; font-weight: 500; white-space: nowrap; }
+.badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.badge.accepted { color: var(--ok); background: var(--ok-bg); }
+.badge.partly { color: var(--ok); background: transparent; border: 1px solid var(--ok); }
+.badge.replaced { color: var(--old); background: var(--old-bg); }
+.badge.open { color: var(--open); background: var(--open-bg); }
+.what { max-width: 72ch; font-size: 15.5px; }
+ul.sub { margin: 0; padding-left: 20px; display: grid; gap: 5px; max-width: 70ch; }
+ul.sub li { font-size: 14.5px; }
+ul.sub .tag { font-family: var(--font-mono); font-size: 11px; color: var(--ok); text-transform: uppercase; letter-spacing: 0.04em; margin-left: 6px; white-space: nowrap; }
+.kv { display: grid; grid-template-columns: 118px 1fr; gap: 4px 12px; font-size: 14px; }
+.kv dt { font-family: var(--font-mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding-top: 3px; }
+.kv dd { margin: 0; min-width: 0; max-width: 68ch; color: var(--ink); }
+.kv dd.earlier { color: var(--muted); }
+
+.answer { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.choices > span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.vbtn { font: inherit; font-size: 13px; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.vbtn:hover:not(:disabled) { background: var(--sunk); }
+.vbtn[aria-pressed="true"][data-v="keep"] { background: var(--keep); border-color: var(--keep); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="change"] { background: var(--change); border-color: var(--change); color: var(--surface); }
+.vbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+textarea.note {
+  font: inherit; font-size: 14px; width: 100%; min-height: 54px; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+textarea.note:disabled { opacity: 0.6; }
+.status { font-size: 12px; color: var(--faint); min-height: 1em; }
+.status.err { color: var(--change); }
+
+details.process { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0; }
+details.process > summary { cursor: pointer; padding: 16px 20px; list-style: none; display: grid; gap: 4px; }
+details.process > summary::-webkit-details-marker { display: none; }
+details.process > summary h2::before { content: "▸ "; color: var(--muted); }
+details.process[open] > summary h2::before { content: "▾ "; }
+details.process > summary p { color: var(--muted); font-size: 14px; max-width: 70ch; }
+.plist { display: grid; gap: 0; padding: 0 20px 12px; }
+.pitem { border-top: 1px solid var(--line); padding-block: 12px; display: grid; gap: 6px; min-width: 0; }
+.pitem .what { font-size: 14.5px; }
+.pitem .kv { font-size: 13.5px; }
+
+button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 28px; }
+  .kv { grid-template-columns: 1fr; gap: 0 0; }
+  .kv dd { margin-bottom: 6px; }
+  .bar { position: static; }
+  .meter { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Moneytracker · budgets · UX fixes iteration · 18 Nov 2026</div>
+    <h1>Budgets build rulings</h1>
+    <p class="lede">While building the budgets UX fixes, the build manager settled 54 questions on your behalf and wrote each one into the work ledger. Here each is written as what the app now does, why, and what it costs if the call is wrong. Under every ruling about the app, pick Keep or Change and add a note if you like; your answers are saved with the page.</p>
+    <div class="meta">
+      <span>Source <b class="mono">.superpowers/sdd/2026-11-18-budgets-ux-fixes-plan/progress.md</b></span>
+      <span>Branch <b class="mono">budgets @ 498e47b</b></span>
+      <span>Order <b>as in the ledger</b> (the small number is its line)</span>
+    </div>
+    <blockquote class="pavel">
+      <q>All's good, thanks! And yeah, we aren't in production yet, so everything may change.</q>
+      <span>Your answer of 18 Nov to the calls explained to you then. Rulings that fall under those calls are marked “Accepted 18 Nov” and can be skipped.</span>
+    </blockquote>
+  </header>
+
+  <div class="bar" role="region" aria-label="Progress">
+    <div class="counter" id="counter" aria-live="polite">0 / 0<small>answered</small></div>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <button class="fbtn" id="f-skip" type="button" aria-pressed="false">Hide accepted</button>
+    <button class="fbtn" id="f-open" type="button" aria-pressed="false">Unanswered only</button>
+  </div>
+
+  <div class="legend">
+    <span class="lg"><span class="badge accepted">Accepted 18 Nov</span> covered by your 18 Nov answer</span>
+    <span class="lg"><span class="badge partly">Partly accepted</span> some points covered</span>
+    <span class="lg"><span class="badge open">Flagged for you</span> listed as open for your call</span>
+    <span class="lg"><span class="badge replaced">Replaced later</span> a later ruling changed it; the text says what holds now</span>
+  </div>
+
+  <div class="dbnote" id="dbnote">Loading your saved answers…</div>
+
+  <section class="section-head" aria-labelledby="app-h">
+    <h2 id="app-h">What the app does</h2>
+    <p id="app-sub">Rulings that decide what a user sees, reads or can do, and how the design docs describe it.</p>
+  </section>
+  <main class="list" id="list"></main>
+
+  <details class="process" id="process">
+    <summary>
+      <h2>How the work was run</h2>
+      <p id="proc-sub">How tasks were dispatched, reviewed and merged. Nothing here changes what the app does.</p>
+    </summary>
+    <div class="plist" id="plist"></div>
+  </details>
+</div>
+
+<script>
+const APP = [
+  { line: 8, slug: "ruling-preflight-bundle", status: "partly",
+    what: "Before any task started, the manager adopted all 26 fixes that the pre-flight check of the plan proposed, as written. Those a user meets:",
+    list: [
+      { t: "A new budget starts at the start of the picked period's range that holds today (the 1st for a calendar month); it starts today only with no period, when no range of that period holds today (a trip not under way), or when the period itself is made in the form.", ok: true },
+      { t: "An income budget's “Still to reach” is its target minus what has been received so far, never below zero, and it reads “Target reached” only once that much has come in, so a salary booked ahead for the 25th still reads “Still to reach” on the 1st.", ok: true },
+      { t: "A period started by hand is stored with how long it runs; a change scheduled for a later regular period start is never pulled back onto that manual start; and periods that repeat every N days or every week go back to their own rhythm after it instead of counting from the manual start.", ok: true },
+      { t: "Rows on a budget's page and in its dialogs follow the device's Full or Compact row setting, as the Transactions page does.", ok: true },
+      { t: "Transactions that a group above keeps out leave a budget's main list and sit behind its “Kept out by …” line.", ok: true },
+      { t: "The line under the dial sets the expected end-of-period total against the money allotted, not spent-so-far against the limit.", ok: true },
+      { t: "A one-off period that has not started yet shows the running labels (“Spent so far 0.00€”, “Booked for later”), not a third set of labels." },
+      { t: "Undo right after restarting a period on a day that already had a manual start removes that start instead of bringing back the earlier choice." },
+      { t: "In the Move money dialog, a budget's state line (“Demo Food: over by 241.96€”) shows only for its shown period or one of the 12 closed periods before it, and no line shows for other periods." },
+      { t: "Screen readers hear the verdict shown in the dial, and the Budgets page's small dials do not get a second verdict." },
+      { t: "Escape on an Edit form in which nothing was changed closes it at once, without asking." },
+      { t: "The row menu uses the horizontal “⋯” icon." }
+    ],
+    why: "The pre-flight check tested each fix against the code and the task file before any task started.",
+    cost: "The task that built the point in question is reworked; its review would show it." },
+
+  { line: 10, slug: "ruling-old-manual-starts-reread", status: "accepted",
+    what: "Period starts made by hand before this iteration are read under the new rule: each runs until its period would have ended, the pieces on both sides are cut short and prorated, and a weekly or every-N-days period no longer counts from it for good, so your demo budgets may show different past periods and verdicts once.",
+    why: "The app is in development and only demo data has manual starts.",
+    cost: "Your demo budgets' past verdicts shift once." },
+
+  { line: 36, slug: "ruling-live-count-keep-out-by-accounted-date", status: null,
+    what: "The budget form's live count works out how much other groups keep out by the group arrangement in effect on each transaction's “date it is accounted for”, as the budget's page does, even for a budget set to count by “the day it happened”; so after saving, the page shows the same keep-out the form showed.",
+    why: "The task's aim was that the form agrees with the page; the brief's wording (the budget's own counting date) would have made a budget counting by the day it happened differ from its page when the groups change between the two dates.",
+    cost: "One line changed back." },
+
+  { line: 44, slug: "ruling-row-list-item-markup", status: null,
+    what: "The shared transaction row is always a list item, so where a dialog shows transaction rows (the Spread dialog's header with the purchase, the Count-in dialog's candidates) they sit inside a list and the markup stays valid for screen readers.",
+    why: "One row component then serves the Transactions page, a budget's page and the dialogs alike.",
+    cost: "Invalid markup in two dialog headers." },
+
+  { line: 151, slug: "ruling-income-words", status: "replaced",
+    what: "Income budgets and budgets of transfers into accounts use their own words, chosen by both what they count and their kind of limit: “at least” shows “Received so far” (“Saved so far” for transfers into accounts), “Expected later”, “Target” and “Still to reach N” or “Target reached”; “at most” shows the same first two lines, then “Cap” and “Room left N” or “Over the cap by N”; neither shows “Left per day”. A spending “at least” budget (a minimum to spend) says “Spent so far”, “Target” and “Still to spend N”.",
+    earlier: "At first these budgets used the target words whatever their limit kind. That changed after you answered on 18 Nov that an income cap is real (a mini-job earnings limit, a tax-free interest allowance, a yearly cap on payments into an account). The “at least” words were among the calls you accepted on 18 Nov.",
+    why: "The task file says what a budget counts marks it as income; the limit kind then picks between target and cap words.",
+    cost: "One condition." },
+
+  { line: 160, slug: "ruling-income-verdict-words", status: "replaced",
+    what: "A period's verdict (in the dial, in History and beside a move) uses the same words as the page's numbers for an income or savings budget: target words for “at least”, cap words for “at most”; the dial's colours, the period's result and the sign of what carries over still follow the limit kind alone.",
+    earlier: "At first the verdict used the target words for every income budget whatever its limit kind; it changed with the income-cap words after your 18 Nov answer that income caps are real.",
+    why: "The verdict has to agree with the labels beside it.",
+    cost: "One condition." },
+
+  { line: 170, slug: "ruling-tag-dialog-look-picker", status: null,
+    what: "The tag dialog uses the shared colour-and-icon picker but keeps what the Tags page had: a faint visible line saying where an inherited colour or icon comes from (“Inherited: from Food”), readable on a phone and by keyboard, and a separate reset for the colour and for the icon; the budget and group dialogs keep their one reset for both.",
+    why: "The task asked to keep the tag dialog's sources and resets, and CLAUDE.md says a derived value names its source on hover or focus, which a hover-only title cannot do on a phone.",
+    cost: "One more set of options on the shared picker." },
+
+  { line: 173, slug: "ruling-restart-landing-rule", status: "replaced",
+    what: "After a period is started by hand, anything saved for a period start (a settings change, a new period definition, a page order, an archive's stop) lands like this: a regular start of the period that the restarted period covers moves to the first start after it, never back onto the restart; a day that only an earlier restart made a start, and that a later restart removes, moves to the first start after that earlier restart (after one full period from 18 Nov, what was saved for 18 Dec goes to 3 Dec when the budget is restarted again on 3 Dec, and to 25 Nov when restarted on 25 Nov); any other day goes to the nearest start, as before restarts existed (inside a full period 18 Nov – 17 Dec, a change dated 2 Dec applies from 18 Nov and one dated 10 Dec from 18 Dec).",
+    earlier: "The first form protected only the regular starts. Two later rulings the same day added the days an earlier restart made; this is the final form.",
+    why: "It follows the design's “a regular expected start” and keeps a restart from swallowing a change scheduled after it.",
+    cost: "One condition in the lookup that places these days; it was already rewritten twice." },
+
+  { line: 248, slug: "ruling-scheduled-only-after-today", status: null,
+    what: "On a budget's page, the faint note under the limit (“A change on Dec 1 still sets 200.00€.”) and the “(scheduled)” rows at the top of History show only changes dated after today, so an October period opened from History on 14 Nov does not list a 1 Nov change as still to come.",
+    why: "A change that already took effect is history, not a schedule.",
+    cost: "One date comparison." },
+
+  { line: 281, slug: "ruling-shared-row-and-day-grouping", status: null,
+    what: "A budget's transaction list uses the Transactions page's row and the same day-grouping code as the Transactions page; to stop the budget rows' action buttons overflowing at window widths from 768 to about 1050 px, the budget work was allowed to change the shared row code, on condition that the Transactions page looks and behaves exactly as before.",
+    why: "The finding's point was that the two lists look and group alike.",
+    cost: "One more file in the budget page's merge." },
+
+  { line: 309, slug: "ruling-docs-landing-as-coded", status: null,
+    what: "The design and plan docs describe where saved changes land after a manual restart in the exact terms the code follows (a regular start moves to the first start after it only when a period started by hand covers it), not in the design's earlier, broader phrase plus a separate exception.",
+    why: "CLAUDE.md asks that knowledge files hold only checked facts.",
+    cost: "One doc sentence." },
+
+  { line: 334, slug: "ruling-salary-day-after-restart", status: null,
+    what: "For a budget whose period starts on the salary, when a period started by hand covers the day the salary came, everything else waiting for that day (an archive's stop, a period definition or a page order saved “from the next period”) moves to the first period start after it, as settings changes already did; before, such an archive could stop the budget in the middle of a full restarted period.",
+    why: "The docs describe one consistent rule, and stopping mid-period was the harm the reviewer found.",
+    cost: "One condition." },
+
+  { line: 348, slug: "ruling-early-salary-doc-sentence", status: null,
+    what: "When the salary comes early and the budget is restarted in the days after it, or a full restarted period covers the salary's day, the restarted period takes what was saved for that payday; the app keeps doing so, and only the design's sentence about early salaries, which left these cases out, was completed.",
+    why: "The behaviour follows the landing rule; only the doc was incomplete, and nothing builds on that sentence.",
+    cost: "None recorded." },
+
+  { line: 349, slug: "ruling-restart-after-early-salary", status: "open", openText: "Open for the design owner",
+    what: "A restart a few days after an early salary can change days already counted: with a payday on the 25th and the salary on 20 Nov, a restart on 26 Nov makes a 400 limit saved “from the next period” stop applying to 20–25 Nov, and a budget stopped at that payday counts again. It was left as it is and passed to the final review and the design owner, and it is still open.",
+    why: "The code behaved the same before this iteration, so it lies outside this work.",
+    cost: "A later rule change; the Start dialog's preview follows it without extra work." },
+
+  { line: 350, slug: "ruling-undo-full-period-restart", status: "accepted",
+    what: "Undoing a “One full period” restart after something was saved on it moves that thing with the periods: a “this period only” limit moves to December, an archive set to “stop at the next period” then stops the budget on 18 Dec (December cut to 1–17 Dec), and a change saved “from the next period” then applies from 1 Jan.",
+    why: "Undo puts the periods back while what was saved later keeps its stored day, which the restored periods read differently; it was listed for you rather than changed.",
+    cost: "None recorded." },
+
+  { line: 359, slug: "ruling-over-the-cap-red", status: null,
+    what: "For an income or savings budget with a cap, “Over the cap by N” is written in red, the over-cap part of the dial's ring stays as the gauge draws it, and a spending budget's “Overspent” keeps the colour it already had.",
+    why: "The design owner's words for this verdict say red.",
+    cost: "One class." },
+
+  { line: 369, slug: "ruling-spread-countin-dialog-width", status: null,
+    what: "The Spread and Count-in dialogs are made wide enough (46 rem) for the Transactions page's row inside them, instead of teaching the shared row to fit narrow boxes.",
+    why: "The shared row was being changed for the budget page at the same time.",
+    cost: "The two dialogs stay wider than they need until the shared row adapts to narrow boxes." },
+
+  { line: 370, slug: "ruling-spread-sum-message-live", status: null,
+    what: "In the Spread dialog, the sum message (“The shares add up to 30.00€, not 54.69€.” or “The other shares add up to more than …”) appears next to the shares while you type, once every share is typed; the footer shows only the one-line reason a Save was refused, as in every other form.",
+    why: "The task's “shown only when every share is typed” describes a live condition.",
+    cost: "One message moved." },
+
+  { line: 371, slug: "ruling-countin-day-headers-no-totals", status: null,
+    what: "The Count-in dialog's day headers show no day totals, and on a phone the Spread dialog's reset for a share shows only its icon.",
+    why: "Count-in is a picker whose days mix rows other rules count, so a day total would mislead; the app's icon-button rule allows icon-only buttons on narrow screens.",
+    cost: "None recorded." },
+
+  { line: 378, slug: "ruling-envelope-showing-banner", status: null,
+    what: "A budget with no period (an envelope that only holds money moved into it) keeps the “Showing <date>” banner with “Back to today” when opened on another date, because what it holds changes with the date; only a one-off budget opened outside its one period shows that period without the banner.",
+    why: "The no-banner rule was meant for one-off budgets, whose page cannot change outside their period.",
+    cost: "One banner removed later." },
+
+  { line: 383, slug: "ruling-row-list-review-minors", status: "open",
+    what: "After the review of the budget page's row fixes, small points were fixed before the Start-a-new-period work: the labelled action column got a little slack so two labels fit with wider system fonts; Count-in lists the rows of one day in the Transactions page's order, also for a transaction whose date was overridden; the docs name the width rule that was measured; and “Also counted in” no longer names a budget that does not list the row. Two points were passed to you and are still open:",
+    list: [
+      { t: "At 768 px with the sidebar open, a compact row's title on a budget's page is 0 px wide against 11 px on the Transactions page: close to parity with a page that is itself unreadable there, not a fix." },
+      { t: "A budget's row list shows or hides its action labels by the list's own width, the app's first container query; CLAUDE.md's “One phone width” rule now says such a container variant may size a part within the PC layout, while phone versus PC stays at 768 px." }
+    ],
+    why: "The fixes were cheap and clear, and the Count-in order was a real mismatch with the Transactions page.",
+    cost: "None recorded." },
+
+  { line: 413, slug: "ruling-row-menu-on-narrow-pc", status: "replaced",
+    what: "On a PC, a budget's transaction rows put their actions behind the same ⋯ menu the phone uses whenever the list is narrow, now below 64 rem of list width.",
+    earlier: "The line was first set at 48 rem and raised to 64 rem the same day, after the titles were measured at 1024 px.",
+    why: "Room for the title matters more than saving one click at narrow widths, and the Transactions page keeps a longer title there.",
+    cost: "One class switch." },
+
+  { line: 414, slug: "ruling-archive-non-counting-budget", status: null,
+    what: "A budget that does not count today, such as a finished date range or a trip outside its dates, can now be archived: its Archive dialog shows no period choices, only one line, and Archive stops it from the next day while what it counted stays; a trip that has not started yet then never counts.",
+    why: "Before, the dialog disabled Archive with “The budget does not count today.”, so such a budget could never be retired.",
+    cost: "A dialog line and a guard in the store." },
+
+  { line: 415, slug: "ruling-add-group-in-reorder-only", status: null,
+    what: "“Add group” stays only in Reorder mode, beside Cancel and Done, and is not offered next to “Add budget” on the Budgets page.",
+    why: "The header-buttons task had already decided it: in Reorder mode Done is the primary button and Add group a secondary one.",
+    cost: "None recorded." },
+
+  { line: 420, slug: "ruling-future-bar-keeps-year", status: null,
+    what: "The Transactions page's “Future transactions” bar keeps writing the year at both ends of its range (“Jan 1, 2027 – Jan 31, 2027”), while range labels on the budget pages now write a same-year range's year once (“Jan 1 – Jan 31, 2027”).",
+    why: "The Transactions page was not to change in this iteration.",
+    cost: "One helper call later." },
+
+  { line: 425, slug: "ruling-row-labels-from-64rem", status: "open",
+    what: "A budget's transaction rows show their actions with text labels only when the list is at least 64 rem wide, and behind the ⋯ menu below that, so a 1024 px window shows the menu and a 1440 px window the labels.",
+    why: "At a 1024 px window the labelled column had cost the title 40% of its width: a compact title of 100 px against 238 px on the Transactions page.",
+    cost: "Labels hidden on mid-width PCs; one class back." },
+
+  { line: 432, slug: "ruling-archive-undo-toast", status: null,
+    what: "Archive and Unarchive now offer the same Undo toast as “New period started” (“Budget archived”, “Budget unarchived”), and Undo puts back exactly what they wrote; it is refused if the budget changed in the meantime.",
+    why: "The browser pass found no way back except a second, inexact action that left “Archived” lines in History.",
+    cost: "One toast removed." },
+
+  { line: 433, slug: "ruling-hide-amounts-titles", status: null,
+    what: "With “Hide amounts” on, no amount reaches a hover title or a screen-reader label anywhere (the Spread dialog had shown “The rest of 12.59€” in a title), and the Spread dialog's share fields behave like every other amount field in the app; separately, a budget of transfers into accounts now names its accounts on its rule line (“Counts: transfers into Wallet, Savings”) instead of “Counts: Any transaction”.",
+    why: "The final browser pass found these leaks and the misleading rule line.",
+    cost: "None recorded." },
+
+  { line: 434, slug: "ruling-choice-dialogs-no-discard", status: "open",
+    what: "The choice dialogs (Start a new period, Archive, Unarchive, Count a transaction in) close at once on Escape, ✕ or Cancel, even after a choice was changed, without asking “Discard your changes?”; the question stays in the five forms where something is typed: budget, period, group, Move money and Spread.",
+    why: "A few radio buttons are not typed work, and the discard-question task covered those five forms.",
+    cost: "One guard per dialog." },
+
+  { line: 436, slug: "ruling-hide-amounts-visible-text", status: null,
+    what: "With “Hide amounts” on, amounts written into messages are hidden too: the Spread dialog's sum messages and its refused-Save line show “•••” where the amount would be, so every amount shown as text reads “•••”; such a masked amount has no button to reveal it.",
+    why: "Hide amounts means every amount shown, not only those in amount displays.",
+    cost: "None recorded." },
+
+  { line: 440, slug: "ruling-hide-amounts-inputs-show-numbers", status: null,
+    what: "With “Hide amounts” on, amount input fields keep showing their numbers, typed or filled in by the app, as the budget form's limit and the Move amount already did; hiding covers text shown on screen, hover titles and screen-reader labels.",
+    why: "It keeps one behaviour for every amount field in the app.",
+    cost: "One input mode." },
+
+  { line: 445, slug: "ruling-future-start-not-archivable", status: "open",
+    what: "A budget whose own start is after today cannot be archived; its Archive dialog says “It starts on Dec 1: there is nothing to stop yet.”",
+    why: "The stored versions cannot say “never counts” and keep the settings Unarchive needs.",
+    cost: "Archiving such a budget needs a change to how budgets are stored." },
+
+  { line: 446, slug: "ruling-archive-dialog-names-stored-day", status: null,
+    what: "When a budget that does not count today is archived, its dialog names the day the stop is stored on, which is tomorrow (“It counts nothing from Nov 19 on; what it counted stays.”), so the dialog and the History line agree; storing tomorrow keeps the start of a budget created today.",
+    why: "The dialog had said today while the stop was stored on tomorrow.",
+    cost: "None recorded." },
+
+  { line: 463, slug: "ruling-one-off-not-restarted", status: "open",
+    what: "A one-off period (a date range or a trip) cannot be restarted: a budget's page does not offer “Start a new period” for it, and the app refuses a start in it with “A one-off period has its own dates: change them in the period instead.”; a start already stored in one still splits it into two prorated pieces.",
+    why: "A restart splitting a one-off broke the budget page's one-period view: a trip of 1–10 Dec restarted on 3 Dec showed “Counts only 1 Dec – 2 Dec” over a gauge for 3–10 Dec, with no arrows.",
+    cost: "Allowing it again means re-enabling it and teaching the page to show the pieces." }
+];
+
+const PROCESS = [
+  { line: 9, status: "accepted",
+    what: "Two readings went to the design owner before the restart work, while the work went on with the proposed answers and both were listed for you: how a new budget's start defaults, and which settings a “One full period” restart uses. The design owner confirmed both: a restarted period takes the settings in effect on its first day for its whole length, so a “this period only” 250.00€ for November also covers 1–17 Dec after a restart on 18 Nov, and a change scheduled for 1 Dec applies from the period after.",
+    why: "The restart task was the last of its track, so nothing waited for the answer.",
+    cost: "The restart tests and the Start dialog's preview rewritten." },
+  { line: 24,
+    what: "Browser checks were batched: one dedicated agent per track looked at every task's list of things to check before the track merged, instead of each implementer doing it.",
+    why: "Implementers worked in worktrees sharing one package install and could not run the app; one install per track is cheaper.",
+    cost: "A visual defect found later within the track and fixed in that pass." },
+  { line: 28,
+    what: "Small review remarks were fixed only when a fix round ran anyway; a small remark never started a round of its own.",
+    why: "The implementer is already resumed and they cost minutes.",
+    cost: "A slightly larger diff to re-review." },
+  { line: 95,
+    what: "Five small visual defects found by the browser pass of the shared form pieces were fixed in one small task before that track merged: the budget form's footer summary off-screen at 390 px, a focused invalid field showing the focus colour instead of red, colour and icon pickers without a pointer cursor, the info button making the “Together” line taller, and the rate note misaligned under amounts on a phone.",
+    why: "They are the visible face of the refusal pattern, the look picker and the info hint, which every later track reused: cheap then, costly after reuse.",
+    cost: "One extra review cycle." },
+  { line: 110,
+    what: "A small guard commit (comments linking the database filter to its in-memory copy, and a compile-time check that every filter key is handled) merged without its own review; the final whole-branch review saw it.",
+    why: "Comments plus a compile-time check whose failure was shown.",
+    cost: "A wrong comment found at the final review." },
+  { line: 122,
+    what: "The save pop-up that asks which periods a change applies to switched to the shared note-parts piece in an integration step after the form track and the moves track had both merged, not inside the moves task.",
+    why: "The form track owned that pop-up's file at the time, and the shared piece existed only on the moves branch; nothing built on the duplicate meanwhile.",
+    cost: "Two copies of the same loop until the integration step." },
+  { line: 183,
+    what: "The fix for a routing test that timed out under load merged without a separate review: it changed only the test, kept its assertions, and came with timings and three full green runs; broken page imports are still caught by type-check and build.",
+    why: "Test-only, with the evidence above.",
+    cost: "A weaker routing test, visible at the final review." },
+  { line: 186,
+    what: "A one-class follow-up in the colour-and-icon picker (dropping a blank row under the budget dialog's look) took no separate re-review; the browser pass checked both dialogs.",
+    why: "One class, checked in the pass.",
+    cost: "A spacing nit found in the pass." },
+  { line: 211,
+    what: "No track branch carried a failing test: a test that needed another track's change (the reorder pop-up reading “Past periods keep the old order.”) was written in the integration step after both tracks merged.",
+    why: "Each track merges on a green gate.",
+    cost: "One test written later." },
+  { line: 271,
+    what: "The four small defects found by the browser pass of the app-wide shared pieces (the Reset nudging the layout by 2 px, a reset's label not naming its source, the sticky footer's see-through band at 1440 px, an uneven refused-Save footer in the account dialog) were fixed in one small task before that track merged.",
+    why: "The sticky footer class is shared and no other track owned it.",
+    cost: "One review cycle." },
+  { line: 279,
+    what: "The follow-ups to the fixes from the app-wide shared pieces' browser pass (reset rows for Income and Currency in the tag dialog, row heights, a footer width, a comment) took no separate re-review; the fixer looked again in its own headless browser and the final review saw them.",
+    why: "One-class changes, looked at by the fixer.",
+    cost: "None recorded." },
+  { line: 324,
+    what: "The integration commits, which changed only tests, merged without a separate review, on the evidence of a run that failed without the change and three green full suites; the final review saw them.",
+    why: "Test-only, with that evidence.",
+    cost: "A test nit at the final review." },
+  { line: 351,
+    what: "Small wording issues in the docs about where saved changes land after a restart (a note's phrase, a plan line naming the wrong function, a design phrase) were accepted as real and left for the docs task to tidy.",
+    why: "Wording only.",
+    cost: "None recorded." },
+  { line: 362,
+    what: "The one-line fix that brought back the “To spread: ≈ …” line in the Spread dialog took no separate re-review: its test failed on the missing line itself, and the moves browser pass looked at it.",
+    why: "The red run showed exactly the missing line.",
+    cost: "A wording nit found in the pass." },
+  { line: 401,
+    what: "The final browser pass ran as two halves in parallel (one walking the task file's untested flows and the Start dialog, one checking every finding and review carry-over), with the docs task alongside, all three from the same commit.",
+    why: "Not recorded.",
+    cost: "A docs line updated after triage." },
+  { line: 416,
+    what: "What neither half of the final browser pass had run (dark mode, Hide amounts, the transaction dialog's refused Save and a few more) went to a third pass at once, in parallel with the fixes.",
+    why: "Not recorded.",
+    cost: "None recorded." },
+  { line: 452,
+    what: "The one-line fix to the archive dialog went to a fresh Sonnet implementer instead of resuming the original Opus agent.",
+    why: "Every file and line was named, and resuming a 430k-token context costs more than the fix.",
+    cost: "One more round." },
+  { line: 460,
+    what: "The final review ran as two reviewers, one for logic and one for pages, instead of one.",
+    why: "The diff was 1.5 MB across both areas, and the earlier pages review was split the same way.",
+    cost: "One extra review seat." },
+  { line: 464,
+    what: "The two final reviewers disagreed on whether the row menu tells screen readers it is open; a test with the real menu settled it (open gives true, close gives false), with the code to change only if the test failed. It passed, so the code stayed.",
+    why: "Not recorded.",
+    cost: "None recorded." },
+  { line: 468,
+    what: "Four small leftovers of the final fix review were parked without a second fix wave: “Start a new period” can be offered by the kind of period on the shown date while the app judges the chosen day (only for a period whose kind changes between dates, and the dialog then shows the refusal), two plan lines' wording, and an unrelated rewrap in a test.",
+    why: "None changes what a user sees, except the Start offer on such a period, which the dialog's refusal covers.",
+    cost: "One guard and two doc lines later." }
+];
+
+const STATUS = {
+  accepted: { cls: "accepted", text: "Accepted 18 Nov" },
+  partly:   { cls: "partly",   text: "Partly accepted 18 Nov" },
+  replaced: { cls: "replaced", text: "Replaced later" },
+  open:     { cls: "open",     text: "Flagged for you" }
+};
+const isAccepted = r => r.status === "accepted";
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+function badgeFor(r) {
+  if (!r.status) return null;
+  const s = STATUS[r.status];
+  return el("span", "badge " + s.cls, r.openText || s.text);
+}
+
+function kv(r) {
+  const dl = el("dl", "kv");
+  const add = (k, v, cls) => { dl.append(el("dt", null, k)); dl.append(el("dd", cls || null, v)); };
+  if (r.earlier) add("Before", r.earlier, "earlier");
+  add("Why", r.why);
+  add("If wrong", r.cost);
+  return dl;
+}
+
+// ---------- render ----------
+const state = {};         // slug -> {choice, note}
+const cards = {};         // slug -> {art, btns, ta, status}
+let dbReady = false;
+
+function renderApp() {
+  const list = document.getElementById("list");
+  APP.forEach(r => {
+    const art = el("article", "r" + (isAccepted(r) ? " is-accepted" : ""));
+    art.id = r.slug;
+    const head = el("div", "rhead");
+    head.append(el("span", "lineno", "Ledger line " + r.line));
+    const b = badgeFor(r); if (b) head.append(b);
+    art.append(head);
+    art.append(el("p", "what", r.what));
+    if (r.list) {
+      const ul = el("ul", "sub");
+      r.list.forEach(x => {
+        const li = el("li", null, x.t);
+        if (x.ok) li.append(el("span", "tag", "accepted 18 Nov"));
+        ul.append(li);
+      });
+      art.append(ul);
+    }
+    art.append(kv(r));
+
+    const ans = el("div", "answer");
+    const ch = el("div", "choices");
+    ch.append(el("span", null, "Your call"));
+    const btns = {};
+    [["keep", "Keep"], ["change", "Change"]].forEach(([v, label]) => {
+      const bt = el("button", "vbtn", label);
+      bt.type = "button"; bt.dataset.v = v; bt.disabled = true;
+      bt.setAttribute("aria-pressed", "false");
+      bt.id = r.slug + "-" + v;
+      bt.addEventListener("click", () => onChoice(r.slug, v));
+      btns[v] = bt; ch.append(bt);
+    });
+    ans.append(ch);
+    const ta = el("textarea", "note");
+    ta.id = r.slug + "-note"; ta.rows = 2; ta.disabled = true;
+    ta.placeholder = "What should change, or a note (optional)";
+    ta.setAttribute("aria-label", "Note on ledger line " + r.line);
+    ta.addEventListener("input", () => onNoteInput(r.slug));
+    ta.addEventListener("blur", () => flushNote(r.slug));
+    ans.append(ta);
+    const st = el("div", "status"); st.setAttribute("aria-live", "polite");
+    ans.append(st);
+    art.append(ans);
+
+    list.append(art);
+    cards[r.slug] = { art, btns, ta, status: st, rule: r };
+  });
+}
+
+function renderProcess() {
+  const pl = document.getElementById("plist");
+  PROCESS.forEach(r => {
+    const it = el("div", "pitem");
+    const head = el("div", "rhead");
+    head.append(el("span", "lineno", "Ledger line " + r.line));
+    const b = badgeFor(r); if (b) head.append(b);
+    it.append(head);
+    it.append(el("p", "what", r.what));
+    it.append(kv(r));
+    pl.append(it);
+  });
+  document.getElementById("proc-sub").textContent =
+    PROCESS.length + " rulings on how tasks were dispatched, reviewed and merged. Nothing here changes what the app does, so there are no answer boxes.";
+}
+
+function isAnswered(s) { return !!s && (s.choice === "keep" || s.choice === "change" || (s.note || "").trim() !== ""); }
+
+function refreshCard(slug) {
+  const c = cards[slug]; const s = state[slug] || {};
+  ["keep", "change"].forEach(v => c.btns[v].setAttribute("aria-pressed", s.choice === v ? "true" : "false"));
+  if (document.activeElement !== c.ta && !pending[slug]) c.ta.value = s.note || "";
+  c.art.classList.toggle("answered", isAnswered(s));
+}
+
+function refreshCounter() {
+  const total = APP.length;
+  const done = APP.filter(r => isAnswered(state[r.slug])).length;
+  const acc = APP.filter(isAccepted).length;
+  const counter = document.getElementById("counter");
+  counter.textContent = done + " / " + total;
+  counter.append(el("small", null, "answered · " + acc + " already accepted on 18 Nov"));
+  document.getElementById("meter").style.width = (total ? (100 * done / total) : 0) + "%";
+}
+
+// ---------- filters (per-viewer convenience) ----------
+const fSkip = document.getElementById("f-skip");
+const fOpen = document.getElementById("f-open");
+function applyFilters() {
+  const skip = fSkip.getAttribute("aria-pressed") === "true";
+  const open = fOpen.getAttribute("aria-pressed") === "true";
+  APP.forEach(r => {
+    const c = cards[r.slug];
+    const hide = (skip && isAccepted(r)) || (open && isAnswered(state[r.slug]));
+    c.art.hidden = hide;
+  });
+}
+[fSkip, fOpen].forEach(b => b.addEventListener("click", () => {
+  b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  try { localStorage.setItem("rulings." + b.id, b.getAttribute("aria-pressed")); } catch (e) {}
+  applyFilters();
+}));
+try {
+  [fSkip, fOpen].forEach(b => { if (localStorage.getItem("rulings." + b.id) === "true") b.setAttribute("aria-pressed", "true"); });
+} catch (e) {}
+
+// ---------- saving ----------
+let col = null;
+const chains = {};   // slug -> promise, one write at a time per document
+const pending = {};  // slug -> timer for a note being typed
+
+function setStatus(slug, text, err) {
+  const st = cards[slug].status;
+  st.textContent = text; st.classList.toggle("err", !!err);
+}
+
+function write(slug) {
+  if (!col) return;
+  const s = state[slug] || {};
+  const body = { choice: s.choice || null, note: s.note || "", line: cards[slug].rule.line, updatedAt: new Date().toISOString() };
+  setStatus(slug, "Saving…");
+  const prev = chains[slug] || Promise.resolve();
+  chains[slug] = prev.then(() => col.doc(slug).set(body)).then(
+    () => setStatus(slug, "Saved"),
+    e => {
+      const code = e && e.code;
+      setStatus(slug, code === "invalid_argument"
+        ? "Not saved: this view may not write answers."
+        : "Not saved (" + (code || "error") + "). Try again in a moment.", true);
+    }
+  );
+}
+
+function onChoice(slug, v) {
+  const s = state[slug] = Object.assign({}, state[slug]);
+  s.choice = s.choice === v ? null : v;
+  s.note = cards[slug].ta.value;
+  refreshCard(slug); refreshCounter();
+  write(slug);
+}
+function onNoteInput(slug) {
+  clearTimeout(pending[slug]);
+  pending[slug] = setTimeout(() => flushNote(slug), 800);
+}
+function flushNote(slug) {
+  if (!pending[slug]) return;
+  clearTimeout(pending[slug]); pending[slug] = null;
+  const s = state[slug] = Object.assign({}, state[slug]);
+  const v = cards[slug].ta.value;
+  if ((s.note || "") === v) return;
+  s.note = v;
+  refreshCounter(); cards[slug].art.classList.toggle("answered", isAnswered(s));
+  write(slug);
+}
+
+function enable(on) {
+  Object.values(cards).forEach(c => {
+    c.btns.keep.disabled = !on; c.btns.change.disabled = !on; c.ta.disabled = !on;
+  });
+}
+
+async function connect() {
+  const note = document.getElementById("dbnote");
+  const say = t => { note.textContent = t; note.hidden = !t; };
+  const use = window.claude && typeof window.claude.use === "function" ? window.claude.use.bind(window.claude) : null;
+  if (!use) { say("Answers save only when this page is opened on claude.ai; here it is read-only."); return; }
+  let db = null;
+  try { db = await use("db"); } catch (e) { db = null; }
+  if (!db) { say("Your saved answers cannot be reached in this view, so the answer boxes are read-only here."); return; }
+  col = db.collection("answers");
+  enable(true); dbReady = true;
+  say("Loading your saved answers…");
+  const timer = setTimeout(() => say("Saved answers have not arrived yet; what you see may be out of date."), 10000);
+  let first = true;
+  col.onSnapshot(snap => {
+    if (!snap.metadata.fromCache) { clearTimeout(timer); say(""); }
+    snap.docs.forEach(d => {
+      if (!cards[d.id]) return;
+      const data = d.data() || {};
+      if (pending[d.id]) return; // keep what is being typed
+      state[d.id] = { choice: data.choice || null, note: typeof data.note === "string" ? data.note : "" };
+      refreshCard(d.id);
+    });
+    refreshCounter();
+    if (first) { first = false; applyFilters(); }
+  }, err => {
+    clearTimeout(timer);
+    say("Saved answers could not be loaded (" + ((err && err.code) || "error") + "). Reload the page to try again.");
+  });
+}
+
+renderApp();
+renderProcess();
+document.getElementById("app-sub").textContent =
+  APP.length + " rulings that decide what a user sees, reads or can do, or how the design docs describe it. Each is written as what holds now.";
+refreshCounter();
+applyFilters();
+connect();
+</script>
+
+</body></html>

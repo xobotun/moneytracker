@@ -1,0 +1,804 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Transactions List Brief</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working brief — sticky contents rail on wide screens, one reading column, screenshots as captioned figures inside the column. */
+:root {
+  --bg: #f7f9f8;
+  --surface: #ffffff;
+  --fg: #1d2a2b;
+  --muted: #5b6b6c;
+  --rule: #dfe6e4;
+  --accent: #0f766e;      /* emerald-teal, the app's own Aura accent family */
+  --accent-soft: #e3f2ef;
+  --income: #15803d;
+  --code-bg: #eef3f1;
+  --warn-bg: #fdf4e3;
+  --warn-rule: #e8c98a;
+  --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111817; --surface: #172120; --fg: #e3ecea; --muted: #9fb0ae; --rule: #2a3735;
+    --accent: #5eead4; --accent-soft: #15302d; --income: #4ade80; --code-bg: #1d2a28;
+    --warn-bg: #2b2414; --warn-rule: #7a6431; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111817; --surface: #172120; --fg: #e3ecea; --muted: #9fb0ae; --rule: #2a3735;
+  --accent: #5eead4; --accent-soft: #15302d; --income: #4ade80; --code-bg: #1d2a28;
+  --warn-bg: #2b2414; --warn-rule: #7a6431; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 17px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.masthead { max-width: 1180px; margin: 0 auto; padding-block: 40px 28px; border-bottom: 1px solid var(--rule); display: grid; gap: 14px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.masthead h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 5vw, 46px); line-height: 1.08; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+.lede { max-width: 68ch; margin: 0; color: var(--muted); font-size: 18px; }
+.sample { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; max-width: 620px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; font-variant-numeric: tabular-nums; }
+.sample .badge { width: 32px; height: 32px; border-radius: 50%; background: #e9a23b; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; }
+.sample .time { font-size: 12px; color: var(--muted); text-align: center; }
+.sample .t1 { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sample .t2 { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sample .amts { display: grid; grid-template-columns: auto auto; gap: 0 14px; text-align: right; }
+.sample .big { font-weight: 600; }
+.sample .approx { font-size: 12px; opacity: 0.8; }
+.sample-cap { font-size: 13px; color: var(--muted); margin: 0; }
+
+.layout { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px; padding-top: 32px; }
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); align-self: start; max-height: calc(100vh - 32px); overflow: auto; font-size: 14px; }
+.toc h2 { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--fg); text-decoration: none; line-height: 1.35; }
+.toc a:hover { background: var(--accent-soft); }
+.toc .sub a { padding-left: 20px; color: var(--muted); font-size: 13px; }
+.toc details > summary { display: none; }
+
+article { min-width: 0; max-width: 780px; }
+article h2 { font-family: var(--font-display); font-weight: 700; font-size: 28px; line-height: 1.2; margin: 56px 0 12px; text-wrap: balance; scroll-margin-top: 16px; }
+article h1 { font-family: var(--font-display); font-weight: 700; font-size: 34px; margin: 72px 0 8px; padding-top: 28px; border-top: 3px double var(--rule); scroll-margin-top: 16px; }
+article h3 { font-family: var(--font-display); font-weight: 500; font-size: 20px; margin: 32px 0 8px; scroll-margin-top: 16px; }
+article > :first-child { margin-top: 0; }
+article p, article li { max-width: 70ch; }
+article ul, article ol { padding-left: 1.3em; }
+article li { margin: 3px 0; }
+article li::marker { color: var(--muted); }
+article strong { font-weight: 600; }
+article hr { display: none; }
+article code { font-family: var(--font-mono); font-size: 0.84em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+article pre { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+article pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+.table-wrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+article table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 640px; }
+article th, article td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
+article th { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--code-bg); }
+article tr:last-child td { border-bottom: 0; }
+article td strong { color: var(--accent); font-weight: 600; }
+
+.callout { background: var(--warn-bg); border: 1px solid var(--warn-rule); border-radius: 10px; padding: 4px 18px; margin: 16px 0; }
+
+figure.shot { margin: 10px 0 26px; }
+figure.shot a { display: block; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--surface); }
+figure.shot img { display: block; width: 100%; height: auto; }
+figure.shot.phone a { max-width: 320px; }
+figure.shot figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; font-family: var(--font-mono); }
+#loading { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .toc { position: static; max-height: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 4px 12px; }
+  .toc details > summary { display: list-item; cursor: pointer; padding: 8px 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .toc h2 { display: none; }
+  .toc ol { padding-bottom: 10px; }
+  body { font-size: 16px; }
+  .sample { grid-template-columns: auto minmax(0, 1fr); }
+  .sample .amts { grid-column: 2; justify-content: start; text-align: left; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<header class="masthead">
+  <div class="eyebrow">MoneyTracker · design brief · 30 Oct 2026 · describes the build at commit ada5bad</div>
+  <h1>The Transactions list, and how else it could look</h1>
+  <p class="lede">For Claude Design. A household money tracker for two people living across several currencies. This page explains the app, what its transaction list is for and must not become, how its current design was decided, exactly how it works now, and what we would like you to explore. Twenty screenshots of the current build are inline below.</p>
+  <div class="sample" aria-label="A sample row as the list shows it now">
+    <div><div class="badge" aria-hidden="true">R</div><div class="time">17:10</div></div>
+    <div style="min-width:0">
+      <div class="t1">Corner Cafe · Tbilisi Old Town</div>
+      <div class="t2">flat white · Kaspi KZT</div>
+    </div>
+    <div class="amts">
+      <span class="big">−₸11,619.31</span><span class="big">₾64.80</span>
+      <span class="approx">≈ €22.83</span><span class="approx">≈ €22.14</span>
+    </div>
+  </div>
+  <p class="sample-cap">One row of the current list: a KZT card paying in GEL, with the base currency (EUR) under each amount.</p>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <details id="toc-details" open>
+      <summary>Contents</summary>
+      <h2>Contents</h2>
+      <ol id="toc-list"></ol>
+    </details>
+  </nav>
+  <article id="doc"><p id="loading">Loading the brief…</p></article>
+</div>
+
+<script type="text/markdown" id="md">
+
+**For:** Claude Design. **From:** Pavel (the app's owner and one of its two users), prepared with Claude Code on 2026-10-30.
+**Ask:** propose other ways the Transactions list could look and work, on a phone and on a PC, within the purpose and limits below. Part A is the context, Part B is what the list is for and what it must not become, Part C is how we got to the current design, Part D is how it works now, Part E is what we would like from you. Appendix: an exact inventory of the current page, and the 20 attached screenshots.
+
+---
+
+## Part A — The app as a whole
+
+**What it is.** MoneyTracker is a personal money tracker for one household: Pavel and his wife, each with their own phone, plus a PC. It is a web app installed as a PWA (works offline, like a native app) and syncs between the devices through a cloud target the user chooses (a GitHub repository, Supabase or S3-compatible storage). Every device holds the whole database locally (SQLite in the browser); sync is opportunistic when online. There is no server of our own and no bank connection.
+
+**Who uses it and where.** Two people who live in and travel across several countries — Germany, Georgia, Armenia, Kazakhstan, Russia among them — with cards and cash in several currencies at once (EUR, GEL, AMD, KZT, RUB, USD…). Typical moments:
+- at the till or right after paying, on a phone, often abroad, sometimes offline, sometimes with people looking over the shoulder ("Hide amounts" exists for that);
+- on the sofa once a month with the bank app open next to it, checking one account line by line;
+- on the PC, tidying tags, accounts and categories.
+
+**The core ideas** (they shape everything you see in the list):
+- **Accounts** in any currency, grouped (e.g. "Revolut" with EUR/USD pockets), cash or not. Each shows its balance in its own currency plus ≈ the base currency.
+- **Transactions** are of three kinds, decided by which sides are accounts: **expense** (account → world), **income** (world → account), **transfer** (account → account). There is no "type" field.
+- **Two amounts per transaction**: what left (or reached) the account in the account's currency, and what was actually paid in the purchase currency — e.g. a KZT card paying 65 GEL in Tbilisi. Both are stored exactly and are final once saved; the app never re-computes them.
+- **A base currency** (EUR by default, chosen per device). Anything in another currency is shown "≈ in base" using exchange rates from central banks (ECB, NBG, NBK, CBA, CBR) and an aggregator, at the rate of the day the money moved. Converted amounts are approximations and always *look* approximate (lighter text, "≈").
+- **Tags of five kinds**, each a tree: **categories** (every transaction has at least one; a transaction can be **split** across several categories, each part with both amounts), **merchants** (Rewe, Wildberries), **locations** (places as circles on a map: country › city › shop), **journeys** (named time periods — "Georgia 2026", a rental stay), and plain **#tags**. Tags have icons (pack icons, emoji, a word, or an uploaded picture) and colours, inherited down the tree.
+- **Time is local to the place**: a transaction keeps the wall-clock time and the time zone where it happened (14:30 in Tbilisi stays 14:30). It can also have a **date override** — counted on another day than it happened (rent paid on 28 Oct counted for 1 Nov; tickets bought in December for a January trip).
+- **A description** the user typed (and, later, what an import read from a bank statement or a push notification).
+
+**What exists today** (all phone + PC):
+- **Accounts** — groups as blocks, balances with ≈ base totals, reorder by drag, archive, "show by currency", hide amounts.
+- **Tags** — a tab per kind, trees, merge, archive, a map of locations, journeys with dates and a "current journey".
+- **Settings** — theme and dark mode, navigation position (left sidebar on PC, top bar on phone by default; also right/bottom), base currency, hide amounts, sync provider and status, a dev-only "Add demo transactions".
+- **Transactions** — the read-only list this brief is about (new, on a branch, not merged yet).
+- Placeholders: Home, Page Two, About.
+
+**What is planned next** (so the list should leave room for it, not design it): an **add/edit transaction form** (dual-currency input pre-filled from the day's rate, category splits, merchant/location from the phone's position, journeys) — the list will get an Add button and tap-a-row-to-edit; then **reports** (aggregation by period, category, journey, account, currency…); then **import** of bank statements and push notifications.
+
+**How it is built** (proposals should stay buildable with this): Vue 3 + TypeScript, **PrimeVue 4 (Aura theme)** components and **PrimeIcons**, **Tailwind CSS v4** for layout and styling, light and dark mode, any locale (dates and numbers come from the browser: "Fri, 30 Oct" / "Fri, Oct 30", 24-hour or 12-hour clock).
+
+**App-wide UI rules** (from the project's guidelines — please respect them):
+- **Clickable things look clickable.** Every action is a real button (PrimeVue `Button`; low-emphasis ones as text buttons) with hover and focus states — never a bare icon or plain text with a click handler. Custom pickers need a visible hover state.
+- **Icon buttons carry a text label where there is room**: the label shows on wide screens, only the icon on narrow ones, and the accessible name always names the target ("Edit Cash").
+- **Derived values look derived.** A value the app fills in from something else (a converted amount, a rate, a remainder, a date from elsewhere) is shown about 20% lighter than a value the user typed, and hover/focus names its source. Typed values never change on their own.
+- **Exact vs approximate.** Stored amounts are the truth and are shown exactly; conversions are "≈" and lighter.
+- Accessibility matters: keyboard use, screen-reader names, focus never lost.
+
+---
+
+## Part B — What the Transactions list is for
+
+**Its jobs, in order of importance (Pavel's words in quotes):**
+1. **"Check recent entries"** — "did I record that coffee?", newest first, a quick glance. This is what it is mostly for.
+2. **Match one account against its bank statement**, line by line, with a running balance — "important, but it happens rarely".
+3. **Find one particular transaction** — "once in two months".
+4. At a glance, **how much went out and came in on a day** — "how much have we spent today".
+
+**Not its job:** reviewing a period ("where did the money go this month / on this trip") — "a task for the reporting screen … everything else is for reports". No charts, no category breakdowns, no month summaries here.
+
+**It must:**
+- work **equally well on a phone and on a PC** ("both equally") — not a squashed table on the phone, not a stretched phone on the PC;
+- show **what was paid and what it really cost**: the account amount and the purchase amount when they differ, and ≈ the base currency under each one that is not in base ("this way I'll know what I've paid and what the true cost was");
+- open at **today**, with anything dated in the future above it;
+- keep exact amounts exact and approximations visibly approximate;
+- work offline and with Hide amounts on;
+- keep the navigation and the search/filter controls in view while the list scrolls ("I expect the list to be scrollable, not the entire website").
+
+**Scope right now:** read-only. No adding, editing, deleting, selecting or opening a transaction — that comes with the form. A redesign may show *where* "Add" and "tap to edit" will go, but should not design those flows.
+
+**Anti-goals — please don't go there:**
+- reports, charts, dashboards, period or category summaries beyond the single day;
+- budgets, goals, gamification, savings nudges;
+- bank-app marketing looks (big hero cards, glossy card art, promo banners) or one big card per transaction that shows five rows per phone screen;
+- merchant logos fetched from the web, bank connections, anything needing a server — the data comes only from what the app stores;
+- hiding exact amounts behind converted ones, or showing only the base currency;
+- automatic grouping or re-ordering that breaks "newest first by day" (e.g. "recently entered first", grouping by category) — order and day grouping are settled;
+- swipe-to-delete / swipe-to-edit or other editing gestures (not in scope yet);
+- redesigning the other pages or the navigation itself (show how the list sits in it, that's all).
+
+---
+
+## Part C — How we got here (decisions and the alternatives already considered)
+
+The list was designed in a question-and-answer session with Pavel on 2026-10-28, built the same night, tried by Pavel in the browser, and adjusted. **Pavel's answers** (treat as strong preferences; challenge them only with a clear reason):
+
+| Question | Pavel chose | Also considered (rejected) |
+|---|---|---|
+| Main job | Check recent entries; statement matching (rare, important); find one (rare) | Period review → reports |
+| Devices | Phone and PC equally | Phone-first, PC-first |
+| Grouping | **Day headers with the day's totals: spent and earned** | Day headers only; a flat table with a date column; net-only header; spent-only header |
+| Row content | **Category, merchant or location, account, second currency** — all at a glance | — |
+| Row density | **A per-device toggle** between densities; default a **"three-line" row**: merchant icon on the left; title and description lines; a line of category + tags; the right side taken by the amounts | — |
+| Amounts | **Both currencies large on the top line, ≈ base below each one that is not base** | Base only when no side is base; base never in rows; base always when the account is not base |
+| Amount order | **From the account first**, then what was paid | Paid first |
+| Running balance | **Only with one account selected**; on a phone **only if it fits**, otherwise a more compact mode | Always; PC only; not now |
+| Compact mode text | **Pavel's "neighbour rule"**: a row with a description shows the description **alone** when the row above (same day) has the same category and tags; without a description, merchant · category · tags | Always description-else-rest; never the description |
+| Switching densities | **Only when the user picks it** (no automatic switching) | Auto when one account is selected; auto with a remembered override |
+| Placement | **A new "Transactions" nav item** (Home stays a placeholder) | List becomes Home; Home = today's totals + list |
+| Which day a row sits under | **The date override wins** (rent paid 28 Oct sits under 1 Nov) — and **with one account selected, the day it happened**, so the balance matches the bank; such a row is marked **"accounted for 1 Nov"** (and in the normal list, a row moved by its override says "paid 28 Oct") | "Recently entered first" |
+| Kinds | **Sign + colour**: expense "−" in normal text, income "+" green, transfer ⇄ without a sign (first built grey; since 30 Oct in the normal text colour) | Red expenses; signs only |
+| Loading older rows | **Endless scroll**; open **immediately at today** (no animated scroll); rows **not yet happened at 85% opacity**, while rows that happened but are counted later stay at full opacity | "Show older" button; month pages |
+| Time of day | **Under the merchant icon, only in the full mode** | No time; only for today |
+| Filters | **Account, jump to a date, any tag, text search** | — |
+| PC layout | **The same rows, wider**, in a centred column | A table with columns; rows + a detail panel |
+| Rate for ≈ | **The transaction's own date** (the true cost then) | Today's rate |
+| Filter bar on a phone | **A search box + a Filter button**, active filters as removable chips | Everything in one sideways-scrolling row; hidden until asked |
+| Scrolling | **Only the content scrolls**; nav, search and filters stay | Whole-page scroll (the first build — Pavel rejected it) |
+
+Other decisions from the same conversation:
+- A saved transaction's amounts are final — reopening it never re-fills an amount from a better rate; only ≈ conversions follow rate improvements.
+- A transfer between two currencies that are both not the base converts each side to the base at its date's rate.
+
+**Calls made by the builder** (open to a better idea): the sign goes before the ≈ in day totals ("−≈ €23.40"); no "−€0.00" on days without spending; the ≈ hover names the rate's date but not its source bank; with Hide amounts the − and + signs stay visible; "Transactions" is the first nav item; after every search or filter change the list re-opens at today; the Filter panel stays open across picks and the list moves when it closes.
+
+---
+
+## Part D — How it works now (summary; the appendix has every detail)
+
+**Page:** a card titled "Transactions" in the content area, a centred column at most 768 px wide. Navigation: a collapsed left sidebar on a PC (expands on hover), a top bar with a hamburger on a phone.
+
+**Pinned toolbar** (stays while the list scrolls): search box "Find a transaction" (searches descriptions and the names of the transaction's tags; ignores case) · a **Filter** button with a count badge, opening a panel with **Account** (selecting one turns on statement mode), **Tag** (grouped by kind, with paths and icons; includes sub-tags) and **Jump to a date** · a **Full / Compact** switch · a row of removable **chips** for the active filters. "Back to today" appears under the toolbar after a jump.
+
+**Day header:** "Fri, 30 Oct" on the left; on the right the day's **spent** "−€294.31" and **earned** "+€2,160.00" (green) in the base currency; approximate totals as "−≈ €56.21" (lighter); "−≥ €41.20" plus "no KZT → EUR rate" when something cannot be converted. Transfers count as neither.
+
+**Full row (default):**
+```
+[icon]  Merchant · Location                         −₸11,619.31    ₾64.80   [balance]
+17:10   📅 paid 28 Oct · description · Account        ≈ €22.83     ≈ €22.14
+        [Food › Groceries] +2  [Georgia 2026]  [#work]
+```
+- icon: the merchant's, else the location's, else the category's; ⇄ for transfers; the time at the place under it;
+- line 1: merchant · location, or "From → To" for a transfer, else the description, else the category;
+- line 2 (lighter): the override marker, the description, the account (left out with one account selected);
+- line 3: tag chips with icons — the category (largest part, "+N" for a split), the journey, the #tags;
+- right: the account amount (signed, coloured by kind), the purchase amount when its currency differs, and ≈ base under each non-base amount (lighter);
+- the running balance column only with one account selected (hidden on a phone in full mode).
+
+**Compact row:** one line — text by the neighbour rule, the account amount, the balance (one account). E.g. "Corner Cafe · Restaurants · #work" / "croissant" / "flat white".
+
+**Behaviour:** newest day first; endless scroll; opens with today's header right under the toolbar; future rows above (faded when not yet happened); every filter change re-opens at today; one-account mode orders by when things happened and shows the running balance (red when negative); Hide amounts replaces amounts with "•••" (tap a row to show its amounts); rows are not clickable.
+
+---
+
+## Part E — What we would like from you
+
+**Explore** two or three distinct directions for the list, each shown on a **phone (390 px)** and a **PC (1280 px)**, light mode (one dark example is welcome), with real-looking multi-currency data (a KZT card paying in GEL, a EUR card abroad, an income, a transfer between currencies, a split, a row with a date override, a future row). For each, say which of the four jobs it serves better or worse than today, and what it costs.
+
+**Questions we are most curious about:**
+1. **The row on a phone.** Two large amounts plus two ≈ lines leave little room for text (titles cut to "Demo Corn…"). How else can one row carry: what (merchant/description), where, category + tags, time, the account, the account amount, the purchase amount and ≈ base for each?
+2. **Densities.** Is "full / compact" the right pair? What would a better compact (or a middle) density look like, and how should the neighbour rule read?
+3. **The day header.** Spent and earned per day in the base currency, with approximate and partly-unknown totals — clearer ways to show it? Should "Today" / "Yesterday" be named?
+4. **Today and the future.** Rows dated after today sit above today; not-yet-happened rows are faded. Is there a better way to mark "now"?
+5. **Statement mode** (one account selected): rows by the day they happened, a running balance, "accounted for 1 Nov" markers. How should it look so it is easy to compare against a bank statement — especially on a phone, where the balance currently needs the compact mode?
+6. **Search and filters on a phone.** With chips the pinned toolbar takes about a quarter of the screen. Alternatives?
+7. **The PC width.** The column is 768 px with empty space on both sides at 1280 px. Use it, or keep it calm?
+8. **At the till with Hide amounts on** — what should the list look like?
+
+**Keep:** the jobs and anti-goals in Part B; the app-wide UI rules in Part A; exact amounts visible and exact, ≈ amounts lighter; newest-first day grouping; works in any locale (12/24-hour, day-month order) and in dark mode; buildable with PrimeVue 4 + Tailwind v4 + PrimeIcons.
+
+**Feel free to change:** row anatomy, densities, the day header, the toolbar and filter UI, how statement mode looks, typography and spacing, how the list uses the PC width, how today/future/overrides are marked.
+
+**Known rough edges in the current build** (fair game to solve): the page title scrolls away and nothing says "Today"; switching density keeps the scroll offset so the view jumps; on a phone text is cut to a few characters next to two amounts; long category paths make wide chips; "Back to today" scrolls away with the list; a negative balance prints a hyphen while row amounts use a real minus sign; in 12-hour locales the time under the icon wraps onto two lines.
+
+---
+
+## Screenshots (attached; all from the current build with demo data, browser locale en-US, so dates read "Oct 30" and times "05:10 PM")
+
+The small round button at the bottom centre of each shot is the development tools launcher, not part of the app. Names start with "Demo" because they come from the demo data generator.
+
+1. `01-pc-opening-position-full.png` — PC, full rows at the opening position: today right under the pinned toolbar; a faded not-yet-happened row; collapsed sidebar.
+2. `02-pc-scrolled-up-future-block.png` — PC, scrolled up: the page title and the future block (a rent row "📅 paid Oct 28" under Nov 1; a faded taxi row).
+3. `03-pc-full-mix-foreign-currency.png` — PC, a mixed day: a transfer, "Merchant · Location", incomes in green, a KZT card paying in GEL with two amounts and two ≈ lines.
+4. `04-pc-full-splits-transfers-tags.png` — PC: splits ("+2"), a #tag chip, a EUR → GEL transfer, description-as-title rows.
+5. `05-pc-compact-neighbour-rule.png` — PC, compact rows: "croissant" and "flat white" standing alone under "Demo Corner Cafe · Demo Restaurants · #Demo work".
+6. `06-pc-filter-panel-account-list.png` — PC, the Filter panel with the Account list open.
+7. `07-pc-filter-panel-tag-picker-grouped.png` — PC, an account chosen (chip, badge 1, balance column appears); the Tag picker grouped by kind.
+8. `08-pc-filter-panel-two-chips-datepicker.png` — PC, two chips, the "Jump to a date" calendar open.
+9. `09-pc-account-and-category-filter-balance.png` — PC, account + category filter: running balance, "📅 accounted for Nov 1", chips leading with the matching category part and its amount.
+10. `10-pc-one-account-running-balance.png` — PC, statement mode for one EUR account, from the top.
+11. `11-pc-search-results.png` — PC, search "cafe".
+12. `12-pc-nothing-matches.png` — PC, "Nothing matches" with "Clear filters".
+13. `13-pc-hide-amounts-one-row-revealed.png` — PC, Hide amounts on ("•••"), one row revealed.
+14. `14-pc-dark-mode-full.png` — PC, dark mode (sidebar expanded on hover).
+15. `15-phone-opening-position-full.png` — phone, full rows at the opening position; text and chips cut short; times on two lines.
+16. `16-phone-top-bar-menu-open.png` — phone, the navigation menu open.
+17. `17-phone-filter-panel-with-chip.png` — phone, the Filter panel over the list.
+18. `18-phone-one-account-full-no-balance.png` — phone, one KZT account in full mode: the toolbar on three rows, three-currency rows, no balance column.
+19. `19-phone-one-account-compact-balance.png` — phone, the same account in compact mode with the running balance (red, negative).
+20. `20-pc-jump-to-date-back-to-today.png` — PC, Jump to a date with "Back to today".
+
+Not captured (described in the appendix): loading lines, "No transactions yet", errors, a day with a missing exchange rate, a journey chip, hover texts, the phone Filter panel with the tag picker open.
+
+---
+
+# Appendix — the current page in full detail
+
+## 1. Page shell
+
+### Navigation (`src/components/AppLayout.vue`, `AppSidebar.vue`, `AppMenubar.vue`, `src/stores/layout.ts`)
+- **Nav items, in this order:** Transactions (`pi pi-list`), Home (`pi pi-home`), Accounts (`pi pi-wallet`), Tags (`pi pi-tags`), Page Two (`pi pi-file`), About (`pi pi-info-circle`). Settings (`pi pi-cog`) is separate. Transactions comes first because it is the most-used page. Home, Page Two and About are placeholders.
+- **Position:** set in Settings → "Nav position" (auto/top/bottom/left/right). The default, `auto`, gives a **left sidebar at window width ≥ 768 px** and a **top bar below 768 px** (`MOBILE_BREAKPOINT = 768`, layout.ts:78).
+- **PC (left sidebar):** set in Settings → "Sidebar mode": always-collapsed, opens-on-hover (the default) or always-expanded.
+  - Collapsed, the sidebar is 64 px wide (`w-16`). It shows "MT" in bold at the top, then the item icons only (screen readers still get each label), then a cog and a `>` chevron at the bottom.
+  - On hover it expands to 224 px (`w-56`), animated over 200 ms. It then shows "MoneyTracker", icon + label for each item, "Settings" with its cog, and a chevron button labelled "Pin" (or "Unpin").
+  - The active item is semibold, with PrimeVue's grey highlight. A gray-200 border separates the sidebar from the content (gray-700 in dark). The item list sits in a faint rounded outline (PrimeVue Menu).
+  - Screenshot 14 happens to show it expanded, because the pointer was over it.
+- **Phone (top bar):** a PrimeVue Menubar: "MoneyTracker" in bold on the left, a hamburger next to it, a round text cog button (Settings) on the right. The hamburger opens a dropdown with the six items, the active one bold and highlighted (screenshot 16). If the bar is moved to the bottom, its menu opens upwards.
+- The nav never scrolls. The shell is exactly the screen's height (`h-dvh`), and only `<main>` (the content area) scrolls, on every page. `<main>` takes the keyboard focus when a page opens, so Page Down and Space scroll the list.
+
+### Page card (`src/views/TransactionsView.vue:343`)
+- The whole page is one PrimeVue **Card** titled **"Transactions"** (20 px, weight 500, slate-700 #334155).
+  - It fills `<main>` edge to edge, with no outer margin: at PC it runs from the sidebar to the window's right edge, 1216 px wide at 1280.
+  - Light mode: white, 12 px radius, a small shadow, 20 px body padding.
+  - Dark mode: zinc-900 (#18181b) with white text.
+- The card title sits **above** the toolbar and scrolls away. At the opening position, when there are later days above today, the title is out of view (screenshot 01 shows no title).
+- **Content column:** centred, `max-w-3xl`, so **768 px wide at most** (at 1280 it spans x=288–1056). It is a vertical stack with 12 px gaps (`gap-3`). On a phone it is the screen width minus the card's 20 px padding on each side (350 px at 390).
+
+### Pinned toolbar
+- The filter bar is `sticky top-0 z-10`, with the card's background colour behind it. The list scrolls underneath it.
+  - It is 58 px tall on one line.
+  - With chips it gets a second row: about 108 px.
+  - On a phone with a filter active it can take three rows: search + Filter / density / chips (screenshots 18 and 19).
+- The design itself notes that with chips on a phone the toolbar takes about a quarter of the screen.
+- The toolbar's live height becomes `--pinned-height` on `<main>`. That keeps a control reached with Tab or Shift+Tab from ending up under the toolbar (`usePinnedHeader.ts`, `main.css`).
+- Below the toolbar come, in order, all scrolling: error messages, the "Back to today" button, then the days.
+
+---
+
+## 2. Toolbar (`src/components/transactions/TransactionFilterBar.vue`)
+
+Row 1 (flex, wraps, 8 px gaps), left to right:
+
+1. **Search box.**
+   - Placeholder "Find a transaction", with a magnifier icon inside on the left.
+   - Its accessible name: "Find transactions by description or by the name of a tag".
+   - It grows to fill the row, with a 192 px base width (`flex-1 basis-48`).
+   - It is an `<input type="search">`, so Chromium adds its native × clear button while there is text.
+   - Typing goes into the URL as `q` after a **250 ms pause** (`SEARCH_DELAY_MS`, line 54). Leading and trailing spaces are trimmed.
+   - What it searches: the description, and the names (including other names) of the transaction's merchant, location, journey, categories and plain tags. Case is ignored, accents are not ("cafe" does not find "Café").
+   - A tag name finds only the transactions carrying that tag itself, not its sub-tags.
+   - The search does **not** count towards the Filter badge.
+2. **Filter button.**
+   - Grey ("secondary") button with the `pi pi-filter` icon and the label "Filter". The label is hidden below 640 px (`sm`), leaving only the icon.
+   - With no filters it is **outlined**. With filters it turns **filled** (light grey) and carries a **number badge** with the count of active filters (account, tag, date; at most 3), e.g. "Filter 2".
+   - Accessible name: "Filter" or "Filter, 2 active". It toggles the Filter panel.
+3. **Density selector.** A two-option segmented control (PrimeVue SelectButton). One option is always selected.
+   - **Full** (`pi pi-align-left` icon) and **Compact** (`pi pi-bars` icon).
+   - Labels show from 640 px up; below that, icons only (the labels stay for screen readers).
+   - Accessible name: "Rows: full or compact (kept on this device)".
+   - The choice is a per-device setting (`layout.transactionRows`, default `full`). It saves optimistically: the new style shows at once, and if saving fails it reverts with the error "Could not keep the row style on this device. …".
+   - Switching density does **not** move the scroll position. The content under the viewport changes height, so what the user was looking at jumps.
+
+Row 2: **active-filter chips**, only while a filter is active. An `<ul aria-label="Active filters">`, wrapping, 8 px gaps.
+- Each chip is a small, rounded (pill), grey Button: the label, then a `pi pi-times` × on the right. Accessible name "Remove filter &lt;label&gt;".
+- **Clicking anywhere on a chip removes that filter.** The keyboard focus then moves to `<main>`, so it is not lost.
+- Chip labels:
+  - account: its name, plus " (archived)" when archived;
+  - tag: its path, e.g. "Demo Food" or "Demo Food › Demo Groceries", plus " (archived)" when archived;
+  - date: the day with its year, e.g. "Oct 15, 2026" (en-US) or "15 Oct 2026" (en-GB).
+- The search has no chip. Its text stays in the box.
+
+### Filter panel (a PrimeVue Popover, `role="dialog"`, `aria-label="Filters"`)
+- It opens under the Filter button, 288 px wide (`w-72`), as a vertical stack with 12 px gaps. Each field has a small medium-weight label above it.
+- On a phone it covers the toolbar and the top of the list (screenshot 17).
+- **Account** (Select): placeholder "All accounts", with a clear (×).
+  - Options: the active accounts in their order, then the archived ones, labelled "&lt;name&gt; (archived)".
+  - Picking one turns on one-account mode (§7).
+- **Tag** (Select): placeholder "Any tag", with a clear (×) and a type-to-filter box at the top of its dropdown.
+  - Options are grouped under the headers **Categories, Merchants, Locations, Journeys, Tags**, in that order. A group with no tags is left out.
+  - Each option shows the tag's icon in its colour, then its path label ("Demo Earnings › Demo Salary"). Within a group, options are sorted alphabetically, with archived tags last and marked " (archived)".
+  - The chosen value shows with its icon too.
+  - Picking a tag includes its sub-tags: a parent category matches its sub-categories, a journey its sub-journeys.
+- **Jump to a date** (DatePicker): placeholder "Today", input format `yyyy-mm-dd`, a popup month calendar with today circled.
+  - Picking a day starts the list at that day, or at the nearest earlier day with transactions. There is no block of later days above it.
+- Behaviour:
+  - **The panel stays open across picks**, so account, tag and date can be set together. Each pick updates the URL, the chips and the badge at once.
+  - **While the panel is open the list does not move.** After it closes, the list jumps to its opening position.
+  - **Escape** first closes an open dropdown or calendar, then the panel, and returns the focus to the Filter button.
+  - If the page scrolls while the panel is open, PrimeVue closes the panel (built-in behaviour).
+
+### "Back to today"
+A small grey button with an up-arrow icon (`pi pi-arrow-up`) and the label "Back to today", left-aligned **below the toolbar, in the scrolling area** (not pinned). It shows whenever a jump date is set, and clears the date (screenshot 20).
+
+### URL
+Every filter lives in the URL query: `account=<id>`, `tag=<id>`, `date=YYYY-MM-DD`, `q=<text>`. A reload keeps them, and other pages could link to a filtered list. Stale values are repaired on load: a merged tag becomes the tag it went into, and a deleted or unknown tag or account is dropped.
+
+---
+
+## 3. Day header (`TransactionDay.vue`, `src/transactions/dayTotals.ts`, `src/format/date.ts`)
+
+- Each day is a `<section>` with its date as an `<h3>`. Days are 16 px apart (`gap-4`).
+- **Header bar:** the date on the left, the totals on the right (wrapping when they do not fit). 6 px of vertical padding, a 1 px gray-200 rule below (gray-700 in dark).
+- **Date:** 14 px, semibold. Weekday, day and month: "Fri, Oct 30" in en-US, "Fri, 30 Oct" in en-GB (a comma after the weekday is guaranteed). The year is added only when it differs from the current year ("Sun, Nov 1, 2025"). There is no "Today" or "Yesterday" wording.
+- **Totals:** 14 px, tabular numbers, in the **base currency** (EUR in the demo).
+  - The format is "−€294.31 · +€2,160.00": spent with a U+2212 minus, a muted "·", then earned with "+".
+  - Spent shows only on days with expenses, earned only on days with income. Spent uses the normal text colour; **earned is green** (green-600, green-400 in dark).
+  - **Transfers count as neither.** A day with only transfers has no totals.
+- **What counts:** each expense or income row, by the side that is already in the base currency when there is one (an exact amount), otherwise by its account side converted at the rate of the day it happened (not its date-override day).
+  - With a **category filter**, only the matching category parts count. A split row then adds only its Food part to the header while the row still shows its whole amount.
+  - Other filters count whole transactions.
+- **Prefixes** (the sign always goes before the prefix):
+  - exact (everything already in the base currency): "−€41.20";
+  - converted: "−≈ €56.21", drawn at 80 % opacity as a derived value, with the hover text "at the rates of the days the transactions happened";
+  - partly convertible: a bound, "−≥ €41.20" or "≤", plus a note;
+  - nothing convertible in a single currency: the amount in its own currency, "−₸12,500", plus a note.
+- **Missing-rate note:** small (12 px), muted, after the amount: "no KZT → EUR rate" or "no AED, BTC → EUR rate".
+- Rates load in the background. The ≈ amounts fill in as they arrive, redrawing only that day. A day after today converts at today's rates.
+
+---
+
+## 4. Full row (default density) (`TransactionRow.vue`, `TransactionAmounts.vue`, `src/transactions/rowModel.ts`)
+
+Each row is an `<li>` laid out as a flex row: aligned to the top, 12 px gaps, 8 px top and bottom padding. Rows are separated by 1 px gray-100 lines (gray-800 in dark). From left to right:
+
+```
+[badge]  Title (line 1)                               −₸11,619.31   ₾64.80   [balance]
+ time    line 2: 📅 marker · description · account       ≈ €22.83   ≈ €22.14
+         line 3: [chip Category path] +N  [chip journey] [chip #tag]
+```
+
+### Left column (48 px wide, centred, 4 px gap)
+- **Icon badge**, 32 px circle (`IconBadge small`). Which look it uses:
+  1. the **merchant's** look;
+  2. otherwise the **location's**;
+  3. otherwise the **largest category part's** category;
+  4. with none of these, a blue (#3b82f6) disc with a tag icon.
+
+  A **transfer** always gets a slate (#64748b) disc with ⇄ (`pi-arrow-right-arrow-left`).
+
+  A tag's look is inherited: its own icon and colour, else the nearest parent's, else the kind's default icon and a preset colour. A pack icon is drawn on a disc of the tag's colour, its glyph white or dark for contrast. An emoji gets a tinted disc, an uploaded image a white disc ringed in the colour.
+- **Time** under the badge: 12 px, muted, tabular numbers. It is the wall-clock time **at the place** where the transaction happened, never converted to the device's zone, in the locale's format. In en-US ("05:10 PM") it **wraps onto two lines** ("05:10" / "PM"); in 24-hour locales it fits on one line ("17:10").
+  - When the transaction's time zone differs from the device's, hovering the time shows the zone name (e.g. "Asia/Tbilisi").
+
+### Middle column (fills the rest, can shrink)
+- **Line 1, title:** 16 px, medium weight, cut off with "…" when too long. Chosen by these rules:
+  - a transfer: "&lt;from account&gt; → &lt;to account&gt;", e.g. "Demo EUR card → Demo GEL card";
+  - otherwise "Merchant · Location" when both are set, either one alone, or else
+  - the **description** (it then moves up from line 2), or else
+  - the largest category part's name.
+- **Line 2:** 14 px, muted, cut off with "…". It is left out when empty. It holds, joined by " · ":
+  1. the **override marker** (see below), when the row has a date override;
+  2. the **description** (user-typed), unless it already went up to line 1;
+  3. the **account name**, except on transfers (both accounts are in the title) and in one-account mode (the account is in the filter).
+- **Override marker:** a small calendar icon (`pi pi-calendar`, 12 px), then the text, at 80 % opacity (a derived value). The hover text is "Date override: accounted for Nov 1, paid on Oct 28".
+  - In the normal list a row sits under its override day and reads "📅 paid Oct 28".
+  - In one-account mode it sits under the day it really happened and reads "📅 accounted for Nov 1".
+- **Line 3, chips:** 4 px below line 2, wrapping, 4 px gaps. In order:
+  1. **category**: one chip for the largest part's category (largest by the amount on the account side). After it, a muted **"+N"** (12 px) when the transaction is split into N other parts. With a category filter, the matching part leads instead, followed by **its own amount** (12 px, normal colour), e.g. "Demo Food › Demo Groceries €255.00 +2" (screenshot 09).
+  2. **journey** chip.
+  3. **plain tags**, one chip each, in the stored order.
+
+  Chip look (`TagChip.vue`): a light-grey filled pill-ish box (6 px radius; gray-100, white at 10 % in dark), 12 px gray-700 text (gray-200 in dark), 6 px by 2 px padding. It holds the tag's **icon in its colour, without a disc**, then the label. The label is the tag's **full path joined by " › "**, cut off with "…" when too long. Screen readers hear "category: ", "journey: " or "tag: " before it. A deleted tag is left out; a merged one shows the tag it went into.
+
+### Amounts (right, `TransactionAmounts.vue`)
+A small grid: one **column per amount**, each amount above its ≈ line. Right-aligned, 16 px between columns, tabular numbers.
+- **Top line:** 16 px, semibold. First the amount **from (or into) the account**, then, **only when the other side's currency differs**, the amount on the other side (the purchase currency). The second amount has no sign.
+- **≈ line** under each amount: 12 px, 80 % opacity (derived), "≈ €22.83", **only when that amount is not already in the base currency** and a rate exists.
+  - Hover text: "at the rate of Oct 18", or "at the rate of Oct 16 (newest before Oct 18)" when an older rate stood in.
+  - Screen readers hear " at the Oct 18 rate" after it.
+  - The provider is never named.
+- Examples (base EUR):
+  - a KZT card paying in GEL: `−₸11,619.31  ₾64.80` over `≈ €22.83  ≈ €22.14`;
+  - a GEL card paying in EUR: `−₾102.78  €35.44` with `≈ €35.34` under the GEL amount only;
+  - a EUR card paying EUR: just `−€21.95`.
+- **Signs and colours per kind** (the colour covers the whole amounts block, ≈ lines included):
+  - **expense**: "−" (U+2212), normal text colour (slate-700 in light, white in dark);
+  - **income**: "+", **green** (green-600 / green-400);
+  - **transfer**: **no sign, normal text colour** (changed on 30 Oct from grey, gray-500 / gray-400, which the screenshots still show), e.g. "€70.00  ₾203.00". In one-account mode a transfer is seen from that account: its side comes first with "−" (money leaves) or "+" (money arrives), in the same colour.
+- Amounts are exact and final; only the ≈ conversions can change as better rates arrive. Currencies show their symbol where one exists (€, ₸, ₾, $), else their code. Amounts keep their usual decimals, or more when stored with more.
+
+### Running balance column (one account only)
+- After the amounts: 14 px, right-aligned, tabular numbers, at least 112 px wide (`min-w-28`, wider for long numbers), no wrapping. Screen readers hear "balance " before it.
+- It is the account's balance **after** that transaction, in the account's currency. It is computed over all of the account's transactions, whatever other filters are on, so it jumps over hidden rows like a bank statement.
+- **Red** (red-600 / red-400) when negative. A negative balance prints with an ASCII hyphen ("-₸1,260,242.66"), unlike the U+2212 minus on row amounts.
+- **Full mode shows it only from 640 px (`sm`) up.** On a phone in full mode it is hidden; compact mode always shows it.
+
+### Rows that have not happened yet
+A row whose real moment is after now is drawn at **85 % opacity**: the whole row, badge and amounts included. A row that already happened but is counted on a later day (a date override into the future) stays at full opacity.
+
+### Hide amounts (Settings → Money → "Hide amounts")
+- A per-device setting. Every amount on the page goes through one component (`MoneyText`): rows, ≈ lines, balances and day headers.
+- When on, each amount is replaced by a small **"•••" text button** (accessible name "Amount hidden, show it"). It is a placeholder, **not a blur**: the value never reaches the page.
+- What stays visible: the sign (− +), the ≈ / ≥ / ≤ prefix and the kind colour. A negative balance is not red while hidden, since the colour would give the sign away.
+- Tapping any hidden amount in a row reveals **all of that row's amounts** (both amounts and their ≈ lines) until the page is left. Day-header totals and balances reveal one at a time (screenshot 13).
+
+---
+
+## 5. Compact row (`TransactionRowCompact.vue`, `compactText` in rowModel.ts)
+
+One line per transaction: no badge, no time, no chips, no ≈ lines. A flex row aligned on the text baseline, 12 px gaps, 4 px top and bottom padding.
+
+```
+Text (16 px, cut off with "…")                       −€12.86   [balance]
+```
+
+- **Text** (one string, joined by " · "):
+  1. the override marker first, when there is one (same icon and text as in full mode, 80 % opacity);
+  2. then the **lead**: the description if there is one; otherwise, for a transfer, "From → To"; otherwise "Merchant · Location" (or either alone);
+  3. then the **category** name, the largest part's leaf name only, not its path, with " +N" for a split (e.g. "Demo Restaurants +1");
+  4. then the **plain tags** as "#name", separated by spaces.
+
+  Journeys are not shown. A row without a description, merchant or location shows just its category, e.g. "Demo Cinema".
+- **Neighbour rule** (Pavel's rule): a row **with a description** shows the description **alone** when the row **directly above it on the same day** has the same categories and plain tags.
+  - The first row of a day always shows everything: a day header breaks the run.
+  - Example from the demo, newest first: "Demo Corner Cafe · Demo Restaurants · #Demo work" / "croissant" / "flat white" (screenshot 05).
+- **Amount:** only the amount from (or into) the account, semibold, with the same sign and colour rules as full mode. No second currency, no ≈.
+- **Balance:** the same column as in full mode (112 px minimum, red when negative), shown **at every width** in one-account mode.
+- A row not yet happened is at 85 % opacity, as in full mode.
+- Compact rows ignore a category filter: no focused part, and the leading category is still the largest part.
+
+---
+
+## 6. States
+
+- **Loading (first load, or a new list loading after an empty one):** a single muted line, "Loading transactions…" (`role="status"`), where the list goes.
+- **No transactions at all:** centred, 40 px top and bottom padding.
+  - A large grey list icon (`pi pi-list`, `text-4xl`, gray-400), then **"No transactions yet"** (gray-600, gray-300 in dark).
+  - In a **dev build only**, also the small muted text 'Development build: Settings has an "Add demo transactions" button.' and a text button "Open Settings" with a cog icon, linking to /settings.
+- **Filters or search match nothing:** centred, the same layout.
+  - A large grey search icon (`pi pi-search`), then **"Nothing matches"**, then a grey button **"Clear filters"** (`pi pi-filter-slash`). It clears the account, the tag, the date and the search (screenshot 12).
+- **Errors:** red PrimeVue Message boxes with no close button, under the toolbar:
+  - "Could not load the transactions. &lt;reason&gt;" (from the first load or a later page);
+  - "Could not keep the row style on this device. &lt;reason&gt;".
+
+  After an error the list stops paging until the next reload.
+- **Loading older days (endless scroll):** a centred, small, muted "Loading…" line (`role="status"`) under the last day.
+- **End of the list:** no marker or message. The list simply ends.
+
+---
+
+## 7. Interactions and behaviour
+
+- **Opening position.**
+  - The list opens with **today's day header right under the pinned toolbar** (or, when today has no rows, the newest earlier day's header), instantly, without animation. Days after today (rows dated in the future, or with a date override into the future) are **above** it and are reached by scrolling **up** (screenshots 01 and 02).
+  - The same happens after **every new list**: a search change, an account, a tag, a jump, Back to today, Clear filters.
+  - When there is nothing above (a jump, or a search with no future matches), the list opens at the top of the page, with the card title in view.
+  - Loading older days, rates arriving and a density switch never move the scroll position.
+  - While the Filter panel is open the list holds still. It moves to its opening position when the panel closes.
+- **Day and row order:** newest day first; within a day, newest time first.
+  - Rows sit under their **date-override day** when they have one, else the day they happened, both as the local calendar date at the place.
+  - **One-account mode** ignores overrides: rows sit under the day they happened, in the order they happened, so they match the bank statement and the running balance.
+- **Endless scroll:** older days load in pages of 50 rows, each page read to the end of its last day so a day header always adds up a whole day. A page starts loading when the end of the list comes within 600 px of the viewport. There is no virtualisation.
+- **One-account mode** (account filter set), in summary:
+  - the running-balance column appears;
+  - the account name leaves line 2;
+  - override markers read "accounted for …" instead of "paid …";
+  - transfers are signed from the account's side;
+  - the chip "&lt;account&gt; ×" shows and the Filter badge counts it.
+- **Category filter:** the day headers add up only the matching category parts, and full rows lead their chip line with the matching part and its amount.
+- **Jump to a date:** the list starts at that day, with no future block, a date chip and the "Back to today" button.
+- **Keyboard and focus:**
+  - `<main>` holds the focus on page open, so Page Down and Space scroll.
+  - Tab and Shift+Tab move through the toolbar controls, chips, the Back to today and Clear filters buttons, and any "•••" buttons. A focused control below the toolbar is scrolled clear of it.
+  - Removing a chip, Back to today and Clear filters hand the focus to `<main>`, so it is never dropped to the page body.
+  - Escape in the Filter panel closes any open dropdown first, then the panel, and focuses the Filter button.
+  - Keyboard behaviour was checked in Chromium only.
+- **What is clickable:** the search box, the Filter button, the density selector, the chips, the panel fields, "Back to today", "Clear filters", "Open Settings" (dev only), and the "•••" amounts when Hide amounts is on. **Rows are not clickable and do not look clickable**: no hover state, no cursor change.
+- **Hover-only information** (`title` attributes): the time zone on the time, the override explanation, the ≈ rate date, and the converted day total's source.
+- **Accessibility structure:** each day is a `<section>` labelled by its `<h3>` date; rows are list items; amounts are read with their sign and currency.
+
+---
+
+## 8. Visible copy (exact)
+
+Page and toolbar:
+- "Transactions" (card title)
+- "Find a transaction" (search placeholder) · accessible name "Find transactions by description or by the name of a tag"
+- "Filter" · accessible names "Filter" / "Filter, {n} active"
+- "Full", "Compact" · accessible name "Rows: full or compact (kept on this device)"
+- chips: "{label}" with × · accessible name "Remove filter {label}" · list name "Active filters"
+- archived marker: " (archived)"
+
+Filter panel (accessible name "Filters"):
+- "Account", placeholder "All accounts"
+- "Tag", placeholder "Any tag"; group headers "Categories", "Merchants", "Locations", "Journeys", "Tags"
+- "Jump to a date", placeholder "Today"
+
+Buttons:
+- "Back to today"
+- "Clear filters"
+- "Open Settings" (dev only)
+
+States:
+- "Loading transactions…"
+- "Loading…"
+- "No transactions yet"
+- 'Development build: Settings has an "Add demo transactions" button.' (dev only)
+- "Nothing matches"
+- "Could not load the transactions. {reason}"
+- "Could not keep the row style on this device. {reason}"
+
+Rows:
+- transfer title: "{from account} → {to account}"
+- override markers: "paid {Oct 28}" / "accounted for {Nov 1}"; hover "Date override: accounted for {Nov 1}, paid on {Oct 28}"
+- split: "+{n}"
+- ≈ line: "≈ {€22.83}"; hover "at the rate of {Oct 18}" or "at the rate of {Oct 16} (newest before {Oct 18})"; screen readers " at the {Oct 18} rate"
+- compact tags: "#{name}"
+- screen-reader-only: "balance ", "category: ", "journey: ", "tag: "
+
+Day header:
+- "−{€41.20}", "+{€2,000.00}", "·", "−≈ {€56.21}", "−≥ {€41.20}", "≤"
+- "no {KZT} → {EUR} rate" / "no {AED, BTC} → {EUR} rate"
+- hover on a converted total: "at the rates of the days the transactions happened"
+
+Hide amounts:
+- "•••" · accessible name "Amount hidden, show it"
+- in Settings: "Hide amounts", with the hint "For using the app where others can see the screen; tap an amount to show it."
+
+Date formats (browser locale):
+- day header: "Fri, Oct 30" (en-US) / "Fri, 30 Oct" (en-GB), plus ", 2025" or " 2025" in another year
+- short date: "Oct 28" / "28 Oct"
+- chip date, always with the year: "Oct 15, 2026" / "15 Oct 2026"
+- time: "05:10 PM" / "17:10"
+
+---
+
+## 9. Visual conventions
+
+- **Type:** the system UI sans-serif (Tailwind default), 16 px base. Amounts, times and balances use tabular (equal-width) digits.
+  - Card title: 20 px, weight 500.
+  - Row title: 16 px, medium. Row amounts: 16 px, semibold.
+  - Day date: 14 px, semibold. Day totals: 14 px.
+  - Line 2: 14 px. Chips, time, ≈ lines, "+N" and missing-rate notes: 12 px. Balance: 14 px.
+- **Colours, light / dark:**
+  - main text: slate-700 #334155 / white;
+  - **muted** (time, line 2, "+N", the "·" separators, missing-rate notes, state lines): gray-500 / gray-400;
+  - **income**: green-600 / green-400;
+  - **transfer** amounts: the main text colour (grey before 30 Oct, as in the screenshots);
+  - **negative balance**: red-600 / red-400;
+  - **day rule**: gray-200 / gray-700; **row dividers**: gray-100 / gray-800;
+  - **chips**: gray-100 fill with gray-700 text / white at 10 % with gray-200 text;
+  - card: white / zinc-900.
+
+  There is no accent colour of its own beyond PrimeVue Aura's emerald focus ring and the green used for income.
+- **Derived values** (≈ conversions, converted day totals, override markers) are drawn at **80 % opacity** (`DERIVED_CLASS = 'opacity-80'`, `src/components/derived.ts`), with a hover text naming their source. This is an app-wide rule: a value the app fills in looks about 20 % lighter than one the user typed.
+- **Rows not yet happened:** 85 % opacity.
+- **Spacing:** the column stacks at 12 px; days are 16 px apart; full rows have 8 px top and bottom padding, compact rows 4 px; inside a row the gaps are 12 px; chips are 4 px apart; amount columns 16 px apart; the left badge column is 48 px.
+- **Icons:** PrimeIcons (`pi-*`) throughout. Tag icons can also be emoji or uploaded images.
+- **Dark mode** is a device setting (Settings → "Dark mode") that adds a `.dark` class. It does not follow the operating system.
+
+---
+
+## 10. Known limits and rough edges
+
+From design §14 "Limits found" and the `TASKS.md` follow-ups for the list:
+- A split with **two parts in the filtered category**: the chip shows only the first part's amount, while the day header adds both. Screenshot 09: the chip says €255.00, but the header says −€446.95 (the day's other Food row is €21.95).
+- **Compact rows ignore the category filter**: "Mixed basket · Demo Utilities +2" still shows under a Food filter.
+- On a phone, a chip's "+2" or part amount can **wrap onto a line of its own**.
+- In **12-hour locales** the time under the badge takes two lines ("05:10 / PM"), as in every screenshot here.
+- With chips on a phone the **pinned toolbar takes about a quarter of the screen**: three rows, search + Filter / density / chips.
+- Search **ignores case but not accents**: "cafe" does not find "Café".
+- A **negative balance prints a hyphen** ("-₸1,260,242.66", red), while row amounts use a real minus sign "−".
+- The demo data leaves the KZT, GEL and cash accounts far below zero, and the EUR card implausibly high (~€50k).
+- Keyboard focus and scrolling were checked in Chromium only.
+- Scrolling with many rows is not measured on a mid-range phone; there is no virtualisation yet.
+- Rates: a currency pair whose rate failed to load is not retried until the page is opened again. The ≈ hover text names no provider.
+- While a search matches nothing, the "Nothing matches" block **briefly swaps for the loading line on each typing pause**.
+- A failed read of the descriptions (on the first search of a visit) leaves its error showing for the rest of the visit, which keeps the empty states hidden.
+- Not built yet: a date-range filter (only Jump to a date), tap a row to edit, an Add button.
+
+Observed while taking the screenshots (not listed in the docs):
+- At the opening position the **card title "Transactions" is out of view** whenever days lie above today. The page then has no visible title, and nothing marks "Today" as a day.
+- **Switching density keeps the scroll offset** while every row changes height, so the view lands somewhere else in the list.
+- On a phone, a full row with two amounts leaves little room for text: titles and chips are cut to a few characters ("Demo Corn…", "Demo Fo…"; screenshot 18).
+- Long category paths ("Demo Money moves › Demo Transfers") make wide chips; on a phone they are cut off.
+- The PC layout leaves about 220 px of empty card on each side of the 768 px column at 1280 wide.
+- "Back to today" scrolls away with the list instead of staying in the pinned toolbar.
+- In one-account mode on a phone in full mode the balance is hidden: the user has to switch to compact to see it.
+
+---
+
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script>
+(function () {
+  var doc = document.getElementById('doc');
+  var md = document.getElementById('md').textContent;
+  if (!window.marked) {
+    var pre = document.createElement('pre');
+    pre.textContent = md;
+    doc.replaceChildren(pre);
+    return;
+  }
+  doc.innerHTML = marked.parse(md, { gfm: true });
+
+  // Wide tables scroll inside their own box.
+  doc.querySelectorAll('table').forEach(function (t) {
+    var wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    t.parentNode.insertBefore(wrap, t);
+    wrap.appendChild(t);
+  });
+
+  // Anchors and the contents list from the part and appendix headings.
+  var used = {};
+  function slug(text) {
+    var s = text.toLowerCase().replace(/[`'"()]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'section';
+    var base = s, n = 2;
+    while (used[s]) { s = base + '-' + n++; }
+    used[s] = true;
+    return s;
+  }
+  var toc = document.getElementById('toc-list');
+  doc.querySelectorAll('h1, h2').forEach(function (h) {
+    h.id = slug(h.textContent);
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + h.id;
+    var label = h.textContent.replace(/\s*\(.*$/, '').replace(/^Part ([A-E]) — /, '$1 · ');
+    a.textContent = label;
+    li.appendChild(a);
+    var inAppendix = h.tagName === 'H2' && doc.querySelector('h1') && (doc.querySelector('h1').compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (inAppendix) li.className = 'sub';
+    toc.appendChild(li);
+  });
+
+  // The anti-goals list reads as a warning.
+  doc.querySelectorAll('p').forEach(function (p) {
+    if (/^Anti-goals/.test(p.textContent)) {
+      var list = p.nextElementSibling;
+      var box = document.createElement('div');
+      box.className = 'callout';
+      p.parentNode.insertBefore(box, p);
+      box.appendChild(p);
+      if (list && list.tagName === 'UL') box.appendChild(list);
+    }
+  });
+
+  // Screenshots: each listed file shows inline under its line.
+  doc.querySelectorAll('li > code').forEach(function (c) {
+    var name = c.textContent.trim();
+    if (!/^\d\d-[\w-]+\.png$/.test(name)) return;
+    var li = c.parentNode;
+    var fig = document.createElement('figure');
+    fig.className = 'shot' + (/phone/.test(name) ? ' phone' : '');
+    var a = document.createElement('a');
+    a.href = 'shots/' + name;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    var img = document.createElement('img');
+    img.src = 'shots/' + name;
+    img.alt = li.textContent.replace(name, '').replace(/^\s*—\s*/, '').trim();
+    img.loading = 'lazy';
+    a.appendChild(img);
+    var cap = document.createElement('figcaption');
+    cap.textContent = name + ' · opens full size';
+    fig.appendChild(a);
+    fig.appendChild(cap);
+    li.appendChild(fig);
+  });
+
+  // Collapse the contents on narrow screens after use.
+  var details = document.getElementById('toc-details');
+  if (window.matchMedia('(max-width: 900px)').matches) details.open = false;
+  toc.addEventListener('click', function () {
+    if (window.matchMedia('(max-width: 900px)').matches) details.open = false;
+  });
+
+  if (location.hash) {
+    var target = document.getElementById(location.hash.slice(1));
+    if (target) target.scrollIntoView();
+  }
+})();
+</script>
+
+</body></html>

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Budgets · calendar mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; max-width: 1280px; margin: 0 auto; padding: {{pad}}; display: flex; flex-direction: column; gap: 16px; background: #ffffff; color: #111827; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; position: relative">
+
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+    <h1 style="margin: 0; font-size: {{titleSize}}; font-weight: 700; flex-grow: 1;">Budgets</h1>
+    <div role="group" aria-label="View" style="display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: #f3f4f6;">
+      <button type="button" aria-pressed="false" aria-label="List" style="display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: #4b5563; font: inherit; font-size: 14px; cursor: pointer;">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"></path></svg>
+        <sc-if value="{{showLabels}}" hint-placeholder-val="{{ true }}"><span>List</span></sc-if>
+      </button>
+      <button type="button" aria-pressed="true" aria-label="Calendar" style="display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; padding: 6px 10px; background: #ffffff; color: #111827; font: inherit; font-size: 14px; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.12); cursor: pointer;">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"></rect><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"></path></svg>
+        <sc-if value="{{showLabels}}" hint-placeholder-val="{{ true }}"><span>Calendar</span></sc-if>
+      </button>
+      <button type="button" aria-pressed="false" aria-label="Dials" style="display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: #4b5563; font: inherit; font-size: 14px; cursor: pointer;">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 11a5.5 5.5 0 1 1 11 0"></path><path d="M8 11l2.5-3"></path></svg>
+        <sc-if value="{{showLabels}}" hint-placeholder-val="{{ true }}"><span>Dials</span></sc-if>
+      </button>
+    </div>
+    <button type="button" style="border: 0; border-radius: 6px; padding: 8px 14px; background: #047857; color: #ffffff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;">{{addLabel}}</button>
+  </div>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+    <button type="button" style="border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: #374151; font: inherit; font-size: 14px; cursor: pointer;">{{prevLabel}}</button>
+    <h2 style="margin: 0; font-size: 18px; font-weight: 600; min-width: 150px; text-align: center;">November 2026</h2>
+    <button type="button" style="border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: #374151; font: inherit; font-size: 14px; cursor: pointer;">{{nextLabel}}</button>
+    <button type="button" style="border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 10px; background: #ffffff; color: #374151; font: inherit; font-size: 13px; cursor: pointer;">Today</button>
+    <div style="display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; font-size: 12px; color: #4b5563;">
+      <sc-for list="{{legend}}" as="item" hint-placeholder-count="6">
+        <span style="display: inline-flex; align-items: center; gap: 6px;"><span style="{{item.swatch}}"></span>{{item.text}}</span>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="{{weekdayGrid}}">
+    <sc-for list="{{weekdays}}" as="wd" hint-placeholder-count="7">
+      <div style="{{wd.style}}">{{wd.text}}</div>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; flex-direction: column; margin-top: -10px;">
+    <sc-for list="{{weeks}}" as="week" hint-placeholder-count="6">
+      <div style="{{week.grid}}">
+        <sc-for list="{{week.bands}}" as="band" hint-placeholder-count="2">
+          <div aria-hidden="true" style="{{band.style}}"></div>
+        </sc-for>
+        <sc-for list="{{week.cells}}" as="cell" hint-placeholder-count="7">
+          <div style="{{cell.style}}">{{cell.text}}</div>
+        </sc-for>
+        <sc-for list="{{week.dividers}}" as="div" hint-placeholder-count="3">
+          <div aria-hidden="true" style="{{div.style}}"></div>
+        </sc-for>
+        <sc-for list="{{week.labels}}" as="lab" hint-placeholder-count="7">
+          <div style="{{lab.style}}"><span aria-hidden="true" style="{{lab.dot}}"></span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{lab.text}}</span></div>
+        </sc-for>
+        <sc-for list="{{week.segs}}" as="seg" hint-placeholder-count="8">
+          <a href="#" title="{{seg.title}}" style="{{seg.style}}"><span style="width: 895px; height: 22px"></span><sc-if value="{{seg.hasLabel}}" hint-placeholder-val="{{ false }}"><span style="{{seg.labelStyle}}">{{seg.label}}</span></sc-if></a>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4b5563; max-width: 72ch;">
+    <p style="margin: 0;">Each bar is one period. Its colour and the % at its end say how full it was when it ended; a running period is striped up to today, and what is still to come is dashed. Click a period to open it on its budget's page.</p>
+    <p style="margin: 0;">Vacation fund is an envelope with no periods, so it has no lane: it holds 640.00 €.</p>
+  </div>
+<div style="box-sizing: border-box; display: flex; flex-direction: column; width: 120px; height: 120px; background-color: #b6b0a7; border-radius: 8px; position: absolute; left: 17px; top: 167px; width: 157px; height: 24px"></div><div style="box-sizing: border-box; display: flex; flex-direction: column; width: 120px; height: 120px; background-color: #b6b0a7; border-radius: 8px; position: absolute; left: 17px; top: 191px; width: 157px; height: 62px"></div><div style="box-sizing: border-box; display: flex; flex-direction: column; width: 120px; height: 120px; background-color: #b6b0a7; border-radius: 8px; position: absolute; left: 17px; top: 253px; width: 157px; height: 26px"></div><div style="box-sizing: border-box; display: flex; flex-direction: column; width: 120px; height: 120px; background-color: #b6b0a7; border-radius: 8px; position: absolute; left: 17px; top: 279px; width: 157px; height: 21px"></div><div style="box-sizing: border-box; display: flex; flex-direction: column; width: 120px; height: 120px; background-color: #b6b0a7; border-radius: 8px; position: absolute; left: 17px; top: 300px; width: 157px; height: 21px"></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"compact":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":1420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const compact = this.props.compact ?? false;
+    const DAY = 86400000;
+    const parse = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+    const today = parse('2026-11-24');
+    const gridStart = parse('2026-10-26');
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const TONES = {
+      within: { bar: '#10b981', light: '#a7f3d0', text: '#047857' },
+      warning: { bar: '#f59e0b', light: '#fde68a', text: '#b45309' },
+      over: { bar: '#dc2626', light: '#fecaca', text: '#b91c1c' },
+      reached: { bar: '#16a34a', light: '#bbf7d0', text: '#15803d' },
+      short: { bar: '#dc2626', light: '#fecaca', text: '#b91c1c' },
+      pending: { bar: '#94a3b8', light: '#e2e8f0', text: '#475569' },
+    };
+    const toneOf = (p, running) => {
+      if (p.atLeast) return p.pct >= 100 ? 'reached' : running ? 'pending' : 'short';
+      return p.pct > 100 ? 'over' : p.pct >= 80 ? 'warning' : 'within';
+    };
+
+    const budgets = [
+      { name: "Max's money", short: 'Max', dot: '#8b5cf6', group: 'Personal', periods: [
+        { s: '2026-10-01', e: '2026-10-31', pct: 96, title: 'Oct 1 – Oct 31: 115.20 € of 120.00 €' },
+        { s: '2026-11-01', e: '2026-11-30', pct: 31, by: 40, title: 'Nov 1 – Nov 30: 48.00 € of 155.00 € so far' },
+        { s: '2026-12-01', e: '2026-12-31', title: 'Dec 1 – Dec 31: not started' },
+      ] },
+      { name: 'Food', short: 'Food', dot: '#f97316', group: 'Household', periods: [
+        { s: '2026-10-23', e: '2026-11-24', pct: 94, by: 94, title: 'Oct 23 – Nov 24 (payday month): 658.40 € of 700.00 €, ends today' },
+        { s: '2026-11-25', e: '2026-12-23', title: 'Nov 25 – Dec 23 (payday month): starts tomorrow' },
+      ] },
+      { name: 'Eating out', short: 'Eating', dot: '#ec4899', group: 'Household', periods: [
+        { s: '2026-10-23', e: '2026-11-24', pct: 104, by: 104, title: 'Oct 23 – Nov 24: 262.10 € of 250.00 €, ends today: over by 12.10 €' },
+        { s: '2026-11-25', e: '2026-12-23', title: 'Nov 25 – Dec 23: starts tomorrow' },
+      ] },
+      { name: 'Groceries', short: 'Groc.', dot: '#0ea5e9', group: 'Household', periods: [
+        { s: '2026-10-26', e: '2026-11-01', pct: 98, title: 'Oct 26 – Nov 1: 98.10 € of 100.00 €' },
+        { s: '2026-11-02', e: '2026-11-08', pct: 102, title: 'Nov 2 – Nov 8: 102.40 € of 100.00 €: over by 2.40 €' },
+        { s: '2026-11-09', e: '2026-11-15', pct: 87, title: 'Nov 9 – Nov 15: 87.30 € of 100.00 €' },
+        { s: '2026-11-16', e: '2026-11-22', pct: 71, title: 'Nov 16 – Nov 22: 71.00 € of 100.00 €' },
+        { s: '2026-11-23', e: '2026-11-29', pct: 25, by: 70, title: 'Nov 23 – Nov 29: 25.10 € of 100.00 € so far' },
+        { s: '2026-11-30', e: '2026-12-06', title: 'Nov 30 – Dec 6: not started' },
+      ] },
+      { name: 'Fun', short: 'Fun', dot: '#eab308', group: 'Household', periods: [
+        { s: '2026-10-01', e: '2026-10-31', pct: 58, title: 'Oct 1 – Oct 31: 116.00 € of 200.00 €' },
+        { s: '2026-11-01', e: '2026-11-30', pct: 74, by: 88, title: 'Nov 1 – Nov 30: 148.00 € of 200.00 € so far' },
+        { s: '2026-12-01', e: '2026-12-31', title: 'Dec 1 – Dec 31: not started' },
+      ] },
+      { name: 'Lisbon 2026', short: 'Lisbon', dot: '#0d9488', group: 'Trips', periods: [
+        { s: '2026-11-01', e: '2026-11-14', pct: 82, title: 'Nov 1 – Nov 14 (the journey): 1,230.00 € of 1,500.00 €' },
+      ] },
+      { name: 'Salary', short: 'Salary', dot: '#64748b', group: 'Income', periods: [
+        { s: '2026-10-01', e: '2026-10-31', pct: 104, atLeast: true, title: 'Oct 1 – Oct 31: 3,120.00 € received of a 3,000.00 € target: reached' },
+        { s: '2026-11-01', e: '2026-11-30', pct: 0, by: 102, atLeast: true, title: 'Nov 1 – Nov 30: nothing received yet; 3,050.00 € expected on Nov 25' },
+        { s: '2026-12-01', e: '2026-12-31', atLeast: true, title: 'Dec 1 – Dec 31: not started' },
+      ] },
+    ];
+
+    const lanes = budgets.map((b, i) => ({ ...b, row: i + 2, divider: i > 0 && budgets[i - 1].group !== b.group }));
+
+    const pieces = [];
+    lanes.forEach((b) => {
+      b.periods.forEach((p) => {
+        const s = parse(p.s);
+        const e = parse(p.e);
+        const title = b.name + ' · ' + p.title;
+        if (p.pct == null) {
+          pieces.push({ lane: b, s, e, kind: 'future', tone: null, label: '', startsPeriod: true, endsPeriod: true, title });
+        } else if (e < today) {
+          pieces.push({ lane: b, s, e, kind: 'closed', tone: toneOf(p, false), label: p.pct + '%', startsPeriod: true, endsPeriod: true, title });
+        } else {
+          pieces.push({ lane: b, s, e: today, kind: 'running', tone: toneOf(p, true), label: compact ? p.pct + '%…' : p.pct + '% so far', startsPeriod: true, endsPeriod: e === today, title });
+          if (e > today) {
+            pieces.push({ lane: b, s: today + DAY, e, kind: 'future', tone: null, label: p.by != null ? '≈ ' + p.by + '%' : '', startsPeriod: false, endsPeriod: true, title: title + '; about ' + p.by + '% by its end' });
+          }
+        }
+      });
+    });
+
+    const labelCol = compact ? '58px' : '150px';
+    const laneH = compact ? 18 : 22;
+    const template = 'grid-template-columns: ' + labelCol + ' repeat(7, minmax(0, 1fr));';
+
+    const weekdayNames = compact ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const weekdays = weekdayNames.map((text, d) => ({
+      key: 'w' + d,
+      text,
+      style: 'grid-column: ' + (d + 2) + '; font-size: 12px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 4px;',
+    }));
+
+    const weeks = [];
+    for (let w = 0; w < 6; w++) {
+      const ws = gridStart + w * 7 * DAY;
+      const we = ws + 6 * DAY;
+      const cells = [];
+      const bands = [];
+      for (let d = 0; d < 7; d++) {
+        const t = ws + d * DAY;
+        const date = new Date(t);
+        const inMonth = date.getUTCMonth() === 10;
+        const isToday = t === today;
+        const col = d + 2;
+        const num = date.getUTCDate();
+        cells.push({
+          key: 'c' + d,
+          text: num === 1 ? MONTHS[date.getUTCMonth()] + ' 1' : isToday && !compact ? num + ' · today' : String(num),
+          style: 'grid-row: 1; grid-column: ' + col + '; position: relative; z-index: 1; font-size: ' + (compact ? 11 : 12) + 'px; font-weight: ' + (isToday ? 700 : 500) + '; color: ' + (inMonth ? (isToday ? '#047857' : '#374151') : '#6b7280') + '; padding: 2px 4px; white-space: nowrap; overflow: hidden;',
+        });
+        if (!inMonth || isToday) {
+          bands.push({
+            key: 'b' + d,
+            style: 'grid-row: 1 / -1; grid-column: ' + col + '; background: ' + (isToday ? '#ecfdf5' : '#f3f4f6') + '; border-radius: 4px;' + (isToday ? ' box-shadow: inset 0 0 0 1px #a7f3d0;' : ''),
+          });
+        }
+      }
+      const labels = lanes.map((l) => ({
+        key: 'l' + l.row,
+        text: compact ? l.short : l.name,
+        dot: 'flex: none; width: 8px; height: 8px; border-radius: 50%; background: ' + l.dot + ';',
+        style: 'grid-row: ' + l.row + '; grid-column: 1; position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: ' + (compact ? 11 : 13) + 'px; color: #374151; padding-right: 4px;',
+      }));
+      const dividers = lanes.filter((l) => l.divider).map((l) => ({
+        key: 'd' + l.row,
+        style: 'grid-row: ' + l.row + '; grid-column: 1 / -1; align-self: start; border-top: 1px solid #e5e7eb;',
+      }));
+      const segs = [];
+      pieces.forEach((pc, i) => {
+        if (pc.e < ws || pc.s > we) return;
+        const a = Math.max(pc.s, ws);
+        const z = Math.min(pc.e, we);
+        const col = Math.round((a - ws) / DAY) + 2;
+        const span = Math.round((z - a) / DAY) + 1;
+        const roundL = pc.startsPeriod && pc.s >= ws;
+        const roundR = pc.endsPeriod && pc.e <= we;
+        const r = (on) => (on ? '3px' : '0');
+        const tone = pc.tone ? TONES[pc.tone] : null;
+        let bar = 'flex: 1 1 auto; min-width: 6px; box-sizing: border-box; height: ' + (compact ? 6 : 7) + 'px; border-radius: ' + r(roundL) + ' ' + r(roundR) + ' ' + r(roundR) + ' ' + r(roundL) + ';';
+        if (pc.kind === 'closed') bar += ' background: ' + tone.bar + ';';
+        else if (pc.kind === 'running') bar += ' background: repeating-linear-gradient(135deg, ' + tone.bar + ' 0 4px, ' + tone.light + ' 4px 7px);';
+        else bar += ' background: #ffffff; border: 1px dashed #9ca3af;';
+        const showLabel = !!pc.label && pc.e <= we;
+        segs.push({
+          key: 's' + i,
+          title: pc.title,
+          style: 'grid-row: ' + pc.lane.row + '; grid-column: ' + col + ' / span ' + span + '; position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 ' + (roundR ? '2px' : '0') + ' 0 ' + (roundL ? '2px' : '0') + '; text-decoration: none;',
+          bar,
+          hasLabel: showLabel,
+          label: showLabel ? pc.label : '',
+          labelStyle: 'flex: none; font-size: ' + (compact ? 10 : 12) + 'px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: ' + (pc.kind === 'future' ? '#4b5563' : tone.text) + ';' + (pc.kind === 'future' ? ' font-style: italic; font-weight: 500;' : ''),
+        });
+      });
+      weeks.push({
+        key: 'week' + w,
+        grid: 'display: grid; ' + template + ' grid-template-rows: 22px repeat(' + lanes.length + ', ' + laneH + 'px); column-gap: 2px; padding: 6px 0 8px; border-bottom: 1px solid #e5e7eb;',
+        bands,
+        cells,
+        labels,
+        dividers,
+        segs,
+      });
+    }
+
+    const sw = (css) => 'display: inline-block; width: 22px; height: 7px; border-radius: 3px; box-sizing: border-box; ' + css;
+    const legend = [
+      { key: 'g1', text: 'under 80 %', swatch: sw('background: #10b981;') },
+      { key: 'g2', text: '80 % or more', swatch: sw('background: #f59e0b;') },
+      { key: 'g3', text: 'over', swatch: sw('background: #dc2626;') },
+      { key: 'g4', text: 'target reached', swatch: sw('background: #16a34a;') },
+      { key: 'g5', text: 'so far', swatch: sw('background: repeating-linear-gradient(135deg, #10b981 0 4px, #a7f3d0 4px 7px);') },
+      { key: 'g6', text: 'still to come', swatch: sw('background: #ffffff; border: 1px dashed #9ca3af;') },
+    ];
+
+    return {
+      pad: compact ? '12px' : '24px',
+      titleSize: compact ? '20px' : '24px',
+      showLabels: !compact,
+      addLabel: compact ? 'Add' : 'Add budget',
+      prevLabel: compact ? '‹ Oct' : '‹ October',
+      nextLabel: compact ? 'Dec ›' : 'December ›',
+      legend,
+      weekdayGrid: 'display: grid; ' + template + ' column-gap: 2px;',
+      weekdays,
+      weeks,
+    };
+  }
+}
+</script>
+</body>
+</html>

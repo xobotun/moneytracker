@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import: lines that wait for you</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+</style>
+</helmet>
+<div class="mt app" style="width: 100%; min-height: 1200px">
+  <nav class="side" aria-label="Main">
+    <div class="logo">MT</div>
+    <a class="ic" href="#" aria-label="Transactions"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></a>
+    <a class="ic" href="#" aria-label="Budgets"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-9-9v9z"></path></svg></a>
+    <a class="ic" href="#" aria-label="Accounts"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M16 12h2M3 9h15V6"></path></svg></a>
+    <a class="ic" href="#" aria-label="Tags"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="8" cy="8" r="1.5"></circle></svg></a>
+    <a class="ic on" href="#" aria-label="Import" aria-current="page"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5"></path><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path></svg></a>
+    <div class="grow"></div>
+    <a class="ic" href="#" aria-label="Settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg></a>
+  </nav>
+  <main class="main">
+    <div class="wrap">
+      <div class="head">
+        <h1 class="h1">Import</h1>
+        <span class="muted small">Showing: Wait for you · 6</span>
+      </div>
+      <p class="muted small" style="margin: 6px 0 0">"Decide" opens the line in place. Every choice is a button; the line then moves to the group it chose and is ticked.</p>
+
+      <div class="ghead" style="margin-top: 10px">
+        <input class="cb" type="checkbox" aria-label="Select all lines that wait for you" style="margin: 0">
+        <span class="badge b-wait">Wait for you · 6</span>
+      </div>
+
+      <!-- (a) Two candidates -->
+      <div class="row" style="border-bottom: 0">
+        <input class="cb" type="checkbox" aria-label="Select Uber, 7 Nov">
+        <div class="time">Sat, Nov 7<br>18:30</div>
+        <div class="ico" style="background: #3b82f6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0"><div class="lab">Uber</div><div class="sub">Revolut EUR</div></div>
+        <div class="amt">−7.90 €</div>
+      </div>
+      <div class="panel" role="region" aria-label="Decide: Uber, 7 Nov">
+        <div class="strong small" style="color: #92400e">Why it waits: two of your rows fit this line.</div>
+        <div class="raw" style="margin-top: 8px">From the statement: Card Payment · "Uber" · started 7 Nov 18:30:20 (Berlin time) · completed 8 Nov 03:12:51 · −7.90 € · fee 0.00 €</div>
+        <div class="cand">
+          <span class="time small muted">18:30</span>
+          <div class="ico" style="background: #3b82f6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+          <div style="min-width: 0"><div class="strong">Uber</div><div class="muted small">Revolut EUR · Transport › Taxi · typed by you · 20 s from the bank's time</div></div>
+          <span class="strong num">−7.90 €</span>
+          <button class="btn sm primary" type="button">Join this row</button>
+        </div>
+        <div class="cand">
+          <span class="time small muted">18:31</span>
+          <div class="ico" style="background: #3b82f6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+          <div style="min-width: 0"><div class="strong">Uber</div><div class="muted small">Revolut EUR · Transport › Taxi · typed by you · 45 s from the bank's time</div></div>
+          <span class="strong num">−7.90 €</span>
+          <button class="btn sm" type="button">Join this row</button>
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center">
+          <button class="btn sm" type="button">Import as new</button>
+          <button class="btn sm text" type="button">Skip</button>
+          <span class="muted xs">Skip is remembered: a later statement with this line will not offer it again.</span>
+        </div>
+      </div>
+
+      <!-- (b) Euro side differs -->
+      <div class="row" style="border-bottom: 0">
+        <input class="cb" type="checkbox" aria-label="Select Yerevan City, 3 Nov">
+        <div class="time">Tue, Nov 3<br>13:04</div>
+        <div class="ico" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0"><div class="lab">Yerevan City</div><div class="sub">Revolut EUR · your row of 13:04</div></div>
+        <div class="amt">−18.62 €<div class="s">paid 8,000 ֏</div></div>
+      </div>
+      <div class="panel" role="region" aria-label="Decide: Yerevan City, 3 Nov">
+        <div class="strong small" style="color: #92400e">Why it waits: the same payment (8,000 ֏ at 13:04 on both), but the euro side differs.</div>
+        <div style="display: grid; grid-template-columns: 160px minmax(0, 1fr); row-gap: 6px; margin-top: 10px; font-size: 14px">
+          <span class="muted">Your row</span><span><span class="strong num">−18.30 €</span> <span class="muted">(the app filled it from the day's rate when you saved)</span></span>
+          <span class="muted">The bank</span><span><span class="strong num">−18.62 €</span> <span class="muted">(Revolut's rate 429.6 ֏ per €, from the PDF)</span></span>
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">
+          <button class="btn sm primary" type="button">Join, use the bank's −18.62 €</button>
+          <button class="btn sm" type="button">Join, keep −18.30 €</button>
+          <button class="btn sm" type="button">Import as new</button>
+          <button class="btn sm text" type="button">Skip</button>
+        </div>
+      </div>
+
+      <!-- (c) Cross-bank transfer -->
+      <div class="row" style="border-bottom: 0">
+        <input class="cb" type="checkbox" aria-label="Select transfer to idbank card, 12 Nov">
+        <div class="time">Thu, Nov 12<br>20:02</div>
+        <div class="ico" style="background: #64748b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h14l-3-3M20 16H6l3 3"></path></svg></div>
+        <div style="min-width: 0"><div class="lab">To card *0000 (idbank)</div><div class="sub">Revolut EUR</div></div>
+        <div class="amt">−200.00 €</div>
+      </div>
+      <div class="panel" role="region" aria-label="Decide: transfer to idbank card, 12 Nov">
+        <div class="strong small" style="color: #92400e">Why it waits: it looks like a transfer you already have, but from another bank it can't be sure.</div>
+        <div class="cand" style="grid-template-columns: 72px 32px minmax(0, 1fr) auto">
+          <span class="time small muted">Fri, Nov 13</span>
+          <div class="ico" style="background: #64748b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h14l-3-3M20 16H6l3 3"></path></svg></div>
+          <div style="min-width: 0"><div class="strong">Revolut EUR → idbank AMD</div><div class="muted small">typed by you · 77,600 ֏ for 200.00 € is 1.6 % off the day's rate · one day after this line</div></div>
+          <span class="strong num">−200.00 €</span>
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center">
+          <button class="btn sm primary" type="button">Same money: link to this transfer</button>
+          <button class="btn sm" type="button">Import as new</button>
+          <button class="btn sm text" type="button">Skip</button>
+          <span class="muted xs">Linking adds the bank's time and text to the transfer's Revolut side; amounts you typed stay.</span>
+        </div>
+      </div>
+
+      <!-- (d) closed ones -->
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select Lidl, 9 Nov">
+        <div class="time">Mon, Nov 9<br>09:12</div>
+        <div class="ico" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0"><div class="lab">Lidl</div><div class="sub">Revolut EUR</div><div class="why">Your row Lidl −12.40 € on this day is at 19:40, ten hours later.</div></div>
+        <div class="amt">−12.40 €</div>
+      </div>
+      <div class="row">
+        <input class="cb" type="checkbox" aria-label="Select Stadtwerke, 10 Nov">
+        <div class="time">Tue, Nov 10<br><span class="xs">date only</span></div>
+        <div class="ico" style="background: #f59e0b"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+        <div style="min-width: 0"><div class="lab">Stadtwerke</div><div class="sub">Revolut EUR · direct debit</div><div class="why">Nothing on 10 Nov; your row Stadtwerke −63.00 € is on 9 Nov, one day earlier.</div></div>
+        <div class="amt">−63.00 €</div>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

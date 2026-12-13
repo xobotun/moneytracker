@@ -1,0 +1,698 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Import Build Retro</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one reading column; a facts strip, the top five, then cards grouped by subject, each with its own pick row. Follows the app's look (PrimeVue Aura: emerald on zinc). */
+:root {
+  --bg: #f5f6f7;
+  --card: #ffffff;
+  --fg: #18181b;
+  --muted: #52525b;
+  --faint: #71717a;
+  --line: #e4e4e7;
+  --accent: #047857;
+  --accent-soft: #ecfdf5;
+  --accent-line: #a7f3d0;
+  --warn: #b45309;
+  --warn-soft: #fffbeb;
+  --warn-line: #fcd34d;
+  --skip: #6b7280;
+  --skip-soft: #f4f4f5;
+  --code-bg: #f4f4f5;
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e0f12; --card: #18181b; --fg: #f4f4f5; --muted: #b4b4bc; --faint: #8e8e98; --line: #2c2c31;
+    --accent: #34d399; --accent-soft: #0b2a20; --accent-line: #14532d;
+    --warn: #fbbf24; --warn-soft: #2a200b; --warn-line: #713f12;
+    --skip: #a1a1aa; --skip-soft: #232327; --code-bg: #232327;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e0f12; --card: #18181b; --fg: #f4f4f5; --muted: #b4b4bc; --faint: #8e8e98; --line: #2c2c31;
+  --accent: #34d399; --accent-soft: #0b2a20; --accent-line: #14532d;
+  --warn: #fbbf24; --warn-soft: #2a200b; --warn-line: #713f12;
+  --skip: #a1a1aa; --skip-soft: #232327; --code-bg: #232327;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.3rem; font-weight: 650; letter-spacing: -0.005em; }
+h3 { font-size: 1.02rem; font-weight: 600; line-height: 1.4; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--code-bg); padding: 0.08em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+.lede { color: var(--muted); max-width: 66ch; display: flex; flex-direction: column; gap: 8px; }
+.status { font-size: 0.85rem; color: var(--faint); }
+.status[data-tone="warn"] { color: var(--warn); }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.fact { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fact b { font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.fact span { font-size: 0.82rem; color: var(--muted); }
+
+.top { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+.top ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; }
+.top a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--accent-line); }
+.top a:hover, .top a:focus-visible { border-bottom-color: var(--accent); }
+.tally { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+.tally span { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-variant-numeric: tabular-nums; }
+
+.part { display: flex; flex-direction: column; gap: 22px; }
+.part-head { display: flex; flex-direction: column; gap: 6px; border-top: 2px solid var(--fg); padding-top: 14px; }
+.part-head .eyebrow { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.group { display: flex; flex-direction: column; gap: 12px; }
+.group-intro { color: var(--muted); max-width: 70ch; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; scroll-margin-top: 16px; }
+.card:target { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card[data-pick="do"], .card[data-pick="keep"], .card[data-pick="ok"] { border-color: var(--accent-line); }
+.card[data-pick="change"], .card[data-pick="more"] { border-color: var(--warn-line); }
+.card[data-pick="skip"] { opacity: 0.72; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font-size: 0.74rem; font-weight: 600; letter-spacing: 0.02em; border-radius: 10px; padding: 1px 9px; border: 1px solid var(--line); color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
+.tag.controversial { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
+.tag.sensible { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.tag.done { color: var(--accent); border-color: var(--accent-line); }
+.field { display: grid; grid-template-columns: 7.5rem 1fr; gap: 4px 12px; }
+.field dt { font-size: 0.8rem; color: var(--faint); font-weight: 600; padding-top: 2px; }
+.field dd { margin: 0; min-width: 0; }
+.field dd.quote { color: var(--muted); font-size: 0.92rem; }
+.field dd.quote q { quotes: "“" "”"; }
+@media (max-width: 560px) { .field { grid-template-columns: 1fr; } .field dt { padding-top: 6px; } }
+
+.picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px dashed var(--line); padding-top: 10px; }
+.picks .label { font-size: 0.82rem; color: var(--faint); margin-right: 2px; }
+.pick { font: inherit; font-size: 0.88rem; font-weight: 550; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+.pick:hover { background: var(--skip-soft); }
+.pick:focus-visible, textarea:focus-visible, .top a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pick[aria-pressed="true"][data-value="do"], .pick[aria-pressed="true"][data-value="keep"], .pick[aria-pressed="true"][data-value="ok"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.pick[aria-pressed="true"][data-value="later"], .pick[aria-pressed="true"][data-value="more"] { background: var(--skip-soft); border-color: var(--muted); }
+.pick[aria-pressed="true"][data-value="change"] { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.pick[aria-pressed="true"][data-value="skip"] { background: var(--skip-soft); border-color: var(--skip); color: var(--skip); }
+.pick:disabled { cursor: default; opacity: 0.55; }
+textarea { width: 100%; min-height: 2.6rem; resize: vertical; font: inherit; font-size: 0.9rem; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.saved { font-size: 0.78rem; color: var(--faint); min-height: 1em; }
+.keeps { display: flex; flex-direction: column; gap: 10px; }
+footer { color: var(--faint); font-size: 0.82rem; display: flex; flex-direction: column; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:12px">
+    <h1>Import build: what to streamline</h1>
+    <div class="lede">
+      <p>The Import feature was designed and built by four Claude sessions (<code>budget-import-brainstormer</code> and managers 1 to 3) between 28 November and 9 December. Each session wrote a retrospective. Eight agents then read the four transcripts, the build ledger, the token usage and the git history, and every finding below rests on a quote or a count from them.</p>
+      <p>Part 1 lists process changes; pick <b>Do it</b>, <b>Later</b> or <b>Skip</b> on each. Part 2 lists the six build calls, out of 567, that can still change your data. Picks and notes are saved, and I read them back.</p>
+    </div>
+    <p class="status" id="status" role="status">Loading saved answers…</p>
+  </header>
+
+  <section class="facts" aria-label="The build in numbers">
+    <div class="fact"><b>35.6 h</b><span>of active session time inside 11 calendar days</span></div>
+    <div class="fact"><b>188</b><span>subagents, which used 83 % of all input tokens (cache reads included)</span></div>
+    <div class="fact"><b>55</b><span>fix rounds over 43 tasks (median 1)</span></div>
+    <div class="fact"><b>13</b><span>problems the final whole-branch review still found; all 4 important ones at seams between tasks</span></div>
+    <div class="fact"><b>12 of 567</b><span>calls in the plans that you confirmed</span></div>
+  </section>
+
+  <section class="top" aria-labelledby="top-h">
+    <h2 id="top-h">The five changes with the biggest expected saving</h2>
+    <ol id="top-list"></ol>
+    <div class="tally" id="tally" aria-live="polite"></div>
+  </section>
+
+  <div class="part" id="part1"></div>
+  <div class="part" id="part2"></div>
+
+  <footer>
+    <p>Sources: the four sessions' retrospectives; transcripts of <code>budget-import-brainstormer</code> and managers 1 to 3; <code>.superpowers/sdd/2026-11-28-import/progress.md</code>, the handovers and final reviews; git history <code>64ad8cf..366c9da</code>; token usage of the 188 subagents. No statement values from <code>report-samples/</code> appear on this page; examples use made-up amounts.</p>
+    <p>Already done on 9 December, from your messages: the global CLAUDE.md rules on launching subagents in parallel and on which calls reach you.</p>
+  </footer>
+</div>
+
+<script>
+const PICKS = {
+  improve: [["do", "Do it"], ["later", "Later"], ["skip", "Skip"]],
+  done: [["keep", "Keep"], ["change", "Change"]],
+  keep: [["keep", "Keep"], ["change", "Change"]],
+  call: [["ok", "OK as built"], ["change", "Change"], ["more", "Need more context"]]
+};
+
+const TOP = [
+  ["seam-review", "Review the seams between tasks after each wave, and write one random test of the store's money rules early."],
+  ["gate-script", "Run the gate through one command that prints each exit code, and merge through one script."],
+  ["calls-rule", "Bring you only blockers, major calls and medium business-logic calls, on one page kept current (done today)."],
+  ["resume-at-reset", "Resume a paused build on its own when the usage limit resets."],
+  ["preflight-before", "Check the plans against the code, and the design against a short checklist, before the GO."]
+];
+
+const PART1 = {
+  eyebrow: "Part 1",
+  title: "Process changes",
+  intro: "Labels: “sensible” means I expect no downside worth discussing; “may be controversial” names the trade-off. “Rule broken” means a sentence already existed in CLAUDE.md, a brief or a rules file and the problem happened again anyway, so the change is a script or a hook, not another sentence. Task codes: T1–T22 were the engine tasks, P1–P14 the page tasks, R1–R5 the store fixes added during the build, and P11 the final browser pass; a ROUTE line in the ledger sends a finding to a later task's brief.",
+  groups: [
+    {
+      title: "Guards for rules that kept breaking",
+      intro: "Each of these was written down as a sentence and still happened again. A script or a hook makes it impossible to forget.",
+      items: [
+        { id: "gate-script", kind: "improve", label: "sensible", rule: "Rule broken: “each unpiped” in every merge brief", effort: "S",
+          title: "Run the whole gate through one command that prints each check's exit code.",
+          happened: "Every merge brief said “each unpiped”, yet merge agents piped lint or test output through `tail`, or ran checks in parallel. The transcript readers counted at least 12 such merges: 3 of 8 for manager-1, at least 4 of 13 for manager-2 and at least 5 for manager-3. The ledger itself records 5 merges without a real exit code after the lesson was written. Each time, the manager recorded an exit code it could only infer. All three managers asked for this script on their own.",
+          evidence: ["Manager-3, P4 merge, 3 Dec: “I piped this one through `tail`, so the 0 comes from the pipeline”.", "Manager-1, T7 merge, 29 Nov: “I ran type-check and the unit tests at the same time, not strictly one after the other as asked”."],
+          change: "Add `npm run gate`, a small script in `scripts/`. It runs lint, type-check, the unit tests, the build and test:samples one after another, keeps the full output in a log file and prints five lines: each check, its exit code and the test count. Merge briefs then say “run npm run gate and paste its summary”.",
+          saving: "No more merges re-run or passed on an inferred exit code, and merge briefs shrink to one line." },
+        { id: "merge-script", kind: "improve", label: "sensible", rule: "Rule broken: CLAUDE.md “The local merge is the gate”", effort: "M",
+          title: "Merge a finished task with one script that locks the main checkout, runs the gate and cleans up.",
+          happened: "The managers hand-typed a near-identical merge prompt for each of 47 merge agents. The only lock on the shared main checkout was “wait 2 minutes and retry” in a prompt. Sonnet merge agents committed with an Opus trailer copied from the rules file. The brainstormer merged the corrections branch into main before running the gate; an ESLint out-of-memory crash then surfaced on main and took about 50 minutes to sort out.",
+          evidence: ["Manager-2's retrospective: “A lock on the main checkout during merges. I kept merges to one at a time by hand.”", "Brainstormer's retrospective: “I merged `corrections` before running the gate, against CLAUDE.md.”"],
+          change: "Add `scripts/merge-task.sh <branch>`. It takes a lock on the main checkout, merges with `--no-ff`, runs `npm run gate`, stops on any failing check, removes the worktree and keeps the branch. On a failing test it first re-runs that test alone on the base branch, so a flaky or unrelated test is reported as such. The commit trailer comes from the agent's own model, never from a template.",
+          saving: "Fewer merge agents and hand-written briefs, no merge into main without the gate, and no review detour for a test that was already flaky." },
+        { id: "npm-hook", kind: "improve", label: "sensible", rule: "Written into CLAUDE.md after the incident; nothing enforces it", effort: "S",
+          title: "Refuse npm install, npm ci and npm prune while agent worktrees share the main checkout's node_modules.",
+          happened: "On 29 November `acorn-jsx` went missing from the shared node_modules and ESLint crashed the gate for every agent at once. The cause is inferred from timing: 11 seconds earlier a merge agent had been told to run `npm install` in the main checkout while worktree agents were using the same node_modules.",
+          evidence: ["Manager-1's retrospective: “`acorn-jsx` vanished from the shared node_modules and ESLint crashed the gate.”"],
+          change: "A PreToolUse hook in the project's `.claude/settings.json` that refuses those three commands while any agent worktree exists, and in any folder whose node_modules is a symlink. Its message says to install in the main checkout once no agent is working.",
+          saving: "Prevents a crash that stops every agent's gate at once." },
+        { id: "stash-hook", kind: "improve", label: "sensible", rule: "Written into briefs after the incident", effort: "S",
+          title: "Refuse bare git stash inside agent worktrees, because all worktrees share one stash.",
+          happened: "A browser-check agent ran `git stash` twice in its worktree on 3 December to get a failing run. Any other agent's `git stash pop` could have taken its changes. The “never stash” line went into briefs only afterwards.",
+          evidence: ["Manager-3's retrospective: “Two agents used the shared stash for RED runs.”"],
+          change: "A PreToolUse hook that refuses `git stash` under `.claude/worktrees/` and suggests a temporary commit or a scratch copy instead.",
+          saving: "Rules out one agent silently taking another agent's work." },
+        { id: "sdd-helpers", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Fix the review-package and task-brief helpers through a small wrapper in the project.",
+          happened: "review-package wrote each diff into the worktree's own `.superpowers` folder, so manager-3 copied every diff by hand, and manager-2 once packaged a review from the wrong base after a docs merge. task-brief ran past the plan's last task into the calls section, and it left out the ledger's ROUTE lines, so two briefs had to be extracted again after a late docs pass.",
+          evidence: ["Manager-2's retrospective: “`task-brief` ran past the last task of each plan (T22, P14) into the ‘Calls made’ sections, so I trimmed those by hand.”"],
+          change: "A wrapper in `scripts/` that calls the plugin's helpers with the merge-base as the base, writes the diff into the main checkout's workspace, cuts a brief at the plan's last task and appends that task's ROUTE lines from the ledger. The helpers belong to the superpowers plugin, so a wrapper keeps the fix inside this project.",
+          saving: "A few manual steps per task, and no brief that misses a route." },
+        { id: "usage-reading", kind: "improve", label: "sensible", rule: "The script exists since 1 December; its readings are the problem", effort: "S",
+          title: "Make ctx-usage.sh show how old its reading is, and refuse readings that cannot be right.",
+          happened: "The script read 152 % and 74 % right after an advisor call, and 82 % right after a 5-hour reset, when the true values were about 38 % and 92 %. Once its 7-day figure was 40 minutes old while usage rose from 67 % to 77 %. A planned handover and the 65 % pause both rested on such readings.",
+          evidence: ["Manager-3's retrospective: “It read 74 % right after an advisor call and 82 % right after a 5h reset, against a true 38 % / 92 %.”"],
+          change: "Print the reading's age beside it, mark a context reading taken right after an advisor call as unreliable, and refuse a cached plan figure older than a few minutes instead of showing it as current.",
+          saving: "Handovers and pauses decided on true numbers." },
+        { id: "caffeinate", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Start caffeinate automatically for as long as a Claude session runs.",
+          happened: "You asked for caffeinate at least five times across the build's sessions, and once more today. On 1 December the laptop locked while you were away, and only you noticed when you came back.",
+          evidence: ["Your message to manager-2, 1 Dec: “I was afk, so the laptop may have locked. Please check the agent status and run caffeinate.”"],
+          change: "A SessionStart hook in `~/.claude/settings.json` that runs `caffeinate -dimsu -w <the Claude process id>` in the background, so the Mac stays awake exactly as long as the session lives. To be tested once on a real session before relying on it.",
+          saving: "No build stalled by a sleeping laptop, and one thing fewer for you to remember." },
+        { id: "seeded-random", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Give random tests one shared seeded random-number helper that counts distinct cases.",
+          happened: "A reviewer's home-made generator repeated itself after about 10,000 numbers, so the “20,000 random runs” reported to you as evidence were a few hundred distinct cases, until a later re-reviewer caught it.",
+          evidence: ["Manager-1, 29 Nov: “the random-scenario generator earlier rounds used repeated itself after about 10,000 numbers”."],
+          change: "One helper in the test utilities with a proper seeded generator that also reports how many distinct cases a run covered; briefs point reviewers at it.",
+          saving: "Random tests that mean what their numbers say." },
+        { id: "tailwind-lint", kind: "improve", label: "sensible", rule: "New", effort: "M",
+          title: "Fail the gate on Tailwind classes the app's theme does not define.",
+          happened: "A page task used `border-surface-*` and `text-muted-color`, which this app does not define. It showed only on the dark screen, after review.",
+          evidence: ["Manager-2's retrospective: “P2 used `surface-*` and `text-muted-color` and only found it in dark mode.”"],
+          change: "A small check in the gate that lists class names used in `.vue` files for which Tailwind generated no CSS.",
+          saving: "Small: one fix round in this build." }
+      ]
+    },
+    {
+      title: "Reviews and checks: catch seam bugs before the end",
+      intro: "The build had 55 fix rounds over 43 tasks, and the final whole-branch review still found 13 problems. All 4 important ones sat at seams between tasks that had each passed their own review: a second open tab, a kept edit meeting Combine or Split up, a group that shrank. Fixing them took 4 review rounds and 3 fix waves, spread over 5.5 days, most of it waiting.",
+      items: [
+        { id: "seam-review", kind: "improve", label: "sensible", rule: "New", effort: "M",
+          title: "Run a short cross-task review after each wave that merges two or more tasks touching the same module.",
+          happened: "The only whole-branch review came after eight waves. It found wrong amounts reachable in a single tab: Keep for import followed by Combine imported one line's amount for the whole group, and a group shrunk by Ignore carried its edit onto one line. Each task's own review had passed them. The root of the worst bug had been written down as a deferred minor two days earlier.",
+          evidence: ["Manager-3's retrospective: “All of these sit at seams … Each task reviewer probed its own behaviour against the store as it stood then.”", "Manager-2's retrospective: “Each review saw one diff, against interfaces as they stood at its base, while siblings were changing them.”"],
+          change: "After a wave that merges two or more tasks into one module (here the import store), one reviewer reads that module as it now stands, not one diff, and probes the paths where the tasks meet. Deferred minors in that module are read again in the same pass.",
+          saving: "Most of the final review's 4 rounds and 3 fix waves, found while the code is fresh." },
+        { id: "property-test", kind: "improve", label: "sensible", rule: "New", effort: "M",
+          title: "Write one random test of the store's money rules early, and let every later task run it.",
+          happened: "Bugs of a second open tab were handled task by task and never checked as one rule for the whole store. The final review's one-tab bugs were of the kind a random sequence of user actions finds in minutes.",
+          evidence: ["Manager-3's retrospective: “one-tab bugs a property test finds in minutes”."],
+          change: "Once the store's first tasks merge, add a seeded random test that runs sequences of keep, combine, split, ignore, remove file and a second tab's writes, then checks that the imported amounts equal the lines' totals and that no row is written twice.",
+          saving: "Regroup and second-tab bugs caught by the task that introduces them." },
+        { id: "store-contract", kind: "improve", label: "sensible", rule: "New", effort: "M",
+          title: "Before the first page task, list what each screen needs from the store, and brief the store task from that list.",
+          happened: "Store gaps arrived one at a time, from the P1, P6 and P5 page tasks. The store fix R2 was reopened mid-build, a second store task R3 was needed, and R2 held up four page tasks for about 1.5 hours.",
+          evidence: ["Manager-2's retrospective: “P1, P6, P5 and P4 each found store gaps one at a time, which spawned R2 and later R3 mid-wave.”"],
+          change: "One agent walks the page plan screen by screen and writes what the store must give each screen (typed errors, returned stamps, marks that survive a commit). The store task is briefed from that list before page work starts.",
+          saving: "Two mid-build store tasks and the waits they caused." },
+        { id: "probing-reviews", kind: "improve", label: "controversial", trade: "Probing takes longer, and Opus reviewers were already 30 agents and about 370 million input tokens; on Sonnet the probes may be weaker.", rule: "New", effort: "S",
+          title: "Make every reviewer probe the real code, not only read the diff.",
+          happened: "Sonnet reviewers that only read the diff approved tasks 7, 9 and 10, and each then needed a fix round. Page reviews said things like “Cannot verify from the diff”. The Opus reviewers that built scratch copies, made-up snapshots and mutation scripts found the structural holes. Manager-1 asked for probes only from wave 3 on and wished it had from the first task.",
+          evidence: ["Manager-1's retrospective: “Scratch `git archive` copies, made-up snapshots and mutation scripts found what unit tests and ‘Approved’ verdicts missed.”"],
+          change: "The reviewer rules require at least one probe per review, whatever the model: a scratch copy, a made-up snapshot, or a deliberate break that a test must catch.",
+          saving: "Fewer tasks approved and then broken a round later." },
+        { id: "sibling-paths", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "In each fix round, list the paths the fix touches and test them; give rule-heavy tasks a decision table up front.",
+          happened: "Tasks 11, 17, 14, 18 and 19 took 4, 5, 3, 3 and 3 fix rounds, 18 of the build's 55, mostly fixing holes that the previous round's own fix had opened. 14 of 53 round-closing notes reported a new or still-open important problem.",
+          evidence: ["Manager-1, task 11 round 3: “The second round fixed the two earlier holes, but the re-review found two new ways a payment could be counted twice or lost”."],
+          change: "Before asking for a re-review, the fixer writes down the other paths its change reaches and adds a test for each. A task with many interacting rules (pairing, pending lines, fees) gets those rules as a table in its brief.",
+          saving: "A round or two on the hardest tasks." },
+        { id: "reviewer-files", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Reviewers write their report to a file and reply in at most 12 lines.",
+          happened: "Review reports came back to the manager in full, 3 to 6 KB each, about 19 times in manager-1 alone, while implementers replied in 15 lines. The manager then retyped each finding into a fix message.",
+          evidence: ["Manager-1 reader's count: about 19 full reviews returned into the manager's context in waves 1 to 4."],
+          change: "The reviewer brief says to write the report to a file in the ledger's folder and reply with the verdict and the number of findings per severity; the fixer reads the file.",
+          saving: "Managers last longer before a handover." },
+        { id: "ui-harness", kind: "improve", label: "sensible", rule: "Rule unfollowable: the page plan asked each task to look at its screen", effort: "M",
+          title: "Give page tasks a dev-only harness so each can drive its own screen, and split the final browser pass by screen.",
+          happened: "8 page tasks reported their browser check as “not run” because their screen could not be reached yet, while the checks that did run found real bugs. The final browser pass, P11, was too big for one agent: it took four rounds of fixes, and the size of the PDF crop was decided three times. The manager looked at screenshots itself only twice.",
+          evidence: ["Manager-2, P13: “The browser check hasn't run yet. The result screen can only be reached by running a real Import”."],
+          change: "The first page task ships a dev-only route that mounts any import component over made-up data. Each task keeps its browser check; the final pass covers only flows across screens; a browser agent sends its screenshot paths before it runs the gate, so the manager can look.",
+          saving: "Visual bugs found by each task instead of in one late pass." }
+      ]
+    },
+    {
+      title: "Plans and design before the GO",
+      intro: "Manager-1's pre-flight scan found 50 problems in the finished plans, 5 of which would have broken the build, and three requirements arrived after the first task had merged.",
+      items: [
+        { id: "preflight-before", kind: "improve", label: "sensible", rule: "Rule broken: the skill says to scan before Task 1", effort: "M",
+          title: "Check the plans against the code and against each other before the GO, with a script for the mechanical part.",
+          happened: "The plan agent checked the plans against the design only. Manager-1's scan then ran beside Task 1 instead of before it, so Task 1 needed an extra fix round, and the scan plus the plan edit took 34 and 23 minutes on Opus on the critical path. About 104 of the scan's 154 rows were tasks of one wave touching the same files or names, which a script can list. The design also said “new migrations only”, against the CLAUDE.md rule that migrations may still be edited in place.",
+          evidence: ["Manager-1, 29 Nov: “Findings: 50. 5 are blocking, 16 important and 29 minor.”"],
+          change: "Before the GO, the brainstormer runs the scan of the plans against the code and CLAUDE.md, helped by a script that lists same-wave overlaps of files and names. Only blocking and important findings get a plan edit; minor ones go into the tasks' briefs as ROUTE lines.",
+          saving: "About an hour on the critical path, and Task 1's extra round." },
+        { id: "design-checklist", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Answer a short list of cross-cutting questions in the design before the GO.",
+          happened: "The second staging database, the files kept on the device and the Android share target arrived after Task 1 had merged, so Task 2 was re-specified twice. Two tabs open at once was never designed, and it produced the worst bugs of the final review.",
+          evidence: ["Brainstormer's retrospective: missing until the build were “staged files riding in blob uploads; two tabs open at once; files kept on the device, and Android share”."],
+          change: "A checklist the design must answer: where the data lives, whether it syncs, whether it survives a reload, what happens with two tabs open, how a file arrives on a phone, and what works offline.",
+          saving: "Fewer re-specified tasks and late store fixes." },
+        { id: "claims-check", kind: "improve", label: "sensible", rule: "Rule broken: CLAUDE.md “Review findings need evidence”", effort: "S",
+          title: "Check an agent's claim before acting on it or passing it to you.",
+          happened: "A reviewer said the card digits in the test data were real, and they were renamed across code, design and both plans; the brainstormer then said they had been made up from the start. A manager's wrong status claim was relayed to you and corrected two minutes later.",
+          evidence: ["Manager-1 reader: “A reviewer's unverified ‘the card digits are real’ claim led to a rename across code, design and plans.”"],
+          change: "Before a rename, a new rule or a message to you rests on an agent's claim, one grep or one probe checks it (here: whether the digits appear in `report-samples/` at all).",
+          saving: "Small, but each wrong claim costs a pass over several files." }
+      ]
+    },
+    {
+      title: "Your attention: calls and answers",
+      intro: "The plans hold 567 calls, and you confirmed 12 of them, about 2 %. A page of 100 build calls got no answers in six days, while calls asked in chat were answered within minutes, when you were there.",
+      items: [
+        { id: "calls-rule", kind: "done", label: "done", rule: "Done today", effort: "S",
+          title: "Bring you only blockers, major calls and medium business-logic calls, on one page that is kept current.",
+          happened: "85 wave-7 calls were compiled for you before their tasks were reviewed, and most were replaced a day later. Calls asked in chat expected an answer while you were away, piled up and went stale.",
+          evidence: ["Manager-3's retrospective: “Drop: compiling calls for Pavel (calls-wave7) before P4/P5/R3 were reviewed. Their entries were superseded a day later.”"],
+          change: "Added today to the global CLAUDE.md as “Calls: bring the user only what is genuinely uncertain, on a page”. Minor calls stay in the plan and stand as made; silence is not an answer; the page is updated in place after review. The project's memory note on decision lists points at it.",
+          saving: "Your workday of approvals becomes a few minutes per wave." },
+        { id: "calls-sift", kind: "done", label: "done", rule: "Done today", effort: "S",
+          title: "Sift the build's 567 calls for the ones worth checking now.",
+          happened: "Four agents read all 567 calls against your answers in the decisions record and against the current code, and a fifth looked again at the 65 labelled “may be controversial”. None was a blocker, 14 were borderline, and the 6 that can change your data or refuse an import are in Part 2.",
+          evidence: ["Borderline counts: engine calls 1–150: 2; 151–300: 4; 301–447: 3; page calls 1–120: 3; second look at the controversial ones: 2 more."],
+          change: "Part 2 of this page. Of the other eight borderline calls, two are plain wording bugs worth fixing without asking (listed in Part 2's introduction), and six cost at most a click.",
+          saving: "About a workday of reading." },
+        { id: "one-answers", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Keep your answers in one file, and give calls stable names instead of numbers.",
+          happened: "Your answers reached the managers through two channels, the brainstormer's chat and their own sessions, so labels drifted. The brainstormer's call numbers did not match the plan's, which cost a relabel commit, and a docs agent missed one confirmation.",
+          evidence: ["Manager-2's retrospective: “The brainstormer's call numbers (230/231) didn't match the plan (227/230), which cost me a relabel commit.”"],
+          change: "One answers file per feature that every session reads, and calls named by a short slug (for example `refund-by-reference`) that survives renumbering.",
+          saving: "No relabel commits or lost confirmations." }
+      ]
+    },
+    {
+      title: "Running managers as sessions",
+      intro: "The ledger, the handover file and handovers at wave boundaries worked: manager-2 dispatched its first agent about 5 minutes after taking over. The costs were in repeated briefs, long status messages and what a handover left out.",
+      items: [
+        { id: "manager-brief", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Keep one standing manager brief, and make each GO message only state and pointers.",
+          happened: "Every GO message re-listed the same read-first rules, at least 1.5 KB each time, three times.",
+          evidence: ["Brainstormer's retrospective: “My GO messages repeated the same rules three times.”"],
+          change: "A `manager-brief.md` beside the ledger holds the standing rules (gate, worktrees, delegation, usage checks, the calls page). A GO says the hash, what is in flight and where to start.",
+          saving: "Shorter GOs and one place to correct a rule." },
+        { id: "one-line-status", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Report status between sessions in one line, and let the ledger hold the details.",
+          happened: "Manager-1 and the brainstormer exchanged 54 multi-paragraph status messages for about 30 agent runs. Status per event grew manager-2's context by about 22 points in 2.5 hours. Several brainstormer turns only relayed text you could read in the manager's own session.",
+          evidence: ["Manager-2 reader: per-event status messages grew context about 22 points in 2.5 hours."],
+          change: "A status message carries one line (task, verdict, next step); anything longer goes into the ledger, which the other session reads when it needs to.",
+          saving: "Managers last longer, and the brainstormer's context stays free for you." },
+        { id: "handover-template", kind: "improve", label: "sensible", rule: "New", effort: "S",
+          title: "Give handovers a fixed template, and finish in-flight agents before handing over.",
+          happened: "Handover-1 left the newest routes only in the ledger, which cost manager-2 an extra docs pass and two briefs extracted again. Manager-2 handed over with two tasks built but not reviewed. Subagents cannot be resumed from another session.",
+          evidence: ["Manager-1's retrospective: “Subagents can't be resumed from another session, so in-flight work must finish before a handover.”"],
+          change: "A template: the hash and gate state, branches in flight, open calls and the calls page, usage, caffeinate, the review server. Routes are written into the plan first, and no subagent is still running.",
+          saving: "No rediscovery pass for the next manager." },
+        { id: "gate-runs", kind: "improve", label: "controversial", trade: "A break between tasks would show up at merge instead of in the worktree, so merges may fail a little more often.", rule: "New", effort: "S",
+          title: "Let implementers run only type-check and the tests they touched, and run the full gate once, at merge.",
+          happened: "The full build and test run happened 3 to 5 times per task: after the build in the worktree, after each fix round, and again in the merge agent.",
+          evidence: ["Manager-1 reader: “one build and test run happened 3 to 5 times per task”."],
+          change: "Implementer and fixer briefs ask for type-check plus the affected test files; the merge script runs the full gate.",
+          saving: "Minutes per round and less load on the machine, which also caused flaky tests." },
+        { id: "ledger-diet", kind: "improve", label: "controversial", trade: "The managers value the ledger, and trimming it could drop context a later manager needs.", rule: "New", effort: "S",
+          title: "Keep the ledger to rulings, routes, verdicts and merges, not every event.",
+          happened: "Manager-1 appended to the ledger 41 times in 3 hours, and it reached 190 KB by the end. The same facts also lived in git log, the reports and the handover.",
+          evidence: ["Manager-1 reader: 41 appends in 3 hours."],
+          change: "The ledger records rulings, ROUTE lines, review verdicts and merges; dispatches and progress notes stay out.",
+          saving: "A ledger a new manager can read in minutes." },
+        { id: "root-guard", kind: "improve", label: "controversial", trade: "It may also stop a quick check a manager reasonably runs itself.", rule: "Two global rules cover it in words", effort: "M",
+          title: "Warn a root or manager session when it runs a gate or debugging command itself.",
+          happened: "You stopped the brainstormer twice for doing hands-on work, reading statements and debugging the ESLint crash. The global delegation rule came from the second time, and today's rule on launching subagents covers it again.",
+          evidence: ["Your message to the brainstormer, 29 Nov: “Sorry, please ask a Sonnet agent to do the routine stuff for you.”"],
+          change: "A PreToolUse hook that asks before lint, tests, builds or a debugger run in a session whose name contains manager, brainstormer or lead.",
+          saving: "Your interruptions, and the root session's context." }
+      ]
+    },
+    {
+      title: "Usage, budget and idle time",
+      intro: "The build was active for 35.6 session-hours inside 11 calendar days. The rest was overnight, a spend limit (about 34 hours), the 65 % weekly pause (about 42 hours) and the weekly limit (5.5 days). Subagents used 83 % of the input tokens.",
+      items: [
+        { id: "resume-at-reset", kind: "improve", label: "controversial", trade: "You may want that budget for other work; the 65 % pause would still apply.", rule: "New", effort: "S",
+          title: "When a build pauses for a usage limit, schedule it to resume at the reset, with your standing go.",
+          happened: "After the stop at 96 % weekly usage on 3 December, the last must-fix (R5) waited until you were back on 9 December and then took under two hours. The week had reset on 5 December, so four days of budget went unused. The spend-limit stop on 29 November lasted about 34 hours, until you came back.",
+          evidence: ["Manager-3 reader: six days between “stopped at 96 % plan usage, R5 needs your go” and your return."],
+          change: "A session that stops for a limit schedules its own wake-up for the reset and carries on then, within the pause rule, unless you said to wait. Each pause message says when it will resume.",
+          saving: "Days of calendar time on a long build." },
+        { id: "budget-in-status", kind: "improve", label: "sensible", rule: "The 65 % pause exists since 1 December", effort: "S",
+          title: "Show context, 5-hour and 7-day usage in each wave status, and don't start an Opus wave the 5-hour window can't finish.",
+          happened: "Two Opus tasks were started at 97 % of the 5-hour window, and the pipeline idled about 40 minutes until it reset. You had to ask for the numbers three times: context, then 5-hour and 7-day usage, then a timer.",
+          evidence: ["Manager-2, 1 Dec: “5-hour window at 97%: P1 and T20, both on Opus, are still running and will likely hit the limit”."],
+          change: "Every wave status ends with the three readings, and the manager runs `ctx-usage.sh --plan` before dispatching Opus agents.",
+          saving: "Idle windows avoided, and no need for you to ask." },
+        { id: "model-mix", kind: "improve", label: "controversial", trade: "Opus found the structural holes, and Sonnet implementers needed fix rounds on simpler tasks too.", rule: "New", effort: "S",
+          title: "Default implementers to Sonnet, and keep Opus for rule-heavy tasks and for reviews.",
+          happened: "16 Opus implementers used about 950 million input tokens, 36 % of the build's 2.64 billion, and 3.9 million output tokens. 22 Sonnet implementers used 173 million. Opus reviewers used 370 million. These input counts include cache reads, which cost less than fresh input.",
+          evidence: ["Token counts summed from the 188 subagents' transcripts."],
+          change: "The plan marks each task's model, with Opus only where the task has many interacting rules (pairing, pending lines, planning a commit).",
+          saving: "A large share of the weekly budget on the next big feature." },
+        { id: "claude-md-diet", kind: "improve", label: "controversial", trade: "The token cost is small, about 13 thousand tokens per agent and mostly cached; agents may read a separate map less often.", rule: "New", effort: "M",
+          title: "Move the Import module map out of CLAUDE.md into a docs file, and keep CLAUDE.md for rules and commands.",
+          happened: "CLAUDE.md grew from 4,581 to 7,401 words (+62 %) in 18 commits during the build, much of it one long paragraph that maps `src/import/` file by file. All 188 subagents load it.",
+          evidence: ["`git show 64ad8cf:CLAUDE.md` against `366c9da`."],
+          change: "A map file (for example `docs/import-map.md` or a README in `src/import/`) holds the file-by-file description; CLAUDE.md keeps one line pointing at it.",
+          saving: "Rules that stay readable instead of drowning in the map." }
+      ]
+    },
+    {
+      title: "Keep as it is",
+      intro: "These worked, according to the sessions and the transcripts. Pick Change only if you see a reason.",
+      items: [
+        { id: "keep-ledger-routes", kind: "keep", title: "The ledger's Ruling and ROUTE lines, with a docs pass per wave that writes the routes into later tasks' plan sections, kept every brief single-source." },
+        { id: "keep-resume-reviewer", kind: "keep", title: "Resuming the original reviewer for a scoped re-review, with its own probes and a regression pass, caught each case where a fix opened another path." },
+        { id: "keep-pull-forward", kind: "keep", title: "Pulling independent tasks forward (P9, P10 and half of T22) kept agents busy while dependent tasks waited." },
+        { id: "keep-part-ab", kind: "keep", title: "Splitting a page task's fix round into part A now and part B after the store task merges, with the store contract (typed errors, returned stamps) pinned in the store task's brief." },
+        { id: "keep-handover-file", kind: "keep", title: "Handovers at wave boundaries with a handover file: the last one needed no rediscovery before the merge into main." },
+        { id: "keep-side-branch", kind: "keep", title: "Side features on their own branch: balance corrections were built beside the design in about an hour, and your two fixes landed within 8 minutes." },
+        { id: "keep-review-pages", kind: "keep", title: "Design review pages with examples, an intro per screen and three picks (OK, Change, Need more context), adopted after the first round showed that abstract calls don't work." },
+        { id: "keep-deps-last", kind: "keep", title: "A task that adds a dependency merges last, installs additively and checks `npm ls` afterwards." }
+      ]
+    }
+  ]
+};
+
+const PART2 = {
+  eyebrow: "Part 2",
+  title: "Build calls worth your minute",
+  intro: "How these were found: four Sonnet agents read all 567 calls against your answers in the decisions record and against the code as merged, and kept 12 borderline ones. A second agent then looked again at the 65 calls the plans label “may be controversial” and added 2. Of those 14, these six can change your data or refuse an import; the others cost at most a click or a confusing word. It was one careful pass, not a proof, so a call could still have slipped through. Two of the 14 are plain wording bugs to fix without asking. First, after a line adds to your row, the page says nothing of yours changes, although by design your row gains the fee as its own part and its total becomes the bank's (`src/components/import/selection.ts:42`, `ImportResult.vue:81`; page call 115). Second, a pending line that another file's completed line ends still says it “adds what this statement has to your row”, although Import only records it as replaced (`src/import/review.ts:981`; engine call 256).",
+  groups: [{
+    title: "",
+    intro: "",
+    items: [
+      { id: "call-other-candidate-row", kind: "call", tag: "can merge into the wrong row", outcome: "you kept it as built: such a case means a mistake that an audit will show.",
+        title: "When you pick one of your rows for a waiting line, another waiting line that wanted the same row silently becomes an add to its other candidate row.",
+        now: "Two bank lines of 12.50 for a bakery both wait, because each fits your rows A and B. You pick row A for the first line. The second line now plans to add to row B, with no mark, and “Import all as is” would write it.",
+        nobite: "When the two rows really are those two payments in time order, row B is the right one anyway.",
+        alt: "Keep the second line waiting, marked “its other candidate row was taken”, until you confirm row B.",
+        cost: "A bank line added to a row of yours that was a different payment: one payment merged into another, and one missing from your books.",
+        where: "The review's waiting lines, after “Pick one of my rows…” on another line, then Import all as is.",
+        rec: "Change: keep it waiting. Your rule from the design was to let the clear lines in and keep the suspicious ones until you select them.",
+        source: "Engine call 436; the pick claims row A in `src/import/review.ts:1493–1507`, and `src/import/match.ts:213–216` and `:937` then make line 2 an add to row B. No test covers this case." },
+      { id: "call-date-only-time", kind: "call", tag: "data model; cheap only before real data", outcome: "built. A new time source `date` marks a date only; the transaction dialog has a “No exact time” checkbox; such rows show no time; rows still sort by moment and then id, so the order is stable. Migration 002 was edited in place, so reset both IndexedDB databases before you open the app.",
+        title: "A line that has only a date is stored at 12:00, with its time marked as coming from the bank.",
+        now: "A line from the account PDF dated 5 March with no time becomes 5 March 12:00, and `transaction_at_source` says `bank`, so nothing tells this made-up time from a real one.",
+        nobite: "Lines that carry a real time, from the CSV or a card line, keep their own time.",
+        alt: "A separate source value, such as “date only”, so the app can show the time as unknown and keep such rows out of time-based matching.",
+        cost: "A made-up time that looks real: it can reorder rows within a day and shift a running balance around a balance correction. The value syncs, so changing it after real data exists means rewriting rows.",
+        where: "The Transactions list after an Import, on rows made from the account PDF.",
+        rec: "Change now, while there is no real data: add a “date only” source value.",
+        source: "Engine call 188; `src/import/revolutPlan.ts:92–98` stores 12:00 and `:313` stamps `bank`; the column allows only typed, now, bank, receipt or nothing (`src/db/migrations/002_domain_schema.ts:164`)." },
+      { id: "call-separate-button", kind: "call", tag: "one button, two results; can duplicate a transfer", outcome: "you chose (c) in chat, and it is built. Where your transfer fits, Decide offers “A new transfer, not my row” and “Two separate transactions” (an expense and an income, your row untouched). The new section below has a gap in reaching them.",
+        title: "“Two separate transactions” on a transfer pair that one of your typed transfers fits makes a new transfer, which can duplicate yours.",
+        now: "Two bank lines, −200.00 leaving your card and the same money arriving on another account the same day, fit a transfer you typed. The default adds them to your transfer. If you press “Two separate transactions” instead, the app makes a second transfer of 200.00, so both exist.",
+        nobite: "On a pair that fits none of your rows, the same button gives what it says: an expense and an income.",
+        alt: "It is more than a rename: the question is what the button should do when your typed transfer fits. You would press it for one of two reasons. Either the bank pair is a second transfer that day, so a new transfer is right, or the pair is not a transfer at all, so you expect an expense and an income but get a transfer. Option (a): keep what it does and label it “A new transfer, not my row” in this case. Option (b): make it always give an expense and an income. Option (c): in this case, offer both choices.",
+        cost: "A duplicated transfer, or a transfer where you expected an expense and an income; Undo or an edit fixes it.",
+        where: "The review's “Transfer pair” and “Adds to your row” groups, the Decide choice “Two separate transactions”.",
+        rec: "Option (c), offer both: a small change, and nothing left to guess. The button was your request (R1.35), so its meaning is your call. Write a, b or c in the note.",
+        source: "Engine call 343, found by the second look at the calls labelled “may be controversial”; `src/import/review.ts` (around lines 1601–1606)." },
+      { id: "call-ignored-transfer-reimport", kind: "call", tag: "budgets count it as spending", outcome: "you kept it as built: ignoring such a transfer is unlikely in the first place.",
+        title: "Importing an ignored transfer between your own accounts again, from “Seen before”, makes an expense plus an income instead of a transfer.",
+        now: "You ignore a 100.00 transfer from your bank account to your cash account, later tick both legs under “Seen before” and import them. The result is an expense of 100.00 and an income of 100.00, which budgets and category totals count.",
+        nobite: "When you never import an ignored pair again, or press Undo right after the Ignore.",
+        alt: "Re-form the transfer when both legs come back together.",
+        cost: "Money moved between your own accounts is counted as spending and earning; balances stay right.",
+        where: "The review's “Seen before” group, on lines marked “Ignored earlier”, after Import selected.",
+        rec: "OK as built for now: it is rare, and Undo right after an Ignore is the clean way back. Change it if you expect to re-import ignored transfers.",
+        source: "Engine call 434; design §9.5; `src/import/review.ts` (around lines 891–900)." },
+      { id: "call-csv-unknown-state", kind: "call", tag: "refuses an import", outcome: "built. The readable rows are staged. The unreadable rows (an unknown State, a broken number, the wrong number of fields) are named in the file's note, with up to five listed, and nothing from them is imported. A broken header still refuses the file.",
+        title: "A Revolut CSV with one row in a state the app doesn't know is refused as a whole file.",
+        now: "A month's CSV has 300 normal rows and one row whose State is a word the bank introduced last week. The whole file is listed as not readable, with the row number, and none of the 300 rows can be imported.",
+        nobite: "When every row is Completed, Pending or Reverted, the file reads normally.",
+        alt: "Read the other rows, and show the odd row as a line for you to decide on.",
+        cost: "An import you expected to work is refused until the code changes; nothing wrong is stored.",
+        where: "Dropping a CSV on the Import page; the file list.",
+        rec: "Change, low priority: banks add states without notice, and the other rows are fine.",
+        source: "Engine call 52; `src/import/revolutCsv.ts:86`." },
+      { id: "call-twin-holds-duplicate", kind: "call", tag: "rare duplicate", outcome: "you kept it as built: rare, and likely gone once open banking is connected. It is listed in TASKS.md.",
+        title: "Two equal card holds on one day, one of them reverted and both known only from the PDF, can leave a duplicate transaction.",
+        now: "Two holds of 4.50 at one café on the same day: the bank cancels one and completes the other. With only the PDF the app cannot tell them apart, so the completed line comes in as a new transaction, and the pending row from an earlier import stays.",
+        nobite: "When the two holds differ in amount, or the CSV is imported too, each completes its own row.",
+        alt: "Guess by order and complete one of the pending rows, at the risk of completing the wrong one.",
+        cost: "One duplicated row, and a balance too low by one hold, until you delete the stale pending row.",
+        where: "The review's new lines, on a completed line you might expect under “Completes a pending row”.",
+        rec: "OK as built: it is rare and visible. List the limit in TASKS.md so it isn't forgotten.",
+        source: "Engine calls 106–110; `src/import/keys.ts:559` and `:570`." }
+    ]
+  }, {
+    title: "New calls from today's build",
+    intro: "The follow-up build on 9 December recorded calls 448–460 in the engine plan. These three pass your rule (blockers, major, or medium business logic you would notice); the rest follow your answers or are sensible.",
+    items: [
+      { id: "call-c-unreachable", kind: "call", tag: "gap: your (c) choice can't always be reached",
+        title: "The two choices you picked for call 343 appear only on a waiting line, so on a pair that adds to your transfer by default you cannot pick either.",
+        now: "A bank pair fits a transfer you typed and nothing is unclear, so the review adds it to your transfer by default; the line does not wait. The Decide button, which holds “A new transfer, not my row” and “Two separate transactions”, shows only on waiting lines, so this line has neither.",
+        nobite: "When the pair waits (two of your transfers fit, or the amounts differ), Decide shows both choices.",
+        alt: "Offer the same two choices on a line that adds to your row by default, for example from the line's menu or a Decide button in the “Adds to your row” group.",
+        cost: "To keep the bank pair apart from your transfer, you would have to untick it or edit it by hand; the choice you asked for is missing exactly where it matters most.",
+        where: "The review's “Adds to your row” group, on a transfer pair.",
+        rec: "Change: offer both choices there too. It is a small UI change on top of what is built.",
+        source: "Noted by call 343's implementer and its reviewer; Decide is drawn only for waiting lines (`ReviewLineRow` and `WaitPanel` in `src/components/import/`)." },
+      { id: "call-split-drops-edit", kind: "call", tag: "your kept edit is dropped silently",
+        title: "When you split a pair with “Two separate transactions”, an edit you kept on it is not applied, and the page doesn't say so.",
+        now: "You kept an edit on a transfer pair (say, a note and a category), then choose “Two separate transactions”. The expense and the income are written without your edit. The edit stays staged, but nothing on the page tells you it was not used.",
+        nobite: "With “A new transfer, not my row”, your edit is kept on the new transfer.",
+        alt: "Either say on the line that the kept edit does not apply to the split, or carry the note and category over to both halves.",
+        cost: "A note or category you entered is missing after the Import, and you may not notice.",
+        where: "The review, on a pair with a kept edit, the Decide choice “Two separate transactions”.",
+        rec: "Change: add one line of text on the split saying your edit is not used. Carrying it over is the riskier option, since one edit was made for one transfer.",
+        source: "Engine call 452 (may be controversial); call 343's review judged the behaviour sensible but noted the missing word." },
+      { id: "call-date-row-default", kind: "call", tag: "decides where a bank line goes",
+        title: "A row of yours with a date only is the default target for a bank line of the same day, unless one of your rows with a time is within the line's minute window.",
+        now: "You entered “Bakery 4.20” on 5 March with “No exact time”. The CSV has a 4.20 line on 5 March at 08:41. The review adds the line to your row by default and gives it 08:41. If you had also typed a 4.20 row at 08:41, that one would win.",
+        nobite: "A line a day away does not add to it by default; it waits with your row proposed.",
+        alt: "Only propose a date-only row (the line waits for your click) instead of adding to it by default.",
+        cost: "With two same-amount payments on one day, one typed with no time, the bank line could join the wrong one; you would see it in the “Adds to your row” group before Import.",
+        where: "The review's “Adds to your row” group.",
+        rec: "OK as built: a date-only row matched by its day is what you asked for, and the add is visible before Import.",
+        source: "Engine call 456 (may be controversial); `src/import/match.ts`." }
+    ]
+  }]
+};
+
+// ---------- rendering ----------
+const answers = {};
+const writes = {};
+let db = null;
+let canWrite = true;
+
+function el(tag, attrs, children) {
+  const n = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  if (children) for (const c of children) if (c) n.append(c);
+  return n;
+}
+// Text with `code` spans, built safely.
+function rich(tag, text, attrs) {
+  const n = el(tag, attrs);
+  String(text).split("`").forEach((part, i) => {
+    if (!part) return;
+    n.append(i % 2 ? el("code", { text: part }) : document.createTextNode(part));
+  });
+  return n;
+}
+function field(dl, name, value, cls) {
+  if (!value) return;
+  dl.append(el("dt", { text: name }));
+  const dd = rich("dd", value);
+  if (cls) dd.className = cls;
+  dl.append(dd);
+}
+
+function pickRow(item) {
+  const set = PICKS[item.kind];
+  const row = el("div", { class: "picks", role: "group", "aria-label": "Your pick for: " + item.title });
+  row.append(el("span", { class: "label", text: item.kind === "call" ? "Your call:" : "Your pick:" }));
+  for (const [value, label] of set) {
+    const b = el("button", { class: "pick", type: "button", "data-value": value, "aria-pressed": "false", text: label });
+    b.addEventListener("click", () => {
+      const cur = answers[item.id]?.pick;
+      save(item.id, { pick: cur === value ? null : value });
+    });
+    row.append(b);
+  }
+  const ta = el("textarea", { id: "note-" + item.id, rows: "1", placeholder: "Note (optional)", "aria-label": "Note on: " + item.title });
+  let t;
+  ta.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => save(item.id, { note: ta.value }), 800); });
+  ta.addEventListener("blur", () => { clearTimeout(t); if ((answers[item.id]?.note || "") !== ta.value) save(item.id, { note: ta.value }); });
+  const wrap = el("div", { style: "display:flex;flex-direction:column;gap:6px" }, [row, ta, el("div", { class: "saved", id: "saved-" + item.id })]);
+  return wrap;
+}
+
+function card(item) {
+  const c = el("article", { class: "card", id: item.id });
+  const tags = el("div", { class: "tags" });
+  if (item.kind === "improve") {
+    tags.append(el("span", { class: "tag " + (item.label === "controversial" ? "controversial" : "sensible"), text: item.label === "controversial" ? "may be controversial" : "sensible" }));
+    tags.append(el("span", { class: "tag", text: "effort " + item.effort }));
+    if (item.rule) tags.append(el("span", { class: "tag", text: item.rule }));
+  } else if (item.kind === "done") {
+    tags.append(el("span", { class: "tag done", text: "done today" }));
+  } else if (item.kind === "call") {
+    tags.append(el("span", { class: "tag controversial", text: item.tag }));
+  }
+  if (item.outcome) tags.append(el("span", { class: "tag done", text: "decided · built 9 Dec" }));
+  if (tags.childNodes.length) c.append(tags);
+  c.append(rich("h3", item.title));
+  if (item.outcome) c.append(rich("p", "Outcome: " + item.outcome, { class: "group-intro" }));
+  if (item.kind !== "keep") {
+    const dl = el("dl", { class: "field" });
+    if (item.kind === "call") {
+      field(dl, "Now", item.now);
+      field(dl, "Doesn't bite", item.nobite);
+      field(dl, "Alternative", item.alt);
+      field(dl, "If wrong", item.cost);
+      field(dl, "Where", item.where);
+      field(dl, "I suggest", item.rec);
+      field(dl, "Source", item.source, "quote");
+    } else {
+      field(dl, "What happened", item.happened);
+      if (item.evidence) {
+        dl.append(el("dt", { text: "Evidence" }));
+        const dd = el("dd", { class: "quote" });
+        item.evidence.forEach((e, i) => { if (i) dd.append(el("br")); dd.append(rich("span", e)); });
+        dl.append(dd);
+      }
+      field(dl, item.kind === "done" ? "What changed" : "The change", item.change);
+      field(dl, "Saving", item.saving);
+      if (item.trade) field(dl, "Trade-off", item.trade);
+    }
+    c.append(dl);
+  }
+  c.append(pickRow(item));
+  return c;
+}
+
+function renderPart(target, part) {
+  const host = document.getElementById(target);
+  const head = el("div", { class: "part-head" }, [el("span", { class: "eyebrow", text: part.eyebrow }), el("h2", { text: part.title })]);
+  if (part.intro) head.append(rich("p", part.intro, { class: "group-intro" }));
+  host.append(head);
+  for (const g of part.groups) {
+    const sec = el("section", { class: "group" });
+    if (g.title) sec.append(el("h2", { text: g.title, style: "font-size:1.12rem" }));
+    if (g.intro) sec.append(rich("p", g.intro, { class: "group-intro" }));
+    const list = el("div", { class: g.items[0].kind === "keep" ? "keeps" : "group" });
+    g.items.forEach(it => list.append(card(it)));
+    sec.append(list);
+    host.append(sec);
+  }
+}
+
+const ALL = [];
+for (const p of [PART1, PART2]) for (const g of p.groups) for (const it of g.items) ALL.push(it);
+const BY_ID = Object.fromEntries(ALL.map(i => [i.id, i]));
+
+function renderTop() {
+  const ol = document.getElementById("top-list");
+  for (const [id, text] of TOP) {
+    const li = el("li");
+    li.append(el("a", { href: "#" + id, text }));
+    ol.append(li);
+  }
+}
+
+function applyAnswers() {
+  const counts = { do: 0, later: 0, skip: 0, change: 0, ok: 0, more: 0, keep: 0 };
+  for (const it of ALL) {
+    const a = answers[it.id] || {};
+    const c = document.getElementById(it.id);
+    if (!c) continue;
+    if (a.pick) { c.dataset.pick = a.pick; counts[a.pick] = (counts[a.pick] || 0) + 1; } else delete c.dataset.pick;
+    c.querySelectorAll(".pick").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.value === a.pick)));
+    const ta = document.getElementById("note-" + it.id);
+    if (ta && document.activeElement !== ta && (a.note || "") !== ta.value) ta.value = a.note || "";
+  }
+  const improve = ALL.filter(i => i.kind === "improve").length;
+  const answered = ALL.filter(i => answers[i.id]?.pick).length;
+  const tally = document.getElementById("tally");
+  tally.replaceChildren(
+    el("span", { text: answered + " of " + ALL.length + " picked" }),
+    el("span", { text: counts.do + " to do" }),
+    el("span", { text: counts.later + " later" }),
+    el("span", { text: counts.skip + " skipped" }),
+    el("span", { text: counts.change + " to change" }),
+    el("span", { text: (counts.ok + counts.keep) + " OK or keep" }),
+    el("span", { text: improve + " process changes in all" })
+  );
+}
+
+function setStatus(text, tone) {
+  const s = document.getElementById("status");
+  s.textContent = text;
+  if (tone) s.dataset.tone = tone; else delete s.dataset.tone;
+}
+
+function save(id, patch) {
+  const next = Object.assign({ pick: null, note: "" }, answers[id] || {}, patch, { updated: new Date().toISOString() });
+  answers[id] = next;
+  applyAnswers();
+  const flag = document.getElementById("saved-" + id);
+  if (!db || !canWrite) { if (flag) flag.textContent = "Not saved: answers can't be stored in this view."; return; }
+  if (flag) flag.textContent = "Saving…";
+  const prev = writes[id] || Promise.resolve();
+  writes[id] = prev.then(() => db.doc("answers/" + id).set({ pick: next.pick, note: next.note, updated: next.updated }))
+    .then(() => { if (flag) flag.textContent = "Saved"; })
+    .catch(e => {
+      if (e && e.code === "invalid_argument") canWrite = false;
+      if (flag) flag.textContent = "Not saved (" + ((e && e.code) || "error") + ").";
+    });
+}
+
+renderTop();
+renderPart("part1", PART1);
+renderPart("part2", PART2);
+applyAnswers();
+
+(async () => {
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  if (!db) { setStatus("Picks can't be saved in this view; open the page on claude.ai to save them.", "warn"); return; }
+  setStatus("Loading saved answers…");
+  const timer = setTimeout(() => setStatus("Saved answers can't be reached yet; your picks may not show.", "warn"), 10000);
+  db.collection("answers").onSnapshot(snap => {
+    for (const d of snap.docs) { const v = d.data(); if (v && BY_ID[d.id]) answers[d.id] = Object.assign({}, v); }
+    if (!snap.metadata.fromCache) { clearTimeout(timer); setStatus("Picks and notes save as you go."); }
+    applyAnswers();
+  }, err => {
+    clearTimeout(timer);
+    setStatus("Saved answers can't be loaded (" + (err && err.code || "error") + ").", "warn");
+  });
+})();
+</script>
+
+</body></html>

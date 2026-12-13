@@ -1,0 +1,821 @@
+[
+  {
+    "id": "call-account-question-cancel",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:02:53.473Z"
+    },
+    "updatedAt": "2026-11-29T12:02:53.473Z"
+  },
+  {
+    "id": "call-account-question-refuses",
+    "data": {
+      "pick": "ok",
+      "text": "This \"account question\" set of questions is written as if I already know what it has. I do not. Please add as a memory for the next time to make a subgroup to these questions, maybe? And to add screenshots or a description at the start of the group so I'll know what I need to decide on.\n\nStill, I trust you on these, if they are marked \"sensible\" ",
+      "updatedAt": "2026-11-29T12:04:12.104Z"
+    },
+    "updatedAt": "2026-11-29T12:04:12.104Z"
+  },
+  {
+    "id": "call-account-question-rules",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:01:07.224Z"
+    },
+    "updatedAt": "2026-11-29T12:01:07.224Z"
+  },
+  {
+    "id": "call-account-question-shows-why",
+    "data": {
+      "pick": "ok",
+      "text": "Not sure what exactly is meant here, but it is sensible",
+      "updatedAt": "2026-11-29T12:01:46.516Z"
+    },
+    "updatedAt": "2026-11-29T12:01:46.516Z"
+  },
+  {
+    "id": "call-always-use-this",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:52:59.590Z"
+    },
+    "updatedAt": "2026-11-29T12:52:59.590Z"
+  },
+  {
+    "id": "call-answers-written-on-import",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:39:32.580Z"
+    },
+    "updatedAt": "2026-11-29T12:39:32.580Z"
+  },
+  {
+    "id": "call-apply-to-others",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:52:49.114Z"
+    },
+    "updatedAt": "2026-11-29T12:52:49.114Z"
+  },
+  {
+    "id": "call-atm-cash-account",
+    "data": {
+      "pick": "ok",
+      "text": "Makes sense.",
+      "updatedAt": "2026-11-29T12:26:51.748Z"
+    },
+    "updatedAt": "2026-11-29T12:26:51.748Z"
+  },
+  {
+    "id": "call-atm-fee",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:26:56.251Z"
+    },
+    "updatedAt": "2026-11-29T12:26:56.251Z"
+  },
+  {
+    "id": "call-auto-summary",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:57:34.004Z"
+    },
+    "updatedAt": "2026-11-29T12:57:34.004Z"
+  },
+  {
+    "id": "call-balance-after-detail",
+    "data": {
+      "pick": "ok",
+      "text": "That's a revolut-specific logic, but yeah.\nMake sure other import parsers don't accidentally inherit it.",
+      "updatedAt": "2026-11-29T12:55:08.350Z"
+    },
+    "updatedAt": "2026-11-29T12:55:08.350Z"
+  },
+  {
+    "id": "call-balances-twice",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:54:12.268Z"
+    },
+    "updatedAt": "2026-11-29T12:54:12.268Z"
+  },
+  {
+    "id": "call-bank-amount-split-row",
+    "data": {
+      "pick": "change",
+      "text": "Maybe proportionally?",
+      "updatedAt": "2026-11-29T12:18:56.096Z"
+    },
+    "updatedAt": "2026-11-29T12:18:56.096Z"
+  },
+  {
+    "id": "call-batches",
+    "data": {
+      "pick": "change",
+      "text": "Hmm. Make it ~150-300, maybe? If there are 302 lines to be imported, I'd rather have two similarly-sized batches, than one of 300 items, and one of 2.",
+      "updatedAt": "2026-11-29T12:59:14.735Z"
+    },
+    "updatedAt": "2026-11-29T12:59:14.735Z"
+  },
+  {
+    "id": "call-card-topup-fee",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:26:00.702Z"
+    },
+    "updatedAt": "2026-11-29T12:26:00.702Z"
+  },
+  {
+    "id": "call-category-chip-opens-dialog",
+    "data": {
+      "pick": "change",
+      "text": "Oh, I could click on those? Didn't know. But sounds like a great idea, yeah.\n\nActually not, let's kip the clickability of subelements in a row to a minimum for now?",
+      "updatedAt": "2026-11-29T12:52:46.222Z"
+    },
+    "updatedAt": "2026-11-29T12:52:46.222Z"
+  },
+  {
+    "id": "call-changed-line-ticked",
+    "data": {
+      "pick": "ok",
+      "text": "Didn't quite understand the question, sorry. But fees should be recorded and updated, yeah.",
+      "updatedAt": "2026-11-29T12:23:25.455Z"
+    },
+    "updatedAt": "2026-11-29T12:23:25.455Z"
+  },
+  {
+    "id": "call-changed-seen-line",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:21:48.252Z"
+    },
+    "updatedAt": "2026-11-29T12:21:48.252Z"
+  },
+  {
+    "id": "call-continue-review",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T11:58:56.183Z"
+    },
+    "updatedAt": "2026-11-29T11:58:56.183Z"
+  },
+  {
+    "id": "call-date-only-plus-minus-day",
+    "data": {
+      "pick": "ok",
+      "text": "Sounds good, yeah. \n\nCan we store a history of these decisions to make a better UX with heuristics? At least, collect some data for now, so we could decide whether we need heuristics, later.",
+      "updatedAt": "2026-11-29T12:05:59.235Z"
+    },
+    "updatedAt": "2026-11-29T12:05:59.235Z"
+  },
+  {
+    "id": "call-decide-in-place",
+    "data": {
+      "pick": null,
+      "text": "Also, I find the word \"joins\" in this context somehow unclear. Maybe \"will add data to your row at 18:30\" will sound better? Maybe I'm just to used to SQL joins, and they produce more columns that the transaction table has. :D \n\nPlease update \"join\" terminology on the UI, please. \n\nAlso remake \"import as new\" into \"these are two separate transactions\" or something.",
+      "updatedAt": "2026-11-29T12:45:35.398Z"
+    },
+    "updatedAt": "2026-11-29T12:45:35.398Z"
+  },
+  {
+    "id": "call-deleted-transaction-line",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:17:09.347Z"
+    },
+    "updatedAt": "2026-11-29T12:17:09.347Z"
+  },
+  {
+    "id": "call-dialog-for-line",
+    "data": {
+      "pick": "ok",
+      "text": "Maybe add two green buttons, one \"Keep for import\", and another \"Save now\"? If that is easy to implement, that is.",
+      "updatedAt": "2026-11-29T12:51:11.315Z"
+    },
+    "updatedAt": "2026-11-29T12:51:11.315Z"
+  },
+  {
+    "id": "call-dropped-reverted-zero",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:19:26.643Z"
+    },
+    "updatedAt": "2026-11-29T12:19:26.643Z"
+  },
+  {
+    "id": "call-edit-keeps-summary",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:54:03.214Z"
+    },
+    "updatedAt": "2026-11-29T12:54:03.214Z"
+  },
+  {
+    "id": "call-edited-since",
+    "data": {
+      "pick": "ok",
+      "text": "What in case when a transaction was imported from the bank statement, and then it was updated from the cheque? How will that work?\n\nPlease make sure it won't conflict. Otherwise, good.",
+      "updatedAt": "2026-11-29T12:21:31.897Z"
+    },
+    "updatedAt": "2026-11-29T12:21:31.897Z"
+  },
+  {
+    "id": "call-fee-tax-categories",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:34:28.333Z"
+    },
+    "updatedAt": "2026-11-29T12:34:28.333Z"
+  },
+  {
+    "id": "call-few-percent-five-days",
+    "data": {
+      "pick": "ok",
+      "text": "Same here, we may want to make it 3.5% later, for example. Or 3.5% for KZT, and 0.25% for EUR, idk.\nNot sure if it makes sense, please correct me.",
+      "updatedAt": "2026-11-29T12:09:16.639Z"
+    },
+    "updatedAt": "2026-11-29T12:09:16.639Z"
+  },
+  {
+    "id": "call-file-zone",
+    "data": {
+      "pick": "ok",
+      "text": "I think I agree with you on that – but let's discuss timezones a bit later in chat, not via artifacts.",
+      "updatedAt": "2026-11-29T12:28:04.822Z"
+    },
+    "updatedAt": "2026-11-29T12:28:04.822Z"
+  },
+  {
+    "id": "call-first-leg-alone",
+    "data": {
+      "pick": "change",
+      "text": "I suppose we should automatically turn it into a transfer – but mark it for the user to confirm anyways.",
+      "updatedAt": "2026-11-29T12:25:50.925Z"
+    },
+    "updatedAt": "2026-11-29T12:25:50.925Z"
+  },
+  {
+    "id": "call-first-time-answer-locks",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:34:42.153Z"
+    },
+    "updatedAt": "2026-11-29T12:34:42.153Z"
+  },
+  {
+    "id": "call-foreign-row-csv-only",
+    "data": {
+      "pick": "ok",
+      "text": "Btw, please add a memory to add in the future some examples to the questions, some that match, and some that don't.",
+      "updatedAt": "2026-11-29T12:10:25.425Z"
+    },
+    "updatedAt": "2026-11-29T12:10:25.425Z"
+  },
+  {
+    "id": "call-foreign-side-proportional",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:19:17.753Z"
+    },
+    "updatedAt": "2026-11-29T12:19:17.753Z"
+  },
+  {
+    "id": "call-group-order",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:40:19.281Z"
+    },
+    "updatedAt": "2026-11-29T12:40:19.281Z"
+  },
+  {
+    "id": "call-guesses-faint",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:46:17.195Z"
+    },
+    "updatedAt": "2026-11-29T12:46:17.195Z"
+  },
+  {
+    "id": "call-id-from-line",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:57:04.309Z"
+    },
+    "updatedAt": "2026-11-29T12:57:04.309Z"
+  },
+  {
+    "id": "call-import-all-confirm",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:46:22.361Z"
+    },
+    "updatedAt": "2026-11-29T12:46:22.361Z"
+  },
+  {
+    "id": "call-imported-so-far",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T11:58:48.673Z"
+    },
+    "updatedAt": "2026-11-29T11:58:48.673Z"
+  },
+  {
+    "id": "call-interest-negative-part",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:31:00.010Z"
+    },
+    "updatedAt": "2026-11-29T12:31:00.010Z"
+  },
+  {
+    "id": "call-join-fills-only-gaps",
+    "data": {
+      "pick": "ok",
+      "text": "It may adjust the time, though, I suppose? If the time was precise up to the minute, or it was automatically derived using `now()`, we probably should improve the precision.",
+      "updatedAt": "2026-11-29T12:18:09.180Z"
+    },
+    "updatedAt": "2026-11-29T12:18:09.180Z"
+  },
+  {
+    "id": "call-joins-folded",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:40:07.929Z"
+    },
+    "updatedAt": "2026-11-29T12:40:07.929Z"
+  },
+  {
+    "id": "call-locked-waiting-line",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:44:00.930Z"
+    },
+    "updatedAt": "2026-11-29T12:44:00.930Z"
+  },
+  {
+    "id": "call-match-scores",
+    "data": {
+      "pick": "ok",
+      "text": "Sounds good. I want to adjust these scores at a later time, please make sure that we have a way to look back in time and see which decisions were correct, and which were not.",
+      "updatedAt": "2026-11-29T12:08:12.360Z"
+    },
+    "updatedAt": "2026-11-29T12:08:12.360Z"
+  },
+  {
+    "id": "call-new-transaction-zone",
+    "data": {
+      "pick": "change",
+      "text": "Maybe 36h? If I buy something at 10:00 one day, go on a guided tour, and then sleep until 12:00, and buy something at 13:00, there'll be more than 24 hours between purchases.\n\nOr maybe just infer the timezone based on the current journey status.",
+      "updatedAt": "2026-11-29T12:30:31.870Z"
+    },
+    "updatedAt": "2026-11-29T12:30:31.870Z"
+  },
+  {
+    "id": "call-newest-decides",
+    "data": {
+      "pick": null,
+      "text": "I need an example, cannot infer the rule from the abstract wording, sorry.",
+      "updatedAt": "2026-11-29T12:37:37.377Z"
+    },
+    "updatedAt": "2026-11-29T12:37:37.377Z"
+  },
+  {
+    "id": "call-no-auto-merchant",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:30:44.708Z"
+    },
+    "updatedAt": "2026-11-29T12:30:44.708Z"
+  },
+  {
+    "id": "call-no-merchant-offer-if-exists",
+    "data": {
+      "pick": null,
+      "text": "Give me an example of that. I suppose, there can be different Rewe in different locations. It is the same merchant, but different locations, maybe?",
+      "updatedAt": "2026-11-29T12:32:14.004Z"
+    },
+    "updatedAt": "2026-11-29T12:32:14.004Z"
+  },
+  {
+    "id": "call-no-pocket-seen-before",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:06:05.920Z"
+    },
+    "updatedAt": "2026-11-29T12:06:05.920Z"
+  },
+  {
+    "id": "call-not-offered-leave",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:50:09.284Z"
+    },
+    "updatedAt": "2026-11-29T12:50:09.284Z"
+  },
+  {
+    "id": "call-one-statement-family",
+    "data": {
+      "pick": "ok",
+      "text": "Need an example. But sounds ok.",
+      "updatedAt": "2026-11-29T12:16:06.920Z"
+    },
+    "updatedAt": "2026-11-29T12:16:06.920Z"
+  },
+  {
+    "id": "call-own-transfers-paired",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:22:14.131Z"
+    },
+    "updatedAt": "2026-11-29T12:22:14.131Z"
+  },
+  {
+    "id": "call-pdf-date-layout",
+    "data": {
+      "pick": null,
+      "text": "Try to make pdf parsers to be able to consume multiple types types of dates. Seek Wikipedia for what types of date formats are there in the world.\n\nMake these date and decimal parsers a package that all pdf parsers will be able to use, do not build it for revolut-only",
+      "updatedAt": "2026-11-29T10:00:01.159Z"
+    },
+    "updatedAt": "2026-11-29T10:00:01.159Z"
+  },
+  {
+    "id": "call-pdf-needs-csv",
+    "data": {
+      "pick": "change",
+      "text": "Let's implement the version that could survive only one one source of data from the very start, not someday later.",
+      "updatedAt": "2026-11-29T13:00:21.178Z"
+    },
+    "updatedAt": "2026-11-29T13:00:21.178Z"
+  },
+  {
+    "id": "call-pending-completed",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:20:03.627Z"
+    },
+    "updatedAt": "2026-11-29T12:20:03.627Z"
+  },
+  {
+    "id": "call-pending-joined-or-skipped",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:20:13.447Z"
+    },
+    "updatedAt": "2026-11-29T12:20:13.447Z"
+  },
+  {
+    "id": "call-phone-long-press",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:40:11.804Z"
+    },
+    "updatedAt": "2026-11-29T12:40:11.804Z"
+  },
+  {
+    "id": "call-place-weight",
+    "data": {
+      "pick": "ok",
+      "text": "This may be the acceptor city of the company registration. For example for Rewe it may be \"REWE-ZENTRALFINANZ eG\nDomstraße 20\n D – 50668 Köln\", or something. Even if \"Rewe 'Stefan Melik'\" is in Leipzig, Amazon may be just a EU company, giving it a malus in weight, for example.\n\n...hmm. Please add a flag to merchants to be an \"online location\", without a physical coordinates/location.",
+      "updatedAt": "2026-11-29T12:14:55.737Z"
+    },
+    "updatedAt": "2026-11-29T12:14:55.737Z"
+  },
+  {
+    "id": "call-pocket-from-text",
+    "data": {
+      "pick": "ok",
+      "text": "Sounds reasonable",
+      "updatedAt": "2026-11-29T12:04:33.527Z"
+    },
+    "updatedAt": "2026-11-29T12:04:33.527Z"
+  },
+  {
+    "id": "call-private-note-always",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T09:46:05.797Z"
+    },
+    "updatedAt": "2026-11-29T09:46:05.797Z"
+  },
+  {
+    "id": "call-probable-opening",
+    "data": {
+      "pick": "change",
+      "text": "Not sure what is meant here, but it also may be just me recording stuff incorrectly.",
+      "updatedAt": "2026-11-29T12:56:07.264Z"
+    },
+    "updatedAt": "2026-11-29T12:56:07.264Z"
+  },
+  {
+    "id": "call-range-shown-only",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:49:54.117Z"
+    },
+    "updatedAt": "2026-11-29T12:49:54.117Z"
+  },
+  {
+    "id": "call-raw-line-in-dialog",
+    "data": {
+      "pick": "ok",
+      "text": "Maybe even a screenshot from pdf in addition? ",
+      "updatedAt": "2026-11-29T12:53:35.668Z"
+    },
+    "updatedAt": "2026-11-29T12:53:35.668Z"
+  },
+  {
+    "id": "call-refund-category",
+    "data": {
+      "pick": "change",
+      "text": "Not sure – but since refunds may arrive 7 days or 30 days later – it should not take the most recent payment on the account and merchant. Or I need an example to understand you better.",
+      "updatedAt": "2026-11-29T12:36:18.650Z"
+    },
+    "updatedAt": "2026-11-29T12:36:18.650Z"
+  },
+  {
+    "id": "call-remove-file",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T10:07:18.169Z"
+    },
+    "updatedAt": "2026-11-29T10:07:18.169Z"
+  },
+  {
+    "id": "call-result-summary",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:56:58.709Z"
+    },
+    "updatedAt": "2026-11-29T12:56:58.709Z"
+  },
+  {
+    "id": "call-reverted-pending-delete",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:21:34.397Z"
+    },
+    "updatedAt": "2026-11-29T12:21:34.397Z"
+  },
+  {
+    "id": "call-review-on-device",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:57:18.829Z"
+    },
+    "updatedAt": "2026-11-29T12:57:18.829Z"
+  },
+  {
+    "id": "call-rule-follows-merge",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:39:26.162Z"
+    },
+    "updatedAt": "2026-11-29T12:39:26.162Z"
+  },
+  {
+    "id": "call-rule-once",
+    "data": {
+      "pick": null,
+      "text": "Sorry, don't get the meaning. Maybe your language is too judical and formal?\n\nStill, I will try my best not to have two similarly-named \"Current\" accounts. :)",
+      "updatedAt": "2026-11-29T12:39:18.521Z"
+    },
+    "updatedAt": "2026-11-29T12:39:18.521Z"
+  },
+  {
+    "id": "call-rules-list",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:39:40.470Z"
+    },
+    "updatedAt": "2026-11-29T12:39:40.470Z"
+  },
+  {
+    "id": "call-same-day-far-time",
+    "data": {
+      "pick": "ok",
+      "text": "Hmm. Maybe we should also track internally if the time was entered by user/by scanning the cheque, or using the `now()` call? Just a flag to the transactions?",
+      "updatedAt": "2026-11-29T12:11:38.600Z"
+    },
+    "updatedAt": "2026-11-29T12:11:38.600Z"
+  },
+  {
+    "id": "call-same-line-two-files",
+    "data": {
+      "pick": "ok",
+      "text": "Yeah, the two overlapping exports are there to double-check data or to augment it, not to be added twice.",
+      "updatedAt": "2026-11-29T12:17:01.382Z"
+    },
+    "updatedAt": "2026-11-29T12:17:01.382Z"
+  },
+  {
+    "id": "call-same-minute-60s",
+    "data": {
+      "pick": "ok",
+      "text": "Just add a comment somewhere why we decided to do so.",
+      "updatedAt": "2026-11-29T12:06:54.344Z"
+    },
+    "updatedAt": "2026-11-29T12:06:54.344Z"
+  },
+  {
+    "id": "call-savings-product-pockets",
+    "data": {
+      "pick": "ok",
+      "text": "Try to add heuristics to the pdf parsing engine – and use those to rank which accounts are more likely to be in question. Maybe bcc.kz and idbank need those too?\n\nNot sure if worth the complication.",
+      "updatedAt": "2026-11-29T12:01:00.907Z"
+    },
+    "updatedAt": "2026-11-29T12:01:00.907Z"
+  },
+  {
+    "id": "call-savings-statement-listed",
+    "data": {
+      "pick": null,
+      "text": "Sorry, didn't understand the question. Add a new button to the html \"Your call: [OK] [Change] [Provide more context]\"\n\nRegardless, I plan for Revolut import to attach all pdfs I have, so the importer will have all data.",
+      "updatedAt": "2026-11-29T10:02:27.135Z"
+    },
+    "updatedAt": "2026-11-29T10:02:27.135Z"
+  },
+  {
+    "id": "call-skip-and-discard",
+    "data": {
+      "pick": "ok",
+      "text": "Please make sure \"Skip selected\" looks like a clickable button. \"Import all as is\" has a border, I like it more. Please apply it to other similar buttons too. Also maybe rename it into \"Ignore\", not \"Skip\"?",
+      "updatedAt": "2026-11-29T12:49:49.592Z"
+    },
+    "updatedAt": "2026-11-29T12:49:49.592Z"
+  },
+  {
+    "id": "call-skip-file-part",
+    "data": {
+      "pick": "ok",
+      "text": "Doubt this will happen, but OK.",
+      "updatedAt": "2026-11-29T11:59:27.536Z"
+    },
+    "updatedAt": "2026-11-29T11:59:27.536Z"
+  },
+  {
+    "id": "call-specificity",
+    "data": {
+      "pick": null,
+      "text": "Same here",
+      "updatedAt": "2026-11-29T12:37:57.277Z"
+    },
+    "updatedAt": "2026-11-29T12:37:57.277Z"
+  },
+  {
+    "id": "call-text-normalised",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:37:49.713Z"
+    },
+    "updatedAt": "2026-11-29T12:37:49.713Z"
+  },
+  {
+    "id": "call-to-sort",
+    "data": {
+      "pick": "change",
+      "text": "Maybe don't allow these to be entered automatically, after all. I want only valid transactions to be created via \"Import all as is\", and the ones that need review or are missing something should not be automatically created, only after `--force` flag, basically. :D ",
+      "updatedAt": "2026-11-29T12:34:25.300Z"
+    },
+    "updatedAt": "2026-11-29T12:34:25.300Z"
+  },
+  {
+    "id": "call-twin-counting",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:16:20.380Z"
+    },
+    "updatedAt": "2026-11-29T12:16:20.380Z"
+  },
+  {
+    "id": "call-twins-in-order",
+    "data": {
+      "pick": "ok",
+      "text": "Not sure how it looks like. Sounds ok?",
+      "updatedAt": "2026-11-29T12:16:00.871Z"
+    },
+    "updatedAt": "2026-11-29T12:16:00.871Z"
+  },
+  {
+    "id": "call-two-devices-transfer-twice",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:56:18.762Z"
+    },
+    "updatedAt": "2026-11-29T12:56:18.762Z"
+  },
+  {
+    "id": "call-typed-transfer-suggested",
+    "data": {
+      "pick": "ok",
+      "text": "Unless there is a direct evidence in the export (like \"Transfer to ****XXXX\" and we know that XXXX is my AMD card) that the transfer was made to that specific AMD card, please wait for the user to confirm.",
+      "updatedAt": "2026-11-29T12:24:50.415Z"
+    },
+    "updatedAt": "2026-11-29T12:24:50.415Z"
+  },
+  {
+    "id": "call-untick-not-skip",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T12:47:47.465Z"
+    },
+    "updatedAt": "2026-11-29T12:47:47.465Z"
+  },
+  {
+    "id": "call-zone-change-no-reread",
+    "data": {
+      "pick": "ok",
+      "text": "Logical, yeah.",
+      "updatedAt": "2026-11-29T12:28:21.015Z"
+    },
+    "updatedAt": "2026-11-29T12:28:21.015Z"
+  },
+  {
+    "id": "q-anything-else",
+    "data": {
+      "pick": null,
+      "text": "I recalled another route to import data. We need to be able to connect to Revolut's openbanking api.",
+      "updatedAt": "2026-11-29T09:56:51.656Z"
+    },
+    "updatedAt": "2026-11-29T09:56:51.656Z"
+  },
+  {
+    "id": "q-opening-money",
+    "data": {
+      "pick": null,
+      "text": "I want to have a new type of transaction, not \"income\" or \"withdrawal\", but \"correction\".\nIt will set money to a specific amount at a given time.\n\nThis way, we'll be able to not count starting money twice, and to simplify cash counting. For example, if my account states I have 150 EUR, and I was able to find only 123.79 EUR in my pockets, I don't want to calculate how much I need to deduct from the current account value. I want to type in how much I have.",
+      "updatedAt": "2026-11-29T09:52:10.153Z"
+    },
+    "updatedAt": "2026-11-29T09:52:10.153Z"
+  },
+  {
+    "id": "q-run-plans",
+    "data": {
+      "pick": "subagent",
+      "text": "Subagent driven – and multilayered. `budget-import-brainstormer` will start `budget-import-manager-{1..N}` one by one when these will run out of context (>80% used). And `budget-import-manager-*` will spawn as much subagents in parallel as possible to implement those tasks. ",
+      "updatedAt": "2026-11-29T09:55:43.696Z"
+    },
+    "updatedAt": "2026-11-29T09:55:43.696Z"
+  },
+  {
+    "id": "q-undo-import",
+    "data": {
+      "pick": "build",
+      "text": "",
+      "updatedAt": "2026-11-29T09:49:40.634Z"
+    },
+    "updatedAt": "2026-11-29T09:49:40.634Z"
+  },
+  {
+    "id": "q-validate-public",
+    "data": {
+      "pick": "build",
+      "text": "",
+      "updatedAt": "2026-11-29T09:52:27.260Z"
+    },
+    "updatedAt": "2026-11-29T09:52:27.260Z"
+  }
+]
