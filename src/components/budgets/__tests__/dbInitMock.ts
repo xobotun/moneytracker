@@ -8,6 +8,7 @@ import type { CurrencyFormatsRepository } from '@/db/repositories/CurrencyFormat
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ImagesRepository } from '@/db/repositories/ImagesRepository'
 import type { ImportLinesRepository } from '@/db/repositories/ImportLinesRepository'
+import { LooksRepository } from '@/db/repositories/LooksRepository'
 import type { ImportRulesRepository } from '@/db/repositories/ImportRulesRepository'
 import type { ImportStagingRepository } from '@/db/repositories/ImportStagingRepository'
 import type { SettingsRepository } from '@/db/repositories/SettingsRepository'
@@ -111,5 +112,7 @@ export const dbInit = {
   getExchangeRatesRepository: () => need(held.exchangeRates, 'getExchangeRatesRepository'),
   getCurrencyFormatsRepository: () => need(held.currencyFormats, 'getCurrencyFormatsRepository'),
   getImagesRepository: () => need(held.images, 'getImagesRepository'),
+  // The pickers' looks in use: always the repository over `held.db`, which every harness fills.
+  getLooksRepository: () => new LooksRepository(need(held.db, 'getLooksRepository')),
   getRateService: () => need(held.rateService, 'getRateService'),
 }

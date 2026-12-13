@@ -1,7 +1,7 @@
 # Icons: Design
 
 **Status:** Decided with Pavel, 2026-10-28. Steps 1 and 2 built (see "As built" at the end).
-**Applies to:** everything with an icon — tags, accounts, account groups.
+**Applies to:** everything with an icon — tags, accounts, account groups, budgets and budget groups (one `LookFields` pair of pickers in each of their dialogs).
 
 ---
 
@@ -97,3 +97,14 @@ One badge component draws every kind everywhere: rows, chips, picker options, di
   - **Raster:** `src/icons/rasterEncode.ts` decodes with `createImageBitmap` (a GIF's first frame), draws it on a transparent square canvas fitted within 256 × 256 (`rasterLayout`, never enlarged), and encodes `image/webp` at 0.9. Safari answers with PNG, so the blob's type decides: `image/png` is now allowed by the `images.media_type` CHECK, the types and `imageDataUrl` (`src/icons/dataUrl.ts`). The 100 KB / 1 MB rule applies to the encoded size too. Not decodable → "This file is not an image this browser can read."; another non-image type → "This file is not an image."
   - DOMPurify (`svgClean` chunk, 32 KB / 12 KB gzip) loads when the Text or Image tab opens.
 - **Not done / limits:** a true network-offline run of the Emoji tab passed once on a fresh preview origin, but Playwright's offline emulation later failed fetches the service worker should have answered, so offline is shown by the precache list (`dist/sw.js`) more than by a browser run. An upload's cleaned text depends on the browser's serialiser, so the same SVG uploaded in two different browsers could make two rows (words do not have this problem).
+
+---
+
+## As built (MTKR-286): the looks in use
+
+2026-12-13. Pavel asked that every colour picker also show the colours already used across the app, and every icon selector the logos already used, "so I won't have to reupload Revolut logo every time" (MTKR-286). Stories TAGS-04.12 to TAGS-04.14, ACCT-04.6.
+
+- **In use** (`LooksRepository`, `src/db/repositories/LooksRepository.ts`, `getLooksRepository()`): the own colour or icon of a live tag, account, account group, budget or budget group, archived ones included. A deleted row (a merged tag included) does not count, nor a NULL colour or icon (inherited or derived). Colours are compared in lower case and only `#rrggbb` ones are offered (what `<input type="color">` takes); a picture counts when its icon reads as an image icon (`iconFromColumn`) and its `images` row is there and live, so a picture not synced yet is not offered. Each comes with the names of its users. Read with one query each time a picker opens, so a look saved or synced since is there; a failed read offers only the picker's own choices (`src/components/looksInUse.ts`).
+- **Colours:** `ColourPicker.vue`, the one colour picker (the `LookFields` of every look, and the Text tab's text and background colours), shows the presets, then the colours in use that are not presets (most used first, then by code, titled "#7b2ff7, used by Revolut"), then the custom colour. A colour in use is selected on its own swatch, so the custom swatch shows only a colour that is neither.
+- **Pictures:** the Image tab starts with "Pictures in use" (uploads and words alike, most used first, then oldest first, titled "Used by Revolut", the current icon's picture selected); picking one sets the icon and closes, storing nothing. Words are listed too because a word is a picture (§2); picking one makes the icon that image, which reopens on the Text tab.
+- **Not done:** deleting a picture nothing uses, which Pavel asked for in the same ticket. Images sync and a delete wins a merge, so a picture deleted on one device while another device started using it offline would turn that icon into the default one; how to settle that is MTKR-296.

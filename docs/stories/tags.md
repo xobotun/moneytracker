@@ -107,7 +107,7 @@ Where: the Tags page, the tag dialog (phone and PC)
 
 ## TAGS-04 Give a tag its own look
 The user picks a colour and an icon for a tag, as a symbol, an emoji, a word like a logo, or a picture, so it is easy to spot.
-Where: the tag dialog and the icon dialog (phone and PC); the same dialog serves accounts and account groups
+Where: the tag dialog and the icon dialog (phone and PC); the same pickers serve accounts, account groups, budgets and budget groups
 
 - **TAGS-04.1** (calc) A tag that sets no colour or no icon shows its parent's, up the tree; at the top, the kind's icon and a default colour. Colour and icon inherit separately.
   Example: Food is red with the tag icon; Groceries sets nothing and shows red and the tag icon; Dairy under Groceries sets only the icon "cart" and shows the cart in red.
@@ -142,6 +142,15 @@ Where: the tag dialog and the icon dialog (phone and PC); the same dialog serves
 - **TAGS-04.11** (data) An icon's id comes from the cleaned SVG text, so a browser that cleans an SVG differently makes a second row.
   Example: The same SVG file added in Chrome and in Safari may make two rows.
   Source: icons-design "As built (step 2)" (Not done / limits). app (2026-12-10): `src/db/repositories/ImagesRepository.ts:40`; `src/icons/svgClean.ts:110`.
+- **TAGS-04.12** (data) A colour or a picture is in use when a live tag, account, account group, budget or budget group has it as its own colour or icon, archived ones included; a deleted one (a merged tag included) does not count, nor an inherited or derived look. Colours are compared without case and only `#rrggbb` ones are offered; a picture whose row is missing (not synced yet) or deleted is not offered.
+  Example: the merchant Revolut has the colour #7B2FF7 and an uploaded logo, the archived account Old card has #7b2ff7, and a tag merged into another had #123456: #7b2ff7 is in use twice, #123456 is not in use, and the logo once.
+  Source: MTKR-286 (Pavel, 2026-12-13: "also show currently used colors across the app"; "show the currently used logo icons"; "Feel free to expand this logic to other parts of the codebase").
+- **TAGS-04.13** (screen) Every colour picker (the look of a tag, an account, an account group, a budget or a budget group, and the Text tab's text and background colours) shows, after the preset swatches and before the custom colour, one swatch per colour in use that is not a preset, most used first, then by colour code, each titled with the colour and who uses it. Picking one makes it the colour; a colour in use is shown selected on its own swatch, not as the custom colour. The colours are read again each time a picker opens.
+  Example: the account Revolut was given the custom colour #7b2ff7; the category Food's dialog then shows a #7b2ff7 swatch after the ten presets, titled "#7b2ff7, used by Revolut"; picking it makes Food #7b2ff7.
+  Source: MTKR-286 ("like if I created a custom color for Revolut in accounts, I'd like to use it in every other color picker").
+- **TAGS-04.14** (screen) The icon dialog's Image tab first shows the pictures in use, uploads and Text-tab words alike, most used first, then oldest first, each titled with who uses it, the current icon's picture shown selected. Picking one sets the icon and closes the dialog, and stores nothing new.
+  Example: the merchant Revolut has an uploaded logo; in the account dialog, the Image tab of "All icons" shows that logo, titled "Used by Revolut"; picking it makes it the account's icon, and there is still one stored picture.
+  Source: MTKR-286 ("The icon selector should also show the currently used logo icons, so I won't have to reupload Revolut logo every time").
 
 ## TAGS-05 Keep a tag's other names findable
 The user gives a tag other names (WB for Wildberries), and expects an old or short name to keep finding it, until he removes it.
@@ -452,6 +461,7 @@ Where: the Tags page (phone and PC)
 - Fractional category splits, recurring transactions and a "for whom" field (people are plain tags until then). Source: category-vs-tag-decisions §4; TASKS To Do "Domain model gaps".
 - An Undo after discarding a dialog's changes, app-wide, the tag dialog included. Source: budgets-ux-fixes §1.6; TASKS To Do "Budgets (next)", "UX review fixes (18 Nov)" ("Later").
 - Disabling every control that writes while a sync runs: edits made during a sync are not frozen yet. Source: tags-page-design §7; TASKS To Do "External sync" ("Freeze edits while a sync runs", not a priority yet).
+- Deleting a picture that nothing uses ("If a logo is not used, it can be freely deleted"): left out of the pickers until it is decided how a delete on one device meets another device's new use of the picture in a sync. Source: MTKR-286; MTKR-296.
 
 ## Declined or undecided
 

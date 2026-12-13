@@ -122,6 +122,9 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-04.5** (data) Saving an account keeps the tags it already has, a nested plain tag included: a chip whose name is the current name or another name of one of the account's tags keeps that tag.
   Example: Wallet carries #mia, which lives under #family; the user renames Wallet to "Purse" and saves: Purse still carries the same #mia, and no new top-level #mia appears.
   Source: tags-page-design §6a ("my call").
+- **ACCT-04.6** (screen) The account dialog picks its look with the same icon and colour pickers as a tag (TAGS-04.4, TAGS-04.13, TAGS-04.14): an account's icon can be an uploaded picture, and its pickers offer the colours and pictures that tags, other accounts, groups and budgets use.
+  Example: the merchant Revolut has a logo and the colour #7b2ff7; the new account "Revolut" picks both in its dialog without uploading the logo again, and is saved with them.
+  Source: MTKR-286 (Pavel, 2026-12-13: "I want to be able to use custom icons not only on categories, but everywhere else that accepts icons. Like accounts – I want to upload a Revolut logo to there").
 
 ## ACCT-05 Arrange accounts into groups and order
 The user groups accounts (daily, savings, travel) and puts them in the order he wants to see them, on a PC with a mouse or on a phone with a finger.

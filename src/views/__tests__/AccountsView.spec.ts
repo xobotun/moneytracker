@@ -13,6 +13,7 @@ import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRe
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { LooksRepository } from '@/db/repositories/LooksRepository'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { localMoment } from '@/db/LocalMoment'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
@@ -43,6 +44,8 @@ let transactionsRepo: TransactionsRepository
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
 let correctionsRepo: BalanceCorrectionsRepository
+// What the account dialog's colour picker offers as in use.
+let looksRepo: LooksRepository
 // The layout store saves a fold here; its test only reads the store's own state back.
 const settingsRepo = { get: async () => null, set: async () => {} }
 vi.mock('@/db/init', () => ({
@@ -55,6 +58,7 @@ vi.mock('@/db/init', () => ({
   getTransactionsRepository: () => transactionsRepo,
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
+  getLooksRepository: () => looksRepo,
 }))
 
 function seed(name: string) {
@@ -123,6 +127,7 @@ describe('AccountsView', () => {
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
+    looksRepo = new LooksRepository(db)
     rateService = new RateService({
       exchangeRates: new ExchangeRatesRepository(db),
       appliedRates: appliedRepo,

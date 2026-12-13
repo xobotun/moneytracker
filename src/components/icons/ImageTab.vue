@@ -4,19 +4,24 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { getImagesRepository } from '@/db/init'
 import { formatBytes } from '@/format/bytes'
+import { readPicturesInUse, usersText } from '@/components/looksInUse'
+import type { PictureInUse } from '@/db/repositories/LooksRepository'
 import { encodeRaster } from '@/icons/rasterEncode'
 import { imageIcon, type Icon, type SetIcon } from '@/icons/types'
 import { UploadError, WARN_IMAGE_BYTES, prepareUpload, type PreparedImage } from '@/icons/upload'
 import type { ImageView } from '@/stores/images'
+import IconBadge from './IconBadge.vue'
 import IconPreview from './IconPreview.vue'
 
 /**
- * The icon dialog's Image tab: a picture from a file — a logo, a photo, an
- * SVG — previewed as the badges will show it, then stored
- * (src/icons/upload.ts). `current` is the picture the icon shows now, if it
- * is an upload.
+ * The icon dialog's Image tab: first the pictures already in use across the
+ * app, uploads and words alike, to pick again (TAGS-04.14); then a picture
+ * from a file — a logo, a photo, an SVG — previewed as the badges will show
+ * it, then stored (src/icons/upload.ts). `icon` is the icon being chosen,
+ * `current` the picture it shows now, if it is an upload.
  */
 const props = defineProps<{
+  icon: Icon
   current: ImageView | null
   colour: string
   fallback: SetIcon
@@ -34,12 +39,24 @@ const preview = computed<ImageView | null>(() =>
   prepared.value ? { url: prepared.value.url, fills: false } : null,
 )
 
+/** The pictures in use, read when the tab opens. */
+const inUse = ref<PictureInUse[]>([])
+const isPicked = (picture: PictureInUse) =>
+  props.icon.kind === 'image' && props.icon.image === picture.image
+
+const tileClass = (selected: boolean) =>
+  selected
+    ? 'border-(--p-primary-color)'
+    : 'border-transparent hover:bg-gray-100 dark:hover:bg-gray-800'
+
 // The SVG cleaner loads with the tab, so it is ready when a file is chosen.
 const cleaner = () => import('@/icons/svgClean')
 watch(
   () => props.active,
-  (active) => {
-    if (active) cleaner().catch(() => {}) // a failure shows when a file is chosen
+  async (active) => {
+    if (!active) return
+    cleaner().catch(() => {}) // a failure shows when a file is chosen
+    inUse.value = await readPicturesInUse()
   },
   { immediate: true },
 )
@@ -82,6 +99,24 @@ async function use() {
 
 <template>
   <div class="flex flex-col gap-4">
+    <section v-if="inUse.length > 0" class="flex flex-col gap-1">
+      <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400">Pictures in use</h3>
+      <div role="group" aria-label="Pictures in use" class="flex flex-wrap gap-1">
+        <button
+          v-for="picture in inUse"
+          :key="picture.image"
+          type="button"
+          class="flex size-12 cursor-pointer items-center justify-center rounded-md border-2 transition-colors"
+          :class="tileClass(isPicked(picture))"
+          :aria-label="`Picture used by ${usersText(picture.users)}`"
+          :aria-pressed="isPicked(picture)"
+          :title="`Used by ${usersText(picture.users)}`"
+          @click="emit('pick', imageIcon(picture.image))"
+        >
+          <IconBadge :icon="imageIcon(picture.image)" :colour="colour" :fallback="fallback" />
+        </button>
+      </div>
+    </section>
     <p class="text-sm text-gray-500 dark:text-gray-400">
       A logo or any picture: PNG, JPEG, WebP, GIF or SVG. Pictures are scaled down to 256 × 256; an
       SVG stays sharp at any size.
