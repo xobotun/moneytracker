@@ -32,6 +32,7 @@ import {
   type TransactionDraft,
 } from '@/transactions/draft'
 import type { Side } from '@/money/split'
+import { DELETED_ELSEWHERE } from '@/transactions/changedElsewhere'
 import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
@@ -69,7 +70,9 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * switch beside it; every value as saved (nothing derives in an edit draft). Delete, at the
  * footer's left, asks "Delete this transaction?" in the footer's place, Keep focused, so an Enter
  * pressed out of habit keeps it; Escape keeps it too. Delete there deletes, edits typed or not, and
- * closes with no "Discard your changes?"; the page offers Undo.
+ * closes with no "Discard your changes?"; the page offers Undo. A sync that changed the open row
+ * on another device says so above Save, and Save writes what the dialog shows over it (TXN-12.8,
+ * TXN-12.9); one that deleted it says so, Save refuses and Delete goes (TXN-12.10).
  *
  * On the phone (below `md`, 2a, UX1–6) it fills the screen the user sees: its height and top
  * follow the visual viewport, so the footer, Save full width (an edit's Delete icon beside it),
@@ -118,7 +121,18 @@ const dialog = useTransactionDialog(
     category: props.listCategoryId ?? null,
   })),
 )
-const { draft, resolved, stored, loadError, saving, saveError, spreadNote } = dialog
+const { draft, resolved, stored, elsewhere, loadError, saving, saveError, spreadNote } = dialog
+
+/** What the dialog says of a sync that changed or deleted the open row (TXN-12.8, TXN-12.10). */
+const elsewhereText = computed(() => {
+  if (elsewhere.value === 'changed') {
+    return 'This transaction was changed on another device after you opened it. Saving your changes replaces that version with what you see here.'
+  }
+  if (elsewhere.value === 'deleted') {
+    return `${DELETED_ELSEWHERE} It can no longer be saved; close to leave it deleted.`
+  }
+  return null
+})
 
 /** The line of the import's review the dialog edits; null for a transaction. */
 const importLine = computed<ImportDialogLine | null>(() =>
@@ -914,6 +928,15 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         />
         <!-- A changed amount of a spread purchase: the moves keep the old one (PILE-08.9). -->
         <div role="status" aria-live="polite">
+          <!-- A sync changed or deleted the open row (TXN-12.8, TXN-12.10). -->
+          <Message
+            v-if="elsewhereText"
+            class="mb-2"
+            data-elsewhere
+            :severity="elsewhere === 'deleted' ? 'error' : 'warn'"
+            :closable="false"
+            >{{ elsewhereText }}</Message
+          >
           <p
             v-if="spreadNote"
             data-spread-note
@@ -957,7 +980,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         <div v-else class="flex items-center gap-2">
           <!-- Edit mode's Delete, at the left: icon only on the phone, beside Save. -->
           <Button
-            v-if="draft?.mode === 'edit' && !importLine"
+            v-if="draft?.mode === 'edit' && !importLine && elsewhere !== 'deleted'"
             :id="DELETE_ID"
             type="button"
             icon="pi pi-trash"

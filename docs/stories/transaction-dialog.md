@@ -480,9 +480,18 @@ Where: the transaction dialog in edit mode (phone and PC)
 - **TXN-12.6** (data) An edit is a normal edit: it stamps the row as changed so it syncs, and balances are rebuilt in the same write.
   Example: changing an expense from 12.50 € to 10.00 € on an account at 87.50 € makes the account 90.00 € (100.00 − 10.00) at once.
   Source: design §4, §9 (restore "as a normal edit that syncs"); CLAUDE.md "Cached (derived) columns".
-- **TXN-12.7** (sync) An open edit is not watched: the draft keeps its stored baseline and Save writes its patch against the row read at opening. This is the "Later" decision (Pavel, 2026-11-01).
+- **TXN-12.7** (sync) [retired 2026-12-13: replaced by TXN-12.8, TXN-12.9 and TXN-12.10; MTKR-171, Pavel chose a banner and "overwrite on save"] An open edit is not watched: the draft keeps its stored baseline and Save writes its patch against the row read at opening. This is the "Later" decision (Pavel, 2026-11-01).
   Example: The laptop deletes a row while the phone has it open for editing: the phone's dialog is not told, and its Save writes against the row as read at opening.
   Source: design §2 (non-goals); TASKS To Do "Transaction dialog" (Later; Pavel, 2026-11-01). app (2026-12-10): `src/views/useTransactionDialog.ts:315-370,503-520`.
+- **TXN-12.8** (sync) After every sync that merged rows, in this tab or announced by another (TXLIST-17.4), an open edit reads its row again. When another device changed the row since the dialog opened, the dialog says above Save "This transaction was changed on another device after you opened it. Saving your changes replaces that version with what you see here." and keeps showing the row as it opened, with what was typed. The device is not named: a row does not record which device changed it. A sync that left the row as it opened, and the dialog's own Save, show nothing.
+  Example: the phone has lunch, 12.50 €, open; the laptop changes it to 15.00 € and syncs, and the phone syncs. The phone's dialog still shows 12.50 €, with the banner above Save.
+  Source: MTKR-171 (Pavel, 2026-12-13: "Implement the "banner (can we show the device id that did the change? ok if not) + overwrite on save"").
+- **TXN-12.9** (sync) After a change on another device, Save writes the row as the dialog shows it, the last edit winning: the row as it opened with the changes made in the dialog, over every field the other device changed, those not touched in the dialog too. Save with nothing changed in the dialog writes nothing, and the other device's change stays. Save reads the row again first, so a change merged but not yet announced is written over too.
+  Example: the laptop changed lunch to 15.00 € and its note to "from the laptop"; the phone, which opened it at 12.50 € with the note "lunch", changes the note to "lunch with Anna" and saves: the row is 12.50 € with "lunch with Anna". Had the phone changed nothing, Save would leave 15.00 € and "from the laptop".
+  Source: MTKR-171 (Pavel, 2026-12-13: "For now, let's just overwrite on save. "Last edit wins", even if it was not exactly on top of the previous."); a better solution is planned for v1.1.
+- **TXN-12.10** (sync) When another device deleted the row, the open edit says above Save "This transaction was deleted on another device after you opened it. It can no longer be saved; close to leave it deleted.", Delete goes from the footer, and Save refuses with "Could not save. This transaction was deleted on another device after you opened it." The row stays deleted as merged, and what was typed stays in the dialog, so closing asks "Discard your changes?".
+  Example: the laptop deletes lunch while the phone has it open; after the sync the phone's dialog names the delete, and a Save there writes nothing and brings nothing back.
+  Source: MTKR-171 (the ticket's recommendation for a deleted row, "a "deleted elsewhere" notice with Save disabled"; Save is never disabled in this dialog, TXN-11.1, so it refuses with the reason).
 
 ## TXN-13 Delete a transaction, and take it back
 The user deletes a row by mistake or on purpose and can undo it for a moment.
@@ -566,7 +575,7 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 ## Decided, not built yet
 
 - The budgets a transaction touches and what is left, shown in the dialog (per device: one budget touched, always shown; several, those past the threshold, fullest first; or all; or none). Source: TASKS To Do "Phase 2, around the app".
-- How an open dialog learns that a sync changed or deleted its transaction (see TXN-12.7). Source: TASKS To Do "Transaction dialog" (Later; Pavel, 2026-11-01).
+- A better answer than "the last edit wins" for an open dialog whose transaction a sync changed (TXN-12.9 overwrites for now). Source: MTKR-171 (Pavel, 2026-12-13: "After release we'll plan a better solution to it", v1.1).
 - Receipts and OCR, bank push notifications, recurring transactions, fractional splits and "for whom": named as not in this build. Source: design §2 (non-goals); category-vs-tag-decisions §4.
 - Manual rate overrides in the dialog, a map in the dialog, and searching addresses. Source: design §2 (non-goals); TASKS To Do (search for a place or an address on the location map).
 - From a tag or an account row, its transactions through the Transactions page's filter. Source: TASKS To Do "Transaction dialog" items (nice-to-have 2).

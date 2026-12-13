@@ -22,7 +22,7 @@ The app can show transactions but not record them; the only rows so far are demo
 - Reading bank push notifications (not possible from a PWA now) and statement import.
 - Editing a tag's details from the dialog: new tags are created by name only; details are edited on the Tags page.
 - Recurring transactions, fractional splits, "for whom" (decisions doc §4).
-- A sync that changes the transaction while its dialog is open (TASKS.md, "Later").
+- A sync that changes the transaction while its dialog is open (TASKS.md, "Later"). Built later (2026-12-13, MTKR-171): the dialog says the row changed or was deleted on another device, and Save writes what it shows over a change (TXN-12.8 to TXN-12.10).
 - Manual rate overrides, a map in the dialog, searching addresses.
 
 **Anti-goals: it fails, even if it works, when**
