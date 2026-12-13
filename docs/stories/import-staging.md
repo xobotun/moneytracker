@@ -28,7 +28,7 @@ Where: the Import page, the review (phone and PC)
   Source: design §9.2 (Pavel, 2026-11-29: "can you please rename 'If ticked:' into 'Default:'?"); page call 74.
 - **STAGE-01.7** (screen) A group of lines that add to the user's rows says in words what those adds change: on how many rows the total changes, on how many only the parts change, and on how many the time changes. It says "and nothing of yours changes" only when nothing does.
   Example: three adds: one raises a 24.00 € row to 25.00 € with the bank's 1.00 € fee, one splits a 0.50 € fee into its own part and keeps the total, one only fills in the missing merchant. The group's note says each is a row the user typed, that on 1 of them the total changes to match the bank and that on 1 only the parts change; it does not say "nothing of yours changes".
-  Source: design §9.3 ("What an add changes is said in words", engine call 343, 2026-12-09); engine calls 454, 460; page call 115 (answered in part). See also MATCH-05.1 (what an add fills in) and TZ-12.7 (the time an add sharpens).
+  Source: design §9.3 ("What an add changes is said in words", engine call 343, 2026-12-09); engine calls 454, 460; page call 115 (settled 2026-12-13, see STAGE-01.13). See also MATCH-05.1 (what an add fills in) and TZ-12.7 (the time an add sharpens).
 - **STAGE-01.8** (calc) An add counts as changing the row's time when it moves the row to another day, or to another hour and minute, or gives a row with a date only a real time. A typed minute that only gains the bank's seconds, and fields the row lacked, count as nothing of the user's.
   Example: a row typed at 18:30 that gains the bank's 18:30:41 does not change. A row stamped "now" at 18:34 that takes the bank's 18:31:05 changes its time. A date-only row of 12 Nov that takes 12 Nov 09:14 changes its time. A row without a merchant that gets "Rewe" changes nothing of the user's.
   Source: design §9.3; engine call 454.
@@ -44,9 +44,9 @@ Where: the Import page, the review (phone and PC)
 - **STAGE-01.12** (screen) While Hide amounts is on, every amount of the review is hidden, including the amounts inside the app's own sentences (the reason, the default, a bare fee). A bank's own text is shown as the bank wrote it.
   Example: with Hide amounts on, the reason "the fee explains 0.15" shows its 0.15 hidden, while a bank text "Refund 12.00 EUR" stays as written.
   Source: page calls 65, 103; calls-wave7.md "The review list" 11; page-constraints.md (Review Focus 5).
-- **STAGE-01.13** (screen) A line under "Adds to your row" shows the bank's total beside "Your row": the amount the bank took, fee included, not the amount that ends up on the user's row. The question whether it should show what ends up there was put to Pavel and has no answer in the records, so the built behaviour stands (listed under "Declined or undecided").
+- **STAGE-01.13** (screen) A line under "Adds to your row" shows the user's row as it will be after Import, so its amount is the one that ends up on the row; the line's reason names the row's amount as it is now ("Your row …"). Where the import raises the row to the bank's total, the amount shown is that total, fee included.
   Example: the user typed 14.56 € at the till; the bank took 14.71 € with a 0.15 € fee (14.56 + 0.15 = 14.71). The line shows −14.71 beside "Your row −14.56", and after Import the row holds −14.71 split into 14.56 and a 0.15 fee part.
-  Source: page call 115 ("a line in 'Adds to your row' shows the bank's total ... beside 'Your row'"; "Nothing is decided and the code is unchanged"; an open question for Pavel, unanswered); handover-3.md §2 (question 1 for Pavel).
+  Source: page call 115 (it asked whether the line should show what ends up on the row; settled on 2026-12-13, MTKR-38: it already does, see the page plan's "Triage of the unanswered calls"); engine call 454; engine planning call 5 (confirmed by Pavel, 2026-11-29). app (2026-12-13): `src/components/import/ReviewLineRow.vue:88–99` (`drawn` is the line's preview); `src/import/review.ts:2145,2172` (an add's preview is the row with the patch).
 
 ## STAGE-02 Pick the lines that go in
 The user ticks the lines Import should take, one by one or in ranges, on a PC or a phone.
@@ -523,7 +523,6 @@ Where: the Import page
 
 ## Declined or undecided
 
-- Which amount an "Adds to your row" line shows, the bank's total or what ends up on the row (STAGE-01.13). Source: page call 115; handover-3.md §2, question 1.
 - Whether Import all as is should take a line that Keep for import ticked while its category is still To sort (STAGE-08.6; page call 42, stands unanswered). Source: page call 42; decisions R1.30.
 - Whether ignored lines staged from an earlier file should count in a later balance check (STAGE-14.6). Source: handover-3.md §2, question 2.
 - Whether one Save now or Ignore selected should make permanent the rules staged for other lines (STAGE-08.16 describes what happens). Source: final-review-1.md "Declined to judge".

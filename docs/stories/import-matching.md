@@ -411,7 +411,6 @@ Where: not on a page yet (the records sync with the lines)
 - Combining lines, or matching a sum, by itself: declined; only the user combines (MATCH-01.8). Source: context page C8; import-design §9.8.
 - Whether a Revolut line keeps its started time, amount and text from pending to completed: no sample has shown it yet; until one does, a completed line looks for its pending line within 60 s (MATCH-12.14). Source: import-design §16; Pavel, 2026-12-10 (decisions record, MATCH-12.14).
 - What a currency exchange line looks like and becomes: open, no sample; imported as an expense plus an income until a real one appears (MATCH-07.9). Source: import-design §16; Pavel 2026-12-10.
-- Which amount an "Adds to your row" line shows, the bank's total beside "Your row" or what ends up on the transaction: an open question for Pavel. Source: page call 115; handover-3 §2 ("Left for Pavel", question 1).
 - Percentages per currency pair (3.5 % for KZT, 0.25 % for EUR): possible, none set; Pavel was unsure. Source: review page R1.12; context page R2.8.
 
 ## Gaps and conflicts
