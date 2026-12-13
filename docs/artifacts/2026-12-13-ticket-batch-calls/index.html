@@ -1,0 +1,232 @@
+<title>Ticket Batch Calls</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column of call cards, grouped under two headings; answers sit at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+h2 { font-size: 19px; margin: 36px 0 6px; }
+h3 { font-size: 16.5px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead { color: var(--muted); }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.group-intro { color: var(--muted); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 14px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 6px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { margin-top: 4px; accent-color: var(--accent); }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.opt .rec { color: var(--ok); font-weight: 600; font-size: 12.5px; margin-left: 6px; }
+.opt small { display: block; color: var(--muted); }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+code { font-size: 0.92em; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+
+
+<div class="wrap">
+  <h1>Ticket Batch Calls</h1>
+  <p class="lead">Five decisions the Ready For Claude batch of 13 Dec 2026 needs. The other 24 tickets in the batch are decided and go ahead without you. Each card stands alone: what the app does now, an example with invented numbers, what a wrong guess costs, and a recommended pick. Pick an answer, add a note if you like; it saves by itself.</p>
+  <p class="lead">A call you leave unanswered keeps its ticket parked and the app unchanged.</p>
+  <div class="status"><span class="pill" id="progress">0 of 5 answered</span><span class="pill" id="conn">Connecting…</span></div>
+  <div id="group-calls"></div>
+  <p class="foot">Your words are quoted from the tickets' comments. Examples use invented names and numbers, never values from your statements.</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "mtkr-123", group: "calls", ids: "MTKR-123, GAUGE-03.4",
+    title: "A refund into a savings budget's account: undo the earlier count?",
+    words: "\"I'd say B – but please give me a good-looking example of what might it look like, please. I need an example or two to decide.\"",
+    now: "A \"transfers into accounts\" budget (a savings budget) counts money moved into its account minus money spent from that account. When a shop refunds a payment back into that account, the refund counts nothing (rule GAUGE-03.4), although the payment it reverses did count against the budget.",
+    example: "Budget \"Trip fund\" saves into the account Savings. In June you move 200 in (saved 200) and pay a 50 flight from Savings (saved 150). Case 1: the shop refunds the 50 in June. Now: still \"saved 150\" although Savings holds 200 again. With B: \"saved 200\". Case 2: the refund arrives in July. Now: July shows nothing and June stays 150. With B: July shows +50, June stays 150, and the two months together give 200. Case 3: a partial refund of 20 in June. Now: 150. With B: 170.",
+    cost: "Low. One budget number is off by the refund amount, in the month the refund lands. No transaction or balance changes. Choosing B changes what budgets count, so it gets an independent review before it ships.",
+    options: [
+      { v: "B", label: "B: a refund reverses the earlier count, in the month it arrives (past months untouched)", rec: true, note: "Recommended. Retires GAUGE-03.4 and adds a new rule. Size small to medium." },
+      { v: "A", label: "A: keep it as built, a refund counts nothing", note: "No change." }
+    ] },
+  { id: "mtkr-183", group: "calls", ids: "MTKR-183, BUDGET-05.8, BUDGET-05.9",
+    title: "A moved budget's start can reach back into a shorter budget's closed period: is the existing question enough?",
+    words: "\"Sorry, need more context and better explanation. Please update the description\"",
+    now: "A budget in a group can keep out of the budgets below it whatever it counts. When you move such a budget's start earlier, the group's place for it reaches back to the start of that budget's own period. That can change a closed period of a shorter-period budget below. Before saving, the app already asks you to type \"rewrite history\" whenever a change would alter a closed period of any budget. You chose that on 2026-12-10 (call dep-group-start, pick A \"whenever\", note: \"Better to notify the user – but sometimes it is unavoidable.\").",
+    example: "Today is 14 Nov. Food is weekly and sits lower in the group. Groceries is monthly, higher, and keeps out what it counts. Food has a 10.00 payment on 4 Nov that Groceries also matches. You move Groceries' start from 10 Nov to 1 Nov. Food's closed week 2 to 8 Nov would change from 10.00 to 0.00. The app asks you to type \"rewrite history\" first. Nothing closed changes without that question.",
+    cost: "Very low. The only risk is a silent change in a closed period, which the existing question prevents. The other options would add rules without removing a risk.",
+    options: [
+      { v: "settled", label: "Settled as A: the \"rewrite history\" question is enough; close the ticket with no code", rec: true, note: "Recommended." },
+      { v: "B", label: "B: stop the group's place at the latest start among the budgets below, so that nothing closed ever changes, and no question is needed", note: "Small to medium; changes budget numbers." },
+      { v: "C", label: "C: always ask whenever a budget below has shorter periods, even if no closed period would change", note: "Small; more questions." }
+    ] },
+  { id: "mtkr-276", group: "calls", ids: "MTKR-276, APP-04.1",
+    title: "Installing the app: a README guide, or also an Android APK?",
+    words: "\"Please make it happen, or provide a guide in README.md. Maybe add a new pipeline in github to make an .apk? How do PWAs work?\"",
+    now: "The app already is an installable PWA: it has a manifest, a service worker, offline use and a share target for CSV and PDF files, and the deployed site answers at its GitHub Pages address. The README has no section on installing it. A browser's install button (Chrome or Edge on a PC, \"Install app\" in Chrome on Android, \"Add to Home Screen\" in Safari) puts it on the device with its own window and icon.",
+    example: "Option 1 adds an \"Install the app\" section to the README: the steps for each browser, what works offline, and what sharing a statement file to the app does. Option 2 also adds a GitHub Actions job that wraps the site as an APK. That needs a signing key stored as a GitHub secret, a small verification file on the site, and an Android toolchain in the build. Those are your hands, not mine.",
+    cost: "Low for the README (a document, no review). The APK job is a large build with keys to look after; building it now and not needing it wastes effort.",
+    options: [
+      { v: "A", label: "README guide only; leave the APK pipeline in the backlog until you want one", rec: true, note: "Recommended. Size small." },
+      { v: "B", label: "README guide and an APK pipeline", note: "Large; needs your signing key as a secret." }
+    ] },
+  { id: "mtkr-245-246", group: "calls", ids: "MTKR-245, MTKR-246, STMT-06.13, TZ-16.6",
+    title: "Import every line exactly once, across zone changes and summer time: build it now?",
+    words: "MTKR-245: \"Yes, please make sure that the already imported transactions are not duplicated. It doesn't matter if it is about timezones, or additional description from the report and in the machine-readable section of transaction. I want it at \\\"exactly-once\\\" semantics.\" MTKR-246: \"Yeah, please count them as already imported. It'll be difficult for me to track what reports I have submitted or not, when I'm in mid-journey or in process of moving home. Most likely, I'll just ask Revolut or another bank for the \\\"last 6 month\\\" report, and upload it without looking. I want to make sure there won't be any sudden duplicates. (also, check if the summer/winter time in Germany will affect the import)\"",
+    now: "The import reads a whole file in one time zone and recognises a line as already imported by a key that includes its moment. If a file is read in another zone than the first time (after a home-zone change, with a zone you typed, or when no earlier lines show the old zone), the same line gets a key that differs by hours, and it can arrive a second time.",
+    example: "You import March's statement in Tbilisi time. Back home you ask for a \"last 6 months\" file and it is read in Berlin time. The coffee line dated 9 March would now look new and land twice. After this change the import recognises it per line, under every zone a recorded line could have been read in, and a statement that spans the last Sunday of March or October (the hour that is skipped or repeated) is imported once. A second tested case covers that night.",
+    cost: "What changes for you: a file you drop again, whatever its zone, adds nothing that is already in. The risk: size large; it touches how imported lines are identified, which is the heart of the import. It should need no new stored data. If it turns out to need a new stored field, the builder stops and asks you first. It gets two independent reviews, one for the matching and one for the summer-time case. Building it later only means duplicates stay possible until then.",
+    options: [
+      { v: "now", label: "Build it now, as one piece of work for both tickets", rec: true, note: "Recommended. It goes last in the batch, after the smaller work." },
+      { v: "later", label: "Later: leave both tickets for a following batch", note: "Duplicates stay possible after a zone change until then." }
+    ] },
+  { id: "mtkr-120", group: "calls", ids: "MTKR-120, PILE-03.5",
+    title: "A switch on a budget: does an overspend kept in a pile expire?",
+    words: "\"I suggest adding a flag or a dropdown list to the budget configuration. Whether to forgive, and how quickly. Maybe \\\"gradually after N months\\\"? Or \\\"at the X% rate of the income/expenditure\\\"? For now, a flag – but please create a ticket for `v1.1`.\"",
+    now: "When a budget keeps its leftovers in a pile and they expire (after a set number of periods or at year end), an overspend kept in the same pile expires too, which silently forgives it (rule PILE-03.5).",
+    example: "Budget \"Fun\" keeps unspent money for 3 periods. In March you overspend by 30 and nothing covers it. Now: after 3 periods the 30 of overspend disappears. With the switch off, the 30 stays against the budget until later leftovers cover it. With the switch on (the default), it behaves as now.",
+    cost: "The change adds a new field to the budget's history, which is synced data (the budgets table's history column). An older app version ignores the field and keeps forgiving, so two devices on different versions can show different numbers until both update. Size medium to large, and it gets an independent review. The gradual and percentage ideas go into a separate v1.1 ticket that I file. Later only means the flag arrives later.",
+    options: [
+      { v: "now", label: "Build the switch now: default on for every budget, per budget; add the new history field as described", rec: true, note: "Recommended. Last in the batch." },
+      { v: "later", label: "Later: leave it for the v1.1 work together with the gradual options", note: "Overspends keep expiring until then." }
+    ] }
+];
+const MORE = { v: "more", label: "I need more context", note: "Say what is unclear in the note." };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};            // id -> { pick, note }
+let db = null;
+
+function render() {
+  for (const g of ["calls"]) {
+    const host = document.getElementById("group-" + g);
+    host.innerHTML = CALLS.filter(c => c.group === g).map(c => {
+      const opts = [...c.options, MORE].map(o => `
+        <label class="opt" data-call="${c.id}" data-v="${o.v}">
+          <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${o.v}" value="${o.v}">
+          <span>${esc(o.label)}${o.rec ? '<span class="rec">Recommended</span>' : ""}${o.note ? `<small>${esc(o.note)}</small>` : ""}</span>
+        </label>`).join("");
+      return `
+      <article class="card" id="${c.id}">
+        <header><h3>${esc(c.title)}</h3><span class="ids">${esc(c.ids)}</span></header>
+        <div class="row"><b>Your words</b><div>${esc(c.words)}</div></div>
+        <div class="row"><b>Now</b><div>${esc(c.now)}</div></div>
+        <div class="row"><b>Example</b><div>${esc(c.example)}</div></div>
+        <div class="row"><b>Wrong guess</b><div>${esc(c.cost)}</div></div>
+        <div class="answer">
+          ${opts}
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`;
+    }).join("");
+  }
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 700);
+  }));
+}
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const answered = CALLS.filter(c => state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${answered} of ${CALLS.length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (!el) return;
+  el.textContent = text; el.className = "saved" + (cls ? " " + cls : "");
+}
+
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+
+render();
+CALLS.forEach(c => paint(c.id));
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try {
+    db = await window.claude?.use?.("db");
+  } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      const v = d.data();
+      const id = d.id;
+      if (!CALLS.some(c => c.id === id)) continue;
+      state[id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(id);
+    }
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
+
