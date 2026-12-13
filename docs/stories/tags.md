@@ -261,9 +261,12 @@ Where: the tag dialog and the Tags page's "Show archived" (phone and PC)
 - **TAGS-08.6** (sync) The archive syncs, and a transaction saved offline on another device with a category archived meanwhile keeps that category, with no conflict.
   Example: the laptop archives "Baby food"; the phone, offline, files a purchase under it; after both sync, the purchase is still in "Baby food", which stays archived.
   Source: TASKS Done "Archive" (a sync test of a transaction recorded offline with an archived category).
-- **TAGS-08.7** (data) Looking a tag up by name prefers a main-name match to an other-name match, and then an active tag to an archived one; so an archived tag whose main name matches still beats an active tag that has the name only as an other name. The first half is ruled; the second half is a call the record leaves for Pavel.
+- **TAGS-08.7** (data) [retired 2026-12-13: replaced by TAGS-08.8; Pavel ruled that the active tag wins] Looking a tag up by name prefers a main-name match to an other-name match, and then an active tag to an archived one; so an archived tag whose main name matches still beats an active tag that has the name only as an other name. The first half is ruled; the second half is a call the record leaves for Pavel.
   Example: the archived merchant "Edeka" and an active merchant with the other name "Edeka": typing "Edeka" on an account finds the archived Edeka. With two tags of the same main name, the active one wins.
   Source: tags-page-design §6a (my call); budgets-step1-plan "Calls made" 59 (the second half left for Pavel's call).
+- **TAGS-08.8** (data) Looking a tag up by name prefers an active tag to an archived one, whatever the match; among active tags a main-name match comes before an other-name match, and likewise among archived ones. An archived tag is found only when no active tag has the name.
+  Example: the archived merchant "Edeka" and an active merchant with the other name "Edeka": typing "Edeka" on an account finds the active one. With only the archived Edeka left, it is found.
+  Source: MTKR-117 (Pavel, 2026-12-13: "makes sense for the active tag to win. Archived entries shouldn't be shown on UI everywhere in general, only in the archive.").
 
 ## TAGS-09 Mark a category as income
 The user marks Salary as an income category, so that money coming in under it is earnings and never rolls a spending budget back like a refund ("income and refund are different things", Pavel, 2026-11-11).
@@ -454,7 +457,6 @@ Where: the Tags page (phone and PC)
 - Suggesting a journey when far from home, and automatic new journeys: declined ("13 — no automatic new journeys"); offering to join an ongoing one, once, was decided and belongs to TXN. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 13).
 - Merchant logos fetched from the web: "not a priority: picking the right logo needs complex rules, a picker UI or an LLM search, and small shops are hard to find online"; logos are uploads (TAGS-04). Source: ideas decisions (Pavel, 2026-10-28, group 3: "7").
 - A merge keeping the target's own income flag, and a lifted child losing an inherited flag: calls made while building and left for Pavel's call, standing as made (TAGS-06.12, TAGS-09.5). Source: budgets-step1-plan "Calls made" 75, 76; TASKS To Do "Budgets (next)".
-- An archived tag's main name beating an active tag's other name in a lookup by name: the second half of a call, left for Pavel's call, standing as made (TAGS-08.7). Source: budgets-step1-plan "Calls made" 59.
 - Whether the same SVG uploaded in two different browsers may make two rows: named as a limit, no decision (TAGS-04.11). Source: icons-design "As built (step 2)" (Not done / limits).
 - A true offline run of the Emoji tab was not shown by a browser: the offline behaviour is shown by the precache list. Source: icons-design "As built (step 2)" (Not done / limits).
 - Whether an import rule that matches a name blocks removing that name: named as depending on import rules, now built, with no decision (TAGS-05.7). Source: tags-page-design §4 (What counts as a use).

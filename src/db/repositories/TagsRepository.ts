@@ -148,20 +148,20 @@ function namesOf(tag: Pick<Tag, 'name' | 'synonyms'>): string[] {
 }
 
 /**
- * The tags called `key` (case-folded): main names first, then synonyms; within
- * each, active tags before archived ones, each in the given order.
+ * The tags called `key` (case-folded): active tags before archived ones; within
+ * each, main names before synonyms, each in the given order.
  */
 function byName(tags: readonly Tag[], key: string): Tag[] {
-  const activeFirst = (list: Tag[]) => [
-    ...list.filter((t) => t.archived_at_utc === null),
-    ...list.filter((t) => t.archived_at_utc !== null),
-  ]
   const named = tags.filter((t) => foldCase(t.name) === key)
+  const synonymed = tags.filter(
+    (t) => !named.includes(t) && t.synonyms.some((s) => foldCase(s) === key),
+  )
+  const active = (t: Tag) => t.archived_at_utc === null
   return [
-    ...activeFirst(named),
-    ...activeFirst(
-      tags.filter((t) => !named.includes(t) && t.synonyms.some((s) => foldCase(s) === key)),
-    ),
+    ...named.filter(active),
+    ...synonymed.filter(active),
+    ...named.filter((t) => !active(t)),
+    ...synonymed.filter((t) => !active(t)),
   ]
 }
 
@@ -583,10 +583,10 @@ export class TagsRepository {
   /**
    * The live tag of `kind` called `name`, by its name or a synonym, ignoring
    * case. `parentId`: null = at the top level; undefined = under any parent.
-   * Among several matches (sync duplicates, or other parents) a main name
-   * beats a synonym, then an active tag beats an archived one ("keep
-   * history" leaves an archived tag beside its copy, budgets design §7.2),
-   * then the oldest tag wins.
+   * Among several matches (sync duplicates, or other parents) the order is:
+   * an active main name, an active synonym, an archived main name, an
+   * archived synonym ("keep history" leaves an archived tag beside its copy,
+   * budgets design §7.2), then the oldest tag wins.
    *
    * When no live tag matches, the merged tags of `kind` (under `parentId`)
    * are matched the same way, and the answer is the live tag at the end of
