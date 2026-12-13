@@ -610,6 +610,30 @@ describe('SettingsView', () => {
     expect(remote.requests.filter((r) => !r.startsWith('GET '))).toEqual([])
   })
 
+  it('SYNC-03.10 Sync now to a GitHub repository with data files but no metadata.json names the missing file and the way out, and writes nothing', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const remote = new FakeGitHubRemote({ empty: true })
+    // Another device's files, with metadata.json deleted on GitHub.
+    remote.injectForeignCommit([
+      { path: 'README.md', content: '# budget-data\n' },
+      { path: 'data/tags-0001.csv', content: 'id,kind,name\n' },
+    ])
+    const head = remote.headSha()
+    githubBackend = new GitHubCsvBackend(
+      remote.transport({ repo: 'me/data', branch: 'main', token: 't', path: '' }),
+    )
+    wrapper = mountSettings()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toMatch(
+      /Sync failed at .+: The GitHub repository holds data files \(data\/\*\.csv\) but no metadata\.json, so the app can neither merge them nor write over them\. Restore metadata\.json from the repository's history on GitHub, or point Settings → GitHub at another branch or a new repository with a README, then sync again\./,
+    )
+    expect(remote.requests.filter((r) => !r.startsWith('GET '))).toEqual([])
+    expect(remote.headSha()).toBe(head)
+  })
+
   it('SYNC-03.3 TZ-16.5 a sync that found both sides equal and uploaded a seed says so', async () => {
     vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
     vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()

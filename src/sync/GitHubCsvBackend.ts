@@ -50,6 +50,45 @@ function csvFilePath(table: string, index: number): string {
   return `data/${table}-${String(index).padStart(4, '0')}.csv`
 }
 
+/** Any CSV file directly in data/: the numbered ones this app writes, an old-layout data/<table>.csv, … */
+const DATA_CSV = /^data\/[^/]+\.csv$/
+
+/**
+ * The branch holds data files (data/*.csv) but no metadata.json, the record of
+ * which app version wrote them: someone deleted or lost that one file on
+ * GitHub (MTKR-298). Such a remote is not empty, so it gets no first upload,
+ * which would write this device's files over the remote's without a merge.
+ *
+ * Claude's call, 2026-12-13: refuse rather than merge it as a remote of a
+ * guessed schema version (SYNC-03.10), since a guess cannot be proven to lose
+ * nothing:
+ *  - metadata.json alone carries `migrationVersion`, so a remote written by a
+ *    newer app could not be stopped (SYNC-09.3): it would be read at this
+ *    app's version and uploaded back at it, its newer changes lost;
+ *  - the tables and CSV headers do not tell versions apart, as a migration
+ *    may leave the synced tables' shape as it was, and migrations are still
+ *    edited in place while the app is in development;
+ *  - a remote that lost one file may have lost others, and a table's last
+ *    numbered file gone leaves no gap to notice.
+ * The message, shown as the sync's error, names the missing file and the ways out.
+ */
+export class GitHubMissingMetadataError extends Error {
+  constructor() {
+    super(
+      "The GitHub repository holds data files (data/*.csv) but no metadata.json, so the app can neither merge them nor write over them. Restore metadata.json from the repository's history on GitHub, or point Settings → GitHub at another branch or a new repository with a README, then sync again.",
+    )
+    this.name = 'GitHubMissingMetadataError'
+  }
+}
+
+/** Throws GitHubMissingMetadataError when `files` (path → blob SHA) hold data files but no metadata.json. */
+function refuseDataWithoutMetadata(files: ReadonlyMap<string, string>): void {
+  if (files.has(METADATA_PATH)) return
+  for (const path of files.keys()) {
+    if (DATA_CSV.test(path)) throw new GitHubMissingMetadataError()
+  }
+}
+
 /**
  * GitHub-backed SyncBackend. Encodes the database as numbered CSV files
  * (data/<table>-NNNN.csv, at most ROWS_PER_CSV_FILE rows each) under data/,
@@ -65,6 +104,9 @@ function csvFilePath(table: string, index: number): string {
  *    CAS handle for the next tryUpload(). It lives on this instance only, so
  *    a fresh GitHubCsvBackend must call getMetadata() before downloadDatabase()
  *    or its first non-null tryUpload — verified by test.
+ *  - getMetadata() returns null only for a branch without data files: one
+ *    with data/*.csv but no metadata.json throws GitHubMissingMetadataError,
+ *    and tryUpload refuses it too (SYNC-03.10).
  *  - downloadDatabase() returns a fresh in-memory Database with migrations
  *    applied to metadata.migrationVersion, then CSVs imported via the
  *    bulk json_each path. A table that schema version lacks needs no files.
@@ -109,6 +151,8 @@ export class GitHubCsvBackend implements SyncBackend {
     // repository whose only commit is the README the user made on GitHub gets the
     // first upload on top of it, the README kept (SYNC-01.16).
     this.snapshot = { headSha, treeSha, files }
+    // Data files without metadata.json are not an empty remote: the sync stops (SYNC-03.10).
+    refuseDataWithoutMetadata(files)
     const metadataSha = files.get(METADATA_PATH)
     if (metadataSha === undefined) return null
     const text = await this.transport.getBlob(metadataSha)
@@ -200,6 +244,9 @@ export class GitHubCsvBackend implements SyncBackend {
     // or the remote was wiped in the meantime — in either case we treat
     // this as a CAS miss rather than blowing up.
     if (expected !== null && this.snapshot === null) return false
+    // Never over data files that came without metadata.json, even after the
+    // refusal of getMetadata was not heeded (SYNC-03.10).
+    if (this.snapshot !== null) refuseDataWithoutMetadata(this.snapshot.files)
 
     const csvs = await exportAllTables(localDb, this.options.rowsPerFileForTest)
     // Only files whose content differs from the snapshot's are sent; the rest

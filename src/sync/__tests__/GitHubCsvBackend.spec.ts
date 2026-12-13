@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { Database } from '../../db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
-import { GitHubCsvBackend } from '../GitHubCsvBackend'
+import { GitHubCsvBackend, GitHubMissingMetadataError } from '../GitHubCsvBackend'
 import { exportTableToCsvFiles } from '../csvCodec'
 import { seedTags } from './helpers'
 import { FakeGitHubRemote } from './fakes'
@@ -891,6 +891,117 @@ describe('GitHubCsvBackend', () => {
     expect(await new SyncedSettingsRepository(downloaded).get(HOME_ZONE)).toEqual({
       value: 'Europe/Berlin',
       seeded: true,
+    })
+  })
+
+  describe('SYNC-03.10 a repository that holds data files but no metadata.json', () => {
+    const cfg = { repo: 'me/mt', branch: 'main', token: 't', path: '' }
+    const MISSING_METADATA =
+      "The GitHub repository holds data files (data/*.csv) but no metadata.json, so the app can neither merge them nor write over them. Restore metadata.json from the repository's history on GitHub, or point Settings → GitHub at another branch or a new repository with a README, then sync again."
+
+    /** A device's database holding one place named `place`. */
+    async function deviceWith(place: string): Promise<Database> {
+      const db = await migratedDb()
+      dbs.push(db)
+      await db.run(
+        `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+         VALUES (?, 'location', ?, '[]', ?, ?, ?)`,
+        [newId(), place, CUTOFF, CUTOFF, CUTOFF],
+      )
+      return db
+    }
+
+    /** The phone's first upload on top of a README, then metadata.json deleted on GitHub: its data/ files stay. */
+    async function remoteWithoutMetadata(): Promise<FakeGitHubRemote> {
+      const remote = new FakeGitHubRemote({ empty: true })
+      remote.injectForeignCommit([{ path: 'README.md', content: '# budget-data\n' }])
+      const phone = await deviceWith('Phone place')
+      const phoneBackend = new GitHubCsvBackend(remote.transport(cfg))
+      await phoneBackend.getMetadata()
+      const hash = await phoneBackend.hashDatabase(phone)
+      expect(await phoneBackend.tryUpload(phone, META({ device: 'Phone', hash }), null)).toBe(true)
+      remote.removePath('metadata.json')
+      expect(remote.blobAt('data/tags-0001.csv')).toContain('Phone place')
+      return remote
+    }
+
+    /** What `remote` was asked since `from` that is not a read. */
+    const writesSince = (remote: FakeGitHubRemote, from: number) =>
+      remote.requests.slice(from).filter((r) => !r.startsWith('GET '))
+
+    it('SYNC-03.10 Sync now stops with the way out, and neither merges nor writes over the remote', async () => {
+      const remote = await remoteWithoutMetadata()
+      const head = remote.headSha()
+      const phoneFiles = SYNC_TABLES.map((t) => remote.blobAt(`data/${t.name}-0001.csv`))
+      const from = remote.requests.length
+      const laptop = await deviceWith('Laptop place')
+      const before = (await readSyncedRows(laptop)).databaseHash
+      const saved: RemoteState[] = []
+      let seeds = 0
+      const deps: SyncDeps = {
+        backend: new GitHubCsvBackend(remote.transport(cfg)),
+        deviceName: 'Office laptop',
+        now: () => new Date(LATER),
+        migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+        loadLastKnown: () => saved[saved.length - 1] ?? null,
+        saveLastKnown: (state) => {
+          saved.push(state)
+        },
+        seedSettings: async () => {
+          seeds++
+          return false
+        },
+        sleep: async () => {},
+      }
+
+      const err: unknown = await runSync(laptop, deps).catch((e: unknown) => e)
+
+      // Nothing was sent: the phone's files are on GitHub as they were, metadata.json still missing.
+      expect(writesSince(remote, from)).toEqual([])
+      expect(remote.headSha()).toBe(head)
+      expect(SYNC_TABLES.map((t) => remote.blobAt(`data/${t.name}-0001.csv`))).toEqual(phoneFiles)
+      expect(remote.blobAt('data/tags-0001.csv')).toContain('Phone place')
+      expect(remote.blobAt('data/tags-0001.csv')).not.toContain('Laptop place')
+      expect(remote.blobAt('metadata.json')).toBeNull()
+      // The sync failed with the way out, shown as Settings' sync error.
+      expect(err).toBeInstanceOf(GitHubMissingMetadataError)
+      expect((err as Error).message).toBe(MISSING_METADATA)
+      // Nothing written on the laptop either: no seed, nothing recorded as agreed, its rows as they were.
+      expect(seeds).toBe(0)
+      expect(saved).toEqual([])
+      expect(await readSyncBaseInfo(laptop)).toBeNull()
+      expect((await readSyncedRows(laptop)).databaseHash).toBe(before)
+    })
+
+    it('SYNC-03.10 an upload after that refusal writes nothing either', async () => {
+      const remote = await remoteWithoutMetadata()
+      const head = remote.headSha()
+      const from = remote.requests.length
+      const laptop = await deviceWith('Laptop place')
+      const backend = new GitHubCsvBackend(remote.transport(cfg))
+
+      await expect(backend.getMetadata()).rejects.toThrow(MISSING_METADATA)
+      const hash = await backend.hashDatabase(laptop)
+      await expect(
+        backend.tryUpload(laptop, META({ device: 'Office laptop', hash }), null),
+      ).rejects.toThrow(MISSING_METADATA)
+
+      expect(writesSince(remote, from)).toEqual([])
+      expect(remote.headSha()).toBe(head)
+      expect(remote.blobAt('data/tags-0001.csv')).toContain('Phone place')
+    })
+
+    it('SYNC-03.10 any CSV file in data/ counts, an old-layout data/<table>.csv too', async () => {
+      const remote = new FakeGitHubRemote({ empty: true })
+      remote.injectForeignCommit([
+        { path: 'README.md', content: '# budget-data\n' },
+        { path: 'data/tags.csv', content: 'id,kind,name\n' },
+      ])
+      const from = remote.requests.length
+      const backend = new GitHubCsvBackend(remote.transport(cfg))
+
+      await expect(backend.getMetadata()).rejects.toThrow(MISSING_METADATA)
+      expect(writesSince(remote, from)).toEqual([])
     })
   })
 })
