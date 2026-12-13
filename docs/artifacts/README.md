@@ -12,6 +12,7 @@ New artifacts follow the same layout: `docs/artifacts/<date>-<slug>/`. The page 
 
 | Date | Title | Folder | Original | What it is | Referenced in |
 |---|---|---|---|---|---|
+| 2026-12-13 | Ticket Batch Calls | [2026-12-13-ticket-batch-calls](2026-12-13-ticket-batch-calls/index.html) | https://claude.ai/artifact/B9nLNNW251ZYwyFLYbzQDE | Five calls the Ready For Claude batch of 13 Dec 2026 needs (MTKR-123, 183, 276, 245+246, 120); no answers saved yet. | none |
 | 2026-12-13 | Transaction Entry Review | [2026-12-13-transaction-entry-review](2026-12-13-transaction-entry-review/index.html) | https://claude.ai/artifact/QLJp5CbRzVxvC9Uc9M4yw3 | UX review of adding a transaction (MTKR-278): 4 proposals with verdict boxes (all answered, saved in `db/`), 14 fixes merged and a short "What came of your answers" section. Refreshed on 2026-12-13 after the merges. | MTKR-279 (by name, no link) |
 | 2026-12-11 | Home zone and the import | [2026-12-11-home-zone-and-import](2026-12-11-home-zone-and-import/index.html) | https://claude.ai/artifact/BZST5T5AvuaU5BuyeEZhtx | One call: may the import take a zone from a single matching line after a home-zone change (TZ-16). | none |
 | 2026-12-11 | Early salary entered late | [2026-12-11-early-salary-entered-late](2026-12-11-early-salary-entered-late/index.html) | https://claude.ai/artifact/QJ2E84niMCU2EUcvDQppEq | One call blocking the early-salary work (PERIOD-13.5); no answer saved yet. | none |
