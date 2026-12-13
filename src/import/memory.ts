@@ -194,7 +194,7 @@ interface Scored {
 }
 
 /** The account-side amount of the example's transaction on the example line's account, signed. */
-function legOf(example: ImportExample): MoneyAmount | null {
+export function legOf(example: ImportExample): MoneyAmount | null {
   const t = example.transaction
   const account = example.line.account_id
   if (t.account_id__from === account) return { ...t.amount__from, value: -t.amount__from.value }
@@ -202,14 +202,31 @@ function legOf(example: ImportExample): MoneyAmount | null {
   return null
 }
 
-function score(line: MemoryLine, example: ImportExample, t: Tolerances['memory']): number {
+/** What makes two lines alike (design §10): the account-side amount (signed; null when unknown), the account, the source, the kind. */
+export interface AlikeLine {
+  amount: MoneyAmount | null
+  account_id: ShortId
+  source: string
+  kind: string
+}
+
+/**
+ * How alike `other` is to `line` (MATCH-14.2): exactly the same amount, the same account, source,
+ * line type and direction, and an amount within `nearPercent` %, each with its weight. The memory
+ * weighs earlier lines by it, and the review the choices of the same text (MATCH-14.14).
+ */
+export function alikeness(
+  line: AlikeLine & { amount: MoneyAmount },
+  other: AlikeLine,
+  t: Tolerances['memory'],
+): number {
   let s = 0
   const w = t.alike
-  const leg = legOf(example)
+  const leg = other.amount
   if (leg && sameAmount(leg, line.amount)) s += w.amount
-  if (example.line.account_id === line.account_id) s += w.account
-  if (example.line.source === line.source) s += w.source
-  if (example.line.kind === line.kind) s += w.kind
+  if (other.account_id === line.account_id) s += w.account
+  if (other.source === line.source) s += w.source
+  if (other.kind === line.kind) s += w.kind
   if (leg && sign(leg) === sign(line.amount)) s += w.sign
   if (
     leg &&
@@ -219,6 +236,11 @@ function score(line: MemoryLine, example: ImportExample, t: Tolerances['memory']
   )
     s += w.near
   return s
+}
+
+function score(line: MemoryLine, example: ImportExample, t: Tolerances['memory']): number {
+  const { account_id, source, kind } = example.line
+  return alikeness(line, { amount: legOf(example), account_id, source, kind }, t)
 }
 
 /**
@@ -308,7 +330,7 @@ function decide<T extends string | null>(
 }
 
 /** The category of a transaction as the examples count it: its biggest part on the line's account side. */
-function mainCategory(t: Transaction): ShortId | null {
+export function mainCategory(t: Transaction): ShortId | null {
   let best: { id: ShortId; size: number } | null = null
   for (const part of t.categories) {
     const size = Math.abs(part.amount__from.value / 10 ** part.amount__from.scale)

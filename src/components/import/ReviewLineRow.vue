@@ -71,10 +71,15 @@ const own = computed(() => props.staged.get(props.line.ref) ?? null)
 const lineCurrency = computed(() => own.value?.line.currency ?? null)
 /** The bank's text of the line, as the statement gives it. */
 const bankText = computed(() => own.value?.line.text ?? '')
-/** Pavel kept an edit the review uses for this line: made for exactly its lines (`keptEditFor`). */
-const edited = computed(
-  () => keptEditFor(own.value?.choice ?? null, props.line.ref, props.line.refs) !== undefined,
-)
+/**
+ * Pavel kept an edit the review uses for this line: made for exactly its lines (`keptEditFor`),
+ * and not one that keeps following another line's choice (`KeptEdit.follows`, MATCH-14.17),
+ * whose followed fields are still guesses.
+ */
+const edited = computed(() => {
+  const edit = keptEditFor(own.value?.choice ?? null, props.line.ref, props.line.refs)
+  return edit !== undefined && edit.follows === undefined
+})
 const combined = computed(
   () => own.value?.choice?.combine !== undefined && props.line.refs.length > 1,
 )
@@ -111,7 +116,12 @@ const guessed = computed(() => {
   return rowGuesses(props.line, d, {
     edited: edited.value,
     tagsById,
-    words: (s) => guessWords(s, tagsById, { text: bankText.value, rule }),
+    words: (s) =>
+      guessWords(s, tagsById, {
+        text: bankText.value,
+        rule,
+        day: (day) => formatShortDate(day, props.support.today),
+      }),
   })
 })
 

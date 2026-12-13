@@ -14,6 +14,8 @@ import { dialogLineOf } from '@/components/import/dialogLine'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { asShortId } from '@/db/shortId'
 import { localMoment } from '@/db/LocalMoment'
+import { formatShortDate } from '@/format/date'
+import { todayLocal } from '@/money/dates'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -46,8 +48,6 @@ describe('dialogLineOf', () => {
       ref: m.refs.lidl,
       textLabel: 'Lidl',
       accountLabel: 'Revolut EUR',
-      // The other Lidl line of the month: Apply to others would reach it.
-      sameText: 1,
       newMerchant: 'Lidl',
       newTags: [],
     })
@@ -96,7 +96,7 @@ describe('dialogLineOf', () => {
   it('prefers the edit kept for the line to its preview', async () => {
     const m = await h.month()
     const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.household)
-    await h.store.keep(m.refs.lidl, edit, { applyToOthers: false, always: false })
+    await h.store.keep(m.refs.lidl, edit, { always: false })
     const line = dialogLineOf(m.refs.lidl)!
     expect(line.input).toEqual(edit.input)
     expect(line.input.categories[0]!.category_id).toBe(h.ids.household)
@@ -183,16 +183,30 @@ describe('dialogLineOf', () => {
     expect(dialogLineOf('gone:0')).toBeNull()
   })
 
-  it('counts the other lines Apply to others reaches, as the copy reaches them', async () => {
-    const m = await h.month()
-    const line = dialogLineOf(m.refs.lidl)!
-    expect(line.sameText).toBe(h.store.applyToOthersCount(m.refs.lidl))
-    const before = h.store.staged.filter((l) => l.choice?.edit !== undefined).length
-    const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.household)
-    await h.store.keep(m.refs.lidl, edit, { applyToOthers: true, always: false })
-    const copied = h.store.staged.filter((l) => l.choice?.edit !== undefined).length - before
-    // The line's own edit, plus one copy for each line counted.
-    expect(copied - 1).toBe(line.sameText)
+  it('MATCH-14.15 a category followed from a choice names that line in its hint, and comes with the tag the choice makes', async () => {
+    const file = await h.drop(
+      csv(
+        cardPayment('Kiosk', '2026-11-03 12:00:00', '-3.00'),
+        cardPayment('Kiosk', '2026-11-04 12:00:00', '-4.00'),
+      ),
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [first, second] = [`${file.id}:0`, `${file.id}:1`]
+    const snacks = asShortId('catSnacks001')
+    const newTags = [{ id: snacks, input: { kind: 'category' as const, name: 'Snacks' } }]
+    await h.store.keep(
+      first,
+      { ...h.editOf(h.lineOf(first), snacks), newTags },
+      { always: false },
+    )
+    const line = dialogLineOf(second)!
+    expect(line.hints.category).toEqual({
+      text: `from your choice on the “Kiosk” line of ${formatShortDate('2026-11-03', todayLocal())}`,
+      guessed: true,
+      value: snacks,
+    })
+    // The category the choice makes is the dialog's to name and keep with this line's edit too.
+    expect(line.newTags).toEqual(newTags)
   })
 
   it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {

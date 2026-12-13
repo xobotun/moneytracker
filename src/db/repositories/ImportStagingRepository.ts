@@ -404,6 +404,18 @@ export function joinCommits(earlier: LastCommit, later: LastCommit): LastCommit 
  * `last_commit#<n>` (n from 2). Beside each part, its summary (`LastCommitSummary`, small: ids,
  * stamp, flag) under `last_commit~<n>` (n from 1), which is what offering Undo reads.
  */
+/**
+ * Ends the review's `kept_lines` (MATCH-14.12) once staging holds no line, whatever took the last
+ * one out (Remove file, an Import's staging step; `clear` takes it with the other values), in the
+ * same transaction `tx`: a later file's lines never follow a line of a review that is over.
+ */
+async function forgetKeptWhenEmptyIn(tx: SqlExecutor): Promise<void> {
+  await tx.run(
+    `DELETE FROM import_staged_values
+     WHERE key = 'kept_lines' AND NOT EXISTS (SELECT 1 FROM import_staged_lines)`,
+  )
+}
+
 const RECORD_KEYS = `(key = 'last_commit' OR key GLOB 'last_commit[#~]*')`
 const PART_KEYS = `(key = 'last_commit' OR key GLOB 'last_commit#*')`
 const SUMMARY_KEYS = `(key GLOB 'last_commit~*')`
@@ -671,6 +683,7 @@ export class ImportStagingRepository {
         )
       }
       await tx.run('DELETE FROM import_staged_lines WHERE file_id = ?', [id])
+      await forgetKeptWhenEmptyIn(tx)
       await tx.run('DELETE FROM import_staged_contents WHERE file_id = ?', [id])
       await tx.run('UPDATE import_staged_files SET linked_to = NULL WHERE linked_to = ?', [id])
       await tx.run('DELETE FROM import_staged_files WHERE id = ?', [id])
@@ -878,6 +891,7 @@ export class ImportStagingRepository {
       [list],
     )
     await tx.run(`DELETE FROM import_staged_lines WHERE ${IN_LIST('ref')}`, [list])
+    await forgetKeptWhenEmptyIn(tx)
     return rows.map(rowToStagedLine)
   }
 

@@ -328,7 +328,7 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     await h.store.keep(
       pending,
       { ...edit, newTags: [{ id: merchant, input: { kind: 'merchant', name: 'Corner Lidl' } }] },
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     // The export of five days later has the payment completed, 6 cents less.
     const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
@@ -384,7 +384,7 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     await h.store.keep(
       pending,
       h.editOf(h.lineOf(pending), h.ids.household, { description__user: 'mine' }),
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     const second = await dropAnswered(csv(lidl('-12.34', { Balance: '100.00' })), 'completed.csv')
     const done = `${second.id}:0`
@@ -415,7 +415,7 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     await h.store.keep(
       ref,
       h.editOf(h.lineOf(ref), h.ids.household, { description__user: 'mine' }),
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     // A later export has the same line: the copy merges into it, which keeps its edit (STAGE-06.8).
     const second = await dropAnswered(
@@ -472,7 +472,6 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     setActivePinia(h.pinia)
     const shownInB = b.review!.lines.find((l) => l.ref === ref)!
     await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
-      applyToOthers: false,
       always: false,
     })
 
@@ -505,7 +504,7 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     await h.store.keep(
       pending,
       h.editOf(h.lineOf(pending), h.ids.household, { description__user: 'mine' }),
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     return { first, pending }
   }
@@ -592,7 +591,7 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     await h.store.keep(
       pending,
       { input: { ...input, description__user: 'mine' }, newTags: [] },
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     expect(h.lineOf(pending)).toMatchObject({ group: 'waits', reason: 'pending_edited' })
     const again = await dropAnswered(
@@ -648,7 +647,7 @@ describe('a kept edit when another line becomes the shown one (STAGE-06.9)', () 
     await h.store.keep(
       ref,
       { input: { ...input, description__user: 'mine' }, newTags: [] },
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     await h.store.removeFile(again.id)
     expect(h.lineOf(copy)).toMatchObject({
@@ -848,7 +847,6 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     setActivePinia(h.pinia)
     const shownInB = b.review!.lines.find((l) => l.ref === ref)!
     await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
-      applyToOthers: false,
       always: false,
     })
 
@@ -888,7 +886,6 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     setActivePinia(h.pinia)
     const shownInB = b.review!.lines.find((l) => l.ref === ref)!
     await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
-      applyToOthers: false,
       always: false,
     })
 
@@ -929,7 +926,6 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     setActivePinia(h.pinia)
     const shownInB = b.review!.lines.find((l) => l.ref === ref)!
     await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
-      applyToOthers: false,
       always: false,
     })
     h.tick()
@@ -984,7 +980,6 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     setActivePinia(h.pinia)
     const shownInB = b.review!.lines.find((l) => l.ref === ref)!
     await b.keep(ref, h.editOf(shownInB, h.ids.household, { description__user: 'mine' }), {
-      applyToOthers: false,
       always: false,
     })
 
@@ -1058,7 +1053,7 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     expect(h.store.lastFailure).not.toBeNull()
     expect(await held.staging!.value('failed_import')).not.toBeNull()
     const line = h.store.review!.lines[0]!
-    await h.store.saveNow(line.ref, null, { applyToOthers: false, always: false })
+    await h.store.saveNow(line.ref, null, { always: false })
     expect(h.store.lastFailure).toBeNull()
     expect(await held.staging!.value('failed_import')).toBeNull()
   })

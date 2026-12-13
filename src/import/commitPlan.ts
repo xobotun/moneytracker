@@ -439,6 +439,11 @@ export function planCommit(
       },
     }
   }
+  // A tag another line's kept edit makes: a line following that choice names it (MATCH-14.12), and
+  // goes in with it though the line that made it is not in this Import. Only the tags a unit's
+  // writes name are made, so the pool holding more makes nothing more.
+  for (const l of snapshot.lines)
+    for (const t of l.choice?.edit?.newTags ?? []) if (!tagPool.has(t.id)) tagPool.set(t.id, keptTag(t))
   const newTagsOf = (l: ReviewLine, writes: readonly BulkWrite[]): NewTagInput[] => {
     const pool = new Map(tagPool)
     for (const r of l.refs)

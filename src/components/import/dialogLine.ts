@@ -1,10 +1,12 @@
 // The transaction dialog's view of a line of the import's review (page plan, Task P6): the line's
-// kept edit, else its preview, with what each field was guessed from, the bank's raw line, how
-// many other lines share its text and the merchant its text names.
+// kept edit, else its preview, with what each field was guessed from, the bank's raw line and the
+// merchant its text names.
 import type { ShortId } from '@/db/shortId'
 import { deviceZone } from '@/db/SyncedSettingKey'
+import { formatShortDate } from '@/format/date'
 import { zoneName } from '@/format/zoneName'
-import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import { todayLocal } from '@/money/dates'
+import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { keptEditFor } from '@/import/keptEdit'
 import { CATEGORY_MISSING } from '@/import/review'
 import type { GuessSource, ReviewLine } from '@/import/types'
@@ -40,6 +42,8 @@ function sourceWords(source: GuessSource, text: string, ruleText: (id: string) =
       return 'the statement'
     case 'transfer_category':
       return 'your answer for moves between your own accounts'
+    case 'staged_choice':
+      return `from your choice on the “${text}” line of ${formatShortDate(source.day, todayLocal())}`
   }
 }
 
@@ -136,7 +140,15 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     ...(input.merchant_id ? [input.merchant_id] : []),
   ])
   const stagedTags = store.newTags.filter((t) => used.has(t.id)).map((t) => ({ ...t }))
-  const newTags = edit?.newTags ?? []
+  // A line with no edit of its own may follow another line's choice (MATCH-14.12), which can name
+  // a tag that choice makes: the dialog names it, and keeps it with this line's edit too.
+  const followed = new Map<string, NewTagInput>()
+  if (edit === undefined) {
+    for (const l of staged)
+      for (const t of l.choice?.edit?.newTags ?? [])
+        if (used.has(t.id) && !followed.has(t.id)) followed.set(t.id, t)
+  }
+  const newTags = edit?.newTags ?? [...followed.values()]
   // The review's "To sort" (staged, or live once an Import made it) stands in for a category only
   // while the review says the line lacks one: a live "To sort" Pavel picked is his answer.
   const lacksCategory = line.missing.some((m) => CATEGORY_MISSING.has(m))
@@ -163,9 +175,6 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     })
     .join('\n')
 
-  // How many other lines Apply to others reaches (what the store's copy would give them).
-  const sameText = store.applyToOthersCount(line.ref)
-
   return {
     ref: line.ref,
     input,
@@ -175,8 +184,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     hints,
     raw,
     crop,
-    sameText,
-    applyToOthersCount: (kept) => store.applyToOthersCount(line.ref, kept),
+    followers: (kept) => store.followersOf(line.ref, kept),
     textLabel: text,
     accountLabel:
       line.account_id === null

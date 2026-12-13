@@ -67,7 +67,7 @@ async function secondTab(): Promise<Store> {
   return tab
 }
 
-const NO_ALSO = { applyToOthers: false, always: false }
+const NO_ALSO = { always: false }
 
 /** Tab B's transaction dialog opened on the line holding `ref`: its line, as the page gets it. */
 function openInB(ref: string) {
@@ -396,38 +396,6 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
       edit_refs: [m.refs.lidl, m.refs.nahkauf],
       ticked: true,
     })
-  })
-
-  it('Apply to others in a stale tab passes over a line the other tab combined', async () => {
-    // Three Lidl lines no rule knows: each lacks only its category.
-    const file = await h.drop(
-      csv(
-        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '987.66' }),
-        cardPayment('Lidl', '2026-11-04 10:00:00', '-5.00', { Balance: '982.66' }),
-        cardPayment('Lidl', '2026-11-05 10:00:00', '-3.00', { Balance: '979.66' }),
-      ),
-    )
-    h.tick()
-    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
-    const [own, second, third] = [0, 1, 2].map((i) => `${file.id}:${i}`) as [string, string, string]
-    const b = await secondTab()
-    await h.store.combine([second, third])
-
-    // Tab B keeps a category for the first line and applies it to the others it shows apart.
-    const edit = h.editOf(lineIn(b, own), h.ids.household)
-    expect(b.applyToOthersCount(own, edit)).toBe(2)
-    await b.keep(own, edit, { applyToOthers: true, always: false })
-    expect((await stagedChoice(own))?.edit).toEqual(edit)
-    // The combined lines get no copy made for a line alone.
-    expect(await stagedChoice(second)).toEqual({ combine: second })
-    expect(await stagedChoice(third)).toEqual({ combine: second })
-
-    // Tab A imports the group it combined (the first line it was not shown with B's edit waits).
-    h.tick()
-    await h.store.setTicked([own], false)
-    await h.store.importSelected()
-    expect(await rowsOf(800)).toHaveLength(1)
-    expect(await rowsOf(500)).toEqual([])
   })
 })
 

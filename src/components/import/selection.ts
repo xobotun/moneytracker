@@ -157,12 +157,17 @@ const lines = (n: number, text: string | undefined) =>
 /**
  * Where a guess came from, for its hover (design §10): "from 4 earlier Lidl lines",
  * "7 of the last 10 REWE.de lines", "the last 3 Cafe lines in a row", "merchant name Rewe",
- * "rule: "ATM" → Cash EUR". `text` is the line's bank text; `rule` words a rule by its id.
+ * "rule: "ATM" → Cash EUR", "from your choice on the Kiosk line of 2 Mar". `text` is the line's
+ * bank text; `rule` words a rule by its id; `day` a day ('YYYY-MM-DD'; as it is without one).
  */
 export function guessWords(
   source: GuessSource,
   tagsById: ReadonlyMap<ShortId, Tag>,
-  more: { text?: string; rule?: (id: UUID) => string | null } = {},
+  more: {
+    text?: string
+    rule?: (id: UUID) => string | null
+    day?: (day: string) => string
+  } = {},
 ): string {
   const name = (id: ShortId) => {
     const tag = liveTag(id, tagsById)
@@ -197,6 +202,8 @@ export function guessWords(
       return 'the statement'
     case 'transfer_category':
       return 'your answer for moves between your own accounts'
+    case 'staged_choice':
+      return `from your choice on the ${lines(1, more.text)} of ${more.day?.(source.day) ?? source.day}`
   }
 }
 

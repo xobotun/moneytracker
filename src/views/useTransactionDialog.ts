@@ -104,9 +104,8 @@ export interface ImportDialogLine {
   raw: string
   /** The staged PDF and the band of its page the bank's line sits in; null when no line has one. */
   crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null
-  sameText: number
-  /** How many other lines Apply to others reaches with this edit; absent: `sameText`, fixed. */
-  applyToOthersCount?: (edit: KeptEdit) => number
+  /** How many other lines of the text follow this edit once kept (MATCH-14.18); absent: none said. */
+  followers?: (edit: KeptEdit) => number
   textLabel: string
   accountLabel: string
   newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field

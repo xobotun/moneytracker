@@ -35,6 +35,7 @@ import { DEFAULT_TOLERANCES } from './tolerances'
 import { accountSide, feeOf } from './revolutPlan'
 import type {
   KeyedLine,
+  KeptLineChoice,
   LineChoice,
   ParsedLine,
   PartAnswer,
@@ -66,6 +67,11 @@ export interface ReviewSnapshot {
   claimed: ReadonlyMap<ShortId, ReadonlySet<UUID>>
   rules: readonly ImportRule[]
   examples: readonly ImportExample[]
+  /**
+   * The lines this review's Imports took with a choice of Pavel's (staging's `kept_lines`,
+   * MATCH-14.12), found among `examples` by id. Absent: none.
+   */
+  kept?: readonly KeptLineChoice[]
   /** `listForImport` from the files' first day − `transferDays`. */
   transactions: readonly Transaction[]
   /** `listForImport` from the files' first day − `refundDays`: the payments a refund may name. */

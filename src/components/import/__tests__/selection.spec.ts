@@ -106,6 +106,18 @@ describe('guessWords', () => {
       'your answer for moves between your own accounts',
     )
   })
+
+  it('MATCH-14.15 a guess that follows a choice names the line it was made on, by its day', () => {
+    const source: GuessSource = {
+      kind: 'staged_choice',
+      line_id: 'l1' as UUID,
+      day: '2026-03-02',
+    }
+    expect(guessWords(source, byId, { text: 'Kiosk', day: (d) => `day ${d}` })).toBe(
+      'from your choice on the Kiosk line of day 2026-03-02',
+    )
+    expect(guessWords(source, byId)).toBe('from your choice on the line of 2026-03-02')
+  })
 })
 
 describe('confirmText', () => {

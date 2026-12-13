@@ -295,7 +295,6 @@ describe('ImportActionBar', () => {
     await h.store.setTicked([m.refs.yerevan], true)
     h.tick()
     await h.store.saveNow(m.refs.yerevan, h.editOf(h.lineOf(m.refs.yerevan), h.ids.groceries), {
-      applyToOthers: false,
       always: false,
     })
     await settle()

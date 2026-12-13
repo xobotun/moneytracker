@@ -27,7 +27,7 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText, recordedFieldsOf } from './bridges'
-import { choiceFor, keptEditFor } from './keptEdit'
+import { choiceFor, keptEditFor, mainCategoryOf } from './keptEdit'
 import {
   hasTimeOfDay,
   endsWithHold,
@@ -44,7 +44,14 @@ import {
   type MatchLine,
   type MatchResult,
 } from './match'
-import { guessLine, type MemoryContext } from './memory'
+import {
+  alikeness,
+  guessLine,
+  legOf,
+  mainCategory,
+  type AlikeLine,
+  type MemoryContext,
+} from './memory'
 import {
   identifierIn,
   loneLegFor,
@@ -303,6 +310,34 @@ const NO_SOURCE: GuessSource = {
 /** Stands in for the fee category to find out whether a patch puts the fee into a part of its own. */
 const FEE_PROBE = '\u0000fee' as ShortId
 
+// ---------- the choices a text's lines follow ----------
+
+/** A line whose choice the other lines of its text may follow (MATCH-14.12): what it is like, and when. */
+export interface ChoiceAt {
+  ref: string
+  like: AlikeLine
+  at: number
+}
+
+/**
+ * Whether the choice `a` leads `b` for a line like `like` at `at` (MATCH-14.14): the more alike by
+ * MATCH-14.2's weights (`alikeness`), then the nearer in time, then the first by ref.
+ */
+export function leads(
+  like: AlikeLine & { amount: MoneyAmount },
+  at: number,
+  a: ChoiceAt,
+  b: ChoiceAt,
+): boolean {
+  const scoreA = alikeness(like, a.like, DEFAULT_TOLERANCES.memory)
+  const scoreB = alikeness(like, b.like, DEFAULT_TOLERANCES.memory)
+  if (scoreA !== scoreB) return scoreA > scoreB
+  const gapA = Math.abs(a.at - at)
+  const gapB = Math.abs(b.at - at)
+  if (gapA !== gapB) return gapA < gapB
+  return compareText(a.ref, b.ref) < 0
+}
+
 // ---------- the review ----------
 
 /** What became of an open line's pending, lone-leg or matching search. */
@@ -471,6 +506,144 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
     return evidence.get(ref)!
   }
+  // ---- a choice of Pavel's followed by the other lines of its text (MATCH-14.12 to MATCH-14.17) ----
+  interface StagedChoice extends ChoiceAt {
+    category: ShortId | null
+    merchant: ShortId | null
+    source: GuessSource
+  }
+  let choicesByText: Map<string, StagedChoice[]> | null = null
+  /**
+   * The choices of each `text_match`: the staged lines whose kept edit, made for the line alone,
+   * gives a main category (never "To sort", `mainCategoryOf`) or a merchant of Pavel's (not one it
+   * kept as followed, `KeptEdit.follows`), and the lines this review's Imports took with such an
+   * edit (`ReviewSnapshot.kept`), read as their transactions are now. A line shown as another
+   * (`shownAs`), in a "Combine into one" group or ignored, or whose text reads as nothing, gives
+   * none; a deleted tag is none, a merged one its live end. Worked out once per review.
+   */
+  const stagedChoices = (): Map<string, StagedChoice[]> => {
+    if (choicesByText !== null) return choicesByText
+    const byText = new Map<string, StagedChoice[]>()
+    const add = (text: string, c: StagedChoice) => {
+      if (c.category === null && c.merchant === null) return
+      byText.set(text, [...(byText.get(text) ?? []), c])
+    }
+    const skip = new Set<string>(
+      [answers.fee, answers.tax].filter((x): x is ShortId => x !== null),
+    )
+    const toSort = new Set<string>([...toSortIds, ...stagedToSort()])
+    const live = (id: ShortId | null | undefined) => (id ? resolve(id) : null)
+    for (const x of keys.staged) {
+      const k = keys.keyed.get(x.ref)
+      const edit = keptEditFor(x.choice, x.ref, [x.ref])
+      if (k === undefined || edit === undefined || shownAs.has(x.ref) || k.text_match === '')
+        continue
+      if (x.choice?.combine !== undefined || x.choice?.decision?.kind === 'ignore') continue
+      add(k.text_match, {
+        ref: x.ref,
+        like: {
+          amount: accountSide(x.line),
+          account_id: k.account_id,
+          source: x.line.source,
+          kind: x.line.kind,
+        },
+        at: k.line_at.getTime(),
+        category:
+          edit.follows?.category === undefined
+            ? live(mainCategoryOf(edit.input, skip, toSort))
+            : null,
+        merchant: edit.follows?.merchant === undefined ? live(edit.input.merchant_id) : null,
+        source: {
+          kind: 'staged_choice',
+          line_id: k.id,
+          day: x.line.started?.slice(0, 10) ?? x.line.date ?? '',
+        },
+      })
+    }
+    // A line an Import of this review took leads its text until no line is left (MATCH-14.12);
+    // one staged again (its Import undone) leads as a staged line.
+    const stagedIds = new Set<string>([...keys.keyed.values()].map((k) => k.id))
+    const exampleOf = new Map(s.examples.map((e) => [e.line.id as string, e]))
+    for (const kept of s.kept ?? []) {
+      const e = exampleOf.get(kept.line_id)
+      if (e === undefined || stagedIds.has(kept.line_id) || e.line.text_match === '') continue
+      if (e.line.deleted_at_utc !== null || e.transaction.deleted_at_utc !== null) continue
+      const main = kept.category ? live(mainCategory(e.transaction)) : null
+      add(e.line.text_match, {
+        ref: `~${e.line.id}`,
+        like: {
+          amount: legOf(e),
+          account_id: e.line.account_id,
+          source: e.line.source,
+          kind: e.line.kind,
+        },
+        at: e.line.line_at_utc.getTime(),
+        category: main !== null && !toSort.has(main) ? main : null,
+        merchant: kept.merchant ? live(e.transaction.merchant_id) : null,
+        source: {
+          kind: 'staged_choice',
+          line_id: e.line.id,
+          day: wallOf(e.transaction.transaction_at).day,
+        },
+      })
+    }
+    return (choicesByText = byText)
+  }
+  /**
+   * The choice of its text the line `ref` follows for `field` (`leads`: the most alike, then the
+   * nearest in time, then the first by ref); null when none gives it.
+   */
+  const followedChoice = (
+    ref: string,
+    k: KeyedLine,
+    line: ParsedLine,
+    field: 'category' | 'merchant',
+  ): StagedChoice | null => {
+    const all = stagedChoices().get(k.text_match)
+    if (all === undefined) return null
+    const like = {
+      amount: accountSide(line),
+      account_id: k.account_id,
+      source: line.source,
+      kind: line.kind,
+    }
+    let best: StagedChoice | null = null
+    for (const c of all) {
+      if (c.ref === ref || c[field] === null) continue
+      if (best === null || leads(like, k.line_at.getTime(), c, best)) best = c
+    }
+    return best
+  }
+  /**
+   * The memory's guess with what Pavel chose on another line of its text where the memory found
+   * nothing (MATCH-14.12, MATCH-14.13): never over a guess of its own (a rule, the examples, the
+   * payment it refunds, a merchant's default category, a rule giving no merchant), no merchant
+   * where he ticked "Create merchant", and on a line with a kept edit of its own only the fields
+   * the edit kept as followed (`KeptEdit.follows`, MATCH-14.17).
+   */
+  const withStagedChoice = (ref: string, k: KeyedLine, line: ParsedLine, g: Guess): Guess => {
+    const own = choiceOf(ref)
+    const edit = own?.edit
+    const follows = edit?.follows
+    if (edit !== undefined && follows === undefined) return g
+    let out = g
+    if (edit === undefined ? g.category === null : follows!.category !== undefined) {
+      const c = followedChoice(ref, k, line, 'category')
+      out = { ...out, category: c === null ? null : { value: c.category!, source: c.source } }
+    }
+    const mayFollow =
+      edit === undefined
+        ? g.merchant.value === null && g.merchant.source.kind !== 'rule' && !own?.create_merchant
+        : follows!.merchant !== undefined
+    if (mayFollow) {
+      const c = followedChoice(ref, k, line, 'merchant')
+      if (c !== null)
+        out = { ...out, merchant: { value: c.merchant, source: c.source }, new_merchant: null }
+      else if (edit !== undefined) out = { ...out, merchant: { value: null, source: NO_SOURCE } }
+    }
+    return out
+  }
+
   const guesses = new Map<string, Guess>()
   const guessOf = (ref: string): Guess => {
     const known = guesses.get(ref)
@@ -509,6 +682,21 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     guesses.set(ref, guess)
     return guess
   }
+  /**
+   * The guess a line's own transaction is planned by (`planOne`): the memory's, with what Pavel
+   * chose on another line of its text where the memory found nothing (`withStagedChoice`). Only
+   * there: matching, an add's patch onto his row and a pair's category read the memory's alone
+   * (`guessOf`), so a choice on one line never moves another line to a row of his.
+   */
+  const followedGuesses = new Map<string, Guess>()
+  const followedGuessOf = (ref: string): Guess => {
+    const known = followedGuesses.get(ref)
+    if (known) return known
+    const remembered = guessOf(ref)
+    const guess = withStagedChoice(ref, keyOf(ref), lineOf(ref), remembered)
+    followedGuesses.set(ref, guess)
+    return guess
+  }
   const planContext = (guess: Guess): PlanContext => ({
     fee: answers.fee,
     tax: answers.tax,
@@ -526,7 +714,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     line = lineOf(ref),
     plain = false,
   ): { planned: Planned; guess: Guess } => {
-    const named = guessOf(ref)
+    const named = followedGuessOf(ref)
     const guess: Guess =
       plain && named.other_account.value !== null
         ? { ...named, other_account: { value: null, source: NO_SOURCE } }
@@ -565,7 +753,16 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     let waiting = planned.waiting
     const edited = choice?.edit !== undefined
     if (choice?.edit) {
-      const kept = applyEdit(planned.input, choice.edit.input, resolve)
+      // What the edit kept as followed takes what the line follows now (MATCH-14.17): a category
+      // none gives any more is one the line lacks; a merchant, the plan's (the guess followed now).
+      const f = choice.edit.follows
+      const now = guess.category?.source.kind === 'staged_choice' ? guess.category.value : null
+      const follow = (id: ShortId): ShortId | null => {
+        if (f?.category !== undefined && id === f.category) return now === null ? null : resolve(now)
+        if (f?.merchant !== undefined && id === f.merchant) return null
+        return resolve(id)
+      }
+      const kept = applyEdit(planned.input, choice.edit.input, f === undefined ? resolve : follow)
       input = kept.input
       waiting = kept.waiting
       missing = missingOf(input, waiting, stagedToSort())

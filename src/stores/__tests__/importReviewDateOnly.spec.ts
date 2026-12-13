@@ -80,7 +80,7 @@ describe('a line booked at 00:00 UTC that adds to a row of Pavel’s', () => {
         },
         newTags: [],
       },
-      { applyToOthers: false, always: false },
+      { always: false },
     )
     h.tick()
     await h.store.decide(ref, { kind: 'separate' })
@@ -116,7 +116,6 @@ describe('a lone first leg made a transfer by its other side', () => {
     const outRef = `${out.id}:0`
     h.tick()
     await h.store.saveNow(outRef, h.editOf(h.lineOf(outRef), h.ids.savings), {
-      applyToOthers: false,
       always: false,
     })
     const leg = (await held.transactions!.list()).find((t) => t.amount__from.value === 3000)!

@@ -25,7 +25,7 @@ beforeEach(async () => {
 })
 afterEach(() => teardownImportHarness(h))
 
-const NO_ALSO = { applyToOthers: false, always: false }
+const NO_ALSO = { always: false }
 
 /** The choice staging holds for the line `ref`, read from the staging database itself. */
 async function stagedChoice(ref: string): Promise<LineChoice | null> {

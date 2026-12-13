@@ -33,7 +33,6 @@ async function dropImported(text = TEXT, name = NAME) {
   const ref = `${file.id}:0`
   h.tick()
   await h.store.saveNow(ref, h.editOf(h.lineOf(ref), h.ids.groceries), {
-    applyToOthers: false,
     always: false,
   })
   return file
@@ -74,7 +73,6 @@ describe('ImportDeviceFiles', () => {
     const ref = `${file.id}:0`
     h.tick()
     await h.store.saveNow(ref, h.editOf(h.lineOf(ref), h.ids.groceries), {
-      applyToOthers: false,
       always: false,
     })
     await h.mount(ImportDeviceFiles, { props: { open: true } })
@@ -92,7 +90,6 @@ describe('ImportDeviceFiles', () => {
     const ref = `${file.id}:0`
     h.tick()
     await h.store.saveNow(ref, h.editOf(h.lineOf(ref), h.ids.groceries), {
-      applyToOthers: false,
       always: false,
     })
     h.tick()

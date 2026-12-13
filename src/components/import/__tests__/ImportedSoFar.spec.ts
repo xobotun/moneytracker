@@ -32,7 +32,6 @@ describe('ImportedSoFar', () => {
       const ref = `${file.id}:${position}`
       h.tick()
       await h.store.saveNow(ref, h.editOf(h.lineOf(ref), h.ids.groceries), {
-        applyToOthers: false,
         always: false,
       })
     }
