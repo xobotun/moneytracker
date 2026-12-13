@@ -143,6 +143,9 @@ Where: the Import page, the transaction dialog titled "Edit imported line" (phon
 - **STAGE-04.13** (data) An untouched Save now imports the line's own proposal and keeps no edit.
   Example: Save now pressed without a change on an Adds to your row line adds the bank's data to the user's row, as proposed, and changes no other line.
   Source: page call 41 (may be controversial); calls-wave7.md "The transaction dialog opened from the review" 7; MTKR-288 (STAGE-04.7 without its "Apply to others" clause).
+- **STAGE-04.14** (screen) The import's category pickers (the review's transaction dialog, the first-time questions, the rule dialog) show the same line as TXN-07.16 when no category exists: "Create new categories on the Tags page", linking to the Tags page, instead of an empty list that does not open. The first-time questions and rules offer no "Create …", so the line stands alone there.
+  Example: a first import with no categories, the fee question's Category list opens with that one line.
+  Source: MTKR-289.
 
 ## STAGE-05 Make several bank lines one transaction
 The bank split one taxi ride into several card payments; the user wants one transaction of their sum, or wants them all to add to one row they typed.
