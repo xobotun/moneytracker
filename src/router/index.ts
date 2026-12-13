@@ -48,18 +48,6 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../views/TagsView.vue'),
   },
   {
-    path: '/page-two',
-    name: 'page-two',
-    meta: { title: 'Page Two' },
-    component: () => import('../views/PageTwo.vue'),
-  },
-  {
-    path: '/about',
-    name: 'about',
-    meta: { title: 'About' },
-    component: () => import('../views/AboutView.vue'),
-  },
-  {
     path: '/settings',
     name: 'settings',
     meta: { title: 'Settings' },

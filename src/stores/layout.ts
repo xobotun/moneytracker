@@ -153,8 +153,6 @@ export const useLayoutStore = defineStore('layout', () => {
     { label: 'Budgets', icon: 'pi pi-chart-pie', route: '/budgets' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },
-    { label: 'Page Two', icon: 'pi pi-file', route: '/page-two' },
-    { label: 'About', icon: 'pi pi-info-circle', route: '/about' },
   ])
 
   async function hydrate(): Promise<void> {

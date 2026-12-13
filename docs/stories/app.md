@@ -31,7 +31,7 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.7** (screen) The app opens on Transactions; Home is not in the navigation.
   Example: opening the app's root address leads to the Transactions page.
   Source: TASKS Done "Transaction dialog" (Opening it: "`/` leads there; Home left the navigation").
-- **APP-01.8** (screen) The navigation lists Transactions, Import, Budgets, Accounts, Tags, Page Two and About, with Settings behind the cog; the placeholder pages Page Two and About still show.
+- **APP-01.8** (screen) [retired 2026-12-13: replaced by APP-01.15; the placeholder pages Page Two and About are removed; MTKR-137] The navigation lists Transactions, Import, Budgets, Accounts, Tags, Page Two and About, with Settings behind the cog; the placeholder pages Page Two and About still show.
   Example: The sidebar of a fresh install lists those seven pages in that order, and the cog opens Settings.
   Source: TASKS Done "Navigation & layout" (placeholder pages); TASKS To Do "Polish & operational gaps"; nav-position-design "Nav Items" (the early items, outdated). app (2026-12-10): `src/stores/layout.ts:150-158`.
 - **APP-01.9** (screen) On a phone with the navigation at the top, the top bar shows the page's title and the page's own actions (on Transactions: search, Filter and Hide amounts); the page keeps its heading for screen readers only, so the title is not on screen twice.
@@ -52,6 +52,9 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.14** (screen) Opening or reloading a page on a phone with the navigation at the top puts the page's actions in the top bar from the first render, not only after a resize.
   Example: the user reloads Transactions at 390 px: the search, Filter and Hide amounts buttons are in the top bar, not above the list.
   Source: MTKR-271 (the Transactions actions stayed in the page on most cold loads); app (2026-12-12): `src/components/transactions/TransactionFilterBar.vue` (the slot is looked up again once mounted).
+- **APP-01.15** (screen) The navigation lists exactly Transactions, Import, Budgets, Accounts and Tags, with Settings behind the cog; there are no placeholder pages, so /about and /page-two show "Page not found" (APP-02.2).
+  Example: The sidebar of a fresh install lists those five pages in that order, and the cog opens Settings; opening /about shows "There is no page at this address."
+  Source: MTKR-137 (Pavel, 2026-12-13: "Yeah, drop them"); `src/stores/layout.ts`.
 
 ## APP-02 Open a link straight to a page
 The user bookmarks a page, reloads, or follows a link into the app and lands on that page.
@@ -192,7 +195,6 @@ Where: every page (phone and PC)
 ## Decided, not built yet
 
 - Real PWA icons, the app's name, theme and favicon (the current ones are placeholders). Source: TASKS To Do "Polish & operational gaps".
-- Placeholder pages (Page Two, About) replaced with real content or removed. Source: TASKS To Do "Polish & operational gaps".
 - An update prompt for a new version of the app. Source: TASKS To Do "Polish & operational gaps" (PWA update UX, "not a priority yet").
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").
 - An undo after discarding a dialog's changes, app-wide. Source: TASKS To Do "Budgets (next)" (UX review fixes, "Later").
