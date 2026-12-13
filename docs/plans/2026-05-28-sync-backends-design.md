@@ -272,6 +272,11 @@ bytes. The technique is documented in the `reference_sqlite_export` memory.
 - **`getMetadata()`**
   - `GET /repos/{owner}/{repo}/contents/metadata.json?ref={branch}` → parse
     JSON. 404 → return null.
+    (Note 2026-12-13, MTKR-298: as built, metadata.json is read from the
+    branch's tree; when it is missing but the tree holds any `data/*.csv`,
+    `getMetadata` throws `GitHubMissingMetadataError` instead of returning
+    null, and `tryUpload` refuses such a tree too: the remote is not empty,
+    and a first upload would overwrite its files without a merge. SYNC-03.10.)
   - As a side effect, `GET /repos/{owner}/{repo}/git/refs/heads/{branch}` to
     capture the current HEAD commit SHA in a private instance field. This is
     the CAS handle the next `tryUpload` consumes. If `tryUpload` is called
