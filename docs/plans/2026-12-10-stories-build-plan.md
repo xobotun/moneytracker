@@ -925,7 +925,7 @@ Modify: `e2e/helpers.ts`
 
 **Interfaces:**
 - Consumes: `test`, `addAccount`, `openPage` (P1).
-- Produces, in `e2e/helpers.ts`: `useStubGitHub(context)`. It sets up the GitHub provider in Settings with invented credentials, and routes `api.github.com` to answers an empty repository gives.
+- Produces, in `e2e/helpers.ts`: `useStubGitHub(context)`. It sets up the GitHub provider in Settings with invented credentials, and routes `api.github.com` to answers an empty repository gives. (2026-12-13, MTKR-284: the stub answers as a repository whose sync branch does not exist yet, with a 404; a real repository with no commit answers 409 "Git Repository is empty.")
 
 - [ ] **Step 1: Write the journeys.**
   - `notFound.spec.ts`: "APP-02.2 an unknown address shows Page not found and leads to Transactions", at both widths.

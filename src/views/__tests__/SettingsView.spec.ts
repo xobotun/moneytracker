@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import type { Database } from '@/db/Database'
-import { FakeSyncBackend } from '@/sync/__tests__/fakes'
+import { FakeGitHubRemote, FakeSyncBackend } from '@/sync/__tests__/fakes'
+import { GitHubCsvBackend } from '@/sync/GitHubCsvBackend'
 import { newMigratedDb, seedTag } from '@/sync/__tests__/helpers'
 import { optionsOf, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -21,9 +22,11 @@ import SettingsView from '../SettingsView.vue'
 // remote; the stores it reads again afterwards are spied on.
 let db: Database | null = null
 let backend: FakeSyncBackend | null = null
+/** Set by a test that syncs through the GitHub backend over an in-memory GitHub instead. */
+let githubBackend: GitHubCsvBackend | null = null
 vi.mock('@/db/init', () => ({
   getDatabase: () => db,
-  getSyncBackend: () => backend,
+  getSyncBackend: () => githubBackend ?? backend,
   applyProviderConfig: () => {},
   getSettingsRepository: () => ({
     get: async () => null,
@@ -65,6 +68,7 @@ describe('SettingsView', () => {
   afterEach(async () => {
     wrapper?.unmount()
     wrapper = null
+    githubBackend = null
     await db?.close()
     await backend?.close()
   })
@@ -224,6 +228,60 @@ describe('SettingsView', () => {
     expect(blockOf(w, '#gh-repo').contains(warnings[0]!.element)).toBe(true)
     expect(blockOf(w, '#sb-bucket').textContent).not.toContain('public')
     expect(blockOf(w, '#s3-bucket').textContent).not.toContain('public')
+  })
+
+  const FIRST_COMMIT_HINT =
+    'The repository needs at least one commit: create it on GitHub with "Add a README file" ticked.'
+
+  it('SYNC-01.16 the GitHub block always says, in faint text, that the repository needs at least one commit', async () => {
+    wrapper = mountSettings()
+    const hint = () => wrapper!.findAll('p').filter((p) => p.text() === FIRST_COMMIT_HINT)
+    expect(hint()).toHaveLength(1)
+    expect(blockOf(wrapper, '#gh-repo').contains(hint()[0]!.element)).toBe(true)
+    expect(hint()[0]!.classes()).toEqual(
+      expect.arrayContaining(['text-sm', 'text-gray-500', 'dark:text-gray-400']),
+    )
+    expect(blockOf(wrapper, '#sb-bucket').textContent).not.toContain('commit')
+    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
+    expect(hint()).toHaveLength(1)
+  })
+
+  const readmeButton = (w: VueWrapper) =>
+    w.findAll('a, button').find((b) => b.text().includes('Create a README'))
+
+  it('SYNC-01.16 keeps "Create a README" disabled, with its reason, until the repository reads owner/repo', async () => {
+    wrapper = mountSettings()
+    const button = readmeButton(wrapper)!
+    expect(button.element.tagName).toBe('BUTTON')
+    expect(button.attributes('disabled')).toBeDefined()
+    const reason = wrapper.find(`#${button.attributes('aria-describedby')}`)
+    expect(reason.text()).toBe('Enter the repository first')
+    expect(wrapper.find('a[href*="/new/"]').exists()).toBe(false)
+    await wrapper.find('#gh-repo').setValue('not a repo')
+    expect(readmeButton(wrapper)!.attributes('disabled')).toBeDefined()
+  })
+
+  it("SYNC-01.16 opens GitHub's new-file page for a README in a new tab once the repository reads owner/repo", async () => {
+    wrapper = mountSettings()
+    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
+    const link = readmeButton(wrapper)!
+    expect(link.element.tagName).toBe('A')
+    const url = new URL(link.attributes('href')!)
+    expect(url.origin + url.pathname).toBe('https://github.com/acme-co/budget-data/new/main')
+    expect(url.searchParams.get('filename')).toBe('README.md')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(link.attributes('aria-label')).toBe(
+      'Create a README in acme-co/budget-data on GitHub (opens GitHub)',
+    )
+    expect(link.find('.pi-external-link').exists()).toBe(true)
+    // The label shows from md: up; below it the icon alone.
+    expect(link.find('.hidden.md\\:inline').text()).toBe('Create a README')
+
+    await wrapper.find('#gh-branch').setValue('data')
+    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
+      '/acme-co/budget-data/new/data',
+    )
   })
 
   const REFUSED = 'Could not save: this browser does not let the app store settings.'
@@ -503,6 +561,24 @@ describe('SettingsView', () => {
     expect(await new SyncedSettingsRepository(db!).get(HOME_ZONE)).toMatchObject({ seeded: true })
     expect(useTimeSettingsStore().seeded).toBe(true)
     expect(zoneTitle()).toBe('Taken from the first device that synced')
+  })
+
+  it("SYNC-01.16 Sync now to an empty GitHub repository shows the advice to add a first commit, not GitHub's raw answer", async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    const remote = new FakeGitHubRemote({ empty: true })
+    githubBackend = new GitHubCsvBackend(
+      remote.transport({ repo: 'me/data', branch: 'main', token: 't', path: '' }),
+    )
+    wrapper = mountSettings()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toMatch(
+      /Sync failed at .+: The GitHub repository is empty\. Add a first commit on GitHub \(Settings → GitHub → Create a README\), then sync again\./,
+    )
+    expect(wrapper.text()).not.toContain('409')
+    expect(remote.requests.filter((r) => !r.startsWith('GET '))).toEqual([])
   })
 
   it('SYNC-03.3 TZ-16.5 a sync that found both sides equal and uploaded a seed says so', async () => {

@@ -20,13 +20,34 @@ export interface CommitParams {
 }
 
 /**
+ * The repository has no commit at all. GitHub's Git Data API, which every sync
+ * reads and writes through, answers 409 "Git Repository is empty." there
+ * (https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database:
+ * "The REST API will return a `409 Conflict` if the Git repository is empty or
+ * unavailable"), and a branch cannot be created in it
+ * (https://docs.github.com/en/rest/git/refs: "You are unable to create new
+ * references for empty repositories"). The user makes the first commit on
+ * GitHub, a README (Pavel, 2026-12-13, MTKR-284); the message, shown as the
+ * sync's error, says so and names Settings' "Create a README" button.
+ */
+export class GitHubEmptyRepositoryError extends Error {
+  constructor() {
+    super(
+      'The GitHub repository is empty. Add a first commit on GitHub (Settings → GitHub → Create a README), then sync again.',
+    )
+    this.name = 'GitHubEmptyRepositoryError'
+  }
+}
+
+/**
  * Typed wrapper over the GitHub REST data API. Knows about authentication
  * and JSON encoding; knows nothing about CAS strategy — composing the
  * blob → tree → commit → ref-update sequence is the backend's job.
  *
  * 404 (not found) and 422 (non-fast-forward, or branch already exists) are
- * translated to null / false so the backend can branch on them. Other
- * non-2xx statuses throw with the response body for diagnostics.
+ * translated to null / false so the backend can branch on them. A 409 "Git
+ * Repository is empty." on the ref read throws GitHubEmptyRepositoryError.
+ * Other non-2xx statuses throw with the response body for diagnostics.
  */
 export class GitHubTransport {
   private readonly fetch: GitHubFetch
@@ -75,12 +96,23 @@ export class GitHubTransport {
     return decodeBase64Utf8(json.content)
   }
 
+  /**
+   * The branch's head commit; null when the branch does not exist in a
+   * repository that has commits (404). Throws GitHubEmptyRepositoryError when
+   * the repository has no commit at all (409 "Git Repository is empty.").
+   */
   async getRef(): Promise<string | null> {
     const res = await this.req(
       `/repos/${this.cfg.repo}/git/refs/heads/${encodeURIComponent(this.cfg.branch)}`,
       { method: 'GET' },
     )
     if (res.status === 404) return null
+    if (res.status === 409) {
+      // A 409 also means a repository GitHub is still creating: only the empty one gets the advice.
+      const body = await res.text().catch(() => '')
+      if (body.includes('Git Repository is empty')) throw new GitHubEmptyRepositoryError()
+      throw new Error(`GitHubTransport.getRef: ${res.status} ${res.statusText} — ${body}`)
+    }
     if (!res.ok) throw await asError(res, 'getRef')
     const json = (await res.json()) as { object: { sha: string } }
     return json.object.sha

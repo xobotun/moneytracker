@@ -33,3 +33,28 @@ export function githubTokenUrl(repoText: string, deviceName: string): string | n
   })
   return `https://github.com/settings/personal-access-tokens/new?${params.toString()}`
 }
+
+/** The one line the README the "Create a README" page offers holds. */
+export const README_LINE =
+  "Data of a money tracker app, written by the app. Don't edit the data/ files by hand."
+
+// GitHub's new-file page, https://github.com/<owner>/<repo>/new/<branch>, for the first
+// commit of an empty repository, which the sync cannot make (MTKR-284). What was found
+// on 2026-12-13 (web search, no GitHub docs page lists the page's parameters):
+//   filename  pre-fills the file name: GitHub's blog, "Creating files on GitHub"
+//             (2012-12-05): "Typing ?filename=yournewfile.txt at the end of the URL will
+//             pre-fill the filename field";
+//   value     pre-fills the content: not documented by GitHub; users report it working
+//             (github.com/isaacs/github issue 1527, 2019-2020), and Gitea copied both
+//             names "for compatibility with Github". Should GitHub ignore it, the user
+//             types the content or commits the README empty, which is enough.
+//   readme=1  what GitHub's own empty-repository page links to; not documented either,
+//             and not needed with the two above.
+// Each path part is encoded; a branch's slashes stay, as in GitHub's own branch URLs.
+export function githubReadmeUrl(repoText: string, branchText: string): string | null {
+  const parsed = parseGitHubRepo(repoText)
+  if (!parsed) return null
+  const branch = (branchText.trim() || 'main').split('/').map(encodeURIComponent).join('/')
+  const params = new URLSearchParams({ filename: 'README.md', value: README_LINE })
+  return `https://github.com/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/new/${branch}?${params.toString()}`
+}
