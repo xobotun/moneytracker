@@ -1,6 +1,7 @@
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { KIND_ICONS, effectiveLook, newTagLook } from '@/tags/look'
+import { isIncomeCategory } from '@/tags/income'
 import { foldCase } from '@/tags/otherNames'
 import {
   buildTree,
@@ -13,6 +14,7 @@ import {
   type TagSuggestion,
 } from '@/tags/tree'
 import type { NewTag } from './draft'
+import type { TransactionKind } from './rowModel'
 
 /** What each kind is called in the dialog's copy ("New place, saved with this transaction"). */
 export const KIND_NOUNS: Record<TagKind, string> = {
@@ -57,6 +59,11 @@ function pendingSuggestion(tag: NewTag): TagSuggestion {
  * `exclude` leaves out tags already chosen. A blank query offers every live,
  * active tag of the kind in tree order (`depth` says how far to indent), then
  * the pending ones, and no Create: for choosing by looking.
+ * `forKind` (TXN-07.15), given for a category picker of an expense or an
+ * income, puts that kind's categories first: an expense's the non-income
+ * ones, an income's the income ones, each group in its own order (tree order
+ * when browsing, the ranking when typed). A branch is never split: a tag goes
+ * by its top-level ancestor's income flag. Anything else keeps plain order.
  */
 export function pickerOptions(
   tags: readonly Tag[],
@@ -65,9 +72,11 @@ export function pickerOptions(
   merged: ReadonlyMap<ShortId, readonly string[]>,
   pending: readonly NewTag[],
   exclude: ReadonlySet<ShortId> = new Set(),
+  forKind?: TransactionKind,
 ): PickerOption[] {
   const name = query.trim()
-  if (name === '') return browseOptions(tags, kind, pending, exclude)
+  const firstGroup = kind === 'category' ? forKind : undefined
+  if (name === '') return browseOptions(tags, kind, pending, exclude, firstGroup)
   const key = foldCase(name)
   const pathQuery = name.includes('›')
   const byId = new Map(tags.map((t) => [t.id, t]))
@@ -95,6 +104,7 @@ export function pickerOptions(
       pending: false,
     })
   }
+  if (firstGroup) options.splice(0, options.length, ...kindFirst(options, byId, firstGroup))
   for (const p of pendingOfKind) {
     if (exclude.has(p.id) || !foldCase(p.name).includes(key)) continue
     options.push({ type: 'tag', option: pendingSuggestion(p), archived: false, pending: true })
@@ -150,6 +160,7 @@ function browseOptions(
   kind: TagKind,
   pending: readonly NewTag[],
   exclude: ReadonlySet<ShortId>,
+  forKind: TransactionKind | undefined,
 ): PickerOption[] {
   const active = tags.filter((t) => t.archived_at_utc === null)
   const offered = new Map(tagOptions(tags, kind).map((o) => [o.id, o]))
@@ -173,10 +184,47 @@ function browseOptions(
     }
   }
   visit(buildTree(active, kind), 0)
+  if (forKind) {
+    const byId = new Map(tags.map((t) => [t.id, t]))
+    options.splice(0, options.length, ...kindFirst(options, byId, forKind))
+  }
   for (const p of pending) {
     if (p.kind === kind && !exclude.has(p.id)) {
       options.push({ type: 'tag', option: pendingSuggestion(p), archived: false, pending: true })
     }
   }
   return options
+}
+
+/**
+ * `options` with the tag lines of `forKind`'s categories first (an expense's:
+ * the non-income ones; an income's: the income ones), the order inside each
+ * group kept. A line goes by the income flag of its top-level ancestor, so a
+ * branch stays together; a transfer keeps the order.
+ */
+function kindFirst(
+  options: readonly PickerOption[],
+  byId: ReadonlyMap<ShortId, Tag>,
+  forKind: TransactionKind,
+): PickerOption[] {
+  if (forKind === 'transfer') return [...options]
+  const topIncome = (id: ShortId): boolean => {
+    const seen = new Set<ShortId>()
+    let top = id
+    for (let parent = byId.get(id)?.parent_id ?? null; parent !== null && !seen.has(parent); ) {
+      seen.add(parent)
+      const tag = byId.get(parent)
+      if (!tag) break
+      top = parent
+      parent = tag.parent_id
+    }
+    return isIncomeCategory(top, byId)
+  }
+  const wantIncome = forKind === 'income'
+  const first: PickerOption[] = []
+  const rest: PickerOption[] = []
+  for (const o of options) {
+    ;(o.type === 'tag' && topIncome(o.option.id) === wantIncome ? first : rest).push(o)
+  }
+  return [...first, ...rest]
 }
