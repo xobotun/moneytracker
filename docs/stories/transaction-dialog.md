@@ -328,7 +328,7 @@ Where: the transaction dialog's Place field (phone and PC)
 - **TXN-08.7** (screen) "New place here", shown only on a new expense that has a fix, clears the shown place, keeps the merchant it gave as typed and puts the merchant's name into the Place picker, so Enter makes the place; without a merchant the picker opens empty.
   Example: the merchant Lolita is shown; "New place here" focuses the picker with "Lolita" typed and the option Create “Lolita”; Enter then Save creates the place with the position and 10 m.
   Source: design "Rulings on UX round 1" (New places); plan Task 14; UX9.
-- **TXN-08.8** (data) A new income or transfer asks for the position only when its Place field gets the focus and only offers the nearby places: nothing is filled in; a place typed there by name still gets the position for the new place.
+- **TXN-08.8** (data) [retired 2026-12-13: replaced by TXN-08.11 and TXN-08.12; a new transfer now asks when it opens (MTKR-223)] A new income or transfer asks for the position only when its Place field gets the focus and only offers the nearby places: nothing is filled in; a place typed there by name still gets the position for the new place.
   Example: for an ATM withdrawal the user opens Place and sees the nearby chips; picking the ATM's place stores the place and no coordinates in the row.
   Source: design §6.7, §12 (Place); plan Task 14.
 - **TXN-08.9** (screen) Which place a position falls in, and the zone a place gives, are TZ's; the place picker lists every place on focus only while the position is not being found and no chips show.
@@ -337,6 +337,12 @@ Where: the transaction dialog's Place field (phone and PC)
 - **TXN-08.10** (data) Once the dialog is closed, a late request for the position (a focus on Place after the close) does not ask the browser for it.
   Example: the user closes the dialog and a pending Place focus handler runs afterwards: the browser's position prompt does not appear.
   Source: MTKR-227.
+- **TXN-08.11** (data) A new income asks for the position only when its Place field gets the focus and only offers the nearby places: nothing is filled in; a place typed there by name still gets the position for the new place.
+  Example: for a refund the user opens Place and sees the nearby chips; picking the place stores the place and no coordinates in the row.
+  Source: MTKR-223 (Pavel 2026-12-13: an income rarely has a place, any behaviour is fine).
+- **TXN-08.12** (data) A new transfer asks for the position when it opens, as an expense does, but only offers the nearby places as chips: nothing is filled in on its own, so no field changes by itself while the user edits; switching a new draft between kinds asks at most once.
+  Example: opening a new ATM withdrawal as a transfer asks at once; inside the ATM's circle the chip "ATM here" shows and Place stays empty until it is tapped.
+  Source: MTKR-223 (Pavel 2026-12-13: ask when the new-transaction dialog opens, except for incomes; MTKR-279: no derived values changing mid-edit).
 
 ## TXN-09 Tag a transaction with a journey
 The user is on a trip and wants new transactions to join it, or gives one transaction a journey by hand.

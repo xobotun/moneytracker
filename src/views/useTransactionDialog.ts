@@ -299,10 +299,13 @@ export function useTransactionDialog(
     request: () => geo.value?.request(),
   }
 
-  /** A new expense asks for the position at once (Plan's call: on every device). */
-  function askForPositionIfExpense(): void {
+  /**
+   * A new expense or transfer asks for the position at once (on every device); an income only
+   * when its Place field gets the focus (TXN-08.11). Only an expense is filled in (TXN-08.12).
+   */
+  function askForPositionIfNotIncome(): void {
     const d = draft.value
-    if (d?.mode === 'new' && d.kind === 'expense' && position.status.value === 'idle') {
+    if (d?.mode === 'new' && d.kind !== 'income' && position.status.value === 'idle') {
       position.request()
     }
   }
@@ -389,7 +392,7 @@ export function useTransactionDialog(
       offeredAtOpen.value = new Set(layout.offeredJourneys)
       draft.value = first
       opened.value = next.mode === 'import' ? first : null
-      askForPositionIfExpense()
+      askForPositionIfNotIncome()
     } catch (e) {
       if (at === opening) loadError.value = `Could not open the transaction. ${messageOf(e)}`
     }
@@ -405,7 +408,7 @@ export function useTransactionDialog(
       if (next?.mode === 'new' && last?.mode === 'new' && d?.mode === 'new') {
         draft.value = switchKind(d, next.kind, context.value)
         saveError.value = null
-        askForPositionIfExpense()
+        askForPositionIfNotIncome()
         return
       }
       void open(next)

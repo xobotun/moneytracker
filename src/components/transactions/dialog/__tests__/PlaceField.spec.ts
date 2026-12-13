@@ -616,6 +616,36 @@ describe('PlaceField in the dialog', () => {
     expect([row!.location_lat, row!.location_lon, row!.location_id]).toEqual([null, null, null])
   })
 
+  it('TXN-08.12 a new transfer asks for the position when it opens and only offers the nearby places', async () => {
+    stubWidth(true)
+    mountDialog()
+    await open({ mode: 'new', kind: 'transfer' })
+    expect(positionCalls).toHaveLength(1)
+
+    // Inside Rewe Alexanderplatz: offered as a chip, nothing filled in, no new place.
+    await fixAt(AT_REWE)
+    button('Add a place').click()
+    await settle()
+    expect(button('Rewe Alexanderplatz here')).toBeTruthy()
+    expect(input('transaction-place').value).toBe('')
+    expect(() => button('New place here')).toThrow()
+
+    // Switching to an expense in the same dialog does not ask a second time.
+    target.value = { mode: 'new', kind: 'expense' }
+    await settle()
+    expect(positionCalls).toHaveLength(1)
+  })
+
+  it('TXN-08.11 an income still asks for the position only when Place gets the focus', async () => {
+    stubWidth(false)
+    mountDialog()
+    await open({ mode: 'new', kind: 'income' })
+    expect(positionCalls).toHaveLength(0)
+    input('transaction-place').focus()
+    await settle()
+    expect(positionCalls).toHaveLength(1)
+  })
+
   it('on the PC an income asks once the Place field takes the focus; an edit never asks', async () => {
     stubWidth(false)
     mountDialog()
