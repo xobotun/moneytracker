@@ -1,4 +1,18 @@
-import { nextTick, ref, type Ref } from 'vue'
+import { getCurrentScope, nextTick, onScopeDispose, ref, type Ref } from 'vue'
+import { dialogOpen } from '@/components/shortcuts'
+
+/** The `hasChanges` of every guard alive now (a form's setup registers it, its unmount removes it). */
+const live = new Set<() => boolean>()
+
+/**
+ * Whether a form is open over the page with unsaved changes: what a reload of the app (the new
+ * version's Reload, MTKR-283) must not throw away. A guard of a form that is closed is not counted.
+ */
+export function hasUnsavedWork(): boolean {
+  if (!dialogOpen()) return false
+  for (const has of live) if (has()) return true
+  return false
+}
 
 /**
  * Closing a form with unsaved changes asks first ("Discard your changes?", answered by a
@@ -14,6 +28,8 @@ export function useDiscardGuard(o: { hasChanges: () => boolean; close: () => voi
   discard(): void
 } {
   const asking = ref(false)
+  live.add(o.hasChanges)
+  if (getCurrentScope()) onScopeDispose(() => live.delete(o.hasChanges))
   let returnTo: HTMLElement | null = null
   let scope: Element | null = null
 

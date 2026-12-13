@@ -13,6 +13,7 @@ import { useRoute } from 'vue-router'
 import { useLayoutStore } from '@/stores/layout'
 import AppMenubar from './AppMenubar.vue'
 import AppSidebar from './AppSidebar.vue'
+import AppUpdateNotice from './AppUpdateNotice.vue'
 import { PAGE_BAR } from './pageBar'
 
 const layoutStore = useLayoutStore()
@@ -82,13 +83,18 @@ provide(PAGE_BAR, {
     <!-- Content: the page's only scroller. `isolate` keeps a page's pinned toolbars
          (z-10) and the map's layers under the navigation and its dropdown menu.
          Focusable from script only, without a ring: see focusContent. -->
-    <main
-      ref="main"
-      tabindex="-1"
-      class="relative isolate min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none"
-    >
-      <RouterView />
-    </main>
+    <!-- The content and, under it, the new-version notice (MTKR-283): in the flow, so it sits above
+         a bottom navigation and clear of a page's floating button, not over the page. -->
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main
+        ref="main"
+        tabindex="-1"
+        class="relative isolate min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none"
+      >
+        <RouterView />
+      </main>
+      <AppUpdateNotice />
+    </div>
 
     <!-- Right sidebar -->
     <AppSidebar v-if="!isHorizontal && !isLeft" />

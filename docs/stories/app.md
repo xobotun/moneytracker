@@ -114,12 +114,24 @@ Where: the browser's install option; the installed app (phone and PC)
 The user wants the new version of the app without losing their data.
 Where: the installed app and the browser tab
 
-- **APP-05.1** (screen) A new version waits until every tab or window of the app is closed; the app asks nothing and shows no message (`registerType: 'prompt'` with no prompt UI). TASKS says this is not a priority yet.
+- **APP-05.1** (screen) [retired 2026-12-13: replaced by APP-05.3 to APP-05.6; a waiting version is now offered, MTKR-283] A new version waits until every tab or window of the app is closed; the app asks nothing and shows no message (`registerType: 'prompt'` with no prompt UI). TASKS says this is not a priority yet.
   Example: A version is deployed while the app is open on the phone; the user keeps working on the old version until they close every tab, then the next open runs the new one.
   Source: TASKS To Do "Polish & operational gaps" (PWA update UX: `registerType: 'prompt'` with no prompt UI). app (2026-12-10): `vite.config.ts:41`.
 - **APP-05.2** (data) A new version brings the device's database up to date when it opens, keeping the data; each step is all-or-nothing.
   Example: a version with one more table opens on a phone holding last week's data: the data is still there and the new table is empty; a step that fails leaves the database as it was.
   Source: CLAUDE.md "SQLite Conventions" (Migrations: ordered, each in one transaction, applied by `initDatabase()`); persistence-layer-design "Migrations".
+- **APP-05.3** (screen) While a new version of the app is waiting, a small notice at the bottom of the page says "A new version is ready" with a Reload button and a Later button; it does not cover the page, and on a phone it sits above the bottom navigation.
+  Example: a version is deployed while the app is open on the phone: the notice appears, the user taps Reload when it suits, and the app opens on the new version.
+  Source: MTKR-283.
+- **APP-05.4** (screen) Reload switches to the new version and reloads the page; the app never reloads by itself. While a form holds unsaved changes, Reload changes nothing and the notice says to save or close the form first, so typed work is never lost.
+  Example: the user is adding a transaction and taps Reload: the notice asks them to save or close the form first and the page stays; once the form is closed, Reload works.
+  Source: MTKR-283 (call: the notice waits for the form instead of asking "Discard your changes?").
+- **APP-05.5** (screen) Later hides the notice until the page is opened again; while a version is still waiting, the notice shows again on the next start.
+  Example: the user taps Later and keeps working; after closing and reopening the app the notice is back.
+  Source: MTKR-283.
+- **APP-05.6** (data) An app left open looks for a new version when its page is shown again and about every hour; with no connection the check fails without a message.
+  Example: a tab stays open overnight; on opening the laptop the app checks and the notice appears; on a train with no connection nothing is said.
+  Source: MTKR-283.
 
 ## APP-06 Hide my amounts when others can see the screen
 The user opens the app in a queue or on a train and does not want balances to show.
@@ -200,7 +212,6 @@ Where: every page (phone and PC)
 
 ## Decided, not built yet
 
-- An update prompt for a new version of the app. Source: TASKS To Do "Polish & operational gaps" (PWA update UX, "not a priority yet").
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").
 - An undo after discarding a dialog's changes, app-wide. Source: TASKS To Do "Budgets (next)" (UX review fixes, "Later").
 
