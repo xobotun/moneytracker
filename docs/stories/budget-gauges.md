@@ -502,12 +502,16 @@ Where: the Tags page's tag and merge dialogs (TAGS), and every budget whose rule
 - **GAUGE-18.8** (data) Keep history writes the tag changes and every widened rule together, or nothing.
   Example: when the save fails, neither the copy nor any widened rule exists, and Coffee is still a live tag under Food.
   Source: budgets-step2-plan call 22.
-- **GAUGE-18.12** (calc) Merging a category into another keeps the target's own income flag, so a merged income category's incomes can turn into refunds in spending budgets, past periods included.
+- **GAUGE-18.12** (calc) Merging a category into another keeps the target's own income flag, so a merged income category's incomes can turn into refunds in spending budgets, past periods included. Decided: kept as built (Pavel, 2026-12-13, MTKR-126).
   Example: "Bonus" (an income category) is merged into "Other income" (no flag): a 300.00 € bonus into Joint now subtracts from "Joint card" as a refund, in October too.
   Source: budgets-step1-plan call 75 (found during the build; left for Pavel's call). See also TAGS-06.12.
-- **GAUGE-18.13** (calc) Deleting a parent category lifts its children to its own parent, or to the top level, and a child that inherits the income flag then inherits it from there.
+- **GAUGE-18.13** (calc) [retired 2026-12-13: replaced by GAUGE-18.14; Pavel ruled that a deleted income parent's children stay income] Deleting a parent category lifts its children to its own parent, or to the top level, and a child that inherits the income flag then inherits it from there.
   Example: Salary, under Earnings (an income category that no transaction uses itself), sets no flag of its own; deleting Earnings puts Salary at the top level, where it is not an income category, so a 3,000.00 € salary into Joint becomes a refund in "Joint card".
   Source: budgets-step1-plan call 76 (found during the build; left for Pavel's call). See also TAGS-09.5.
+
+- **GAUGE-18.14** (calc) Deleting a parent category on this device keeps an inheriting child's income value (TAGS-09.7), so its incomes stay earnings in spending budgets.
+  Example: Salary, under Earnings (an income category), sets no flag of its own; deleting Earnings puts Salary at the top level with the flag on, so a 3,000.00 € salary into Joint is still earnings, not a refund in "Joint card".
+  Source: MTKR-126 (Pavel, 2026-12-13). See also TAGS-09.7.
 
 ## GAUGE-19 Find out later which budget counted a transaction
 Pavel wants a record of what counted where, and why, readable in the GitHub repository and never shown in the app ("please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI", 14 Nov).
@@ -561,7 +565,7 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 - A daily digest of notifications instead of instant ones: a TODO to decide. Source: budgets-decisions 7.3; budgets-design §14.
 - Left for Pavel's call and not answered (built as the rule says): a refund into a savings budget's account counting nothing (GAUGE-03.4). Source: budgets-step1-plan call 74; TASKS "Budgets (next)", open calls from building step 1.
 - Left for Pavel's call and not answered: an open-ended spending budget at a past date leaving later moves out while counting rows up to today (GAUGE-13.6). Source: budgets-step1-pages-plan call 46; TASKS "Budgets (next)".
-- Left for Pavel's call and not answered: a merge keeping the target's income flag (GAUGE-18.12), and children inheriting the income flag from their new parent after a delete (GAUGE-18.13). Source: budgets-step1-plan calls 75, 76; TASKS "Budgets (next)".
+- A parent delete that arrives by sync does not write the inherited income flag onto the lifted children (GAUGE-18.14 covers a delete made on this device); the merge keeping the target's flag is decided as built (GAUGE-18.12). Source: MTKR-126.
 - Left for Pavel's call and not answered: Keep history half-applied across devices, with no repair (BUDGET-09.9). Source: budgets-step2-plan call 56; TASKS "Budgets (next)", open calls from building step 2.
 
 ## Gaps and conflicts

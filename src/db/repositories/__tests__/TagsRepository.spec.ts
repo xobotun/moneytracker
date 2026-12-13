@@ -296,6 +296,44 @@ describe('TagsRepository', () => {
     expect((await repo.findById(organic.id))!.parent_id).toBeNull()
   })
 
+  it('TAGS-09.7 GAUGE-18.14 deleting an income parent keeps an inheriting child an income category', async () => {
+    const earnings = await repo.create({ kind: 'category', name: 'Earnings', is_income: true })
+    const salary = await repo.create({ kind: 'category', name: 'Salary', parent_id: earnings.id })
+    const bonus = await repo.create({
+      kind: 'category',
+      name: 'Bonus',
+      parent_id: earnings.id,
+      is_income: false,
+    })
+    const other = await repo.create({ kind: 'category', name: 'Other', is_income: true })
+    const nested = await repo.create({ kind: 'category', name: 'Nested', parent_id: other.id })
+
+    await repo.softDelete(earnings.id)
+    expect((await repo.findById(salary.id))!.is_income).toBe(true)
+    expect((await repo.findById(salary.id))!.parent_id).toBeNull()
+    // A child with its own flag keeps it.
+    expect((await repo.findById(bonus.id))!.is_income).toBe(false)
+
+    // Lifted under a parent that gives the same value: stays empty (still inheriting).
+    const middle = await repo.create({
+      kind: 'category',
+      name: 'Middle',
+      parent_id: other.id,
+      is_income: true,
+    })
+    const leaf = await repo.create({ kind: 'category', name: 'Leaf', parent_id: middle.id })
+    await repo.softDelete(middle.id)
+    expect((await repo.findById(leaf.id))!.is_income).toBeNull()
+    expect((await repo.findById(nested.id))!.is_income).toBeNull()
+  })
+
+  it('TAGS-09.7 deleting a parent that is not income writes no flag on its children', async () => {
+    const food = await repo.create({ kind: 'category', name: 'Food' })
+    const fruit = await repo.create({ kind: 'category', name: 'Fruit', parent_id: food.id })
+    await repo.softDelete(food.id)
+    expect((await repo.findById(fruit.id))!.is_income).toBeNull()
+  })
+
   it('restore puts a tag whose parent is deleted at the top level', async () => {
     const food = await repo.create({ kind: 'category', name: 'Food' })
     const groceries = await repo.create({ kind: 'category', name: 'Groceries', parent_id: food.id })
