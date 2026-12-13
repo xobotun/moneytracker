@@ -57,6 +57,9 @@ Where: every page and dialog that shows money (phone and PC)
 - **RATES-02.12** (calc) A converted (≈) amount that rounds to zero is written without a minus, in the base unit and in a sub-unit alike; one that still shows a nonzero digit keeps its minus.
   Example: An approximation of −0.002 EUR reads `0.00€`, and −0.0000000001 BTC reads `0 sat`; −0.006 EUR reads `−0.01€`.
   Source: MTKR-164 (Pavel, 2026-12-13: "Let's go with (a) for now": sub-unit decimals stay at RATES-02.8's cap). app: `src/format/currency.ts` `formatApprox`.
+- **RATES-02.13** (screen) An amount drawn red when negative is red only while its shown digits are not all zero: a converted (≈) amount that rounds to zero is written without a minus (RATES-02.12) and is drawn in the neutral colour.
+  Example: An approximation of −0.002 EUR reads `0.00€` in the normal colour; −0.006 EUR reads `−0.01€` in red.
+  Source: MTKR-292. app: `src/components/MoneyText.vue`, `roundsToZero` in `src/format/currency.ts`.
 - **RATES-02.10** (sync) The currency formats sync like any other table: every device starts with the same seed, which never conflicts, and a deleted format row falls back to the default one. Devices reload their formats after "Sync now".
   Example: a format changed on the laptop (no screen offers this yet) shows on the phone after the phone's "Sync now"; two fresh devices syncing for the first time report no conflict on any format.
   Source: TASKS Done "Currency formats (Pavel, 2026-10-30)"; CLAUDE.md "Sync tables" (`currency_formats`).
