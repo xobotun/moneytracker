@@ -11,7 +11,8 @@ const CHANNEL_NAME = 'moneytracker-sync'
 /**
  * Tells the open Transactions list and the stores that a merge may have
  * changed their rows: the list re-reads when the transactions store's
- * `revision` goes up, then the accounts (balances), the tags, the currency
+ * `revision` goes up, and an open edit of a transaction reads its row again
+ * when its `mergeRevision` does (TXN-12.8), then the accounts (balances), the tags, the currency
  * formats, the time settings (the home zone) and, when there are any, the budgets are read again. A store that
  * fails to read is logged, the others still read.
  */

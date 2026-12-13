@@ -32,6 +32,12 @@ import { useTagsStore } from './tags'
 export const useTransactionsStore = defineStore('transactions', () => {
   /** Bumped after every write that landed: the list re-reads what it shows. */
   const revision = ref(0)
+  /**
+   * Bumped only by `markChanged`, after a sync merged rows (in this tab or another): an open edit
+   * reads its row again to tell whether the sync changed or deleted it (TXN-12.8, TXN-12.10).
+   * Never by this store's own writes, so the dialog's own Save is no change elsewhere.
+   */
+  const mergeRevision = ref(0)
 
   const accounts = useAccountsStore()
   const tags = useTagsStore()
@@ -53,6 +59,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** Tells the list that rows changed without a write of this store (a sync merged some in): it re-reads. */
   function markChanged(): void {
     changedIds = null
+    mergeRevision.value++
     revision.value++
   }
 
@@ -162,6 +169,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   return {
     revision,
+    mergeRevision,
     markChanged,
     takeChanged,
     wroteMany,

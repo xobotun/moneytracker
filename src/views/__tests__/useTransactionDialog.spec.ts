@@ -15,7 +15,7 @@ import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
-import { newId } from '@/db/uuid'
+import { newId, type UUID } from '@/db/uuid'
 import { todayLocal } from '@/money/dates'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
@@ -881,5 +881,265 @@ describe('useTransactionDialog', () => {
     expect(await dialog.remove()).toBe(id)
     expect(dialog.saveError.value).toBeNull()
     expect(await transactionsRepo.findById(id)).toBeNull()
+  })
+
+  describe('a sync while an edit is open', () => {
+    const BERLIN_0912 = localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin')
+    /** Lunch, 12.50 € on Revolut in Groceries at 09:12 (a bank time), as this device opens it. */
+    const lunch = () =>
+      transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: null,
+        amount__from: eur(1250),
+        amount__to: eur(1250),
+        transaction_at: BERLIN_0912,
+        transaction_at_source: 'bank',
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: 'lunch',
+      })
+    /** What the laptop's import added to the row: the dialog has no field for it, nor for the position. */
+    const LAPTOP_AUTO = { text: 'REWE SAGT DANKE' }
+    /** Another device's edit of `id`, a moment later, as a sync merges it in. */
+    async function laptopEdits(id: UUID): Promise<void> {
+      await new Promise((r) => setTimeout(r, 5)) // its own stamp, later than the opened row's
+      await transactionsRepo.update(id, {
+        amount__from: eur(1500),
+        amount__to: eur(1500),
+        categories: [{ category_id: drugstore, amount__from: eur(1500), amount__to: eur(1500) }],
+        transaction_at: localMoment('2026-10-30T10:30:00.000+01:00', 'Europe/Berlin'),
+        transaction_at_source: 'typed',
+        description__user: 'from the laptop',
+        description__auto: LAPTOP_AUTO,
+        location_lat: AT_REWE.lat,
+        location_lon: AT_REWE.lon,
+      })
+    }
+    /** The row as the database holds it, its tombstone too. */
+    const rawRow = async (id: UUID) =>
+      (
+        await db.exec<{
+          description__user: string | null
+          deleted_at_utc: string | null
+          updated_at_utc: string
+        }>('SELECT description__user, deleted_at_utc, updated_at_utc FROM transactions WHERE id = ?', [
+          id,
+        ])
+      )[0]!
+    /** Lets the dialog's re-read after a merge land. */
+    const settled = () => new Promise((r) => setTimeout(r, 20))
+
+    it('TXN-12.8 a merge that changed the open row shows it changed elsewhere; one that left it as opened shows nothing', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      const transactions = useTransactionsStore()
+
+      transactions.markChanged() // a sync merged nothing into this row
+      await settled()
+      expect(dialog.elsewhere.value).toBeNull()
+
+      await laptopEdits(saved.id)
+      await settled()
+      expect(dialog.elsewhere.value).toBeNull() // not watched between syncs: the merge tells
+
+      transactions.markChanged()
+      await vi.waitFor(() => expect(dialog.elsewhere.value).toBe('changed'))
+      // The dialog still shows the row as it opened, and nothing was typed.
+      expect(dialog.draft.value?.description).toBe('lunch')
+      expect(dialog.stored.value?.description__user).toBe('lunch')
+      expect(dialog.hasChanges.value).toBe(false)
+
+      // The next opening starts without it.
+      target.value = null
+      await open({ mode: 'edit', id: saved.id })
+      expect(dialog.elsewhere.value).toBeNull()
+    })
+
+    it('TXN-12.8 a save of its own is no change elsewhere', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      await dialog.save()
+      await settled()
+      expect(useTransactionsStore().revision).toBe(1)
+      expect(dialog.elsewhere.value).toBeNull()
+    })
+
+    it('TXN-12.9 Save after a change elsewhere makes the row what the dialog shows, the fields not touched here too', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await laptopEdits(saved.id)
+      useTransactionsStore().markChanged()
+      await vi.waitFor(() => expect(dialog.elsewhere.value).toBe('changed'))
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      expect(await dialog.save()).toBe(saved.id)
+
+      const after = (await transactionsRepo.findById(saved.id))!
+      expect(after.description__user).toBe('lunch with Anna')
+      expect(after.amount__from).toEqual(eur(1250))
+      expect(after.amount__to).toEqual(eur(1250))
+      expect(after.categories).toEqual([
+        { category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) },
+      ])
+      expect(after.transaction_at).toEqual(BERLIN_0912)
+      expect(after.transaction_at_source).toBe('bank')
+      // What the dialog has no field for stays as the laptop left it (TXN-12.4).
+      expect(after.description__auto).toEqual(LAPTOP_AUTO)
+      expect([after.location_lat, after.location_lon]).toEqual([AT_REWE.lat, AT_REWE.lon])
+      expect(dialog.saveError.value).toBeNull()
+    })
+
+    it('TXN-12.9 Save reads the row again: a change merged but not yet announced is written over too', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await laptopEdits(saved.id) // merged; the tab has not been told yet
+
+      dialog.change((d) => setTag(d, 'merchant', rewe))
+      await dialog.save()
+
+      const after = (await transactionsRepo.findById(saved.id))!
+      expect(after.merchant_id).toBe(rewe)
+      expect(after.description__user).toBe('lunch')
+      expect(after.amount__from).toEqual(eur(1250))
+      expect(after.categories.map((p) => p.category_id)).toEqual([groceries])
+      expect(after.transaction_at).toEqual(BERLIN_0912)
+    })
+
+    it('TXN-12.9 tags the open row uses, merged into others elsewhere, stay merged: a Save of the note keeps the tags they went into', async () => {
+      const saved = await lunch()
+      await transactionsRepo.update(saved.id, { merchant_id: rewe })
+      await open({ mode: 'edit', id: saved.id })
+      await new Promise((r) => setTimeout(r, 5))
+      // The laptop merges them (each merge stamps the row); this tab has not read the tags again.
+      await tagsRepo.merge(groceries, drugstore)
+      await tagsRepo.merge(rewe, dm)
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      expect(await dialog.save()).toBe(saved.id)
+
+      expect(dialog.saveError.value).toBeNull()
+      const after = (await transactionsRepo.findById(saved.id))!
+      expect(after.description__user).toBe('lunch with Anna')
+      expect(after.categories).toEqual([
+        { category_id: drugstore, amount__from: eur(1250), amount__to: eur(1250) },
+      ])
+      expect(after.merchant_id).toBe(dm)
+    })
+
+    it('TXN-12.9 a category merged elsewhere keeps the amounts as the row holds them, which its parts add up to', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await new Promise((r) => setTimeout(r, 5))
+      await tagsRepo.merge(groceries, drugstore)
+      await transactionsRepo.update(saved.id, {
+        amount__from: eur(1500),
+        amount__to: eur(1500),
+        categories: [{ category_id: drugstore, amount__from: eur(1500), amount__to: eur(1500) }],
+      })
+      useTransactionsStore().markChanged()
+      await vi.waitFor(() => expect(dialog.elsewhere.value).toBe('changed'))
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      await dialog.save()
+
+      const after = (await transactionsRepo.findById(saved.id))!
+      expect(after.description__user).toBe('lunch with Anna')
+      expect(after.amount__from).toEqual(eur(1500))
+      expect(after.categories).toEqual([
+        { category_id: drugstore, amount__from: eur(1500), amount__to: eur(1500) },
+      ])
+    })
+
+    it('TXN-12.9 a transfer keeps the journey the row holds now: the dialog shows none for it', async () => {
+      const trip = await tag('journey', 'Tbilisi trip')
+      const transfer = await transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: tbc,
+        amount__from: eur(10000),
+        amount__to: gel(30000),
+        transaction_at: BERLIN_0912,
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: gel(30000) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: 'to the GEL card',
+      })
+      await open({ mode: 'edit', id: transfer.id })
+      await new Promise((r) => setTimeout(r, 5))
+      await transactionsRepo.update(transfer.id, { journey_id: trip }) // the laptop's
+
+      dialog.change((d) => setDescription(d, 'to the GEL card, for rent'))
+      await dialog.save()
+
+      const after = (await transactionsRepo.findById(transfer.id))!
+      expect(after.description__user).toBe('to the GEL card, for rent')
+      expect(after.journey_id).toBe(trip)
+    })
+
+    it('TXN-12.9 Save with nothing changed in the dialog writes nothing: the change elsewhere stays', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await laptopEdits(saved.id)
+      useTransactionsStore().markChanged()
+      await vi.waitFor(() => expect(dialog.elsewhere.value).toBe('changed'))
+      const merged = await rawRow(saved.id)
+
+      expect(await dialog.save()).toBe(saved.id)
+
+      expect(await rawRow(saved.id)).toEqual(merged)
+      expect((await transactionsRepo.findById(saved.id))!.amount__from).toEqual(eur(1500))
+    })
+
+    it('TXN-12.10 a row deleted elsewhere: the open edit says so, and Save and Delete refuse, writing nothing', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await new Promise((r) => setTimeout(r, 5))
+      await transactionsRepo.softDelete(saved.id) // the laptop's delete, merged in
+      useTransactionsStore().markChanged()
+      await vi.waitFor(() => expect(dialog.elsewhere.value).toBe('deleted'))
+      const tombstone = await rawRow(saved.id)
+      expect(tombstone.deleted_at_utc).not.toBeNull()
+      const revision = useTransactionsStore().revision
+
+      // With nothing typed there is nothing to lose: Save writes nothing and the page closes.
+      expect(await dialog.save()).toBe(saved.id)
+      expect(await rawRow(saved.id)).toEqual(tombstone)
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      await expect(dialog.save()).rejects.toThrow('deleted on another device')
+      expect(dialog.saveError.value).toBe(
+        'Could not save. This transaction was deleted on another device after you opened it.',
+      )
+      expect(await rawRow(saved.id)).toEqual(tombstone)
+      // What was typed is still there, so closing asks first.
+      expect(dialog.draft.value?.description).toBe('lunch with Anna')
+      expect(dialog.hasChanges.value).toBe(true)
+
+      await expect(dialog.remove()).rejects.toThrow('deleted on another device')
+      expect(dialog.saveError.value).toBe(
+        'Could not delete. This transaction was deleted on another device after you opened it.',
+      )
+      expect(await rawRow(saved.id)).toEqual(tombstone)
+      expect(useTransactionsStore().revision).toBe(revision) // nothing written
+    })
+
+    it('TXN-12.10 a delete merged but not yet announced is found at Save', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await transactionsRepo.softDelete(saved.id)
+      const tombstone = await rawRow(saved.id)
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      await expect(dialog.save()).rejects.toThrow('deleted on another device')
+      expect(dialog.elsewhere.value).toBe('deleted')
+      expect(await rawRow(saved.id)).toEqual(tombstone)
+    })
   })
 })

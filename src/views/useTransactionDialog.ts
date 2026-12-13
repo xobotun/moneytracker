@@ -33,6 +33,12 @@ import { useTransactionsStore } from '@/stores/transactions'
 import { currentJourney } from '@/tags/journeys'
 import { buildTree } from '@/tags/tree'
 import {
+  DELETED_ELSEWHERE,
+  elsewhereOf,
+  overwritePatch,
+  type Elsewhere,
+} from '@/transactions/changedElsewhere'
+import {
   ACCOUNT_SIDES,
   createTag as draftCreateTag,
   draftFromInput,
@@ -123,6 +129,12 @@ export interface TransactionDialog {
   resolved: ComputedRef<ResolvedDraft | null>
   /** The saved row an edit draft came from. */
   stored: Ref<Transaction | null>
+  /**
+   * What a sync did to the row of an open edit since it opened (TXN-12.8, TXN-12.10): `changed` (another
+   * device edited it: a Save of what was changed here writes the dialog over it, TXN-12.9), `deleted`
+   * (Save and Delete refuse), null while nothing was seen. Read again after every merge and at Save.
+   */
+  elsewhere: Readonly<Ref<Elsewhere>>
   /** The note about a changed amount of a spread purchase (PILE-08.9); null when there is none to give. */
   spreadNote: ComputedRef<string | null>
   loadError: Ref<string | null>
@@ -231,6 +243,7 @@ export function useTransactionDialog(
   const loadError = ref<string | null>(null)
   const saving = ref(false)
   const saveError = ref<string | null>(null)
+  const elsewhere = ref<Elsewhere>(null)
 
   /** The budgets the purchase is spread in; a failed read gives none (the note is only a hint). */
   async function spreadBudgetsOf(id: UUID): Promise<string[]> {
@@ -344,6 +357,7 @@ export function useTransactionDialog(
     spreadBudgets.value = []
     loadError.value = null
     saveError.value = null
+    elsewhere.value = null
     opened.value = null
     if (next === null) {
       endOpening()
@@ -414,6 +428,37 @@ export function useTransactionDialog(
       void open(next)
     },
     { immediate: true, flush: 'sync' },
+  )
+
+  // --- a sync while an edit is open ------------------------------------------------------------
+
+  /**
+   * The row `row` as the database holds it now, what that tells noted in `elsewhere` (while `row`
+   * is still the one open); throws `DELETED_ELSEWHERE` when it is no longer there.
+   */
+  async function rowNow(row: Transaction): Promise<Transaction> {
+    const now = await transactions.find(row.id)
+    if (stored.value === row) elsewhere.value = elsewhereOf(row, now)
+    if (now === null) throw new Error(DELETED_ELSEWHERE)
+    return now
+  }
+
+  // A sync merged rows, in this tab or another (`readAgainAfterSync`): an open edit reads its row
+  // again, to say whether another device changed or deleted it (TXN-12.8, TXN-12.10). An answer
+  // that comes after its opening closed is dropped; a failed read leaves what was said.
+  watch(
+    () => transactions.mergeRevision,
+    () => {
+      const row = stored.value
+      if (row === null) return
+      const at = opening
+      transactions.find(row.id).then(
+        (now) => {
+          if (at === opening && stored.value === row) elsewhere.value = elsewhereOf(row, now)
+        },
+        (e) => console.warn('Could not read the open transaction again after the sync.', e),
+      )
+    },
   )
 
   // --- the context and the resolved draft ----------------------------------------------------
@@ -557,8 +602,21 @@ export function useTransactionDialog(
       }
       const row = stored.value!
       const { patch, newTags } = toPatch(d, r, row)
+      // Nothing changed here: nothing is written, nor over a change made elsewhere (TXN-12.9).
       if (Object.keys(patch).length === 0) return { id: row.id, wrote: false }
-      await transactions.update(row.id, patch, newTags)
+      // Read again: a row another device changed meanwhile gets the whole dialog written over it,
+      // the last edit winning (TXN-12.9); one it deleted is refused (TXN-12.10).
+      const now = await rowNow(row)
+      let written = patch
+      if (elsewhereOf(row, now) === 'changed') {
+        // The tags as they are now: a merge made elsewhere (or in another tab) may have taken one
+        // the row held, which is not written back where nothing here changed it.
+        await tags.load()
+        const isLive = (id: ShortId) => tags.byId.get(id)?.deleted_at_utc === null
+        written = overwritePatch(row, patch, now, isLive)
+      }
+      if (Object.keys(written).length === 0) return { id: row.id, wrote: false }
+      await transactions.update(row.id, written, newTags)
       return { id: row.id, wrote: true }
     } catch (e) {
       saveError.value = `Could not save. ${messageOf(e)}`
@@ -610,6 +668,8 @@ export function useTransactionDialog(
     }
     saveError.value = null
     try {
+      // A row another device deleted is not deleted again: its tombstone stays as merged (TXN-12.10).
+      await rowNow(row)
       await transactions.remove(row.id)
     } catch (e) {
       saveError.value = `Could not delete. ${messageOf(e)}`
@@ -670,6 +730,7 @@ export function useTransactionDialog(
     draft,
     resolved,
     stored,
+    elsewhere,
     loadError,
     saving,
     saveError,
