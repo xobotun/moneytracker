@@ -71,6 +71,7 @@ describe('TagPicker', () => {
               'onOpen-change': (open: boolean) => events.open.push(open),
               ...props,
             }),
+            h('input', { id: 'next' }),
           ],
         ),
     })
@@ -135,6 +136,90 @@ describe('TagPicker', () => {
       'Food › Groceries',
       'Create “gro” New category, saved with this transaction',
     ])
+  })
+
+  /** Presses Tab in the input as a browser would: the key, then its default, the focus moving on. */
+  async function tabOn(shift = false) {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      code: 'Tab',
+      shiftKey: shift,
+      bubbles: true,
+      cancelable: true,
+    })
+    input().dispatchEvent(event)
+    document.getElementById('next')!.focus()
+    await settle()
+  }
+  async function openList() {
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+  }
+
+  it('TXN-07.13 Tab in an open list picks the highlighted option and the focus stays on the next field', async () => {
+    await mountPicker(null)
+    await openList()
+    await typeText('rew')
+    await tabOn()
+    expect(value.value).toBe('rewe')
+    expect(document.activeElement?.id).toBe('next')
+  })
+
+  it('TXN-07.13 Tab in the plain tags picks the highlighted tag and moves on', async () => {
+    await mountPicker([], { kind: 'tag', multiple: true })
+    await openList()
+    await typeText('tripo')
+    await tabOn()
+    expect(value.value).toEqual(['b'])
+    expect(document.activeElement?.id).toBe('next')
+  })
+
+  it('TXN-07.13 Tab never creates a tag, and Shift+Tab picks nothing', async () => {
+    await mountPicker(null)
+    await openList()
+    await typeText('Zebra')
+    await tabOn()
+    expect(events.create).toEqual([])
+    expect(value.value).toBeNull()
+    expect(document.activeElement?.id).toBe('next')
+
+    await openList()
+    await typeText('rew')
+    await tabOn(true)
+    expect(value.value).toBeNull()
+  })
+
+  it('TXN-07.14 a tap on a filled one-value picker selects its text and lists the options', async () => {
+    await mountPicker(asShortId('rewe'))
+    expect(input().value).toBe('Rewe')
+    input().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    input().focus()
+    await settle()
+    expect([input().selectionStart, input().selectionEnd]).toEqual([0, 4])
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+    expect(input().getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('TXN-07.14 focusing a filled picker by the keyboard opens no list', async () => {
+    await mountPicker(asShortId('rewe'))
+    await openList()
+    expect(options()).toEqual([])
+  })
+
+  it('TXN-14.13 on the phone a nested value shows its leaf alone, the list keeps the path', async () => {
+    useTagsStore().tags = [
+      tag('food', { name: 'Food' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+    ]
+    await mountPicker(asShortId('groceries'), { kind: 'category', leafOnly: true })
+    expect(input().value).toBe('Groceries')
+    expect(input().classList).toContain('text-ellipsis')
+    await typeText('gro')
+    expect(options()[0]).toBe('Food › Groceries')
+    wrapper!.unmount()
+    await mountPicker(asShortId('groceries'), { kind: 'category' })
+    expect(input().value).toBe('Food › Groceries')
   })
 
   it('Tab through a picker that only lists its options leaves it as it was', async () => {

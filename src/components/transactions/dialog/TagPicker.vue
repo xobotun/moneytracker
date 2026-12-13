@@ -53,6 +53,8 @@ const props = withDefaults(
     exclude?: readonly ShortId[]
     /** Offers no "Create" option: where a new tag cannot be saved (the Import's first-time questions). */
     noCreate?: boolean
+    /** A one-value picker's field shows the tag's name alone, not its path (the phone); the list keeps the path. */
+    leafOnly?: boolean
   }>(),
   { openOnFocus: true },
 )
@@ -94,6 +96,12 @@ const shownValue = computed(() => {
   return typed.value ?? held.value[0] ?? null
 })
 
+/** The text of the one-value field: the leaf alone where `leafOnly` says so, else the path. */
+const fieldText = (option: string | PickerOption): string =>
+  props.leafOnly && !props.multiple && typeof option !== 'string' && option.type === 'tag'
+    ? option.option.name
+    : optionText(option)
+
 const optionText = (option: string | PickerOption): string => {
   if (typeof option === 'string') return option
   return option.type === 'create'
@@ -109,7 +117,17 @@ const optionText = (option: string | PickerOption): string => {
  * watcher then opens the list. The cast is because PrimeVue types it loosely.
  */
 function browse(event: Event): void {
-  if (!props.openOnFocus || (textInput()?.value ?? '') !== '') return
+  const filled = (textInput()?.value ?? '') !== ''
+  if (filled && !props.multiple && pointerFocus) {
+    // A tap or a click on a filled one-value picker: its text is selected (typing replaces the value)
+    // and, where the focus lists options, the alternatives open. The press's own caret is placed
+    // after the focus event, so the selection is made again once the press has landed.
+    pointerFocus = false
+    const input = textInput()
+    input?.select()
+    setTimeout(() => input?.select(), 0)
+    if (!props.openOnFocus) return
+  } else if (!props.openOnFocus || filled) return
   ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
     event,
     '',
@@ -118,6 +136,12 @@ function browse(event: Event): void {
 }
 
 const textInput = () => field.value?.$el.querySelector('input') ?? null
+
+/** Set by a press on the unfocused input (a tap or a click), read by the focus it causes. */
+let pointerFocus = false
+function onPointerDown(event: PointerEvent): void {
+  pointerFocus = event.target === textInput() && document.activeElement !== textInput()
+}
 
 /**
  * The list shows every option because nothing is typed: it only browses, so no option is
@@ -196,6 +220,30 @@ function onKeydown(event: KeyboardEvent): void {
   )
 }
 
+/**
+ * Tab in the picker (capture, before PrimeVue's own): with the list open and an existing tag
+ * highlighted, it picks that tag and the key goes on to the next field. PrimeVue's own Tab picks
+ * too, but its pick refocuses the input a tick later, after the key has moved the focus on, so the
+ * focus came back here and the next typing landed in this field. A "Create" option is never picked
+ * by Tab (the text is left to the blur), nor is anything by Shift+Tab, which only moves back.
+ */
+function onKeydownCapture(event: KeyboardEvent): void {
+  pickedByKey = false
+  if (event.key !== 'Tab' || event.target !== textInput()) return
+  const inner = field.value as unknown as {
+    overlayVisible: boolean
+    focusedOptionIndex: number
+    visibleOptions: PickerOption[]
+    onOptionSelect(e: Event, option: PickerOption, hide: boolean): void
+    hide(isFocus?: boolean): void
+  } | null
+  if (!inner?.overlayVisible) return
+  event.stopPropagation()
+  const highlighted = inner.visibleOptions[inner.focusedOptionIndex]
+  if (!event.shiftKey && highlighted?.type === 'tag') inner.onOptionSelect(event, highlighted, false)
+  inner.hide()
+}
+
 /** Focuses the input; a `query` replaces its text ('' empties it), caret at the end. */
 function focus(query?: string): void {
   const input = textInput()
@@ -225,7 +273,7 @@ const passThrough = computed(() => ({
     'aria-label': `Show ${PLURALS[props.kind]}`,
     tabindex: props.openOnFocus ? -1 : undefined,
   },
-  pcInputText: { root: { 'aria-describedby': props.describedby } },
+  pcInputText: { root: { 'aria-describedby': props.describedby, class: 'text-ellipsis' } },
   input: { 'aria-describedby': props.describedby },
 }))
 
@@ -236,7 +284,8 @@ defineExpose({ focus })
   <div
     :class="['flex items-center gap-1', source && DERIVED_CLASS]"
     :title="source ?? undefined"
-    @keydown.capture="pickedByKey = false"
+    @keydown.capture="onKeydownCapture"
+    @pointerdown.capture="onPointerDown"
   >
     <AutoComplete
       ref="field"
@@ -245,7 +294,7 @@ defineExpose({ focus })
       :model-value="shownValue"
       :multiple="multiple"
       :suggestions="found"
-      :option-label="optionText"
+      :option-label="fieldText"
       :input-id="inputId"
       :placeholder="placeholder"
       :invalid="invalid"

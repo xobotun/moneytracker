@@ -141,6 +141,7 @@ defineExpose({ commit: () => commit() })
         aria-label="Currency"
         fluid
         focus-code-match
+        browse-on-focus
         :invalid="invalid || error !== null"
         @blur="commit()"
         @option-select="onPick($event.value)"

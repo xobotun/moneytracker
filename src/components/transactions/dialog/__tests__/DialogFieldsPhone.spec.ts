@@ -240,6 +240,20 @@ describe('TransactionDialog on the phone', () => {
     expect(row!.amount__from).toEqual(eur(1250))
   })
 
+  it('TXN-14.13 the category field shows the leaf alone on the phone, the full path from md up', async () => {
+    const food = await tag('category', 'Food')
+    await tagsRepo.create({ kind: 'category', name: 'Restaurants', parent_id: food })
+    await openNew()
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'restau')
+    await press('Enter')
+    expect(input('transaction-category').value).toBe('Restaurants')
+
+    media.rotate(false)
+    await settle()
+    expect(input('transaction-category').value).toBe('Food › Restaurants')
+  })
+
   it('the amount takes the focus as the dialog opens, not as the phone turns', async () => {
     await openNew()
     expect(activeId()).toBe('transaction-amount')

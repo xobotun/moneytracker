@@ -1021,9 +1021,14 @@ describe('TransactionDialog on the PC', () => {
       await openNew()
       await fillExpense()
       await focus('transaction-currency')
-      await typeInto('transaction-currency', text)
+      // The focus lists every code; the typed text narrows that list.
       await vi.waitFor(() =>
         expect(document.querySelector('.p-autocomplete-option')).not.toBeNull(),
+      )
+      const all = document.querySelectorAll('.p-autocomplete-option').length
+      await typeInto('transaction-currency', text)
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll('.p-autocomplete-option').length).toBeLessThan(all),
       )
     }
 
@@ -1554,12 +1559,8 @@ describe('TransactionDialog on the PC', () => {
     expect(input('transaction-currency').value).toBe('EUR')
     expect(currencySource()).toBeNull()
 
+    // The focus lists the codes.
     await focus('transaction-currency')
-    ;(
-      input('transaction-currency')
-        .closest('.p-autocomplete')!
-        .querySelector('button') as HTMLButtonElement
-    ).click()
     await settle()
     const first = document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!
     expect(first.textContent).toMatch(/^EUR/)
@@ -1699,6 +1700,21 @@ describe('TransactionDialog on the PC', () => {
         'max-md:top-[var(--vv-top,0px)]!',
       ]),
     )
+  })
+
+  it('TXN-14.3 from the amount, Tab reaches the currency and then the account: no dropdown Button between', async () => {
+    await openNew()
+    const stops = [
+      ...dialogEl().querySelectorAll<HTMLElement>('input, button, [role=combobox], textarea'),
+    ].filter((el) => el.tabIndex >= 0 && !el.hasAttribute('disabled'))
+    const ids = stops.map((el) => el.id || el.getAttribute('aria-label'))
+    const amount = ids.indexOf('transaction-amount')
+    expect(ids.slice(amount, amount + 4)).toEqual([
+      'transaction-amount',
+      'transaction-currency',
+      'transaction-account',
+      'transaction-merchant',
+    ])
   })
 
   it('tab order follows the form', async () => {

@@ -190,6 +190,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         <PhoneRowLabel :for="INPUT_IDS.merchant" :icon="kindIcon('merchant')" name="Merchant" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <TagPicker
+            leaf-only
             v-bind="tagBind('merchant', 'Merchant')"
             :describedby="describedBy(INPUT_IDS.merchant, resolved.merchant.source)"
           />
@@ -238,6 +239,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         <div class="flex min-w-0 items-start gap-1">
           <TagPicker
             class="flex-1"
+            leaf-only
             v-bind="tagBind('category', 'Category')"
             :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
             :invalid="marked(INPUT_IDS.category)"
@@ -271,12 +273,13 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </template>
       <template v-if="opened.has('place')">
         <PhoneRowLabel :for="INPUT_IDS.place" :icon="kindIcon('location')" name="Place" />
-        <PlaceField variant="line" v-bind="placeBind()" />
+        <PlaceField variant="line" leaf-only v-bind="placeBind()" />
       </template>
       <template v-if="opened.has('journey') && kind !== 'transfer'">
         <PhoneRowLabel :for="INPUT_IDS.journey" :icon="kindIcon('journey')" name="Journey" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <TagPicker
+            leaf-only
             v-bind="tagBind('journey', 'Journey')"
             :describedby="sourceId(INPUT_IDS.journey, resolved.journey.source)"
           />
