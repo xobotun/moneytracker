@@ -140,6 +140,11 @@ export function statementAccountId(state: ListFilterState): ShortId | null {
   return state.accountIds.length === 1 ? state.accountIds[0]! : null
 }
 
+/** The one tag of `kind` the list is filtered to; null with none or several (TXN-03.16, TXN-03.17). */
+export function singleTagId(state: ListFilterState, kind: TagKind): ShortId | null {
+  return state.tagIds[kind].length === 1 ? state.tagIds[kind][0]! : null
+}
+
 /** The filters the "Filter" button counts: every account and tag picked; the search box is not one of them. */
 export function activeFilterCount(state: ListFilterState): number {
   return FILTER_KINDS.reduce((n, kind) => n + state.tagIds[kind].length, state.accountIds.length)

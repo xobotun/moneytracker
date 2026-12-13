@@ -61,6 +61,7 @@ const drugstore = tag('Drugstore')
 const pizza = tag('Pizza')
 const gifts = tag('Gifts')
 const savings = tag('Savings')
+const salary = tag('Salary', { is_income: true })
 const oldCategory = tag('Old category', { archived_at_utc: AT })
 const rewe = tag('Rewe', { kind: 'merchant' })
 const dm = tag('dm', { kind: 'merchant' })
@@ -79,6 +80,7 @@ const tagsById = byId(
   pizza,
   gifts,
   savings,
+  salary,
   oldCategory,
   rewe,
   dm,
@@ -880,6 +882,69 @@ describe('the transaction draft', () => {
     // An archived default category is skipped too.
     const kioskDraft = setTag(newDraft('expense', OPENED), 'merchant', kiosk.id)
     expect(resolveDraft(kioskDraft, ctx()).category.value).toBeNull()
+  })
+
+  it("TXN-03.16 a new expense takes the list's one merchant, and the merchant's default category", () => {
+    const d = newDraft('expense', OPENED)
+    const r = resolveDraft(d, ctx({ listMerchantId: rewe.id }))
+    expect(r.merchant).toEqual({ value: rewe.id, typed: false, source: "the list's merchant" })
+    expect(r.category).toEqual({ value: groceries.id, typed: false, source: "Rewe's default" })
+
+    // It wins over the merchant of the place the position matches; the place still fills.
+    const busy = resolveDraft(d, ctx({ listMerchantId: rewe.id, matchedPlace: dmAlexa.id }))
+    expect(busy.place).toMatchObject({ value: dmAlexa.id, typed: false })
+    expect(busy.merchant).toMatchObject({ value: rewe.id, source: "the list's merchant" })
+    expect(busy.category.value).toBe(groceries.id)
+
+    // Typing over it makes it typed; an archived merchant is not offered; a new income or
+    // transfer is not given one.
+    const typedOver = resolveDraft(setTag(d, 'merchant', dm.id), ctx({ listMerchantId: rewe.id }))
+    expect(typedOver.merchant).toEqual({ value: dm.id, typed: true, source: null })
+    expect(resolveDraft(d, ctx({ listMerchantId: goneShop.id })).merchant.value).toBeNull()
+    const income = newDraft('income', OPENED)
+    expect(resolveDraft(income, ctx({ listMerchantId: rewe.id })).merchant.value).toBeNull()
+    const transfer = newDraft('transfer', OPENED)
+    expect(resolveDraft(transfer, ctx({ listMerchantId: rewe.id })).merchant.value).toBeNull()
+    // Switching the kind re-applies the rule.
+    const back = switchKind(switchKind(d, 'income'), 'expense')
+    expect(resolveDraft(back, ctx({ listMerchantId: rewe.id })).merchant.value).toBe(rewe.id)
+    // An edit shows what was saved, not the list's merchant.
+    const edit = draftFromInput(txn({ id: asUuid('src') }))
+    expect(resolveDraft(edit, ctx({ listMerchantId: rewe.id })).merchant.value).toBeNull()
+  })
+
+  it("TXN-03.17 a new expense or income takes the list's one category when it fits the kind", () => {
+    const expense = newDraft('expense', OPENED)
+    const r = resolveDraft(expense, ctx({ listCategoryId: groceries.id }))
+    expect(r.category).toEqual({ value: groceries.id, typed: false, source: "the list's category" })
+    // An income category does not fit an expense, a plain one does not fit an income.
+    expect(resolveDraft(expense, ctx({ listCategoryId: salary.id })).category.value).toBeNull()
+    const income = newDraft('income', OPENED)
+    expect(resolveDraft(income, ctx({ listCategoryId: salary.id })).category).toEqual({
+      value: salary.id,
+      typed: false,
+      source: "the list's category",
+    })
+    expect(resolveDraft(income, ctx({ listCategoryId: groceries.id })).category.value).toBeNull()
+    // Never on a transfer; an archived category is not offered.
+    const transfer = newDraft('transfer', OPENED)
+    expect(resolveDraft(transfer, ctx({ listCategoryId: savings.id })).category.value).toBeNull()
+    expect(resolveDraft(expense, ctx({ listCategoryId: oldCategory.id })).category.value).toBeNull()
+    // It wins over the merchant's default, and the merchant stays.
+    const both = resolveDraft(expense, ctx({ listCategoryId: gifts.id, listMerchantId: rewe.id }))
+    expect(both.merchant.value).toBe(rewe.id)
+    expect(both.category).toMatchObject({ value: gifts.id, source: "the list's category" })
+    // Switching the kind re-applies the rule; typing over it makes it typed.
+    const there = switchKind(expense, 'income')
+    expect(resolveDraft(there, ctx({ listCategoryId: groceries.id })).category.value).toBeNull()
+    const back = resolveDraft(switchKind(there, 'expense'), ctx({ listCategoryId: groceries.id }))
+    expect(back.category.value).toBe(groceries.id)
+    const typedOver = setTag(expense, 'category', gifts.id)
+    expect(resolveDraft(typedOver, ctx({ listCategoryId: groceries.id })).category).toEqual({
+      value: gifts.id,
+      typed: true,
+      source: null,
+    })
   })
 
   it('a late place leaves a typed category', () => {

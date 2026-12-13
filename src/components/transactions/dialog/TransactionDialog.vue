@@ -95,6 +95,9 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
 const props = defineProps<{
   target: DialogTarget | null
   listAccountId: ShortId | null
+  /** The one merchant and the one category the list is filtered to, offered in a new transaction (TXN-03.16, TXN-03.17). */
+  listMerchantId?: ShortId | null
+  listCategoryId?: ShortId | null
   /** Why the page refused the last Keep for import or Save now of an imported line; null when it did not. */
   refusal?: string | null
 }>()
@@ -106,7 +109,14 @@ const emit = defineEmits<{
   savedNow: [ref: string, edit: KeptEdit | null, also: KeepAlso]
 }>()
 
-const dialog = useTransactionDialog(toRef(props, 'target'), toRef(props, 'listAccountId'))
+const dialog = useTransactionDialog(
+  toRef(props, 'target'),
+  toRef(props, 'listAccountId'),
+  computed(() => ({
+    merchant: props.listMerchantId ?? null,
+    category: props.listCategoryId ?? null,
+  })),
+)
 const { draft, resolved, stored, loadError, saving, saveError, spreadNote } = dialog
 
 /** The line of the import's review the dialog edits; null for a transaction. */

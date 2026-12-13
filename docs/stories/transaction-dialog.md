@@ -126,6 +126,12 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.15** (data) In a new transaction with no account from the list (TXN-03.6) and none last used on this device for that side, exactly one active account is filled in as derived: faint, its source named "your only account". With no account, or two or more, nothing is filled in. A transfer never gets the same account on both sides.
   Example: Wallet is the only account and nothing was saved yet: a new expense opens on "Wallet · your only account"; once an expense is saved from Wallet the source reads "last used".
   Source: MTKR-278; UX review 2026-12-13 (only-account-not-prefilled).
+- **TXN-03.16** (data) In a new expense the merchant is pre-filled, derived, "the list's merchant", when the Transactions list is filtered to exactly one merchant, and it brings that merchant's default category as derived (TXN-01.3). Only a live, not archived merchant is filled; it wins over the merchant a matched place would bring, and the place still fills from the position. A new income or transfer is not given it (its merchant field is hidden behind "+ Merchant"). It follows its source like any derived value: switching the kind re-applies the rule, and typing over it makes it typed.
+  Example: the list is filtered to Rewe alone (default category Groceries): a new expense opens with Rewe "the list's merchant" and Groceries "Rewe's default". With Rewe and dm both picked, nothing is filled. At a matched place of dm, the merchant is still Rewe and the place is dm's.
+  Source: MTKR-278; UX review 2026-12-13 (filtered-list-no-merchant-category-prefill), Pavel: "Good idea, thanks."
+- **TXN-03.17** (data) In a new expense or income the category is pre-filled, derived, "the list's category", when the list is filtered to exactly one category, and only when it fits the kind the dialog opens with: a non-income category for an expense, an income category for an income (a transfer gets none). Only a live, not archived category is filled. When a merchant is filtered too, the list's category wins over the merchant's default. It follows its source like any derived value: switching the kind re-applies the rule, and typing over it makes it typed.
+  Example: the list is filtered to Groceries alone: a new expense opens in Groceries "the list's category"; switched to Income it shows no category (Groceries is not an income category). Filtered to Salary (an income category), a new expense is not given it and a new income is.
+  Source: MTKR-278; UX review 2026-12-13 (filtered-list-no-merchant-category-prefill), Pavel: "Good idea, thanks."
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.
@@ -563,6 +569,7 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - Fit limits: at 390 × 520 some states scroll (an edit with two amounts, the open Place field); the PC's fit at 1280 × 800 is TXN-14.10. Named as left open. Source: design §12 "Limits found"; TASKS To Do follow-ups (Fit).
 - A fresh income's "+ Place" listing places before the nearby chips arrive: named as left open. Source: TASKS To Do follow-ups (Fit; Place and journey).
 - The nearby places' numbers, up to five within 500 m of a circle's edge (TXN-08.3): the design's own call, which Pavel never answered; it stands as made. Source: design §6.7 ("my call on the numbers").
+- Re-matching the place, merchant and category when a fresh position arrives after a cached one (UX review 2026-12-13, `position-up-to-a-minute-old-reused`): kept as is. Pavel, 2026-12-13: "Keep it as is for now. I'd prefer either filling the location before the dialog opens – or when the user asks for it. But not in the middle of editing, when it may change a couple of milliseconds before the user presses the "save" button." Follow-up: MTKR-279.
 
 ## Gaps and conflicts
 

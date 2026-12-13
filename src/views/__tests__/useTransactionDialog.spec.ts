@@ -398,6 +398,35 @@ describe('useTransactionDialog', () => {
     expect(await count('transactions')).toBe(0)
   })
 
+  it("TXN-03.16 TXN-03.17 a list filtered to one merchant or one category offers it in a new expense, derived", async () => {
+    const listTags = ref<{ merchant: ShortId | null; category: ShortId | null }>({
+      merchant: dm,
+      category: null,
+    })
+    // A dialog of its own, over the list's tags.
+    scope.stop()
+    scope = effectScope()
+    dialog = scope.run(() => useTransactionDialog(target, listAccountId, listTags))!
+
+    await openNew()
+    expect(resolved().merchant).toMatchObject({ value: dm, typed: false, source: "the list's merchant" })
+    expect(resolved().category).toMatchObject({ value: drugstore, typed: false })
+
+    // The list's category wins over the merchant's default; both stay derived.
+    listTags.value = { merchant: dm, category: groceries }
+    expect(resolved().merchant.value).toBe(dm)
+    expect(resolved().category).toMatchObject({
+      value: groceries,
+      typed: false,
+      source: "the list's category",
+    })
+
+    // A new income gets no merchant, and an expense category does not fit it.
+    await openNew('income')
+    expect(resolved().merchant.value).toBeNull()
+    expect(resolved().category.value).toBeNull()
+  })
+
   it('remembers the accounts used', async () => {
     const layout = useLayoutStore()
     layout.lastAccounts = { from: null, to: null }

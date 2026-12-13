@@ -59,6 +59,7 @@ import {
   jumpFromQuery,
   jumpTarget,
   repairFilter,
+  singleTagId,
   statementAccountId,
   toListFilter,
   type ListFilterState,
@@ -1277,6 +1278,8 @@ const showsEmptyState = computed(
         ref="dialog"
         :target="dialogTarget"
         :list-account-id="oneAccountId"
+        :list-merchant-id="singleTagId(state, 'merchant')"
+        :list-category-id="singleTagId(state, 'category')"
         @close="closeDialog"
         @deleted="onDeleted"
         @kind="onDialogKind"
