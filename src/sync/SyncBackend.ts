@@ -34,7 +34,10 @@ export interface SyncBackend {
    */
   readonly remoteId: string
 
-  /** Current remote metadata, or null when nothing has ever been uploaded. */
+  /**
+   * Current remote metadata, or null when nothing has ever been uploaded.
+   * Throws when the remote holds data without its metadata (SYNC-03.10, SYNC-03.11).
+   */
   getMetadata(): Promise<SyncMetadata | null>
 
   /** Downloads the remote database into a fresh in-memory Database. Caller closes it. */

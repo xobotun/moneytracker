@@ -83,6 +83,24 @@ describe('S3Transport', () => {
     expect(await t.putSidecar('{}', '"stale"')).toBe(false)
   })
 
+  it('SYNC-03.11 hasBlob asks with a HEAD for the database file: true on 200, false on 404', async () => {
+    const { fetchFn, calls } = captureFetch()
+    expect(await new S3Transport(cfg, 'db.sqlite', 'db.sqlite.json', fetchFn).hasBlob()).toBe(true)
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'HEAD https://r2.example.com/mt/db.sqlite',
+    ])
+    const missing: typeof fetch = async () => new Response(null, { status: 404 })
+    expect(await new S3Transport(cfg, 'db.sqlite', 'db.sqlite.json', missing).hasBlob()).toBe(false)
+  })
+
+  it('SYNC-03.11 hasBlob throws on any other answer, never taking it for no file', async () => {
+    for (const status of [403, 500]) {
+      const fetchFn: typeof fetch = async () => new Response(null, { status })
+      const t = new S3Transport(cfg, 'db.sqlite', 'db.sqlite.json', fetchFn)
+      await expect(t.hasBlob()).rejects.toThrow(`S3Transport.hasBlob: ${status}`)
+    }
+  })
+
   it('signed requests carry Authorization with AWS4-HMAC-SHA256', async () => {
     const { fetchFn, calls } = captureFetch()
     const t = new S3Transport(cfg, 'db.sqlite', 'db.sqlite.json', fetchFn)

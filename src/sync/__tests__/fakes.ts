@@ -381,12 +381,19 @@ export class FakeBlobTransport implements BlobTransport {
   private sidecar: { text: string; etag: string } | null = null
   private nextEtag = 1
 
+  readonly blobKey = 'db.sqlite'
+  readonly sidecarKey = 'db.sqlite.json'
+
   constructor(readonly remoteId: string = 'blob:memory') {}
 
   async validate(): Promise<void> {}
 
   async getSidecar(): Promise<{ text: string; etag: string } | null> {
     return this.sidecar ? { ...this.sidecar } : null
+  }
+
+  async hasBlob(): Promise<boolean> {
+    return this.blob !== null
   }
 
   async putBlob(bytes: Uint8Array): Promise<void> {
@@ -411,5 +418,56 @@ export class FakeBlobTransport implements BlobTransport {
   /** Test hook: simulate a foreign upload. */
   forceSidecar(text: string): void {
     this.sidecar = { text, etag: `e${this.nextEtag++}` }
+  }
+}
+
+/**
+ * An in-memory bucket behind a fetch, so the real S3Transport and
+ * SupabaseStorageTransport run with no network: objects by URL path, each
+ * with an ETag; GET and HEAD answer 404 for a missing object; a PUT with
+ * If-Match or If-None-Match: * that does not hold answers 412.
+ */
+export class FakeBucket {
+  private readonly objects = new Map<string, { bytes: Uint8Array; etag: string }>()
+  private nextEtag = 1
+  /** Test introspection: every request served, as "METHOD /path". */
+  readonly requests: string[] = []
+
+  readonly fetch: typeof fetch = async (input, init) => {
+    // S3Transport passes a signed Request, SupabaseStorageTransport a URL and init.
+    const req = input instanceof Request ? input : new Request(input, init)
+    const path = new URL(req.url).pathname
+    this.requests.push(`${req.method} ${path}`)
+    const held = this.objects.get(path)
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (!held) return new Response(null, { status: 404 })
+      return new Response(req.method === 'GET' ? new Uint8Array(held.bytes) : null, {
+        status: 200,
+        headers: { etag: held.etag },
+      })
+    }
+    if (req.method !== 'PUT') return new Response(null, { status: 405 })
+    const ifMatch = req.headers.get('if-match')
+    if (req.headers.get('if-none-match') === '*' && held) return new Response(null, { status: 412 })
+    if (ifMatch !== null && held?.etag !== ifMatch) return new Response(null, { status: 412 })
+    const etag = `"e${this.nextEtag++}"`
+    this.objects.set(path, { bytes: new Uint8Array(await req.arrayBuffer()), etag })
+    return new Response(null, { status: 200, headers: { etag } })
+  }
+
+  /** The bytes of the object at `path`, or null when there is none. */
+  bytesAt(path: string): Uint8Array | null {
+    const held = this.objects.get(path)
+    return held ? new Uint8Array(held.bytes) : null
+  }
+
+  /** Test hook: the object at `path` deleted in the provider's console. */
+  remove(path: string): void {
+    this.objects.delete(path)
+  }
+
+  /** The requests served since the `from`th that are not reads. */
+  writesSince(from: number): string[] {
+    return this.requests.slice(from).filter((r) => !r.startsWith('GET ') && !r.startsWith('HEAD '))
   }
 }
