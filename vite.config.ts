@@ -64,7 +64,7 @@ export default defineConfig({
       },
       manifest: {
         name: 'Moneytracker',
-        short_name: 'MoneyTracker',
+        short_name: 'Moneytracker',
         description: 'Personal money tracker',
         // The light green of the icon's tile (MTKR-139); background_color stays the same
         // so the splash screen matches the icon.

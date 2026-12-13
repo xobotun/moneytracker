@@ -29,9 +29,12 @@ describe('MTKR-139 app branding', () => {
   const config = read('vite.config.ts').toString()
   it('APP-04.6 names the app Moneytracker with the light-green theme colour', () => {
     expect(config).toContain("name: 'Moneytracker'")
+    expect(config).toContain("short_name: 'Moneytracker'")
     expect(config).toContain("theme_color: '#e8f5ea'")
     const html = read('index.html').toString()
     expect(html).toContain('<title>Moneytracker</title>')
+    expect(html).toContain('Loading Moneytracker…')
+    expect(read('src/startupScreen.ts').toString()).toContain('Moneytracker couldn')
     expect(html).toContain('<meta name="theme-color" content="#e8f5ea">')
   })
   it('APP-04.7 the manifest icons are real size, with transparent corners', () => {
