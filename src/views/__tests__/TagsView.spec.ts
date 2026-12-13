@@ -10,6 +10,7 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { LooksRepository } from '@/db/repositories/LooksRepository'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { setBudgetRepositories } from '@/budgets/init'
 import { LayoutKeys } from '@/stores/layout-types'
@@ -39,10 +40,13 @@ import TagsView from '../TagsView.vue'
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
 let settingsRepo: SettingsRepository
+// What the tag dialog's colour picker offers as in use.
+let looksRepo: LooksRepository
 vi.mock('@/db/init', () => ({
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
   getSettingsRepository: () => settingsRepo,
+  getLooksRepository: () => looksRepo,
 }))
 
 const AT = '2026-10-01T00:00:00.000Z'
@@ -99,6 +103,7 @@ describe('TagsView', () => {
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     settingsRepo = new SettingsRepository(db)
+    looksRepo = new LooksRepository(db)
     // A merge, a move or a delete asks the budgets first; there are none here.
     setBudgetRepositories(createSqliteBudgetRepositories(db))
     router = createRouter({
