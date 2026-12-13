@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings: GitHub repository note</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+</style>
+</helmet>
+<div class="mt app" style="width: 100%; min-height: 640px">
+  <nav class="side" aria-label="Main">
+    <div class="logo">MT</div>
+    <a class="ic" href="#" aria-label="Transactions"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></a>
+    <a class="ic" href="#" aria-label="Budgets"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-9-9v9z"></path></svg></a>
+    <a class="ic" href="#" aria-label="Accounts"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M16 12h2M3 9h15V6"></path></svg></a>
+    <a class="ic" href="#" aria-label="Tags"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="8" cy="8" r="1.5"></circle></svg></a>
+    <a class="ic" href="#" aria-label="Import"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5"></path><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path></svg></a>
+    <div class="grow"></div>
+    <a class="ic on" href="#" aria-label="Settings" aria-current="page"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg></a>
+  </nav>
+  <main class="main" style="padding: 20px 20px 40px">
+    <div style="display: flex; align-items: center; gap: 12px"><span class="strong small" style="padding: 0 0 0 24px">Sync provider</span><hr class="sep grow"></div>
+    <div style="display: flex; gap: 18px; align-items: center; margin-top: 18px; flex-wrap: wrap"><span class="strong">Active:</span>
+      <label style="display: flex; gap: 6px; align-items: center"><input type="radio" name="p" style="accent-color: #10b981">None</label>
+      <label style="display: flex; gap: 6px; align-items: center"><input type="radio" name="p" style="accent-color: #10b981">Supabase</label>
+      <label style="display: flex; gap: 6px; align-items: center"><input type="radio" name="p" style="accent-color: #10b981">S3-compatible</label>
+      <label style="display: flex; gap: 6px; align-items: center"><input type="radio" name="p" checked style="accent-color: #10b981">GitHub</label>
+    </div>
+    <div class="strong" style="margin-top: 22px">GitHub</div>
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr) 320px; row-gap: 10px; align-items: center; margin-top: 10px">
+      <label for="gh-repo">Repository</label><div id="gh-repo" class="field">me/money-data</div>
+      <span></span>
+      <div class="msg info" style="font-size: 13px">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+        <span>Keep this repository private. It holds all your data as plain CSV files, and imports add the bank's lines as they came: names, IBANs, card and ID numbers.</span>
+      </div>
+      <label for="gh-branch">Branch</label><div id="gh-branch" class="field">main</div>
+      <label for="gh-token">Token</label><div id="gh-token" class="field">••••••••••••••••</div>
+    </div>
+    <button class="btn primary" type="button" style="margin-top: 14px">Validate</button>
+    <p class="muted xs" style="margin-top: 14px; max-width: 640px">The note shows under the Repository field of the GitHub provider, always: Settings opens with no network call. Validate, which already asks GitHub about the repository, also warns when GitHub says it is public.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

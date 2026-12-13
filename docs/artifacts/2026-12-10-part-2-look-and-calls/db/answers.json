@@ -1,0 +1,47 @@
+[
+  {
+    "id": "call-direct-past-acts",
+    "data": {
+      "comment": "If I have a weekly budget, but import reports monthly – and I forgot to record a transaction or two – it should go without warning. I'll be able to view the budgets later.\n\nOr if I found a receipt that I paid with cash, and forgot to enter it at the till.",
+      "pick": "OK",
+      "updatedAt": "2026-12-11T17:24:07.063Z"
+    },
+    "updatedAt": "2026-12-11T17:24:07.063Z"
+  },
+  {
+    "id": "call-own-start-earlier",
+    "data": {
+      "comment": "Yeah, I doubt we'll move budget periods that frequently.",
+      "pick": "OK",
+      "updatedAt": "2026-12-11T17:19:19.529Z"
+    },
+    "updatedAt": "2026-12-11T17:19:19.529Z"
+  },
+  {
+    "id": "call-restore-race-only",
+    "data": {
+      "comment": "Keep as built – I guess we have different states that are called \"deleted\" in this app. \n\nHere, these tags and accounts were \"deleted\" in a sense that they are no longer available to be selected for new transactions – but they stay in the historical ones. Only if nothing uses them, they may be fully deleted, but it's easier not to show them for selection.",
+      "pick": "OK",
+      "updatedAt": "2026-12-11T17:28:25.136Z"
+    },
+    "updatedAt": "2026-12-11T17:28:25.136Z"
+  },
+  {
+    "id": "call-restore-reported-once",
+    "data": {
+      "comment": "",
+      "pick": "OK",
+      "updatedAt": "2026-12-11T08:30:16.384Z"
+    },
+    "updatedAt": "2026-12-11T08:30:16.384Z"
+  },
+  {
+    "id": "look-accounts-row",
+    "data": {
+      "comment": "The css play is now much better, thanks. Still not sold on the icon – let's postpone that.",
+      "pick": "OK",
+      "updatedAt": "2026-12-11T08:28:46.199Z"
+    },
+    "updatedAt": "2026-12-11T08:28:46.199Z"
+  }
+]

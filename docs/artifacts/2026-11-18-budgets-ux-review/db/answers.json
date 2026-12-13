@@ -1,0 +1,372 @@
+[
+  {
+    "id": "finding-add-budget-no-feedback",
+    "data": {
+      "comment": "Scroll down, please. But not in a dramatic way, in an instant one.",
+      "finding": "add-budget-no-feedback",
+      "updatedAt": "2026-11-18T12:07:44.002Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:07:44.002Z"
+  },
+  {
+    "id": "finding-archived-count-zero",
+    "data": {
+      "comment": "",
+      "finding": "archived-count-zero",
+      "updatedAt": "2026-11-18T11:59:03.109Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:59:03.109Z"
+  },
+  {
+    "id": "finding-available-reads-as-left",
+    "data": {
+      "comment": "Maybe reword \"available\" into \"allotted\"?\nAnd yeah, adding \"available\"/\"overspent\" N moneys sounds like a good idea for this page. I think it could fit into the middle of the gauge, together with the \"spent\" and \"limit\"? ",
+      "finding": "available-reads-as-left",
+      "updatedAt": "2026-11-18T11:38:54.910Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:38:54.910Z"
+  },
+  {
+    "id": "finding-back-to-rule-no-undo",
+    "data": {
+      "comment": "",
+      "finding": "back-to-rule-no-undo",
+      "updatedAt": "2026-11-18T12:09:12.664Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:09:12.664Z"
+  },
+  {
+    "id": "finding-closed-period-labels",
+    "data": {
+      "comment": "Hmm. Not sure it is a really necessary complication. \n\nActually, we have a lot of past periods. Let's add a second set of labels – and also show somewhere in visible font that this budget period has ended. Current \"showing Xth to Yth of month\" seems a bit generic, we need to somehow signify that this is a closed period.",
+      "finding": "closed-period-labels",
+      "updatedAt": "2026-11-18T11:51:58.470Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:51:58.470Z"
+  },
+  {
+    "id": "finding-count-in-list-context",
+    "data": {
+      "comment": "I suppose we need to extract the filter from the transacctions page and put it here too.\nAnd yeah, we need to make the transactions rows look uniform across the app.",
+      "finding": "count-in-list-context",
+      "updatedAt": "2026-11-18T11:57:30.480Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:57:30.480Z"
+  },
+  {
+    "id": "finding-date-field-iso",
+    "data": {
+      "comment": "Yeah, respect the settings. \nBut I like the way it shows ISO in the selector, and \"12 Nov\" in the label. \nAdd a second setting for all entries that don't need the year to be shown.",
+      "finding": "date-field-iso",
+      "updatedAt": "2026-11-18T12:11:34.882Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:11:34.882Z"
+  },
+  {
+    "id": "finding-dial-without-number",
+    "data": {
+      "comment": "That'd be great.",
+      "finding": "dial-without-number",
+      "updatedAt": "2026-11-18T12:06:09.870Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:06:09.870Z"
+  },
+  {
+    "id": "finding-empty-block-counts-nothing",
+    "data": {
+      "comment": "Also, make a new component for the selector \"any of / not any of\". It should have a way to provide a custom word \"for the disabled state\" and \"for the enabled state\". I.e. I propose to use  here \"when\"/\"not\" <condition>. This way it'll be less misleading than always displaying \"not\".",
+      "finding": "empty-block-counts-nothing",
+      "updatedAt": "2026-11-18T11:29:13.449Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:29:13.449Z"
+  },
+  {
+    "id": "finding-envelope-leftovers",
+    "data": {
+      "comment": "Yup",
+      "finding": "envelope-leftovers",
+      "updatedAt": "2026-11-18T12:04:09.384Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:04:09.384Z"
+  },
+  {
+    "id": "finding-errors-out-of-view-phone",
+    "data": {
+      "comment": "Also, highlight the field, not just make the red text.",
+      "finding": "errors-out-of-view-phone",
+      "updatedAt": "2026-11-18T11:29:45.506Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:29:45.506Z"
+  },
+  {
+    "id": "finding-escape-discards-edits",
+    "data": {
+      "comment": "Also, there should be an \"undo\" action later, as with categories, iirc.",
+      "finding": "escape-discards-edits",
+      "updatedAt": "2026-11-18T11:45:20.511Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:45:20.511Z"
+  },
+  {
+    "id": "finding-first-period-prorated",
+    "data": {
+      "comment": "Yes, please default the start to the start of the current period.\n\nOnly the period variants that explicitly require a starting date should by default start today.",
+      "finding": "first-period-prorated",
+      "updatedAt": "2026-11-18T11:36:38.521Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:36:38.521Z"
+  },
+  {
+    "id": "finding-group-rules-invisible",
+    "data": {
+      "comment": "Yeah, please.",
+      "finding": "group-rules-invisible",
+      "updatedAt": "2026-11-18T11:48:34.124Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:48:34.124Z"
+  },
+  {
+    "id": "finding-group-vs-budget-look",
+    "data": {
+      "comment": "Try to use the same widgets across the app, add it as a memory.",
+      "finding": "group-vs-budget-look",
+      "updatedAt": "2026-11-18T12:12:39.537Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:12:39.537Z"
+  },
+  {
+    "id": "finding-history-rows",
+    "data": {
+      "comment": "Yeah, makes sense. Also that \"over/within\" is too far away on the right on the PC.\n\nAlso please make all clickable elements shown as clickable, make it a memory.",
+      "finding": "history-rows",
+      "updatedAt": "2026-11-18T12:05:57.349Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:05:57.349Z"
+  },
+  {
+    "id": "finding-income-uses-spending-words",
+    "data": {
+      "comment": "Do we have a marking that this budget is for income? If not, we need to add it.\nAnd yeah, alternative wording depending on this flag, even if it is derived.",
+      "finding": "income-uses-spending-words",
+      "updatedAt": "2026-11-18T11:39:54.109Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:39:54.109Z"
+  },
+  {
+    "id": "finding-journey-period-dead-end",
+    "data": {
+      "comment": "Hmm. Also, maybe drop the \"prev\"/\"next\" on trips and one-off periods?",
+      "finding": "journey-period-dead-end",
+      "updatedAt": "2026-11-18T11:31:12.865Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:31:12.865Z"
+  },
+  {
+    "id": "finding-live-count-vs-page",
+    "data": {
+      "comment": "Or rather \"82.51€ of it kept out by other rules\". I suspect there may be more budgets in that list.",
+      "finding": "live-count-vs-page",
+      "updatedAt": "2026-11-18T11:47:50.980Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:47:50.980Z"
+  },
+  {
+    "id": "finding-move-from-overspent",
+    "data": {
+      "comment": "Yeah, please do so. It's a nice timesaving thing, and if the user really meant to expend even more money, there's a \"swap\" button there anyways.",
+      "finding": "move-from-overspent",
+      "updatedAt": "2026-11-18T11:56:17.250Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:56:17.250Z"
+  },
+  {
+    "id": "finding-new-period-runs-44-days",
+    "data": {
+      "comment": "Makes sense. It's hard for me to imagine the 44-day period, but accidentally overriding a weekly period with a fortnight sounds plausible.",
+      "finding": "new-period-runs-44-days",
+      "updatedAt": "2026-11-18T11:32:28.236Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:32:28.236Z"
+  },
+  {
+    "id": "finding-no-back-link",
+    "data": {
+      "comment": "I'd say it's a \"Moderate\" issue. :D",
+      "finding": "no-back-link",
+      "updatedAt": "2026-11-18T12:15:40.869Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:15:40.869Z"
+  },
+  {
+    "id": "finding-phone-header-labels",
+    "data": {
+      "comment": "",
+      "finding": "phone-header-labels",
+      "updatedAt": "2026-11-18T12:12:02.244Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:12:02.244Z"
+  },
+  {
+    "id": "finding-picker-cycle-late",
+    "data": {
+      "comment": "Good point. Show the category to the user so they will know that nothing has bugged out – but forbid to select it, because it'll form a loop.",
+      "finding": "picker-cycle-late",
+      "updatedAt": "2026-11-18T11:58:37.473Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:58:37.473Z"
+  },
+  {
+    "id": "finding-pre-start-layout-jumps",
+    "data": {
+      "comment": "The historical view should represent what the order was back then at a given date. And it should show that somewhere on the page that \"the current positioning and grouping and amounts represent what was back then on that date, or will be in the future on that date\" or something along the words.\n\nNo idea what should happen to the budgets that stopped to be or will stop to be. Don't show?",
+      "finding": "pre-start-layout-jumps",
+      "updatedAt": "2026-11-18T12:03:39.723Z",
+      "verdict": "discuss"
+    },
+    "updatedAt": "2026-11-18T12:03:39.723Z"
+  },
+  {
+    "id": "finding-rate-note-wraps",
+    "data": {
+      "comment": "Yeah, it'll be good to have it look like \"≥ 138,419.86€ / 3,000.00€\" and \" no DEMO → EUR rate \" below.",
+      "finding": "rate-note-wraps",
+      "updatedAt": "2026-11-18T12:16:48.187Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:16:48.187Z"
+  },
+  {
+    "id": "finding-reorder-primary",
+    "data": {
+      "comment": "",
+      "finding": "reorder-primary",
+      "updatedAt": "2026-11-18T12:11:50.064Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:11:50.064Z"
+  },
+  {
+    "id": "finding-rule-summary-unlabelled",
+    "data": {
+      "comment": "Maybe \"no transactions counted during this period\"?",
+      "finding": "rule-summary-unlabelled",
+      "updatedAt": "2026-11-18T11:53:15.126Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:53:15.126Z"
+  },
+  {
+    "id": "finding-scheduled-changes-invisible",
+    "data": {
+      "comment": "Yup, a note \"A change on Dec 1 still sets 200.00€.\" sounds nice.\n\nAlso, please use the same format of rows for the transactions show in here that we use on the \"transactions\" page",
+      "finding": "scheduled-changes-invisible",
+      "updatedAt": "2026-11-18T11:43:46.481Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:43:46.481Z"
+  },
+  {
+    "id": "finding-scope-popup-no-consequences",
+    "data": {
+      "comment": "Yeahm I think we could add an explanation after the list, but before the buttons",
+      "finding": "scope-popup-no-consequences",
+      "updatedAt": "2026-11-18T12:07:14.080Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:07:14.080Z"
+  },
+  {
+    "id": "finding-spread-name-differs",
+    "data": {
+      "comment": "Absolutely!\n\nIn my eyes, that's a major flaw here. We need to show transactions as uniformly across the app as we can. Please save it somewhere as a memory.",
+      "finding": "spread-name-differs",
+      "updatedAt": "2026-11-18T11:54:23.938Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:54:23.938Z"
+  },
+  {
+    "id": "finding-spread-no-remainder",
+    "data": {
+      "comment": "Exactly, please.",
+      "finding": "spread-no-remainder",
+      "updatedAt": "2026-11-18T11:44:24.437Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:44:24.437Z"
+  },
+  {
+    "id": "finding-suggestion-unexplained",
+    "data": {
+      "comment": "",
+      "finding": "suggestion-unexplained",
+      "updatedAt": "2026-11-18T12:08:50.981Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:08:50.981Z"
+  },
+  {
+    "id": "finding-together-less-than-sum",
+    "data": {
+      "comment": "Create a new \"(i)\" widget to be reused app-wide",
+      "finding": "together-less-than-sum",
+      "updatedAt": "2026-11-18T12:08:34.707Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:08:34.707Z"
+  },
+  {
+    "id": "finding-transaction-row-actions",
+    "data": {
+      "comment": "Huh, yeah. On phone, put it behind the breadcrumbs, and on PC – there's enough space in the row itself.\nAlso, shouldn't the \"left out options\" have a way to force these into this budget?",
+      "finding": "transaction-row-actions",
+      "updatedAt": "2026-11-18T11:43:44.882Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T11:43:44.882Z"
+  },
+  {
+    "id": "finding-two-archive-buttons",
+    "data": {
+      "comment": "Add an icon, but wording is good. It's obvious it is about the currently open pop-up.",
+      "finding": "two-archive-buttons",
+      "updatedAt": "2026-11-18T12:13:50.253Z",
+      "verdict": "wont"
+    },
+    "updatedAt": "2026-11-18T12:13:50.253Z"
+  },
+  {
+    "id": "finding-weekend-days-irrelevant",
+    "data": {
+      "comment": "Yeah, forms should show only relevant settings. I doubt the computation takes into the account that the period is monthly-but-not-on-weekends. If it is, though, they should stay.",
+      "finding": "weekend-days-irrelevant",
+      "updatedAt": "2026-11-18T12:15:12.090Z",
+      "verdict": "fix"
+    },
+    "updatedAt": "2026-11-18T12:15:12.090Z"
+  }
+]

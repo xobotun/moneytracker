@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import on the phone: review</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+</style>
+</helmet>
+<div class="mt phone">
+  <div class="ptop">
+    <button class="btn text sm" type="button" aria-label="Menu" style="padding: 0 6px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <span class="strong" style="font-size: 17px">Import</span>
+    <span class="muted small">143 lines</span>
+    <div class="grow"></div>
+    <button class="btn text sm" type="button" aria-label="Import actions" style="padding: 0 6px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
+  </div>
+  <div style="padding: 10px 16px 6px; overflow: hidden; white-space: nowrap">
+    <div class="seg" role="group" aria-label="Show"><button class="o on" type="button">All</button><button class="o" type="button">Wait 6</button><button class="o" type="button">New 38</button><button class="o" type="button">Pairs 3</button><button class="o" type="button">Join 88</button></div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px 6px; border-bottom: 1px solid #e2e8f0">
+    <input class="cb" type="checkbox" aria-label="Select all lines that wait for you" style="margin: 0">
+    <span class="badge b-wait">Wait for you · 6</span>
+  </div>
+  <div class="prow">
+    <input class="cb" type="checkbox" aria-label="Select Uber, 7 Nov">
+    <div class="ico" style="background: #3b82f6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+    <div style="min-width: 0"><div class="lab strong" style="font-weight: 500">Uber</div><div class="sub small muted">Sat, Nov 7, 18:30 · Revolut EUR</div><div class="why">Two of your rows fit. Tap to decide.</div></div>
+    <div class="strong num">−7.90 €</div>
+  </div>
+  <div class="prow">
+    <input class="cb" type="checkbox" aria-label="Select Yerevan City, 3 Nov">
+    <div class="ico" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+    <div style="min-width: 0"><div style="font-weight: 500">Yerevan City</div><div class="small muted">Tue, Nov 3, 13:04 · Revolut EUR</div><div class="why">Euro side differs: yours −18.30 €.</div></div>
+    <div style="text-align: right"><div class="strong num">−18.62 €</div><div class="xs muted">paid 8,000 ֏</div></div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px; border-bottom: 1px solid #e2e8f0">
+    <input class="cb" type="checkbox" aria-label="Select all new lines" style="margin: 0">
+    <span class="badge b-new">New · 38</span>
+  </div>
+  <div class="prow sel">
+    <input class="cb" type="checkbox" checked aria-label="Select REWE.de, 1 Nov">
+    <div class="ico faint" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+    <div style="min-width: 0"><div class="guess" style="font-weight: 500" title="From 12 earlier REWE.de lines">Rewe</div><div class="small muted">Sun, Nov 1, 10:05 · REWE.de</div><div class="chips" style="display: flex; margin-top: 4px"><button class="btn chipbtn guess" type="button">Groceries</button></div></div>
+    <div class="strong num">−31.20 €</div>
+  </div>
+  <div class="prow sel">
+    <input class="cb" type="checkbox" checked aria-label="Select nahkauf, 1 Nov">
+    <div class="ico" style="background: #cbd5e1"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+    <div style="min-width: 0"><div style="font-weight: 500">nahkauf</div><div class="small muted">Sun, Nov 1, 16:40 · no merchant</div><div style="display: flex; gap: 6px; margin-top: 4px"><button class="btn chipbtn guess" type="button">To sort</button></div></div>
+    <div class="strong num">−11.99 €</div>
+  </div>
+  <div class="prow sel">
+    <input class="cb" type="checkbox" checked aria-label="Select Yerevan City, 7 Nov">
+    <div class="ico faint" style="background: #14b8a6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path></svg></div>
+    <div style="min-width: 0"><div class="guess" style="font-weight: 500">Yerevan City</div><div class="small muted">Sat, Nov 7, 12:10 · weekend fee</div><div style="display: flex; gap: 6px; margin-top: 4px"><button class="btn chipbtn guess" type="button">Groceries</button><span class="chip">Bank fees</span></div></div>
+    <div style="text-align: right"><div class="strong num">−14.93 €</div><div class="xs muted">paid 5,800 ֏</div></div>
+  </div>
+  <div style="padding: 8px 16px" class="muted xs">Long-press a line, then long-press another: the lines between are selected too.</div>
+
+  <div class="pbar">
+    <div style="display: flex; flex-direction: column"><span class="strong small">92 selected</span><span class="muted xs">⋯ has Import all as is</span></div>
+    <div class="grow"></div>
+    <button class="btn" type="button" aria-label="More import actions">⋯</button>
+    <button class="btn primary" type="button">Import 92</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

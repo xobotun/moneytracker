@@ -1,0 +1,164 @@
+[
+  {
+    "id": "ctx-account-suggestions",
+    "data": {
+      "pick": "ok",
+      "text": "Yup, looks good. Thanks!",
+      "updatedAt": "2026-11-29T15:16:13.088Z"
+    },
+    "updatedAt": "2026-11-29T15:16:13.088Z"
+  },
+  {
+    "id": "ctx-changed-line-fee",
+    "data": {
+      "pick": "change",
+      "text": "If I changed the amount to reflect the fee, still please sort the fee into a secondary category. \nIf I changed the amount to something that has 0.07 difference, highlight it, and wait for the user's decision.",
+      "updatedAt": "2026-11-29T15:47:57.973Z"
+    },
+    "updatedAt": "2026-11-29T15:47:57.973Z"
+  },
+  {
+    "id": "ctx-context-weighs",
+    "data": {
+      "pick": "ok",
+      "text": "Ah, I see. In case there are many transactions in a bank statement that just say \"PayPal\", without any explanation, it really may make sense to infer which subscription it was, judging by the amount. Like, if the sum was \"24.91 EUR\" and last time I marked it as a \"Mobile phone\", suggest the same row now. If I had \"21.39 EUR\" for \"Claude Code\", suggest it again.\n\nIs that what you mean here? If so, a good idea, thanks!",
+      "updatedAt": "2026-11-29T15:41:48.494Z"
+    },
+    "updatedAt": "2026-11-29T15:41:48.494Z"
+  },
+  {
+    "id": "ctx-decision-log",
+    "data": {
+      "pick": "ok",
+      "text": "Greatm thanks!\n\nAlso, am I able to manually pick a record that I entered, but that was not suggested as a pair? E.g. if there was a 15% difference in conversion rate, and the time differed by 3 hours? I'd like to – and then to have my entry corrected.",
+      "updatedAt": "2026-11-29T15:31:39.742Z"
+    },
+    "updatedAt": "2026-11-29T15:31:39.742Z"
+  },
+  {
+    "id": "ctx-incomplete-lines",
+    "data": {
+      "pick": "ok",
+      "text": "Yup, thanks!",
+      "updatedAt": "2026-11-29T15:44:36.785Z"
+    },
+    "updatedAt": "2026-11-29T15:44:36.785Z"
+  },
+  {
+    "id": "ctx-merchant-exists",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T15:32:59.703Z"
+    },
+    "updatedAt": "2026-11-29T15:32:59.703Z"
+  },
+  {
+    "id": "ctx-newest-decides",
+    "data": {
+      "pick": "change",
+      "text": "I'd say that majority should decide – but if I used to go there daily in the last year to buy coffee every day and marked it as Food, and this year I started to visit it rarely once a week, I'll have to make the same correction more than 365 times to win over the last year.\n\nCan we make a sample of the past ~10 visits to the merchant – and rank them with decreasing weights? Like the last visit was a Household, and we assign \"10\" to it, but the other 9 visits were Food, so we assign \"9 + 8 + 7 + 6 + 5 + 4 + 3 + 1\" to the Food category. Food wins. – or something similar? I think that three main categories in a row should trigger the new autodecision. ",
+      "updatedAt": "2026-11-29T15:37:41.228Z"
+    },
+    "updatedAt": "2026-11-29T15:37:41.228Z"
+  },
+  {
+    "id": "ctx-one-statement-family",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T15:25:09.210Z"
+    },
+    "updatedAt": "2026-11-29T15:25:09.210Z"
+  },
+  {
+    "id": "ctx-online-merchants",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T15:25:57.182Z"
+    },
+    "updatedAt": "2026-11-29T15:25:57.182Z"
+  },
+  {
+    "id": "ctx-pdf-booking-dates",
+    "data": {
+      "pick": "ok",
+      "text": "Looks reasonable, yeah. Let's go with it, and adjust if needed.",
+      "updatedAt": "2026-11-29T15:18:28.041Z"
+    },
+    "updatedAt": "2026-11-29T15:18:28.041Z"
+  },
+  {
+    "id": "ctx-refunds",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T15:42:26.175Z"
+    },
+    "updatedAt": "2026-11-29T15:42:26.175Z"
+  },
+  {
+    "id": "ctx-rule-said-twice",
+    "data": {
+      "pick": "ok",
+      "text": "Got it, make sense!",
+      "updatedAt": "2026-11-29T15:43:16.937Z"
+    },
+    "updatedAt": "2026-11-29T15:43:16.937Z"
+  },
+  {
+    "id": "ctx-savings-statement",
+    "data": {
+      "pick": "ok",
+      "text": "Yup, looks good, thanks!\n\nI think we need to add this on UI – if we detect that the user dropped a revolut-shaped statement, ask him to also supply pdfs and csv's from pockets.",
+      "updatedAt": "2026-11-29T15:14:29.998Z"
+    },
+    "updatedAt": "2026-11-29T15:14:29.998Z"
+  },
+  {
+    "id": "ctx-starting-money",
+    "data": {
+      "pick": "ok",
+      "text": "On the balance check after the import in general: thanks for that idea. I'd like to see if there were any transactions that didn't match the bank statement, and which ones were they, yeah.\n\nOn this question: looked at the new branch, it looks great! Please commit it.",
+      "updatedAt": "2026-11-29T15:50:42.946Z"
+    },
+    "updatedAt": "2026-11-29T15:50:42.946Z"
+  },
+  {
+    "id": "ctx-statement-then-receipt",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T15:45:18.433Z"
+    },
+    "updatedAt": "2026-11-29T15:45:18.433Z"
+  },
+  {
+    "id": "ctx-time-source",
+    "data": {
+      "pick": "ok",
+      "text": "Cool, thanks!",
+      "updatedAt": "2026-11-29T15:27:50.074Z"
+    },
+    "updatedAt": "2026-11-29T15:27:50.074Z"
+  },
+  {
+    "id": "ctx-tolerances-per-currency",
+    "data": {
+      "pick": "ok",
+      "text": "",
+      "updatedAt": "2026-11-29T15:29:27.159Z"
+    },
+    "updatedAt": "2026-11-29T15:29:27.159Z"
+  },
+  {
+    "id": "ctx-twins-in-order",
+    "data": {
+      "pick": "ok",
+      "text": "Huh, I hope I won't write it down that way.\n\n...though yandex.taxi usually may split one 3700 AMD ride into 2000 and 1500 and 2000 AMD transactions sometimes, and I'd like to keep them to stay as one 3700 AMD record in my app...\n\nMaybe I'll just skip/ignore these statements and write a comment why I did so. Or maybe add a mode to group several bank payments into one row, after all? Hmm.",
+      "updatedAt": "2026-11-29T15:23:53.803Z"
+    },
+    "updatedAt": "2026-11-29T15:23:53.803Z"
+  }
+]

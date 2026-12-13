@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import on the phone: empty page</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+</style>
+</helmet>
+<div class="mt phone">
+  <div class="ptop">
+    <button class="btn text sm" type="button" aria-label="Menu" style="padding: 0 6px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <span class="strong" style="font-size: 17px">Import</span>
+    <div class="grow"></div>
+    <button class="btn text sm" type="button" aria-label="Settings" style="padding: 0 6px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg></button>
+  </div>
+  <div style="padding: 20px 16px; display: flex; flex-direction: column; gap: 16px">
+    <button class="drop" type="button" style="height: 200px" aria-label="Choose files to import">
+      <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"></path><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path></svg>
+      <span style="font-size: 17px; font-weight: 600">Choose files</span>
+      <span class="muted small" style="padding: 0 18px; text-align: center">One file or many: a statement's CSV and PDF together</span>
+    </button>
+
+    <div class="msg warn">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3 2 21h20z"></path><path d="M12 10v5M12 18h.01"></path></svg>
+      <div><div class="strong">An import is not finished</div><div>6 lines from 1–28 Nov still wait for you.</div><button class="btn sm" type="button" style="margin-top: 8px">Continue the review</button></div>
+    </div>
+
+    <section aria-labelledby="psofar">
+      <h2 id="psofar" class="h2" style="font-size: 15px">Imported so far</h2>
+      <div style="display: flex; flex-direction: column; margin-top: 6px; font-size: 14px">
+        <div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #e2e8f0"><span class="strong">Revolut EUR</span><span class="num">up to 31 Oct, 21:14</span></div>
+        <div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #e2e8f0"><span class="strong">Rainy day</span><span class="num">up to 31 Oct</span></div>
+        <div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #e2e8f0"><span class="strong">Holiday</span><span class="num">up to 29 Oct</span></div>
+        <div style="display: flex; justify-content: space-between; padding: 10px 0"><span class="strong">Joint EUR</span><span class="muted">never imported</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

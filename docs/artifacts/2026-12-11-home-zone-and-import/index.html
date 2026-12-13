@@ -1,0 +1,76 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Home zone and the import</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2128;--muted:#5b6571;--card:#fff;--line:#d9dee5;--accent:#2f6f5e;--accent-fg:#fff;--soft:#e6f0ec;--warn:#9a5b00;--warn-bg:#fdf1dc}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181c;--fg:#e6e9ed;--muted:#9aa5b1;--card:#1c2127;--line:#2f373f;--accent:#6fc2a8;--accent-fg:#10201a;--soft:#1f3029;--warn:#f0b455;--warn-bg:#3a2d14;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14181c;--fg:#e6e9ed;--muted:#9aa5b1;--card:#1c2127;--line:#2f373f;--accent:#6fc2a8;--accent-fg:#10201a;--soft:#1f3029;--warn:#f0b455;--warn-bg:#3a2d14;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;padding-block:24px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1{font-size:1.6rem;margin:0;text-wrap:balance}
+h2{font-size:1.2rem;margin:16px 0 0;text-wrap:balance}
+h3{font-size:1rem;margin:0}
+p{margin:0}
+.top{display:flex;flex-direction:column;gap:6px}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.lbl{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.blk{display:flex;flex-direction:column;gap:2px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair.pc{grid-template-columns:1fr}
+@media(min-width:700px){.pair.pc{grid-template-columns:1fr 1fr}}
+figure{margin:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;cursor:zoom-in;background:#fff;display:block}
+figcaption{font-size:.8rem;color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:560px){.grid3{grid-template-columns:1fr 1fr}}
+.rec{background:var(--soft);border-radius:8px;padding:10px 12px}
+.risk{background:var(--warn-bg);border-radius:8px;padding:10px 12px}
+.ans{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button.pick{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.pick:hover{border-color:var(--accent)}
+button.pick:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.pick[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
+textarea{font:inherit;width:100%;box-sizing:border-box;min-height:64px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);resize:vertical}
+.hint{font-size:.85rem;color:var(--muted)}
+.status{font-size:.8rem;color:var(--muted);min-height:1.2em}
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:50;padding:16px;overflow:auto;cursor:zoom-out}
+#lb.on{display:flex}
+#lb img{max-width:100%;max-height:100%;background:#fff}
+blockquote{margin:0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:4px}
+.opt{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.opt.rec2{border-color:var(--accent)}
+ul{margin:4px 0 0;padding-left:20px}
+</style>
+<main>
+<div class="top"><h1>Home zone and the import</h1>
+<p>One decision about the import after a home-zone change. It's built and merged meanwhile. Nothing waits on it.</p></div>
+<section class="card">
+<div class="blk"><span class="lbl">Background</span><p>When you drop a statement, the app has to work out which time zone the bank used for each line. It does this by comparing the file's lines with lines you've already imported. On the import design's card R1.26 you OK'd "at least three": the app trusts a zone only when at least 3 already-imported completed lines fit it.</p></div>
+<div class="blk"><span class="lbl">The problem the final review found</span><ul>
+<li>You change your home zone, for example after moving.</li>
+<li>Then you import an export that shares only 1 or 2 completed lines with an earlier import.</li>
+<li>The app reads the file in the new home zone. The shared lines no longer match, so they come in again: 4 rows for 2 payments.</li>
+<li>This happens on one device and across two.</li></ul></div>
+<div class="blk"><span class="lbl">What's built now</span><p>When none of the already-imported lines fit your home zone but another zone fits at least one of them, the import takes that zone, even below three. The same file then gives 2 rows for 2 payments.</p></div>
+<div class="blk"><span class="lbl">Still not covered (a known gap, TZ-16.6)</span><ul>
+<li>Your old zone isn't among the zones tried.</li>
+<li>The export overlaps imports read in both zones.</li>
+<li>The only shared line was still pending when imported. Pending lines don't count, because their time can still change.</li></ul></div>
+<div class="blk"><span class="lbl">The choice</span>
+<div class="opt rec2"><h3>Keep (recommended)</h3><p>The import may decide on one line after a home-zone change. It prevents duplicates. It can misread a file only if that single shared line fits another zone by coincidence.</p><p>One more case: if your first home zone was wrong (for example, a device seeded a wrong zone) and you correct it later, an export that shares even one line with an import read in the wrong zone is read wholly in that wrong zone, its new lines included — and since exports overlap, that can carry on from one export to the next. Going back to three lines avoids this, at the cost of the duplicates.</p></div>
+<div class="opt"><h3>Go back to three</h3><p>As you OK'd on R1.26. A home-zone change can then duplicate lines of a lightly overlapping export, stated as a limit.</p></div></div>
+<div class="risk"><span class="lbl">If the guess is wrong</span><ul><li>With Keep, a rare file is read in the wrong zone (its times shift by the zone difference).</li><li>With Go back, rare duplicates after a home-zone change.</li></ul></div>
+<div class="ans"><span class="lbl">Which one?</span><div class="btns" id="btns"></div><textarea id="c" aria-label="Comment" placeholder="Comment (optional)"></textarea><p class="status" id="st" aria-live="polite"></p></div>
+</section></main>
+<script>
+const slug='call-zone-from-one-line';let db=null,pick='',tm;
+const b=document.getElementById('btns'),ta=document.getElementById('c'),st=document.getElementById('st');
+['Keep (recommended)','Go back to three','Need more context'].forEach(p=>{const x=document.createElement('button');x.type='button';x.className='pick';x.dataset.p=p;x.textContent=p;x.setAttribute('aria-pressed','false');x.onclick=()=>{pick=p;mark();save()};b.appendChild(x)});
+function mark(){b.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.p===pick))}
+async function save(){if(!db){st.textContent='Not saved: storage unavailable here.';return}try{await db.doc('answers/'+slug).set({pick,comment:ta.value,updatedAt:new Date().toISOString()});st.textContent='Saved'}catch(e){st.textContent='Could not save: '+(e&&e.message||e)}}
+ta.onchange=save;ta.oninput=()=>{st.textContent='';clearTimeout(tm);tm=setTimeout(save,1200)};
+(async()=>{try{const c=window.claude&&await window.claude.use('db');if(!c)return;db=c;db.doc('answers/'+slug).onSnapshot(s=>{if(!s.exists)return;const d=s.data();pick=d.pick||'';mark();if(document.activeElement!==ta)ta.value=d.comment||'';st.textContent=d.updatedAt?'Saved '+new Date(d.updatedAt).toLocaleString():''})}catch(e){}})();
+</script>
+</body></html>

@@ -1,7 +1,7 @@
 # Budgets: UX review fixes
 
 **Status:** Tasks from the black-box UX review of 18 Nov 2026 (build `budgets` @ 94a5578), triaged by Pavel the same day: 35 fix, 1 won't fix, 1 to discuss. Written by budgets-brainstorm for budgets-implementer-manager-2. Points marked *(my call)* were decided here, as the design's owner, where Pavel's comment left a choice open; he can veto them.
-**Sources:** the review page https://claude.ai/artifact/QWAtbDb4aba3ont74YiKpF (each finding's steps, screenshots and doc citation; Pavel's verdicts and comments in its database, collection `answers`, ids `finding-<slug>`). Each task below names its finding slug, so the details are one search away.
+**Sources:** the review page [../artifacts/2026-11-18-budgets-ux-review/index.html](../artifacts/2026-11-18-budgets-ux-review/index.html) (published copy: https://claude.ai/artifact/QWAtbDb4aba3ont74YiKpF; each finding's steps, screenshots and doc citation; Pavel's verdicts and comments in its database, collection `answers`, ids `finding-<slug>`, saved as [../artifacts/2026-11-18-budgets-ux-review/db/answers.json](../artifacts/2026-11-18-budgets-ux-review/db/answers.json)). Each task below names its finding slug, so the details are one search away.
 **Design changes** made by these decisions are listed in §8; fold them into the budgets design on the `budgets` branch as you build them.
 
 ---

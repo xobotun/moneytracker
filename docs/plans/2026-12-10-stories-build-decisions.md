@@ -2,8 +2,8 @@
 
 **Status:** Pavel's answers of 2026-12-10, morning, to the calls raised by the user-story catalogue (phase 1) and its comparison with the app (phase 2) of [2026-12-09-testing-design.md](2026-12-09-testing-design.md). The design built from them is [2026-12-10-stories-build-design.md](2026-12-10-stories-build-design.md).
 **Where the answers come from:** two call pages with an answer box per card, read back from their databases (collection `answers`) into `.superpowers/sdd/2026-12-10-stories-build/answers.md` in the main checkout:
-- page 1, "Catalogue calls, 9 Dec": https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U (8 cards);
-- page 2, "Testing night report": https://claude.ai/artifact/JvWu6Bch1ue6seTWcAAMyh (6 cards and 2 go/no-go questions).
+- page 1, "Catalogue calls, 9 Dec": [../artifacts/2026-12-09-catalogue-calls/index.html](../artifacts/2026-12-09-catalogue-calls/index.html) (published copy: https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U; 8 cards);
+- page 2, "Testing night report": [../artifacts/2026-12-09-testing-night-report/index.html](../artifacts/2026-12-09-testing-night-report/index.html) (published copy: https://claude.ai/artifact/JvWu6Bch1ue6seTWcAAMyh; 6 cards and 2 go/no-go questions).
 
 This is a record of the questions and the answers. Pavel's notes are quoted exactly as he wrote them, typos included. Each card is given by its title, what the app did then (the card's "now"), its options and the one Claude recommended. A card's rule IDs are those of `docs/stories/`.
 

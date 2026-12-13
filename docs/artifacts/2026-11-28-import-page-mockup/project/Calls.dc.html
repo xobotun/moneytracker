@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import page: UI calls to check</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#047857}a:hover{color:#065f46}
+.calls h3{margin:26px 0 8px;font-size:15px;font-weight:600;color:#334155}
+.calls ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px}
+.calls li{font-size:15px;line-height:1.5}
+.lbl{display:inline-block;font-size:12px;border-radius:999px;padding:1px 8px;margin-right:6px;font-weight:500;vertical-align:1px}
+.lbl.s{background:#ecfdf5;color:#047857}
+.lbl.c{background:#fef3c7;color:#92400e}
+</style>
+</helmet>
+<div class="mt calls" style="width: 100%; min-height: 1900px; padding: 40px 48px; box-sizing: border-box">
+  <div style="max-width: 1000px">
+    <h1 class="h1" style="font-size: 24px">UI calls to check</h1>
+    <p class="muted" style="margin: 6px 0 0">Behaviour decisions the mockup makes that the design document does not state. Each is labelled <span class="lbl s">sensible</span> or <span class="lbl c">may be controversial</span>. Pure layout choices are left out.</p>
+
+    <h3>Start and files</h3>
+    <ol>
+      <li><span class="lbl s">sensible</span>The empty Import page lists each account with the newest statement line already imported from it ("up to 31 Oct, 21:14"), so you know from which date to export the next statement.</li>
+      <li><span class="lbl s">sensible</span>When lines are still staged on this device from an unfinished import, the Import page says so and offers "Continue the review", with how many lines still wait.</li>
+      <li><span class="lbl s">sensible</span>Removing a file from the file list takes its lines out of the review; nothing has been written to the database yet.</li>
+      <li><span class="lbl s">sensible</span>The account question shows each part of the file with its number of lines and why an account is suggested; "New account" opens the existing account dialog with the pocket's name and currency filled in.</li>
+      <li><span class="lbl c">may be controversial</span>The account question also offers "Skip these lines" for a part of the file, such as a test pocket opened and closed within a minute; those lines are then remembered as skipped like any other skip.</li>
+    </ol>
+
+    <h3>The review</h3>
+    <ol start="6">
+      <li><span class="lbl s">sensible</span>The groups come in this order: Wait for you, New, Transfer pairs, Completes a pending one, Joins your row, Seen before, Dropped; the first four are open and the last three folded.</li>
+      <li><span class="lbl c">may be controversial</span>"Joins your row" is folded by default although its lines are ticked, because each of them only adds the bank's text to a row you typed and changes nothing of yours; unfolding shows them.</li>
+      <li><span class="lbl s">sensible</span>A line that waits for you shows its reason and, in one short line, what ticking it would do ("If ticked: joins the nearer one, 18:30"); "Decide" opens it in place with one button per choice (join this row, use the bank's amount, import as new, skip).</li>
+      <li><span class="lbl s">sensible</span>A waiting line that cannot propose anything, such as a savings line that names no pocket, has its box locked until you pick one of the offered choices.</li>
+      <li><span class="lbl s">sensible</span>Guesses (merchant, categories, the other account) are drawn in the fainter colour with their source on hover; what the bank states (amount, time, the account from your account rule) is drawn in normal text.</li>
+      <li><span class="lbl s">sensible</span>A category chip in a review row is a button that opens the transaction dialog's category picker, for a one-click fix without opening the whole line.</li>
+      <li><span class="lbl s">sensible</span>"Import all as is" asks for confirmation with the counts, and the text next to it says that the lines waiting for you stay unless ticked.</li>
+      <li><span class="lbl s">sensible</span>Next to the Import buttons there is "Skip selected"; "Discard" in the header drops the staged lines from this device without recording anything, so a later import offers them again.</li>
+    </ol>
+
+    <h3>Editing a line</h3>
+    <ol start="14">
+      <li><span class="lbl s">sensible</span>Clicking a line opens the transaction dialog itself, pre-filled and titled "Edit imported line", rather than a new form: the dialog already handles splits, two currencies, transfers, time zones and every picker. Its Save button becomes "Keep for import", because nothing is written until you press Import on the page.</li>
+      <li><span class="lbl s">sensible</span>The dialog shows the bank's raw line at the bottom, read-only, so you can see what the guesses were made from.</li>
+      <li><span class="lbl c">may be controversial</span>When you change a line's merchant or category, the dialog offers to apply the change to the other lines with the same bank text in this import ("Apply to the 3 other REWE.de lines"), ticked by default.</li>
+      <li><span class="lbl c">may be controversial</span>A second, unticked box, "Always use this for 'REWE.de' on Revolut EUR", turns the choice into a rule set by hand that ranks above the guesses; without it, an edit only teaches the memory through the imported line.</li>
+    </ol>
+
+    <h3>Phone</h3>
+    <ol start="18">
+      <li><span class="lbl c">may be controversial</span>On the phone, where there is no Shift key, you select a range by long-pressing one line and then another; a group's box still selects the whole group.</li>
+      <li><span class="lbl s">sensible</span>The phone's bottom bar shows how many lines are selected and "Import 92"; "Import all as is", "Skip selected" and "Discard" sit behind the ⋯ button.</li>
+    </ol>
+
+    <h3>After Import</h3>
+    <ol start="20">
+      <li><span class="lbl s">sensible</span>After Import, a summary says what happened (new transactions, transfer pairs, joined rows, completed pending rows, lines not imported again, lines still waiting) and offers "Show these in Transactions", which opens the Transactions list filtered to this import's rows.</li>
+      <li><span class="lbl s">sensible</span>After Import, each account's balance in the app is put next to the last balance the statement printed; when they differ and lines still wait on that account, the difference is explained by those lines.</li>
+      <li><span class="lbl c">may be controversial</span>"Undo this import" takes back exactly what this import did (removes the rows it created, takes off what it added to joined rows, restores pending rows, forgets its lines), and only while nothing has changed those rows since.</li>
+    </ol>
+
+    <h3>Settings</h3>
+    <ol start="23">
+      <li><span class="lbl s">sensible</span>The note that the GitHub repository should be private always shows under the Repository field, since Settings opens with no network call.</li>
+      <li><span class="lbl c">may be controversial</span>Validate, which already asks GitHub about the repository, also warns when GitHub says the repository is public.</li>
+    </ol>
+
+    <h3>Where the mockup differs from the design document</h3>
+    <ol start="25">
+      <li><span class="lbl c">may be controversial</span>The design (§12) says lines are edited with "the same pickers as the transaction dialog"; the mockup opens the dialog itself, pre-filled (call 14).</li>
+      <li><span class="lbl s">sensible</span>The design (§9.2) offers a waiting line's other choices in "the line's menu"; the mockup opens the line in place with a button per choice (call 8).</li>
+      <li><span class="lbl s">sensible</span>The design (§11.2) compares balances right after the lines are classified, before Import; the mockup shows the comparison after Import (call 21). It could show in the review's header too.</li>
+      <li><span class="lbl c">may be controversial</span>"Undo this import" (call 22) and the public-repository warning on Validate (call 24) are not in the design.</li>
+    </ol>
+
+    <h3>Not drawn</h3>
+    <p class="small" style="margin: 0">Dark mode; the phone's file and account step and its "Decide" view; the first-time questions for the cash account and the fee and tax categories; the confirmation of "Import all as is".</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

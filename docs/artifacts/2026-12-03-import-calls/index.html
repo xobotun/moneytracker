@@ -1,0 +1,1053 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Import calls</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout (review of the Import calls): one reading column; a sticky bar with the answer count; groups in the order an import runs, each opened by a small sketch of its screen in the app's look; one roomy card per entry with plain words, examples, the proposal and the answer. */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --sunk: #edf1f5;
+  --ink: #0f172a;
+  --text: #334155;
+  --muted: #64748b;
+  --faint: #7d8aa0;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #047857;
+  --accent-soft: #ecfdf5;
+  --on-accent: #ffffff;
+  --wait-bg: #fef3c7;
+  --wait-ink: #92400e;
+  --join-bg: #eff6ff;
+  --join-ink: #1d4ed8;
+  --pend-bg: #f5f3ff;
+  --pend-ink: #6d28d9;
+  --seen-bg: #f1f5f9;
+  --seen-ink: #475569;
+  --change: #c2410c;
+  --on-change: #ffffff;
+  --more: #1d4ed8;
+  --on-more: #ffffff;
+  --focus: #10b981;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1120; --surface: #111a2e; --sunk: #17223a; --ink: #f1f5f9; --text: #cbd5e1; --muted: #94a3b8; --faint: #7f8da6;
+    --line: #22304a; --line-strong: #33425f; --accent: #34d399; --accent-soft: #0b2e24; --on-accent: #04261b;
+    --wait-bg: #3b2a0b; --wait-ink: #fcd34d; --join-bg: #14234a; --join-ink: #93c5fd; --pend-bg: #261a47; --pend-ink: #c4b5fd;
+    --seen-bg: #1c2740; --seen-ink: #a8b5c9; --change: #fb923c; --on-change: #2a1204; --more: #93c5fd; --on-more: #0b1735; --focus: #34d399;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1120; --surface: #111a2e; --sunk: #17223a; --ink: #f1f5f9; --text: #cbd5e1; --muted: #94a3b8; --faint: #7f8da6;
+  --line: #22304a; --line-strong: #33425f; --accent: #34d399; --accent-soft: #0b2e24; --on-accent: #04261b;
+  --wait-bg: #3b2a0b; --wait-ink: #fcd34d; --join-bg: #14234a; --join-ink: #93c5fd; --pend-bg: #261a47; --pend-ink: #c4b5fd;
+  --seen-bg: #1c2740; --seen-ink: #a8b5c9; --change: #fb923c; --on-change: #2a1204; --more: #93c5fd; --on-more: #0b1735; --focus: #34d399;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--font); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 72px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2, h3 { color: var(--ink); text-wrap: balance; margin: 0; }
+h1 { font-size: 30px; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 650; }
+h3 { font-size: 18px; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--accent); }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+code { font-family: var(--mono); font-size: 0.88em; }
+
+/* Top */
+header.top { display: grid; gap: 12px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.lede { max-width: 68ch; }
+.notes { margin: 0; padding-left: 20px; display: grid; gap: 4px; max-width: 70ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); align-items: center; }
+.legend .item { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Sticky bar */
+.bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+.counts { font-variant-numeric: tabular-nums; font-size: 14px; }
+.counts b { color: var(--ink); font-weight: 650; font-size: 16px; }
+.meter { flex: 1 1 120px; max-width: 220px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+.savestate { font-size: 13px; color: var(--muted); }
+.savestate.err { color: var(--change); }
+.filters { margin-left: auto; }
+.fbtn { font: inherit; font-size: 13px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dbnote { font-size: 13.5px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+.dbnote.err { color: var(--change); }
+
+nav.toc { display: grid; gap: 8px; }
+nav.toc h2 { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+nav.toc ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+nav.toc a { display: inline-flex; gap: 8px; align-items: baseline; text-decoration: none; color: var(--text); border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 13.5px; }
+nav.toc a:hover { border-color: var(--line-strong); background: var(--sunk); }
+nav.toc a .n { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
+nav.toc a.done .n { color: var(--accent); }
+
+/* Groups */
+section.group { display: grid; gap: 14px; scroll-margin-top: 80px; padding-top: 18px; border-top: 1px solid var(--line); }
+.gstep { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.gintro { display: grid; gap: 10px; max-width: 72ch; }
+.decide { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--ink); font-weight: 500; max-width: 72ch; }
+.gcount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Screen sketches in the app's look */
+.screen { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.screen .cap { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--sunk); font-weight: 600; }
+.screen .body { padding: 12px 14px; display: grid; gap: 10px; font-size: 13.5px; min-width: 0; }
+.screen .title { font-weight: 600; color: var(--ink); font-size: 15px; }
+.m { color: var(--muted); font-size: 0.93em; }
+.guess { color: var(--muted); }
+.bdg { display: inline-flex; align-items: center; font-size: 12px; border-radius: 999px; padding: 1px 9px; font-weight: 500; white-space: nowrap; }
+.bdg.wait { background: var(--wait-bg); color: var(--wait-ink); }
+.bdg.new { background: var(--accent-soft); color: var(--accent); }
+.bdg.join { background: var(--join-bg); color: var(--join-ink); }
+.bdg.pend { background: var(--pend-bg); color: var(--pend-ink); }
+.bdg.seen { background: var(--seen-bg); color: var(--seen-ink); }
+.sbtn { display: inline-flex; align-items: center; font-size: 12.5px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 10px; color: var(--text); background: var(--surface); white-space: nowrap; }
+.sbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chip { display: inline-flex; font-size: 12px; border-radius: 6px; padding: 1px 8px; background: var(--seen-bg); color: var(--text); }
+.chip.guess { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); }
+.box { width: 14px; height: 14px; border: 1.5px solid var(--line-strong); border-radius: 3px; flex: none; margin-top: 3px; display: inline-block; }
+.box.on { background: var(--accent); border-color: var(--accent); }
+.ghd { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 4px; }
+.mrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--line); align-items: start; }
+.mrow .lab { font-weight: 500; color: var(--ink); }
+.mrow .lab.guess { color: var(--muted); }
+.mrow .amt { text-align: right; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mrow .why { font-size: 12.5px; color: var(--wait-ink); }
+.mrow .why.pend { color: var(--pend-ink); }
+.mrow .acts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 4px; font-size: 12.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.qgrid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 14px; align-items: center; }
+.qgrid .h { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.qgrid .field { border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 8px; }
+.qgrid .field.guess { color: var(--muted); }
+.qgrid .sep { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.kvt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
+.kvt > span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Entries */
+article.entry { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 16px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 80px; }
+article.entry.answered { border-color: color-mix(in srgb, var(--line) 40%, var(--accent)); }
+.chead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.tag { display: inline-flex; align-items: center; font-size: 12px; border-radius: 999px; padding: 2px 9px; font-weight: 600; white-space: nowrap; }
+.tag.prop { background: var(--wait-bg); color: var(--wait-ink); }
+.tag.yours { background: var(--join-bg); color: var(--join-ink); }
+.tag.expl { background: var(--accent-soft); color: var(--accent); }
+.tag.was { background: var(--seen-bg); color: var(--seen-ink); font-weight: 500; }
+blockquote.said { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--sunk); font-size: 14px; display: grid; gap: 4px; max-width: 72ch; }
+blockquote.said b { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+blockquote.said q { font-style: italic; }
+.plain { display: grid; gap: 8px; max-width: 72ch; color: var(--ink); }
+.ex { display: grid; gap: 6px; min-width: 0; }
+.exhead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 14px; font-weight: 500; color: var(--ink); }
+.v { display: inline-flex; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; border-radius: 4px; padding: 1px 7px; white-space: nowrap; }
+.v.yes { background: var(--accent-soft); color: var(--accent); }
+.v.wait { background: var(--wait-bg); color: var(--wait-ink); }
+.v.no { background: var(--seen-bg); color: var(--seen-ink); }
+.v.info { background: var(--join-bg); color: var(--join-ink); }
+.tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+table.t { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.t th { text-align: left; font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 7px 10px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+table.t td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; color: var(--ink); }
+table.t tr:first-child td { border-top: 0; }
+table.t td .m { display: block; }
+ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; max-width: 70ch; }
+.proposal { border-radius: 8px; background: var(--accent-soft); padding: 10px 14px; display: grid; gap: 3px; max-width: 72ch; }
+.proposal b { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); font-weight: 650; }
+.proposal p { color: var(--ink); }
+
+.answer { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.picks .plabel { font-size: 12.5px; color: var(--muted); margin-right: 4px; }
+.pbtn { font: inherit; font-size: 14px; padding: 6px 16px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); cursor: pointer; }
+.pbtn:hover:not(:disabled) { background: var(--sunk); }
+.pbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pbtn[aria-pressed="true"][data-v="change"] { background: var(--change); border-color: var(--change); color: var(--on-change); }
+.pbtn[aria-pressed="true"][data-v="more"] { background: var(--more); border-color: var(--more); color: var(--on-more); }
+.pbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+textarea.note { font: inherit; font-size: 14px; width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); color: var(--ink); }
+textarea.note::placeholder { color: var(--faint); }
+textarea.note:disabled { opacity: 0.6; }
+.status { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.status.err { color: var(--change); }
+
+button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 26px; }
+  article.entry { padding: 14px; }
+  .filters { margin-left: 0; }
+  .meter { max-width: none; }
+  section.group, article.entry { scroll-margin-top: 120px; }
+  .qgrid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .qgrid .h { display: none; }
+  .qgrid .sep { margin-top: 6px; }
+  /* Example tables become stacked cards on a phone, each cell labelled by its column */
+  .tw { border: 0; overflow: visible; }
+  table.t, table.t tbody, table.t tr, table.t td { display: block; width: 100%; }
+  table.t thead { display: none; }
+  table.t tr { border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; margin-bottom: 8px; }
+  table.t td { border-top: 0; padding: 4px 10px; }
+  table.t td::before { content: attr(data-label); display: block; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+<style>
+.lab-tag { display:inline-flex; font-size:12px; font-weight:600; border-radius:999px; padding:2px 9px; white-space:nowrap; }
+.lab-tag.s { background: var(--accent-soft); color: var(--accent); }
+.lab-tag.c { background: var(--wait-bg); color: var(--wait-ink); }
+.lab-tag.p { background: var(--pend-bg); color: var(--pend-ink); }
+.srcs { font-size: 12.5px; color: var(--muted); }
+.callt { color: var(--ink); font-size: 15.5px; font-weight: 500; max-width: 72ch; margin: 0; }
+article.entry.sens { padding: 14px 18px 12px; gap: 10px; }
+.okall { font: inherit; font-size: 13.5px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--surface); color: var(--accent); cursor: pointer; font-weight: 600; }
+.okall:hover:not(:disabled) { background: var(--accent-soft); }
+.okall:disabled { opacity: .5; cursor: not-allowed; border-color: var(--line-strong); color: var(--muted); }
+.grow, .top-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Moneytracker · Import · calls made while building · 3 Dec 2026</div>
+    <h1>Import calls</h1>
+    <p class="lede">While building the Import page and its engine, the builders decided 100 small things for you. This page lists them, grouped by the screen or step they belong to. Each group opens with a sketch of that screen (all names and amounts are made up) and one sentence on what you decide there. You have answered none of them yet.</p>
+    <ul class="notes">
+      <li>Each call has a label: <b>sensible</b> (the builders and reviewers found it plainly right), <b>may be controversial</b> (a reasonable person could want it the other way) or <b>provisional</b> (built so, and waiting for your word). The last two come first in each group and carry examples: one that fits the call and one that does not.</li>
+      <li>Your answer: OK, Change, or Need more context, with an optional note. Answers save themselves: a pick at once, text a moment after you stop typing. Click a pressed pick again to clear it.</li>
+      <li>“OK all sensible” sets every sensible call you have not answered yet to OK, for the whole page here or for one group below. It never touches a call you answered, and you can undo any of them by clicking its OK again.</li>
+      <li>Calls marked “built, review pending” come from the review list and the Decide panel, which are not reviewed yet.</li>
+    </ul>
+    <div class="top-actions"><button class="okall" type="button" data-okall="*" id="okall-all" disabled></button></div>
+  </header>
+  <div class="bar">
+    <span class="counts" id="counts"></span>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <span class="savestate" id="savestate" aria-live="polite"></span>
+    <div class="filters"><button class="fbtn" id="f-open" type="button" aria-pressed="false">Unanswered only</button></div>
+  </div>
+  <div class="dbnote" id="dbnote">Loading your saved answers…</div>
+  <nav class="toc" aria-label="Contents"><h2>Where the calls are</h2><ol id="toc"></ol></nav>
+<section class="group" id="g-files" data-title="Dropping files and the file list" aria-labelledby="h-files">
+<div class="gstep">Step 1</div><h2 id="h-files">Dropping files and the file list</h2>
+<div class="screen" aria-label="Sketch: Import page · the file list and “Imported so far”"><div class="cap">Import page · the file list and “Imported so far”</div><div class="body">
+<div class="mrow" style="border-top:0"><span class="box" style="visibility:hidden"></span><div><span class="lab">account-statement_2026-11-01_2026-11-28.csv</span> <span class="bdg new">Revolut CSV</span><div class="m">143 lines · 1 Nov – 28 Nov 2026</div><div class="m">Times are read as Berlin time. <span class="sbtn">Change</span></div></div><span class="sbtn">Remove</span></div>
+<div class="mrow"><span class="box" style="visibility:hidden"></span><div><span class="lab">old-export.xlsx</span> <span class="bdg seen">Not recognised</span><div class="m">No reader knows this kind of file yet.</div></div><span class="sbtn">Remove</span></div>
+<div class="title" style="margin-top:6px">Imported so far</div>
+<div class="m">the newest statement line each account has, so you know where the next export should start</div>
+<div class="kvt"><span>Revolut EUR</span><span>28 Nov, 18:42</span><span>Savings USD</span><span>12 Oct</span></div></div></div>
+<div class="gintro"><p>This is the first screen of an import. You drop statement files on it and it lists what it made of each file. Under it, “Imported so far” shows, per account, how far your bank lines already reach, so you know from which day to export next time. “Files on this device” lists the files the app still keeps.</p></div>
+<p class="decide">Here you decide small rules for what this list shows and when it asks before removing something.</p>
+<div class="grow"><button class="okall" type="button" data-okall="files" id="okall-files" disabled></button></div>
+<article class="entry " id="b-imported-so-far-time" data-group="files" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">When an account has been fed by any CSV file, “Imported so far” shows the time of day of its newest bank line, because the CSV’s lines are the newest of all the sources put together.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Revolut EUR was imported from a CSV and a PDF; the newest line is 28 Nov at 18:42</td><td>The list shows “28 Nov, 18:42”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Savings USD was imported only from PDF statements, no CSV</td><td>This rule does not apply; the list does not claim the line is the newest of everything.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-pdf-beside-csv" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">A PDF statement counts as sitting “beside its CSV” whenever any Revolut CSV is in the same review, because the app does not record which CSV a PDF belongs to.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-pdf-foreign-payment" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">A line of a PDF statement counts as a payment abroad when the currency paid differs from the currency of the account.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-imported-so-far-accounts" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">“Imported so far” lists only accounts that are not archived and not cash accounts.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-unfinished-banner" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P1</span></div>
+<h3 class="callt">The banner for an unfinished import counts every statement line still waiting in the review, not only the ones under “Waits for you”, and shows the period from the first day to the last day of those lines.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-files-note-no-error" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · R2 call 12, P2</span></div>
+<h3 class="callt">“Files on this device” shows each file’s lasting note (“Not readable”, “Not recognised”, or a note from the reader) and never the one-time reading error, because that error may quote text from your statement.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-not-recognised-reason" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">A file the app does not recognise says “No reader knows this kind of file yet.”</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-remove-file-asks" data-group="files" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">Removing a file, from the list or from “Files on this device”, always asks first with Cancel and Remove.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-accounts" data-title="The account question and the first-time questions" aria-labelledby="h-accounts">
+<div class="gstep">Step 2, the first time a file comes</div><h2 id="h-accounts">The account question and the first-time questions</h2>
+<div class="screen" aria-label="Sketch: Import page · “Which accounts are these?”"><div class="cap">Import page · “Which accounts are these?”</div><div class="body">
+<div class="title">Which accounts are these?</div>
+<div class="m">Asked once per part of the file. The answers are remembered for the next import.</div>
+<div class="qgrid"><span class="h">In the file</span><span class="h">Account in the app</span><span class="h">Why</span>
+<div><b>Current · EUR</b><div class="m">96 lines</div></div><span class="field guess">Revolut EUR ▾</span><span class="m">Most likely</span>
+<span class="sep"></span>
+<div><b>Deposit · “Rainy day”</b><div class="m">38 lines</div></div><span class="field">Pick an account ▾</span><span class="m">Nothing fits yet</span></div>
+<div class="foot"><span class="sbtn">Cancel</span><span class="sbtn primary">Review 134 lines</span></div></div></div>
+<div class="gintro"><p>The first time a file arrives, the app asks which of your accounts each part of it belongs to (a Revolut file can hold a current part and several savings pockets). Later, when a line first needs a fee, tax, cash or own-transfer category, it asks that too. Your answers are remembered.</p></div>
+<p class="decide">Here you decide how Cancel behaves, what the app suggests, and how far these questions may go before you press Import.</p>
+<div class="grow"><button class="okall" type="button" data-okall="accounts" id="okall-accounts" disabled></button></div>
+<article class="entry " id="b-cancel-removes-unanswered" data-group="accounts" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P3</span></div>
+<h3 class="callt">Cancel on the account question removes every file that still has at least one part you have not answered, and keeps files whose parts are all answered.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Statement A has a Current part (answered) and a Deposit part (not answered), you press Cancel</td><td>Statement A is removed from the list.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Statement B has both its parts answered, you press Cancel</td><td>Statement B stays in the list.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-no-new-category-in-question" data-group="accounts" data-lab="p">
+<div class="chead"><span class="lab-tag p">Provisional, for you</span><span class="srcs">wave 7 · P3</span></div>
+<h3 class="callt">In the first-time questions (fee, tax, cash, moves between your own accounts) the category picker cannot create a new category. It says “Make the category on the Tags page first, then pick it here.” Creating one there would write something before you press Import. If you want creation there, the app’s store needs a change, so this is open for you.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Question “Which category for bank fees?”, and no such category exists yet</td><td>The picker offers no “create”; you make the category on the Tags page, then pick it.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Question “Which category for bank fees?”, and the category “Fees” exists</td><td>You simply pick “Fees”.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-cancel-asks" data-group="accounts" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P3, fix round 1</span></div>
+<h3 class="callt">Cancel on the account question first asks “Remove the files?”.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-zero-score-never-offered" data-group="accounts" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P3</span></div>
+<h3 class="callt">An account that the suggestion ranking scores 0 is never shown as “Most likely” and never filled in for you.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-pick-waits-for-review" data-group="accounts" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P3</span></div>
+<h3 class="callt">Picking an account for a part waits on the page until you press “Review &lt;n&gt; lines”. “Ignore these lines”, “New account” and a pick after “Change” apply at once. The button counts the lines of every part you did not ignore, and refuses with “&lt;part&gt; still needs an account” while one part has none.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-new-account-name" data-group="accounts" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P3</span></div>
+<h3 class="callt">When you make a new account from the question, its suggested name is the pocket’s name, or “Revolut &lt;product&gt;” for a Revolut file.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-cash-question-currency" data-group="accounts" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P3, fix round 1</span></div>
+<h3 class="callt">The cash question offers only cash accounts in the same currency as the line; a non-cash account, or a cash account in another currency, is not offered.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-earlier-answer-words" data-group="accounts" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P3</span></div>
+<h3 class="callt">An answer left over from an earlier partial import is worded “the answer this part had when some of its lines were imported”, and an answer from one of your rules is worded “Taken from your rule.”</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-review" data-title="The review list" aria-labelledby="h-review">
+<div class="gstep">Step 3</div><h2 id="h-review">The review list</h2>
+<div class="screen" aria-label="Sketch: Import page · the review"><div class="cap">Import page · the review</div><div class="body">
+<div class="ghd"><b>Waits for you</b> <span class="m">2</span></div>
+<div class="mrow"><span class="box"></span><div><span class="lab">Fri 27 Nov · Cafe Lune</span> <span class="bdg wait">Waits for you</span><div class="why">It may be your row from 18:30, or a second payment.</div><div class="m">Default: adds the bank’s data to your row <span class="sbtn">Decide</span></div></div><span class="amt">−4.20 €</span></div>
+<div class="ghd"><b>New</b> <span class="m">4</span></div>
+<div class="mrow"><span class="box on"></span><div><span class="lab">Thu 26 Nov · Lidl</span> <span class="bdg new">New</span></div><span class="amt">−12.40 €</span></div>
+<div class="ghd"><b>Seen before</b> <span class="m">6 · folded</span></div>
+<div class="foot"><span class="sbtn">Ignore selected</span><span class="sbtn">Import all as is</span><span class="sbtn primary">Import selected</span></div></div></div>
+<div class="gintro"><p>After the questions, the review shows every bank line as a row, grouped by what Import would do with it. Lines that wait for you come first, ticked lines go in with “Import selected”, and “Import all as is” takes every line that is complete and not suspicious. Before the first Import the app also checks your balance against the statement.</p></div>
+<p class="decide">Here you decide how the buttons behave, what the review says about a line and about the balance, and which lines the app offers to decide.</p>
+<div class="grow"><button class="okall" type="button" data-okall="review" id="okall-review" disabled></button></div>
+<article class="entry " id="b-decide-on-replace" data-group="review" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">A bank line recorded earlier as pending, which now turns up together with its completed version, also gets a “Decide” button, so you can choose “Two separate transactions” or Ignore to stop a wrong pairing.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Last week you imported “Cafe Lune −4.20 € pending”; today’s CSV has “Cafe Lune −4.20 € completed”</td><td>The line proposes replacing the pending one and offers “Decide”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A plain new line “Lidl −12.40 €” that nothing matches</td><td>No “Decide”; it is simply New.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-balance-check-words" data-group="review" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">The balance check before Import says “&lt;account&gt;: the file continues your balance of &lt;day&gt;” when it matches, and “differs by X (the statement starts from Y, your balance is Z)” when it does not. The day named is the day before the earliest line of that account in the review, because the check itself has no day of its own.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Revolut EUR: statement starts from 1,500.00 €, your balance on 31 Oct is 1,500.00 €, earliest line 1 Nov</td><td>“Revolut EUR: the file continues your balance of 31 Oct”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Same, but your balance on 31 Oct is 1,488.00 €</td><td>“Revolut EUR: differs by 12.00 € (the statement starts from 1,500.00 €, your balance is 1,488.00 €)”.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-ignore-selected-leaves" data-group="review" data-lab="p">
+<div class="chead"><span class="lab-tag p">Provisional, for you</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">“Ignore selected” takes the chosen lines out of the open review at once. They show under “Seen before” as “Ignored earlier” only when a later, overlapping export brings them again. The way back in the open review is the Undo toast “Ignored &lt;n&gt; lines”, which shows only while that Ignore is still the one Undo would take back. If you want them to stay visible under “Seen before” in the open review, the store must keep them in the review.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You select 3 lines and press “Ignore selected”</td><td>They disappear from the list; a toast offers “Ignored 3 lines · Undo”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Next week you drop an export that overlaps and contains the same 3 lines</td><td>They now appear under “Seen before” as “Ignored earlier”.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-button-blocked-only-if-needed" data-group="review" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">An open first-time question blocks an Import button only when a line that button would take needs that answer: the ticked lines for “Import selected”, the lines “Import all as is” would take. A question that no line going in needs blocks nothing.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>The fee question is open; you tick 2 lines, one of them has a bank fee</td><td>“Import selected” is blocked: “Answer the fee question first”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The fee question is open; you tick 2 lines without any fee</td><td>“Import selected” works.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-blocking-words" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">The blocking words are “Answer the fee question first”, “Answer the tax question first”, “Answer the cash account question for &lt;currency&gt; first” and “Answer the question about moves between your own accounts first”. They show in the bar and as the button’s title.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-import-all-confirm" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">“Import all as is” first asks with the real counts, for example “Import 4 lines as they are? 4 lines that wait, 2 of them missing a category or an account, stay here unless ticked.”</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-held-back-words" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">A line held back because it changed since you looked reads “Changed since you looked: it was not imported. Tick it again to import it as it is now.” A line whose row you deleted while the Import ran reads “Not imported: your row was deleted while it was imported. Tick it again to import it as it is now.” Two lines given the same row of yours read “Given the same row of yours as another line: take one of the two choices back.”, and the bar names both lines. Raw ids are never shown.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-default-only-beside-decide" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">“Default: …” is shown only beside Decide, not on New or Adds rows, whose own explanation already says what they do.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-no-tick-seen-dropped" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">Lines seen before with nothing left to do get no tick box, and dropped lines never do. The Dropped group says “Reverted by the bank, or of zero amount: shown for reference, never imported.”</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-combine-needs-one-account" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">“Combine into one” and “Pick one of my rows…” are disabled, with the title “Select lines of one account”, unless every selected line has one and the same account. “Pick one of my rows…” with a single line decides the pick directly.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-row-begins-with-day" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">Each review row begins its note with the line’s day, because the review has no day headers. A row that nothing names (no merchant, place, note or category) is called by the bank’s text.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-guessed-faint" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 (built, review pending)</span></div>
+<h3 class="callt">A field is drawn faint, as a guess, only when the row shows a value because the line put it there. On a line that adds to, completes or records one of your rows, only a merchant the line fills in counts as a guess, and nothing in an edit you kept does.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-hide-amounts-in-sentences" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P4 and P5 (built, review pending)</span></div>
+<h3 class="callt">While “Hide amounts” is on, amounts inside the app’s own explanation sentences are hidden too, in the review rows and in the Decide panel alike. The bank’s own text quoted from the statement is shown as the bank wrote it, so an amount the bank put in its description stays visible.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-after-import-counts" data-group="review" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P7</span></div>
+<h3 class="callt">After the Import, the screen shows what each line did and the lines still waiting. A count is worded in the singular when it is one (“1 new transaction”, “1 line from 1 file”), and outcomes of zero are left out. “Show these &lt;n&gt;” counts transactions made or changed (new ones, pairs, added-to and completed ones), not lines, and is hidden at 0.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-decide" data-title="A waiting line and its choices" aria-labelledby="h-decide">
+<div class="gstep">Step 4</div><h2 id="h-decide">A waiting line and its choices</h2>
+<div class="screen" aria-label="Sketch: Import page · “Decide” opened on a waiting line"><div class="cap">Import page · “Decide” opened on a waiting line</div><div class="body">
+<div class="title">Cafe Lune · −4.20 € · Fri 27 Nov 18:31:40 (Berlin time)</div>
+<div class="m">It may be your row from 18:30, or a second payment.</div>
+<div class="m">Default: adds the bank’s data to your row at 18:30</div>
+<div class="acts" style="display:flex;flex-wrap:wrap;gap:6px"><span class="sbtn primary">Add to this row</span><span class="sbtn">Two separate transactions</span><span class="sbtn">Pick one of my rows…</span><span class="sbtn">Ignore</span></div>
+<div class="m" style="margin-top:4px">Your row “Cafe, 18:30”: <span class="num">1 min 40 s</span> from the bank’s time · same amount</div></div></div>
+<div class="gintro"><p>When a line waits, “Decide” opens it in place with one button per choice: add the bank’s data to one of your rows, keep it as a separate transaction, pick another row yourself, or ignore it. The suggested choice is what Import would do if you just ticked the line.</p></div>
+<p class="decide">Here you decide which choices are offered, what the panel tells you, and what happens when a choice is refused.</p>
+<div class="grow"><button class="okall" type="button" data-okall="decide" id="okall-decide" disabled></button></div>
+<article class="entry " id="b-no-bank-amount-on-transfer" data-group="decide" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">When a waiting line may be one leg of a transfer, “Use the bank’s amount” is not offered, because the app could not show what happens on the other account before you choose.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Bank line: cash withdrawal −98.00 €; you typed a transfer Current to Cash of 100.00 €</td><td>No “Use the bank’s amount”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Bank line: −12.40 €; you typed an expense of 12.00 € in the same account</td><td>“Use the bank’s amount” is offered.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-completed-candidate-words" data-group="decide" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">A completed line that may be the one a waiting line belongs to is listed under “Completed lines that may be it:” as “&lt;day&gt; [time] · &lt;account&gt; · “&lt;text&gt;” · in this review” (or “· from an earlier import”), with its amount, and its button reads “This is it”.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Waiting line: pending “Cafe Lune −4.20 €”. Candidate: 28 Nov 18:42 · Revolut EUR · “CAFE LUNE” · from an earlier import · −4.20 €</td><td>Listed with the button “This is it”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A completed line of another account, other amount</td><td>Not listed.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-account-as-you-chose" data-group="decide" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">When you gave a line its account yourself, the panel says “In &lt;account&gt;, as you chose.” with one button, “Choose another account”. It clears your answer, so the line names no account again and the panel asks again.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You picked Revolut EUR for a line in the account question</td><td>Panel: “In Revolut EUR, as you chose.” and “Choose another account”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The app guessed the account from the file</td><td>No such sentence; the account is shown as a suggestion.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-row-taken-refused" data-group="decide" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P5 (built, review pending) · wave 6 · call 18 (R3)</span></div>
+<h3 class="callt">If you pick a row of yours that another line already holds, the pick is refused: the panel stays open and says “Your row is taken by the line “&lt;text&gt;” of &lt;day&gt;: decide that line otherwise first.”, and the line’s tick goes back to what it was before (unticked for a waiting line), so a refused choice never imports the review’s default by accident. This also covers a row held only by another line’s automatic match: the store refuses and names that line, instead of quietly turning the other line into a new transaction.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Your row “Lidl 12.40 €” is already matched to line A; you pick it for line B</td><td>Refused, names line A; line B stays unticked.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The row is not held by any line</td><td>The pick goes through.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-pick-row-one-confirmable" data-group="decide" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">For a single line, “Pick one of my rows” lists every row that could fit, but lets you confirm only a row the review offers. Choosing another says why: another line of the account takes it, it is on the other side of the line, or “This line cannot add to this row”.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Your transfer row, whose other side is the account of this line</td><td>Listed, but confirming says it is on the other side of the line.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A row of the same account that nothing else holds</td><td>Can be confirmed.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-primary-button-first" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">The suggested choice is the filled button and goes first; every other choice, “Ignore” included, is an outlined button. A line with no default says “No default: it stays here until you choose.”</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-keep-it-words" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">“Ignore” reads “Keep it” when the line also offers “Delete it” (a pending line the bank reverted), with the note that Keep it is remembered: the pending row stays and a later statement with this line will not offer it again.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-pockets-offered" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">Pockets are offered under “Which pocket?” and other accounts under “Or another account:” (“Which account?” when no pocket is offered). Every choice closes the panel, even when the line still waits afterwards for a category.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-use-row-preview" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">Before “Use this row” the picker shows what would change: the row’s amount becomes what the account moved by (only in the row’s own currency), and its time becomes the line’s moment in the row’s own zone (only for a line that has a time of day).</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-candidate-distance" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">A candidate row shows how far it is from the bank’s line (“N s / min / h / days from the bank’s time”, or “on the bank’s day”, plus “same amount” or “N.N % in euros”) and where its time came from (“typed by you”, “time typed as now”, “time from a bank statement”, “time from a receipt”, nothing when unknown).</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-statement-line-times" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">The statement line shows its times with seconds, as the statement wrote them, and names the zone by its city (“(Berlin time)”). A line that has only a date reads “booked &lt;day&gt;”.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-marks-in-panel" data-group="decide" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P5 (built, review pending)</span></div>
+<h3 class="callt">The marks “changed since you looked” and “not imported at the last Import”, and the refusal for two lines given one row, also show in the Decide panel, worded for that line.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-transfers" data-title="Transfers, fees and amounts" aria-labelledby="h-transfers">
+<div class="gstep">Step 5</div><h2 id="h-transfers">Transfers, fees and amounts</h2>
+<div class="screen" aria-label="Sketch: Review · a transfer between your own accounts"><div class="cap">Review · a transfer between your own accounts</div><div class="body">
+<div class="mrow" style="border-top:0"><span class="box on"></span><div><span class="lab">Thu 26 Nov · To Cash</span> <span class="bdg join">Transfer pair</span><div class="m">Revolut EUR → Cash EUR</div></div><span class="amt">100.00 €</span></div>
+<div class="mrow"><span class="box on"></span><div><span class="lab">Fri 27 Nov · ATM Mitte</span> <span class="bdg join">Adds to your row</span><div class="m">Your transfer typed at 14:00; the bank line says 98.00 € left the account</div></div><span class="amt">−98.00 €</span></div></div></div>
+<div class="gintro"><p>A transfer between two of your own accounts has two sides, one per account, and each account may bring its own bank line. A cash withdrawal at an ATM is a transfer from your bank account to your cash account. The review has to decide which side each bank line may change, and when two lines belong to the transfer you typed.</p></div>
+<p class="decide">Here you decide how bank lines may change a transfer you typed, and how a pair of lines is combined with it.</p>
+<div class="grow"><button class="okall" type="button" data-okall="transfers" id="okall-transfers" disabled></button></div>
+<article class="entry " id="b-ticked-suggestion-mismatch" data-group="transfers" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 6</span></div>
+<h3 class="callt">Ticking a waiting suggestion next to a completed amount that differs, or next to “Use the bank’s amount”, can leave an account differing from its own bank line. The preview shows the combined result, and the balance check after Import flags it.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Statement says 50.00 €; you tick a suggestion that makes the row 52.00 €</td><td>Preview shows 52.00 €; after Import the balance check says the account differs by 2.00 €.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The suggestion and the completed amount agree on 50.00 €</td><td>Nothing to flag.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-legs-window" data-group="transfers" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 7</span></div>
+<h3 class="callt">When both legs of one of your own transfers are found in statements, they are added to the transfer you typed only if it lies within one minute of them (60 seconds before to 120 seconds after the minute you typed). Otherwise the legs wait, with your typed transfer proposed.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You typed a transfer at 14:00; the two bank legs are at 14:00:50</td><td>Both legs are added to your transfer.</td></tr><tr><td><span class="v no">Does not match</span></td><td>You typed it at 14:00; the legs are at 14:04</td><td>The legs wait; your typed transfer is proposed.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-two-legs-adds-one-leg-pair" data-group="transfers" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 8</span></div>
+<h3 class="callt">Two legs added to your typed transfer show under “Adds to your row”; a single leg added to a transfer shows under “Transfer pair”.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Both the EUR leg and the Cash leg are in the review</td><td>One entry under “Adds to your row”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Only the EUR leg is in the review</td><td>It shows under “Transfer pair”.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-separate-on-found-pair" data-group="transfers" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 9</span></div>
+<h3 class="callt">“Two separate transactions” on a pair of legs the app found: if one of your typed transfers would have fitted, the pair becomes a transfer of its own next to yours; if none fits, the pair splits into an expense and an income.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Pair found: Current −100 € and Cash +100 €; you typed a transfer of 100 € that day. You press “Two separate transactions”</td><td>A new transfer of 100 € appears next to yours.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Same pair, and you typed no transfer</td><td>The pair becomes an expense of −100 € and an income of +100 €.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-preview-two-legs" data-group="transfers" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 10</span></div>
+<h3 class="callt">The preview of two legs added to your transfer shows the combined result only when “Import selected” takes both of them; a leg taken alone previews only its own change.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Both legs ticked</td><td>The preview shows the transfer as the two legs leave it together.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Only the EUR leg ticked</td><td>The preview shows only what that leg changes.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-transfer-own-side-only" data-group="transfers" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 2</span></div>
+<h3 class="callt">On a transfer, each bank line changes only its own account’s side; a suggestion that still waits changes nothing.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-use-bank-amount-one-currency" data-group="transfers" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 1</span></div>
+<h3 class="callt">“Use the bank’s amount” on a transfer in one currency also sets the other side, unless that other account’s own statement already did. A cash withdrawal you typed as 100 € where the bank took 98 € becomes 98 / 98; with a 2 € fee it becomes 102 / 100.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-dialog" data-title="The dialog for an imported line" aria-labelledby="h-dialog">
+<div class="gstep">Step 6</div><h2 id="h-dialog">The dialog for an imported line</h2>
+<div class="screen" aria-label="Sketch: Dialog · “Edit imported line”"><div class="cap">Dialog · “Edit imported line”</div><div class="body">
+<div class="title">Edit imported line</div>
+<div class="m">The usual transaction dialog, filled from the bank line. The bank’s own text shows at the bottom, read-only.</div>
+<div class="qgrid"><span class="h">Merchant</span><span class="h">Category</span><span class="h">Amount</span>
+<span class="field guess">Yandex Taxi</span><span class="field guess">Transport</span><span class="field">−7.50 €</span></div>
+<div class="m"><span class="box"></span> Apply to the 2 other lines with this text &nbsp; <span class="box"></span> Create merchant</div>
+<div class="foot"><span class="sbtn">Cancel</span><span class="sbtn primary">Keep for import</span><span class="sbtn primary">Save now</span></div></div></div>
+<div class="gintro"><p>Clicking a line in the review opens your usual transaction dialog, filled from the bank line. It has two buttons: “Keep for import” keeps your edit in the review and writes nothing, and “Save now” imports this one line immediately. A box “Apply to the other lines” can copy your merchant and category to similar lines.</p></div>
+<p class="decide">Here you decide what each button does in the unusual cases, and what the dialog starts from.</p>
+<div class="grow"><button class="okall" type="button" data-okall="dialog" id="okall-dialog" disabled></button></div>
+<article class="entry " id="b-transfer-zero-refuses" data-group="dialog" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P6</span></div>
+<h3 class="callt">A transfer between two currencies whose far side is still 0 refuses both “Keep for import” and “Save now” until you type the amount that arrived.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Current EUR to Savings USD, the received amount is still 0</td><td>Both buttons refuse until you type, say, 108.00 $.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Current EUR to Savings EUR, one currency</td><td>No refusal; both sides are alike.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-untouched-save-ignores-apply" data-group="dialog" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P6, fix round 2</span></div>
+<h3 class="callt">When you press “Save now” without having changed anything, a ticked “Apply to others” is ignored, because there is no edit to copy.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You open a line, tick “Apply to the 2 other lines”, change nothing, press “Save now”</td><td>The line is imported as proposed; the other two lines are untouched.</td></tr><tr><td><span class="v no">Does not match</span></td><td>You first pick the category “Transport”, tick it, press “Save now”</td><td>The other two lines get “Transport” as well.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-kept-to-sort-missing" data-group="dialog" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P6, fix round 2</span></div>
+<h3 class="callt">A kept edit whose category is still the staged “To sort” counts as missing a category, so the line keeps waiting. But “Import all as is” does take such a line when it is ticked (keeping an edit ticks it) and puts it in “To sort”, as the design says.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You keep an edit but leave the category as “To sort”</td><td>The line still waits; if ticked, “Import all as is” imports it into “To sort”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>You keep an edit and pick “Groceries”</td><td>The line is complete and goes in normally.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-no-plan-opens-as-expense" data-group="dialog" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · R2 call 14</span></div>
+<h3 class="callt">A line with no plan yet (no account answered, or an ATM line while the cash account is unanswered) opens in the dialog as the bare line: money out of its account, with no receiving account. An ATM line therefore opens as an expense until the cash account is answered.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>ATM withdrawal −100.00 €, the cash account not yet answered</td><td>Dialog opens as an expense of −100.00 €.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The same line after you answered “Cash EUR”</td><td>Dialog opens as a transfer Revolut EUR → Cash EUR.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-atm-expense-no-cash-question" data-group="dialog" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P6 fix round 2, kept by the manager</span></div>
+<h3 class="callt">An ATM line that you kept as an expense with a category no longer asks for the cash account, because that is your own explicit edit.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You open the ATM line, set category “Gifts”, keep it</td><td>The cash account question no longer blocks this line.</td></tr><tr><td><span class="v no">Does not match</span></td><td>You never opened the ATM line</td><td>The cash account question still applies.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-apply-copies-merchant-category" data-group="dialog" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 11</span></div>
+<h3 class="callt">“Apply to others” copies your merchant and main category to the other waiting lines with the same bank text.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Three waiting lines say “TAXI BERLIN”; you set merchant “Yandex Taxi” and category “Transport” on one</td><td>The other two get the same merchant and category.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Another waiting line says “TAXI VIENNA”</td><td>It is not touched.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-save-refused-closing" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6, P1 fix round 1</span></div>
+<h3 class="callt">A “Save now” the page refused has already kept your edit, so closing the dialog then asks nothing. A refused “Keep for import” still asks “Discard your changes?”. The reason for the refusal stays in the dialog until the next try, closing, or opening another line.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-untouched-buttons" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6</span></div>
+<h3 class="callt">An untouched “Save now” imports the line’s own proposal and keeps no edit; an untouched “Keep for import” just closes. Enter, Ctrl/Cmd+Enter and submitting the form all do “Keep for import”, the one that writes nothing.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-apply-count" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6 fix round 2, R2 call 15 · wave 6 · call 5</span></div>
+<h3 class="callt">“Apply to the n other lines” counts from the draft as it stands, and the checkbox appears only once the draft gives the copy something to copy. A line whose only category is “To sort” reaches no other line, and “Always” never saves a rule for “To sort”.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-blocked-line-opens" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6 fix round 1</span></div>
+<h3 class="callt">A line blocked by a missing rate, cash account or account still opens, with the reason in the review’s own words under the amount. “Keep for import” is not held up by a missing cash account, and a line with no account refuses with “Pick an account to save”.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-create-merchant-tick" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6 fix round 1</span></div>
+<h3 class="callt">The “Create merchant” tick reuses a merchant of that name that is already staged or kept, so ticking it in two dialogs makes one merchant, not two. A merchant created by a line with no category gets no default category.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-hints" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6</span></div>
+<h3 class="callt">With no category guess and a category missing, the hint says “Nothing found to go by: pick a category”. The time-zone hint shows only when the line’s zone differs from the device’s.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-adds-to-row-starts-separate" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · R2 call 13</span></div>
+<h3 class="callt">For a line that adds to one of your rows, the dialog starts from the transaction the line would be on its own (“Two separate transactions”), while the row it adds to stays in the line’s preview.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-save-now-toast" data-group="dialog" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P6</span></div>
+<h3 class="callt">After “Save now”, a toast named by the saved line’s statement text offers Undo for as long as that Import is still the last one, even if you closed the dialog meanwhile.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-import" data-title="Import, its result and Undo" aria-labelledby="h-import">
+<div class="gstep">Step 7</div><h2 id="h-import">Import, its result and Undo</h2>
+<div class="screen" aria-label="Sketch: Import page · after Import"><div class="cap">Import page · after Import</div><div class="body">
+<div class="title">Imported 4 lines from 1 file</div>
+<div class="kvt"><span>3 new transactions</span><span>3</span><span>1 transfer pair</span><span>1</span><span>Lines still waiting</span><span>2</span></div>
+<div class="m">Revolut EUR: differs by 12.40 €: 2 lines still wait for you</div>
+<div class="foot"><span class="sbtn">Show these 4</span><span class="sbtn">Undo this import</span></div>
+<div class="m">Undo takes back what this import did to your transactions. Rules and tags it made stay.</div></div></div>
+<div class="gintro"><p>After you press Import, the page shows what happened to each line, the lines that still wait, and the balance check. “Undo this import” takes the import back. It is offered only for the last import, and only while nothing has changed the rows it touched.</p></div>
+<p class="decide">Here you decide when Undo is offered and refused, what it does with each kind of change, and what Ignore and a failed Import leave behind.</p>
+<div class="grow"><button class="okall" type="button" data-okall="import" id="okall-import" disabled></button></div>
+<article class="entry " id="b-ignore-keeps-undo" data-group="import" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · T20 call 12, P4</span></div>
+<h3 class="callt">“Ignore selected” keeps an Undo record too, so Undo can take back an Ignore as it takes back an Import. The page offers this Undo in the toast “Ignored &lt;n&gt; lines” of the review.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You ignore 3 lines and then press Undo in the toast</td><td>The 3 lines are back in the review.</td></tr><tr><td><span class="v no">Does not match</span></td><td>You ignore 3 lines, then import 2 others, then look for Undo</td><td>Undo now concerns the Import; the Ignore can no longer be taken back.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-failed-import-no-undo" data-group="import" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P7</span></div>
+<h3 class="callt">If an Import fails after some of its batches were written, the result screen is not shown and no Undo button is offered beside the error, because the store would refuse an incomplete record anyway. A reviewer judged this sensible.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Import of 400 lines fails at batch 3 of 5</td><td>An error is shown; no result screen, no Undo button.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The Import completes</td><td>The result screen with Undo is shown.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-undo-refused-words" data-group="import" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · T20 calls 21 and 22</span></div>
+<h3 class="callt">When Undo is refused, it says “This import can no longer be undone: only the last import can, and another went in after it.” or “This import cannot be undone: part of what it did could not be kept for Undo.”</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>You import on Monday and again on Tuesday, then try to undo Monday’s</td><td>“…only the last import can, and another went in after it.”</td></tr><tr><td><span class="v no">Does not match</span></td><td>You press Undo on the last import and nothing was changed since</td><td>Undo works; no refusal.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-marks-stay-after-undo" data-group="import" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · R2 calls 7 and 19</span></div>
+<h3 class="callt">After Undo, the marks “changed since you looked” and “not imported” stay on the lines that Undo did not put back. This replaces the earlier rule that Undo cleared them. A line that was held back before the Undo stays unticked.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Line A was held back as “changed since you looked”; you import the rest, then Undo</td><td>Line A keeps its mark and stays unticked.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Line B was imported and then undone</td><td>Line B is back in the review without such a mark.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-rebuild-before-import" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 3</span></div>
+<h3 class="callt">Pressing Import rebuilds the review first. A line whose proposal changed since you looked at it (the row you picked was edited or deleted meanwhile, or the rebuild would newly tick it) stays behind, marked “changed since you looked”, and the rest goes in.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-save-now-ignore-no-cleanup" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 4</span></div>
+<h3 class="callt">“Save now” and “Ignore selected” never mark or clean up statement files they did not read.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-undo-only-shown-import" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 15</span></div>
+<h3 class="callt">Undo is offered only for the import whose summary is on screen; a later “Save now” or “Ignore” replaces it.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-undo-wording-rules-stay" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P7 · wave 6 · call 14</span></div>
+<h3 class="callt">Next to Undo the result says “Undo takes back what this import did to your transactions. Rules and tags it made stay.” and promises no removal of rules. When the record is gone it says “This import can no longer be undone: its record is gone.”</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-failed-first-batch-keeps-earlier" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · T20 call 27, manager’s ruling</span></div>
+<h3 class="callt">An Import refused by the app’s database at its very first batch leaves the earlier Import undoable. The earlier record is replaced only when a new Import writes its first batch or its incomplete mark.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-undo-restores" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · T20 calls 3, 4, 5, 6, 19</span></div>
+<h3 class="callt">Undo brings back a transaction the Import deleted (an accepted revert) with every field, puts its pending row back to pending, deletes again a row the Import revived, restores lines the Import wrote over, forgets lines it created, and puts a file it marked imported, with no line left, back into the review.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-tag-merge-blocks-undo" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · T20 calls 9, 10</span></div>
+<h3 class="callt">A tag merge made on this device stamps the rows it rewrites, so it blocks Undo of an Import that touched those rows. A tag merge that arrived by sync from another device does not block it.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-replaced-database-undo" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · T20 call 11</span></div>
+<h3 class="callt">A record that names a row the app’s database no longer holds (the database was replaced) is not offered for Undo. Pressed anyway, it refuses with “Transaction &lt;id&gt; not found” and undoes nothing.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-refused-undo-says-nothing-undone" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · T20 calls 17, 18; P7 fix round 1</span></div>
+<h3 class="callt">A refused or failed Undo says “Nothing was undone: &lt;reason&gt;” once and changes nothing. If only putting the lines back into the review fails, the Import stays undone and the page says the lines could not be put back, and that dropping the files again brings them back.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-empty-import-keeps-record" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · T20 call 13</span></div>
+<h3 class="callt">An Import with nothing to write still keeps a record when it takes lines seen before out of the review or marks files, and Undo puts them back.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-balance-diff-words" data-group="import" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P7</span></div>
+<h3 class="callt">A balance difference reads “differs by &lt;d&gt;: &lt;n&gt; lines still wait for you” (a count of lines, not a sum). A balance held in two currencies says “in different currencies, not compared” and claims no difference.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-partial" data-title="After a partly imported file" aria-labelledby="h-partial">
+<div class="gstep">Step 8</div><h2 id="h-partial">After a partly imported file</h2>
+<div class="screen" aria-label="Sketch: Import page · lines of a file still in the review after Import"><div class="cap">Import page · lines of a file still in the review after Import</div><div class="body">
+<div class="mrow" style="border-top:0"><span class="box"></span><div><span class="lab">account-statement_2026-11.csv</span> <span class="bdg seen">in review</span><div class="m">4 of 143 lines imported; 139 still here · Current → Revolut EUR · Deposit “Rainy day” → Rainy day</div></div></div>
+<div class="m">The remaining lines go to the same accounts, so the account question is not asked again.</div></div></div>
+<div class="gintro"><p>You can import some lines of a file and leave the rest in the review for another day. This step is what the app remembers about such a file and how it treats lines you or a rule held back.</p></div>
+<p class="decide">Here you decide how the app keeps your earlier answers for a file that is only partly imported.</p>
+<div class="grow"><button class="okall" type="button" data-okall="partial" id="okall-partial" disabled></button></div>
+<article class="entry " id="b-removed-rule-falls-back-kept" data-group="partial" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · R2 call 18</span></div>
+<h3 class="callt">When you remove a part’s rule after a partial Import, a part whose own answering then gives nothing falls back on the answer kept from that rule (labelled as kept) instead of being asked again.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>A rule “Deposit · Rainy day → Rainy day” gave the answer; 4 lines are imported; you delete the rule</td><td>The remaining lines of that part keep Rainy day, marked “kept”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The part’s own answering still gives an account</td><td>That answer is used; nothing falls back.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-import-all-takes-changed-line" data-group="partial" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · R2 call 9</span></div>
+<h3 class="callt">“Import all as is” still takes a line that was held back as “changed since you looked”, once the review shows it as a complete New line, transfer pair, Completes or Adds line, ticked or not. The untick holds only for “Import selected”.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Line A was held back as changed and is now a complete New line, unticked; you press “Import all as is”</td><td>Line A is imported.</td></tr><tr><td><span class="v no">Does not match</span></td><td>The same line, you press “Import selected” with it unticked</td><td>Line A stays behind.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-file-keeps-account-answers" data-group="partial" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · R2 calls 1, 22, 23, 24</span></div>
+<h3 class="callt">After an Import takes some lines out of a file, the file keeps the account answers its parts had (yours, a rule’s, the ranking’s and the line-by-line reading), so its remaining lines go to the same accounts and the question is not asked again. They are written only when the batch is written, so a failed or refused Import keeps none, and Undo gives the earlier answers back.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-held-back-unticked-after-reload" data-group="partial" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · R2 calls 5, 20</span></div>
+<h3 class="callt">A line held back as changed is unticked in the review and stays unticked after a reload, but the “changed since you looked” mark itself lives in memory and is gone after a reload. A line refused because its row was deleted comes back unticked.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-mark-stays-while-staged" data-group="partial" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · R2 calls 19, 21</span></div>
+<h3 class="callt">A line’s mark stays while it is in the review: ticking it does not clear it. A later Import drops only the marks of lines it takes out of the review, and Discard clears all of them. A line held back twice carries one mark.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-recorded-completed-wording" data-group="partial" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · R2 call 11</span></div>
+<h3 class="callt">A recorded completed line is worded with the amount its account moved by (a CSV’s Amount minus Fee), in that account’s currency, and with a time only when the statement gave a Started time.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-rules" data-title="The rules list" aria-labelledby="h-rules">
+<div class="gstep">Settings of the import</div><h2 id="h-rules">The rules list</h2>
+<div class="screen" aria-label="Sketch: Import page · rules"><div class="cap">Import page · rules</div><div class="body">
+<div class="title">Your rules</div>
+<div class="mrow" style="border-top:0"><span></span><div><span class="lab">“Lidl” (expense)</span><div class="m">Merchant Lidl · category Groceries</div></div><span class="sbtn">Edit</span></div>
+<div class="mrow"><span></span><div><span class="lab">Card •• 4821</span><div class="m">Account Revolut EUR</div></div><span class="sbtn">Edit</span></div>
+<div class="foot"><span class="sbtn">Add a card or IBAN</span></div></div></div>
+<div class="gintro"><p>A rule is something the app remembers from your answers: this bank text is merchant Lidl and category Groceries, this card belongs to this account. The rules list shows them and lets you change what each one does.</p></div>
+<p class="decide">Here you decide how rules are worded and what editing a rule may change.</p>
+<div class="grow"><button class="okall" type="button" data-okall="rules" id="okall-rules" disabled></button></div>
+<article class="entry " id="b-text-rule-sign" data-group="rules" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P8</span></div>
+<h3 class="callt">A rule for a bank text shows its sign as “(income)” or “(expense)” and does not name the kind of line it is.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Rule on the text “Lidl” for money going out</td><td>Shown as “Lidl (expense)”.</td></tr><tr><td><span class="v no">Does not match</span></td><td>Rule on a card number</td><td>No sign; it is shown as the card.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-rule-other-account-not-clearable" data-group="rules" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P8</span></div>
+<h3 class="callt">The rule dialog cannot clear the other account of a text rule once it is set; you can change it to another account, not remove it.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>A text rule “To Cash” has the other account Cash EUR; you open it</td><td>You can pick Cash USD, but there is no way to leave it empty.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A rule that never had another account</td><td>Nothing to clear.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-rule-edit-outcome-only" data-group="rules" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P8</span></div>
+<h3 class="callt">Editing a rule changes only what it does, never what it matches. A different match is a different rule, made with “Add a card or IBAN” or by the first-time questions.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-identifier-format" data-group="rules" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P8</span></div>
+<h3 class="callt">An identifier typed in the dialog is stored without spaces, and an IBAN in capitals. A card must be asterisks plus 2 to 8 digits. An IBAN is shown in groups of four.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-rule-currency-and-unknown" data-group="rules" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P8</span></div>
+<h3 class="callt">A rule for a part of a file shows its currency only when the rule names no pocket. A rule for a deleted or unknown tag or account is worded “an unknown tag” or “an unknown account”.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-opening" data-title="Opening money" aria-labelledby="h-opening">
+<div class="gstep">After Import</div><h2 id="h-opening">Opening money</h2>
+<div class="screen" aria-label="Sketch: Import page · after Import, balance check"><div class="cap">Import page · after Import, balance check</div><div class="body">
+<div class="m">Revolut EUR: differs by 1,500.00 €. Probably counted twice: “Starting balance +1,500.00 €” of 1 Sep.</div>
+<div class="foot"><span class="sbtn">Turn into a correction</span></div>
+<div class="m">Turn the income of 1,500.00 € on 1 Sep into a balance correction? The income goes, and Revolut EUR is set to 1,500.00 € at that moment.</div></div></div>
+<div class="gintro"><p>If you once typed the opening balance of an account as an income, and the import then brings the history from before it, the account is counted twice. After Import the balance check names that income as the probable cause and offers to turn it into a balance correction, which says what the account held at a moment instead of adding money.</p></div>
+<p class="decide">Here you decide how that conversion behaves.</p>
+<div class="grow"><button class="okall" type="button" data-okall="opening" id="okall-opening" disabled></button></div>
+<article class="entry sens" id="b-correction-takes-income-amount" data-group="opening" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P13</span></div>
+<h3 class="callt">“Turn into a correction” takes the income’s own amount (you type no balance), so history imported from before it is not counted twice. The question reads “Turn the income of &lt;amount&gt; on &lt;day&gt; into a balance correction? The income goes, and &lt;account&gt; is set to &lt;amount&gt; at that moment.”</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-undo-after-correction" data-group="opening" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P13</span></div>
+<h3 class="callt">Undo behaves as before after such a conversion. The import’s record never names the possible starting income, so Undo stays offered, takes back exactly what the Import did and leaves the correction in place.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-correction-offered-when-readable" data-group="opening" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P13</span></div>
+<h3 class="callt">The button is offered only when the income row could be read. A row that is no longer a live income is refused with “This row is no longer an income, so it was not turned into a correction.” If the conversion went through but the balance check could not be repeated, the page says so.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-android" data-title="Android “Send to” and shared files" aria-labelledby="h-android">
+<div class="gstep">On a phone</div><h2 id="h-android">Android “Send to” and shared files</h2>
+<div class="screen" aria-label="Sketch: Android share sheet → Money Tracker"><div class="cap">Android share sheet → Money Tracker</div><div class="body">
+<div class="title">Share → Money Tracker</div>
+<div class="m">In the bank’s app or a mail attachment: “Send to” → Money Tracker. The app opens on the Import page with the files already in the list.</div>
+<div class="m">Up to 20 files and 50 MB at once.</div></div></div>
+<div class="gintro"><p>With the app installed on an Android phone, you can send a statement to it from another app, such as the bank’s app or a mail attachment. The app receives the files, opens the Import page and lists them as if you had dropped them.</p></div>
+<p class="decide">Here you decide which shares the app accepts and what it does when it cannot add them.</p>
+<div class="grow"><button class="okall" type="button" data-okall="android" id="okall-android" disabled></button></div>
+<article class="entry " id="b-null-origin-accepted" data-group="android" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P14, fix round 1</span></div>
+<h3 class="callt">A share that arrives with no information about where it came from (Origin “null” and no Sec-Fetch-Site header) is accepted, because an Android share sheet may send neither. Shares the browser marks as cross-site or same-site are refused.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>Share from the bank’s app; the browser sends Origin “null” and no Sec-Fetch-Site</td><td>Accepted; the files land in the list.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A web page on another site posts files to the app and the browser marks it cross-site</td><td>Refused.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-share-limits-and-cross-site" data-group="android" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 16</span></div>
+<h3 class="callt">Android “Send to” shares are refused when the browser marks them as cross-site, and capped at 20 files and 50 MB.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-share-reinstall" data-group="android" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 6 · call 17</span></div>
+<h3 class="callt">After the first deploy with “Send to”, you accept the app’s update prompt, and reinstall the app if it is missing from Android’s share sheet.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-share-no-type" data-group="android" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P14</span></div>
+<h3 class="callt">A shared file with no type is stored as a generic file and handed to the page with an empty type. Received files are listed in the order they arrived.</h3>
+<div class="answer" data-answer></div></article>
+<article class="entry sens" id="b-share-inbox-kept" data-group="android" data-lab="s">
+<div class="chead"><span class="lab-tag s">Sensible</span><span class="srcs">wave 7 · P1</span></div>
+<h3 class="callt">When the files shared from another app cannot be added to the review, the page says so, leaves them in the inbox and keeps them for the next visit to the Import page. The page looks at the inbox on every visit, not only when it was opened from the share sheet.</h3>
+<div class="answer" data-answer></div></article>
+</section>
+<section class="group" id="g-zones" data-title="Time zones and exchange rates" aria-labelledby="h-zones">
+<div class="gstep">Behind the review</div><h2 id="h-zones">Time zones and exchange rates</h2>
+<div class="screen" aria-label="Sketch: Import page · a CSV file in the list"><div class="cap">Import page · a CSV file in the list</div><div class="body">
+<div class="mrow" style="border-top:0"><span class="box" style="visibility:hidden"></span><div><span class="lab">account-statement_2026-11-01_2026-11-28.csv</span> <span class="bdg new">Revolut CSV</span><div class="m">Times are read as Berlin time. <span class="sbtn">Change</span></div><div class="m">Zones offered: Berlin · this device (Yerevan) · zones of your rows in 1–28 Nov</div></div></div>
+<div class="mrow"><span></span><div><span class="lab">Wed 25 Nov · Hotel Aurora</span><div class="m">−120.00 USD ≈ −103.40 €</div></div><span class="amt">−103.40 €</span></div></div></div>
+<div class="gintro"><p>A bank file gives times without saying in which zone they were read, and some amounts arrive in a currency other than the account’s. These calls say which zones the app offers for a file and which exchange rate the review uses to show amounts in euros.</p></div>
+<p class="decide">Here you decide which zones a file may be read in, and which day’s rate the review converts with.</p>
+<div class="grow"><button class="okall" type="button" data-okall="zones" id="okall-zones" disabled></button></div>
+<article class="entry " id="b-zone-line-always" data-group="zones" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 7 · P2</span></div>
+<h3 class="callt">Every CSV file in the list always shows the line “Times are read as &lt;zone&gt; time.” with a Change button, not only when the app suspects the zone is wrong, so the zone can always be corrected.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>A Revolut CSV whose zone looks right (Berlin)</td><td>The line and “Change” are shown anyway.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A file that carries only dates, no times of day</td><td>There is no time to read; this rule is about files that have times.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-csv-zone-choices" data-group="zones" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 12</span></div>
+<h3 class="callt">The zones offered for a Revolut CSV are Berlin, the zone of this device, and the zones of your rows on any account in the file’s period (the file’s account is not known yet when it is dropped). Revolut PDFs and savings statements are read as Berlin time.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>The file covers 1–28 Nov and you typed rows in Yerevan zone on 10 Nov</td><td>Offered: Berlin, this device, Yerevan.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A row in Tbilisi zone dated 3 Dec, outside the file’s period</td><td>Tbilisi is not offered.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+<article class="entry " id="b-review-rate-day" data-group="zones" data-lab="c">
+<div class="chead"><span class="lab-tag c">May be controversial</span><span class="srcs">wave 6 · call 13</span></div>
+<h3 class="callt">The review converts an amount at the exchange rate of that day, else the newest earlier rate, as budgets do. It fetches the day’s own rate in the background and updates the review when it arrives.</h3><div class="ex"><div class="exhead">Examples</div><div class="tw"><table class="t"><thead><tr><th>Case</th><th>Bank line / your row</th><th>What happens</th></tr></thead><tbody><tr><td><span class="v yes">Matches</span></td><td>A payment of −120.00 USD on 25 Nov, the 25 Nov rate not downloaded yet</td><td>Shown at the newest earlier rate first, then updated when the 25 Nov rate arrives.</td></tr><tr><td><span class="v no">Does not match</span></td><td>A payment on a day whose rate is already known</td><td>Converted at that day’s rate at once.</td></tr></tbody></table></div></div>
+<div class="answer" data-answer></div></article>
+</section>
+</div>
+<script>
+
+const PICKS = [{ v: "ok", label: "OK" }, { v: "change", label: "Change" }, { v: "more", label: "Need more context" }];
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+// Example tables: label each cell with its column, for the stacked phone layout
+document.querySelectorAll("table.t").forEach(t => {
+  const heads = Array.from(t.querySelectorAll("thead th")).map(th => th.textContent.trim());
+  t.querySelectorAll("tbody tr").forEach(tr => {
+    Array.from(tr.children).forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+  });
+});
+
+const GROUPS = Array.from(document.querySelectorAll("section.group"));
+const ENTRIES = Array.from(document.querySelectorAll("article.entry"));
+
+const state = {};    // doc id -> { pick, text }
+const ui = {};       // doc id -> { card, btns, ta, st, failed }
+let col = null;
+const chains = {}, timers = {}, dirty = {}, inflight = {};
+const touched = new Set();
+let failed = 0;
+
+function isAnswered(id) {
+  const s = state[id];
+  return !!s && (!!s.pick || (s.text || "").trim() !== "");
+}
+
+// ---------- answer blocks ----------
+ENTRIES.forEach(card => {
+  const id = card.id;
+  const title = card.querySelector("h3").textContent.slice(0, 90);
+  const host = card.querySelector("[data-answer]");
+  host.className = "answer";
+  const picks = el("div", "picks");
+  picks.setAttribute("role", "group");
+  picks.setAttribute("aria-label", "Your answer on: " + title);
+  picks.append(el("span", "plabel", "Your call"));
+  const btns = {};
+  PICKS.forEach(p => {
+    const b = el("button", "pbtn", p.label);
+    b.type = "button"; b.dataset.v = p.v; b.disabled = true; b.id = id + "--" + p.v;
+    b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", () => onPick(id, p.v));
+    btns[p.v] = b; picks.append(b);
+  });
+  host.append(picks);
+  const ta = el("textarea", "note");
+  ta.id = id + "--text"; ta.rows = 2; ta.disabled = true;
+  ta.placeholder = "What should change, or what is still unclear (optional)";
+  ta.setAttribute("aria-label", "Comment on: " + title);
+  ta.addEventListener("input", () => onInput(id));
+  ta.addEventListener("blur", () => flush(id));
+  host.append(ta);
+  const st = el("div", "status"); st.setAttribute("aria-live", "polite");
+  host.append(st);
+  ui[id] = { card, btns, ta, st, failed: false };
+});
+
+// ---------- contents ----------
+(function renderToc() {
+  const ol = document.getElementById("toc");
+  GROUPS.forEach(g => {
+    const li = el("li");
+    const a = el("a"); a.href = "#" + g.id;
+    a.append(el("span", null, g.dataset.title));
+    const n = el("span", "n"); n.id = "toc-" + g.id;
+    a.append(n); li.append(a); ol.append(li);
+    const h = g.querySelector("h2");
+    const c = el("span", "gcount"); c.id = "gc-" + g.id;
+    h.after(c);
+  });
+})();
+
+function refreshCard(id) {
+  const u = ui[id]; const s = state[id] || {};
+  Object.keys(u.btns).forEach(v => u.btns[v].setAttribute("aria-pressed", s.pick === v ? "true" : "false"));
+  u.card.classList.toggle("answered", isAnswered(id));
+}
+function openSensible(scope) {
+  return ENTRIES.filter(c => c.dataset.lab === "s" && !isAnswered(c.id) && (scope === "*" || c.dataset.group === scope));
+}
+function refreshOkAll() {
+  document.querySelectorAll("[data-okall]").forEach(b => {
+    const scope = b.dataset.okall;
+    const n = openSensible(scope).length;
+    b.textContent = (scope === "*" ? "OK all sensible calls on the page" : "OK all sensible here") + " (" + n + ")";
+    b.disabled = !col || n === 0;
+  });
+}
+document.querySelectorAll("[data-okall]").forEach(b => b.addEventListener("click", () => {
+  openSensible(b.dataset.okall).forEach(c => {
+    const s = state[c.id] || (state[c.id] = { pick: null, text: "" });
+    s.pick = "ok"; touched.add(c.id); refreshCard(c.id); write(c.id);
+  });
+  refreshCounts();
+}));
+function refreshCounts() {
+  const done = ENTRIES.filter(c => isAnswered(c.id)).length;
+  const counts = document.getElementById("counts");
+  counts.textContent = "";
+  counts.append(el("b", null, done + " / " + ENTRIES.length));
+  counts.append(document.createTextNode(" answered"));
+  refreshOkAll();
+  document.getElementById("meter").style.width = (100 * done / ENTRIES.length) + "%";
+  GROUPS.forEach(g => {
+    const es = ENTRIES.filter(c => c.closest("section.group") === g);
+    const d = es.filter(c => isAnswered(c.id)).length;
+    const t = document.getElementById("toc-" + g.id);
+    t.textContent = d + "/" + es.length;
+    t.parentElement.classList.toggle("done", d === es.length);
+    document.getElementById("gc-" + g.id).textContent =
+      es.length + (es.length === 1 ? " call" : " calls") + " · " + d + " answered";
+  });
+}
+function refreshSaveState() {
+  const box = document.getElementById("savestate");
+  if (!col) { box.textContent = ""; return; }
+  const busy = Object.keys(inflight).some(k => inflight[k] > 0) || Object.keys(dirty).some(k => dirty[k]);
+  box.classList.toggle("err", failed > 0 && !busy);
+  box.textContent = busy ? "Saving…" : failed > 0 ? "Some answers were not saved" : "All answers saved";
+}
+
+// ---------- filter (a per-viewer convenience) ----------
+const fOpen = document.getElementById("f-open");
+function applyFilters() {
+  const onlyOpen = fOpen.getAttribute("aria-pressed") === "true";
+  ENTRIES.forEach(c => {
+    const u = ui[c.id];
+    c.hidden = onlyOpen && isAnswered(c.id) && !touched.has(c.id) && document.activeElement !== u.ta;
+  });
+  GROUPS.forEach(g => {
+    g.hidden = onlyOpen && ENTRIES.filter(c => c.closest("section.group") === g).every(c => c.hidden);
+  });
+}
+fOpen.addEventListener("click", () => {
+  fOpen.setAttribute("aria-pressed", fOpen.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  try { localStorage.setItem("import-context.f-open", fOpen.getAttribute("aria-pressed")); } catch (e) {}
+  touched.clear();
+  applyFilters();
+});
+try { if (localStorage.getItem("import-context.f-open") === "true") fOpen.setAttribute("aria-pressed", "true"); } catch (e) {}
+
+// ---------- saving ----------
+function setStatus(id, text, err) { const st = ui[id].st; st.textContent = text; st.classList.toggle("err", !!err); }
+function clock() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function write(id) {
+  if (!col) return;
+  const s = state[id] || {};
+  const body = { pick: s.pick || null, text: s.text || "", updatedAt: new Date().toISOString() };
+  inflight[id] = (inflight[id] || 0) + 1;
+  setStatus(id, "Saving…"); refreshSaveState();
+  const doSet = () => col.doc(id).set(body);
+  const prev = chains[id] || Promise.resolve();
+  chains[id] = prev.then(() => doSet().catch(e => {
+    if (e && e.code === "unavailable") return sleep(400 + Math.random() * 800).then(doSet);
+    throw e;
+  })).then(
+    () => {
+      inflight[id]--;
+      if (ui[id].failed) { ui[id].failed = false; failed = Math.max(0, failed - 1); }
+      setStatus(id, "Saved " + clock()); refreshSaveState();
+    },
+    e => {
+      inflight[id]--;
+      if (!ui[id].failed) { ui[id].failed = true; failed++; }
+      const code = e && e.code;
+      const why = code === "invalid_argument" ? "this view may not write answers"
+        : code === "quota_exceeded" ? "the page's storage is full"
+        : code === "resource_exhausted" ? "too many saves at once; pick or type again in a moment"
+        : code === "revoked" || code === "not_granted" ? "saving was turned off for this view; reload the page"
+        : "the connection failed; pick or type again to retry";
+      setStatus(id, "Not saved: " + why + ".", true); refreshSaveState();
+    }
+  );
+}
+function onPick(id, v) {
+  const s = state[id] || (state[id] = { pick: null, text: "" });
+  touched.add(id);
+  s.pick = s.pick === v ? null : v;
+  if (dirty[id]) { s.text = ui[id].ta.value; dirty[id] = false; clearTimeout(timers[id]); timers[id] = null; }
+  refreshCard(id); refreshCounts();
+  write(id);
+}
+function onInput(id) {
+  const s = state[id] || (state[id] = { pick: null, text: "" });
+  s.text = ui[id].ta.value;
+  touched.add(id);
+  dirty[id] = true;
+  setStatus(id, "Typing…"); refreshSaveState();
+  clearTimeout(timers[id]);
+  timers[id] = setTimeout(() => flush(id), 900);
+  refreshCard(id); refreshCounts();
+}
+function flush(id) {
+  clearTimeout(timers[id]); timers[id] = null;
+  if (!dirty[id]) return;
+  dirty[id] = false;
+  write(id);
+}
+function flushAll() { Object.keys(dirty).forEach(id => { if (dirty[id]) flush(id); }); }
+window.addEventListener("pagehide", flushAll);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll(); });
+
+function applySnapshot(snap) {
+  snap.docs.forEach(d => {
+    const id = d.id;
+    if (!ui[id]) return;
+    if ((inflight[id] || 0) > 0 || dirty[id]) return;
+    const data = d.data() || {};
+    const s = state[id] || (state[id] = { pick: null, text: "" });
+    s.pick = typeof data.pick === "string" ? data.pick : null;
+    s.text = typeof data.text === "string" ? data.text : "";
+    if (document.activeElement !== ui[id].ta) ui[id].ta.value = s.text;
+    refreshCard(id);
+  });
+  refreshCounts();
+  applyFilters();
+}
+function enable(on) {
+  Object.keys(ui).forEach(id => {
+    const u = ui[id];
+    Object.keys(u.btns).forEach(v => { u.btns[v].disabled = !on; });
+    u.ta.disabled = !on;
+  });
+}
+async function start() {
+  const note = document.getElementById("dbnote");
+  let db = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  if (!db) {
+    note.textContent = "Answers cannot be saved in this view, so the buttons and boxes are off. Open the page on claude.ai, signed in, to answer.";
+    note.classList.add("err");
+    return;
+  }
+  col = db.collection("answers");
+  let first = true;
+  col.onSnapshot(snap => {
+    applySnapshot(snap);
+    if (first) {
+      first = false; enable(true);
+      note.textContent = "Answers save themselves as you pick or type, and are kept with this page.";
+      refreshSaveState();
+    }
+  }, err => {
+    const code = err && err.code;
+    if (code === "revoked") { enable(false); note.textContent = "Saving stopped for this view. Reload the page to go on answering."; }
+    else { note.textContent = "Live updates stopped; your answers still save. Reload the page to see answers given elsewhere."; }
+    note.classList.add("err");
+    if (first) { first = false; enable(code !== "revoked"); }
+  });
+}
+
+refreshCounts();
+applyFilters();
+start();
+
+</script>
+
+</body></html>

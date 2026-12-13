@@ -1,0 +1,74 @@
+[
+  {
+    "id": "dep-group-start",
+    "data": {
+      "at": "2026-12-10T07:57:48.846Z",
+      "note": "Better to notify the user – but sometimes it is unavoidable.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "dep-merchant-finds-stores",
+    "data": {
+      "at": "2026-12-10T08:00:32.189Z",
+      "note": "Hmm. But if there's a place named \"Rewe online\", it should be ranked higher than those that have \"Rewe\" in the linked merchant.",
+      "pick": null
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "dep-refund-reference",
+    "data": {
+      "at": "2026-12-10T07:58:31.319Z",
+      "note": "Refunds are rare, and the user normally knows what they were for.",
+      "pick": "C"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "dep-transfer-evidence",
+    "data": {
+      "at": "2026-12-10T08:01:02.155Z",
+      "note": "",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "tz-import-candidates",
+    "data": {
+      "at": "2026-12-10T07:56:54.685Z",
+      "note": "Btw, add a new selector in the settings page like \"home timezone\", do not hardcode Berlin.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "tz-import-zone",
+    "data": {
+      "at": "2026-12-10T07:52:10.986Z",
+      "note": "Situations like this can/will be corrected by the user themselves.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "tz-today",
+    "data": {
+      "at": "2026-12-10T07:55:42.237Z",
+      "note": "The transfer from Tbilisi to Berlin doesn't happen momentarily, so by the time the device appears in Berlin, more than difference in TZ have passed. \n\n...I don't travel on military supersonic jets normally.",
+      "pick": "A"
+    },
+    "updatedAt": null
+  },
+  {
+    "id": "tz-typed-later",
+    "data": {
+      "at": "2026-12-10T07:54:07.990Z",
+      "note": "Yeah, we need a TZ picker. With a location (like Europe/Moscow), and with the most frequently used locations on top of the select. Or with a manual override like \"UTC+3\", with no location specified.",
+      "pick": "C"
+    },
+    "updatedAt": null
+  }
+]
