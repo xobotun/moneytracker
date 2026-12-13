@@ -193,7 +193,8 @@ const importedAt = computed(() => {
   if (line === null) return null
   const { day, time } = wallOf(line.input.transaction_at)
   const date = formatDayHeader(day, today.value)
-  const when = line.input.transaction_at_source === 'date' ? date : `${date}, ${timeInputText(time)}`
+  const when =
+    line.input.transaction_at_source === 'date' ? date : `${date}, ${timeInputText(time)}`
   return `${line.accountLabel} · ${when}`
 })
 
@@ -817,8 +818,10 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
       />
+      <!-- On the PC it stands in the field column (the 6rem label column and its 1rem gap). -->
       <RefundSwitch
         v-if="draft.kind === 'income'"
+        :class="phone ? '' : 'ml-28'"
         :refund="resolved.refund"
         @toggle="(on) => dialog.change((d) => setRefund(d, on, resolved!.refund.byCategory))"
       />

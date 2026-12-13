@@ -184,6 +184,13 @@ const SMALL_BUTTON = {
         @error="onError(INPUT_IDS.time, $event)"
         @pending="emit('pending', INPUT_IDS.time, $event)"
       />
+      <!-- On a row of its own right under the date and time it names, before the box and the zone. -->
+      <small
+        v-if="sourceLine"
+        :id="SOURCE_ID"
+        class="basis-full text-xs text-gray-500 dark:text-gray-400"
+        >{{ sourceLine }}</small
+      >
       <div class="flex items-center gap-2">
         <Checkbox
           :model-value="draft.dateOnly"
@@ -222,11 +229,6 @@ const SMALL_BUTTON = {
         @click="remove"
       />
     </div>
-    <template v-if="part === 'when'">
-      <small v-if="sourceLine" :id="SOURCE_ID" class="text-xs text-gray-500 dark:text-gray-400">{{
-        sourceLine
-      }}</small>
-    </template>
     <small v-for="r in reasons" :id="r.id" :key="r.id" :class="REASON">{{ r.reason }}</small>
   </div>
 </template>
