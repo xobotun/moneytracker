@@ -204,11 +204,16 @@ function inTurn(): <T>(run: () => Promise<T>) => Promise<T> {
  * The dialog for `target` (null: closed). A target that differs from the last only in its kind
  * (new → new: the kind switch rewrites `?new=`) switches the draft's kind, keeping what was typed
  * (§6.1); any other target opens afresh, once the accounts and tags are loaded, so nothing derived
- * arrives after the user started typing. `listAccountId`: the list's one account, offered first.
+ * arrives after the user started typing. `listAccountId`: the list's one account, offered first;
+ * `listTags`: the list's one merchant and one category, offered in a new transaction.
  */
 export function useTransactionDialog(
   target: Readonly<Ref<DialogTarget | null>>,
   listAccountId: Readonly<Ref<ShortId | null>>,
+  listTags: Readonly<Ref<{ merchant: ShortId | null; category: ShortId | null }>> = ref({
+    merchant: null,
+    category: null,
+  }),
 ): TransactionDialog {
   const transactions = useTransactionsStore()
   const accounts = useAccountsStore()
@@ -430,6 +435,8 @@ export function useTransactionDialog(
     tagsById: tags.byId,
     details: tags.detailsById,
     listAccountId: listAccountId.value,
+    listMerchantId: listTags.value.merchant,
+    listCategoryId: listTags.value.category,
     lastAccounts: layout.lastAccounts,
     openedAt: openedAt.value,
     today: today.value,

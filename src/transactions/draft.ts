@@ -133,6 +133,10 @@ export interface DraftContext {
   details: ReadonlyMap<ShortId, TagDetailValues>
   /** The list's one account (statement mode), else null. */
   listAccountId: ShortId | null
+  /** The list's one merchant, when it is filtered to exactly one (TXN-03.16); absent: none. */
+  listMerchantId?: ShortId | null
+  /** The list's one category, when it is filtered to exactly one (TXN-03.17); absent: none. */
+  listCategoryId?: ShortId | null
   lastAccounts: Record<Side, ShortId | null>
   openedAt: LocalMoment
   today: string
@@ -651,6 +655,14 @@ function tagOffer(
     : null
 }
 
+/** The list's one category as a new draft's offer: live, and on the kind's side (income or not); none on a transfer. */
+function listCategoryOffer(kind: TransactionKind, ctx: DraftContext): Derived<ShortId | null> {
+  if (kind === 'transfer') return null
+  const offer = tagOffer(ctx.listCategoryId ?? null, 'category', ctx, "the list's category")
+  if (offer?.value == null) return null
+  return isIncomeCategory(offer.value, ctx.tagsById) === (kind === 'income') ? offer : null
+}
+
 /**
  * A typed amount as it stands on its side now. The price keeps its digits in the side's
  * currency, wherever that came from; an account side's counts only in its account's currency.
@@ -735,28 +747,36 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   )
   const placeMerchant =
     place.value === null ? null : (ctx.details.get(place.value)?.merchant_id ?? null)
+  // The list's one merchant (TXN-03.16) comes before the place's; only an expense shows the field.
+  const listMerchant =
+    kind === 'expense'
+      ? tagOffer(ctx.listMerchantId ?? null, 'merchant', ctx, "the list's merchant")
+      : null
   const merchant = shown(
     derive,
     d.merchant,
     derive
-      ? tagOffer(
-          placeMerchant,
-          'merchant',
-          ctx,
-          () => `from the place ${ctx.tagsById.get(place.value!)?.name ?? ''}`.trimEnd(),
-        )
+      ? (listMerchant ??
+          tagOffer(
+            placeMerchant,
+            'merchant',
+            ctx,
+            () => `from the place ${ctx.tagsById.get(place.value!)?.name ?? ''}`.trimEnd(),
+          ))
       : null,
     null,
   )
   const merchantTag = merchant.value === null ? undefined : ctx.tagsById.get(merchant.value)
   const defaultCategory =
     merchant.value === null ? null : (ctx.details.get(merchant.value)?.default_category_id ?? null)
+  // The list's one category (TXN-03.17) wins over the merchant's default.
+  const merchantDefault = merchantTag
+    ? tagOffer(defaultCategory, 'category', ctx, `${merchantTag.name}'s default`)
+    : null
   const category = shown(
     derive,
     d.category,
-    derive && !d.split && merchantTag
-      ? tagOffer(defaultCategory, 'category', ctx, `${merchantTag.name}'s default`)
-      : null,
+    derive && !d.split ? (listCategoryOffer(kind, ctx) ?? merchantDefault) : null,
     null,
   )
   const journey =
