@@ -233,8 +233,10 @@ export async function useStubGitHub(context: BrowserContext): Promise<StubbedGit
 export async function selectStubGitHub(page: Page): Promise<void> {
   await page.goto('/settings') // a phone has no Settings link in its menu, only in the header
   await page.getByLabel('GitHub', { exact: true }).check()
-  await page.getByLabel('Repository').fill('example/stub-data')
-  await page.getByLabel('Repository').blur()
+  // Exact: a getByLabel match is any aria-label holding the word, and the disabled "Create a
+  // token" button's reads "… (enter the repository first)".
+  await page.getByLabel('Repository', { exact: true }).fill('example/stub-data')
+  await page.getByLabel('Repository', { exact: true }).blur()
   await page.getByLabel('Token (PAT)').fill('stub-token-not-real')
   await page.getByLabel('Token (PAT)').blur()
 }

@@ -48,8 +48,10 @@ export const README_LINE =
 //             (github.com/isaacs/github issue 1527, 2019-2020), and Gitea copied both
 //             names "for compatibility with Github". Should GitHub ignore it, the user
 //             types the content or commits the README empty, which is enough.
-//   readme=1  what GitHub's own empty-repository page links to; not documented either,
-//             and not needed with the two above.
+//   readme=1  Pavel's first idea (2026-12-13); the search found it in no GitHub docs
+//             and no report, so it is left out: the two above name the file and its text.
+// Not tried against GitHub: whether the page commits to a branch other than the
+// repository's default one while the repository is still empty.
 // Each path part is encoded; a branch's slashes stay, as in GitHub's own branch URLs.
 export function githubReadmeUrl(repoText: string, branchText: string): string | null {
   const parsed = parseGitHubRepo(repoText)
