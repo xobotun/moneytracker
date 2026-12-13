@@ -607,7 +607,14 @@ export function useTransactionDialog(
       // Read again: a row another device changed meanwhile gets the whole dialog written over it,
       // the last edit winning (TXN-12.9); one it deleted is refused (TXN-12.10).
       const now = await rowNow(row)
-      const written = elsewhereOf(row, now) === 'changed' ? overwritePatch(row, patch, now) : patch
+      let written = patch
+      if (elsewhereOf(row, now) === 'changed') {
+        // The tags as they are now: a merge made elsewhere (or in another tab) may have taken one
+        // the row held, which is not written back where nothing here changed it.
+        await tags.load()
+        const isLive = (id: ShortId) => tags.byId.get(id)?.deleted_at_utc === null
+        written = overwritePatch(row, patch, now, isLive)
+      }
       if (Object.keys(written).length === 0) return { id: row.id, wrote: false }
       await transactions.update(row.id, written, newTags)
       return { id: row.id, wrote: true }

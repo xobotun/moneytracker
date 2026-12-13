@@ -1010,6 +1010,79 @@ describe('useTransactionDialog', () => {
       expect(after.transaction_at).toEqual(BERLIN_0912)
     })
 
+    it('TXN-12.9 tags the open row uses, merged into others elsewhere, stay merged: a Save of the note keeps the tags they went into', async () => {
+      const saved = await lunch()
+      await transactionsRepo.update(saved.id, { merchant_id: rewe })
+      await open({ mode: 'edit', id: saved.id })
+      await new Promise((r) => setTimeout(r, 5))
+      // The laptop merges them (each merge stamps the row); this tab has not read the tags again.
+      await tagsRepo.merge(groceries, drugstore)
+      await tagsRepo.merge(rewe, dm)
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      expect(await dialog.save()).toBe(saved.id)
+
+      expect(dialog.saveError.value).toBeNull()
+      const after = (await transactionsRepo.findById(saved.id))!
+      expect(after.description__user).toBe('lunch with Anna')
+      expect(after.categories).toEqual([
+        { category_id: drugstore, amount__from: eur(1250), amount__to: eur(1250) },
+      ])
+      expect(after.merchant_id).toBe(dm)
+    })
+
+    it('TXN-12.9 a category merged elsewhere keeps the amounts as the row holds them, which its parts add up to', async () => {
+      const saved = await lunch()
+      await open({ mode: 'edit', id: saved.id })
+      await new Promise((r) => setTimeout(r, 5))
+      await tagsRepo.merge(groceries, drugstore)
+      await transactionsRepo.update(saved.id, {
+        amount__from: eur(1500),
+        amount__to: eur(1500),
+        categories: [{ category_id: drugstore, amount__from: eur(1500), amount__to: eur(1500) }],
+      })
+      useTransactionsStore().markChanged()
+      await vi.waitFor(() => expect(dialog.elsewhere.value).toBe('changed'))
+
+      dialog.change((d) => setDescription(d, 'lunch with Anna'))
+      await dialog.save()
+
+      const after = (await transactionsRepo.findById(saved.id))!
+      expect(after.description__user).toBe('lunch with Anna')
+      expect(after.amount__from).toEqual(eur(1500))
+      expect(after.categories).toEqual([
+        { category_id: drugstore, amount__from: eur(1500), amount__to: eur(1500) },
+      ])
+    })
+
+    it('TXN-12.9 a transfer keeps the journey the row holds now: the dialog shows none for it', async () => {
+      const trip = await tag('journey', 'Tbilisi trip')
+      const transfer = await transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: tbc,
+        amount__from: eur(10000),
+        amount__to: gel(30000),
+        transaction_at: BERLIN_0912,
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: gel(30000) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: 'to the GEL card',
+      })
+      await open({ mode: 'edit', id: transfer.id })
+      await new Promise((r) => setTimeout(r, 5))
+      await transactionsRepo.update(transfer.id, { journey_id: trip }) // the laptop's
+
+      dialog.change((d) => setDescription(d, 'to the GEL card, for rent'))
+      await dialog.save()
+
+      const after = (await transactionsRepo.findById(transfer.id))!
+      expect(after.description__user).toBe('to the GEL card, for rent')
+      expect(after.journey_id).toBe(trip)
+    })
+
     it('TXN-12.9 Save with nothing changed in the dialog writes nothing: the change elsewhere stays', async () => {
       const saved = await lunch()
       await open({ mode: 'edit', id: saved.id })
