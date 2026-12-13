@@ -1,4 +1,5 @@
 import type { Relation } from '@/money/totals'
+import { roundsToZero } from '@/format/currency'
 
 /**
  * Where the comparison sign of a partly-known total goes (a device setting, 'layout.boundStyle'):
@@ -26,14 +27,19 @@ export interface BoundedParts {
  * (as sumConverted returns it for signed sums). 'at-least' and 'after-sign' show the relation of the
  * magnitude ("at least this much": flipped for a negative value); 'value' shows it as given. ≈ never
  * flips. The sign goes before the relation for 'after-sign', after it otherwise. `plus` writes "+"
- * before a positive value.
+ * before a positive value. A converted amount (`currency` given) that rounds to zero reads as a
+ * plain zero: no sign, and its relation is not flipped (RATES-02.13).
  */
 export function boundedParts(
   value: number,
   relation: Relation | undefined,
   plus: boolean,
   style: BoundStyle,
+  currency?: string,
 ): BoundedParts {
+  if (currency !== undefined && roundsToZero({ value, currency })) {
+    return { sign: '', symbol: relation, signFirst: style === 'after-sign' }
+  }
   const sign = value < 0 ? '−' : value > 0 && plus ? '+' : ''
   const symbol = relation && value < 0 && style !== 'value' ? flipRelation(relation) : relation
   return { sign, symbol, signFirst: style === 'after-sign' }

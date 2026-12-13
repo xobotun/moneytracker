@@ -45,7 +45,13 @@ const layout = useLayoutStore()
 const hidden = computed(() => layout.hideAmounts && !revealed.value)
 const placed = computed(() => Boolean(props.prefix || props.plus || props.keepSign))
 const parts = computed(() =>
-  boundedParts(props.amount.value, props.prefix, props.plus ?? false, layout.boundStyle),
+  boundedParts(
+    props.amount.value,
+    props.prefix,
+    props.plus ?? false,
+    layout.boundStyle,
+    'scale' in props.amount ? undefined : props.amount.currency,
+  ),
 )
 /** The digits: in full for an exact amount, rounded for a converted one; the magnitude once the sign is placed. */
 const text = computed(() => {
