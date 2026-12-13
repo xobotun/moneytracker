@@ -481,6 +481,10 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
   Example: the list is scrolled half a row down and today has no row: the user saves an expense for today, and it shows right under the pinned area instead of above the view.
   Source: MTKR-229 (transaction-dialog-design §12, "Limits found", List); TXLIST-12.2.
 
+- **TXLIST-17.9** (screen) N opens a new expense only on the Transactions page (any filter or statement view); on every other page, a budget's page included, it does nothing.
+  Example: on a budget's page the user presses N and nothing opens; on Transactions the same key opens a new expense.
+  Source: MTKR-278; UX review 2026-12-13 (budget-page-hidden-n-entry), Pavel's answer: "Hmmm. Well, let's disable N from making a new transaction everywhere but on the transaction pages."
+
 ## Decided, not built yet
 
 - A bottom search bar on the phone (CP 1.5) and a PC Filter panel that is always open (CP 5.3): not built, stay in TASKS (Pavel, 2026-10-30). Source: TASKS To Do "CRUD UI" (Follow-ups from the refresh).
