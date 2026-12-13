@@ -167,6 +167,28 @@ describe('PartQuestions', () => {
     expect(pageText()).not.toMatch(/from its lines/)
   })
 
+  it('STAGE-07.6 names the file in the sentence that says why an account was taken', async () => {
+    await h.drop(csv(kiosk(), pocketLine('Rainy day')), 'march-statement.csv')
+    const file = h.store.files[0]!
+    const files = [
+      {
+        ...file,
+        parts: file.parts.map((p) =>
+          p.key === RAINY_PART
+            ? { ...p, answer: { account_id: h.ids.holiday }, answer_source: 'identifier' as const }
+            : { ...p, answer: { account_id: h.ids.revolut }, answer_source: 'balance' as const },
+        ),
+      },
+    ]
+    const w = await h.mount(PartQuestions, { props: { files } })
+    const text = pageText()
+    expect(text).toContain('march-statement.csv (CSV) names this account')
+    expect(text).toContain('the first balance in march-statement.csv (CSV) continues')
+    expect(text).not.toMatch(/the file (names|continues)|the file's first/)
+    const titles = w.findAll('[data-answer] span[title]').map((e) => e.attributes('title'))
+    expect(titles).toContain('Taken because march-statement.csv (CSV) names this account.')
+  })
+
   it('"Review" refuses while a part has no account, naming it', async () => {
     await h.drop(csv(kiosk()))
     const w = await mountQuestions()

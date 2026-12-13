@@ -15,6 +15,20 @@ export function formatName(format: FileFormat): string {
   }
 }
 
+/** A file named for a sentence: `name.csv (CSV)`, so two files of one account and bank read apart. */
+export function fileNamed(file: { name: string; format: FileFormat }): string {
+  switch (file.format) {
+    case 'revolut-csv':
+      return `${file.name} (CSV)`
+    case 'revolut-pdf':
+      return `${file.name} (PDF)`
+    case 'revolut-savings-pdf':
+      return `${file.name} (savings statement)`
+    default:
+      return file.name
+  }
+}
+
 /** A file's period as the lists write it: "1 Nov – 28 Nov 2026"; the start carries its year when the years differ. */
 export function periodText(from: string, to: string): string {
   if (from === to) return formatDay(to)

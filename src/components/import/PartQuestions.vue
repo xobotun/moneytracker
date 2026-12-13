@@ -13,7 +13,7 @@ import { isLineByLine } from '@/import/parts'
 import type { PartView } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
-import { countOf } from './fileLabels'
+import { countOf, fileNamed } from './fileLabels'
 
 /**
  * The account question (board 2, import design §11.2): each file's parts (`files[].parts`, with
@@ -42,13 +42,13 @@ const busy = ref(false)
 const creating = ref<PartView | null>(null)
 const creatingOpen = ref(false)
 
-const SOURCE_WORDS: Record<string, string> = {
+const sourceWords = (file: StagedFileView): Record<string, string> => ({
   recorded: 'its lines were imported before',
-  balance: "the file's first balance continues the account's balance",
-  identifier: 'the file names this account',
+  balance: `the first balance in ${fileNamed(file)} continues the account's balance`,
+  identifier: `${fileNamed(file)} names this account`,
   rule: 'your rule',
   kept: 'the answer this part had when some of its lines were imported',
-}
+})
 
 const SOURCE_NAMES: Record<string, string> = { 'revolut-csv': 'Revolut', 'revolut-pdf': 'Revolut' }
 
@@ -81,23 +81,25 @@ function pickOf(part: PartView): { id: ShortId | null; derived: boolean } {
   return top && top.score > 0 ? { id: top.account_id, derived: true } : { id: null, derived: false }
 }
 
-const SOURCE_TITLES: Record<string, string> = {
+const sourceTitles = (file: StagedFileView): Record<string, string> => ({
   recorded: 'Taken because its lines were imported before.',
-  balance: "Taken because the file's first balance continues the account's balance.",
-  identifier: 'Taken because the file names this account.',
+  balance: `Taken because the first balance in ${fileNamed(file)} continues the account's balance.`,
+  identifier: `Taken because ${fileNamed(file)} names this account.`,
   rule: 'Taken from your rule.',
   kept: 'Kept from when some of its lines were imported.',
-}
+})
 
 /** Said as the title of a derived value: where it comes from, as a sentence. */
-function sourceSentence(part: PartView): string {
-  if (!editable(part)) return SOURCE_TITLES[part.answer_source ?? ''] ?? 'Taken from the evidence.'
-  const why = whyOf(part)
+function sourceSentence(file: StagedFileView, part: PartView): string {
+  if (!editable(part))
+    return sourceTitles(file)[part.answer_source ?? ''] ?? 'Taken from the evidence.'
+  const why = whyOf(file, part)
   return why ? `Suggested because ${why}.` : 'Suggested by the ranking of your accounts.'
 }
 
-function whyOf(part: PartView): string {
-  if (!editable(part)) return part.answer_source ? (SOURCE_WORDS[part.answer_source] ?? '') : ''
+function whyOf(file: StagedFileView, part: PartView): string {
+  if (!editable(part))
+    return part.answer_source ? (sourceWords(file)[part.answer_source] ?? '') : ''
   const id = pickOf(part).id
   return part.ranked.find((r) => r.account_id === id)?.reasons.join(', ') ?? ''
 }
@@ -255,7 +257,7 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
               :model-value="pickOf(part).id"
               :input-id="`part-account-${file.id}-${i}`"
               :ranked="likelyOf(part)"
-              :source="pickOf(part).derived ? sourceSentence(part) : null"
+              :source="pickOf(part).derived ? sourceSentence(file, part) : null"
               hide-source
               @update:model-value="pick(file, part, $event)"
             />
@@ -282,7 +284,7 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
           <div v-else class="flex flex-wrap items-center gap-2" data-answer>
             <span
               :class="part.answer_source !== 'asked' && DERIVED_CLASS"
-              :title="part.answer_source !== 'asked' ? sourceSentence(part) : undefined"
+              :title="part.answer_source !== 'asked' ? sourceSentence(file, part) : undefined"
               >{{
                 part.answer && 'account_id' in part.answer
                   ? accountName(part.answer.account_id)
@@ -299,8 +301,8 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
             />
           </div>
         </div>
-        <p v-if="whyOf(part)" class="text-sm text-gray-600 dark:text-gray-400">
-          <span class="md:hidden">Why: </span>{{ whyOf(part) }}
+        <p v-if="whyOf(file, part)" class="text-sm text-gray-600 dark:text-gray-400">
+          <span class="md:hidden">Why: </span>{{ whyOf(file, part) }}
         </p>
       </div>
     </div>
