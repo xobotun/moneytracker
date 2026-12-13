@@ -39,3 +39,22 @@
 .p-multiselect.p-invalid:not(.p-disabled).p-focus {
   border-color: var(--p-form-field-invalid-border-color);
 }
+
+/* A dialog's header ✕ (PrimeVue's own close button) carries its text label from md up (768 px, the
+   app's one phone width), like every icon button (APP-08.9): the word of its accessible name,
+   "Close", beside the icon; below it the icon alone. `.p-dialog` in front outranks the
+   icon-only button's own rules, whichever style sheet loads last. */
+@media (min-width: 768px) {
+  .p-dialog .p-dialog-close-button.p-button-icon-only {
+    width: auto;
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+    border-radius: var(--p-button-border-radius);
+  }
+  .p-dialog .p-dialog-close-button.p-button-icon-only::after {
+    content: attr(aria-label);
+    visibility: visible;
+    width: auto;
+    font-size: 0.875rem;
+  }
+}

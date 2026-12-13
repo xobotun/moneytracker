@@ -174,6 +174,12 @@ Where: every page and dialog (phone and PC)
 - **APP-08.7** (screen) Escape pressed in an AutoComplete of a dialog right after typing, before its search has shown the list, closes nothing: the dialog stays. Once the search has settled, Escape works as APP-08.5 says.
   Example: in the tag dialog the user types "Cof" into a search-as-you-type field and presses Escape within a third of a second: the dialog stays open; a second Escape, with no list, closes it (or asks "Discard your changes?").
   Source: MTKR-222; `src/composables/selectEscape.ts` (the typing listener, 400 ms window).
+- **APP-08.8** (screen) A dialog's footer question ("Discard your changes?", "Delete this transaction?") keeps its two buttons together: the question, then the keep button and the confirming one on one row, the confirming one in the danger (red) style; where they do not fit beside the question (a phone), the pair goes under it as a unit.
+  Example: at 390 px "Discard your changes?" stands above "Keep editing" and a red "Discard" side by side; at 1440 px all three share one row.
+  Source: MTKR-278; UX review 2026-12-13 (discard-question-phone-layout); `src/components/FooterQuestion.vue`.
+- **APP-08.9** (screen) Every dialog's header close button (✕) shows the word "Close" beside the icon from 768 px, and the icon alone below it, with the accessible name kept.
+  Example: the account, tag and balance-correction dialogs at 1440 px show "✕ Close" like the transaction dialog; at 390 px only the ✕.
+  Source: MTKR-278; UX review 2026-12-13 (close-button-label-differs); `src/assets/main.css` (`.p-dialog-close-button`).
 
 ## APP-09 Open a page at its top
 A page opens at its top whatever the page before it was scrolled to.

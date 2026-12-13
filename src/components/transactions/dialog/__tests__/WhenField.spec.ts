@@ -151,6 +151,19 @@ describe('WhenField', () => {
     )
   })
 
+  it('TXN-14.4 on the phone the source line stands right under the date and time, before the box and the zone', async () => {
+    await mountField(newDraft('expense', OPENED), 'when', 'line')
+
+    const line = document.getElementById('transaction-date-source')!
+    const follows = (el: Element | null) =>
+      !!el && !!(line.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(line.compareDocumentPosition(input('transaction-time'))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    )
+    expect(follows(document.querySelector('label[for="transaction-date-only"]'))).toBe(true)
+    expect(follows(document.getElementById('transaction-date-zone'))).toBe(true)
+  })
+
   it('a typed time is no longer derived', async () => {
     await mountField(newDraft('expense', OPENED))
 
