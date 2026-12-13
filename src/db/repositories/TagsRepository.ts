@@ -583,10 +583,10 @@ export class TagsRepository {
   /**
    * The live tag of `kind` called `name`, by its name or a synonym, ignoring
    * case. `parentId`: null = at the top level; undefined = under any parent.
-   * Among several matches (sync duplicates, or other parents) a main name
-   * beats a synonym, then an active tag beats an archived one ("keep
-   * history" leaves an archived tag beside its copy, budgets design §7.2),
-   * then the oldest tag wins.
+   * Among several matches (sync duplicates, or other parents) the order is:
+   * an active main name, an active synonym, an archived main name, an
+   * archived synonym ("keep history" leaves an archived tag beside its copy,
+   * budgets design §7.2), then the oldest tag wins.
    *
    * When no live tag matches, the merged tags of `kind` (under `parentId`)
    * are matched the same way, and the answer is the live tag at the end of
