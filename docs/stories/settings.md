@@ -146,6 +146,23 @@ Where: Settings → This device (phone and PC)
   Example: the database cannot be read: "Could not export the database: <reason>" under the button.
   Source: MTKR-31.
 
+## CONF-10 Know which version of the app I am running
+The user wants to tell whether this tab still runs an older build (for example, before an update).
+Where: Settings, at the bottom of the page (phone and PC)
+
+- **CONF-10.1** (screen) Settings shows "Version <short hash>": the first 7 characters of the commit the running build was made from, linking to `https://github.com/xobotun/moneytracker/commit/<full hash>` in a new tab (`rel="noopener noreferrer"`). It needs no network.
+  Example: "Version a9b36e1" links to that commit on GitHub.
+  Source: MTKR-308.
+- **CONF-10.2** (screen) The line also says when the build was made, "built 14 Dec 2026, 12:41", in the device's zone and by the date and time preferences; hovering it gives the exact UTC instant.
+  Example: a build made at 11:41 UTC reads 12:41 on a device in Berlin in winter; hover: "Built at 2026-12-14T11:41:00.000Z (UTC)".
+  Source: MTKR-308.
+- **CONF-10.3** (screen) A development build adds " · dev" (its build time is the dev server's start), and a build from a working tree with uncommitted changes adds " · + changes".
+  Example: "Version a9b36e1 · built 14 Dec 2026, 12:41 · dev · + changes".
+  Source: MTKR-308.
+- **CONF-10.4** (screen) When the commit is unknown (built outside git), the line shows "Version unknown" without a link.
+  Example: a build from a source archive.
+  Source: MTKR-308.
+
 ## Decided, not built yet
 
 - Importing a ".sqlite" file in Settings (the export is built, CONF-09): the capability exists in code (`openDatabaseFromBlob`), the Settings control does not. Source: TASKS To Do "Settings refactor (next)", After the refactor, item 2.
