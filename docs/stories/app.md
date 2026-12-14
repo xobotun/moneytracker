@@ -123,9 +123,9 @@ Where: the installed app and the browser tab
 - **APP-05.3** (screen) While a new version of the app is waiting, a small notice at the bottom of the page says "A new version is ready" with a Reload button and a Later button; it does not cover the page, and on a phone it sits above the bottom navigation.
   Example: a version is deployed while the app is open on the phone: the notice appears, the user taps Reload when it suits, and the app opens on the new version.
   Source: MTKR-283.
-- **APP-05.4** (screen) Reload switches to the new version and reloads the page; the app never reloads by itself. While a form holds unsaved changes, Reload changes nothing and the notice says to save or close the form first, so typed work is never lost.
-  Example: the user is adding a transaction and taps Reload: the notice asks them to save or close the form first and the page stays; once the form is closed, Reload works.
-  Source: MTKR-283 (call: the notice waits for the form instead of asking "Discard your changes?").
+- **APP-05.4** (screen) Reload switches to the new version and reloads the page; the app never reloads by itself. While a form holds unsaved changes, Reload changes nothing and the notice says to save or close the form first, so typed work is never lost. Reload works the same on a page no service worker controls yet (the first visit, or a page opened with a hard reload, Ctrl+F5), and each tap reloads the page once, at the latest about a second after it.
+  Example: the user is adding a transaction and taps Reload: the notice asks them to save or close the form first and the page stays; once the form is closed, Reload works. The user opens the app with Ctrl+F5 and the notice shows: Reload reloads the page once, it opens on the new version, and the notice is gone.
+  Source: MTKR-283 (call: the notice waits for the form instead of asking "Discard your changes?"); MTKR-301 (Pavel, 2026-12-14: Reload did nothing after a deploy; after Ctrl+F5 the notice came back, and only the browser's own reload cleared it).
 - **APP-05.5** (screen) Later hides the notice until the page is opened again; while a version is still waiting, the notice shows again on the next start.
   Example: the user taps Later and keeps working; after closing and reopening the app the notice is back.
   Source: MTKR-283.
