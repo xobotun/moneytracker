@@ -39,6 +39,7 @@ import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionD
 import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from '@/components/FooterQuestion.vue'
+import { countAsUnsavedWork } from '@/components/useDiscardGuard'
 import JourneyOffer from './JourneyOffer.vue'
 import RefundSwitch from './RefundSwitch.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
@@ -296,6 +297,8 @@ const hasChanges = computed(
   () =>
     !closing.value && (dialog.hasChanges.value || unparsed.byId.size > 0 || pendingInputs.size > 0),
 )
+// What the new version's Reload, here or in another tab, must not throw away (APP-05.7, APP-05.8).
+countAsUnsavedWork(() => hasChanges.value)
 
 /** The question standing in for the footer. */
 const question = ref<'discard' | 'delete' | null>(null)

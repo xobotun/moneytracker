@@ -46,6 +46,7 @@ import type { KeptEdit } from '@/import/types'
 import type { KeepAlso } from '@/stores/importReview'
 import type { ImportDialogLine, DialogTarget } from '@/views/useTransactionDialog'
 import { installSelectEscape } from '@/composables/selectEscape'
+import { hasUnsavedWork } from '@/components/useDiscardGuard'
 import TransactionDialog from '../TransactionDialog.vue'
 
 // Real stores and repositories over an in-memory database; the rate service
@@ -1413,6 +1414,17 @@ describe('TransactionDialog on the PC', () => {
     // Still the same saved row, with what was typed.
     expect(input('transaction-amount').value).toBe('13,00')
     expect(dialogEl().textContent).toContain('Edit income')
+  })
+
+  it('APP-05.7 APP-05.8 a new transaction with typed text is unsaved work for the new version, until it is discarded', async () => {
+    await openNew()
+    expect(hasUnsavedWork()).toBe(false)
+    await typeInto('transaction-amount', '12,50')
+    expect(hasUnsavedWork()).toBe(true)
+
+    await press('Escape')
+    await click('Discard')
+    expect(hasUnsavedWork()).toBe(false)
   })
 
   it('Escape with typed input asks before closing', async () => {

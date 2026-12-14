@@ -5,19 +5,23 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { hasUnsavedWork } from '@/components/useDiscardGuard'
 import { startUpdateChecks } from '@/pwa/updateChecks'
-import { switchToNewVersion } from '@/pwa/switchVersion'
+import { keepUnsavedWorkOnTakeOver, switchToNewVersion } from '@/pwa/switchVersion'
 
 /**
- * "A new version is ready · Reload · Later" (APP-05.3 to APP-05.6, MTKR-283). The service worker
- * (registerType 'prompt') waits until the app says so; Reload tells it to take over and reloads the
- * page once, also on a page no worker controls (MTKR-301, `switchToNewVersion`). Never by itself,
- * and not while a form holds unsaved changes: the notice says to save or close it first. Later
- * hides the notice for this page load only. The page looks for a version when it is shown again
- * and hourly; the dev server has no service worker, so nothing shows there.
+ * "A new version is ready · Reload · Later" (APP-05.3, APP-05.6 to APP-05.9, MTKR-283). The
+ * service worker (registerType 'prompt') waits until the app says so; Reload tells it to take over
+ * and reloads the page once, also on a page no worker controls (MTKR-301, `switchToNewVersion`).
+ * Not while a form holds unsaved changes: the notice says to save or close it first. Another tab's
+ * Reload reloads this page too, unless a form here holds unsaved changes: then the page stays and
+ * the notice shows, even after Later, until the form is saved or closed, and then it reloads by
+ * itself (MTKR-309, `keepUnsavedWorkOnTakeOver`). Later hides the
+ * notice for this page load only. The page looks for a version when it is shown again and hourly;
+ * the dev server has no service worker, so nothing shows there.
  */
 const stopChecks: Array<() => void> = []
 let registration: ServiceWorkerRegistration | undefined
 let stopSwitch: (() => void) | undefined
+const container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker
 const { needRefresh, updateServiceWorker } = useRegisterSW({
   onRegisteredSW(_url, registered) {
     if (!registered) return
@@ -25,14 +29,29 @@ const { needRefresh, updateServiceWorker } = useRegisterSW({
     stopChecks.push(startUpdateChecks(registered))
   },
 })
+
+const later = ref(false)
+const waitForForm = ref(false)
+/** Another tab switched the version while a form here held unsaved changes. */
+const takenOver = ref(false)
+const shown = computed(() => (needRefresh.value || takenOver.value) && !later.value)
+
+stopChecks.push(
+  keepUnsavedWorkOnTakeOver({
+    container,
+    hasUnsavedWork,
+    switching: () => stopSwitch !== undefined,
+    onKept() {
+      takenOver.value = true
+      later.value = false
+      waitForForm.value = false
+    },
+  }),
+)
 onUnmounted(() => {
   stopChecks.forEach((stop) => stop())
   stopSwitch?.()
 })
-
-const later = ref(false)
-const waitForForm = ref(false)
-const shown = computed(() => needRefresh.value && !later.value)
 
 function reload(): void {
   if (hasUnsavedWork()) {
@@ -43,7 +62,7 @@ function reload(): void {
   // One reload per press: a press while the switch waits adds nothing.
   stopSwitch ??= switchToNewVersion({
     registration,
-    container: typeof navigator === 'undefined' ? undefined : navigator.serviceWorker,
+    container,
     skipWaiting: () => updateServiceWorker(true),
   })
 }

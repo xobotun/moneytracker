@@ -88,9 +88,11 @@ function visibleTagName(id: ShortId): string | null {
 /** What the form opened with (JSON): it has changes when the draft now differs. */
 let opened = ''
 const discardGuard = useDiscardGuard({
-  // Text typed into the tags field and not yet a chip is a change too.
+  // Text typed into the tags field and not yet a chip is a change too. Hidden, it holds none: the
+  // transaction dialog keeps it mounted, and the new version's Reload asks (`hasUnsavedWork`).
   hasChanges: () =>
-    JSON.stringify(draft.value) !== opened || (tagsField.value?.pendingText() ?? '') !== '',
+    visible.value &&
+    (JSON.stringify(draft.value) !== opened || (tagsField.value?.pendingText() ?? '') !== ''),
   close: () => (visible.value = false),
 })
 const { asking: askingDiscard } = discardGuard
