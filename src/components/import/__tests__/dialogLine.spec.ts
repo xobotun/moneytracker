@@ -209,6 +209,31 @@ describe('dialogLineOf', () => {
     expect(line.newTags).toEqual(newTags)
   })
 
+  it('STAGE-07.8 says under the amount which question above the review a line waits for, also once its category is set', async () => {
+    const rule = h.store.rules.find((r) => r.pattern.type === 'tax')!
+    await h.store.removeRule(rule.id)
+    const interest = (day: string) =>
+      row({
+        Type: 'Interest',
+        Description: `Net interest paid to 'Trip fund' for Nov ${day}, 2026`,
+        'Started Date': `2026-11-0${day} 03:10:00`,
+        'Completed Date': `2026-11-0${day} 03:10:00`,
+        Amount: '0.31',
+        Fee: '0.01',
+      })
+    const file = await h.drop(csv(interest('2'), interest('3')))
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [first, second] = [`${file.id}:0`, `${file.id}:1`]
+    const waits =
+      'Waits for the question above: “Which category does withheld tax go to?” One answer there frees every line that waits for it.'
+    expect(h.lineOf(second).missing).toEqual(['category', 'tax_category'])
+    expect(dialogLineOf(second)!.hints.amount).toEqual({ text: waits, guessed: false, value: null })
+    // Following the category kept on the other line, it still waits, and says for what.
+    await h.store.keep(first, h.editOf(h.lineOf(first), h.ids.interest), { always: false })
+    expect(h.lineOf(second).missing).toEqual(['tax_category'])
+    expect(dialogLineOf(second)!.hints.amount).toEqual({ text: waits, guessed: false, value: null })
+  })
+
   it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {
     await h.drop(
       csv(

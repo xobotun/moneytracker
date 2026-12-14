@@ -41,6 +41,8 @@ vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/d
 const CURRENT = 'revolut-csv|Current|EUR|'
 const SEEDED = '2026-10-01T09:00:00.000Z'
 const NO_ALSO = { always: false }
+const WAITS_FOR_TAX =
+  'Waits for the question above: “Which category does withheld tax go to?” One answer there frees every line that waits for it.'
 
 let w: World
 let store: ReturnType<typeof useImportStore>
@@ -186,6 +188,70 @@ describe('a choice spreads to the lines of its text', () => {
     await store.answerPrompt({ kind: 'tax' }, TAXES)
     expect(lineOf(second!)).toMatchObject({ group: 'new', missing: [], ticked: true })
     expect(categoriesOf(second!).sort()).toEqual([INTEREST, TAXES].sort())
+  })
+
+  it('STAGE-07.8 a line that follows a category but waits on the tax question says it waits for that question above, which one answer settles for every such line', async () => {
+    const [first, second, third] = await dropAnswered(
+      'mar.csv',
+      interest(2, '0.31'),
+      interest(3, '0.32'),
+      interest(4, '0.33'),
+    )
+    // Before any category it lacks its own as well, and says both.
+    expect(lineOf(second!).why).toBe(`No category yet. ${WAITS_FOR_TAX}`)
+    await store.keep(first!, editOf(first!, INTEREST), NO_ALSO)
+    // Following Interest, only the question is left: the words name it, never a category.
+    for (const ref of [second!, third!])
+      expect(lineOf(ref)).toMatchObject({
+        group: 'waits',
+        missing: ['tax_category'],
+        why: WAITS_FOR_TAX,
+      })
+    expect(store.prompts).toEqual([{ kind: 'tax' }])
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    for (const ref of [second!, third!])
+      expect(lineOf(ref)).toMatchObject({ group: 'new', missing: [] })
+  })
+
+  it('MATCH-14.19 a choice kept on a line that now shows as another leads its text while that line waits on it, and none once "Update it" leaves it unused', async () => {
+    const pending = row({
+      Type: 'Card Payment',
+      Description: 'Kiosk',
+      'Started Date': '2026-03-04 12:00:00',
+      'Completed Date': '',
+      Amount: '-5.00',
+      State: 'PENDING',
+      Balance: '',
+    })
+    const [first, second, waiting] = await dropAnswered(
+      'pending.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
+      pending,
+    )
+    await store.keep(waiting!, editOf(waiting!, HOUSEHOLD), NO_ALSO)
+    expect(lineOf(first!).guess?.category?.value).toBe(HOUSEHOLD)
+    // The next export has the payment completed: the pending line shows as it, which waits on the
+    // edit kept of the pending line (STAGE-06.9).
+    const [done] = await dropAnswered('completed.csv', pay('Kiosk', '2026-03-04 12:00:00', '-5.00'))
+    expect(lineOf(done!)).toMatchObject({
+      ref: done,
+      merged: [waiting],
+      group: 'waits',
+      reason: 'pending_edited',
+    })
+    // The choice still leads its text, named by the line now shown.
+    for (const ref of [first!, second!])
+      expect(lineOf(ref).guess?.category).toEqual({
+        value: HOUSEHOLD,
+        source: followed(done!, '2026-03-04'),
+      })
+    // "Update it" takes the bank's line: the edit is no longer used, and leads no line.
+    await store.decide(done!, { kind: 'update_pending', overwrite: true })
+    for (const ref of [first!, second!]) {
+      expect(lineOf(ref).guess?.category).toBeNull()
+      expect(lineOf(ref).missing).toEqual(['category'])
+    }
   })
 
   it('MATCH-14.12 a line with a guess or a kept edit of its own keeps it', async () => {

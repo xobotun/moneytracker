@@ -160,6 +160,58 @@ export const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
   'tax_category',
   'transfer_category',
 ])
+/** A first-time question (STAGE-07.1) as the page asks it above the review. */
+export function promptQuestion(prompt: PromptKey): string {
+  switch (prompt.kind) {
+    case 'cash':
+      return `Which cash account do ATM withdrawals in ${prompt.currency} go to?`
+    case 'fee':
+      return 'Which category do fees go to?'
+    case 'tax':
+      return 'Which category does withheld tax go to?'
+    case 'transfer_category':
+      return 'Which category do moves between your own accounts go to?'
+  }
+}
+
+/**
+ * The first-time questions a line lacking `missing` waits for, in the order the review asks them;
+ * `currency` is the one its cash question names (the purchase currency of a withdrawal).
+ */
+export function questionsFor(missing: readonly Missing[], currency: string): PromptKey[] {
+  const out: PromptKey[] = []
+  if (missing.includes('fee_category')) out.push({ kind: 'fee' })
+  if (missing.includes('tax_category')) out.push({ kind: 'tax' })
+  if (missing.includes('transfer_category')) out.push({ kind: 'transfer_category' })
+  if (missing.includes('cash_account')) out.push({ kind: 'cash', currency })
+  return out
+}
+
+/**
+ * What a line that waits for first-time questions says of them (STAGE-07.8): each in the words the
+ * page asks it above the review, and that one answer there frees every line waiting for it, so a
+ * line whose category is set is not taken for one still lacking it (MTKR-306). '' for none.
+ */
+export function waitingForWords(questions: readonly PromptKey[]): string {
+  if (questions.length === 0) return ''
+  const asked = questions.map((q) => `“${promptQuestion(q)}”`)
+  if (asked.length === 1)
+    return `Waits for the question above: ${asked[0]} One answer there frees every line that waits for it.`
+  const listed = `${asked.slice(0, -1).join(', ')} and ${asked[asked.length - 1]}`
+  return `Waits for the questions above: ${listed} One answer to each frees every line that waits for it.`
+}
+
+/**
+ * The words a line that adds to or completes a row appends while it lacks `missing`: the
+ * questions it waits for (`waitingForWords`), the fee's when the review names none; with a space
+ * before them, '' when it lacks nothing.
+ */
+function lackingWords(missing: readonly Missing[]): string {
+  if (missing.length === 0) return ''
+  const questions = questionsFor(missing, '')
+  return ` ${waitingForWords(questions.length > 0 ? questions : [{ kind: 'fee' }])}`
+}
+
 /** The groups "Import all as is" takes whole. */
 const AS_IS: ReadonlySet<ReviewGroup> = new Set(['new', 'pair', 'completes', 'adds'])
 
@@ -519,7 +571,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * kept as followed, `KeptEdit.follows`), and the lines this review's Imports took with such an
    * edit (`ReviewSnapshot.kept`), read as their transactions are now. A line shown as another
    * (`shownAs`), in a "Combine into one" group or ignored, or whose text reads as nothing, gives
-   * none; a deleted tag is none, a merged one its live end. Worked out once per review.
+   * none; a deleted tag is none, a merged one its live end. An edit a shown line takes over from a
+   * line it now shows in place of (`inheritedEdit`, STAGE-06.9: a CSV line dropped after its PDF
+   * line was edited, a completed line after its pending one) is that shown line's choice while it
+   * waits on it, until "Update it" leaves the edit unused (MTKR-306). Worked out once per review.
    */
   const stagedChoices = (): Map<string, StagedChoice[]> => {
     if (choicesByText !== null) return choicesByText
@@ -533,9 +588,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     )
     const toSort = new Set<string>([...toSortIds, ...stagedToSort()])
     const live = (id: ShortId | null | undefined) => (id ? resolve(id) : null)
+    const inherited = (ref: string): KeptEdit | undefined =>
+      shownAs.has(ref) || tookBank(ref)
+        ? undefined
+        : inheritedEdit({ ref, refs: [ref], merged: mergedOf([ref]) }, choiceOf)?.edit
     for (const x of keys.staged) {
       const k = keys.keyed.get(x.ref)
-      const edit = keptEditFor(x.choice, x.ref, [x.ref])
+      const edit = keptEditFor(x.choice, x.ref, [x.ref]) ?? inherited(x.ref)
       if (k === undefined || edit === undefined || shownAs.has(x.ref) || k.text_match === '')
         continue
       if (x.choice?.combine !== undefined || x.choice?.decision?.kind === 'ignore') continue
@@ -1262,7 +1321,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
               (off
                 ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
                 : `Seen before; the bank changed its ${what}.`) +
-              (missing.length > 0 ? ' Which category do fees go to?' : ''),
+              lackingWords(missing),
             default_text:
               missing.length > 0
                 ? null
@@ -1570,7 +1629,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             : edited
               ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
               : `Completes your pending row of ${dayText(rowDay(t))}.`) +
-          (lacking ? ' Which category do fees go to?' : ''),
+          lackingWords(missing),
         default_text: lacking
           ? null
           : feeMoved
@@ -2230,17 +2289,20 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       input && input.amount__to.currency !== input.amount__from.currency
         ? input.amount__to.currency
         : l.currency
-    const whyIncomplete = rate
-      ? `No rate for ${dayText(dayOfLine(ref))}: type the amount that arrived in ${far}.`
-      : made.missing.includes('cash_account')
-        ? `Which cash account do ${l.pdf?.purchase?.currency ?? l.currency} withdrawals go to?`
-        : made.missing.includes('transfer_category')
-          ? 'Which category do moves between your own accounts go to?'
-          : made.missing.includes('category')
-            ? 'No category yet.'
-            : made.missing.includes('fee_category')
-              ? 'Which category do fees go to?'
-              : 'Which category does withheld tax go to?'
+    // What it lacks of its own first (a rate, a category, an account), then the first-time
+    // questions it waits for (STAGE-07.8).
+    const whyIncomplete = [
+      rate
+        ? `No rate for ${dayText(dayOfLine(ref))}: type the amount that arrived in ${far}.`
+        : made.missing.includes('category')
+          ? 'No category yet.'
+          : made.missing.includes('account')
+            ? 'No account yet.'
+            : '',
+      waitingForWords(questionsFor(made.missing, l.pdf?.purchase?.currency ?? l.currency)),
+    ]
+      .filter((s) => s !== '')
+      .join(' ')
     const base = o.defaultText ?? 'Default: a new transaction'
     push(
       make(ref, {
@@ -2355,7 +2417,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         missing,
         locked: lacking,
         highlight,
-        why: o.why + (lacking ? ' Which category do fees go to?' : ''),
+        why: o.why + lackingWords(missing),
         default_text: lacking ? null : o.defaultText,
         candidates: o.candidates,
         preselected: o.preselected ?? null,
@@ -2628,7 +2690,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           o.bankAmount &&
           (!sameNumber(after.amount__from, t.amount__from) ||
             !sameNumber(after.amount__to, t.amount__to)),
-        why: o.why + (lacking ? ' Which category do fees go to?' : ''),
+        why: o.why + lackingWords(missing),
         default_text: lacking
           ? null
           : `Default: adds the bank's data to your transfer ${where(t, dayOfLine(out))}`,
@@ -2969,7 +3031,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         reason: match.reason,
         missing: added?.missing ?? [],
         locked: target === null || lacking,
-        why: why + note + (lacking ? ' Which category do fees go to?' : ''),
+        why: why + note + lackingWords(added?.missing ?? []),
         default_text: lacking ? null : defaultText,
         candidates: match.candidates,
         preselected,

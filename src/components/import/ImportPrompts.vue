@@ -4,8 +4,10 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import AccountPicker from '@/components/transactions/dialog/AccountPicker.vue'
 import TagPicker from '@/components/transactions/dialog/TagPicker.vue'
 import type { ShortId } from '@/db/shortId'
+import { promptQuestion } from '@/import/review'
 import type { PromptKey } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
+import { promptId } from './selection'
 
 /**
  * The first-time questions above the review (import design §11.1): the cash account, the fee, tax
@@ -18,21 +20,10 @@ defineProps<{ prompts: readonly PromptKey[] }>()
 const store = useImportStore()
 const refusal = ref<string | null>(null)
 
-function question(prompt: PromptKey): string {
-  switch (prompt.kind) {
-    case 'cash':
-      return `Which cash account do ATM withdrawals in ${prompt.currency} go to?`
-    case 'fee':
-      return 'Which category do fees go to?'
-    case 'tax':
-      return 'Which category does withheld tax go to?'
-    case 'transfer_category':
-      return 'Which category do moves between your own accounts go to?'
-  }
-}
-
-const idOf = (prompt: PromptKey) =>
-  `import-prompt-${prompt.kind}${prompt.kind === 'cash' ? `-${prompt.currency}` : ''}`
+// The question's words are the ones a waiting line quotes (STAGE-07.8); its picker's id is the one
+// a waiting line's "Go to the question" focuses.
+const question = promptQuestion
+const idOf = promptId
 
 async function answer(prompt: PromptKey, value: unknown): Promise<void> {
   if (typeof value !== 'string' || value === '') return

@@ -297,6 +297,11 @@ const ANSWERS: Record<PromptKey['kind'], Missing> = {
   transfer_category: 'transfer_category',
 }
 
+/** The id of a first-time question's picker above the review (`ImportPrompts`), which a waiting line's "Go to the question" focuses. */
+export function promptId(prompt: PromptKey): string {
+  return `import-prompt-${prompt.kind}${prompt.kind === 'cash' ? `-${prompt.currency}` : ''}`
+}
+
 /**
  * The first open first-time question (`prompts`) one of `lines` (those an Import would take)
  * needs answered (page plan, "Import waits for a needed question"): a cash question by the

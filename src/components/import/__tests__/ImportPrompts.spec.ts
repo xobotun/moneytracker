@@ -6,6 +6,7 @@ import type { PromptKey } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
 import { choose, input, pageText, settle } from '@/components/tags/__tests__/dom'
 import ImportPrompts from '../ImportPrompts.vue'
+import ReviewList from '../ReviewList.vue'
 import {
   cardPayment,
   CURRENT_PART,
@@ -28,6 +29,18 @@ const Host = defineComponent({
   setup() {
     const store = useImportStore()
     return () => vh(ImportPrompts, { prompts: store.prompts })
+  },
+})
+
+/** The questions above the review and the review's list, as the page shows them. */
+const Page = defineComponent({
+  setup() {
+    const store = useImportStore()
+    return () =>
+      vh('div', [
+        vh(ImportPrompts, { prompts: store.prompts }),
+        store.review === null ? null : vh(ReviewList, { review: store.review }),
+      ])
   },
 })
 
@@ -166,5 +179,45 @@ describe('ImportPrompts', () => {
     await settle()
     expect(h.store.answers.cash).toEqual({ EUR: h.ids.cash })
     expect(h.store.prompts).toEqual([])
+  })
+
+  it('STAGE-07.8 a line that waits for the tax question names it, its button focuses the question, and one answer frees every such line', async () => {
+    await forget('tax')
+    const interest = (day: string) =>
+      row({
+        Type: 'Interest',
+        Description: `Net interest paid to 'Trip fund' for Nov ${day}, 2026`,
+        'Started Date': `2026-11-0${day} 03:10:00`,
+        'Completed Date': `2026-11-0${day} 03:10:00`,
+        Amount: '0.31',
+        Fee: '0.01',
+      })
+    const file = await h.drop(csv(interest('2'), interest('3'), interest('4')))
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [first, second, third] = [0, 1, 2].map((i) => `${file.id}:${i}`) as [string, string, string]
+    await h.store.keep(first, h.editOf(h.lineOf(first), h.ids.interest), { always: false })
+    await h.mount(Page)
+    const rowOf = (ref: string) => document.querySelector<HTMLElement>(`[data-ref="${ref}"]`)!
+    for (const ref of [second, third]) {
+      expect(rowOf(ref).querySelector('[data-why]')!.textContent).toBe(
+        'Waits for the question above: “Which category does withheld tax go to?” One answer there frees every line that waits for it.',
+      )
+    }
+    const go = rowOf(second).querySelector<HTMLButtonElement>('[data-go-to-question]')
+    expect(go).not.toBeNull()
+    expect(go!.getAttribute('aria-label')).toBe(
+      'Go to the question: Which category does withheld tax go to?',
+    )
+    // Vue ignores an event stamped at or before the instant its listener was attached; the clock is frozen.
+    h.tick()
+    go!.click()
+    await settle()
+    expect(document.activeElement).toBe(input('import-prompt-tax'))
+    await pickCategory('import-prompt-tax', 'Taxes')
+    expect(h.store.prompts).toEqual([])
+    for (const ref of [second, third]) {
+      expect(h.lineOf(ref)).toMatchObject({ group: 'new', missing: [] })
+      expect(rowOf(ref).querySelector('[data-go-to-question]')).toBeNull()
+    }
   })
 })
