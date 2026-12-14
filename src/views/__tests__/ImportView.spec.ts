@@ -1059,7 +1059,11 @@ describe('ImportView', () => {
     const keep = vi.spyOn(h.store, 'keep')
     await openRef(w, m.refs.lidl)
     expect(pageText()).not.toContain('Apply to the')
-    expect(pageText()).toContain('Always use this for “Lidl” on Revolut EUR')
+    await vi.waitFor(() =>
+      expect(pageText()).toMatch(/Always give lines reading “Lidl” the category \S.* \(a rule for every account, ahead of the guesses\)/),
+    )
+    expect(pageText()).toContain('From the import')
+    expect(document.querySelectorAll('[data-raw-source]')).toHaveLength(0) // one file staged
     expect(document.querySelector<HTMLInputElement>('#import-always')!.checked).toBe(false)
     const bread = input('transaction-note')
     bread.value = 'bread'
@@ -1073,6 +1077,18 @@ describe('ImportView', () => {
       { always: false },
       { ref: m.refs.lidl, group: { combine: null, refs: [m.refs.lidl] }, refs: [m.refs.lidl] },
     )
+    w.unmount()
+  })
+
+  it('STAGE-04.15 the bank line of a dialog names its file once a second file is staged', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    await h.drop(csv(cardPayment('Aldi', '2026-11-04 18:41:07', '-5.00')), 'second-invented.csv')
+    await openRef(w, m.refs.lidl)
+    const source = document.querySelector('[data-raw-source]')
+    expect(source?.textContent).toMatch(/\(CSV\)/)
+    expect(source?.textContent).toContain('Lidl')
+    expect(source?.textContent).not.toContain('Aldi')
     w.unmount()
   })
 

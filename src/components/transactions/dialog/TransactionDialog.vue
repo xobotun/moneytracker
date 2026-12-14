@@ -90,7 +90,7 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * a guess that still stands is drawn derived, its source named under the field), titled "Edit
  * imported line" with its account and moment under the title and no Delete. In place of Save it
  * has "Keep for import" and "Save now"; Enter and Ctrl/⌘ + Enter keep (the safer one: nothing is
- * written). Under the fields: "Always use this for ..." (unticked), then the bank's line,
+ * written). Under the fields: "Always use this for ..." (unticked, naming what it saves), then the bank's line (a file each when several are staged),
  * read-only; the other lines of the text follow what is kept by themselves, as guesses
  * (MATCH-14.12). "Discard your changes?" compares with the draft it
  * opened with. A Save now the page refused has kept the edit all the same (the import store keeps
@@ -453,21 +453,43 @@ async function submit(): Promise<void> {
  * while it gives them nothing to follow, or is blocked.
  */
 const followCount = ref(0)
+/** What an "Always" rule would give for the edit the draft makes now: names, null for none (STAGE-04.9). */
+const ruleGives = ref<{ merchant: string | null; category: string | null }>({
+  merchant: null,
+  category: null,
+})
+/** The "Always" box's label, naming what it saves (STAGE-04.15); null while the rule has nothing to give. */
+const ruleLabel = computed(() => {
+  const line = importLine.value
+  const { merchant, category } = ruleGives.value
+  if (line === null || (merchant === null && category === null)) return null
+  const gives = [
+    merchant === null ? null : `the merchant ${merchant}`,
+    category === null ? null : `the category ${category}`,
+  ]
+    .filter((x) => x !== null)
+    .join(' and ')
+  return `Always give lines reading “${line.textLabel}” ${gives} (a rule for every account, ahead of the guesses)`
+})
 let followToken = 0
 watch(
   [draft, importLine],
   async () => {
     const line = importLine.value
     const at = ++followToken
-    if (line === null || draft.value === null || !line.followers) {
+    if (line === null || draft.value === null) {
       followCount.value = 0
+      ruleGives.value = { merchant: null, category: null }
       return
     }
     let n = 0
     try {
-      n = line.followers(await dialog.keep())
+      const kept = await dialog.keep()
+      n = line.followers?.(kept) ?? 0
+      if (at === followToken)
+        ruleGives.value = line.ruleNames?.(kept) ?? { merchant: null, category: null }
     } catch {
-      n = 0 // blocked for now: nothing to follow
+      n = 0 // blocked for now: nothing to follow; the rule's label keeps what it said
     }
     if (at === followToken) followCount.value = n
   },
@@ -582,7 +604,7 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
   const sentDraft = draft.value
   sending.value = action
   sent = { edit, draft: sentDraft }
-  const also: KeepAlso = { always: always.value }
+  const also: KeepAlso = { always: always.value && ruleLabel.value !== null }
   if (action === 'kept') emit('kept', line.ref, edit!, also)
   else emit('savedNow', line.ref, edit, also)
 }
@@ -884,22 +906,60 @@ defineExpose({ hasChanges, askDiscard: requestClose })
     <!-- An imported line: what Keep for import and Save now do besides, and the bank's own line. -->
     <div
       v-if="importLine && draft && !loadError"
-      class="mt-4 flex flex-col gap-3"
+      class="mt-4 flex flex-col gap-3 border-t border-gray-200 pt-3 dark:border-gray-700"
       data-import-extras
     >
+      <h3
+        data-import-divider
+        class="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
+      >
+        From the import
+      </h3>
       <p v-if="followCount > 0" data-import-followers class="text-sm text-gray-500 dark:text-gray-400">
         {{ followWords }}
       </p>
-      <div class="flex items-start gap-2">
-        <Checkbox v-model="always" input-id="import-always" binary />
-        <label for="import-always" class="min-w-0 text-sm break-words"
-          >Always use this for “{{ importLine.textLabel }}” on {{ importLine.accountLabel }} (a
-          rule, ahead of the guesses)</label
+      <div class="flex flex-col gap-1">
+        <div class="flex items-start gap-2">
+          <Checkbox
+            v-model="always"
+            input-id="import-always"
+            binary
+            :disabled="ruleLabel === null"
+            :pt="{ input: { 'aria-describedby': ruleLabel === null ? 'import-always-why' : undefined } }"
+          />
+          <label for="import-always" class="min-w-0 text-sm break-words">{{
+            ruleLabel ?? `Always give lines reading “${importLine.textLabel}” a merchant or a category`
+          }}</label>
+        </div>
+        <p
+          v-if="ruleLabel === null"
+          id="import-always-why"
+          data-always-why
+          class="ml-7 text-sm text-gray-500 dark:text-gray-400"
         >
+          Pick a merchant or a category to make a rule
+        </p>
       </div>
       <div class="flex flex-col gap-1">
         <span class="text-sm text-gray-600 dark:text-gray-300">The bank's line</span>
+        <template v-if="importLine.sources && importLine.sources.length > 0">
+          <div
+            v-for="(source, i) in importLine.sources"
+            :key="i"
+            data-raw-source
+            class="flex flex-col gap-1"
+          >
+            <span class="text-xs break-words text-gray-500 dark:text-gray-400">{{ source.file }}</span>
+            <p
+              data-raw-line
+              class="rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            >
+              {{ layout.hideAmounts ? 'Hidden while Hide amounts is on.' : source.raw }}
+            </p>
+          </div>
+        </template>
         <p
+          v-else
           data-raw-line
           class="rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
         >

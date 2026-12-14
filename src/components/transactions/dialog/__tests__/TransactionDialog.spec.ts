@@ -405,12 +405,82 @@ describe('TransactionDialog on the PC', () => {
     await vi.waitFor(() => expect(said()).toBeNull())
   })
 
-  it('Always is unticked, and no box offers to copy the edit to other lines', async () => {
+  it('STAGE-04.15 the Always box names the merchant and the category it saves, and follows the category', async () => {
+    let names: { merchant: string | null; category: string | null } = {
+      merchant: 'Nahkauf',
+      category: 'Groceries',
+    }
+    await openImport(importLine({ ruleNames: () => names }))
+    const label = () => document.querySelector('label[for="import-always"]')?.textContent
+    await vi.waitFor(() =>
+      expect(label()).toBe(
+        'Always give lines reading “nahkauf” the merchant Nahkauf and the category Groceries (a rule for every account, ahead of the guesses)',
+      ),
+    )
+    names = { merchant: 'Nahkauf', category: 'Bakery' }
+    await typeInto('transaction-note', 'bread')
+    await vi.waitFor(() => expect(label()).toContain('the merchant Nahkauf and the category Bakery'))
+    names = { merchant: null, category: 'Bakery' }
+    await typeInto('transaction-note', 'bread rolls')
+    await vi.waitFor(() =>
+      expect(label()).toBe(
+        'Always give lines reading “nahkauf” the category Bakery (a rule for every account, ahead of the guesses)',
+      ),
+    )
+    names = { merchant: 'Nahkauf', category: null }
+    await typeInto('transaction-note', 'bread rolls 2')
+    await vi.waitFor(() => expect(label()).toContain('the merchant Nahkauf (a rule'))
+  })
+
+  it('STAGE-04.15 disables the Always box with the reason when the edit gives neither', async () => {
+    await openImport(importLine({ ruleNames: () => ({ merchant: null, category: null }) }))
+    const box = document.querySelector<HTMLInputElement>('#import-always')!
+    await vi.waitFor(() => expect(box.disabled).toBe(true))
+    const why = document.querySelector('[data-always-why]')!
+    expect(why.textContent?.trim()).toBe('Pick a merchant or a category to make a rule')
+    expect(box.getAttribute('aria-describedby')).toBe(why.id)
+  })
+
+  it('STAGE-04.15 puts a divider headed "From the import" before the import-only part', async () => {
     await openImport()
+    const extras = document.querySelector('[data-import-extras]')!
+    expect(extras.className).toContain('border-t')
+    expect(extras.querySelector('[data-import-divider]')?.textContent?.trim()).toBe('From the import')
+    // After the form's own fields.
+    const form = document.querySelector('form')!
+    expect(form.compareDocumentPosition(extras) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('STAGE-04.15 names the file of each source of the bank line when several files are staged, and none for one file', async () => {
+    await openImport(
+      importLine({
+        sources: [
+          { file: 'june-card.csv (CSV)', raw: 'CARD_PAYMENT · nahkauf' },
+          { file: 'june-card.pdf (PDF)', raw: '5 Nov nahkauf 11.99' },
+        ],
+      }),
+    )
+    const sources = [...document.querySelectorAll('[data-raw-source]')].map((s) => s.textContent)
+    expect(sources).toHaveLength(2)
+    expect(sources[0]).toContain('june-card.csv (CSV)')
+    expect(sources[0]).toContain('CARD_PAYMENT · nahkauf')
+    expect(sources[1]).toContain('june-card.pdf (PDF)')
+    expect(sources[1]).toContain('5 Nov nahkauf 11.99')
+  })
+
+  it('STAGE-04.15 names no file under the bank line with one staged file', async () => {
+    await openImport(importLine({ sources: null }))
+    expect(document.querySelectorAll('[data-raw-source]')).toHaveLength(0)
+    expect(document.querySelector('[data-raw-line]')?.textContent).toContain('nahkauf')
+    expect(pageText()).not.toContain('.csv')
+  })
+
+  it('Always is unticked, and no box offers to copy the edit to other lines', async () => {
+    await openImport(importLine({ ruleNames: () => ({ merchant: null, category: 'Groceries' }) }))
     await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
     expect(pageText()).not.toContain('Apply to the')
     expect(pageText()).toContain(
-      'Always use this for “nahkauf” on Revolut (a rule, ahead of the guesses)',
+      'Always give lines reading “nahkauf” the category Groceries (a rule for every account, ahead of the guesses)',
     )
     const box = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!
     expect(box('import-always').checked).toBe(false)
@@ -594,7 +664,10 @@ describe('TransactionDialog on the PC', () => {
     await click('Keep for import')
     expect(events.kept).toEqual([])
     expect(events.close).toBe(1)
-    await openImport()
+    await openImport(importLine({ ruleNames: () => ({ merchant: null, category: 'Groceries' }) }))
+    await vi.waitFor(() =>
+      expect(document.querySelector<HTMLInputElement>('#import-always')!.disabled).toBe(false),
+    )
     document.querySelector<HTMLInputElement>('#import-always')!.click()
     await settle()
     await click('Keep for import')
