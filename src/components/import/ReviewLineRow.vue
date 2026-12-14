@@ -19,8 +19,16 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTransactionsStore } from '@/stores/transactions'
 import { rowText, transactionKind } from '@/transactions/rowModel'
+import { promptQuestion } from '@/import/review'
 import { namingFrom, ruleWords } from './ruleWords'
-import { guessWords, offered, rowGuesses } from './selection'
+import {
+  blockingPrompt,
+  cashCurrency,
+  guessWords,
+  offered,
+  promptId,
+  rowGuesses,
+} from './selection'
 import TextWithAmounts from './TextWithAmounts.vue'
 import WaitPanel from './WaitPanel.vue'
 import { SPLIT_LEAVES_EDIT, splitLeavesEdit } from './waitWords'
@@ -158,6 +166,20 @@ const why = computed(() => {
     text = `${text}${text === '' ? '' : ' '}No category yet.`
   return text
 })
+/**
+ * The first-time question above the review this line waits for, while it is asked (STAGE-07.8):
+ * "Go to the question" brings its picker into view and focuses it. Null when it waits for none.
+ */
+const question = computed(() =>
+  blockingPrompt([props.line], store.prompts, () => cashCurrency(props.line, props.staged)),
+)
+function goToQuestion(): void {
+  const q = question.value
+  const field = q === null ? null : document.getElementById(promptId(q))
+  if (field === null) return
+  field.scrollIntoView?.({ block: 'center' })
+  field.focus()
+}
 const WHY_COLOUR: Partial<Record<ReviewLine['group'], string>> = {
   waits: 'text-amber-700 dark:text-amber-400',
   adds: 'text-blue-700 dark:text-blue-400',
@@ -323,6 +345,17 @@ async function splitUp(): Promise<void> {
             <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
               ><TextWithAmounts :text="why" :currency="lineCurrency"
             /></span>
+            <span v-if="question" class="flex flex-wrap items-center gap-2 py-1">
+              <Button
+                label="Go to the question"
+                size="small"
+                outlined
+                severity="secondary"
+                :aria-label="`Go to the question: ${promptQuestion(question)}`"
+                data-go-to-question
+                @click="goToQuestion"
+              />
+            </span>
             <span v-if="combined" class="flex flex-wrap items-center gap-2 py-1" data-combined>
               <span>{{ line.refs.length }} lines combined: {{ combinedTexts.join(', ') }}</span>
               <Button

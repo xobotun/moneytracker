@@ -551,6 +551,13 @@ describe('TransactionDialog on the PC', () => {
     expect(events.kept[0]![1].input.categories[0]!.category_id).toBe(drugstore.id)
   })
 
+  it('STAGE-07.8 says under the amount which question above the review the line waits for', async () => {
+    const waits =
+      'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
+    await openImport(importLine({ hints: { amount: { text: waits, guessed: false, value: null } } }))
+    expect(document.querySelector('[data-hint=amount]')?.textContent).toBe(waits)
+  })
+
   it('a field with nothing found shows no guess', async () => {
     // A line with nothing to go by has no category yet.
     const line = importLine({

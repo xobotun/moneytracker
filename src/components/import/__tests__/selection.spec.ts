@@ -3,13 +3,16 @@ import type { ShortId } from '@/db/shortId'
 import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import type { GuessSource, PromptKey, ReviewLine } from '@/import/types'
+import { promptQuestion, waitingForWords } from '@/import/review'
 import { tag } from '@/tags/__tests__/fixtures'
+import { ruleWords } from '../ruleWords'
 import {
   blockingPrompt,
   confirmText,
   groupState,
   guessWords,
   offered,
+  promptWords,
   rangeRefs,
 } from '../selection'
 
@@ -142,6 +145,40 @@ describe('confirmText', () => {
     expect(confirmText({ total: 3, waitingTicked: 0, waitingLeft: 0, incompleteLeft: 0 }, [])).toBe(
       'Import 3 lines as they are?',
     )
+  })
+})
+
+describe('the fee on interest', () => {
+  it('STAGE-07.9 STAGE-07.10 is named as the bank labels it, a fee, the tax withheld, in the question, the waiting words, what a line lacks, the bar and the rules list', () => {
+    const tax: PromptKey = { kind: 'tax' }
+    expect(promptQuestion(tax)).toBe(
+      'Which category does the fee on interest (tax withheld) go to?',
+    )
+    expect(waitingForWords([tax])).toBe(
+      'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.',
+    )
+    expect(
+      confirmText({ total: 1, waitingTicked: 0, waitingLeft: 1, incompleteLeft: 1 }, [
+        line({ group: 'waits', missing: ['tax_category'] }),
+      ]),
+    ).toBe(
+      'Import 1 line as it is? 1 line that waits, missing the category for the fee on interest (tax withheld), stays here unless ticked.',
+    )
+    expect(promptWords(tax)).toBe(
+      'Answer the question about the fee on interest (tax withheld) first',
+    )
+    const names = { account: () => 'Revolut EUR', tag: () => 'Taxes' }
+    expect(
+      ruleWords(
+        {
+          source: null,
+          account_id: null,
+          pattern: { type: 'tax' },
+          outcome: { category_id: 'catTaxes0001' as ShortId },
+        },
+        names,
+      ),
+    ).toBe('Fee on interest (tax withheld) → Taxes')
   })
 })
 

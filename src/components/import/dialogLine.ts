@@ -8,13 +8,14 @@ import { zoneName } from '@/format/zoneName'
 import { todayLocal } from '@/money/dates'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { keptEditFor } from '@/import/keptEdit'
-import { CATEGORY_MISSING } from '@/import/review'
+import { CATEGORY_MISSING, questionsFor, waitingForWords } from '@/import/review'
 import type { GuessSource, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
 import { fileNamed } from './fileLabels'
+import { cashCurrency } from './selection'
 import { namingFrom, ruleWords } from './ruleWords'
 
 /** The words a guess is named by under its field: where it came from. */
@@ -121,10 +122,17 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
       value: other.value,
     }
   }
-  // What the line lacks that the dialog cannot guess: the far side's rate, the cash account of a
-  // withdrawal, an account. Said under the amount, in the review's own words.
-  if (line.missing.some((m) => m === 'rate' || m === 'cash_account' || m === 'account')) {
+  // What the line lacks that the dialog cannot give: the far side's rate, an account, in the
+  // review's own words; else the first-time questions above the review it waits for (the cash
+  // account of a withdrawal, the fee's, the tax's or own moves' category, STAGE-07.8), which no
+  // edit here answers. Said under the amount.
+  const waiting = waitingForWords(
+    questionsFor(line.missing, cashCurrency(line, new Map(staged.map((s) => [s.ref, s]))) ?? ''),
+  )
+  if (line.missing.some((m) => m === 'rate' || m === 'account')) {
     hints.amount = { text: line.why, guessed: false, value: null }
+  } else if (waiting !== '') {
+    hints.amount = { text: waiting, guessed: false, value: null }
   }
   if (guess !== null && guess.zone.value !== deviceZone()) {
     hints.when = {

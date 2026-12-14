@@ -194,11 +194,7 @@ describe('dialogLineOf', () => {
     const [first, second] = [`${file.id}:0`, `${file.id}:1`]
     const snacks = asShortId('catSnacks001')
     const newTags = [{ id: snacks, input: { kind: 'category' as const, name: 'Snacks' } }]
-    await h.store.keep(
-      first,
-      { ...h.editOf(h.lineOf(first), snacks), newTags },
-      { always: false },
-    )
+    await h.store.keep(first, { ...h.editOf(h.lineOf(first), snacks), newTags }, { always: false })
     const line = dialogLineOf(second)!
     expect(line.hints.category).toEqual({
       text: `from your choice on the “Kiosk” line of ${formatShortDate('2026-11-03', todayLocal())}`,
@@ -207,6 +203,31 @@ describe('dialogLineOf', () => {
     })
     // The category the choice makes is the dialog's to name and keep with this line's edit too.
     expect(line.newTags).toEqual(newTags)
+  })
+
+  it('STAGE-07.8 says under the amount which question above the review a line waits for, also once its category is set', async () => {
+    const rule = h.store.rules.find((r) => r.pattern.type === 'tax')!
+    await h.store.removeRule(rule.id)
+    const interest = (day: string) =>
+      row({
+        Type: 'Interest',
+        Description: `Net interest paid to 'Trip fund' for Nov ${day}, 2026`,
+        'Started Date': `2026-11-0${day} 03:10:00`,
+        'Completed Date': `2026-11-0${day} 03:10:00`,
+        Amount: '0.31',
+        Fee: '0.01',
+      })
+    const file = await h.drop(csv(interest('2'), interest('3')))
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [first, second] = [`${file.id}:0`, `${file.id}:1`]
+    const waits =
+      'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
+    expect(h.lineOf(second).missing).toEqual(['category', 'tax_category'])
+    expect(dialogLineOf(second)!.hints.amount).toEqual({ text: waits, guessed: false, value: null })
+    // Following the category kept on the other line, it still waits, and says for what.
+    await h.store.keep(first, h.editOf(h.lineOf(first), h.ids.interest), { always: false })
+    expect(h.lineOf(second).missing).toEqual(['tax_category'])
+    expect(dialogLineOf(second)!.hints.amount).toEqual({ text: waits, guessed: false, value: null })
   })
 
   it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {
@@ -228,6 +249,65 @@ describe('dialogLineOf', () => {
     const line = dialogLineOf(staged.ref)!
     // The dialog opens it, and the amount says in the review's words what is missing.
     expect(line.hints.amount).toEqual({ text: review.why, guessed: false, value: null })
+  })
+
+  it("STAGE-07.8 names the cash question in the PDF line's currency for a foreign ATM line whose CSV and PDF are both staged", async () => {
+    const rule = h.store.rules.find((r) => r.pattern.type === 'cash')!
+    await h.store.removeRule(rule.id)
+    const csvFile = await h.drop(
+      csv(
+        row({
+          Type: 'ATM',
+          Description: 'Cash withdrawal at Some Bank Atm',
+          'Started Date': '2026-01-03 09:00:00',
+          'Completed Date': '2026-01-03 09:00:00',
+          Amount: '-20.00',
+          Fee: '0.00',
+          Balance: '100.00',
+        }),
+      ),
+      'atm.csv',
+    )
+    await h.store.answerPart(csvFile.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const rate = 'Revolut Rate €1.00 = 400.00 AMD (ECB rate* €1.00 = 402.00 AMD)'
+    const sub = ['To: Some Bank Atm, Gyumri, ARM', rate, 'Card: ******1234']
+    const at = (n: number, text: string, x: number, y: number, size: number): TextRun => ({
+      page: n,
+      x,
+      y,
+      size,
+      width: text.length * size * 0.5,
+      text,
+    })
+    const base = [
+      ...page(1, [
+        pdfRow('Jan 3, 2026', 'Cash withdrawal at Some Bank Atm', {
+          out: '€20.00',
+          balance: '€100.00',
+          sub,
+        }),
+      ]),
+      at(1, 'Revolut Bank UAB', 365, 760, 8),
+      at(1, 'Account transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
+    ]
+    const beside = base.find((r) => r.text === rate)!
+    const moneyOutX = base.find((r) => r.text === '€20.00')!.x
+    mocks.pdfjs = fakePdfjs([
+      [...base, at(1, '8,000.00 AMD', moneyOutX, beside.y, 7)].sort(compareRuns),
+    ])
+    h.tick()
+    await h.store.addFiles([
+      new File([new TextEncoder().encode('%PDF-1.7\nstatement')], 'statement.pdf', {
+        type: 'application/pdf',
+      }),
+    ])
+    const pdf = h.store.files.find((f) => f.name === 'statement.pdf')!
+    h.tick()
+    await h.store.answerPart(pdf.id, 'revolut-pdf|Current|EUR|', { account_id: h.ids.revolut })
+    const csvRef = `${csvFile.id}:0`
+    expect(h.store.prompts).toEqual([{ kind: 'cash', currency: 'AMD' }])
+    const hint = dialogLineOf(csvRef)!.hints.amount
+    expect(hint?.text).toContain('Which cash account do ATM withdrawals in AMD go to?')
   })
 
   it("gives a PDF line's staged file and area for the crop, and none for a CSV line", async () => {

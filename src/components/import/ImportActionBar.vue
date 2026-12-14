@@ -15,7 +15,7 @@ import { DecisionRefusedError, useImportStore } from '@/stores/importReview'
 import ImportAllConfirm from './ImportAllConfirm.vue'
 import ReviewDiscard from './ReviewDiscard.vue'
 import RowPicker from './RowPicker.vue'
-import { blockingPrompt, promptWords } from './selection'
+import { blockingPrompt, cashCurrency, promptWords } from './selection'
 import { lineWords } from './waitWords'
 
 /**
@@ -109,10 +109,11 @@ const leftByAll = computed(() =>
 // --- first-time questions ---------------------------------------------------------------------------
 
 const currencyOf = computed(() => {
-  const byRef = new Map(store.staged.map((s) => [s.ref, s.line]))
+  const byRef = new Map(store.staged.map((s) => [s.ref, s]))
+  const reviewLines = new Map(props.review.lines.map((l) => [l.ref, l]))
   return (ref: string) => {
-    const line = byRef.get(ref)
-    return line === undefined ? null : (line.pdf?.purchase?.currency ?? line.currency)
+    const line = reviewLines.get(ref)
+    return line === undefined ? null : cashCurrency(line, byRef)
   }
 })
 const goingIn = (lines: readonly ReviewLine[]) =>

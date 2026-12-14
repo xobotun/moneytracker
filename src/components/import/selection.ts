@@ -2,7 +2,15 @@ import type { RowGuessed } from '@/components/transactions/rowShared'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
-import type { GuessSource, Missing, PromptKey, ReviewGroup, ReviewLine } from '@/import/types'
+import { INTEREST_FEE } from '@/import/review'
+import type {
+  GuessSource,
+  Missing,
+  PromptKey,
+  ReviewGroup,
+  ReviewLine,
+  StagedLine,
+} from '@/import/types'
 import type { AllAsIsCounts } from '@/stores/importReview'
 import { pathLabel, tagPath } from '@/tags/tree'
 import { categorySummary, liveTag, transactionKind } from '@/transactions/rowModel'
@@ -254,7 +262,7 @@ export function rowGuesses(
 const LACKS: Record<Missing, string> = {
   category: 'a category',
   fee_category: 'the category for fees',
-  tax_category: 'the category for withheld tax',
+  tax_category: `the category for ${INTEREST_FEE}`,
   transfer_category: 'the category for moves between your own accounts',
   cash_account: 'the cash account',
   account: 'an account',
@@ -297,6 +305,27 @@ const ANSWERS: Record<PromptKey['kind'], Missing> = {
   transfer_category: 'transfer_category',
 }
 
+/** The id of a first-time question's picker above the review (`ImportPrompts`), which a waiting line's "Go to the question" focuses. */
+export function promptId(prompt: PromptKey): string {
+  return `import-prompt-${prompt.kind}${prompt.kind === 'cash' ? `-${prompt.currency}` : ''}`
+}
+
+/**
+ * The currency a review line's cash question is asked in: the purchase currency a PDF line gives,
+ * whether it is the line's own staged line or one shown as it (`ReviewLine.merged`: a foreign ATM
+ * line's CSV line takes its PDF line's, as the review's question does), else the line's own.
+ */
+export function cashCurrency(
+  line: Pick<ReviewLine, 'ref' | 'merged'>,
+  staged: ReadonlyMap<string, StagedLine>,
+): string | null {
+  for (const ref of [line.ref, ...line.merged]) {
+    const purchase = staged.get(ref)?.line.pdf?.purchase
+    if (purchase) return purchase.currency
+  }
+  return staged.get(line.ref)?.line.currency ?? null
+}
+
 /**
  * The first open first-time question (`prompts`) one of `lines` (those an Import would take)
  * needs answered (page plan, "Import waits for a needed question"): a cash question by the
@@ -327,7 +356,7 @@ export function promptWords(p: PromptKey): string {
     case 'fee':
       return 'Answer the fee question first'
     case 'tax':
-      return 'Answer the tax question first'
+      return `Answer the question about ${INTEREST_FEE} first`
     case 'transfer_category':
       return 'Answer the question about moves between your own accounts first'
   }

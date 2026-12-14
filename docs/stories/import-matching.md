@@ -225,7 +225,7 @@ Where: the review; the first-time cash question
   Source: REQUIREMENTS "Accounts" ("An ATM withdrawal is a transfer into a cash account."); review page R1.25 (Pavel: "Makes sense."); import-design §11.1 (table), §6.2; page plan Task P3; page call 38. See also STAGE-07.1.
 - **MATCH-11.2** (data) Until the cash account is answered the ATM line is locked: it lacks an account, and neither a tick nor "Import all as is" takes it.
   Example: with the cash question still open, an ATM line of −100.00 € waits locked; once Cash EUR is picked it becomes a transfer of 100.00 €.
-  Source: engine planning call 4; engine calls 180, 221. See also STAGE-07.3.
+  Source: engine planning call 4; engine calls 180, 221. See also STAGE-07.10.
 - **MATCH-11.3** (data) An ATM line the user kept as an expense with a category no longer asks for the cash account, since that is his explicit edit.
   Example: the user opens an ATM line, keeps it as an expense in Pocket money, and the line stops waiting for the cash question.
   Source: page call 43 (may be controversial; the manager kept it).
@@ -352,6 +352,9 @@ Where: the review; the transaction dialog of a line
 - **MATCH-14.18** (screen) The transaction dialog of a line says, under the fields and faint, how many other lines of its text will follow the edit it would keep: "<n> other lines of this text will follow" ("1 other line …"), counted against the choices they follow now, and nothing when none will.
   Example: four "Kiosk" lines, none known: the dialog of the first, given Household, says "3 other lines of this text will follow"; with Groceries kept on the last one, it says 2, the two lines between lying nearer the first.
   Source: MTKR-288 review (2026-12-13: the dialog lost the count of the lines reached when "Apply to others" went).
+- **MATCH-14.19** (calc) A choice kept on a line that later shows as another (STAGE-06.9: its completed line arrives in a later file, its CSV line comes after its PDF line) goes on leading the other lines of its text while the line now shown waits on it, and their hover names that line. "Keep mine" keeps it on that line, so it leads as that line's own choice; "Update it" leaves the edit unused, and it leads no line.
+  Example: Household is kept on a pending "Kiosk" line of 4 Mar, and the "Kiosk" lines of 2 and 3 Mar follow it. The next export has the 4 Mar payment completed: that line waits, asking about the kept edit, and the lines of 2 and 3 Mar still propose Household, "from your choice on the “Kiosk” line of 4 Mar". After "Update it" they lack a category again.
+  Source: MTKR-306 (2026-12-14: with the edits kept while only the PDF and savings statements were staged, adding the CSV left every other line of the text without the category; the build call: the edit is still Pavel's choice until he answers "Update it").
 
 ## MATCH-15 Give a refund the category of what was refunded
 Money coming back for a purchase should land in that purchase's category, so it lowers that spending instead of looking like income (how a refund counts in budgets is GAUGE's).
