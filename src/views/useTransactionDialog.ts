@@ -112,6 +112,17 @@ export interface ImportDialogLine {
   crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null
   /** How many other lines of the text follow this edit once kept (MATCH-14.18); absent: none said. */
   followers?: (edit: KeptEdit) => number
+  /**
+   * The display names of what an "Always" rule would give for the edit (STAGE-04.9, the import
+   * store's `ruleGivenBy`): its merchant and its main category; null for one it has none of.
+   * Absent: none said, so no rule is offered.
+   */
+  ruleNames?: (edit: KeptEdit) => { merchant: string | null; category: string | null }
+  /**
+   * Where the bank's line came from, one entry per file with its raw text, when more than one file
+   * is staged (STAGE-04.15); null or absent with a single staged file.
+   */
+  sources?: { file: string; raw: string }[] | null
   textLabel: string
   accountLabel: string
   newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field

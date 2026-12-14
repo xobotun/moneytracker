@@ -14,6 +14,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
+import { fileNamed } from './fileLabels'
 import { namingFrom, ruleWords } from './ruleWords'
 
 /** The words a guess is named by under its field: where it came from. */
@@ -166,14 +167,22 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   const crop =
     pdfOf?.line.pdf?.area == null ? null : { fileId: pdfOf.file_id, area: pdfOf.line.pdf.area }
 
-  const raw = heldRefs
-    .map((r) => staged.find((l) => l.ref === r)?.line)
+  const rawOf = (l: { raw: Record<string, string>; text: string }) => {
+    const cells = Object.values(l.raw).filter((v) => v !== '')
+    return cells.length > 0 ? cells.join(' · ') : l.text
+  }
+  const heldLines = heldRefs
+    .map((r) => staged.find((l) => l.ref === r))
     .filter((l) => l !== undefined)
-    .map((l) => {
-      const cells = Object.values(l.raw).filter((v) => v !== '')
-      return cells.length > 0 ? cells.join(' · ') : l.text
-    })
-    .join('\n')
+  const raw = heldLines.map((l) => rawOf(l.line)).join('\n')
+  // With several files staged, each source of the line names its file (STAGE-04.15).
+  const sources =
+    store.files.length < 2
+      ? null
+      : heldLines.map((l) => {
+          const file = store.files.find((f) => f.id === l.file_id)
+          return { file: file === undefined ? 'Unknown file' : fileNamed(file), raw: rawOf(l.line) }
+        })
 
   return {
     ref: line.ref,
@@ -185,6 +194,18 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     raw,
     crop,
     followers: (kept) => store.followersOf(line.ref, kept),
+    ruleNames: (kept) => {
+      const given = store.ruleGivenBy(kept)
+      const nameOf = (id: ShortId | null) =>
+        id === null
+          ? null
+          : (kept.newTags.find((t) => t.id === id)?.input.name ??
+            store.newTags.find((t) => t.id === id)?.name ??
+            tags.byId.get(id)?.name ??
+            null)
+      return { merchant: nameOf(given.merchant), category: nameOf(given.category) }
+    },
+    sources,
     textLabel: text,
     accountLabel:
       line.account_id === null

@@ -1884,17 +1884,29 @@ export const useImportStore = defineStore('import', () => {
     return n
   }
 
+  /**
+   * What an "Always" rule would give for `edit` (STAGE-04.9): its main category (never "To sort")
+   * and its merchant, as the edit names them; null for one it has none of. The dialog's label and
+   * `alwaysRule` both take it from here.
+   */
+  function ruleGivenBy(edit: KeptEdit): { category: ShortId | null; merchant: ShortId | null } {
+    const s = snapshot.value
+    if (s === null) return { category: null, merchant: null }
+    const a = resolvedAnswers(s.answers, tagResolver(s.tags))
+    const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
+    return {
+      category: mainCategoryOf(edit.input, skip, toSortIds.value),
+      merchant: edit.input.merchant_id ?? null,
+    }
+  }
+
   /** "Always": the text rule for the line `ref`'s text that the edit gives; null when it gives nothing. */
   function alwaysRule(ref: string, edit: KeptEdit): ImportRuleInput | null {
     const s = snapshot.value
     const line = stagedByRef.get(ref)?.line
     if (s === null || line === undefined) return null
     const resolve = tagResolver(s.tags)
-    const a = resolvedAnswers(s.answers, resolve)
-    const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
-    // A rule never gives "To sort".
-    const category = mainCategoryOf(edit.input, skip, toSortIds.value)
-    const merchant = edit.input.merchant_id ?? null
+    const { category, merchant } = ruleGivenBy(edit)
     if (category === null && merchant === null) return null
     return {
       source: null,
@@ -2871,6 +2883,7 @@ export const useImportStore = defineStore('import', () => {
     rowChangeOf,
     draftInputOf,
     followersOf,
+    ruleGivenBy,
     uncombine,
     importSelected,
     importAllAsIs,
