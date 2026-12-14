@@ -52,6 +52,7 @@ import {
   importable,
   inheritedEdit,
   leads,
+  INTEREST_FEE,
   missingPocketStatements,
   partViews,
   PICK_DAYS,
@@ -465,7 +466,7 @@ export const NOT_KEPT_REGROUPED = 'Not kept: this line was combined or split sin
 const MISSING_WORDS: Record<Missing, string> = {
   category: 'a category',
   fee_category: 'the category for fees',
-  tax_category: 'the category for withheld tax',
+  tax_category: `the category for ${INTEREST_FEE}`,
   transfer_category: 'the category for moves between your own accounts',
   cash_account: 'the cash account',
   account: 'an account',

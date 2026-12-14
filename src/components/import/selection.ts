@@ -2,6 +2,7 @@ import type { RowGuessed } from '@/components/transactions/rowShared'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import { INTEREST_FEE } from '@/import/review'
 import type { GuessSource, Missing, PromptKey, ReviewGroup, ReviewLine } from '@/import/types'
 import type { AllAsIsCounts } from '@/stores/importReview'
 import { pathLabel, tagPath } from '@/tags/tree'
@@ -254,7 +255,7 @@ export function rowGuesses(
 const LACKS: Record<Missing, string> = {
   category: 'a category',
   fee_category: 'the category for fees',
-  tax_category: 'the category for withheld tax',
+  tax_category: `the category for ${INTEREST_FEE}`,
   transfer_category: 'the category for moves between your own accounts',
   cash_account: 'the cash account',
   account: 'an account',
@@ -332,7 +333,7 @@ export function promptWords(p: PromptKey): string {
     case 'fee':
       return 'Answer the fee question first'
     case 'tax':
-      return 'Answer the tax question first'
+      return `Answer the question about ${INTEREST_FEE} first`
     case 'transfer_category':
       return 'Answer the question about moves between your own accounts first'
   }

@@ -160,6 +160,12 @@ export const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
   'tax_category',
   'transfer_category',
 ])
+/**
+ * What the import calls an interest line's fee part (its `tax` slot): a Fee, as the bank's CSV
+ * labels it, the tax withheld; the PDF has no such column (STAGE-07.9).
+ */
+export const INTEREST_FEE = 'the fee on interest (tax withheld)'
+
 /** A first-time question (STAGE-07.1) as the page asks it above the review. */
 export function promptQuestion(prompt: PromptKey): string {
   switch (prompt.kind) {
@@ -168,7 +174,7 @@ export function promptQuestion(prompt: PromptKey): string {
     case 'fee':
       return 'Which category do fees go to?'
     case 'tax':
-      return 'Which category does withheld tax go to?'
+      return `Which category does ${INTEREST_FEE} go to?`
     case 'transfer_category':
       return 'Which category do moves between your own accounts go to?'
   }
@@ -196,9 +202,9 @@ export function waitingForWords(questions: readonly PromptKey[]): string {
   if (questions.length === 0) return ''
   const asked = questions.map((q) => `“${promptQuestion(q)}”`)
   if (asked.length === 1)
-    return `Waits for the question above: ${asked[0]} One answer there frees every line that waits for it.`
+    return `Waits for the question above the review: ${asked[0]} One answer there frees every line that waits for it.`
   const listed = `${asked.slice(0, -1).join(', ')} and ${asked[asked.length - 1]}`
-  return `Waits for the questions above: ${listed} One answer to each frees every line that waits for it.`
+  return `Waits for the questions above the review: ${listed} One answer to each frees every line that waits for it.`
 }
 
 /**

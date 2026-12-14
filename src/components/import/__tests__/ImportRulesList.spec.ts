@@ -79,7 +79,7 @@ describe('ImportRulesList', () => {
         'Card ****5678 → idbank AMD',
         'ATM withdrawals in EUR → Cash EUR',
         'Fees → Bank fees',
-        'Withheld tax → Taxes',
+        'Fee on interest (tax withheld) → Taxes',
         'Moves between your own accounts → Savings',
         'Top-ups from card *1234 → Joint EUR',
       ]),

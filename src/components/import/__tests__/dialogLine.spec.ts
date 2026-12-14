@@ -225,7 +225,7 @@ describe('dialogLineOf', () => {
     await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
     const [first, second] = [`${file.id}:0`, `${file.id}:1`]
     const waits =
-      'Waits for the question above: “Which category does withheld tax go to?” One answer there frees every line that waits for it.'
+      'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
     expect(h.lineOf(second).missing).toEqual(['category', 'tax_category'])
     expect(dialogLineOf(second)!.hints.amount).toEqual({ text: waits, guessed: false, value: null })
     // Following the category kept on the other line, it still waits, and says for what.

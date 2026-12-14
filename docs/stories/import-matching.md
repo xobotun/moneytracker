@@ -225,7 +225,7 @@ Where: the review; the first-time cash question
   Source: REQUIREMENTS "Accounts" ("An ATM withdrawal is a transfer into a cash account."); review page R1.25 (Pavel: "Makes sense."); import-design §11.1 (table), §6.2; page plan Task P3; page call 38. See also STAGE-07.1.
 - **MATCH-11.2** (data) Until the cash account is answered the ATM line is locked: it lacks an account, and neither a tick nor "Import all as is" takes it.
   Example: with the cash question still open, an ATM line of −100.00 € waits locked; once Cash EUR is picked it becomes a transfer of 100.00 €.
-  Source: engine planning call 4; engine calls 180, 221. See also STAGE-07.3.
+  Source: engine planning call 4; engine calls 180, 221. See also STAGE-07.10.
 - **MATCH-11.3** (data) An ATM line the user kept as an expense with a category no longer asks for the cash account, since that is his explicit edit.
   Example: the user opens an ATM line, keeps it as an expense in Pocket money, and the line stops waiting for the cash question.
   Source: page call 43 (may be controversial; the manager kept it).

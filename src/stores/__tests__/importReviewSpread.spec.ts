@@ -42,7 +42,7 @@ const CURRENT = 'revolut-csv|Current|EUR|'
 const SEEDED = '2026-10-01T09:00:00.000Z'
 const NO_ALSO = { always: false }
 const WAITS_FOR_TAX =
-  'Waits for the question above: “Which category does withheld tax go to?” One answer there frees every line that waits for it.'
+  'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
 
 let w: World
 let store: ReturnType<typeof useImportStore>

@@ -34,12 +34,15 @@ const Host = defineComponent({
 
 /** The questions above the review and the review's list, as the page shows them. */
 const Page = defineComponent({
-  setup() {
+  emits: ['open'],
+  setup(_, { emit }) {
     const store = useImportStore()
     return () =>
       vh('div', [
         vh(ImportPrompts, { prompts: store.prompts }),
-        store.review === null ? null : vh(ReviewList, { review: store.review }),
+        store.review === null
+          ? null
+          : vh(ReviewList, { review: store.review, onOpen: (ref: string) => emit('open', ref) }),
       ])
   },
 })
@@ -196,23 +199,28 @@ describe('ImportPrompts', () => {
     await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
     const [first, second, third] = [0, 1, 2].map((i) => `${file.id}:${i}`) as [string, string, string]
     await h.store.keep(first, h.editOf(h.lineOf(first), h.ids.interest), { always: false })
-    await h.mount(Page)
+    const opened: string[] = []
+    await h.mount(Page, { props: { onOpen: (ref: string) => opened.push(ref) } })
+    // The question, as the bank labels the part (STAGE-07.9).
+    expect(ids()).toEqual(['Which category does the fee on interest (tax withheld) go to?'])
     const rowOf = (ref: string) => document.querySelector<HTMLElement>(`[data-ref="${ref}"]`)!
     for (const ref of [second, third]) {
       expect(rowOf(ref).querySelector('[data-why]')!.textContent).toBe(
-        'Waits for the question above: “Which category does withheld tax go to?” One answer there frees every line that waits for it.',
+        'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.',
       )
     }
     const go = rowOf(second).querySelector<HTMLButtonElement>('[data-go-to-question]')
     expect(go).not.toBeNull()
     expect(go!.getAttribute('aria-label')).toBe(
-      'Go to the question: Which category does withheld tax go to?',
+      'Go to the question: Which category does the fee on interest (tax withheld) go to?',
     )
     // Vue ignores an event stamped at or before the instant its listener was attached; the clock is frozen.
     h.tick()
     go!.click()
     await settle()
     expect(document.activeElement).toBe(input('import-prompt-tax'))
+    // The button goes to the question; it does not open the line's dialog.
+    expect(opened).toEqual([])
     await pickCategory('import-prompt-tax', 'Taxes')
     expect(h.store.prompts).toEqual([])
     for (const ref of [second, third]) {
