@@ -394,6 +394,21 @@ describe('a fee part waiting on its question is never dropped nor put into To so
   })
 })
 
+describe('what the other lines of a text follow', () => {
+  it('MATCH-14.12 a line kept with its main part in To sort beside the tax leads no follower to the tax category', async () => {
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    const [a, b] = await dropAnswered('mar.csv', interest(2, '0.31'), interest(3, '0.41'))
+    const sort = store
+      .draftInputOf(a!)!
+      .categories.find((c) => store.toSortIds.has(c.category_id))!.category_id
+    // A note kept alone in the dialog: its parts as shown, the main one in "To sort".
+    const note = { description__user: 'a note' }
+    await store.keep(a!, dialogEdit(a!, [[sort, 31], [TAXES, -1]], [], note), NO_ALSO)
+    expect(lineOf(b!).guess?.category?.value ?? null).not.toBe(TAXES)
+    expect(lineOf(b!).missing).toContain('category')
+  })
+})
+
 describe('an edit kept before the dialog showed fee parts', () => {
   it('STAGE-08.18 one with the fee left out waits to be opened again, the question open or answered, and opens with the fee part', async () => {
     const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))

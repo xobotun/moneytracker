@@ -433,7 +433,11 @@ export function planCommit(
               details: {
                 ...d,
                 merchant_id: follow(d.merchant_id) ?? null,
-                default_category_id: follow(d.default_category_id) ?? null,
+                // A fee part's stand-in is no category: never a default (MTKR-312).
+                default_category_id:
+                  d.default_category_id && feeSlotOf(d.default_category_id) !== null
+                    ? null
+                    : (follow(d.default_category_id) ?? null),
               },
             }
           : {}),

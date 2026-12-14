@@ -910,6 +910,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
         derive,
         lastEditKey: d.lastEdit?.key ?? null,
         nameOf: (id) => shownTagName(d, id, ctx.tagsById) ?? id,
+        ...(d.standIns === undefined ? {} : { standIns: new Set(d.standIns.map((x) => x.id)) }),
       })
     : null
 
@@ -1182,10 +1183,13 @@ function descriptionOf(d: TransactionDraft): string | null {
   return d.description === '' ? null : d.description
 }
 
-/** The one category a new merchant takes as its default: none in a split of several. */
+/**
+ * The one category a new merchant takes as its default: none in a split of several, nor a part's
+ * stand-in (`PartStandIn`), which is no category (MTKR-312).
+ */
 function singleCategory(d: TransactionDraft, r: ResolvedDraft): ShortId | null {
-  if (!d.split) return r.category.value
-  return d.parts.length === 1 ? d.parts[0]!.categoryId : null
+  const one = !d.split ? r.category.value : d.parts.length === 1 ? d.parts[0]!.categoryId : null
+  return one !== null && (d.standIns ?? []).some((s) => s.id === one) ? null : one
 }
 
 /**

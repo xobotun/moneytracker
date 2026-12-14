@@ -127,13 +127,15 @@ export function addPart(d: TransactionDraft, categoryId: ShortId): TransactionDr
 
 /**
  * Down to one part the split ends, its category typed as the single one (§6.5); removing the
- * only part leaves an empty split.
+ * only part leaves an empty split. A part held under a stand-in (`PartStandIn`) has no category
+ * to type: left alone, it stays a part of the split (MTKR-312).
  */
 export function removePart(d: TransactionDraft, key: string): TransactionDraft {
   const parts = d.parts.filter((p) => p.key !== key)
   if (parts.length === d.parts.length) return d
   const [last] = parts
-  if (parts.length === 1 && last !== undefined) {
+  const standIn = last !== undefined && (d.standIns ?? []).some((s) => s.id === last.categoryId)
+  if (parts.length === 1 && last !== undefined && !standIn) {
     return { ...d, split: false, parts: [], category: { value: last.categoryId } }
   }
   return { ...d, parts }
@@ -157,6 +159,8 @@ export interface SplitInput {
   derive: boolean
   /** The part edited last (`lastEdit.key`), whose fix comes first. */
   lastEditKey: string | null
+  /** The parts held under a stand-in (`PartStandIn`): no fix puts what is left into them. */
+  standIns?: ReadonlySet<string>
   nameOf: (categoryId: ShortId) => string
 }
 
@@ -239,8 +243,9 @@ export function splitView(input: SplitInput): SplitView {
       difference,
       text: `Parts are ${magnitude(difference)} ${short ? 'short of' : 'over'} ${formatMoney(total)}`,
     })
-    const last = parts.find((p) => p.key === input.lastEditKey)
-    const order = last ? [last, ...parts.filter((p) => p !== last)] : parts
+    const fixable = parts.filter((p) => !(input.standIns?.has(p.categoryId) ?? false))
+    const last = fixable.find((p) => p.key === input.lastEditKey)
+    const order = last ? [last, ...fixable.filter((p) => p !== last)] : fixable
     order.forEach((part, n) => {
       const name = input.nameOf(part.categoryId)
       const amount = n === 0 ? `${magnitude(difference)} ` : ''

@@ -14,9 +14,9 @@ import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { FEE_STAND_IN } from '@/import/keptEdit'
 import { REOPENED_HINT } from '@/import/review'
 import type { KeptEdit } from '@/import/types'
-import { setTag } from '@/transactions/draft'
+import { createTag, setPriceCurrency, setTag, typeAmount } from '@/transactions/draft'
 import { mainSide } from '@/transactions/draftAmounts'
-import { addPart, removePart, typePartAmount } from '@/transactions/draftSplit'
+import { addPart, applyGapFix, removePart, typePartAmount } from '@/transactions/draftSplit'
 import { useTransactionDialog, type DialogTarget } from '../useTransactionDialog'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -90,6 +90,30 @@ const partsOfDraft = () =>
   dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.from?.value ?? p.amount.to?.value])
 const rowsNow = () => held.transactions!.listForImport([h.ids.revolut], '2000-01-01')
 const TAX_QUESTION = 'Which category does the fee on interest (tax withheld) go to?'
+
+/** A completed card payment on `day` of November 2026, its fee in Fee. */
+const pay = (text: string, day: number, amount: string, fee: string) =>
+  row({
+    Type: 'Card Payment',
+    Description: text,
+    'Started Date': `2026-11-${String(day).padStart(2, '0')} 12:00:00`,
+    'Completed Date': `2026-11-${String(day).padStart(2, '0')} 12:00:00`,
+    Amount: amount,
+    Fee: fee,
+  })
+/** The interest of the pocket `name` on `day` of November 2026, 0.01 tax withheld in Fee. */
+const pocket = (name: string, day: number, amount: string) =>
+  row({
+    Type: 'Interest',
+    Description: `Net interest paid to '${name}' for Nov ${day}, 2026`,
+    'Started Date': `2026-11-${String(day).padStart(2, '0')} 03:10:00`,
+    'Completed Date': `2026-11-${String(day).padStart(2, '0')} 03:10:00`,
+    Amount: amount,
+    Fee: '0.01',
+  })
+/** The row's parts as [category, account-side cents]. */
+const partsOf = (t: { categories: { category_id: string; amount__to: { value: number } }[] }) =>
+  t.categories.map((c) => [c.category_id, c.amount__to.value])
 
 describe('a fee part waiting on its question in the dialog', () => {
   it('STAGE-04.16 an interest line whose tax question is open opens with its tax part as a part of its own, with no category and the question named', async () => {
@@ -196,7 +220,135 @@ describe('a fee part waiting on its question in the dialog', () => {
   })
 })
 
+describe('a waiting part in a split', () => {
+  it('STAGE-04.16 removing the main part leaves the waiting part a part of its own, never the line\'s one category', async () => {
+    const [ref] = await dropAnswered(pay('Corner Shop', 5, '-23.00', '0.50'))
+    await openLine(ref!)
+    const main = dialog.draft.value!.parts.find((p) => p.categoryId !== FEE_STAND_IN.fee)!
+    dialog.change((x) => removePart(x, main.key))
+    const d = dialog.draft.value!
+    expect(d.split).toBe(true)
+    expect(d.parts.map((p) => p.categoryId)).toEqual([FEE_STAND_IN.fee])
+    expect(dialog.resolved.value!.category.value).toBeNull()
+    // The parts fall short of the total: nothing is kept, and no fix puts the rest into it.
+    await expect(dialog.keep()).rejects.toThrow(/Parts must add up/)
+    expect(dialog.resolved.value!.split!.fixes.map((f) => f.key)).not.toContain(FEE_STAND_IN.fee)
+    // A category added takes the rest; the fee part still waits.
+    dialog.change((x) => addPart(x, h.ids.groceries))
+    const fix = dialog.resolved.value!.split!.fixes.find((f) => f.key === h.ids.groceries)!
+    dialog.change((x) => applyGapFix(x, dialog.resolved.value!, fix))
+    const edit = await dialog.keep()
+    expect(edit.input.categories.map((c) => [c.category_id, c.amount__from.value])).toEqual([
+      [h.ids.groceries, 2300],
+    ])
+    expect(edit.waiting).toEqual([{ slot: 'fee', from: eur(50), to: eur(50) }])
+  })
+
+  it('STAGE-04.16 a waiting part is never a new merchant\'s default category', async () => {
+    const [ref, later] = await dropAnswered(
+      pay('Corner Shop', 5, '-23.00', '0.50'),
+      pay('Corner Shop', 6, '-11.00', '0.00'),
+    )
+    await openLine(ref!)
+    const side = mainSide(dialog.draft.value!.kind)
+    const main = dialog.draft.value!.parts.find((p) => p.categoryId !== FEE_STAND_IN.fee)!
+    dialog.change((x) => removePart(x, main.key))
+    dialog.change((x) => typePartAmount(x, FEE_STAND_IN.fee, side, eur(2350)))
+    dialog.change((x) => {
+      const made = createTag(x, 'merchant', 'Corner Shop')
+      return setTag(made.draft, 'merchant', made.id)
+    })
+    const edit = await dialog.keep()
+    const merchant = edit.newTags.find((t) => t.input.kind === 'merchant')!
+    expect(merchant.input.details?.default_category_id ?? null).toBeNull()
+    await h.store.keep(ref!, edit, NO_ALSO)
+    await h.store.answerPrompt({ kind: 'fee' }, h.ids.fees)
+    await h.store.saveNow(ref!, null, NO_ALSO)
+    await h.store.setTicked([later!], true)
+    await h.store.importSelected()
+    expect((await rowsNow()).length).toBe(2)
+  })
+
+  it('STAGE-08.17 a Charge line kept with only a note and a price typed in another currency takes the typed amounts for its fee part', async () => {
+    const [ref] = await dropAnswered(charge(5))
+    await openLine(ref!)
+    dialog.change((x) =>
+      typeAmount(
+        typeAmount(setPriceCurrency(x, 'USD'), 'to', moneyAmount(850, 2, 'USD')),
+        'from',
+        eur(799),
+      ),
+    )
+    dialog.change((x) => ({ ...x, description: 'a note' }))
+    await h.store.keep(ref!, await dialog.keep(), NO_ALSO)
+    expect(h.lineOf(ref!).missing).toEqual(['fee_category'])
+    await h.store.answerPrompt({ kind: 'fee' }, h.ids.fees)
+    await h.store.saveNow(ref!, null, NO_ALSO)
+    const [made] = await rowsNow()
+    expect(
+      made!.categories.map((c) => [c.category_id, c.amount__from, c.amount__to]),
+    ).toEqual([[h.ids.fees, eur(799), moneyAmount(850, 2, 'USD')]])
+  })
+})
+
 describe('an edit kept before the dialog showed fee parts', () => {
+  /**
+   * Two pockets of three interest lines each, the first of each kept as one Interest part of the
+   * net with no fee slots, as before MTKR-312: the others follow it (MATCH-14.12).
+   */
+  async function oldLeaders(): Promise<string[]> {
+    const refs = await dropAnswered(
+      pocket('Trip fund', 2, '0.31'),
+      pocket('Trip fund', 3, '0.41'),
+      pocket('Trip fund', 4, '0.51'),
+      pocket('Rainy fund', 2, '0.21'),
+      pocket('Rainy fund', 3, '0.26'),
+      pocket('Rainy fund', 4, '0.36'),
+    )
+    for (const i of [0, 3]) {
+      const input = h.store.draftInputOf(refs[i]!)!
+      const net = input.amount__to
+      const old: KeptEdit = {
+        input: {
+          ...input,
+          categories: [{ category_id: h.ids.interest, amount__from: net, amount__to: net }],
+        },
+        newTags: [],
+      }
+      await h.store.keep(refs[i]!, old, NO_ALSO)
+    }
+    return refs
+  }
+  const followed = (refs: string[]) => refs.map((r) => h.lineOf(r).guess?.category?.value ?? null)
+
+  for (const answered of ['before', 'after'] as const) {
+    it(`STAGE-08.18 MATCH-14.12 an old leader reopened keeps its main category; kept as shown (tax answered ${answered}), its followers keep it and import as Interest and Taxes`, async () => {
+      if (answered === 'before') await h.store.answerPrompt({ kind: 'tax' }, h.ids.taxes)
+      const refs = await oldLeaders()
+      await openLine(refs[0]!)
+      // Opened again: his Interest on the main part, beside the tax part.
+      expect(partsOfDraft()).toEqual([
+        [h.ids.interest, 31],
+        [answered === 'before' ? h.ids.taxes : FEE_STAND_IN.tax, -1],
+      ])
+      await h.store.keep(refs[0]!, await dialog.keep(), NO_ALSO)
+      if (answered === 'after') await h.store.answerPrompt({ kind: 'tax' }, h.ids.taxes)
+      const followers = [refs[1]!, refs[2]!, refs[4]!, refs[5]!]
+      expect(followed(followers)).toEqual(followers.map(() => h.ids.interest))
+      await h.store.importAllAsIs()
+      const written = await rowsNow()
+      // The reopened leader and the four followers; the other old leader still waits.
+      expect(written).toHaveLength(5)
+      for (const t of written) {
+        expect(partsOf(t)).toEqual([
+          [h.ids.interest, t.amount__to.value + 1],
+          [h.ids.taxes, -1],
+        ])
+      }
+      expect(h.lineOf(refs[3]!).missing).toContain('fee_part')
+    })
+  }
+
   it('STAGE-08.18 opens again with its fee part shown and the reason; kept again, it waits only on the question', async () => {
     const [ref] = await dropAnswered(interest(2, '0.31'))
     // The shape MTKR-312 found: one part of the net, kept with no fee slots.

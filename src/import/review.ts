@@ -858,7 +858,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * STAGE-08.17), or why the line must be opened again. An edit with no part at all (a note kept
    * alone) made no choice of a category: the plan's fee parts wait as planned, and what they leave
    * lacks a category, unless they do not fit the edit's currencies (`fee_fit`; `fee_part` for an
-   * edit kept before). Otherwise the edit's own waiting parts wait, and its other parts are
+   * edit kept before); a line that is all fee (a Charge) has its one fee part take the edit's
+   * amounts, whatever their currencies. Otherwise the edit's own waiting parts wait, and its other parts are
    * Pavel's, never changed. A fee part of the plan whose slot the dialog did not show
    * (`KeptEdit.fee_slots`; none for an edit kept before) must be among the edit's parts, in a
    * category of its own (not "To sort"), with its amounts, as an older edit kept it once its
@@ -876,6 +877,19 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const input = kept.input
     if (edit.input.categories.length === 0 && own.length === 0) {
       if (planned.fees.length === 0) return { waiting: [], reopen: null }
+      // A line that is all fee (a Charge): its one fee part takes the amounts the edit kept.
+      const plan = planned.input
+      const only = planned.fees.length === 1 ? planned.fees[0]! : null
+      if (
+        plan !== null &&
+        only !== null &&
+        sameMoney(plan.amount__from, only.from) &&
+        sameMoney(plan.amount__to, only.to)
+      )
+        return {
+          waiting: [{ slot: only.slot, from: input.amount__from, to: input.amount__to }],
+          reopen: null,
+        }
       const fits = planned.fees.every(
         (p) =>
           p.from.currency === input.amount__from.currency &&
@@ -921,6 +935,33 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
     return { parts, waiting: still }
   }
+  /** The fee's and the tax's categories as answered: never a main category of an edit. */
+  const feeAndTax = (): Set<string> =>
+    new Set([answers.fee, answers.tax].filter((x): x is ShortId => x !== null))
+  /**
+   * The plan's parts with its main part in `main`, at the plan's amounts (what its fee parts
+   * leave of its totals), beside its fee parts: answered ones in their answer, the rest waiting.
+   * Null for a plan with no transaction.
+   */
+  const withMainOf = (
+    planned: Planned,
+    main: ShortId,
+  ): { categories: CategoryPart[]; waiting: WaitingPart[] } | null => {
+    const plan = planned.input
+    if (plan === null) return null
+    const rest = (side: 'from' | 'to'): MoneyAmount => {
+      const total = side === 'from' ? plan.amount__from : plan.amount__to
+      const fees = planned.fees.map((p) => p[side])
+      return fees.length === 0 ? total : minus(total, sumMoney(fees, total.currency))
+    }
+    const part = { category_id: main, amount__from: rest('from'), amount__to: rest('to') }
+    const none = part.amount__from.value === 0 && part.amount__to.value === 0
+    const answered = answeredOf(planned.fees)
+    return {
+      categories: mergeParts([...(none ? [] : [part]), ...answered.parts]),
+      waiting: answered.waiting,
+    }
+  }
   /**
    * `revive`: the line's own deleted transaction comes back on its id. `pair`: two lines paired
    * into a move between Pavel's own accounts, whose category is the one he answered for such
@@ -953,8 +994,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       if (fees.reopen !== null) {
         // The edit's parts cannot be told from a choice that left the fee out (MTKR-312): the
         // line shows the plan's parts under the edit's other fields, and waits to be opened again.
-        input = { ...input, categories: planned.input?.categories ?? [] }
-        waiting = planned.waiting
+        // Its main category is never in doubt: the plan's main part takes it (STAGE-08.18).
+        const main = mainCategoryOf(choice.edit.input, feeAndTax(), anyToSort())
+        const mainId = main === null ? null : (f === undefined ? resolve : follow)(main)
+        const shaped = mainId === null ? null : withMainOf(planned, mainId)
+        input = { ...input, categories: shaped?.categories ?? planned.input?.categories ?? [] }
+        waiting = shaped?.waiting ?? planned.waiting
         missing = [...missingOf(input, waiting, stagedToSort()), fees.reopen]
       } else {
         // A fee part waiting on its question takes the answer once given (STAGE-08.17).
