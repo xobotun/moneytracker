@@ -595,6 +595,10 @@ Where they went: the task file, which the design owner wrote from them, and [its
 
 *Note, 2026-12-12:* the early-salary restart rule is settled and built: Pavel picked option A (stories-build decisions, PERIOD-13.5, 10 Dec 2026) and, for a late-entered salary, option C (11 Dec 2026); part 2 of the stories build, Task A2. The design's §6.4 now says so.
 
+*Note, 2026-12-14:* a refund into a "transfers into accounts" budget's account (step 1 plan call 74, MTKR-123). Asked on the batch calls page whether it should count nothing, as built (A), or give back what the spending took (B); **Pavel** picked B: "Yup, looks like making the expenses in the budget smaller is the right thing to do. Maybe we should also be able to split them? If that's hard to do, then not." Built as GAUGE-03.7 and 03.8 (design §4.2); what "split them" means is open in MTKR-305.
+
+*Note, 2026-12-14 (later the same day):* asked whether an income into such an account in a category not marked income should count back as a refund, switch or not (the savings income call), **Pavel** picked A, as built: "Err. All interest is to be explicitly marked as income – there's no distinction between interest, salary or money found on the street – the user may want to use a different category, but app-wise it's all income. Refunds are on categories that aren't marked as income categories." GAUGE-03.8 says so.
+
 ---
 
 ## Open questions (to settle in the design review)

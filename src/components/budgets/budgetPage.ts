@@ -52,6 +52,7 @@ export function whyOf(
   }
   switch (row.role) {
     case 'refund':
+    case 'refund_into':
       return { text: t.is_refund === true ? 'marked as a refund' : 'refund' }
     case 'refund_ignored':
       return { text: t.is_refund === true ? 'marked as a refund, not counted' : 'refund, not counted' }

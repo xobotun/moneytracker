@@ -62,6 +62,9 @@ function roleOf(
       }
       if (kind === 'expense') return fromInto ? { role: 'spent_from', sign: -1 } : null
       if (!toInto) return null
+      // A refund gives back what spending from the accounts took (MTKR-123); only
+      // earnings there are interest. `options.refunds` is a spending budget's.
+      if (!earnings && !withheldFromEarnings(t, p, ctx)) return { role: 'refund_into', sign: 1 }
       return options.interest
         ? { role: 'interest', sign: 1 }
         : { role: 'interest_ignored', sign: 0 }
@@ -69,6 +72,17 @@ function roleOf(
     case 'nothing':
       return null
   }
+}
+
+/**
+ * Whether part `p` of income `t` takes from what arrives (a negative part: the
+ * tax withheld from interest, MATCH-07.4) while a part that adds is earnings:
+ * it then goes with those earnings, never a refund of its own. Without the
+ * income's switch only; with it every part follows the switch.
+ */
+function withheldFromEarnings(t: Transaction, p: CategoryPart, ctx: AmountContext): boolean {
+  if (t.is_refund != null || p.amount__to.value >= 0) return false
+  return t.categories.some((q) => q.amount__to.value >= 0 && ctx.isIncomeCategory(q.category_id))
 }
 
 /** Roles whose account side is the paying leg (`amount__from`); the rest are on the receiving one. */

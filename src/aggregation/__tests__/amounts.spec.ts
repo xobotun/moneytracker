@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
+import type { Transaction } from '@/db/types'
 import { RateTable } from '@/money/rates'
 import { countingDate, countPart } from '../amounts'
 import {
@@ -203,6 +204,8 @@ describe('countPart', () => {
       countPart(tx({ account_id__from: id('savings') }), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
     ).toMatchObject({ role: 'spent_from', sign: -1, converted: -10 })
     expect(countPart(tx({}), 0, 'transfers_in', into, OPTIONS, EUR_CTX)).toBeNull()
+    // Interest is an income category (INCOME): earnings into the account is interest. Other income
+    // there is a refund since MTKR-123 (GAUGE-03.7, 03.8).
     expect(
       countPart(income('savings', 'Interest', 400), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
     ).toMatchObject({ role: 'interest_ignored', sign: 0, converted: 0 })
@@ -225,6 +228,113 @@ describe('countPart', () => {
     expect(
       countPart(transfer('card', 'savings', 500_00), 0, 'income', new Set(), OPTIONS, EUR_CTX),
     ).toBeNull()
+  })
+
+  it("GAUGE-03.7 a refund into a savings budget's account counts back what it returns, whatever the switches say", () => {
+    const into = new Set([id('savings')])
+    // Flights is not an income category, so this income is a refund.
+    const refund = income('savings', 'Flights', 50_00)
+    for (const options of [
+      OPTIONS,
+      { ...OPTIONS, interest: true },
+      // A spending budget's "ignore refunds" is not this budget's.
+      { ...OPTIONS, refunds: 'ignore' as const },
+    ]) {
+      expect(countPart(refund, 0, 'transfers_in', into, options, EUR_CTX)).toMatchObject({
+        role: 'refund_into',
+        sign: 1,
+        amount: moneyAmount(50_00, 2, 'EUR'),
+        converted: 50,
+      })
+    }
+    // A partial refund counts what it returns.
+    expect(
+      countPart(income('savings', 'Flights', 20_00), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
+    ).toMatchObject({ role: 'refund_into', sign: 1, converted: 20 })
+    // The amount that reached the account counts: 46.00 € for a 50.00 USD refund.
+    const usd = tx({
+      account_id__from: null,
+      account_id__to: id('savings'),
+      amount__from: moneyAmount(50_00, 2, 'USD'),
+      amount__to: moneyAmount(46_00, 2, 'EUR'),
+      categories: [part('Flights', 50_00, 'USD', 46_00, 'EUR')],
+    })
+    expect(
+      countPart(usd, 0, 'transfers_in', into, { ...OPTIONS, amount_side: 'account' }, GEL_CTX)!
+        .amount,
+    ).toEqual(moneyAmount(46_00, 2, 'EUR'))
+    // A refund into an account the budget does not name is not listed.
+    expect(
+      countPart(income('card', 'Flights', 50_00), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
+    ).toBeNull()
+  })
+
+  it("GAUGE-03.7 GAUGE-03.3 a tax withheld from interest into a savings budget's account counts with the interest, never as a refund", () => {
+    const into = new Set([id('savings')])
+    // An imported deposit interest line (MATCH-07.4): 0.23 € arrives, Interest +0.31 € and Taxes −0.08 €.
+    const interest = tx({
+      account_id__from: null,
+      account_id__to: id('savings'),
+      amount__from: moneyAmount(23, 2, 'EUR'),
+      amount__to: moneyAmount(23, 2, 'EUR'),
+      categories: [part('Interest', 31), part('Taxes', -8)],
+    })
+    const counted = (t: Transaction, options = OPTIONS) =>
+      [0, 1].map((i) => countPart(t, i, 'transfers_in', into, options, EUR_CTX)!)
+    const off = counted(interest)
+    expect(off.map((a) => a.role)).toEqual(['interest_ignored', 'interest_ignored'])
+    expect(off.reduce((sum, a) => sum + a.converted!, 0)).toBe(0)
+    const on = counted(interest, { ...OPTIONS, interest: true })
+    expect(on.map((a) => a.role)).toEqual(['interest', 'interest'])
+    expect(on.reduce((sum, a) => sum + a.converted!, 0)).toBeCloseTo(0.23, 10)
+    // A fee taken from a refund goes with the refund: 48.00 € of a 50.00 € refund arrive.
+    const refund = tx({
+      account_id__from: null,
+      account_id__to: id('savings'),
+      amount__from: moneyAmount(48_00, 2, 'EUR'),
+      amount__to: moneyAmount(48_00, 2, 'EUR'),
+      categories: [part('Flights', 50_00), part('Fees', -2_00)],
+    })
+    const back = counted(refund)
+    expect(back.map((a) => a.role)).toEqual(['refund_into', 'refund_into'])
+    expect(back.reduce((sum, a) => sum + a.converted!, 0)).toBe(48)
+  })
+
+  it("GAUGE-03.8 GAUGE-03.3 an income into a savings budget's account is interest only when it is earnings", () => {
+    const into = new Set([id('savings')])
+    const withInterest = { ...OPTIONS, interest: true }
+    const at = (t: Transaction, options = OPTIONS) =>
+      countPart(t, 0, 'transfers_in', into, options, EUR_CTX)
+    // In an income category: interest, counted only with the switch.
+    expect(at(income('savings', 'Interest', 400))).toMatchObject({
+      role: 'interest_ignored',
+      sign: 0,
+    })
+    expect(at(income('savings', 'Interest', 400), withInterest)).toMatchObject({
+      role: 'interest',
+      sign: 1,
+      converted: 4,
+    })
+    // The income's own switch wins over its category.
+    expect(at({ ...income('savings', 'Interest', 400), is_refund: true })).toMatchObject({
+      role: 'refund_into',
+      sign: 1,
+      converted: 4,
+    })
+    expect(at({ ...income('savings', 'Flights', 400), is_refund: false })).toMatchObject({
+      role: 'interest_ignored',
+      sign: 0,
+    })
+    // A split mixing a refund and interest counts part by part.
+    const mixed = {
+      ...income('savings', 'Flights', 54_00),
+      categories: [part('Flights', 50_00), part('Interest', 4_00)],
+    }
+    const roles = (t: Transaction) =>
+      [0, 1].map((i) => countPart(t, i, 'transfers_in', into, OPTIONS, EUR_CTX)?.role)
+    expect(roles(mixed)).toEqual(['refund_into', 'interest_ignored'])
+    expect(roles({ ...mixed, is_refund: true })).toEqual(['refund_into', 'refund_into'])
+    expect(roles({ ...mixed, is_refund: false })).toEqual(['interest_ignored', 'interest_ignored'])
   })
 
   it('picks the side in the budget currency, else the account side', () => {

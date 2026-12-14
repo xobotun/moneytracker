@@ -336,6 +336,44 @@ describe('the budget engine', () => {
     expect(shownOf(r, 'pay').spent.value).toBe(30)
   })
 
+  it("GAUGE-03.7 a refund into a savings budget's account counts back in the period it arrives", () => {
+    // Trip fund saves into Savings: 200 moved in on 5 Oct, a 50 flight paid from Savings on 10 Oct.
+    const intoSavings = { account_id__to: id('savings') }
+    const movedIn = spend('2026-10-05', 200, 'Transfers', intoSavings)
+    const flight = spend('2026-10-10', 50, 'Travel', { account_id__from: id('savings') })
+    const refund = (day: string, units: number) =>
+      spend(day, units, 'Travel', { account_id__from: null, ...intoSavings })
+    /** October's and November's (the shown period's) saved amounts. */
+    const tripFund = (refunds: Transaction[]) => {
+      const r = compute({
+        tags: [...TAGS, tag('Travel')],
+        budgets: [budget('trip')],
+        budgetVersions: [
+          version(
+            'trip',
+            '2026-10-01',
+            settings({
+              flow: 'transfers_in',
+              into_accounts: [id('savings')],
+              limit_kind: 'at_least',
+              limit: EUR(200),
+            }),
+          ),
+        ],
+        transactions: [movedIn, flight, ...refunds],
+      })
+      const october = view(r, 'trip').history.find((p) => p.period.start === '2026-10-01')!
+      return [october.spent.value, shownOf(r, 'trip').spent.value]
+    }
+    expect(tripFund([])).toEqual([150, 0])
+    // The whole flight refunded in October: back to 200.
+    expect(tripFund([refund('2026-10-20', 50)])).toEqual([200, 0])
+    // Refunded in November: November counts it, October stays 150; 200 over both.
+    expect(tripFund([refund('2026-11-03', 50)])).toEqual([150, 50])
+    // A partial refund of 20 in October.
+    expect(tripFund([refund('2026-10-20', 20)])).toEqual([170, 0])
+  })
+
   it('names in "also counted in" only the budgets that count an amount of the row', () => {
     // Ungrouped, every budget whose rule matches places the row: a spending budget over everything,
     // an income budget over salaries and one over everything.

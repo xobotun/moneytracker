@@ -164,7 +164,7 @@ export const OPTIONS: CountingOptions = {
 }
 
 /** The categories counted as income categories. */
-export const INCOME: ReadonlySet<string> = new Set(['Salary'])
+export const INCOME: ReadonlySet<string> = new Set(['Salary', 'Interest'])
 
 // 1 EUR = 3 GEL = 520 KZT, every day.
 const FIXED = RateTable.fromApplied([applied(D, 'EUR', 'GEL', 3), applied(D, 'EUR', 'KZT', 520)])

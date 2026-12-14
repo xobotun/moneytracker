@@ -43,9 +43,10 @@ export interface CountingOptions {
 
 /**
  * Why one amount is listed on a budget, and how it counts. `sign` is +1 when
- * it counts toward the limit (spending in a spending budget), −1 when it takes
- * from it (a refund), 0 when it is listed but not counted (earnings in a
- * spending budget, a refund with refunds ignored).
+ * it counts toward the limit (spending in a spending budget, a refund into a
+ * savings budget's account), −1 when it takes from it (a refund in a spending
+ * budget), 0 when it is listed but not counted (earnings in a spending budget,
+ * a refund with refunds ignored).
  */
 export type AmountRole =
   | 'expense' // spending: money from an account to the world
@@ -57,7 +58,8 @@ export type AmountRole =
   | 'transfer_in' // transfers_in: from another account into one of the accounts
   | 'transfer_out' // transfers_in: from one of the accounts to another account
   | 'spent_from' // transfers_in: spending straight from one of the accounts
-  | 'interest' // transfers_in: income straight into one of the accounts, with `interest` on
+  | 'refund_into' // transfers_in: a refund (income that is not earnings) into one of the accounts; adds back
+  | 'interest' // transfers_in: earnings straight into one of the accounts, with `interest` on
   | 'interest_ignored' // transfers_in: the same with `interest` off
 
 /** One amount a rule counts: a split part (a transaction forced in counts every part, §4.7). */
