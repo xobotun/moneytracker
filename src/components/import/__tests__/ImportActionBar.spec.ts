@@ -468,7 +468,7 @@ describe('ImportActionBar', () => {
     expect(outlined(buttonNamed('Import selected', bar()))).toBe(false)
   })
 
-  it('Import is blocked while a needed question is unanswered, naming it', async () => {
+  it('STAGE-08.17 Import is blocked while a needed question is unanswered, naming it', async () => {
     // The fee category is not answered, and a ticked line has a fee.
     const rule = h.store.rules.find((r) => r.pattern.type === 'fee')!
     h.tick()
@@ -495,7 +495,8 @@ describe('ImportActionBar', () => {
     await h.store.setTicked([`${file.id}:0`], true)
     await settle()
     expect(importSelected().disabled).toBe(true)
-    expect(importAll().disabled).toBe(true)
+    // Import all as is no longer takes the fee line (STAGE-08.17): it goes on with the Bakery line.
+    expect(importAll().disabled).toBe(false)
     expect(bar().textContent).toContain('Answer the fee question first')
     expect(importSelected().closest('[title]')!.getAttribute('title')).toBe(
       'Answer the fee question first',

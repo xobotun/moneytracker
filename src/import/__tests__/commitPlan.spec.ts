@@ -1976,7 +1976,7 @@ describe('planCommit: fix round 1', () => {
     }
   })
 
-  it('a fee in a To sort staged before a merge is still recorded as the line’s fee part', () => {
+  it('STAGE-08.17 a fee waiting on its question is not written into a staged To sort either', () => {
     // An earlier commit made the staged "To sort"; it was merged into "Unsorted" since.
     const STAGED = asShortId('stagedToSort')
     const UNSORTED = asShortId('catUnsorted1')
@@ -1996,15 +1996,8 @@ describe('planCommit: fix round 1', () => {
       answers: NO_FEE_CATEGORY,
       rules: [textRule('1', 'Corner Shop', GROCERIES)],
     })
-    const unit = only(units)
-    expect(unit.writes[0]).toMatchObject({
-      input: {
-        categories: [{ category_id: GROCERIES }, { category_id: UNSORTED, amount__from: eur(15) }],
-      },
-    })
-    expect(unit.records[0]!.written).toMatchObject({
-      fee_part: { category_id: UNSORTED, amount__from: eur(15) },
-    })
+    // The line waits for the fee category: nothing is written, not even with the staged To sort.
+    expect(units).toEqual([])
   })
 })
 

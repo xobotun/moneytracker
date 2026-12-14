@@ -474,6 +474,10 @@ const MISSING_WORDS: Record<Missing, string> = {
 }
 function notYet(line: ReviewLine): string {
   if (line.locked || line.proposal === null) return 'pick one of its choices first.'
+  // A part waiting on a first-time question is never saved without its category (MTKR-312).
+  if (line.missing.includes('tax_category'))
+    return `answer which category ${INTEREST_FEE} goes to first.`
+  if (line.missing.includes('fee_category')) return 'answer which category fees go to first.'
   return `it still lacks ${line.missing.map((m) => MISSING_WORDS[m]).join(' and ')}.`
 }
 

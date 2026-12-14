@@ -14,7 +14,7 @@
 // and "Import all as is" (`allAsIsRefs`) takes a line as complete by `missing.length === 0`.
 
 import { wallOf } from '../db/LocalMoment'
-import { sumMoney, type MoneyAmount } from '../db/MoneyAmount'
+import { moneyAmount, sumMoney, type MoneyAmount } from '../db/MoneyAmount'
 import { sameNumber } from '../db/repositories/transactionRules'
 import type { ShortId } from '../db/shortId'
 import { nameBasedId, type UUID } from '../db/uuid'
@@ -285,16 +285,23 @@ export function toSortIdsOf(
 // ---------- what Import selected and Import all as is take ----------
 
 /**
- * A line Import can write: something to do, not locked, and nothing missing but categories, which
- * "To sort" fills on a new transaction. On a row that exists, "To sort" never stands in for the
- * fee: a missing fee category blocks it until it is answered. A line missing its rate, an account
- * or a cash account never is (the commit, `planCommit`, asks the same).
+ * A line Import can write: something to do, not locked, and nothing missing but a category, which
+ * "To sort" fills on a new transaction. "To sort" never stands in for the fee or the interest fee
+ * (`WAITS_FOR_ANSWER`): a line whose part waits on that question is not taken until it is
+ * answered. A line missing its rate, an account or a cash account never is (the commit,
+ * `planCommit`, asks the same).
  */
 export function importable(l: ReviewLine): boolean {
   if (l.proposal === null || l.locked) return false
-  const creates = l.proposal.action === 'create' || l.proposal.action === 'revive'
-  return l.missing.every((m) => CATEGORY_MISSING.has(m) && (creates || m !== 'fee_category'))
+  return l.missing.every((m) => CATEGORY_MISSING.has(m) && !WAITS_FOR_ANSWER.has(m))
 }
+
+/**
+ * What a part's category waits on a one-time question for: the fee's and the interest fee's. Such
+ * a part is never dropped and never put into "To sort": the line is refused until the question is
+ * answered (MTKR-312, STAGE-08.17).
+ */
+export const WAITS_FOR_ANSWER: ReadonlySet<Missing> = new Set(['fee_category', 'tax_category'])
 
 /**
  * "Import all as is" (design §9.5): every row of New, Transfer pairs, Completes and Adds to your
@@ -830,7 +837,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const kept = applyEdit(planned.input, choice.edit.input, f === undefined ? resolve : follow)
       input = kept.input
       waiting = kept.waiting
+      // An edit answers no first-time question: the plan's part waiting on the fee or interest-fee
+      // question stays waiting, and once it is answered the part joins the edit (MTKR-312).
+      input = withAnsweredFeeParts(input, planned.input, [answers.fee, answers.tax])
       missing = missingOf(input, waiting, stagedToSort())
+      for (const m of planned.missing)
+        if (WAITS_FOR_ANSWER.has(m) && !missing.includes(m)) missing.push(m)
     } else if (
       input !== null &&
       choice?.create_merchant &&
@@ -3359,6 +3371,51 @@ function applyEdit(
     },
     waiting,
   }
+}
+
+const minus = (a: MoneyAmount, b: MoneyAmount): MoneyAmount =>
+  sumMoney([a, moneyAmount(-b.value, b.scale, b.currency)], a.currency)
+
+/**
+ * A kept edit that lacks the part the plan puts into an answered fee or interest-fee category
+ * (the dialog showed none while the question was open): the part is added, its amounts taken off
+ * the edit's largest part, so the total stays what it was.
+ */
+function withAnsweredFeeParts(
+  edit: TransactionCreateInput,
+  planned: TransactionCreateInput | null,
+  answered: readonly (ShortId | null)[],
+): TransactionCreateInput {
+  if (planned === null || edit.categories.length === 0) return edit
+  let parts = edit.categories
+  for (const id of answered) {
+    if (id === null || parts.some((p) => p.category_id === id)) continue
+    const fee = planned.categories.find((p) => p.category_id === id)
+    if (fee === undefined) continue
+    let at = 0
+    parts.forEach((p, i) => {
+      if (Math.abs(p.amount__from.value) > Math.abs(parts[at]!.amount__from.value)) at = i
+    })
+    const big = parts[at]!
+    if (
+      big.amount__from.currency !== fee.amount__from.currency ||
+      big.amount__to.currency !== fee.amount__to.currency
+    )
+      continue
+    parts = [
+      ...parts.map((p, i) =>
+        i === at
+          ? {
+              ...p,
+              amount__from: minus(p.amount__from, fee.amount__from),
+              amount__to: minus(p.amount__to, fee.amount__to),
+            }
+          : p,
+      ),
+      fee,
+    ]
+  }
+  return parts === edit.categories ? edit : { ...edit, categories: parts }
 }
 
 function sameSum(parts: readonly MoneyAmount[], total: MoneyAmount): boolean {
