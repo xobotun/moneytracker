@@ -204,6 +204,8 @@ describe('countPart', () => {
       countPart(tx({ account_id__from: id('savings') }), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
     ).toMatchObject({ role: 'spent_from', sign: -1, converted: -10 })
     expect(countPart(tx({}), 0, 'transfers_in', into, OPTIONS, EUR_CTX)).toBeNull()
+    // Interest is an income category (INCOME): earnings into the account is interest. Other income
+    // there is a refund since MTKR-123 (GAUGE-03.7, 03.8).
     expect(
       countPart(income('savings', 'Interest', 400), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
     ).toMatchObject({ role: 'interest_ignored', sign: 0, converted: 0 })
@@ -265,6 +267,37 @@ describe('countPart', () => {
     expect(
       countPart(income('card', 'Flights', 50_00), 0, 'transfers_in', into, OPTIONS, EUR_CTX),
     ).toBeNull()
+  })
+
+  it("GAUGE-03.7 GAUGE-03.3 a tax withheld from interest into a savings budget's account counts with the interest, never as a refund", () => {
+    const into = new Set([id('savings')])
+    // An imported deposit interest line (MATCH-07.4): 0.23 € arrives, Interest +0.31 € and Taxes −0.08 €.
+    const interest = tx({
+      account_id__from: null,
+      account_id__to: id('savings'),
+      amount__from: moneyAmount(23, 2, 'EUR'),
+      amount__to: moneyAmount(23, 2, 'EUR'),
+      categories: [part('Interest', 31), part('Taxes', -8)],
+    })
+    const counted = (t: Transaction, options = OPTIONS) =>
+      [0, 1].map((i) => countPart(t, i, 'transfers_in', into, options, EUR_CTX)!)
+    const off = counted(interest)
+    expect(off.map((a) => a.role)).toEqual(['interest_ignored', 'interest_ignored'])
+    expect(off.reduce((sum, a) => sum + a.converted!, 0)).toBe(0)
+    const on = counted(interest, { ...OPTIONS, interest: true })
+    expect(on.map((a) => a.role)).toEqual(['interest', 'interest'])
+    expect(on.reduce((sum, a) => sum + a.converted!, 0)).toBeCloseTo(0.23, 10)
+    // A fee taken from a refund goes with the refund: 48.00 € of a 50.00 € refund arrive.
+    const refund = tx({
+      account_id__from: null,
+      account_id__to: id('savings'),
+      amount__from: moneyAmount(48_00, 2, 'EUR'),
+      amount__to: moneyAmount(48_00, 2, 'EUR'),
+      categories: [part('Flights', 50_00), part('Fees', -2_00)],
+    })
+    const back = counted(refund)
+    expect(back.map((a) => a.role)).toEqual(['refund_into', 'refund_into'])
+    expect(back.reduce((sum, a) => sum + a.converted!, 0)).toBe(48)
   })
 
   it("GAUGE-03.8 GAUGE-03.3 an income into a savings budget's account is interest only when it is earnings", () => {
