@@ -16,7 +16,7 @@ export interface SwitchOptions {
 }
 
 /**
- * Reload's switch to the new version (APP-05.4, MTKR-301): the page reloads once, never again.
+ * Reload's switch to the new version (APP-05.7, MTKR-301): the page reloads once, never again.
  * - No worker waits any more: the page reloads at once. On a page no worker controls (the first
  *   visit, or a hard reload with Ctrl+F5) the new worker activates by itself once no page uses the
  *   old one, and a plain reload opens the page under it.
@@ -72,4 +72,42 @@ export function switchToNewVersion(options: SwitchOptions): () => void {
   container?.addEventListener('controllerchange', onControllerChange)
   void skipWaiting()
   return stop
+}
+
+export interface KeepOptions {
+  /** `navigator.serviceWorker`; undefined where the browser has none. */
+  container: Pick<ServiceWorkerContainer, 'addEventListener' | 'removeEventListener'> | undefined
+  /** Whether a form holds unsaved changes (`hasUnsavedWork`). */
+  hasUnsavedWork: () => boolean
+  /** Whether this page's own Reload started the switch. */
+  switching: () => boolean
+  /** The page was kept: the notice is to show, whatever Later did. */
+  onKept: () => void
+}
+
+/**
+ * Another tab's Reload (APP-05.8, MTKR-309). One tab's Reload makes the new worker take over every
+ * page the old one controlled, and each such page hears `controllerchange`. vite-plugin-pwa then
+ * reloads it, whichever tab pressed Reload: in 'prompt' mode `useRegisterSW` adds a `controlling`
+ * listener to workbox-window that calls `window.location.reload()` when `event.isUpdate`
+ * (vite-plugin-pwa 1.2.0, client/build/register.ts), and no option turns it off. This listener
+ * is a capturing one, so it runs before workbox-window's, whenever either was added. While a form
+ * holds unsaved changes and the page did not press Reload itself, it stops the event there: the
+ * plugin never hears it and the page stays, form and text included; `onKept` shows the notice,
+ * and the page reloads on its own Reload only, behind the same guard. With nothing unsaved, the
+ * plugin reloads the page as before (the call, MTKR-309: the page should not stay on the old
+ * version under the new worker, which has dropped the old files: opening a page the old version
+ * had not loaded yet fails). A kept page has that problem until its Reload. Returns what removes
+ * the listener.
+ */
+export function keepUnsavedWorkOnTakeOver(options: KeepOptions): () => void {
+  const { container, hasUnsavedWork, switching, onKept } = options
+  function onControllerChange(event: Event): void {
+    if (switching() || !hasUnsavedWork()) return
+    event.stopImmediatePropagation()
+    onKept()
+  }
+  container?.addEventListener('controllerchange', onControllerChange, { capture: true })
+  return () =>
+    container?.removeEventListener('controllerchange', onControllerChange, { capture: true })
 }
