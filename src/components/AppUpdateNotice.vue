@@ -13,7 +13,8 @@ import { keepUnsavedWorkOnTakeOver, switchToNewVersion } from '@/pwa/switchVersi
  * and reloads the page once, also on a page no worker controls (MTKR-301, `switchToNewVersion`).
  * Not while a form holds unsaved changes: the notice says to save or close it first. Another tab's
  * Reload reloads this page too, unless a form here holds unsaved changes: then the page stays and
- * the notice shows, even after Later (MTKR-309, `keepUnsavedWorkOnTakeOver`). Later hides the
+ * the notice shows, even after Later, until the form is saved or closed, and then it reloads by
+ * itself (MTKR-309, `keepUnsavedWorkOnTakeOver`). Later hides the
  * notice for this page load only. The page looks for a version when it is shown again and hourly;
  * the dev server has no service worker, so nothing shows there.
  */

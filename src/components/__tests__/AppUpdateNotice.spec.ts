@@ -33,6 +33,7 @@ function reloadLikeThePlugin(): void {
 
 import AppUpdateNotice from '../AppUpdateNotice.vue'
 import { useDiscardGuard } from '../useDiscardGuard'
+import { HELD_CHECK_EVERY_MS } from '@/pwa/switchVersion'
 
 let wrapper: VueWrapper | null = null
 beforeEach(() => {
@@ -66,14 +67,14 @@ describe('AppUpdateNotice', () => {
     expect(updateServiceWorker).not.toHaveBeenCalled()
   })
 
-  it('APP-05.7Reload takes the new version over and reloads, only when tapped', async () => {
+  it('APP-05.7 Reload takes the new version over and reloads, only when tapped', async () => {
     needRefresh.value = true
     const w = mountNotice()
     await button(w, 'Reload').trigger('click')
     expect(updateServiceWorker).toHaveBeenCalledWith(true)
   })
 
-  it('APP-05.7Reload changes nothing while an open form holds unsaved changes', async () => {
+  it('APP-05.7 Reload changes nothing while an open form holds unsaved changes', async () => {
     needRefresh.value = true
     const form = document.createElement('div')
     form.setAttribute('role', 'dialog')
@@ -157,7 +158,7 @@ describe('AppUpdateNotice: Reload with and without a controlling service worker'
     return { w, registration }
   }
 
-  it('APP-05.7on a page no worker controls, Reload tells the waiting worker to take over and reloads once it is active', async () => {
+  it('APP-05.7 on a page no worker controls, Reload tells the waiting worker to take over and reloads once it is active', async () => {
     const worker = new FakeWorker('installed')
     const { w, registration } = noticeWith(worker)
 
@@ -175,7 +176,7 @@ describe('AppUpdateNotice: Reload with and without a controlling service worker'
     expect(reloadPage).toHaveBeenCalledTimes(1)
   })
 
-  it('APP-05.7on a page no worker controls, Reload reloads after about a second when the worker never reports back, once however often it is pressed', async () => {
+  it('APP-05.7 on a page no worker controls, Reload reloads after about a second when the worker never reports back, once however often it is pressed', async () => {
     const { w } = noticeWith(new FakeWorker('installed'))
 
     await button(w, 'Reload').trigger('click')
@@ -190,7 +191,7 @@ describe('AppUpdateNotice: Reload with and without a controlling service worker'
     expect(reloadPage).toHaveBeenCalledTimes(1)
   })
 
-  it('APP-05.7on a page no worker controls, once the new worker took over by itself, Reload reloads at once', async () => {
+  it('APP-05.7 on a page no worker controls, once the new worker took over by itself, Reload reloads at once', async () => {
     const { w } = noticeWith(null)
 
     await button(w, 'Reload').trigger('click')
@@ -199,7 +200,7 @@ describe('AppUpdateNotice: Reload with and without a controlling service worker'
     expect(reloadPage).toHaveBeenCalledTimes(1)
   })
 
-  it('APP-05.7on a page no worker controls, Reload still waits for an open form with unsaved changes', async () => {
+  it('APP-05.7 on a page no worker controls, Reload still waits for an open form with unsaved changes', async () => {
     const form = document.createElement('div')
     form.setAttribute('role', 'dialog')
     document.body.append(form)
@@ -219,7 +220,7 @@ describe('AppUpdateNotice: Reload with and without a controlling service worker'
     scope.stop()
   })
 
-  it('APP-05.7on a page a worker controls, Reload leaves the reload to the worker taking over', async () => {
+  it('APP-05.7 on a page a worker controls, Reload leaves the reload to the worker taking over', async () => {
     container.controller = {}
     const worker = new FakeWorker('installed')
     const { w } = noticeWith(worker)
@@ -232,7 +233,7 @@ describe('AppUpdateNotice: Reload with and without a controlling service worker'
     expect(reloadPage).not.toHaveBeenCalled()
   })
 
-  it('APP-05.7on a page a worker controls, Reload reloads after about a second when the new worker never takes over', async () => {
+  it('APP-05.7 on a page a worker controls, Reload reloads after about a second when the new worker never takes over', async () => {
     container.controller = {}
     const { w } = noticeWith(new FakeWorker('installed'))
 
@@ -322,7 +323,7 @@ describe("AppUpdateNotice: another tab's Reload", () => {
     form.stop()
   })
 
-  it('APP-05.8 that tab reloads only on its own Reload, and still not while the form holds unsaved changes', async () => {
+  it('APP-05.8 Reload in that tab still waits while the form holds unsaved changes, then reloads once', async () => {
     const form = formWithTypedText()
     const w = thisTab()
     otherTabReloads()
@@ -332,9 +333,41 @@ describe("AppUpdateNotice: another tab's Reload", () => {
     expect(reloadPage).not.toHaveBeenCalled()
     expect(w.text()).toContain('Save or close the open form first.')
 
-    // Saved or closed: nothing is left to lose, and Reload opens the new version at once.
+    // Saved, and Reload pressed before the page saw it: one reload, not two.
     form.state.changed = false
     await button(w, 'Reload').trigger('click')
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(60_000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    form.stop()
+  })
+
+  it('APP-05.8 a held tab whose form is closed reloads once, by itself', async () => {
+    const form = formWithTypedText()
+    thisTab()
+    otherTabReloads()
+    vi.advanceTimersByTime(60_000)
+    expect(reloadPage).not.toHaveBeenCalled()
+
+    // Closed (or discarded): the dialog leaves the page and its guard goes.
+    form.stop()
+    form.field.closest('[role=dialog]')!.remove()
+    vi.advanceTimersByTime(HELD_CHECK_EVERY_MS)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(60_000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('APP-05.8 a held tab whose form is saved reloads once, by itself', async () => {
+    const form = formWithTypedText()
+    thisTab()
+    otherTabReloads()
+    vi.advanceTimersByTime(60_000)
+    expect(reloadPage).not.toHaveBeenCalled()
+
+    // Saved: the form has nothing unsaved any more, while it is still on its way out.
+    form.state.changed = false
+    vi.advanceTimersByTime(HELD_CHECK_EVERY_MS)
     expect(reloadPage).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(60_000)
     expect(reloadPage).toHaveBeenCalledTimes(1)

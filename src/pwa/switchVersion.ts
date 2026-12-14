@@ -83,7 +83,12 @@ export interface KeepOptions {
   switching: () => boolean
   /** The page was kept: the notice is to show, whatever Later did. */
   onKept: () => void
+  reload?: () => void
+  everyMs?: number
 }
+
+/** How often a page kept for its unsaved work looks whether that work is saved or closed. */
+export const HELD_CHECK_EVERY_MS = 500
 
 /**
  * Another tab's Reload (APP-05.8, MTKR-309). One tab's Reload makes the new worker take over every
@@ -93,21 +98,44 @@ export interface KeepOptions {
  * (vite-plugin-pwa 1.2.0, client/build/register.ts), and no option turns it off. This listener
  * is a capturing one, so it runs before workbox-window's, whenever either was added. While a form
  * holds unsaved changes and the page did not press Reload itself, it stops the event there: the
- * plugin never hears it and the page stays, form and text included; `onKept` shows the notice,
- * and the page reloads on its own Reload only, behind the same guard. With nothing unsaved, the
- * plugin reloads the page as before (the call, MTKR-309: the page should not stay on the old
- * version under the new worker, which has dropped the old files: opening a page the old version
- * had not loaded yet fails). A kept page has that problem until its Reload. Returns what removes
- * the listener.
+ * plugin never hears it and the page stays, form and text included, and `onKept` shows the
+ * notice. The page then reloads by itself once nothing is unsaved any more (`hasUnsavedWork`
+ * turns false, looked at every `everyMs`: a Save closes its form only once the row is written),
+ * or on its own Reload, behind the same guard, whichever comes first. With nothing unsaved, the
+ * plugin reloads the page at once, as before. The call (MTKR-309): no page stays on the old
+ * version under the new worker, which has dropped the old files, so the old version can no
+ * longer open a page it had not loaded yet. Returns what removes the listener and the checks.
  */
 export function keepUnsavedWorkOnTakeOver(options: KeepOptions): () => void {
-  const { container, hasUnsavedWork, switching, onKept } = options
+  const {
+    container,
+    hasUnsavedWork,
+    switching,
+    onKept,
+    reload = () => location.reload(),
+    everyMs = HELD_CHECK_EVERY_MS,
+  } = options
+  let timer: ReturnType<typeof setInterval> | undefined
+  function stopChecks(): void {
+    clearInterval(timer)
+    timer = undefined
+  }
+  function check(): void {
+    // The page's own Reload, pressed once nothing was unsaved, reloads it.
+    if (switching()) return stopChecks()
+    if (hasUnsavedWork()) return
+    stopChecks()
+    reload()
+  }
   function onControllerChange(event: Event): void {
     if (switching() || !hasUnsavedWork()) return
     event.stopImmediatePropagation()
     onKept()
+    timer ??= setInterval(check, everyMs)
   }
   container?.addEventListener('controllerchange', onControllerChange, { capture: true })
-  return () =>
+  return () => {
+    stopChecks()
     container?.removeEventListener('controllerchange', onControllerChange, { capture: true })
+  }
 }
