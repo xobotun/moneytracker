@@ -16,7 +16,7 @@ import {
 import { getTagDetailsRepository } from '@/db/init'
 import { momentAt, type LocalMoment } from '@/db/LocalMoment'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
-import type { KeptEdit } from '@/import/types'
+import type { FeePart, FeeSlot, KeptEdit } from '@/import/types'
 import type { MadeOn } from '@/stores/importReview'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind, Transaction } from '@/db/types'
@@ -106,6 +106,19 @@ export interface ImportDialogLine {
    * among `stagedTags`, which is never an answer.
    */
   standIn?: ShortId | null
+  /**
+   * The parts among `input.categories` that wait on a first-time question (the fee's, the
+   * interest fee's: MTKR-312, STAGE-08.17), each under its stand-in id: the fee slot it waits for,
+   * the words it is named by and its hint, which names the question. The dialog shows each as a
+   * part with no category; Keep for import keeps it as waiting (`KeptEdit.waiting`) unless the user
+   * gives it a category of his own. Absent: none.
+   */
+  waiting?: { id: ShortId; slot: FeeSlot; name: string; hint: string }[]
+  /**
+   * The line's fee slots the dialog shows as parts of their own (the import store's `feeSlotsOf`):
+   * Keep for import records them (`KeptEdit.fee_slots`). Absent: none.
+   */
+  feeSlots?: FeeSlot[]
   hints: ImportHints
   raw: string
   /** The staged PDF and the band of its page the bank's line sits in; null when no line has one. */
@@ -389,6 +402,7 @@ export function useTransactionDialog(
         // name made with it; nothing derives, no position is asked for, no journey offered.
         const standIn = toSortStandIn(next.line)
         const base = draftFromInput(next.line.input)
+        const waiting = next.line.waiting ?? []
         first = {
           ...base,
           // The review's "To sort" stand-in is no answer: the line opens with no category.
@@ -397,6 +411,10 @@ export function useTransactionDialog(
             ...next.line.newTags.map((t) => ({ id: t.id, kind: t.input.kind, name: t.input.name })),
             ...next.line.stagedTags,
           ],
+          // A fee part waiting on its question is a part of its own, named by its stand-in.
+          ...(waiting.length > 0
+            ? { standIns: waiting.map(({ id, name, hint }) => ({ id, name, hint })) }
+            : {}),
         }
       } else if (next.mode === 'edit') {
         const row = await transactions.find(next.id)
@@ -702,7 +720,7 @@ export function useTransactionDialog(
         (t) => !namedOnly.has(t.id) && !line.stagedTags.some((s) => s.id === t.id),
       ),
     })
-    if (d.split || r.category.value !== null) return own(toKeptEdit(d, r, line.input))
+    if (d.split || r.category.value !== null) return own(waits(toKeptEdit(d, r, line.input), line))
     // No category: the edit carries none, and the review keeps the line waiting for one.
     const placeholder = 'no-category' as ShortId
     const filled = { ...d, category: { value: placeholder } }
@@ -716,7 +734,27 @@ export function useTransactionDialog(
           }
         : t,
     )
-    return own({ input: { ...made.input, categories: [] }, newTags })
+    return own(waits({ input: { ...made.input, categories: [] }, newTags }, line))
+  }
+
+  /**
+   * The edit with each part held under a waiting stand-in kept as waiting on its question, not as
+   * a category, and the fee slots the dialog showed (MTKR-312, STAGE-08.17).
+   */
+  function waits(made: KeptEdit, line: ImportDialogLine): KeptEdit {
+    const slotOf = new Map<string, FeeSlot>((line.waiting ?? []).map((w) => [w.id, w.slot]))
+    const waiting: FeePart[] = []
+    for (const c of made.input.categories) {
+      const slot = slotOf.get(c.category_id)
+      if (slot !== undefined) waiting.push({ slot, from: c.amount__from, to: c.amount__to })
+    }
+    const categories = made.input.categories.filter((c) => !slotOf.has(c.category_id))
+    return {
+      ...made,
+      input: { ...made.input, categories },
+      ...(waiting.length > 0 ? { waiting } : {}),
+      fee_slots: [...(line.feeSlots ?? [])],
+    }
   }
 
   /** Tags the import staged, adopted into the draft by name only (a merchant another line's tick made). */
@@ -772,10 +810,14 @@ export function toSortIdOf(line: ImportDialogLine): ShortId | null {
   )
 }
 
-/** The line's one category, when it is the "To sort" stand-in. */
+/**
+ * The line's one category, when it is a stand-in: the review's "To sort", or a fee part waiting on
+ * its question (`ImportDialogLine.waiting`). Neither is an answer: the line opens with no category.
+ */
 function toSortStandIn(line: ImportDialogLine): ShortId | null {
   const only = line.input.categories.length === 1 ? line.input.categories[0]!.category_id : null
-  return only !== null && only === toSortIdOf(line) ? only : null
+  if (only === null) return null
+  return only === toSortIdOf(line) || (line.waiting ?? []).some((w) => w.id === only) ? only : null
 }
 
 /** The far side of a transfer between currencies the line left at 0 for Pavel to type (`rate` missing). */

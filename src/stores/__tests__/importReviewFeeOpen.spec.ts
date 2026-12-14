@@ -1,24 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
+import { moneyAmount } from '@/db/MoneyAmount'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { HOME_ZONE } from '@/db/SyncedSettingKey'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { ShortId } from '@/db/shortId'
+import type { Transaction } from '@/db/types'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { closeWorld, newWorld, type World } from '@/import/__tests__/commitWorld'
 import {
   BERLIN,
+  FEES,
+  GROCERIES,
+  HOUSEHOLD,
   INTEREST,
   REVOLUT,
   TAXES,
 } from '@/import/__tests__/reviewFixtures'
-import type { KeptEdit, ReviewLine } from '@/import/types'
+import { FEE_STAND_IN } from '@/import/keptEdit'
+import type { FeeSlot, KeptEdit, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '../accounts'
 import { useImportStore } from '../importReview'
 import { useTagsStore } from '../tags'
@@ -26,10 +33,11 @@ import { useTransactionsStore } from '../transactions'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
-// A choice kept on one staged line is guessed for the other lines of the review with the same
-// bank text (MATCH-14.12 to MATCH-14.16): worked out by the review, never written to the other
-// lines. The import store over a migrated in-memory database and an in-memory staging database,
-// behind `@/db/init`. Every statement line is made up.
+// A fee or interest-fee part waiting on its first-time question (STAGE-08.17, MTKR-312): a part of
+// its own, never saved without it nor in "To sort", filled with the answer once given, while a part
+// the user gave a category of his own is his. Edits kept before the dialog showed such parts wait
+// to be opened again (STAGE-08.18). The import store over a migrated in-memory database and an
+// in-memory staging database, behind `@/db/init`. Every statement line is made up.
 
 const CURRENT = 'revolut-csv|Current|EUR|'
 const NO_ALSO = { always: false }
@@ -81,23 +89,23 @@ async function dropAnswered(name: string, ...rows: string[]) {
   await store.addFiles([fileOf(name, csv(...rows))])
   const file = store.files.find((f) => f.name === name)!
   await store.answerPart(file.id, CURRENT, { account_id: REVOLUT })
-  const refs = rows.map((_, i) => `${file.id}:${i}`)
-  return refs
+  return rows.map((_, i) => `${file.id}:${i}`)
 }
 
 const two = (n: number) => String(n).padStart(2, '0')
 
-/** A completed card payment at the Berlin wall clock `started` (booked the same day). */
-const pay = (text: string, started: string, amount: string, type = 'Card Payment') =>
+/** A completed payment at the Berlin wall clock `started` (booked the same day), its fee in Fee. */
+const pay = (text: string, started: string, amount: string, fee = '0.00', type = 'Card Payment') =>
   row({
     Type: type,
     Description: text,
     'Started Date': started,
     'Completed Date': started,
     Amount: amount,
+    Fee: fee,
   })
 
-/** A pocket's daily interest on `day` of March 2026, its withheld tax in Fee. */
+/** A pocket's daily interest on `day` of March 2026, its withheld tax (0.01) in Fee. */
 const interest = (day: number, amount: string) =>
   row({
     Type: 'Interest',
@@ -114,29 +122,71 @@ function lineOf(ref: string): ReviewLine {
   return line
 }
 
-const written = async () => (await w.transactions.listForImport([REVOLUT], '2000-01-01')).length
-const REASON = /answer which category the fee on interest \(tax withheld\) goes to first/i
+const rows = async (): Promise<Transaction[]> =>
+  w.transactions.listForImport([REVOLUT], '2000-01-01')
+const written = async () => (await rows()).length
+/** The row's parts as [category, from in cents, to in cents]. */
+const partsOf = (t: Transaction) =>
+  t.categories.map((c) => [c.category_id, c.amount__from.value, c.amount__to.value])
+/** The parts the line's proposal would write, as `partsOf` gives a row's. */
+function proposedParts(ref: string) {
+  const p = lineOf(ref).proposal
+  if (p === null || (p.action !== 'create' && p.action !== 'revive')) return null
+  return p.input.categories.map((c) => [c.category_id, c.amount__from.value, c.amount__to.value])
+}
+/** The "To sort" an Import made. */
+const toSort = async (): Promise<ShortId> =>
+  (await w.tags.list()).find((t) => t.kind === 'category' && t.name === 'To sort')!.id
+const TAX_REASON = /answer which category the fee on interest \(tax withheld\) goes to first/i
+const REOPEN = /open this line again: its fee part was not shown when it was edited/i
 
-/** The line's own proposal with one part of `category` taking all of it: what the dialog keeps. */
-function editOf(ref: string, category: ShortId): KeptEdit {
+/**
+ * An edit as the transaction dialog keeps it (MTKR-312; `useTransactionDialogFeeParts.spec.ts`
+ * pins the shape to the dialog): `parts` as categories, `waiting` as the fee parts it keeps waiting
+ * on their question, the fee slots the line shows. Amounts in cents of the line's currencies.
+ */
+function dialogEdit(
+  ref: string,
+  parts: [ShortId, number][],
+  waiting: [FeeSlot, number][] = [],
+  over: Partial<TransactionCreateInput> = {},
+): KeptEdit {
   const input = store.draftInputOf(ref)!
+  const from = (cents: number) => moneyAmount(cents, 2, input.amount__from.currency)
+  const to = (cents: number) => moneyAmount(cents, 2, input.amount__to.currency)
   return {
     input: {
       ...input,
-      categories: [
-        { category_id: category, amount__from: input.amount__from, amount__to: input.amount__to },
-      ],
+      categories: parts.map(([id, c]) => ({
+        category_id: id,
+        amount__from: from(c),
+        amount__to: to(c),
+      })),
+      ...over,
     },
     newTags: [],
+    ...(waiting.length > 0
+      ? { waiting: waiting.map(([slot, c]) => ({ slot, from: from(c), to: to(c) })) }
+      : {}),
+    fee_slots: store.feeSlotsOf(ref),
   }
 }
 
-describe('a part waiting on the interest fee question is never dropped nor put into To sort', () => {
+/** An edit kept before MTKR-312: no fee slots recorded, no part waiting. */
+function oldEdit(ref: string, parts: [ShortId, number][]): KeptEdit {
+  const { fee_slots: _shown, waiting: _waits, ...rest } = dialogEdit(ref, parts)
+  return rest
+}
+
+// ---------- the rule ----------
+
+describe('a fee part waiting on its question is never dropped nor put into To sort', () => {
   it('STAGE-08.17 Save now refuses an interest line whose fee question is open, with the reason, and keeps it in the review', async () => {
     const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
     expect(lineOf(ref!).missing).toEqual(['category', 'tax_category'])
-    // The dialog's edit: a category for the one part it shows.
-    await expect(store.saveNow(ref!, editOf(ref!, INTEREST), NO_ALSO)).rejects.toThrow(REASON)
+    // The dialog's edit: a category for the main part, the tax part kept waiting.
+    const edit = dialogEdit(ref!, [[INTEREST, 31]], [['tax', -1]])
+    await expect(store.saveNow(ref!, edit, NO_ALSO)).rejects.toThrow(TAX_REASON)
     expect(await written()).toBe(0)
     expect(lineOf(ref!).missing).toEqual(['tax_category'])
     expect(store.review!.lines.map((l) => l.ref)).toContain(ref)
@@ -144,7 +194,7 @@ describe('a part waiting on the interest fee question is never dropped nor put i
 
   it('STAGE-08.17 Save now with no edit refuses the line too: the tax part does not go into To sort', async () => {
     const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
-    await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(REASON)
+    await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(TAX_REASON)
     expect(await written()).toBe(0)
   })
 
@@ -154,7 +204,7 @@ describe('a part waiting on the interest fee question is never dropped nor put i
       interest(2, '0.31'),
       pay('Lidl', '2026-03-05 12:00:00', '-3.00'),
     )
-    await store.keep(ref!, editOf(ref!, INTEREST), NO_ALSO)
+    await store.keep(ref!, dialogEdit(ref!, [[INTEREST, 31]], [['tax', -1]]), NO_ALSO)
     await store.setTicked([ref!, other!], true)
     await store.importSelected()
     expect(await written()).toBe(1)
@@ -164,17 +214,245 @@ describe('a part waiting on the interest fee question is never dropped nor put i
     expect(store.review!.lines.map((l) => l.ref)).toContain(ref)
   })
 
-  it('STAGE-08.17 once the question is answered, a line kept with one part imports with its fee part and the same total', async () => {
+  it('STAGE-08.17 once the question is answered, the part kept waiting takes the answer: the same total, nothing taken from the other parts', async () => {
     const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
-    await store.keep(ref!, editOf(ref!, INTEREST), NO_ALSO)
+    await store.keep(ref!, dialogEdit(ref!, [[INTEREST, 31]], [['tax', -1]]), NO_ALSO)
     await store.answerPrompt({ kind: 'tax' }, TAXES)
     expect(lineOf(ref!).missing).toEqual([])
-    await store.saveNow(ref!, null, NO_ALSO)
-    const [row] = await w.transactions.listForImport([REVOLUT], '2000-01-01')
-    expect(row!.amount__to.value).toBe(30)
-    expect(row!.categories.map((c) => [c.category_id, c.amount__to.value])).toEqual([
-      [INTEREST, 31],
-      [TAXES, -1],
+    expect(proposedParts(ref!)).toEqual([
+      [INTEREST, 31, 31],
+      [TAXES, -1, -1],
     ])
+    await store.saveNow(ref!, null, NO_ALSO)
+    const [made] = await rows()
+    expect(made!.amount__to.value).toBe(30)
+    expect(partsOf(made!)).toEqual([
+      [INTEREST, 31, 31],
+      [TAXES, -1, -1],
+    ])
+  })
+
+  it('STAGE-08.17 a guessed interest line kept with its tax part waiting imports that part once, in the answer', async () => {
+    // The second line follows the first's Interest (MATCH-14.12): it opens as Interest 0.41 and
+    // its tax part, never one part of the net nor a "To sort" part.
+    const [a, b] = await dropAnswered('mar.csv', interest(2, '0.31'), interest(3, '0.41'))
+    await store.keep(a!, dialogEdit(a!, [[INTEREST, 31]], [['tax', -1]]), NO_ALSO)
+    expect(store.draftInputOf(b!)!.categories.map((c) => [c.category_id, c.amount__to.value])).toEqual([
+      [INTEREST, 41],
+      [FEE_STAND_IN.tax, -1],
+    ])
+    const note = { description__user: 'touched' }
+    await store.keep(b!, dialogEdit(b!, [[INTEREST, 41]], [['tax', -1]], note), NO_ALSO)
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    await store.importSelected()
+    const made = (await rows()).find((t) => t.description__user === 'touched')!
+    expect(made.amount__to.value).toBe(40)
+    expect(partsOf(made)).toEqual([
+      [INTEREST, 41, 41],
+      [TAXES, -1, -1],
+    ])
+  })
+
+  it('STAGE-08.17 a guessed payment kept with its fee part waiting imports that part once, in the answer', async () => {
+    const [a, b] = await dropAnswered(
+      'mar.csv',
+      pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'),
+      pay('Corner Shop', '2026-03-06 12:00:00', '-23.00', '0.50'),
+    )
+    await store.keep(a!, dialogEdit(a!, [[GROCERIES, 2300]], [['fee', 50]]), NO_ALSO)
+    expect(store.draftInputOf(b!)!.categories.map((c) => [c.category_id, c.amount__from.value])).toEqual([
+      [GROCERIES, 2300],
+      [FEE_STAND_IN.fee, 50],
+    ])
+    const note = { description__user: 'touched' }
+    await store.keep(b!, dialogEdit(b!, [[GROCERIES, 2300]], [['fee', 50]], note), NO_ALSO)
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    await store.importSelected()
+    const made = (await rows()).find((t) => t.description__user === 'touched')!
+    expect(made.amount__from.value).toBe(2350)
+    expect(partsOf(made)).toEqual([
+      [GROCERIES, 2300, 2300],
+      [FEES, 50, 50],
+    ])
+  })
+
+  it('STAGE-08.17 a fee part the user moved to a category of his own is kept as he chose', async () => {
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
+    await store.keep(ref!, dialogEdit(ref!, [[GROCERIES, 2300], [HOUSEHOLD, 50]]), NO_ALSO)
+    await store.saveNow(ref!, null, NO_ALSO)
+    expect(partsOf((await rows())[0]!)).toEqual([
+      [GROCERIES, 2300, 2300],
+      [HOUSEHOLD, 50, 50],
+    ])
+  })
+
+  it('STAGE-08.17 a fee the user took into the main part is kept as he chose', async () => {
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
+    await store.keep(ref!, dialogEdit(ref!, [[GROCERIES, 2350]]), NO_ALSO)
+    await store.saveNow(ref!, null, NO_ALSO)
+    expect(partsOf((await rows())[0]!)).toEqual([[GROCERIES, 2350, 2350]])
+  })
+
+  it('STAGE-08.17 a Charge line given a category of its own goes in whole in it, the fee question open or answered', async () => {
+    const [now, later] = await dropAnswered(
+      'a.csv',
+      pay('Plan fee', '2026-03-05 12:00:00', '-7.99', '0.00', 'Charge'),
+      pay('Plan fee', '2026-03-06 12:00:00', '-7.99', '0.00', 'Charge'),
+    )
+    // The whole line is its fee part: it opens waiting on the fee question.
+    expect(store.draftInputOf(now!)!.categories.map((c) => c.category_id)).toEqual([
+      FEE_STAND_IN.fee,
+    ])
+    await store.saveNow(now!, dialogEdit(now!, [[HOUSEHOLD, 799]]), NO_ALSO)
+    await store.keep(later!, dialogEdit(later!, [[HOUSEHOLD, 799]]), NO_ALSO)
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    await store.importSelected()
+    expect((await rows()).map(partsOf)).toEqual([
+      [[HOUSEHOLD, 799, 799]],
+      [[HOUSEHOLD, 799, 799]],
+    ])
+  })
+
+  it('STAGE-08.17 a tax part the user typed into a category of his own is not added again once the question is answered', async () => {
+    const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
+    await store.keep(ref!, dialogEdit(ref!, [[INTEREST, 31], [HOUSEHOLD, -1]]), NO_ALSO)
+    // His own parts: nothing waits on the question for this line.
+    expect(lineOf(ref!).missing).toEqual([])
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    await store.saveNow(ref!, null, NO_ALSO)
+    const [made] = await rows()
+    expect(made!.amount__to.value).toBe(30)
+    expect(partsOf(made!)).toEqual([
+      [INTEREST, 31, 31],
+      [HOUSEHOLD, -1, -1],
+    ])
+  })
+
+  for (const kept of ['by the dialog', 'before the fee part was shown'] as const) {
+    it(`STAGE-08.17 a note kept alone (${kept}), the question then answered, imports the fee part in the answer beside the main part`, async () => {
+      const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
+      const edit = dialogEdit(ref!, [], [], { description__user: 'a note' })
+      const { fee_slots: _shown, ...before } = edit
+      await store.keep(ref!, kept === 'by the dialog' ? edit : before, NO_ALSO)
+      expect(lineOf(ref!).missing).toEqual(['category', 'tax_category'])
+      await store.answerPrompt({ kind: 'tax' }, TAXES)
+      expect(lineOf(ref!).missing).toEqual(['category'])
+      await store.importSelected()
+      const [made] = await rows()
+      expect(made!.description__user).toBe('a note')
+      expect(partsOf(made!)).toEqual([
+        [TAXES, -1, -1],
+        [await toSort(), 31, 31],
+      ])
+    })
+  }
+
+  it('STAGE-08.17 a fee part kept waiting beside a price typed in another currency takes the answer in the edit\'s own amounts', async () => {
+    const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
+    const usd = (cents: number) => moneyAmount(cents, 2, 'USD')
+    const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+    const input = store.draftInputOf(ref!)!
+    const edit: KeptEdit = {
+      input: {
+        ...input,
+        amount__to: usd(2600),
+        categories: [{ category_id: GROCERIES, amount__from: eur(2300), amount__to: usd(2600) }],
+      },
+      newTags: [],
+      waiting: [{ slot: 'fee', from: eur(50), to: usd(0) }],
+      fee_slots: store.feeSlotsOf(ref!),
+    }
+    await store.keep(ref!, edit, NO_ALSO)
+    expect(lineOf(ref!).missing).toEqual(['fee_category'])
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    expect(proposedParts(ref!)).toEqual([
+      [GROCERIES, 2300, 2600],
+      [FEES, 50, 0],
+    ])
+    await store.saveNow(ref!, null, NO_ALSO)
+    const [made] = await rows()
+    expect([made!.amount__from, made!.amount__to]).toEqual([eur(2350), usd(2600)])
+    expect(partsOf(made!)).toEqual([
+      [GROCERIES, 2300, 2600],
+      [FEES, 50, 0],
+    ])
+  })
+
+  it('STAGE-08.17 a line with no category and a price typed in another currency waits: its fee part does not fit, and Save now says to open it again', async () => {
+    const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
+    const edit = dialogEdit(ref!, [], [], { amount__to: moneyAmount(2600, 2, 'USD') })
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    await expect(store.saveNow(ref!, edit, NO_ALSO)).rejects.toThrow(
+      /open this line again and make its parts add up: its fee part does not fit the amounts you typed/i,
+    )
+    expect(lineOf(ref!).missing).toContain('fee_fit')
+    await store.setTicked([ref!], true)
+    await store.importAllAsIs()
+    expect(await written()).toBe(0)
+  })
+})
+
+describe('an edit kept before the dialog showed fee parts', () => {
+  it('STAGE-08.18 one with the fee left out waits to be opened again, the question open or answered, and opens with the fee part', async () => {
+    const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
+    // The shape MTKR-312 found: one part of the net, made while the question was open.
+    await store.keep(ref!, oldEdit(ref!, [[INTEREST, 30]]), NO_ALSO)
+    expect(lineOf(ref!).missing).toContain('fee_part')
+    await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(REOPEN)
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    expect(lineOf(ref!).missing).toContain('fee_part')
+    await store.importAllAsIs()
+    expect(await written()).toBe(0)
+    // Opened again, the dialog shows the plan's parts, the tax part in the answer.
+    const shown = store.draftInputOf(ref!)!
+    expect(shown.categories.map((c) => [c.category_id, c.amount__to.value])).toContainEqual([
+      TAXES,
+      -1,
+    ])
+  })
+
+  it('STAGE-08.18 one with the fee in a "To sort" part waits to be opened again', async () => {
+    const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
+    const sort = store.draftInputOf(ref!)!.categories.find((c) =>
+      store.toSortIds.has(c.category_id),
+    )!.category_id
+    await store.keep(ref!, oldEdit(ref!, [[INTEREST, 31], [sort, -1]]), NO_ALSO)
+    expect(lineOf(ref!).missing).toContain('fee_part')
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    await store.setTicked([ref!], true)
+    await store.importSelected()
+    expect(await written()).toBe(0)
+  })
+
+  it('STAGE-08.18 one that holds the fee in a part of its own goes in as kept', async () => {
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
+    await store.keep(ref!, oldEdit(ref!, [[GROCERIES, 2300], [HOUSEHOLD, 50]]), NO_ALSO)
+    expect(lineOf(ref!).missing).toEqual([])
+    await store.saveNow(ref!, null, NO_ALSO)
+    expect(partsOf((await rows())[0]!)).toEqual([
+      [GROCERIES, 2300, 2300],
+      [HOUSEHOLD, 50, 50],
+    ])
+  })
+
+  it('STAGE-08.18 one with a price typed in another currency and the fee left out waits to be opened again', async () => {
+    const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
+    const usd = moneyAmount(2600, 2, 'USD')
+    const old = oldEdit(ref!, [[GROCERIES, 2350]])
+    const edit: KeptEdit = {
+      ...old,
+      input: {
+        ...old.input,
+        amount__to: usd,
+        categories: [{ ...old.input.categories[0]!, amount__to: usd }],
+      },
+    }
+    await expect(store.saveNow(ref!, edit, NO_ALSO)).rejects.toThrow(REOPEN)
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(REOPEN)
+    expect(await written()).toBe(0)
   })
 })

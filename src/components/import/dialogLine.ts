@@ -7,8 +7,14 @@ import { formatShortDate } from '@/format/date'
 import { zoneName } from '@/format/zoneName'
 import { todayLocal } from '@/money/dates'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
-import { keptEditFor } from '@/import/keptEdit'
-import { CATEGORY_MISSING, questionsFor, waitingForWords } from '@/import/review'
+import { feeSlotOf, keptEditFor } from '@/import/keptEdit'
+import {
+  CATEGORY_MISSING,
+  REOPENED_HINT,
+  questionsFor,
+  waitingForWords,
+  waitingPartName,
+} from '@/import/review'
 import type { GuessSource, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
@@ -85,6 +91,15 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   const text = own?.line.text ?? ''
   const guess = line.guess
 
+  // A fee part waiting on its question is a part of its own under its stand-in (MTKR-312): named,
+  // drawn as no answer, its hint naming the question.
+  const waiting = input.categories.flatMap((c) => {
+    const slot = feeSlotOf(c.category_id)
+    if (slot === null) return []
+    const hint = waitingForWords([{ kind: slot }])
+    return [{ id: c.category_id, slot, name: waitingPartName(slot), hint }]
+  })
+
   const hints: ImportHints = {}
   const merchant = guess?.merchant
   if (merchant && merchant.value !== null) {
@@ -113,6 +128,9 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
       guessed: false,
       value: null,
     }
+  } else if (waiting.length > 0 && input.categories.length === 1) {
+    // The whole line is the fee part (a Charge): it opens with no category, the question named.
+    hints.category = { text: waiting[0]!.hint, guessed: false, value: null }
   }
   const other = guess?.other_account
   if (other && other.value !== null) {
@@ -126,13 +144,16 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   // review's own words; else the first-time questions above the review it waits for (the cash
   // account of a withdrawal, the fee's, the tax's or own moves' category, STAGE-07.8), which no
   // edit here answers. Said under the amount.
-  const waiting = waitingForWords(
+  const waitsFor = waitingForWords(
     questionsFor(line.missing, cashCurrency(line, new Map(staged.map((s) => [s.ref, s]))) ?? ''),
   )
+  const reopen = line.missing.find((m) => m === 'fee_part' || m === 'fee_fit')
   if (line.missing.some((m) => m === 'rate' || m === 'account')) {
     hints.amount = { text: line.why, guessed: false, value: null }
-  } else if (waiting !== '') {
-    hints.amount = { text: waiting, guessed: false, value: null }
+  } else if (reopen !== undefined) {
+    hints.amount = { text: REOPENED_HINT[reopen], guessed: false, value: null }
+  } else if (waitsFor !== '') {
+    hints.amount = { text: waitsFor, guessed: false, value: null }
   }
   if (guess !== null && guess.zone.value !== deviceZone()) {
     hints.when = {
@@ -198,6 +219,8 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     newTags,
     stagedTags,
     standIn,
+    ...(waiting.length > 0 ? { waiting } : {}),
+    feeSlots: store.feeSlotsOf(line.ref),
     hints,
     raw,
     crop,

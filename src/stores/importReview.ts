@@ -13,10 +13,10 @@ import {
 import { balanceBefore } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
 import { momentAt, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
-import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
-import type { Account, ImportLine, ImportRule, Transaction } from '@/db/types'
+import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
 import type { ImportedSoFar } from '@/db/repositories/ImportLinesRepository'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import type { ChoiceUpdate, KeptFile, StagedGroup } from '@/db/repositories/ImportStagingRepository'
@@ -34,7 +34,7 @@ import {
   type CommitUnit,
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
-import { keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
+import { FEE_STAND_IN, keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { chooseZone, hasTimeOfDay, lineAt, lineKeyOf } from '@/import/keys'
@@ -56,6 +56,7 @@ import {
   missingPocketStatements,
   partViews,
   PICK_DAYS,
+  REOPEN_WORDS,
   reviewWithHolds,
   ROW_NOT_ADDED,
   rowsOf,
@@ -66,7 +67,7 @@ import {
 } from '@/import/review'
 import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
 import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
-import { accountSide, planTransaction } from '@/import/revolutPlan'
+import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
 import { DEFAULT_TOLERANCES } from '@/import/tolerances'
@@ -76,6 +77,8 @@ import {
   type CommitResult,
   type CompletedByLine,
   type Decision,
+  type FeePart,
+  type FeeSlot,
   type FileFormat,
   type KeptEdit,
   type KeptLineChoice,
@@ -471,9 +474,14 @@ const MISSING_WORDS: Record<Missing, string> = {
   cash_account: 'the cash account',
   account: 'an account',
   rate: 'the amount that arrived',
+  fee_part: 'its fee part shown again',
+  fee_fit: 'a fee part that fits its amounts',
 }
 function notYet(line: ReviewLine): string {
   if (line.locked || line.proposal === null) return 'pick one of its choices first.'
+  // A kept edit to open again (MTKR-312): its parts cannot be told from a choice yet.
+  for (const m of ['fee_part', 'fee_fit'] as const)
+    if (line.missing.includes(m)) return REOPEN_WORDS[m]
   // A part waiting on a first-time question is never saved without its category (MTKR-312).
   if (line.missing.includes('tax_category'))
     return `answer which category ${INTEREST_FEE} goes to first.`
@@ -2397,56 +2405,160 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * `input` with a line's fee and interest-fee parts shown as parts of their own (MTKR-312,
+   * STAGE-08.17): in the answer's category once it is given, else under the part's stand-in
+   * (`FEE_STAND_IN`), which the dialog draws as a part with no category. Parts of one category add
+   * up (the dialog keys a part by its category).
+   */
+  function withFeeParts(
+    input: TransactionCreateInput,
+    fees: readonly FeePart[],
+  ): TransactionCreateInput {
+    if (fees.length === 0) return input
+    const a = answers.value
+    const parts: CategoryPart[] = [...input.categories]
+    for (const f of fees) {
+      const id = (f.slot === 'fee' ? a.fee : a.tax) ?? FEE_STAND_IN[f.slot]
+      const i = parts.findIndex((c) => c.category_id === id)
+      const same = parts[i]
+      if (same === undefined) parts.push({ category_id: id, amount__from: f.from, amount__to: f.to })
+      else
+        parts[i] = {
+          category_id: id,
+          amount__from: sumMoney([same.amount__from, f.from], f.from.currency),
+          amount__to: sumMoney([same.amount__to, f.to], f.to.currency),
+        }
+    }
+    return { ...input, categories: parts }
+  }
+
+  /**
+   * The plan the review makes of the line `l` on its own, for a line with no create proposal
+   * (`planTransaction` over its account, guesses and the answers in force); null with no account
+   * or no guess.
+   */
+  function planAlone(l: ReviewLine): Planned | null {
+    const s = snapshot.value
+    const staged = stagedByRef.get(l.ref)
+    if (s === null || staged === undefined || l.key === null || l.guess === null) return null
+    const a = answers.value
+    const currencyOf = (id: ShortId) =>
+      s.accounts.find((x) => x.id === id)?.balance.currency ?? null
+    return planTransaction(
+      {
+        kind: 'single',
+        line: staged.line,
+        account_id: l.key.account_id,
+        at: l.key.line_at,
+        timed: hasTimeOfDay(staged.line, l.key.line_at),
+      },
+      l.guess,
+      {
+        fee: a.fee,
+        tax: a.tax,
+        cash: a.cash,
+        zone: l.guess.zone.value,
+        rateOn: s.rateOn,
+        currencyOf,
+      },
+    )
+  }
+
+  /** A review line's create proposal, when it proposes a transaction of its own. */
+  const ownProposal = (l: ReviewLine) =>
+    l.proposal !== null && (l.proposal.action === 'create' || l.proposal.action === 'revive')
+      ? l.proposal
+      : null
+
+  /**
    * The transaction the review line holding `ref` would write as one of its own, in the shape the
    * dialog's draft takes (page Task P6): Pavel's kept edit, when made for this line's lines
    * (`keptEditOf`; one made for another grouping is not shown); else its create proposal's input;
    * else the plan the review makes of it (`planTransaction` over its account, guesses and the
-   * answers in force) with what it lacks left out: no part for a category with no answer, the far
-   * side at 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash
-   * account), the line alone (`lineAlone`). A line that adds to a row of Pavel's gets the
-   * transaction it would be on its own ("Two separate transactions"); its `preview` shows the row.
+   * answers in force) with the main category it lacks left out (no part for it, except under the
+   * review's "To sort" beside a fee part that waits), the far side at 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash account),
+   * the line alone (`lineAlone`). A line that adds to a row of Pavel's gets the transaction it
+   * would be on its own ("Two separate transactions"); its `preview` shows the row.
+   *
+   * A fee or interest-fee part is always a part of its own (MTKR-312, STAGE-08.17): one waiting on
+   * its question under its stand-in (`withFeeParts`), the kept edit's waiting ones in the answer's
+   * category once given. An edit kept with no part at all (a note alone) opens with the parts the
+   * review plans, and so does one to open again (`fee_part`, `fee_fit`).
    * Null when the review holds no such line.
    */
   function draftInputOf(ref: string): TransactionCreateInput | null {
+    return dialogInputOf(ref)?.input ?? null
+  }
+
+  /**
+   * The fee slots the dialog shows the line holding `ref` with as parts of their own (MTKR-312):
+   * its plan's, answered or not, less one waiting on its question that is not shown. Keep for
+   * import records them on the edit (`KeptEdit.fee_slots`).
+   */
+  function feeSlotsOf(ref: string): FeeSlot[] {
+    return dialogInputOf(ref)?.feeSlots ?? []
+  }
+
+  /** What `draftInputOf` gives, with the fee slots it shows as parts of their own (`feeSlotsOf`). */
+  function dialogInputOf(ref: string): { input: TransactionCreateInput; feeSlots: FeeSlot[] } | null {
     const s = snapshot.value
     const l = lineOfRef.get(ref)
     if (s === null || l === undefined) return null
     const edit = keptEditOf(l.ref)
-    const p = l.proposal
-    // An edit that follows another line's choice opens with what it follows now (MATCH-14.17).
-    if (edit?.follows !== undefined && p !== null && (p.action === 'create' || p.action === 'revive'))
-      return p.input
-    if (edit !== undefined) return edit.input
-    if (p !== null && (p.action === 'create' || p.action === 'revive')) return p.input
+    const own = ownProposal(l)
+    if (own !== null) {
+      const feeSlots = [...(own.fee_slots ?? [])]
+      const proposed = withFeeParts(own.input, own.waiting ?? [])
+      if (edit === undefined) return { input: proposed, feeSlots }
+      // An edit that follows another line's choice opens with what it follows now (MATCH-14.17);
+      // one to open again, with the parts the review plans under its other fields.
+      if (edit.follows !== undefined || l.missing.some((m) => m === 'fee_part' || m === 'fee_fit'))
+        return { input: proposed, feeSlots }
+      const noPart = edit.input.categories.length === 0 && (edit.waiting ?? []).length === 0
+      if (noPart && feeSlots.length > 0)
+        return { input: { ...edit.input, categories: proposed.categories }, feeSlots }
+      return { input: withFeeParts(edit.input, edit.waiting ?? []), feeSlots }
+    }
+    const planned = planAlone(l)
+    const a = answers.value
+    const answered = (slot: FeeSlot) => (slot === 'fee' ? a.fee : a.tax) !== null
+    const planSlots = planned === null ? [] : [...new Set(planned.fees.map((f) => f.slot))]
+    if (edit !== undefined) {
+      // A slot still waiting is shown only as the edit's own waiting part.
+      const waits = new Set((edit.waiting ?? []).map((w) => w.slot))
+      const feeSlots = planSlots.filter((slot) => answered(slot) || waits.has(slot))
+      return { input: withFeeParts(edit.input, edit.waiting ?? []), feeSlots }
+    }
     const staged = stagedByRef.get(l.ref)
     if (staged === undefined) return null
     const fileZone =
       s.files.find((f) => f.id === staged.file_id)?.zone ?? useTimeSettingsStore().effectiveHomeZone
-    if (l.key !== null && l.guess !== null) {
-      const a = answers.value
-      const currencyOf = (id: ShortId) =>
-        s.accounts.find((x) => x.id === id)?.balance.currency ?? null
-      const planned = planTransaction(
-        {
-          kind: 'single',
-          line: staged.line,
-          account_id: l.key.account_id,
-          at: l.key.line_at,
-          timed: hasTimeOfDay(staged.line, l.key.line_at),
-        },
-        l.guess,
-        {
-          fee: a.fee,
-          tax: a.tax,
-          cash: a.cash,
-          zone: l.guess.zone.value,
-          rateOn: s.rateOn,
-          currencyOf,
-        },
+    if (planned !== null && planned.input !== null) {
+      const fees = planned.waiting.flatMap((p): FeePart[] =>
+        p.slot === 'category' ? [] : [{ slot: p.slot, from: p.from, to: p.to }],
       )
-      if (planned.input !== null) return planned.input
+      const main = planned.waiting.find((p) => p.slot === 'category')
+      // The main part lacks a category too: it shows under the review's "To sort", which the
+      // dialog draws as no answer; with none, the fee parts that wait are not shown.
+      const toSort = [...toSortIds.value][0] as ShortId | undefined
+      if (main !== undefined && (toSort === undefined || fees.length === 0))
+        return { input: planned.input, feeSlots: planSlots.filter(answered) }
+      const base =
+        main === undefined
+          ? planned.input
+          : {
+              ...planned.input,
+              categories: [
+                ...planned.input.categories,
+                { category_id: toSort!, amount__from: main.from, amount__to: main.to },
+              ],
+            }
+      return { input: withFeeParts(base, fees), feeSlots: planSlots }
     }
-    return lineAlone(staged.line, l.account_id, l.guess?.zone.value ?? fileZone, fileZone)
+    return {
+      input: lineAlone(staged.line, l.account_id, l.guess?.zone.value ?? fileZone, fileZone),
+      feeSlots: [],
+    }
   }
 
   /** Pavel's rows the review was built over, by id (`rowsOf`). */
@@ -2887,6 +2999,7 @@ export const useImportStore = defineStore('import', () => {
     completedByLine,
     rowChangeOf,
     draftInputOf,
+    feeSlotsOf,
     followersOf,
     ruleGivenBy,
     uncombine,

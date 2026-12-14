@@ -35,8 +35,8 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
 
 /**
  * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
- * the draft is split: "Split into 2 categories", a row per part — its category's icon and name,
- * its amount (both sides when the second amount shows: two currencies, or a fee), faint while
+ * the draft is split: "Split into 2 categories", a row per part — its category's icon and name
+ * (a part held under a stand-in, `PartStandIn`, is named by it and drawn as no answer), its amount (both sides when the second amount shows: two currencies, or a fee), faint while
  * derived, and Remove — then "Add a category" (a category picker, Create included, which takes the category's input
  * id), the totals row (the transaction's own amounts), and one box with every split note, one
  * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
@@ -83,6 +83,8 @@ const rows = computed(() =>
     ...part,
     name: nameOf(part.categoryId),
     look: heldPickerOption(part.categoryId, tags.tags, props.draft.newTags),
+    // A part held under a stand-in has no category: drawn as no answer, its hint as its title.
+    waits: props.draft.standIns?.find((s) => s.id === part.categoryId)?.hint ?? null,
   })),
 )
 type Row = (typeof rows.value)[number]
@@ -295,14 +297,20 @@ const MESSAGE_PT = {
           :class="[
             'truncate pt-2',
             stacked && NAME_SPAN,
-            (guessed?.categoryId === row.categoryId || standIn === row.categoryId) && DERIVED_CLASS,
+            (guessed?.categoryId === row.categoryId ||
+              standIn === row.categoryId ||
+              row.waits !== null) &&
+              DERIVED_CLASS,
           ]"
+          :data-part-waits="row.waits === null ? undefined : row.key"
           :title="
             guessed?.categoryId === row.categoryId
               ? `${row.name}, ${guessed.source}`
               : standIn === row.categoryId
                 ? `${row.name}: no category picked yet`
-                : row.name
+                : row.waits !== null
+                  ? `${row.name}. ${row.waits}`
+                  : row.name
           "
           >{{ row.name }}</span
         >

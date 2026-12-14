@@ -8,7 +8,7 @@ import type { ShortId } from '../db/shortId'
 import type { CategoryPart } from '../db/types'
 import type { TransactionCreateInput } from '../db/repositories/TransactionsRepository'
 import { autoSummary } from './autoSummary'
-import type { Guess, Missing, ParsedLine } from './types'
+import type { FeePart, Guess, Missing, ParsedLine } from './types'
 
 export type PlanUnit =
   | { kind: 'single'; line: ParsedLine; account_id: ShortId; at: Date; timed: boolean }
@@ -40,9 +40,18 @@ export interface WaitingPart {
   to: MoneyAmount
 }
 
+/**
+ * A line's own transaction as planned. `fees`: its fee and interest-fee parts with their amounts,
+ * answered or not, which a kept edit is checked against (MTKR-312).
+ */
 export type Planned =
-  | { input: TransactionCreateInput; missing: []; waiting: [] }
-  | { input: TransactionCreateInput | null; missing: Missing[]; waiting: WaitingPart[] }
+  | { input: TransactionCreateInput; missing: []; waiting: []; fees: FeePart[] }
+  | {
+      input: TransactionCreateInput | null
+      missing: Missing[]
+      waiting: WaitingPart[]
+      fees: FeePart[]
+    }
 
 type Slot = WaitingPart['slot']
 type PartSpec = WaitingPart
@@ -283,7 +292,10 @@ export function planTransaction(
     unit.kind === 'single'
       ? shapeSingle(unit.line, unit.account_id, guess, ctx, day, missing)
       : shapePair(unit)
-  if (shape === null) return { input: null, missing, waiting: [] }
+  if (shape === null) return { input: null, missing, waiting: [], fees: [] }
+  const fees = shape.parts.flatMap((p): FeePart[] =>
+    p.slot === 'category' ? [] : [{ slot: p.slot, from: p.from, to: p.to }],
+  )
 
   const ids: Record<Slot, ShortId | null> = {
     category: guess.category?.value ?? null,
@@ -325,15 +337,19 @@ export function planTransaction(
     description__user: null,
     description__auto: autoSummary(line),
   }
-  if (waiting.length === 0 && missing.length === 0) return { input, missing: [], waiting: [] }
-  return { input, missing, waiting }
+  if (waiting.length === 0 && missing.length === 0)
+    return { input, missing: [], waiting: [], fees }
+  return { input, missing, waiting, fees }
 }
 
 /**
- * The input with each category the guess lacked given to "To sort" (design §9.5), each part with
- * its own amounts (`waiting`, from `planTransaction`); null while an account or the far side's
- * rate is missing. Given no waiting parts for an input that still lacks a category (it was
- * edited), it gets one part with what its parts leave over.
+ * The input with the main category the guess lacked given to "To sort" (design §9.5), each part
+ * with its own amounts (`waiting`, from `planTransaction`); null while an account or the far
+ * side's rate is missing. "To sort" never takes a fee or interest-fee part waiting on its
+ * question (MTKR-312, STAGE-08.17): such a part is left out, so the input does not add up while
+ * it waits, and the line is not imported until it is answered. Given no main part waiting for an
+ * input that still lacks a category (it was edited), it gets one part with what its parts and the
+ * waiting fee parts leave over.
  */
 export function withToSort(
   input: TransactionCreateInput | null,
@@ -349,24 +365,23 @@ export function withToSort(
   ) {
     return null
   }
-  const needs = missing.some(
-    (m) => m === 'category' || m === 'fee_category' || m === 'tax_category',
-  )
-  if (!needs) return input
+  if (!missing.includes('category')) return input
+  const mains = waiting.filter((p) => p.slot === 'category')
+  const fees = waiting.filter((p) => p.slot !== 'category')
   let added: CategoryPart[]
-  if (waiting.length > 0) {
-    added = waiting.map((p) => ({ category_id: toSort, amount__from: p.from, amount__to: p.to }))
+  if (mains.length > 0) {
+    added = mains.map((p) => ({ category_id: toSort, amount__from: p.from, amount__to: p.to }))
   } else {
-    const left = (side: 'amount__from' | 'amount__to'): MoneyAmount =>
-      minus(
+    const left = (side: 'amount__from' | 'amount__to'): MoneyAmount => {
+      const taken = [
+        ...input.categories.map((c) => c[side]),
+        ...fees.map((f) => (side === 'amount__from' ? f.from : f.to)),
+      ]
+      return minus(
         input[side],
-        input.categories.length === 0
-          ? zeroLike(input[side])
-          : sumMoney(
-              input.categories.map((c) => c[side]),
-              input[side].currency,
-            ),
+        taken.length === 0 ? zeroLike(input[side]) : sumMoney(taken, input[side].currency),
       )
+    }
     added = [
       { category_id: toSort, amount__from: left('amount__from'), amount__to: left('amount__to') },
     ]

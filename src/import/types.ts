@@ -175,6 +175,15 @@ export type Decision =
   | { kind: 'completed_by'; ref: string }
   | { kind: 'completed_by'; line_id: UUID }
 
+/** A fee slot of a line's own transaction: its fee (`fee`), or an interest line's fee on interest, the tax withheld (`tax`). */
+export type FeeSlot = 'fee' | 'tax'
+/** A fee or interest-fee part with its own amounts, while it waits on its first-time question (MTKR-312). */
+export interface FeePart {
+  slot: FeeSlot
+  from: MoneyAmount
+  to: MoneyAmount
+}
+
 export interface KeptEdit {
   input: TransactionCreateInput
   newTags: NewTagInput[]
@@ -184,6 +193,21 @@ export interface KeptEdit {
    * the id it held then. They go on following that choice in the review; the rest is Pavel's.
    */
   follows?: { category?: ShortId; merchant?: ShortId }
+  /**
+   * The fee and interest-fee parts the edit keeps waiting on their first-time question, each with
+   * its own amounts (the dialog showed them as parts with no category, STAGE-08.17). They are not
+   * among `input.categories`, which add up to the totals only with them. Once the question is
+   * answered each goes into the answer's category; never into "To sort".
+   */
+  waiting?: FeePart[]
+  /**
+   * The fee slots of the line the dialog showed as parts of their own when it kept the edit, set
+   * by the dialog since MTKR-312 (empty for a line with none). Absent: an edit kept before, whose
+   * dialog merged a fee waiting on its question into another part. A fee part of the line's plan
+   * whose slot is not listed was never shown: unless the edit holds it as a part of its own in a
+   * category (not "To sort"), the line waits until it is opened again (`fee_part`).
+   */
+  fee_slots?: FeeSlot[]
 }
 /**
  * A line an Import of this review took with a kept edit of its own (`kept_lines`, MATCH-14.12):
@@ -284,6 +308,13 @@ export type Missing =
   | 'account'
   | 'rate' // a transfer between currencies whose day has no rate: the far side's amount is left for Pavel
   | 'transfer_category' // a move between Pavel's own accounts, while the category for them is not answered
+  // A kept edit that does not show a fee part the line's plan has (`KeptEdit.fee_slots`): made
+  // before its dialog showed such parts, it cannot be told from Pavel's choice; the line waits
+  // until it is opened again (MTKR-312).
+  | 'fee_part'
+  // A kept edit with no category whose amounts the plan's fee part does not fit (a price typed in
+  // another currency): the line waits until it is opened again and its parts made to add up.
+  | 'fee_fit'
 
 export type GuessSource =
   | { kind: 'rule'; rule_id: UUID }
@@ -335,9 +366,19 @@ export interface Candidate {
   reasons: string[]
 }
 
+/**
+ * What a new transaction's proposal adds for the dialog (MTKR-312): `waiting`, its fee and
+ * interest-fee parts that wait on their first-time question, not among `input.categories` while
+ * they wait (the line is not imported until they are answered); `fee_slots`, the fee slots its
+ * plan has, answered or not. Each absent when empty.
+ */
+export interface CreateFees {
+  waiting?: FeePart[]
+  fee_slots?: FeeSlot[]
+}
 export type Proposal =
-  | { action: 'create'; id: UUID; input: TransactionCreateInput }
-  | { action: 'revive'; id: UUID; input: TransactionCreateInput }
+  | ({ action: 'create'; id: UUID; input: TransactionCreateInput } & CreateFees)
+  | ({ action: 'revive'; id: UUID; input: TransactionCreateInput } & CreateFees)
   | { action: 'add'; transaction_id: UUID; patch: TransactionUpdateInput } // adds to a row, a bridged source, a lone leg made a transfer
   | { action: 'complete'; transaction_id: UUID; patch: TransactionUpdateInput | null }
   | { action: 'record'; transaction_id: UUID | null; patch: TransactionUpdateInput | null }

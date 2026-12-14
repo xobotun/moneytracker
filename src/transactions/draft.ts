@@ -63,6 +63,19 @@ export interface NewTag {
   name: string
 }
 
+/**
+ * A part's stand-in (MTKR-312): an id a split part is held under while it has no category and
+ * waits on something outside the dialog (an imported line's fee part, waiting on its first-time
+ * question). It is never a tag's: the dialog names the part by `name`, draws it as no answer with
+ * `hint` as its title, and never offers it in a picker. Whoever opened the draft turns such a part
+ * into what it waits as when it keeps the draft.
+ */
+export interface PartStandIn {
+  id: ShortId
+  name: string
+  hint: string
+}
+
 /** One category's share of a split; an amount null where the user typed none. */
 export interface DraftPart {
   key: string
@@ -117,6 +130,8 @@ export interface TransactionDraft {
   overrideDay: string | null
   position: { lat: number; lon: number } | null
   newTags: NewTag[]
+  /** The stand-ins its parts may be held under (`PartStandIn`); absent: none. */
+  standIns?: PartStandIn[]
   /**
    * The last amount edit (a total: key null; a part: its key) and the draft before it, for
    * "Undo last edit" (draftSplit.ts). `undo.undo` is always null. `hasChanges` and `toPatch`
@@ -463,14 +478,20 @@ export function createTag(
 
 /**
  * The name a tag shows under in the dialog: a saved tag's own (as its picker holds it, merged or
- * deleted ones included), else a new one's made in this draft; null for an id neither knows.
+ * deleted ones included), else a new one's made in this draft, else a part's stand-in's
+ * (`PartStandIn`); null for an id none knows.
  */
 export function shownTagName(
   d: TransactionDraft,
   id: ShortId,
   tagsById: ReadonlyMap<ShortId, Tag>,
 ): string | null {
-  return tagsById.get(id)?.name ?? d.newTags.find((t) => t.id === id)?.name ?? null
+  return (
+    tagsById.get(id)?.name ??
+    d.newTags.find((t) => t.id === id)?.name ??
+    d.standIns?.find((s) => s.id === id)?.name ??
+    null
+  )
 }
 
 /**

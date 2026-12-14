@@ -729,6 +729,33 @@ describe('TransactionDialog on the PC', () => {
     expect(kept.newTags).toEqual([])
   })
 
+  it('STAGE-04.16 a fee part waiting on its question is a part of its own, drawn as no answer with its question, and kept waiting', async () => {
+    const waits = 'fee-waits' as ShortId
+    const hint = 'Waits for the question above the review: “Which category do fees go to?”'
+    const line = importLine({
+      waiting: [{ id: waits, slot: 'fee', name: 'Fee, no category yet', hint }],
+      feeSlots: ['fee'],
+    })
+    line.input.categories = [
+      { category_id: groceries, amount__from: eur(1149), amount__to: eur(1149) },
+      { category_id: waits, amount__from: eur(50), amount__to: eur(50) },
+    ]
+    await openImport(line)
+    const part = dialogEl().querySelector<HTMLElement>('[data-part-waits]')
+    expect(part?.textContent).toBe('Fee, no category yet')
+    expect(part?.title).toBe(`Fee, no category yet. ${hint}`)
+    expect(part?.classList).toContain(DERIVED_CLASS)
+    // It is no tag: the category pickers never offer it.
+    expect(useTagsStore().tags.some((t) => t.id === waits)).toBe(false)
+    await typeInto('transaction-note', 'bread')
+    await click('Keep for import')
+    const kept = events.kept[0]![1]
+    expect(kept.input.categories.map((c) => c.category_id)).toEqual([groceries])
+    expect(kept.waiting).toEqual([{ slot: 'fee', from: eur(50), to: eur(50) }])
+    expect(kept.fee_slots).toEqual(['fee'])
+    expect(kept.newTags).toEqual([])
+  })
+
   it('a split line draws the part whose category was guessed as derived, with its hint', async () => {
     const drug = (await tagsRepo.list()).find((t) => t.name === 'Drugstore')!.id
     const line = importLine({

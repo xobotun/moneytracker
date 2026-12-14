@@ -27,7 +27,7 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText, recordedFieldsOf } from './bridges'
-import { choiceFor, keptEditFor, mainCategoryOf } from './keptEdit'
+import { choiceFor, feeSlotOf, keptEditFor, mainCategoryOf } from './keptEdit'
 import {
   hasTimeOfDay,
   endsWithHold,
@@ -104,7 +104,10 @@ import { SAVINGS_BALANCE_MODELS } from './revolutSavings'
 import {
   GROUP_ORDER,
   type Candidate,
+  type CreateFees,
   type Decision,
+  type FeePart,
+  type FeeSlot,
   type Guess,
   type GuessSource,
   type KeptEdit,
@@ -153,12 +156,18 @@ const SEEN_ADDS_NO_ROW =
 /** A row decision the review takes no other way, as the line is shown now. */
 export const ROW_NOT_ADDED = 'This line cannot add to the row you chose.'
 
-/** What a ticked line may lack and still go in: categories, which "To sort" fills (design §9.5). */
+/**
+ * What a line may lack and still be proposed: categories, and a kept edit to open again. A ticked
+ * line goes in lacking only its main category (`category`, `transfer_category`), which "To sort"
+ * fills (design §9.5); the rest hold it back (`HELD_BACK`).
+ */
 export const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
   'category',
   'fee_category',
   'tax_category',
   'transfer_category',
+  'fee_part',
+  'fee_fit',
 ])
 /**
  * What the import calls an interest line's fee part (its `tax` slot): a Fee, as the bank's CSV
@@ -206,6 +215,35 @@ export function waitingForWords(questions: readonly PromptKey[]): string {
   const listed = `${asked.slice(0, -1).join(', ')} and ${asked[asked.length - 1]}`
   return `Waits for the questions above the review: ${listed} One answer to each frees every line that waits for it.`
 }
+
+/**
+ * What the transaction dialog names a fee or interest-fee part by while it waits on its question,
+ * a part of its own with no category (MTKR-312, STAGE-08.17).
+ */
+export function waitingPartName(slot: FeeSlot): string {
+  return slot === 'fee'
+    ? 'Fee, no category yet'
+    : `${INTEREST_FEE.replace(/^the f/, 'F')}, no category yet`
+}
+
+/**
+ * Why a line whose kept edit must be opened again waits (MTKR-312): `fee_part`, an edit made
+ * before the dialog showed the fee part; `fee_fit`, an edit with no category whose amounts the
+ * plan's fee part does not fit. Said after "Not saved:" and as the line's why.
+ */
+export const REOPEN_WORDS: Readonly<Record<'fee_part' | 'fee_fit', string>> = {
+  fee_part: 'open this line again: its fee part was not shown when it was edited.',
+  fee_fit:
+    'open this line again and make its parts add up: its fee part does not fit the amounts you typed.',
+}
+
+/** What the dialog says under the amount of a line opened again for its fee part (MTKR-312). */
+export const REOPENED_HINT: Readonly<Record<'fee_part' | 'fee_fit', string>> = {
+  fee_part: 'Kept before its fee part was shown: check its parts, then keep it again.',
+  fee_fit: 'Its fee part does not fit the amounts typed: make the parts add up, then keep it again.',
+}
+
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
 /**
  * The words a line that adds to or completes a row appends while it lacks `missing`: the
@@ -285,23 +323,28 @@ export function toSortIdsOf(
 // ---------- what Import selected and Import all as is take ----------
 
 /**
- * A line Import can write: something to do, not locked, and nothing missing but a category, which
- * "To sort" fills on a new transaction. "To sort" never stands in for the fee or the interest fee
- * (`WAITS_FOR_ANSWER`): a line whose part waits on that question is not taken until it is
+ * A line Import can write: something to do, not locked, and nothing missing but its main category,
+ * which "To sort" fills on a new transaction. "To sort" never stands in for the fee or the
+ * interest fee (`HELD_BACK`): a line whose part waits on that question is not taken until it is
  * answered. A line missing its rate, an account or a cash account never is (the commit,
  * `planCommit`, asks the same).
  */
 export function importable(l: ReviewLine): boolean {
   if (l.proposal === null || l.locked) return false
-  return l.missing.every((m) => CATEGORY_MISSING.has(m) && !WAITS_FOR_ANSWER.has(m))
+  return l.missing.every((m) => CATEGORY_MISSING.has(m) && !HELD_BACK.has(m))
 }
 
 /**
- * What a part's category waits on a one-time question for: the fee's and the interest fee's. Such
- * a part is never dropped and never put into "To sort": the line is refused until the question is
- * answered (MTKR-312, STAGE-08.17).
+ * What holds a line with a proposal back from every Import (MTKR-312, STAGE-08.17): a fee or
+ * interest-fee part waiting on its first-time question, which is never dropped and never put into
+ * "To sort", and a kept edit to open again (`fee_part`, `fee_fit`).
  */
-export const WAITS_FOR_ANSWER: ReadonlySet<Missing> = new Set(['fee_category', 'tax_category'])
+export const HELD_BACK: ReadonlySet<Missing> = new Set([
+  'fee_category',
+  'tax_category',
+  'fee_part',
+  'fee_fit',
+])
 
 /**
  * "Import all as is" (design §9.5): every row of New, Transfer pairs, Completes and Adds to your
@@ -808,6 +851,76 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     input: TransactionCreateInput | null
     edited: boolean
   }
+  /** The ids "To sort" goes by: a live one, and the ones staged or minted to be made. */
+  const anyToSort = (): Set<string> => new Set<string>([...toSortIds, ...stagedToSort()])
+  /**
+   * The fee and interest-fee parts a kept edit leaves waiting on their question (MTKR-312,
+   * STAGE-08.17), or why the line must be opened again. An edit with no part at all (a note kept
+   * alone) made no choice of a category: the plan's fee parts wait as planned, and what they leave
+   * lacks a category, unless they do not fit the edit's currencies (`fee_fit`; `fee_part` for an
+   * edit kept before). Otherwise the edit's own waiting parts wait, and its other parts are
+   * Pavel's, never changed. A fee part of the plan whose slot the dialog did not show
+   * (`KeptEdit.fee_slots`; none for an edit kept before) must be among the edit's parts, in a
+   * category of its own (not "To sort"), with its amounts, as an older edit kept it once its
+   * question was answered; else the line waits to be opened again (`fee_part`).
+   */
+  const feesOfEdit = (
+    edit: KeptEdit,
+    kept: { input: TransactionCreateInput; waiting: WaitingPart[] },
+    planned: Planned,
+  ): { waiting: WaitingPart[]; reopen: 'fee_part' | 'fee_fit' | null } => {
+    const own: WaitingPart[] = [
+      ...(edit.waiting ?? []),
+      ...kept.waiting.filter((p) => p.slot !== 'category'),
+    ]
+    const input = kept.input
+    if (edit.input.categories.length === 0 && own.length === 0) {
+      if (planned.fees.length === 0) return { waiting: [], reopen: null }
+      const fits = planned.fees.every(
+        (p) =>
+          p.from.currency === input.amount__from.currency &&
+          p.to.currency === input.amount__to.currency,
+      )
+      if (!fits)
+        return { waiting: [], reopen: edit.fee_slots === undefined ? 'fee_part' : 'fee_fit' }
+      const rest = (side: 'from' | 'to'): MoneyAmount => {
+        const total = side === 'from' ? input.amount__from : input.amount__to
+        return minus(total, sumMoney(planned.fees.map((p) => p[side]), total.currency))
+      }
+      const main: WaitingPart = { slot: 'category', from: rest('from'), to: rest('to') }
+      const none = main.from.value === 0 && main.to.value === 0
+      return { waiting: [...(none ? [] : [main]), ...planned.fees], reopen: null }
+    }
+    const shown = new Set<FeeSlot>(edit.fee_slots ?? [])
+    const toSort = anyToSort()
+    for (const p of planned.fees) {
+      if (shown.has(p.slot) || own.some((o) => o.slot === p.slot)) continue
+      const held = input.categories.some(
+        (c) =>
+          !toSort.has(c.category_id) &&
+          sameMoney(c.amount__from, p.from) &&
+          sameMoney(c.amount__to, p.to),
+      )
+      if (!held) return { waiting: [], reopen: 'fee_part' }
+    }
+    return { waiting: own, reopen: null }
+  }
+  /**
+   * The parts in `waiting` whose fee question is answered, in the answer's category; the rest go
+   * on waiting. Never "To sort" (MTKR-312).
+   */
+  const answeredOf = (
+    waiting: readonly WaitingPart[],
+  ): { parts: CategoryPart[]; waiting: WaitingPart[] } => {
+    const parts: CategoryPart[] = []
+    const still: WaitingPart[] = []
+    for (const p of waiting) {
+      const id = p.slot === 'fee' ? answers.fee : p.slot === 'tax' ? answers.tax : null
+      if (id === null) still.push(p)
+      else parts.push({ category_id: id, amount__from: p.from, amount__to: p.to })
+    }
+    return { parts, waiting: still }
+  }
   /**
    * `revive`: the line's own deleted transaction comes back on its id. `pair`: two lines paired
    * into a move between Pavel's own accounts, whose category is the one he answered for such
@@ -836,13 +949,20 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       }
       const kept = applyEdit(planned.input, choice.edit.input, f === undefined ? resolve : follow)
       input = kept.input
-      waiting = kept.waiting
-      // An edit answers no first-time question: the plan's part waiting on the fee or interest-fee
-      // question stays waiting, and once it is answered the part joins the edit (MTKR-312).
-      input = withAnsweredFeeParts(input, planned.input, [answers.fee, answers.tax])
-      missing = missingOf(input, waiting, stagedToSort())
-      for (const m of planned.missing)
-        if (WAITS_FOR_ANSWER.has(m) && !missing.includes(m)) missing.push(m)
+      const fees = feesOfEdit(choice.edit, kept, planned)
+      if (fees.reopen !== null) {
+        // The edit's parts cannot be told from a choice that left the fee out (MTKR-312): the
+        // line shows the plan's parts under the edit's other fields, and waits to be opened again.
+        input = { ...input, categories: planned.input?.categories ?? [] }
+        waiting = planned.waiting
+        missing = [...missingOf(input, waiting, stagedToSort()), fees.reopen]
+      } else {
+        // A fee part waiting on its question takes the answer once given (STAGE-08.17).
+        const answered = answeredOf(fees.waiting)
+        input = { ...input, categories: mergeParts([...input.categories, ...answered.parts]) }
+        waiting = [...kept.waiting.filter((p) => p.slot === 'category'), ...answered.waiting]
+        missing = missingOf(input, waiting, stagedToSort())
+      }
     } else if (
       input !== null &&
       choice?.create_merchant &&
@@ -856,9 +976,18 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (input !== null && !blocked) {
       proposed = missing.length === 0 ? input : withToSort(input, missing, toSort(), waiting)
     }
+    // For the dialog: the fee parts that wait, kept out of the input, and the plan's fee slots.
+    const feeWaiting = waiting.flatMap((p): FeePart[] =>
+      p.slot === 'category' ? [] : [{ slot: p.slot, from: p.from, to: p.to }],
+    )
+    const feeSlots = [...new Set(planned.fees.map((p) => p.slot))]
+    const fees: CreateFees = {
+      ...(feeWaiting.length > 0 ? { waiting: feeWaiting } : {}),
+      ...(feeSlots.length > 0 ? { fee_slots: feeSlots } : {}),
+    }
+    const action: 'create' | 'revive' = o.revive ? 'revive' : 'create'
     return {
-      proposal:
-        proposed === null ? null : { action: o.revive ? 'revive' : 'create', id, input: proposed },
+      proposal: proposed === null ? null : ({ action, id, input: proposed, ...fees } as Proposal),
       // A pair's plan lacks its category while the own-moves one is not answered; a part of
       // Pavel's kept edit whose category was deleted lacks a category of its own.
       missing:
@@ -2307,9 +2436,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       input && input.amount__to.currency !== input.amount__from.currency
         ? input.amount__to.currency
         : l.currency
-    // What it lacks of its own first (a rate, a category, an account), then the first-time
-    // questions it waits for (STAGE-07.8).
+    // A kept edit to open again first (MTKR-312), then what it lacks of its own (a rate, a
+    // category, an account), then the first-time questions it waits for (STAGE-07.8).
+    const reopen = made.missing.find((m) => m === 'fee_part' || m === 'fee_fit')
     const whyIncomplete = [
+      reopen === undefined ? '' : capitalised(REOPEN_WORDS[reopen]),
       rate
         ? `No rate for ${dayText(dayOfLine(ref))}: type the amount that arrived in ${far}.`
         : made.missing.includes('category')
@@ -2330,13 +2461,16 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         missing: made.missing,
         locked: blocked && !rate,
         why: (complete ? why : whyIncomplete) + (o.note ?? ''),
+        // "To sort" takes only a main category: a line held back for a fee part goes in as is.
         default_text: complete
           ? base
           : blocked
             ? null
-            : o.pair
-              ? `${base}, in ${TO_SORT}`
-              : `Default: a new transaction in ${TO_SORT}`,
+            : !made.missing.some((m) => m === 'category' || m === 'transfer_category')
+              ? base
+              : o.pair
+                ? `${base}, in ${TO_SORT}`
+                : `Default: a new transaction in ${TO_SORT}`,
         choices:
           o.choices ??
           choicesOf(ref, account, {
@@ -3012,7 +3146,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
               ? defaultText
               : blocked
                 ? null
-                : `${defaultText}, in ${TO_SORT}`,
+                : made.missing.includes('category')
+                  ? `${defaultText}, in ${TO_SORT}`
+                  : defaultText,
           candidates: match.candidates,
           preselected,
           choices: choicesOf(ref, account, {
@@ -3302,7 +3438,8 @@ function sumLine(lines: readonly ParsedLine[]): ParsedLine {
  * and the line's source; another is `typed`, or `date` when the edit has a date only ("No exact
  * time"). Tag ids follow merges; a merchant, place or journey that was
  * deleted goes back to the plan's, and a part whose category was deleted keeps its amounts and
- * waits for a category (`waiting`, filled by "To sort" when ticked). A typed far amount of a
+ * waits for a category (`waiting`, filled by "To sort" when ticked); a part under a fee part's
+ * stand-in (`FEE_STAND_IN`) waits on its question (MTKR-312). A typed far amount of a
  * transfer between currencies spreads over the parts.
  */
 function applyEdit(
@@ -3347,10 +3484,14 @@ function applyEdit(
     )
     parts = parts.map((c, i) => ({ ...c, amount__to: spread[i]! }))
   }
-  const waiting: WaitingPart[] = parts
-    .filter((c) => c.category_id === null)
-    .map((c) => ({ slot: 'category', from: c.amount__from, to: c.amount__to }))
-  const live = parts.filter((c): c is CategoryPart => c.category_id !== null)
+  // A part under a fee part's stand-in waits on its question, as the dialog keeps it (MTKR-312).
+  const waiting: WaitingPart[] = parts.flatMap((c): WaitingPart[] => {
+    const slot = c.category_id === null ? 'category' : feeSlotOf(c.category_id)
+    return slot === null ? [] : [{ slot, from: c.amount__from, to: c.amount__to }]
+  })
+  const live = parts.filter(
+    (c): c is CategoryPart => c.category_id !== null && feeSlotOf(c.category_id) === null,
+  )
   return {
     input: {
       ...e,
@@ -3376,47 +3517,9 @@ function applyEdit(
 const minus = (a: MoneyAmount, b: MoneyAmount): MoneyAmount =>
   sumMoney([a, moneyAmount(-b.value, b.scale, b.currency)], a.currency)
 
-/**
- * A kept edit that lacks the part the plan puts into an answered fee or interest-fee category
- * (the dialog showed none while the question was open): the part is added, its amounts taken off
- * the edit's largest part, so the total stays what it was.
- */
-function withAnsweredFeeParts(
-  edit: TransactionCreateInput,
-  planned: TransactionCreateInput | null,
-  answered: readonly (ShortId | null)[],
-): TransactionCreateInput {
-  if (planned === null || edit.categories.length === 0) return edit
-  let parts = edit.categories
-  for (const id of answered) {
-    if (id === null || parts.some((p) => p.category_id === id)) continue
-    const fee = planned.categories.find((p) => p.category_id === id)
-    if (fee === undefined) continue
-    let at = 0
-    parts.forEach((p, i) => {
-      if (Math.abs(p.amount__from.value) > Math.abs(parts[at]!.amount__from.value)) at = i
-    })
-    const big = parts[at]!
-    if (
-      big.amount__from.currency !== fee.amount__from.currency ||
-      big.amount__to.currency !== fee.amount__to.currency
-    )
-      continue
-    parts = [
-      ...parts.map((p, i) =>
-        i === at
-          ? {
-              ...p,
-              amount__from: minus(p.amount__from, fee.amount__from),
-              amount__to: minus(p.amount__to, fee.amount__to),
-            }
-          : p,
-      ),
-      fee,
-    ]
-  }
-  return parts === edit.categories ? edit : { ...edit, categories: parts }
-}
+/** The same number in the same currency, whatever the scales. */
+const sameMoney = (a: MoneyAmount, b: MoneyAmount): boolean =>
+  a.currency === b.currency && sameNumber(a, b)
 
 function sameSum(parts: readonly MoneyAmount[], total: MoneyAmount): boolean {
   if (parts.some((p) => p.currency !== total.currency)) return false
@@ -3443,21 +3546,27 @@ function mergeParts(parts: readonly CategoryPart[]): CategoryPart[] {
   return out
 }
 
-/** What an edited input still lacks: an account, a category (or a part's), or a far amount between two currencies. */
+/**
+ * What an edited input still lacks: an account, a category (or a part's), the answer a fee or
+ * interest-fee part waits on (MTKR-312), or a far amount between two currencies.
+ */
 function missingOf(
   input: TransactionCreateInput,
   waiting: readonly WaitingPart[],
   stagedToSort: ReadonlySet<string>,
 ): Missing[] {
   const missing: Missing[] = []
+  const fees = waiting.filter((p) => p.slot !== 'category')
   if (input.account_id__from === null && input.account_id__to === null) missing.push('account')
   if (
-    input.categories.length === 0 ||
-    waiting.length > 0 ||
+    (input.categories.length === 0 && fees.length === 0) ||
+    waiting.some((p) => p.slot === 'category') ||
     input.categories.some((c) => stagedToSort.has(c.category_id))
   ) {
     missing.push('category')
   }
+  if (fees.some((p) => p.slot === 'fee')) missing.push('fee_category')
+  if (fees.some((p) => p.slot === 'tax')) missing.push('tax_category')
   if (
     input.account_id__from !== null &&
     input.account_id__to !== null &&

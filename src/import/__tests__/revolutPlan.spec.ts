@@ -437,16 +437,29 @@ describe('planTransaction', () => {
 })
 
 describe('withToSort', () => {
-  it('fills the missing categories', () => {
+  it('STAGE-08.17 fills the missing main category, never the fee part waiting on its question', () => {
     const p = planTransaction(
       single(line({ amount: eur(-1478), fee: eur(15) })),
       guess({ category: null }),
       { ...ctx, fee: null },
     )
     expect([...p.missing].sort()).toEqual(['category', 'fee_category'])
+    expect(p.fees).toEqual([{ slot: 'fee', from: eur(15), to: eur(15) }])
     const i = withToSort(p.input, p.missing, SORT, p.waiting)!
-    expect(parts(i, 'amount__from')).toEqual([[SORT, 1493, 'EUR']])
-    expectPartsAdd(i)
+    // The fee part is left out while it waits: the parts add up only with it.
+    expect(parts(i, 'amount__from')).toEqual([[SORT, 1478, 'EUR']])
+  })
+
+  it('STAGE-08.17 what an edited input leaves over goes to To sort, less the fee parts that wait', () => {
+    const p = planTransaction(
+      single(line({ amount: eur(-1478), fee: eur(15) })),
+      guess({ category: null }),
+      { ...ctx, fee: null },
+    )
+    const edited = { ...p.input!, categories: [] }
+    const fee = p.waiting.filter((w) => w.slot === 'fee')
+    const i = withToSort(edited, ['category', 'fee_category'], SORT, fee)!
+    expect(parts(i, 'amount__from')).toEqual([[SORT, 1478, 'EUR']])
   })
 
   it('gives each waiting part its own amounts when the other answers exist', () => {
