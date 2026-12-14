@@ -1535,6 +1535,7 @@ async function onScope(scope: ChangeScope) {
         <RewriteHistoryField
           v-model:typed="pastTyped"
           input-id="budget-rewrite-history"
+          why="Why you type it: saving recounts budgets' periods that have already ended, so their old results would change. The app never changes closed periods without this confirmation."
           intro="Saving changes what these budgets counted in periods that have ended:"
           :impacts="pastConfirm?.impacts ?? []"
           autofocus

@@ -250,6 +250,7 @@ const verb = computed(() => (props.mode === 'archive' ? 'Archive' : 'Unarchive')
         v-if="impact.length > 0"
         v-model:typed="typed"
         input-id="archive-rewrite-history"
+        :why="`Why you type it: to ${verb.toLowerCase()} this period the budgets are recounted for periods that have already ended, so their old results would change. The app never does that without this confirmation.`"
         :label="`Type rewrite history to ${verb.toLowerCase()} it anyway.`"
         :impacts="impact"
         data-past-changes

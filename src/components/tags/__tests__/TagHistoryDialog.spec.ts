@@ -272,6 +272,26 @@ describe('TagHistoryDialog', () => {
     expect(w.emitted('keep')).toEqual([[]])
   })
 
+  it('BUDGET-05.10 a Keep that changes closed periods says why rewrite history is needed', async () => {
+    const keepChanges: BudgetImpact[] = [
+      {
+        budget_id: leisureBudget,
+        periods: [
+          { period: month('2026-11-02', '2026-11-08'), currency: 'EUR', before: total(10), after: total(0) },
+        ],
+      },
+    ]
+    vi.spyOn(useBudgetsStore(), 'keepHistoryImpact').mockReturnValue(keepChanges)
+    await open(impacts(), { kind: 'merge', source_id: coffee, target_id: leisure })
+    const why = document.querySelector('[data-rewrite-why]')
+    expect(why?.textContent).toContain('Why you type it')
+    expect(why?.textContent).toContain('which tags the budgets')
+    expect(why?.id).toBe('tag-history-confirm-why')
+    expect(document.getElementById('tag-history-confirm')?.getAttribute('aria-describedby')).toBe(
+      'tag-history-confirm-why',
+    )
+  })
+
   it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite'])(
     'BUDGET-05.9 Keep with changes accepts only "rewrite history" exactly, not %j; Cancel emits neither (row 18)',
     async (near) => {

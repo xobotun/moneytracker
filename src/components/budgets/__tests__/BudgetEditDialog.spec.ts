@@ -1169,6 +1169,17 @@ describe('BudgetEditDialog', () => {
       expect(weeklyWeek()).toBe(0)
     })
 
+    it('BUDGET-05.10 the confirmation of a start moved earlier says why rewrite history is needed', async () => {
+      await weeklyBelow()
+      await groceriesInPersonal('2026-11-10')
+      await moveGroceriesStart('2026-11-01')
+      const why = document.querySelector('[data-rewrite-why]')
+      expect(why?.textContent).toContain('Why you type it')
+      expect(why?.textContent).toContain('recounts budgets')
+      expect(why?.id).toBe('budget-rewrite-history-why')
+      expect(document.getElementById('budget-rewrite-history')?.getAttribute('aria-describedby')).toBe('budget-rewrite-history-why')
+    })
+
     it.each(['Rewrite history', 'rewrite history ', 'rewrite  history', 'rewrite histor'])(
       'BUDGET-05.9 the confirmation of a start moved earlier accepts only "rewrite history" exactly, not %j (row 2)',
       async (near) => {
