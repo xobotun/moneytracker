@@ -1,0 +1,190 @@
+<title>Savings Income Call</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column of call cards, grouped under two headings; answers sit at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+h2 { font-size: 19px; margin: 36px 0 6px; }
+h3 { font-size: 16.5px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead { color: var(--muted); }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.group-intro { color: var(--muted); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 14px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 6px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { margin-top: 4px; accent-color: var(--accent); }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.opt .rec { color: var(--ok); font-weight: 600; font-size: 12.5px; margin-left: 6px; }
+.opt small { display: block; color: var(--muted); }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+code { font-size: 0.92em; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+
+
+<div class="wrap">
+  <h1>Savings Income Call</h1>
+  <p class="lead">One decision on how a savings budget counts money coming in (MTKR-123). You picked B on the refund question: a refund into a savings budget's account adds back what it returns, in the month it arrives. To tell a refund from interest, the builder made one rule, and it changes how money coming in is counted. Pick an answer and add a note if you like; it saves by itself.</p>
+  <div class="status"><span class="pill" id="progress">0 of 1 answered</span><span class="pill" id="conn">Connecting…</span></div>
+  <div id="group-calls"></div>
+  <p class="foot">Examples use invented names and numbers, never values from your statements. A call you leave unanswered stands as built (option A).</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "mtkr-123-income", group: "calls", ids: "MTKR-123, GAUGE-03.8",
+    title: "Which money coming into a savings account counts as interest, and which as saved money?",
+    words: "You picked B on MTKR-123: a refund into the account adds back what it returns, in the month it arrives.",
+    now: "Today any income into a savings budget's account counts 0 when the interest switch is off, and its full amount as \"interest\" when the switch is on. The builder's new rule (GAUGE-03.8): money coming in counts as interest only when its category is an income category (flagged \"income\") or the transaction is marked as earnings. Any other income counts as saved money, in full, whatever the interest switch says, in past periods too. New categories are not income by default and the import creates none, so interest filed under an unflagged category is the common case, not an edge case. Past results would change for interest under an unflagged category, gifts, and opening money typed as an income row (for example the import's \"possible starting income\"). Opening money entered as a balance correction still never counts.",
+    example: "You saved 200 \u20ac, then paid a 50 \u20ac flight from Savings: saved 150 \u20ac. A 50 \u20ac refund the same month gives 200 \u20ac. With A (as built): a 12 \u20ac \"Bank interest\" line in a category not flagged as income would count +12 \u20ac as saved, until you flag the category as income on the Tags page (one click). With B (narrow): the 50 \u20ac refund counts only if the transaction is marked as a refund (the refund switch). Other income behaves as before and past data is left alone, but refunds nobody marked are not counted.",
+    cost: "With A, savings budgets that receive interest under an unflagged category show more \"saved\" than real, past periods included, until the flag is set. With B, unmarked refunds silently don't count.",
+    options: [
+      { v: "A", label: "A, as built: only income in an income category, or marked as earnings, counts as interest; all other income counts as saved money", rec: true, note: "Recommended. It matches the app's general rule elsewhere: income in a non-income category is a refund." },
+      { v: "B", label: "B, narrow: only incomes marked as a refund count back; all other income behaves as before", note: "Past data is left alone." }
+    ] }
+];
+const MORE = { v: "more", label: "I need more context", note: "Say what is unclear in the note." };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};            // id -> { pick, note }
+let db = null;
+
+function render() {
+  for (const g of ["calls"]) {
+    const host = document.getElementById("group-" + g);
+    host.innerHTML = CALLS.filter(c => c.group === g).map(c => {
+      const opts = [...c.options, MORE].map(o => `
+        <label class="opt" data-call="${c.id}" data-v="${o.v}">
+          <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${o.v}" value="${o.v}">
+          <span>${esc(o.label)}${o.rec ? '<span class="rec">Recommended</span>' : ""}${o.note ? `<small>${esc(o.note)}</small>` : ""}</span>
+        </label>`).join("");
+      return `
+      <article class="card" id="${c.id}">
+        <header><h3>${esc(c.title)}</h3><span class="ids">${esc(c.ids)}</span></header>
+        <div class="row"><b>Your words</b><div>${esc(c.words)}</div></div>
+        <div class="row"><b>Now</b><div>${esc(c.now)}</div></div>
+        <div class="row"><b>Example</b><div>${esc(c.example)}</div></div>
+        <div class="row"><b>Wrong guess</b><div>${esc(c.cost)}</div></div>
+        <div class="answer">
+          ${opts}
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`;
+    }).join("");
+  }
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 700);
+  }));
+}
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const answered = CALLS.filter(c => state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${answered} of ${CALLS.length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (!el) return;
+  el.textContent = text; el.className = "saved" + (cls ? " " + cls : "");
+}
+
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+
+render();
+CALLS.forEach(c => paint(c.id));
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try {
+    db = await window.claude?.use?.("db");
+  } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      const v = d.data();
+      const id = d.id;
+      if (!CALLS.some(c => c.id === id)) continue;
+      state[id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(id);
+    }
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
+
