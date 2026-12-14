@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "id": "mtkr-123-income",
+    "data": {
+      "at": "2026-12-14T08:23:12.930Z",
+      "note": "Err. All interest is to be explicitly marked as income – there's no distinction between interest, salary or money found on the street – the user may want to use a different category, but app-wise it's all income. Refunds are on categories that aren't marked as income categories.\n\nSorry if I misunderstood something or worded unclearly. Please tell me. ",
+      "pick": "A"
+    },
+    "updatedAt": "2026-12-14T08:23:13.102657Z"
+  }
+]

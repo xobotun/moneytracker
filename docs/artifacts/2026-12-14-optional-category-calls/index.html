@@ -1,0 +1,244 @@
+<title>Optional Category Calls</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column of call cards; the answer form sits at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+h3 { font-size: 17px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead { color: var(--muted); }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 18px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 8px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+.row > div p:last-child { margin-bottom: 0; }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { margin-top: 4px; accent-color: var(--accent); }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.opt .rec { color: var(--ok); font-weight: 600; font-size: 12.5px; margin-left: 6px; }
+.opt .letter { font-weight: 600; }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+button.save { font: inherit; font-weight: 500; color: #fff; background: var(--accent); border: 0; border-radius: 8px; padding: 7px 16px; cursor: pointer; }
+button.save:hover { filter: brightness(1.1); }
+button.save:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.saved { font-size: 13px; color: var(--muted); }
+.saved.ok { color: var(--ok); font-weight: 600; }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+
+<div class="wrap">
+  <h1>Optional Category Calls</h1>
+  <p class="lead">MTKR-291: expenses and incomes keep needing a category; transfers between your own accounts and balance corrections normally have none, though they may; the import's "To sort" category goes away. Most of what follows from that is settled in the ticket. These four calls are the ones where two answers are reasonable and a wrong guess costs data or a gauge you rely on.</p>
+  <div class="status"><span class="pill" id="progress">0 of 4 answered</span><span class="pill" id="conn">Connecting…</span></div>
+  <div id="calls"></div>
+  <p class="foot">Examples use invented names and numbers, never values from your statements. Pick an option, add a note if you like, and press Save on each call.</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "call-1-savings-category-rule", ids: "MTKR-291, GAUGE-03.5",
+    title: "Call 1: Savings budgets whose rule names a category",
+    now: ["A \"transfers into accounts\" budget (a savings goal) counts money moved into its accounts. Its rule can narrow which transfers count by category: with the rule \"category Savings\", a 500 € move into the Savings account counts only when it is filed under Savings, and a move filed under Repayment does not (GAUGE-03.5). After MTKR-291 most transfers carry no category."],
+    options: [
+      { v: "A", short: "A rule naming a category skips transfers with no category", rec: true,
+        text: "A rule that names a category does not catch a transfer with no category, like every other rule. A budget that should count every move into its accounts uses the rule \"Any transaction\". The budget's row note names \"no category\" as the reason a transfer was left out." },
+      { v: "B", short: "A transfer with no category always counts",
+        text: "A category in the rule only narrows the transfers that have one; a transfer with no category into the budget's accounts always counts." }
+    ],
+    example: "A \"Vacation fund\" budget watches the Vacation account with the rule \"category Savings\". You move 300 € from Card to Vacation with no category. With A the gauge stays where it was and the row note says why; with B the gauge grows by 300 €.",
+    cost: "With A, a savings gauge set up with a category rule stops growing until its rule is changed to \"Any transaction\". With B, a gauge counts moves you meant to leave out, such as repayments. Either is cheap to change later: it is a counting rule, not stored data." },
+
+  { id: "call-2-fee-inside-transfer", ids: "MTKR-291",
+    title: "Call 2: A fee inside a transfer",
+    now: ["When a bank line moves money between your own accounts and charges a fee (an ATM withdrawal into Cash, a top-up from an external card), the import writes one transfer with two parts: the moved amount in a category, and the fee in a fee category. Every part must have a category, and the parts must add up to the amount on each side."],
+    options: [
+      { v: "A", short: "The moved amount gets no category; the fee keeps its fee category", rec: true,
+        text: "The moved amount becomes a part with no category, and the fee part keeps its fee category. An ATM withdrawal where 102 € leave the card and 100 € reach Cash is stored as \"no category: 100 €\" plus \"Bank fees: 2 €\"." },
+      { v: "B", short: "A transfer with a fee still needs a category on every part",
+        text: "A transfer with a fee still needs a category on every part, as today; only a transfer without a fee may have none. That ATM line waits in the import until its 100 € get a category." },
+      { v: "C", short: "The fee becomes its own expense row",
+        text: "The fee becomes its own expense row next to the transfer: Card → Cash 100 € with no category, and a 2 € expense from the card in Bank fees. One bank line then makes two rows." }
+    ],
+    side: "Today a fee inside a transfer counts in no spending budget, because a transfer never counts as spending. C would make such fees count. With A, making them count would be a separate ticket.",
+    cost: "This decides the shape of saved, synced transactions, so changing it later means rewriting stored transfers on every device. C also breaks the import's rule that one bank line makes one row." },
+
+  { id: "call-3-category-on-correction", ids: "MTKR-291, ACCT-07.2",
+    title: "Call 3: A category on a balance correction",
+    now: ["A balance correction (\"this account holds exactly 230 € at this moment\") has no category, by design (ACCT-07.2): it is not a transaction, and no budget, gauge or total counts it. Your comment said transfers and corrections normally have no category, \"though they may\"."],
+    options: [
+      { v: "A", short: "Corrections stay without a category", rec: true,
+        text: "Corrections stay without a category." },
+      { v: "B", short: "A category as a label only",
+        text: "A correction may carry a category as a label only. It changes no total; the Transactions list's category filter shows it. This costs a new column in a synced table and a field in the correction form." },
+      { v: "C", short: "The difference counts in its category",
+        text: "A correction's difference counts in its category: a Cash correction of −50 € filed under Groceries counts as 50 € spent in a Groceries budget and in the day's totals. This reverses the corrections design, where corrections count nowhere, and would be a feature of its own." }
+    ],
+    cost: "Going from A to B later is cheap (an optional column). C changes what budgets count, so it would get its own design." },
+
+  { id: "call-4-rows-in-to-sort", ids: "MTKR-291",
+    title: "Call 4: Rows already in \"To sort\"",
+    now: ["\"To sort\" is an ordinary category the import created. It holds lines you ticked without a category guess, fees without a fee category, and moves between your own accounts made before you answered which category they go to. After MTKR-291 the import never uses it again. Expenses and incomes still need a real category, so nothing can simply take \"To sort\" away from them."],
+    options: [
+      { v: "A", short: "No automatic change; you re-sort and then delete it", rec: true,
+        text: "No automatic change. \"To sort\" stays an ordinary category until you re-sort its rows by filtering the Transactions list by it. Once only transfers use it, you delete it and those transfers lose it: deleting a category that only transfers use becomes allowed, with a confirmation that says how many transfers lose it." },
+      { v: "B", short: "One-time update removes it from every transfer",
+        text: "The update removes \"To sort\" from every transfer once, on every device; expenses and incomes stay in it for you to re-sort by hand." },
+      { v: "C", short: "Throwaway rows: reset and import again",
+        text: "The rows in \"To sort\" are throwaway: nothing handles them, and you reset and import again." }
+    ],
+    cost: "B rewrites synced rows on every device and cannot be undone cleanly. A costs you a manual re-sort. C loses whatever you sorted since your last import." }
+];
+const MORE = { v: "more", short: "Need more context" };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};   // id -> { pick, note }
+const dirty = {};   // id -> true while the form differs from what is saved
+let db = null;
+
+function row(label, html) { return `<div class="row"><b>${label}</b><div>${html}</div></div>`; }
+
+function render() {
+  document.getElementById("calls").innerHTML = CALLS.map(c => {
+    const opts = c.options.map(o => `
+      <label class="opt" data-call="${c.id}" data-v="${o.v}">
+        <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${o.v}" value="${o.v}">
+        <span><span class="letter">${o.v}.</span> ${esc(o.text)}${o.rec ? '<span class="rec">Recommended</span>' : ""}</span>
+      </label>`).concat(`
+      <label class="opt" data-call="${c.id}" data-v="more">
+        <input type="radio" name="pick-${c.id}" id="pick-${c.id}-more" value="more">
+        <span>${MORE.short}</span>
+      </label>`).join("");
+    return `
+    <article class="card" id="${c.id}">
+      <header><h3>${esc(c.title)}</h3><span class="ids">${esc(c.ids)}</span></header>
+      ${row("Now", c.now.map(p => `<p>${esc(p)}</p>`).join(""))}
+      <div class="row"><b>Options</b><div></div></div>
+      <div class="answer" style="border-top:0;margin-top:0;padding-top:0">${opts}</div>
+      ${c.example ? row("Example", `<p>${esc(c.example)}</p>`) : ""}
+      ${c.side ? row("Side note", `<p>${esc(c.side)}</p>`) : ""}
+      ${row("If the guess is wrong", `<p>${esc(c.cost)}</p>`)}
+      <div class="answer">
+        <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+        <div class="actions">
+          <button type="button" class="save" id="save-${c.id}" data-call="${c.id}">Save</button>
+          <span class="saved" id="saved-${c.id}" aria-live="polite"></span>
+        </div>
+      </div>
+    </article>`;
+  }).join("");
+
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    touched(id);
+  }));
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    touched(id);
+  }));
+  document.querySelectorAll("button.save").forEach(b => b.addEventListener("click", () => save(b.dataset.call)));
+}
+
+function touched(id) { dirty[id] = true; paint(id); mark(id, "Not saved yet", ""); }
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  updateProgress();
+}
+
+let savedIds = new Set();
+function updateProgress() {
+  document.getElementById("progress").textContent = `${savedIds.size} of ${CALLS.length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (!el) return;
+  el.textContent = text; el.className = "saved" + (cls ? " " + cls : "");
+}
+
+const busy = {};
+async function save(id) {
+  const s = state[id] || {};
+  if (!s.pick) { mark(id, "Pick an option first", "err"); return; }
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (busy[id]) return;
+  busy[id] = true; mark(id, "Saving…", "");
+  try {
+    await db.doc("answers/" + id).set({ pick: s.pick, note: s.note || "", at: new Date().toISOString() });
+    dirty[id] = false; savedIds.add(id); updateProgress();
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally { busy[id] = false; }
+}
+
+render();
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Press Save on each call";
+    for (const d of snap.docs) {
+      const v = d.data(), id = d.id;
+      if (!CALLS.some(c => c.id === id)) continue;
+      if (v.pick) savedIds.add(id);
+      if (dirty[id]) continue;
+      state[id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(id);
+      if (v.pick) mark(id, "Saved", "ok");
+    }
+    updateProgress();
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
