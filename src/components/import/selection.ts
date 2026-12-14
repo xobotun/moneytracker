@@ -3,7 +3,14 @@ import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { INTEREST_FEE } from '@/import/review'
-import type { GuessSource, Missing, PromptKey, ReviewGroup, ReviewLine } from '@/import/types'
+import type {
+  GuessSource,
+  Missing,
+  PromptKey,
+  ReviewGroup,
+  ReviewLine,
+  StagedLine,
+} from '@/import/types'
 import type { AllAsIsCounts } from '@/stores/importReview'
 import { pathLabel, tagPath } from '@/tags/tree'
 import { categorySummary, liveTag, transactionKind } from '@/transactions/rowModel'
@@ -301,6 +308,22 @@ const ANSWERS: Record<PromptKey['kind'], Missing> = {
 /** The id of a first-time question's picker above the review (`ImportPrompts`), which a waiting line's "Go to the question" focuses. */
 export function promptId(prompt: PromptKey): string {
   return `import-prompt-${prompt.kind}${prompt.kind === 'cash' ? `-${prompt.currency}` : ''}`
+}
+
+/**
+ * The currency a review line's cash question is asked in: the purchase currency a PDF line gives,
+ * whether it is the line's own staged line or one shown as it (`ReviewLine.merged`: a foreign ATM
+ * line's CSV line takes its PDF line's, as the review's question does), else the line's own.
+ */
+export function cashCurrency(
+  line: Pick<ReviewLine, 'ref' | 'merged'>,
+  staged: ReadonlyMap<string, StagedLine>,
+): string | null {
+  for (const ref of [line.ref, ...line.merged]) {
+    const purchase = staged.get(ref)?.line.pdf?.purchase
+    if (purchase) return purchase.currency
+  }
+  return staged.get(line.ref)?.line.currency ?? null
 }
 
 /**

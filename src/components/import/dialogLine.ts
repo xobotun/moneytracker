@@ -15,6 +15,7 @@ import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
 import { fileNamed } from './fileLabels'
+import { cashCurrency } from './selection'
 import { namingFrom, ruleWords } from './ruleWords'
 
 /** The words a guess is named by under its field: where it came from. */
@@ -126,7 +127,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   // account of a withdrawal, the fee's, the tax's or own moves' category, STAGE-07.8), which no
   // edit here answers. Said under the amount.
   const waiting = waitingForWords(
-    questionsFor(line.missing, own?.line.pdf?.purchase?.currency ?? own?.line.currency ?? ''),
+    questionsFor(line.missing, cashCurrency(line, new Map(staged.map((s) => [s.ref, s]))) ?? ''),
   )
   if (line.missing.some((m) => m === 'rate' || m === 'account')) {
     hints.amount = { text: line.why, guessed: false, value: null }

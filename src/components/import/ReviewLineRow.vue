@@ -21,7 +21,14 @@ import { useTransactionsStore } from '@/stores/transactions'
 import { rowText, transactionKind } from '@/transactions/rowModel'
 import { promptQuestion } from '@/import/review'
 import { namingFrom, ruleWords } from './ruleWords'
-import { blockingPrompt, guessWords, offered, promptId, rowGuesses } from './selection'
+import {
+  blockingPrompt,
+  cashCurrency,
+  guessWords,
+  offered,
+  promptId,
+  rowGuesses,
+} from './selection'
 import TextWithAmounts from './TextWithAmounts.vue'
 import WaitPanel from './WaitPanel.vue'
 import { SPLIT_LEAVES_EDIT, splitLeavesEdit } from './waitWords'
@@ -164,11 +171,7 @@ const why = computed(() => {
  * "Go to the question" brings its picker into view and focuses it. Null when it waits for none.
  */
 const question = computed(() =>
-  blockingPrompt(
-    [props.line],
-    store.prompts,
-    () => own.value?.line.pdf?.purchase?.currency ?? own.value?.line.currency ?? null,
-  ),
+  blockingPrompt([props.line], store.prompts, () => cashCurrency(props.line, props.staged)),
 )
 function goToQuestion(): void {
   const q = question.value
