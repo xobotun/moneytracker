@@ -403,6 +403,13 @@ export function useTransactionDialog(
         const standIn = toSortStandIn(next.line)
         const base = draftFromInput(next.line.input)
         const waiting = next.line.waiting ?? []
+        // The review's "To sort" in a split is no category either: a split never ends on it.
+        const toSort = toSortIdOf(next.line)
+        const sorts =
+          toSort !== null && next.line.input.categories.some((c) => c.category_id === toSort)
+            ? [{ id: toSort, name: 'To sort', hint: 'no category picked yet' }]
+            : []
+        const parts = [...waiting.map(({ id, name, hint }) => ({ id, name, hint })), ...sorts]
         first = {
           ...base,
           // The review's "To sort" stand-in is no answer: the line opens with no category.
@@ -412,9 +419,7 @@ export function useTransactionDialog(
             ...next.line.stagedTags,
           ],
           // A fee part waiting on its question is a part of its own, named by its stand-in.
-          ...(waiting.length > 0
-            ? { standIns: waiting.map(({ id, name, hint }) => ({ id, name, hint })) }
-            : {}),
+          ...(parts.length > 0 ? { standIns: parts } : {}),
         }
       } else if (next.mode === 'edit') {
         const row = await transactions.find(next.id)

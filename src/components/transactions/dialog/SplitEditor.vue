@@ -83,8 +83,12 @@ const rows = computed(() =>
     ...part,
     name: nameOf(part.categoryId),
     look: heldPickerOption(part.categoryId, tags.tags, props.draft.newTags),
-    // A part held under a stand-in has no category: drawn as no answer, its hint as its title.
-    waits: props.draft.standIns?.find((s) => s.id === part.categoryId)?.hint ?? null,
+    // A part held under a stand-in has no category: drawn as no answer, its hint as its title
+    // ("To sort", the `standIn`, keeps its own title).
+    waits:
+      props.standIn === part.categoryId
+        ? null
+        : (props.draft.standIns?.find((s) => s.id === part.categoryId)?.hint ?? null),
   })),
 )
 type Row = (typeof rows.value)[number]

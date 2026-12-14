@@ -131,9 +131,11 @@ describe('a fee part waiting on its question in the dialog', () => {
     // Never merged into the main part: a split of the main part and the tax part.
     expect(d.split).toBe(true)
     expect(d.parts.find((p) => p.categoryId === FEE_STAND_IN.tax)).toBeDefined()
-    expect(d.standIns).toEqual([
-      { id: FEE_STAND_IN.tax, name: line.waiting![0]!.name, hint: line.waiting![0]!.hint },
-    ])
+    expect(d.standIns).toContainEqual({
+      id: FEE_STAND_IN.tax,
+      name: line.waiting![0]!.name,
+      hint: line.waiting![0]!.hint,
+    })
     expect(dialog.resolved.value!.split!.parts.map((p) => p.categoryId)).toContain(
       FEE_STAND_IN.tax,
     )
@@ -242,6 +244,19 @@ describe('a waiting part in a split', () => {
       [h.ids.groceries, 2300],
     ])
     expect(edit.waiting).toEqual([{ slot: 'fee', from: eur(50), to: eur(50) }])
+  })
+
+  it('STAGE-04.16 STAGE-08.17 removing the waiting part beside the faint "To sort" never leaves "To sort" the line\'s one category', async () => {
+    const [ref] = await dropAnswered(interest(2, '0.31'))
+    await openLine(ref!)
+    const toSort = dialog.draft.value!.parts.find((p) => p.categoryId !== FEE_STAND_IN.tax)!
+    dialog.change((x) => removePart(x, FEE_STAND_IN.tax))
+    const d = dialog.draft.value!
+    expect(d.split).toBe(true)
+    expect(d.parts.map((p) => p.categoryId)).toEqual([toSort.categoryId])
+    // Not the line's one category of 0.30: the tax would be gone. Kept only once the parts add up.
+    await expect(dialog.keep()).rejects.toThrow(/Parts must add up/)
+    expect(dialog.resolved.value!.split!.fixes.map((f) => f.key)).not.toContain(toSort.key)
   })
 
   it('STAGE-04.16 a waiting part is never a new merchant\'s default category', async () => {
