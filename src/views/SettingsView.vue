@@ -12,6 +12,7 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
+import AppVersion from '@/components/AppVersion.vue'
 import DatabaseExportSetting from '@/components/DatabaseExportSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
@@ -965,6 +966,8 @@ async function onValidateS3(): Promise<void> {
         </Divider>
         <DemoDataSetting />
       </template>
+
+      <AppVersion class="mt-6" />
     </template>
   </Card>
 </template>

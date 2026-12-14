@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 import { copyFileSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
@@ -36,8 +37,29 @@ const precache = JSON.parse(
   readFileSync(fileURLToPath(new URL('./precache.config.json', import.meta.url)), 'utf8'),
 ) as { maximumFileSizeToCacheInBytes: number; mustList: string[]; swImports: string[] }
 
+/**
+ * The commit this build is made from, for Settings' "Version" line (MTKR-308):
+ * the Deploy workflow's `GITHUB_SHA`, else the local `git rev-parse HEAD`, else
+ * "unknown". A local build also tells whether its working tree had changes.
+ */
+function gitOutput(command: string): string | null {
+  try {
+    return execSync(command, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return null
+  }
+}
+const inCI = Boolean(process.env.GITHUB_SHA)
+const appCommit = process.env.GITHUB_SHA || gitOutput('git rev-parse HEAD') || 'unknown'
+const appCommitDirty = !inCI && (gitOutput('git status --porcelain') ?? '') !== ''
+
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __APP_COMMIT__: JSON.stringify(appCommit),
+    __APP_COMMIT_DIRTY__: JSON.stringify(appCommitDirty),
+    __APP_BUILT_AT__: JSON.stringify(new Date().toISOString()),
+  },
   base: process.env.BASE_URL || '/',
   plugins: [
     vue(),
