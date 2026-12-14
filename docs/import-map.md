@@ -55,7 +55,7 @@ A transaction whose `transaction_at_source` is `date` (design §6.6) shows no ti
 
 ## `src/pwa/`
 
-the inbox of files another app shared, `shareInbox.ts`
+the inbox of files another app shared, `shareInbox.ts`; for the update notice (`src/components/AppUpdateNotice.vue`), the checks for a new version, `updateChecks.ts`, and Reload's switch to it, `switchVersion.ts` (MTKR-301: on a page no service worker controls, the page reloads itself once the new worker is active)
 
 ## The staging database and Undo
 

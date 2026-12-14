@@ -5,33 +5,47 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { hasUnsavedWork } from '@/components/useDiscardGuard'
 import { startUpdateChecks } from '@/pwa/updateChecks'
+import { switchToNewVersion } from '@/pwa/switchVersion'
 
 /**
  * "A new version is ready · Reload · Later" (APP-05.3 to APP-05.6, MTKR-283). The service worker
  * (registerType 'prompt') waits until the app says so; Reload tells it to take over and reloads the
- * page. Never by itself, and not while a form holds unsaved changes: the notice says to save or
- * close it first. Later hides the notice for this page load only. The page looks for a version when
- * it is shown again and hourly; the dev server has no service worker, so nothing shows there.
+ * page once, also on a page no worker controls (MTKR-301, `switchToNewVersion`). Never by itself,
+ * and not while a form holds unsaved changes: the notice says to save or close it first. Later
+ * hides the notice for this page load only. The page looks for a version when it is shown again
+ * and hourly; the dev server has no service worker, so nothing shows there.
  */
 const stopChecks: Array<() => void> = []
+let registration: ServiceWorkerRegistration | undefined
+let stopSwitch: (() => void) | undefined
 const { needRefresh, updateServiceWorker } = useRegisterSW({
-  onRegisteredSW(_url, registration) {
-    if (registration) stopChecks.push(startUpdateChecks(registration))
+  onRegisteredSW(_url, registered) {
+    if (!registered) return
+    registration = registered
+    stopChecks.push(startUpdateChecks(registered))
   },
 })
-onUnmounted(() => stopChecks.forEach((stop) => stop()))
+onUnmounted(() => {
+  stopChecks.forEach((stop) => stop())
+  stopSwitch?.()
+})
 
 const later = ref(false)
 const waitForForm = ref(false)
 const shown = computed(() => needRefresh.value && !later.value)
 
-async function reload(): Promise<void> {
+function reload(): void {
   if (hasUnsavedWork()) {
     waitForForm.value = true
     return
   }
   waitForForm.value = false
-  await updateServiceWorker(true)
+  // One reload per press: a press while the switch waits adds nothing.
+  stopSwitch ??= switchToNewVersion({
+    registration,
+    container: typeof navigator === 'undefined' ? undefined : navigator.serviceWorker,
+    skipWaiting: () => updateServiceWorker(true),
+  })
 }
 </script>
 

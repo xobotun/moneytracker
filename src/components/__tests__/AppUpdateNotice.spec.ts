@@ -95,3 +95,136 @@ describe('AppUpdateNotice', () => {
     expect(update).toHaveBeenCalled()
   })
 })
+
+/** A service worker as the page sees it: its state, and the event that tells of a new one. */
+class FakeWorker extends EventTarget {
+  constructor(public state: string) {
+    super()
+  }
+  become(state: string): void {
+    this.state = state
+    this.dispatchEvent(new Event('statechange'))
+  }
+}
+
+/**
+ * MTKR-301: Reload did nothing on a page no service worker controls (a first visit, or a hard
+ * reload with Ctrl+F5). The plugin is mocked, so its own reload on `controllerchange` never
+ * happens here; `location.reload` counts the page's own reloads.
+ */
+describe('AppUpdateNotice: Reload with and without a controlling service worker', () => {
+  const reloadPage = vi.fn()
+  let container: EventTarget & { controller: object | null }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    reloadPage.mockClear()
+    vi.stubGlobal('location', { ...window.location, reload: reloadPage })
+    container = Object.assign(new EventTarget(), { controller: null })
+    Object.defineProperty(navigator, 'serviceWorker', { value: container, configurable: true })
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    delete (navigator as unknown as Record<string, unknown>).serviceWorker
+  })
+
+  /** Mounts the notice with a new version waiting and hands it the registration. */
+  function noticeWith(waiting: FakeWorker | null) {
+    needRefresh.value = true
+    const w = mountNotice()
+    const registration = { waiting, update: vi.fn().mockResolvedValue(undefined) }
+    onRegisteredSW?.('/sw.js', registration)
+    return { w, registration }
+  }
+
+  it('APP-05.4 on a page no worker controls, Reload tells the waiting worker to take over and reloads once it is active', async () => {
+    const worker = new FakeWorker('installed')
+    const { w, registration } = noticeWith(worker)
+
+    await button(w, 'Reload').trigger('click')
+    expect(updateServiceWorker).toHaveBeenCalledWith(true)
+    expect(reloadPage).not.toHaveBeenCalled()
+
+    registration.waiting = null
+    worker.become('activating')
+    expect(reloadPage).not.toHaveBeenCalled()
+    worker.become('activated')
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(5000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('APP-05.4 on a page no worker controls, Reload reloads after about a second when the worker never reports back, once however often it is pressed', async () => {
+    const { w } = noticeWith(new FakeWorker('installed'))
+
+    await button(w, 'Reload').trigger('click')
+    await button(w, 'Reload').trigger('click')
+    expect(updateServiceWorker).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(999)
+    expect(reloadPage).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(60_000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('APP-05.4 on a page no worker controls, once the new worker took over by itself, Reload reloads at once', async () => {
+    const { w } = noticeWith(null)
+
+    await button(w, 'Reload').trigger('click')
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(5000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('APP-05.4 on a page no worker controls, Reload still waits for an open form with unsaved changes', async () => {
+    const form = document.createElement('div')
+    form.setAttribute('role', 'dialog')
+    document.body.append(form)
+    let changed = true
+    const scope = effectScope()
+    scope.run(() => useDiscardGuard({ hasChanges: () => changed, close: () => {} }))
+    const { w } = noticeWith(null)
+
+    await button(w, 'Reload').trigger('click')
+    vi.advanceTimersByTime(5000)
+    expect(reloadPage).not.toHaveBeenCalled()
+    expect(w.text()).toContain('Save or close the open form first.')
+
+    changed = false
+    await button(w, 'Reload').trigger('click')
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    scope.stop()
+  })
+
+  it('APP-05.4 on a page a worker controls, Reload leaves the reload to the worker taking over', async () => {
+    container.controller = {}
+    const worker = new FakeWorker('installed')
+    const { w } = noticeWith(worker)
+
+    await button(w, 'Reload').trigger('click')
+    expect(updateServiceWorker).toHaveBeenCalledWith(true)
+    worker.become('activated')
+    container.dispatchEvent(new Event('controllerchange'))
+    vi.advanceTimersByTime(5000)
+    expect(reloadPage).not.toHaveBeenCalled()
+  })
+
+  it('APP-05.4 on a page a worker controls, Reload reloads after about a second when the new worker never takes over', async () => {
+    container.controller = {}
+    const { w } = noticeWith(new FakeWorker('installed'))
+
+    await button(w, 'Reload').trigger('click')
+    vi.advanceTimersByTime(999)
+    expect(reloadPage).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(60_000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+})
