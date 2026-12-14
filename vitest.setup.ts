@@ -13,3 +13,8 @@ if (dom) {
     })
   }
 }
+
+// A frozen `Date` makes Vue skip listeners attached after it stopped: every dispatched event
+// moves such a clock on first (MTKR-311).
+import { installFrozenClockEvents } from '@/test-utils/frozenClockEvents'
+installFrozenClockEvents()

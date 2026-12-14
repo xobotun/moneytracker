@@ -61,11 +61,6 @@ describe('AccountEditDialog', () => {
     await settle()
     expect(currency.getAttribute('aria-expanded')).toBe('true')
     const enter = () => {
-      // The harness freezes Date. Vue's listener wrapper skips a handler on a later element of the
-      // bubbling path (the form's) when the event's first-handler time is not after the time the
-      // listener was attached: with a frozen clock that is always so, and only a stale cached
-      // "now" from an earlier test let this pass. Move the clock on before each Enter.
-      h.tick()
       const event = new KeyboardEvent('keydown', {
         key: 'Enter',
         code: 'Enter',
