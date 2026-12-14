@@ -97,6 +97,19 @@ describe('PeriodStartDialog', () => {
     expect(input('period-start-rewrite')).not.toBeNull()
   })
 
+  it('BUDGET-05.10 the start question says why rewrite history is needed', async () => {
+    await h.store.startPeriod(h.ids.month, h.ids.foodBudget, '2026-11-10')
+    await open()
+    await onDate('2026-11-05', 'all')
+    input('period-start-one').click()
+    await settle()
+    const why = document.querySelector('[data-rewrite-why]')
+    expect(why?.textContent).toContain('Why you type it')
+    expect(why?.textContent).toContain('cuts into periods that have already closed')
+    expect(why?.id).toBe('period-start-rewrite-why')
+    expect(document.getElementById('period-start-rewrite')?.getAttribute('aria-describedby')).toBe('period-start-rewrite-why')
+  })
+
   // A1's table, row 16 (BUDGET-05.9): Food's own start on 10 Nov made its closed period 1–9 Nov,
   // which counts the harness's 100.00 € (2 Nov) and 200.00 € (5 Nov). Starting the whole month
   // again on 5 Nov, inside the month holding today, cuts that closed period at 5 Nov.

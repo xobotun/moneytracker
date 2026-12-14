@@ -191,7 +191,11 @@ function onEnter() {
       <p v-else class="text-sm">
         The old counts are not kept. To undo this, change the income flag back.
       </p>
-      <RewriteHistoryField v-model:typed="typed" input-id="tag-history-confirm">
+      <RewriteHistoryField
+        v-model:typed="typed"
+        input-id="tag-history-confirm"
+        why="Why you type it: this edit changes which tags the budgets' rules count, so periods that have already ended would be counted again with different results. The app never does that on its own."
+      >
         <span class="font-medium">Rewrite history:</span> the edit as asked, and the periods above
         change. Type “{{ CONFIRM }}” to do it.
       </RewriteHistoryField>

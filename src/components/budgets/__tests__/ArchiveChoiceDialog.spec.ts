@@ -265,6 +265,17 @@ describe('ArchiveChoiceDialog', () => {
       )
     })
 
+    it('BUDGET-05.10 the archive question says why rewrite history is needed', async () => {
+      await open(groceries, 'archive')
+      choice('drop_current').click()
+      await settle()
+      const why = document.querySelector('[data-rewrite-why]')
+      expect(why?.textContent).toContain('Why you type it')
+      expect(why?.textContent).toContain('recounted for periods that have already ended')
+      expect(why?.id).toBe('archive-rewrite-history-why')
+      expect(document.getElementById('archive-rewrite-history')?.getAttribute('aria-describedby')).toBe('archive-rewrite-history-why')
+    })
+
     it('BUDGET-05.9 "drop this period" lists the closed week and archives only once rewrite history is typed; Cancel archives nothing (rows 14, 13)', async () => {
       expect(weeklyWeek()).toBe(0) // kept out by Groceries
       const w = await open(groceries, 'archive')

@@ -72,6 +72,19 @@ describe('ChangeScopeDialog', () => {
     expect(w.emitted('confirm')).toEqual([['this_only']])
   })
 
+  it('BUDGET-05.10 the all-history confirmation says why rewrite history is needed', async () => {
+    await ask()
+    radio('all_history').click()
+    await settle()
+    button('Apply').click()
+    await settle()
+    const why = document.querySelector('[data-rewrite-why]')
+    expect(why?.textContent).toContain('Why you type it')
+    expect(why?.textContent).toContain('have already ended, including those of budgets below')
+    expect(why?.id).toBe('rewrite-history-why')
+    expect(document.getElementById('rewrite-history')?.getAttribute('aria-describedby')).toBe('rewrite-history-why')
+  })
+
   it('All history puts the cursor in the rewrite history field', async () => {
     // With real transitions: a Dialog moves the focus in once it has entered.
     const stubs = config.global.stubs

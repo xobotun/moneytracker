@@ -320,6 +320,7 @@ async function confirm() {
         <RewriteHistoryField
           v-model:typed="typed"
           input-id="period-start-rewrite"
+          why="Why you type it: a period that starts this early cuts into periods that have already closed, so their results would change. The app never does that without this confirmation."
           label="Type rewrite history to start it anyway."
           :impacts="impact"
         />

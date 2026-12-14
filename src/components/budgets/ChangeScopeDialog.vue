@@ -252,6 +252,7 @@ const asking = computed({
         v-model:typed="typed"
         input-id="rewrite-history"
         label="Type rewrite history to go on."
+        why="Why you type it: this choice reaches back into periods that have already ended, including those of budgets below this one in its group, and recounts them. Their old results would change, so the app asks you to confirm instead of doing it quietly."
         :impacts="impact"
         :intro="null"
         autofocus

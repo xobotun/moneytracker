@@ -37,7 +37,7 @@ const IMPACTS: BudgetImpact[] = [
 
 function show(props: Record<string, unknown>, slots: Record<string, string> = {}) {
   return mount(RewriteHistoryField, {
-    props: { inputId: 'confirm', typed: '', ...props },
+    props: { inputId: 'confirm', typed: '', why: 'w', ...props },
     slots,
     global: { plugins: [pinia, PrimeVue] },
   })
@@ -51,8 +51,15 @@ describe('RewriteHistoryField', () => {
       expect(rewriteTyped(almost), almost).toBe(false)
   })
 
+  it('BUDGET-05.10 shows why the words are needed and describes the field by it', () => {
+    const w = show({ why: 'Why you type it: closed periods change.' })
+    const why = w.get('[data-rewrite-why]')
+    expect(why.text()).toBe('Why you type it: closed periods change.')
+    expect(w.get('input#confirm').attributes('aria-describedby')).toBe(why.attributes('id'))
+  })
+
   it('BUDGET-05.9 labels its field and hands the text typed to its owner', async () => {
-    const w = show({ label: 'Type rewrite history to start it anyway.' })
+    const w = show({ label: 'Type rewrite history to start it anyway.', why: 'w' })
     expect(w.get('label').attributes('for')).toBe('confirm')
     expect(w.get('label').text()).toBe('Type rewrite history to start it anyway.')
     await w.get('input#confirm').setValue('rewrite history')
@@ -60,7 +67,7 @@ describe('RewriteHistoryField', () => {
   })
 
   it('BUDGET-05.9 lists the closed periods after its intro, and nothing when there are none', () => {
-    const listed = show({ impacts: IMPACTS })
+    const listed = show({ impacts: IMPACTS, why: 'w' })
     expect(listed.text()).toContain('This changes what these budgets counted in periods that have ended:')
     expect(listed.find('[aria-label="Budgets whose past changes"]').text()).toContain('Weekly food')
     const empty = show({})

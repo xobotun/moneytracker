@@ -27,6 +27,8 @@ import PastChangesList from './PastChangesList.vue'
 withDefaults(
   defineProps<{
     inputId: string
+    /** Plain words: why this change must be confirmed by typing (BUDGET-05.12). */
+    why: string
     label?: string
     impacts?: readonly BudgetImpact[]
     intro?: string | null
@@ -52,7 +54,16 @@ const typed = defineModel<string>('typed', { required: true })
       <label :for="inputId" class="text-sm"
         ><slot>{{ label }}</slot></label
       >
-      <InputText :id="inputId" v-model="typed" autocomplete="off" :autofocus="autofocus" />
+      <InputText
+        :id="inputId"
+        v-model="typed"
+        autocomplete="off"
+        :autofocus="autofocus"
+        :aria-describedby="`${inputId}-why`"
+      />
+      <small :id="`${inputId}-why`" data-rewrite-why class="text-gray-500 dark:text-gray-400">{{
+        why
+      }}</small>
     </div>
   </div>
 </template>
