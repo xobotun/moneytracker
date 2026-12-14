@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, nextTick, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -15,6 +15,7 @@ import { UNDO_SUPERSEDED } from '@/import/undo'
 import type { BalanceCheck, CommitResult, StagedLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
+import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
 import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
@@ -175,6 +176,29 @@ function dayOfLine(l: StagedLine): string {
 /** The staged lines by ref, as the store holds them now. */
 const stagedByRef = computed(() => new Map(store.staged.map((l) => [l.ref, l])))
 
+// Built on MTKR-285's collapse Button of the Accounts page's groups.
+const layout = useLayoutStore()
+const isFolded = (row: { waitingKey: string }) =>
+  layout.collapsedWaitingLists.includes(row.waitingKey)
+const waitingName = (row: { names: string }) =>
+  row.names === '' ? 'Lines still waiting' : `Lines still waiting, ${row.names}`
+const fold = (row: { waitingKey: string }) =>
+  void layout.toggleWaitingList(row.waitingKey).catch(() => {})
+
+/**
+ * Folds from the end of a list, then puts the list's header at the top of the
+ * view at once (no animation), so the reader keeps their place: the page scrolls
+ * inside <main>, which scrollIntoView moves. (`?.`: jsdom has none.)
+ */
+async function foldFromEnd(event: Event, row: { waitingKey: string }) {
+  const header = (event.currentTarget as HTMLElement)
+    .closest('[data-waiting]')
+    ?.querySelector('[data-waiting-header]')
+  fold(row)
+  await nextTick()
+  header?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+}
+
 const rows = computed(() =>
   props.result.after.map((check, i) => {
     const diff = differenceOf(check)
@@ -185,6 +209,7 @@ const rows = computed(() =>
     const ignored: IgnoredLine[] = check.ignored
     return {
       key: `${i}:${check.account_ids.join(',')}`,
+      waitingKey: `waiting:${check.account_ids.join(',')}`,
       check,
       names: check.account_ids
         .map((id: ShortId) => accounts.byId.get(id)?.name ?? '')
@@ -449,8 +474,28 @@ function openRow(id: UUID): void {
         </div>
 
         <div v-if="row.waiting.length > 0" class="flex flex-col gap-1" data-waiting>
-          <h4 class="text-sm font-semibold">Lines still waiting</h4>
-          <ul class="flex flex-col gap-1">
+          <div class="flex items-center gap-1" data-waiting-header>
+            <Button
+              type="button"
+              :label="isFolded(row) ? 'Expand' : 'Collapse'"
+              :icon="isFolded(row) ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
+              severity="secondary"
+              text
+              :aria-label="`${isFolded(row) ? 'Expand' : 'Collapse'} ${waitingName(row)}`"
+              :aria-expanded="!isFolded(row)"
+              :aria-controls="`waiting-${row.key}`"
+              :pt="{ label: { class: 'hidden md:inline' } }"
+              data-waiting-fold="start"
+              @click="fold(row)"
+            />
+            <h4 class="text-sm font-semibold">
+              Lines still waiting
+              <span class="font-normal text-gray-500 dark:text-gray-400"
+                >({{ row.waiting.length }})</span
+              >
+            </h4>
+          </div>
+          <ul v-if="!isFolded(row)" :id="`waiting-${row.key}`" class="flex flex-col gap-1">
             <li v-for="w in row.waiting" :key="w.ref" class="flex items-center gap-2">
               <Button
                 :label="w.text"
@@ -465,6 +510,21 @@ function openRow(id: UUID): void {
               <MoneyText :amount="w.amount" />
             </li>
           </ul>
+          <div v-if="!isFolded(row)">
+            <Button
+              type="button"
+              label="Collapse"
+              icon="pi pi-chevron-up"
+              severity="secondary"
+              text
+              :aria-label="`Collapse ${waitingName(row)}`"
+              aria-expanded="true"
+              :aria-controls="`waiting-${row.key}`"
+              :pt="{ label: { class: 'hidden md:inline' } }"
+              data-waiting-fold="end"
+              @click="foldFromEnd($event, row)"
+            />
+          </div>
         </div>
 
         <div v-if="row.ignored.length > 0" class="flex flex-col gap-1" data-ignored>

@@ -139,6 +139,8 @@ export const useLayoutStore = defineStore('layout', () => {
   /** The transaction dialog's per-device memory (keys `transactions.*`). */
   const amountKeyboard = ref<AmountKeyboard>('number-pad')
   const lastAccounts = ref<LastAccounts>({ from: null, to: null })
+  /** Import-result waiting lists folded on this device (see LayoutKeys.collapsedWaitingLists). */
+  const collapsedWaitingLists = ref<string[]>([])
   /** Accounts-page blocks folded on this device (see LayoutKeys.collapsedAccountBlocks). */
   const collapsedAccountBlocks = ref<string[]>([])
   const onJourney = ref(false)
@@ -179,6 +181,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.amountKeyboard, amountKeyboard, isAmountKeyboard),
       hydrateRef(LayoutKeys.lastAccounts, lastAccounts, isLastAccounts),
       hydrateRef(LayoutKeys.collapsedAccountBlocks, collapsedAccountBlocks, isStringArray),
+      hydrateRef(LayoutKeys.collapsedWaitingLists, collapsedWaitingLists, isStringArray),
       hydrateRef(LayoutKeys.onJourney, onJourney, isBoolean),
       hydrateRef(LayoutKeys.offeredJourneys, offeredJourneys, isShortIdArray),
       hydrateRef(LayoutKeys.budgetListGauge, budgetListGauge, isBudgetGaugeLook),
@@ -244,6 +247,17 @@ export const useLayoutStore = defineStore('layout', () => {
       open
         ? collapsedAccountBlocks.value.filter((key) => key !== blockKey)
         : [...collapsedAccountBlocks.value, blockKey],
+    )
+  }
+
+  /** Folds or unfolds one import-result waiting list; saved at once, put back if saving fails. */
+  async function toggleWaitingList(listKey: string): Promise<void> {
+    await persistOptimistic(
+      LayoutKeys.collapsedWaitingLists,
+      collapsedWaitingLists,
+      collapsedWaitingLists.value.includes(listKey)
+        ? collapsedWaitingLists.value.filter((key) => key !== listKey)
+        : [...collapsedWaitingLists.value, listKey],
     )
   }
 
@@ -348,6 +362,8 @@ export const useLayoutStore = defineStore('layout', () => {
     amountKeyboard,
     lastAccounts,
     collapsedAccountBlocks,
+    collapsedWaitingLists,
+    toggleWaitingList,
     onJourney,
     offeredJourneys,
     budgetListGauge,

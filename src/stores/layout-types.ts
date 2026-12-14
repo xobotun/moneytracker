@@ -89,6 +89,8 @@ export const LayoutKeys = {
   transactionsLaterOpen: settingsKey<boolean>('layout.transactionsLaterOpen'),
   /** Accounts-page blocks folded on this device: group ids, and `currency:<code>` in "Show by currency". */
   collapsedAccountBlocks: settingsKey<string[]>('accounts.collapsedBlocks'),
+  /** Import-result "Lines still waiting" lists folded on this device, by their accounts (`waiting:<ids>`). */
+  collapsedWaitingLists: settingsKey<string[]>('import.collapsedWaitingLists'),
   /** The clock rows and times show: the system's, 24-hour or 12-hour. */
   timeFormat: settingsKey<TimeFormat>('layout.timeFormat'),
   /** The order and shape of dates: the system's, ISO 8601, day first or month first. */

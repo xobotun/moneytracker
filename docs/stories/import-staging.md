@@ -531,6 +531,13 @@ Where: the Import page
   Example: a statement of 600 lines is dropped: the store hands the thread back several times while it reads and builds, and the review holds all 600 lines as it would without the yields.
   Source: MTKR-190 (measured: gaps of up to about 830 ms during a 5,000-line import).
 
+## STAGE-21 Fold a long list of waiting lines
+Where: the Import result's "Balances against the statement", under "Lines still waiting"
+
+- **STAGE-21.1** (screen) Each "Lines still waiting" list folds at once, with no animation, from a Button at its start (in its header) or one at its end (after its last row); folding from the end scrolls the list's header into view. A folded list keeps its header and its count and renders none of its rows. The fold is a per-device view preference, kept across reloads (the layout store, key `import.collapsedWaitingLists`, by the list's accounts).
+  Example: 3,721 lines wait on Revolut EUR; the user presses Collapse at the end of the list: the rows go, the header "Lines still waiting (3721)" is at the top of the view, and its button now reads Expand.
+  Source: MTKR-307 (Pavel, 2026-12-14: "Please make 'Lines still waiting' instantly collapsible from the both start and end of each list.").
+
 ## Decided, not built yet
 
 - A screen to look back at the decision log and see which pairings were right (the data is collected from the first version). Source: decisions R1.9, R1.11 (Pavel: "make sure that we have a way to look back in time and see which decisions were correct"); design §2 (Non-goals: "No screen for analysing the decision log; the data is collected now").

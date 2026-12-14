@@ -314,6 +314,65 @@ describe('ImportResult', () => {
     expect(rows[0]!.text()).toContain('Revolut EUR')
   })
 
+  describe('the waiting lines fold', () => {
+    async function waitingList() {
+      const m = await h.month()
+      const { stamp } = await h.store.importSelected()
+      const result = summary(stamp, [
+        check({ app: EUR(70000), statement: EUR(67910), waiting: [m.refs.nahkauf, m.refs.uber] }),
+      ])
+      const w = await h.mount(ImportResult, { props: { result } })
+      return w
+    }
+    const openRows = (w: VueWrapper) => w.findAll('[data-waiting] button[aria-label^="Open"]')
+
+    it('STAGE-21.1 folds from the button at the start and from the one at the end, and unfolds again', async () => {
+      const w = await waitingList()
+      expect(openRows(w)).toHaveLength(2)
+      const start = w.find('[data-waiting-fold="start"]')
+      const end = w.find('[data-waiting-fold="end"]')
+      expect(start.attributes('aria-label')).toMatch(/^Collapse Lines still waiting/)
+      expect(start.attributes('aria-expanded')).toBe('true')
+      await start.trigger('click')
+      expect(openRows(w)).toHaveLength(0)
+      expect(w.find('[data-waiting]').text()).toContain('Lines still waiting')
+      expect(w.find('[data-waiting]').text()).toContain('2')
+      expect(w.find('[data-waiting-fold="start"]').attributes('aria-label')).toMatch(/^Expand /)
+      expect(w.find('[data-waiting-fold="start"]').attributes('aria-expanded')).toBe('false')
+      expect(w.find('[data-waiting-fold="end"]').exists()).toBe(false)
+      await w.find('[data-waiting-fold="start"]').trigger('click')
+      expect(openRows(w)).toHaveLength(2)
+      await w.find('[data-waiting-fold="end"]').trigger('click')
+      expect(openRows(w)).toHaveLength(0)
+      expect(end.exists()).toBe(true)
+    })
+
+    it('STAGE-21.1 scrolls the list header into view when it folds from the end', async () => {
+      const w = await waitingList()
+      const scrolled: Element[] = []
+      const had = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this)
+      }
+      try {
+        await w.find('[data-waiting-fold="start"]').trigger('click')
+        expect(scrolled).toHaveLength(0)
+        await w.find('[data-waiting-fold="start"]').trigger('click')
+        await w.find('[data-waiting-fold="end"]').trigger('click')
+        expect(scrolled).toHaveLength(1)
+        expect(scrolled[0]!.hasAttribute('data-waiting-header')).toBe(true)
+      } finally {
+        Element.prototype.scrollIntoView = had
+      }
+    })
+
+    it('STAGE-21.1 keeps the fold on this device', async () => {
+      const w = await waitingList()
+      await w.find('[data-waiting-fold="start"]').trigger('click')
+      expect(useLayoutStore().collapsedWaitingLists).toHaveLength(1)
+    })
+  })
+
   it('shows a waiting line with its fee, as the review row does', async () => {
     const m = await h.month()
     const result = summary('x', [
@@ -522,7 +581,7 @@ describe('ImportResult', () => {
     const waiting = w.find('[data-waiting]')
     expect(waiting.text()).toContain('Lines still waiting')
     expect(waiting.text()).toContain('Uber')
-    await waiting.find('button').trigger('click')
+    await waiting.find('button[aria-label^="Open"]').trigger('click')
     expect(w.emitted('open')).toEqual([[m.refs.uber]])
   })
 
