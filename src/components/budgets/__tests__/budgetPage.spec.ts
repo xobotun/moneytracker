@@ -88,6 +88,18 @@ describe('whyOf', () => {
     expect(why('transfer_in')).toBeNull()
   })
 
+  it("GAUGE-03.7 GAUGE-10.2 a refund into a savings budget's account reads as a refund", () => {
+    const refund = spend('2026-11-05', 50, 'travel', {
+      account_id__from: null,
+      account_id__to: asShortId('savings'),
+    })
+    expect(whyOf(row(refund, 'refund_into'), refund, NAMES)).toEqual({ text: 'refund' })
+    const marked = { ...refund, is_refund: true }
+    expect(whyOf(row(marked, 'refund_into'), marked, NAMES)).toEqual({
+      text: 'marked as a refund',
+    })
+  })
+
   it("links earnings not counted to the part's category", () => {
     const salary = spend('2026-11-05', 140, 'office', {
       categories: [part('office', 8000), part('salary', 6000)],

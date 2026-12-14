@@ -595,6 +595,8 @@ Where they went: the task file, which the design owner wrote from them, and [its
 
 *Note, 2026-12-12:* the early-salary restart rule is settled and built: Pavel picked option A (stories-build decisions, PERIOD-13.5, 10 Dec 2026) and, for a late-entered salary, option C (11 Dec 2026); part 2 of the stories build, Task A2. The design's §6.4 now says so.
 
+*Note, 2026-12-14:* a refund into a "transfers into accounts" budget's account (step 1 plan call 74, MTKR-123). Asked on the batch calls page whether it should count nothing, as built (A), or give back what the spending took (B); **Pavel** picked B: "Yup, looks like making the expenses in the budget smaller is the right thing to do. Maybe we should also be able to split them? If that's hard to do, then not." Built as GAUGE-03.7 and 03.8 (design §4.2); what "split them" means is open in MTKR-305.
+
 ---
 
 ## Open questions (to settle in the design review)

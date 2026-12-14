@@ -62,6 +62,9 @@ function roleOf(
       }
       if (kind === 'expense') return fromInto ? { role: 'spent_from', sign: -1 } : null
       if (!toInto) return null
+      // A refund gives back what spending from the accounts took (MTKR-123); only
+      // earnings there are interest. `options.refunds` is a spending budget's.
+      if (!earnings) return { role: 'refund_into', sign: 1 }
       return options.interest
         ? { role: 'interest', sign: 1 }
         : { role: 'interest_ignored', sign: 0 }
