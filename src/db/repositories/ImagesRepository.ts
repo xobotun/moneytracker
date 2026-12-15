@@ -9,6 +9,7 @@ import {
   uuidFromColumn,
 } from '../columnMappers'
 import { nameBasedId, type UUID } from '../uuid'
+import { NAMED_IMAGES_SQL } from '../lookOwners'
 
 type ImageRow = {
   id: string
@@ -58,13 +59,19 @@ function rowToImage(row: ImageRow): StoredImage {
 }
 
 /**
- * The pictures icons show. A row never changes: a new picture is a new row,
- * and putting one that is already there writes nothing.
+ * The pictures icons show. A picture's content never changes: a new picture
+ * is a new row, and putting one that is already there writes nothing. A
+ * picture nothing uses may be deleted (`deleteUnused`); putting it again
+ * brings its row back (TAGS-04.15).
  */
 export class ImagesRepository {
   constructor(private db: Database) {}
 
-  /** Stores the image unless it is already there; either way returns its id. */
+  /**
+   * Stores the image unless it is already there; either way returns its id.
+   * A deleted one comes back as it was stored, stamped now, so the sync takes
+   * it to every device (its id is its content, so a new row could not be made).
+   */
   async put(input: ImagePutInput): Promise<UUID> {
     const id = await imageId(input.content)
     const now = instantToColumn(new Date())
@@ -72,7 +79,8 @@ export class ImagesRepository {
     await this.db.run(
       `INSERT INTO images (id, media_type, content, width, height, source, created_at_utc, updated_at_utc)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO NOTHING`,
+       ON CONFLICT (id) DO UPDATE SET deleted_at_utc = NULL, updated_at_utc = excluded.updated_at_utc
+       WHERE images.deleted_at_utc IS NOT NULL`,
       [
         id,
         input.mediaType,
@@ -85,6 +93,37 @@ export class ImagesRepository {
       ],
     )
     return id
+  }
+
+  /**
+   * Soft-deletes the picture if it is live and no live tag, account, account
+   * group, budget or budget group has it as its icon (TAGS-04.18), checked in
+   * the same statement, so a use saved since the list was read keeps it. True
+   * when it was deleted. A sync brings it back if another device used it
+   * meanwhile (`repairImages`, TAGS-04.17).
+   */
+  async deleteUnused(id: UUID): Promise<boolean> {
+    const now = instantToColumn(new Date())
+    const { changes } = await this.db.run(
+      `UPDATE images SET deleted_at_utc = ?, updated_at_utc = ?
+       WHERE id = ? AND deleted_at_utc IS NULL AND id NOT IN (${NAMED_IMAGES_SQL})`,
+      [now, now, id],
+    )
+    return changes > 0
+  }
+
+  /**
+   * Brings a deleted picture back as it was stored, stamped now: the Undo of
+   * a delete (TAGS-04.20). Nothing is checked: a picture brought back is at
+   * worst one nothing uses. A live one is left as it is.
+   */
+  async restore(id: UUID): Promise<void> {
+    const now = instantToColumn(new Date())
+    await this.db.run(
+      `UPDATE images SET deleted_at_utc = NULL, updated_at_utc = ?
+       WHERE id = ? AND deleted_at_utc IS NOT NULL`,
+      [now, id],
+    )
   }
 
   async get(id: UUID): Promise<StoredImage | null> {

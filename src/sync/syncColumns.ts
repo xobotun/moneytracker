@@ -59,8 +59,16 @@ export const EQUALITY_IGNORED_COLUMNS: Record<string, readonly string[]> = {
  * A conflict on one of their rows is settled as any other (delete wins, then
  * `ROW_RANK`, then the newest) but not reported: nobody typed the row, so no
  * change of a user is lost (a manual override outranks and still wins).
+ * `images` too: a picture's id is its content, so two copies differ only in
+ * being deleted, which `repairImages` decides again after the merge from the
+ * pictures' uses (TAGS-04.17; Pavel asked for no prompts about pictures'
+ * deletes).
  */
-export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set(['budget_counts', 'applied_rates'])
+export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set([
+  'budget_counts',
+  'applied_rates',
+  'images',
+])
 
 /**
  * Tables whose two tombstones for one row are settled without a report: only their delete stamps

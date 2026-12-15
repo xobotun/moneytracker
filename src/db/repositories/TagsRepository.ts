@@ -26,6 +26,7 @@ import {
 } from './TagDetailsRepository'
 import { countCategoryNeeds, countTagUsage, redirectTagReferences } from '../tagReferences'
 import { applyUndo, recordMerge, type MergeUndo } from '../tagMergeUndo'
+import { reviveIconPicture, reviveImagesInUse } from '../lookOwners'
 import {
   applyOtherNames,
   carriedNames,
@@ -385,6 +386,8 @@ export async function insertTag(
       now,
     ],
   )
+  // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+  await reviveIconPicture(tx, input.icon, now)
   if (details && DETAIL_FIELDS_BY_KIND[input.kind].some((field) => details[field] !== null)) {
     await assertDetailLinks(tx, input.kind, details)
     assertJourneyDates(details)
@@ -539,6 +542,8 @@ export class TagsRepository {
       if (sets.length > 0) {
         set('updated_at_utc', now)
         await tx.run(`UPDATE tags SET ${sets.join(', ')} WHERE id = ?`, [...params, id])
+        // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+        await reviveIconPicture(tx, input.icon, now)
       }
 
       const fields = DETAIL_FIELDS_BY_KIND[tag.kind]
@@ -684,11 +689,14 @@ export class TagsRepository {
       params.push(booleanToNullableColumn(patch.is_income))
     }
     if (sets.length === 0) return
+    const now = instantToColumn(new Date())
     sets.push('updated_at_utc = ?')
-    params.push(instantToColumn(new Date()))
+    params.push(now)
     params.push(id)
 
     await this.db.transaction(async (tx) => {
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, patch.icon, now)
       if (patch.is_income !== undefined) {
         const { kind } = await liveTagOrThrow(tx, id, 'Tag')
         params[sets.indexOf('is_income = ?')] = incomeToColumn(kind, patch.is_income)
@@ -776,10 +784,17 @@ export class TagsRepository {
    * the merge left it; else throws `MergeUndoStaleError` and writes nothing
    * (TAGS-15.2). Nothing is written to be synced: the rows are as they were
    * before the merge, so a device that never saw the merge agrees with them.
+   * The one exception: the merged tag's picture, deleted as unused since the
+   * merge, comes back stamped now (TAGS-04.19).
    * Offer it only before a sync (see `src/db/tagMergeUndo.ts`).
    */
   async undoMerge(undo: MergeUndo): Promise<void> {
-    await this.db.transaction((tx) => applyUndo(tx, undo))
+    const now = instantToColumn(new Date())
+    await this.db.transaction(async (tx) => {
+      await applyUndo(tx, undo)
+      // The merged tag's picture may have been deleted since, as unused (TAGS-04.19).
+      await reviveImagesInUse(tx, now)
+    })
   }
 
   private async mergeIn(
@@ -972,7 +987,8 @@ export class TagsRepository {
   /**
    * Brings a deleted tag back. A tag merged into another one cannot come back
    * (its references now point to the other tag). When its parent is no longer
-   * live, the tag returns at the top level.
+   * live, the tag returns at the top level. Its picture, deleted as unused
+   * while the tag was deleted, comes back with it (TAGS-04.19).
    */
   async restore(id: ShortId): Promise<void> {
     const now = instantToColumn(new Date())
@@ -991,6 +1007,8 @@ export class TagsRepository {
         'UPDATE tags SET parent_id = ?, deleted_at_utc = NULL, updated_at_utc = ? WHERE id = ?',
         [parentLive ? tag.parent_id : null, now, id],
       )
+      // Its picture may have been deleted while the tag was, as unused (TAGS-04.19).
+      await reviveImagesInUse(tx, now)
     })
   }
 

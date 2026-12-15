@@ -1,4 +1,5 @@
 import type { Database } from '../Database'
+import { reviveIconPicture } from '../lookOwners'
 import type { AccountGrouping } from '../types'
 import { newShortId, type ShortId } from '../shortId'
 import {
@@ -53,11 +54,15 @@ export class AccountGroupingsRepository {
     const id = newShortId()
     const now = instantToColumn(new Date())
     // The position is computed inside the INSERT, so appending stays atomic.
-    await this.db.run(
-      `INSERT INTO account_groupings (id, name, colour, icon, sort_order, created_at_utc, updated_at_utc)
-       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM account_groupings), ?, ?)`,
-      [id, input.name, input.colour, iconToColumn(input.icon), now, now],
-    )
+    await this.db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO account_groupings (id, name, colour, icon, sort_order, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM account_groupings), ?, ?)`,
+        [id, input.name, input.colour, iconToColumn(input.icon), now, now],
+      )
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, input.icon, now)
+    })
     return (await this.findById(id))!
   }
 
@@ -96,11 +101,16 @@ export class AccountGroupingsRepository {
 
     if (sets.length === 0) return
 
+    const now = instantToColumn(new Date())
     sets.push('updated_at_utc = ?')
-    params.push(instantToColumn(new Date()))
+    params.push(now)
     params.push(id)
 
-    await this.db.run(`UPDATE account_groupings SET ${sets.join(', ')} WHERE id = ?`, params)
+    await this.db.transaction(async (tx) => {
+      await tx.run(`UPDATE account_groupings SET ${sets.join(', ')} WHERE id = ?`, params)
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, patch.icon, now)
+    })
   }
 
   /**
