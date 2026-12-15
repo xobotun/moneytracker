@@ -473,7 +473,10 @@ const MISSING_WORDS: Record<Missing, string> = {
   fee_fit: 'a fee part that fits its amounts',
 }
 function notYet(line: ReviewLine): string {
-  if (line.locked || line.proposal === null) return 'pick one of its choices first.'
+  // A line locked only for what it lacks (`incomplete`: an add onto a row of Pavel's whose fee or
+  // tax question is open, MTKR-317) says what it lacks; one locked for a choice asks for it.
+  if (line.proposal === null || (line.locked && line.reason !== 'incomplete'))
+    return 'pick one of its choices first.'
   // A kept edit to open again (MTKR-312): its parts cannot be told from a choice yet.
   for (const m of ['fee_part', 'fee_fit'] as const)
     if (line.missing.includes(m)) return REOPEN_WORDS[m]

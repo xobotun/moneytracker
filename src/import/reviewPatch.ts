@@ -4,7 +4,13 @@
 // transfer. Pure; the commit writes the patches the review proposes.
 
 import { momentAt, wallOf } from '../db/LocalMoment'
-import { moneyAmount, sumMoney, zeroMoney, type MoneyAmount } from '../db/MoneyAmount'
+import {
+  moneyAmount,
+  moneyToNumber,
+  sumMoney,
+  zeroMoney,
+  type MoneyAmount,
+} from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { CategoryPart, ImportLine, Transaction } from '../db/types'
@@ -17,7 +23,7 @@ import { autoSummary } from './autoSummary'
 import { isSyntheticTime } from './keys'
 import { accountSide, feeOf } from './revolutPlan'
 import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
-import type { Decision, ParsedLine, WrittenFields } from './types'
+import type { Decision, FeeSlot, ParsedLine, WrittenFields } from './types'
 
 export type Side = 'from' | 'to'
 const KEY = { from: 'amount__from', to: 'amount__to' } as const
@@ -187,6 +193,65 @@ export function sideOf(line: ParsedLine): Side {
   return side.value < 0 || (side.value === 0 && line.kind === 'charge') ? 'from' : 'to'
 }
 
+/**
+ * The first-time question a line's fee waits on, as `planTransaction` slots it: an interest line's
+ * fee on money coming in is the tax withheld (`tax`, "the fee on interest (tax withheld)"); any
+ * other fee is `fee`.
+ */
+export function lineFeeSlot(line: ParsedLine): FeeSlot {
+  return line.kind === 'interest' && sideOf(line) === 'to' ? 'tax' : 'fee'
+}
+
+/**
+ * The fee of a line of money in split off `amounts`, a row of Pavel's (design §9.3, MTKR-317), as
+ * the line's own transaction holds it (`planTransaction`): interest keeps its gross in the main
+ * part and the tax withheld in a negative part, the total what arrived; any other fee was taken on
+ * the way, its part the fee on the paying side and 0 where the money arrives, the paying total
+ * what was paid. Only the main part (the largest on the line's side) changes, by what keeps each
+ * side adding up; a part Pavel put in another category stays as he typed it. Null, nothing split,
+ * unless the row is an expense or income typed in the line's currency (a transfer's other side is
+ * another account's, design §9.3 R1), holds what arrived or what was paid before the fee
+ * (MATCH-06.3, MATCH-06.4 for money out), and has no part in `feeCategory` yet.
+ */
+function withIncomingFee(
+  row: RowAmounts,
+  amounts: Amounts,
+  line: ParsedLine,
+  feeCategory: ShortId,
+): Amounts | null {
+  const fee = feeOf(line)
+  const leg = amounts.amount__to
+  if (fee.value === 0 || twoAccounts(row) || !mirrored(amounts)) return null
+  if (leg.currency !== line.currency || amounts.categories.length === 0) return null
+  if (amounts.categories.some((c) => c.category_id === feeCategory)) return null
+  const moved = movedOf(line)
+  const paid = priceOf(line)
+  if (!sameNumber(leg, moved) && !sameNumber(leg, paid)) return null
+  const tax = lineFeeSlot(line) === 'tax'
+  const negated = moneyAmount(-fee.value, fee.scale, fee.currency)
+  const feePart: CategoryPart = tax
+    ? { category_id: feeCategory, amount__from: negated, amount__to: negated }
+    : {
+        category_id: feeCategory,
+        amount__from: fee,
+        amount__to: zeroMoney(leg.currency, leg.scale),
+      }
+  const totals = { amount__from: tax ? moved : paid, amount__to: moved }
+  let main = 0
+  const size = (m: MoneyAmount) => Math.abs(moneyToNumber(m))
+  amounts.categories.forEach((c, i) => {
+    if (size(c.amount__to) > size(amounts.categories[main]!.amount__to)) main = i
+  })
+  const shifted = (c: CategoryPart, key: 'amount__from' | 'amount__to') =>
+    minus(plus(c[key], minus(totals[key], amounts[key])), feePart[key])
+  const categories = amounts.categories.map((c, i) =>
+    i === main
+      ? { ...c, amount__from: shifted(c, 'amount__from'), amount__to: shifted(c, 'amount__to') }
+      : c,
+  )
+  return { ...totals, categories: [...categories, feePart] }
+}
+
 /** Whether the row has the line's account on the line's side: a line can add to it. */
 export function onLineSide(row: Transaction, line: ParsedLine, account: ShortId): boolean {
   return sideOf(line) === 'from' ? row.account_id__from === account : row.account_id__to === account
@@ -343,6 +408,13 @@ export function addPatch(
     // Pavel typed what left the account (the fee splits off) or the till's price (the fee is added).
     amounts = withSideAmount(row, side, movedOf(line), fee, o.feeCategory)
   }
+  // Money in: the fee (an interest line's tax withheld) goes into a part of its own the same way,
+  // shaped as the line's own transaction would hold it (MTKR-317).
+  const splitIn =
+    !out && o.splitFee !== false && sameCurrency && o.feeCategory !== null
+      ? withIncomingFee(row, amounts, line, o.feeCategory)
+      : null
+  if (splitIn !== null) amounts = splitIn
 
   // A one-currency row gets the paid foreign side the PDF gives.
   const purchase = line.pdf?.purchase

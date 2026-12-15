@@ -77,6 +77,7 @@ import {
   created,
   editedSince,
   feeChangePatch,
+  lineFeeSlot,
   loneLegPatch,
   patched,
   writtenOf,
@@ -1021,16 +1022,19 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * needs a part of its own lacks `fee_category`, and the line is locked until it is answered, so
    * neither a tick nor Import all as is takes it (`importable`). Pavel's typing what left the
    * account into a category still wants the fee sorted out (design §9.3); no row is an exception
-   * (MTKR-291).
+   * (MTKR-291). `slot`: the question the fee waits on (`lineFeeSlot`), `tax` for an interest line's
+   * tax withheld, which takes the tax category and lacks `tax_category` (MTKR-317).
    */
   const withFeePart = <T extends TransactionUpdateInput | null>(
     make: (fee: ShortId | null) => T,
+    slot: FeeSlot = 'fee',
   ): { patch: T; missing: Missing[] } => {
-    if (feeCategory !== null) return { patch: make(feeCategory), missing: [] }
+    const answer = slot === 'tax' ? answers.tax : feeCategory
+    if (answer !== null) return { patch: make(answer), missing: [] }
     const patch = make(null)
     const probe = make(FEE_PROBE)
     const ownPart = probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false
-    return { patch, missing: ownPart ? ['fee_category'] : [] }
+    return { patch, missing: ownPart ? [slot === 'tax' ? 'tax_category' : 'fee_category'] : [] }
   }
 
   // ---- rows given to a line, one line per row ----
@@ -2494,19 +2498,21 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     },
   ) => {
     const line = o.line ?? lineOf(ref)
-    return withFeePart((fee) =>
-      addPatch(
-        line,
-        t,
-        addOptionsFor(line, keyOf(ref).line_at, {
-          merchant: guessOf(ref).merchant.value,
-          feeCategory: fee,
-          bankAmount: o.bankAmount,
-          bankTime: o.bankTime,
-          note: editOf(ref, o.refs)?.input.description__user ?? null,
-          farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
-        }),
-      ),
+    return withFeePart(
+      (fee) =>
+        addPatch(
+          line,
+          t,
+          addOptionsFor(line, keyOf(ref).line_at, {
+            merchant: guessOf(ref).merchant.value,
+            feeCategory: fee,
+            bankAmount: o.bankAmount,
+            bankTime: o.bankTime,
+            note: editOf(ref, o.refs)?.input.description__user ?? null,
+            farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
+          }),
+        ),
+      lineFeeSlot(line),
     )
   }
   const pushAdd = (

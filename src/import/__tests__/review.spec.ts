@@ -26,6 +26,7 @@ import {
   HOLIDAY,
   HOUSEHOLD,
   IDBANK,
+  INTEREST,
   JOINT,
   JOINT_FILE,
   linked,
@@ -46,6 +47,7 @@ import {
   staged,
   tag,
   TAGS,
+  TAXES,
   textRule,
   wall,
   ZARA,
@@ -3625,5 +3627,110 @@ describe('buildReview: a kept edit when another line becomes the shown one (STAG
         input: { amount__from: eur(1234), categories: [{ category_id: GROCERIES }] },
       },
     })
+  })
+})
+
+describe('buildReview: a fee on money in, on a row of Pavel’s (MTKR-317)', () => {
+  const WAITS_FOR_TAX =
+    'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
+  const part = (id: ShortId, cents: number) => ({
+    category_id: id,
+    amount__from: eur(cents),
+    amount__to: eur(cents),
+  })
+  /** Interest of 12.00 gross with 3.00 tax withheld: 9.00 reaches Revolut EUR. */
+  const interest = csv(0, '2026-03-02 03:10:20', 1200, 'Net interest paid for Mar 2, 2026', {
+    kind: 'interest',
+    type: 'Interest',
+    fee: eur(300),
+  })
+  const ref = refOf(CSV_FILE, interest)
+  /** The 9.00 the user typed as an income into Revolut EUR, in Interest. */
+  const typed = expense(-900, '2026-03-02 03:10:00', {
+    account_id__from: null,
+    account_id__to: REVOLUT,
+    categories: [part(INTEREST, 900)],
+  })
+  const addTo = (answers: ReviewSnapshot['answers'], choice: LineChoice | null = null) =>
+    build({ lines: [staged(CSV_FILE, interest, choice)], transactions: [typed], answers })
+  const categoriesOf = (l: ReviewLine) =>
+    l.proposal?.action === 'add'
+      ? l.proposal.patch.categories?.map((c) => [
+          c.category_id,
+          c.amount__from.value,
+          c.amount__to.value,
+        ])
+      : undefined
+
+  it('STAGE-08.17 an interest line adding to a net income row waits for the tax question, ticked or not, and only for that one', () => {
+    for (const choice of [null, { ticked: true }]) {
+      // The fee question is answered; the tax question is not.
+      const review = addTo({ cash: { EUR: CASH }, fee: FEES, tax: null }, choice)
+      const line = lineOf(review, ref)
+      expect(line).toMatchObject({
+        group: 'waits',
+        reason: 'incomplete',
+        missing: ['tax_category'],
+        locked: true,
+        default_text: null,
+        proposal: { action: 'add', transaction_id: typed.id },
+      })
+      expect(line.why.endsWith(WAITS_FOR_TAX)).toBe(true)
+      expect(review.prompts).toEqual([{ kind: 'tax' }])
+      expect([...allAsIsRefs(review), ...tickedRefs(review)]).toEqual([])
+    }
+    // The tax question answered, the fee one open: the line needs no fee category.
+    const line = lineOf(addTo({ cash: { EUR: CASH }, fee: null, tax: TAXES }), ref)
+    expect(line).toMatchObject({ group: 'adds', missing: [] })
+  })
+
+  it('STAGE-08.17 MATCH-06.8 once the tax question is answered, the add splits the tax off the user’s row into the answer, and Import takes it', () => {
+    const review = addTo(ANSWERED)
+    const line = lineOf(review, ref)
+    expect(line).toMatchObject({
+      group: 'adds',
+      missing: [],
+      ticked: true,
+      proposal: {
+        action: 'add',
+        transaction_id: typed.id,
+        patch: { amount__from: eur(900), amount__to: eur(900) },
+      },
+    })
+    expect(categoriesOf(line)).toEqual([
+      [INTEREST, 1200, 1200],
+      [TAXES, -300, -300],
+    ])
+    expect(allAsIsRefs(review)).toEqual([ref])
+  })
+
+  it('STAGE-08.17 a fee taken on the way to money in waits for the fee question on an add, then goes into the fee part', () => {
+    const topUp = csv(0, '2026-03-05 10:00:20', 10000, 'Top-up by *1234', {
+      kind: 'card_top_up',
+      type: 'Topup',
+      fee: eur(50),
+    })
+    const row = expense(-9950, '2026-03-05 10:00:00', {
+      account_id__from: null,
+      account_id__to: REVOLUT,
+      categories: [part(HOUSEHOLD, 9950)],
+    })
+    const at = (answers: ReviewSnapshot['answers']) =>
+      lineOf(
+        build({ lines: [staged(CSV_FILE, topUp)], transactions: [row], answers }),
+        refOf(CSV_FILE, topUp),
+      )
+    expect(at(NO_FEE_CATEGORY)).toMatchObject({
+      group: 'waits',
+      missing: ['fee_category'],
+      locked: true,
+      proposal: { action: 'add', transaction_id: row.id },
+    })
+    const answered = at(ANSWERED)
+    expect(answered).toMatchObject({ group: 'adds', missing: [] })
+    expect(categoriesOf(answered)).toEqual([
+      [HOUSEHOLD, 9950, 9950],
+      [FEES, 50, 0],
+    ])
   })
 })
