@@ -7,6 +7,8 @@ import { sameIcon } from '@/icons/types'
 import { STICKY_FOOTER } from '@/components/refusedSave'
 import { setupHarness, teardownHarness, type Harness } from '@/components/budgets/__tests__/harness'
 import AccountEditDialog from '../AccountEditDialog.vue'
+import { useAccountsStore } from '@/stores/accounts'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -40,6 +42,19 @@ describe('AccountEditDialog', () => {
       balance: { currency: 'AMD' },
     })
     expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('ACCT-03.12 a new account on an app with no account starts with the base currency, shown as derived until typed over', async () => {
+    useAccountsStore().accounts = [] // the harness seeds two
+    useMoneySettingsStore().baseCurrency = 'GEL'
+    await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
+    const field = () => input('account-currency').closest('.p-autocomplete') as HTMLElement
+    expect(input('account-currency').value).toContain('GEL')
+    expect(field().className).toContain('opacity-80')
+    expect(field().getAttribute('title')).toContain('base currency')
+    await type('account-currency', 'AMD')
+    expect(field().className).not.toContain('opacity-80')
+    expect(input('account-currency').value).toContain('AMD')
   })
 
   it('ACCT-03.11 Enter in an open currency list only picks or shuts it; the next Enter is left to the form, which saves', async () => {

@@ -102,6 +102,9 @@ Where: the Accounts page, the account dialog (phone and PC)
 - **ACCT-03.11** (screen) In the account dialog, Enter in an open list (the currency's, the tags') only picks the highlighted option or shuts the list; the next Enter saves, as TXN-11.6 does in the transaction dialog.
   Example: the user types "EUR" in Currency and presses Enter: the list closes with EUR kept and the dialog stays open, so the icon and colour can still be picked; Enter again saves.
   Source: MTKR-278; UX review 2026-12-13 (account-dialog-enter-saves-from-list).
+- **ACCT-03.12** (screen) A new account's currency is filled in, never empty: the currency most of the existing accounts use, or, with no account yet, the base currency from Settings. The filled-in code looks derived (fainter, its source named on hover) until the user types over it.
+  Example: on a fresh app with the base currency GEL, "Add your first account" opens with GEL in Currency, faint; the user types AMD and it turns normal. With accounts in EUR, EUR is offered instead, as before.
+  Source: MTKR-280; CLAUDE.md UI rules "Derived values look derived".
 
 ## ACCT-04 Change an account's details
 The user renames an account, changes its look or tags, or tries to change its currency.
