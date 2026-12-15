@@ -11,6 +11,7 @@ import {
 } from '../review'
 import {
   CSV_FILE,
+  CSV_FILE_2,
   csv,
   csvFile,
   eur,
@@ -81,7 +82,10 @@ describe('balancesBefore', () => {
     expect(balancesBefore(s)).toEqual([
       {
         model: 'per_line',
+        product: 'Current',
         account_ids: [REVOLUT],
+        files: [CSV_FILE],
+        first_day: '2026-11-07',
         app: eur(124018),
         statement: eur(124018),
         waiting: [],
@@ -126,6 +130,29 @@ describe('balancesBefore', () => {
     )
   })
 
+  it('STAGE-07.13 two files of one account that agree fold into one check naming both, and two that disagree stay two', () => {
+    const line = csv(0, '2026-11-07 10:00:00', -1234, 'Lidl', { balance: eur(122784) })
+    const at = instant('2026-11-07 10:00:00').getTime()
+    const read = (secondBalance: number) =>
+      balancesBefore(
+        withBalances(
+          {
+            files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'account-statement.pdf' })],
+            lines: [
+              staged(CSV_FILE, line),
+              staged(CSV_FILE_2, { ...line, balance: eur(secondBalance) }),
+            ],
+          },
+          (account, when) => (account === REVOLUT && when.getTime() === at ? eur(124018) : null),
+        ),
+      )
+    expect(read(122784).map((c) => [c.account_ids, c.files])).toEqual([
+      [[REVOLUT], [CSV_FILE, CSV_FILE_2]],
+    ])
+    // The second file's balance says another opening: its own check, naming only it.
+    expect(read(100000).map((c) => c.files)).toEqual([[CSV_FILE], [CSV_FILE_2]])
+  })
+
   it('skips a check whose app balance the snapshot does not hold', () => {
     const first = csv(0, '2026-11-07 10:00:00', -1234, 'Lidl', { balance: eur(122784) })
     expect(balancesBefore(snapshot({ lines: [staged(CSV_FILE, first)] }))).toEqual([])
@@ -158,6 +185,21 @@ describe('balancesAfter', () => {
           ? app
           : null,
     )
+
+  it('STAGE-07.13 after Import a second file of the same account folds into the same check', () => {
+    const s = after(
+      {
+        files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'account-statement.pdf' })],
+        lines: [imported, ignoredLine, waitingLine].flatMap((l) => [
+          staged(CSV_FILE, l),
+          staged(CSV_FILE_2, l),
+        ]),
+      },
+      eur(92867),
+    )
+    const checks = balancesAfter(s, buildReview(s))
+    expect(checks.map((c) => c.files)).toEqual([[CSV_FILE, CSV_FILE_2]])
+  })
 
   it('after Import a difference names the waiting lines, the ignored lines and the rows no bank line matched', () => {
     const s = after({}, eur(92867))

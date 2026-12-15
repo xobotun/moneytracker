@@ -200,7 +200,7 @@ async function foldFromEnd(event: Event, row: { waitingKey: string }) {
 }
 
 const rows = computed(() =>
-  props.result.after.map((check, i) => {
+  props.result.after.map((check) => {
     const diff = differenceOf(check)
     const waiting = check.waiting.flatMap((ref): WaitingLine[] => {
       const l = stagedByRef.value.get(ref)
@@ -208,7 +208,7 @@ const rows = computed(() =>
     })
     const ignored: IgnoredLine[] = check.ignored
     return {
-      key: `${i}:${check.account_ids.join(',')}`,
+      key: `${check.product}|${check.account_ids.join(',')}|${check.first_day}|${check.files.join('+')}`,
       waitingKey: `waiting:${check.account_ids.join(',')}`,
       check,
       names: check.account_ids

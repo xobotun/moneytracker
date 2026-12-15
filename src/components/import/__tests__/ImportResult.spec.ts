@@ -48,7 +48,10 @@ const button = (w: VueWrapper, label: string) =>
 function check(over: Partial<BalanceCheck> = {}): BalanceCheck {
   return {
     model: 'per_line',
+    product: 'Current',
     account_ids: [h.ids.revolut],
+    files: [],
+    first_day: '2026-11-01',
     app: EUR(67910),
     statement: EUR(67910),
     waiting: [],
