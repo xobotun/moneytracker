@@ -219,6 +219,9 @@ Where: the Budgets page, Reorder mode (phone and PC)
 - **BUDGET-07.9** (screen) The Budgets page is opened from the navigation (after Transactions) and the navigation marks Budgets as the current page on a budget's own page too, in the sidebar and in the top bar.
   Example: on a budget's page the Budgets item in the sidebar is shown as current.
   Source: budgets-design §10.1; step1-pages-plan call 37.
+- **BUDGET-07.10** (screen) Each group's header on the Budgets page has a chevron button, "Collapse Household" / "Expand Household", that folds the group's budgets away and back; a folded group keeps its header and its "Together" total. The fold is remembered on this device, across reloads, and is not synced. Reorder mode shows every group open and without the chevron.
+  Example: the user folds "Household": its budgets disappear and its "Together" line stays; "Reorder" shows its budgets again, and after Done or Cancel it is folded as before.
+  Source: MTKR-295 (Pavel on MTKR-285, 2026-12-13: "Please also make other groupings (tags and budgets, I suppose?) collapsible too."); same as ACCT-05.9.
 
 ## BUDGET-08 Put away a budget I no longer use
 The user archives a budget that is over, brings it back when it is needed again, and hides an archived one from the list; no budget is ever deleted.

@@ -445,6 +445,37 @@ describe('BudgetsView', () => {
     check()
   })
 
+  it('BUDGET-07.10 folds a group to its header and Together total, remembers it, and shows it open while reordering', async () => {
+    await h.mount(BudgetsView)
+    const chevron = () =>
+      section('Household').querySelector<HTMLElement>('button[data-collapse-group]')!
+    expect(chevron().getAttribute('aria-label')).toBe('Collapse Household')
+    expect(chevron().getAttribute('aria-expanded')).toBe('true')
+    const before = sections()
+    expect(before[1]).not.toBe('Household: ')
+
+    await click(chevron())
+    expect(chevron().getAttribute('aria-label')).toBe('Expand Household')
+    expect(chevron().getAttribute('aria-expanded')).toBe('false')
+    expect(sections()[1]).toBe('Household: ')
+    expect(sections()[0]).toBe(before[0])
+    expect(section('Household').querySelector('[data-group-total]')).not.toBeNull()
+    expect(useLayoutStore().collapsedBudgetGroups).toEqual([h.ids.household])
+    expect(await getSettingsRepository().get(LayoutKeys.collapsedBudgetGroups)).toEqual([
+      h.ids.household,
+    ])
+
+    await enterReorder()
+    expect(sections()[1]).toBe(before[1])
+    expect(section('Household').querySelector('button[data-collapse-group]')).toBeNull()
+    await click(button('Cancel'))
+    expect(sections()[1]).toBe('Household: ')
+
+    await click(chevron())
+    expect(sections()[1]).toBe(before[1])
+    expect(useLayoutStore().collapsedBudgetGroups).toEqual([])
+  })
+
   it('Together explains itself', async () => {
     await h.mount(BudgetsView)
     const hint = section('Household').querySelector('[data-group-total] [data-info-hint]')

@@ -279,15 +279,22 @@ describe('TagsView', () => {
     ])
   })
 
-  it('collapses and expands a branch', async () => {
-    await foodTree()
+  it('TAGS-01.13 collapses and expands a branch, and remembers the fold on the device', async () => {
+    const food = await foodTree()
     await mountView()
     button('Collapse Food').click()
     await settle()
     expect(treeRows()).toEqual(['cars', 'Food'])
+    expect(useLayoutStore().collapsedTagBranches).toEqual([food.id])
+    expect(await settingsRepo.get(LayoutKeys.collapsedTagBranches)).toEqual([food.id])
+    // Leaving the page and coming back keeps it folded.
+    wrapper?.unmount()
+    await mountView()
+    expect(treeRows()).toEqual(['cars', 'Food'])
     button('Expand Food').click()
     await settle()
     expect(treeRows()).toEqual(['cars', 'Food', '  Bakery', '  snacks'])
+    expect(await settingsRepo.get(LayoutKeys.collapsedTagBranches)).toEqual([])
   })
 
   it('filters to matches and their ancestors, by any name', async () => {
