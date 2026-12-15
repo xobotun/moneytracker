@@ -4,7 +4,14 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import ZonePicker from '@/components/ZonePicker.vue'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
-import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
+import {
+  countOf,
+  fileLabels,
+  filePeriods,
+  formatName,
+  isUnreadable,
+  periodText,
+} from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
 import { ZONE_SOURCE_WORDS } from './waitWords'
 
@@ -48,34 +55,32 @@ const facts = computed(() => {
         f.foreign.currencies.push(purchase.currency)
     }
   }
-  // The period: the first and last day any of the file's lines names.
-  const days = new Map<string, { from: string; to: string }>()
-  for (const { file_id, line } of store.staged) {
-    for (const stamp of [line.started, line.date, line.completed]) {
-      const day = stamp?.slice(0, 10)
-      if (!day) continue
-      const d = days.get(file_id)
-      if (!d) days.set(file_id, { from: day, to: day })
-      else {
-        if (day < d.from) d.from = day
-        if (day > d.to) d.to = day
-      }
-    }
-  }
-  for (const [id, d] of days) out.get(id)!.period = periodText(d.from, d.to)
+  for (const [id, d] of filePeriods(store.staged)) out.get(id)!.period = periodText(d.from, d.to)
   return out
 })
 
+/** Each file's short name (the full one on hover): the same everywhere the page names a file. */
+const labels = computed(() => fileLabels(props.files, filePeriods(store.staged)))
+const labelOf = (file: StagedFileView): string => labels.value.get(file.id)?.short ?? file.name
+
 const hasCsv = computed(() => props.files.some((f) => f.format === 'revolut-csv'))
 
-/** The parts of a file as one phrase: "Current and Deposit (two pockets)"; one part just its name. */
+/** The parts of a file as one phrase: "Current and Deposit (two pockets)"; the pockets counted by name. */
 function partsText(file: StagedFileView): string | null {
   const names: string[] = []
-  for (const p of file.parts) if (!names.includes(p.product)) names.push(p.product)
+  const pockets: string[] = []
+  for (const p of file.parts) {
+    if (!names.includes(p.product)) names.push(p.product)
+    if (p.pocket !== null && !pockets.includes(p.pocket)) pockets.push(p.pocket)
+  }
   if (names.length === 0) return null
-  if (names.length === 1) return names[0]!
-  const word = NUMBER_WORDS[names.length] ?? String(names.length)
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} (${word} pockets)`
+  const text =
+    names.length === 1
+      ? names[0]!
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  if (pockets.length === 0) return text
+  const word = NUMBER_WORDS[pockets.length] ?? String(pockets.length)
+  return `${text} (${pockets.length === 1 ? 'one pocket' : `${word} pockets`})`
 }
 
 /** The one line of what a file brought. */
@@ -157,7 +162,9 @@ async function chooseZone(file: StagedFileView, zone: string): Promise<void> {
         <i class="pi pi-file text-gray-500 dark:text-gray-400 text-xl" aria-hidden="true" />
         <div class="min-w-0 grow">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold [overflow-wrap:anywhere]">{{ file.name }}</span>
+            <span class="font-semibold [overflow-wrap:anywhere]" :title="file.name">{{
+              labelOf(file)
+            }}</span>
             <span
               class="rounded-full px-2 py-0.5 text-xs"
               :class="
@@ -187,7 +194,7 @@ async function chooseZone(file: StagedFileView, zone: string): Promise<void> {
             <span data-testid="zone-line">{{ file.zone_note ?? 'Times are read as' }}</span>
             <ZonePicker
               :model-value="file.zone"
-              :label="`Time zone of ${file.name}`"
+              :label="`Time zone of ${labelOf(file)}`"
               :also="[file.zone]"
               :derived="file.zone_source !== 'typed'"
               :source="ZONE_SOURCE_WORDS[file.zone_source]"
@@ -196,7 +203,7 @@ async function chooseZone(file: StagedFileView, zone: string): Promise<void> {
             />
           </div>
         </div>
-        <ImportFileActions :id="file.id" :name="file.name" />
+        <ImportFileActions :id="file.id" :name="file.name" :label="labelOf(file)" />
       </li>
     </ul>
     <p v-if="zoneFailure" role="alert" class="text-sm text-red-600 dark:text-red-400">
