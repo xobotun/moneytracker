@@ -44,6 +44,7 @@ interface DayState {
 export function useDayRates(): {
   tableFor(day: string): RateTable
   need(day: string, pairs: Pairs): void
+  show(shown: ReadonlyMap<string, Pairs>): void
 } {
   // Shallow: the tables are replaced, never changed in place.
   const tables = shallowReactive(new Map<string, RateTable>())
@@ -162,6 +163,36 @@ export function useDayRates(): {
     add(day, state, pairs, isNew ? load(day) : Promise.resolve())
   }
 
+  /** Days that were shown and have left the list since: coming back is a new visit (RATES-08.12). */
+  const away = new Set<string>()
+
+  /**
+   * The days the list shows now, with their pairs. A day that was shown, left the list (a filter,
+   * another page) and is shown again starts a new visit: a pair that holds only an earlier day's
+   * rate is asked again, once (RATES-08.12). Showing the same days again, a redraw, asks nothing
+   * new, so the reset follows the list's change, never its rendering.
+   */
+  function show(shown: ReadonlyMap<string, Pairs>): void {
+    if (disposed) return
+    for (const day of days.keys()) if (!shown.has(day)) away.add(day)
+    for (const [day, pairs] of shown) {
+      const state = days.get(day)
+      if (state && away.delete(day) && !state.queued) {
+        const table = tableFor(day)
+        for (const pair of pairs) {
+          const key = `${pair[0]}|${pair[1]}`
+          if (table.source(pair[0], pair[1])?.date === day) continue
+          state.seen.delete(key)
+          state.retried.delete(key)
+          state.failed.delete(key)
+          const at = state.unresolved.findIndex((p) => p[0] === pair[0] && p[1] === pair[1])
+          if (at >= 0) state.unresolved.splice(at, 1)
+        }
+      }
+      need(day, pairs)
+    }
+  }
+
   /** Queues the pairs not asked for yet; `loaded` is the day's stored table being read. */
   function add(day: string, state: DayState, pairs: Pairs, loaded: Promise<void>): void {
     let added = false
@@ -180,5 +211,5 @@ export function useDayRates(): {
     }
   }
 
-  return { tableFor, need }
+  return { tableFor, need, show }
 }

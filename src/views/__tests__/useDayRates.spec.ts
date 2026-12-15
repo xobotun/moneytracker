@@ -321,6 +321,44 @@ describe('useDayRates', () => {
       expect(fakeService.forgetFailures).toHaveBeenCalledTimes(3)
     })
 
+    it('RATES-08.12 a day that left the list and comes back asks again for a pair with only an earlier day\'s rate, once', async () => {
+      stored['2026-10-27'] = [eurUsd(1.1, '2026-10-20')]
+      const { show } = useDayRates()
+      const days = new Map([['2026-10-27', PAIR]])
+      show(days)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+      // The same days again (a redraw) ask nothing.
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+      // The day leaves the list (a filter) and comes back: one new ask.
+      show(new Map())
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      call(1).d.resolve(0)
+      await flush()
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+    })
+
+    it('RATES-08.12 a day that left and comes back does not ask again for a pair that holds its own day\'s rate', async () => {
+      stored['2026-10-27'] = [eurUsd(1.1, '2026-10-27')]
+      const { show } = useDayRates()
+      const days = new Map([['2026-10-27', PAIR]])
+      show(days)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+      show(new Map())
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+    })
+
     it('RATES-08.4 a pair that fails again on online is asked again on the next online', async () => {
       const { need } = useDayRates()
       need('2026-10-27', PAIR)

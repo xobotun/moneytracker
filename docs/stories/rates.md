@@ -228,6 +228,10 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
   Example: the list shows 20 Oct while the rates repo is unreachable; the first online event comes before the connection works and the download fails again; on the next online event the list asks once more and 20 Oct takes its own rate.
   Source: MTKR-269 (MTKR-216 covered only an ask that threw).
 
+- **RATES-08.12** (screen) On the Transactions list a day that left the list and is shown again (a filter or a page change took its rows away, then brought them back) starts a new visit: a pair that holds only an earlier day's rate is asked again, once more (RATES-08.6). A pair that holds its own day's rate is not asked, and the same days shown again by a redraw ask nothing.
+  Example: 20 Oct shows the 19 Oct rate because its own file is not published yet; the user filters it out and removes the filter: the list asks for 20 Oct's rate once; redrawing the list asks nothing.
+  Source: MTKR-249 (left over from MTKR-216).
+
 ## Decided, not built yet
 
 - A Settings page to edit currency formats (symbol, placement, decimals, units); until then the formats are only changed through the store. Source: TASKS Done "Currency formats (Pavel, 2026-10-30)" ("no UI"); TASKS To Do "Currency formats".

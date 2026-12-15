@@ -138,7 +138,7 @@ export function useRowSupport(rows: () => readonly Transaction[]): {
           byDay.set(day, pairs)
         }
       }
-      for (const [day, pairs] of byDay) rates.need(day, [...pairs.values()])
+      rates.show(new Map([...byDay].map(([day, pairs]) => [day, [...pairs.values()]])))
     },
     { immediate: true },
   )
