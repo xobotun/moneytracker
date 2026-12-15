@@ -177,6 +177,15 @@ export interface StagedFileView extends StagedFile {
   error: string | null
 }
 
+/**
+ * One answer to the account question and the parts it answers: one part of one file, or the
+ * parts of several files that the question asks about together.
+ */
+export interface PartAnswerGroup {
+  parts: readonly { fileId: UUID; part: PartKey }[]
+  answer: PartAnswer
+}
+
 /** A file kept on the device (design §12.1); `waiting`: its lines still staged. */
 export interface DeviceFileView {
   id: UUID
@@ -2054,26 +2063,42 @@ export const useImportStore = defineStore('import', () => {
 
   /** Answers the account question for a part of a file, staged as a part rule saved with the Import. */
   function answerPart(fileId: UUID, part: PartKey, answer: PartAnswer): Promise<void> {
+    return answerParts([{ parts: [{ fileId, part }], answer }])
+  }
+
+  /**
+   * Answers the account question for many parts at once ("Review <n> lines"), each staged as its
+   * part rule saved with the Import: every file's answers and the rules in one staging
+   * transaction, then one build of the review (STMT-03.14).
+   */
+  function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
-      const file = files.value.find((f) => f.id === fileId)
-      if (file === undefined) throw new Error('This file is not in the review.')
-      const source = part.slice(0, part.indexOf('|')) || null
-      const others = (x: ImportRuleInput) => !(x.pattern.type === 'part' && x.pattern.part === part)
-      const rule: ImportRuleInput | null =
-        'account_id' in answer || 'ignore' in answer
-          ? {
-              source,
-              account_id: null,
-              pattern: { type: 'part', part },
-              outcome:
-                'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
-            }
-          : null
-      // The file's answer and its rule in one transaction: a reload never finds one without the other.
+      const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
+      const answered = new Set<PartKey>()
+      const rules: ImportRuleInput[] = []
+      for (const { parts, answer } of groups) {
+        for (const { fileId, part } of parts) {
+          const file = files.value.find((f) => f.id === fileId)
+          if (file === undefined) throw new Error('This file is not in the review.')
+          answersOf.set(fileId, { ...(answersOf.get(fileId) ?? file.answers), [part]: answer })
+          answered.add(part)
+          if (!('account_id' in answer) && !('ignore' in answer)) continue
+          const rule: ImportRuleInput = {
+            source: part.slice(0, part.indexOf('|')) || null,
+            account_id: null,
+            pattern: { type: 'part', part },
+            outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
+          }
+          if (!rules.some((r) => ruleId(r) === ruleId(rule))) rules.push(rule)
+        }
+      }
+      const others = (x: ImportRuleInput) =>
+        !(x.pattern.type === 'part' && answered.has(x.pattern.part))
+      // The files' answers and their rules in one transaction: a reload never finds one without the other.
       const repo = staging()
       await repo.transaction(async (tx) => {
-        await repo.updateFileIn(tx, fileId, { answers: { ...file.answers, [part]: answer } })
-        await stageRulesIn(tx, (current) => [...current.filter(others), ...(rule ? [rule] : [])])
+        for (const [fileId, answers] of answersOf) await repo.updateFileIn(tx, fileId, { answers })
+        await stageRulesIn(tx, (current) => [...current.filter(others), ...rules])
       })
       received.value = null
       await rebuild()
@@ -2952,6 +2977,7 @@ export const useImportStore = defineStore('import', () => {
     removeFile,
     downloadFile,
     answerPart,
+    answerParts,
     setZone,
     answerPrompt,
     setTicked,

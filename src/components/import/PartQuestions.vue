@@ -18,8 +18,9 @@ import { countOf, fileNamed } from './fileLabels'
 /**
  * The account question (board 2, import design §11.2): each file's parts (`files[].parts`, with
  * `ranked` and `answer_source`) and the account in the app for each. Reads from the store:
- * `answerPart`, `removeFile` (Cancel). `done` after "Review <n> lines", `cancel` after Cancel: the
- * page follows the store's phase, which the answers or the removals move on.
+ * `answerPart`, `answerParts` ("Review <n> lines": every answer in one step), `removeFile`
+ * (Cancel). `done` after "Review <n> lines", `cancel` after Cancel: the page follows the store's
+ * phase, which the answers or the removals move on.
  *
  * A pick in a part that has no answer yet is kept here until "Review <n> lines" (the top ranked
  * account is pre-picked, drawn derived); a part the evidence answered shows its answer and
@@ -185,8 +186,13 @@ async function review(): Promise<void> {
     }
   busy.value = true
   try {
-    for (const { file, part, id } of pending)
-      await store.answerPart(file.id, part.key, { account_id: id })
+    // One step: every answer and its rule in one write, and the review built once (STMT-03.14).
+    await store.answerParts(
+      pending.map(({ file, part, id }) => ({
+        parts: [{ fileId: file.id, part: part.key }],
+        answer: { account_id: id },
+      })),
+    )
   } catch (e) {
     refusal.value = `Could not save the answers (${e instanceof Error ? e.message : String(e)}).`
     return

@@ -128,6 +128,9 @@ Where: the Import page, the account question (phone and PC)
 - **STMT-03.13** (data) An answer kept from an earlier partial Import counts only when the part's own answering (the user's answer, a rule, the ranking) gives none. When the user removes a part's rule after a partial Import, the part falls back on the answer kept from that rule instead of asking again.
   Example: the rule "Revolut CSV · Current · EUR → Revolut EUR" is deleted after half the file was imported: the file's remaining Current lines still go to Revolut EUR, labelled as kept.
   Source: design §6.3 (2026-12-03 note); engine call 401 (may be controversial).
+- **STMT-03.14** (screen) "Review <n> lines" saves the answers of every part still open, in every file, in one step: the answers and their rules are written together and the review is built once, not once per part.
+  Example: two files with three open parts between them; pressing "Review 3 lines" builds the review once and every part has its account.
+  Source: MTKR-324 (Pavel: "when I select the account click "Review XXXX lines", it takes quite some time for the accounts to be assigned to the page").
 
 
 ## STMT-04 Read a Revolut CSV correctly

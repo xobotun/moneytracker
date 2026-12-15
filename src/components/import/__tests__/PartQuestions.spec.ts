@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as vh } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { useImportStore } from '@/stores/importReview'
 import { button, choose, pageText, settle } from '@/components/tags/__tests__/dom'
 import PartQuestions from '../PartQuestions.vue'
@@ -224,6 +225,33 @@ describe('PartQuestions', () => {
       account_id: h.ids.revolut,
     })
     expect(parts.find((p) => p.key === RAINY_PART)!.answer).toEqual({ account_id: h.ids.rainy })
+    expect(h.store.phase).toBe('review')
+  })
+
+  it('STMT-03.14 "Review" answers every part of every file in one step: the review is built once', async () => {
+    await h.drop(csv(kiosk(), pocketLine('Rainy day')), 'one.csv')
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'two.csv')
+    const w = await mountQuestions()
+    const pickers = selects()
+    expect(pickers).toHaveLength(3)
+    await choose(pickers[0]!.id, 'Revolut EUR')
+    await choose(pickers[2]!.id, 'Joint EUR')
+    // Each build of the review reads the staged lines once.
+    const reads = vi.spyOn(held.staging!, 'lines')
+    await buttonLabel(w, 'Review 3 lines').trigger('click')
+    await settle()
+    expect(w.emitted('done')).toHaveLength(1)
+    expect(reads).toHaveBeenCalledTimes(1)
+    const [one, two] = h.store.files
+    expect(one!.parts.find((p) => p.key === CURRENT_PART)!.answer).toEqual({
+      account_id: h.ids.revolut,
+    })
+    expect(one!.parts.find((p) => p.key === RAINY_PART)!.answer).toEqual({
+      account_id: h.ids.rainy,
+    })
+    expect(two!.parts.find((p) => p.key === CURRENT_PART)!.answer).toEqual({
+      account_id: h.ids.joint,
+    })
     expect(h.store.phase).toBe('review')
   })
 
