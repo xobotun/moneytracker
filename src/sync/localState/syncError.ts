@@ -24,6 +24,9 @@ export interface SyncError {
   branch?: string
 }
 
+/** The slot's key in localStorage, which another tab's `storage` event names. */
+export const SYNC_ERROR_STORAGE_KEY = 'moneytracker.sync.lastSyncError'
+
 const slot = nullableJsonStore<unknown>('lastSyncError')
 
 /**

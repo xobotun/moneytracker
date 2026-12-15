@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
@@ -51,8 +51,9 @@ vi.mock('@/db/init', () => ({
 describe('SettingsView', () => {
   let wrapper: VueWrapper | null = null
 
-  beforeAll(() => {
-    // PrimeVue's Select watches the orientation; jsdom has no matchMedia.
+  beforeEach(async () => {
+    // PrimeVue's Select watches the orientation; jsdom has no matchMedia. Stubbed for each test
+    // and unstubbed after it, so no test's stub (BroadcastChannel, fetch) reaches another.
     vi.stubGlobal(
       'matchMedia',
       (query: string) =>
@@ -63,13 +64,6 @@ describe('SettingsView', () => {
           removeEventListener: () => {},
         }) as unknown as MediaQueryList,
     )
-  })
-
-  afterAll(() => {
-    vi.unstubAllGlobals()
-  })
-
-  beforeEach(async () => {
     localStorage.clear()
     setActivePinia(createPinia())
     db = await newMigratedDb()
@@ -81,6 +75,8 @@ describe('SettingsView', () => {
     wrapper = null
     githubBackend = null
     blobBackend = null
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     await db?.close()
     await backend?.close()
   })
@@ -375,6 +371,24 @@ describe('SettingsView', () => {
     expect(loadProviderConfig().github.branch).toBe('money')
   })
 
+  it('SYNC-01.17 the README link follows the saved branch after a Branch with spaces loses focus', async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      github: { repo: 'acme-co/budget-data', branch: 'money', token: '' },
+    })
+    storeEmptyRepoFailure('acme-co/budget-data', 'money')
+    wrapper = mountSettings()
+    const branch = wrapper.find<HTMLInputElement>('#gh-branch')
+
+    await branch.setValue(' money ')
+    await branch.trigger('blur')
+
+    expect(branch.element.value).toBe('money')
+    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
+      '/acme-co/budget-data/new/money',
+    )
+  })
+
   const REFUSED = 'Could not save: this browser does not let the app store settings.'
 
   /** The device-name field shows a name and the page says it cannot store it. */
@@ -602,52 +616,7 @@ describe('SettingsView', () => {
       expect(wrapper.text()).toContain('phone-of-another-tab')
       expect(wrapper.text()).toContain('upload refused by the remote')
     } finally {
-      vi.stubGlobal('matchMedia', (q: string) => ({
-        matches: false,
-        media: q,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }))
-    }
-  })
-
-  it("SYNC-01.19 another tab's sync that found the repository empty shows \"Create a README\" here", async () => {
-    const channels: { onmessage: ((e: MessageEvent) => void) | null }[] = []
-    class Loop {
-      onmessage: ((e: MessageEvent) => void) | null = null
-      constructor() {
-        channels.push(this)
-      }
-      addEventListener(_t: string, fn: (e: MessageEvent) => void) {
-        this.onmessage = fn
-      }
-      removeEventListener() {
-        this.onmessage = null
-      }
-      postMessage(data: unknown) {
-        for (const c of channels) if (c !== this) c.onmessage?.({ data } as MessageEvent)
-      }
-      close() {}
-    }
-    vi.stubGlobal('BroadcastChannel', Loop)
-    try {
-      saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: { repo: 'me/data', branch: 'main', token: 't' } })
-      wrapper = mountSettings()
-      await flushPromises()
-      expect(readmeButton(wrapper)).toBeUndefined()
-
-      storeEmptyRepoFailure('me/data')
-      new Loop().postMessage({ merged: true })
-      await flushPromises()
-
-      expect(readmeButton(wrapper)).toBeDefined()
-    } finally {
-      vi.stubGlobal('matchMedia', (q: string) => ({
-        matches: false,
-        media: q,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }))
+      vi.unstubAllGlobals()
     }
   })
 
@@ -814,6 +783,59 @@ describe('SettingsView', () => {
       expect(readmeButton(w), raw).toBeUndefined()
       w.unmount()
     }
+  })
+
+  it("SYNC-01.19 another tab's failed sync, told by the storage event, shows \"Create a README\" here, and its success hides it", async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    wrapper = mountSettings()
+    await flushPromises()
+    expect(readmeButton(wrapper)).toBeUndefined()
+    const key = 'moneytracker.sync.lastSyncError'
+
+    // The other tab's sync found the repository empty: it merged nothing, so no merge is announced.
+    storeEmptyRepoFailure('me/data')
+    window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
+    await flushPromises()
+    expect(readmeButton(wrapper)).toBeDefined()
+
+    // A later sync there succeeded and cleared the error.
+    localStorage.removeItem(key)
+    window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
+    await flushPromises()
+    expect(readmeButton(wrapper)).toBeUndefined()
+  })
+
+  it('SYNC-01.19 a Repository changed while the sync runs does not change the repository the failure is stored for', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    class SlowGitHubBackend extends GitHubCsvBackend {
+      override async getMetadata() {
+        await gate
+        return super.getMetadata()
+      }
+    }
+    githubBackend = new SlowGitHubBackend(
+      new FakeGitHubRemote({ empty: true }).transport({ ...GITHUB_FORM, path: '' }),
+    )
+    wrapper = mountSettings()
+    const syncNow = wrapper.findAll('button').find((b) => b.text() === 'Sync now')!
+    await syncNow.trigger('click')
+
+    // The field is still editable: the user points it elsewhere, and the setting is saved.
+    await wrapper.find('#gh-repo').setValue('me/other')
+    await wrapper.find('#gh-repo').trigger('blur')
+    release()
+    await vi.waitFor(() => expect(syncNow.attributes('disabled')).toBeUndefined())
+    await flushPromises()
+
+    expect(loadSyncError()).toMatchObject({ kind: 'github-empty-repository', repo: 'me/data' })
+    expect(readmeButton(wrapper)).toBeUndefined()
+    await wrapper.find('#gh-repo').setValue('me/data')
+    await wrapper.find('#gh-repo').trigger('blur')
+    expect(readmeButton(wrapper)).toBeDefined()
   })
 
   it('SYNC-01.19 Settings renders with no "Create a README" when reading localStorage throws', () => {
