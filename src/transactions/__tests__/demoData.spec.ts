@@ -98,6 +98,21 @@ describe('addDemoTransactions', () => {
     expect(oldest).toBeGreaterThanOrEqual(NOW.getTime() - 91 * 86_400_000)
   })
 
+  it('TXN-03.18 writes its transfers with no category, and makes no category for them', async () => {
+    await addDemoTransactions(db, { count: 120, seed: 42, now: NOW })
+    const transfers = (await rows()).filter((r) => r.account_id__from && r.account_id__to)
+    expect(transfers.length).toBeGreaterThan(0)
+    for (const r of transfers) {
+      expect(
+        (JSON.parse(r.categories) as { category_id: string | null }[]).map((c) => c.category_id),
+      ).toEqual([null])
+    }
+    const names = await db.exec<{ name: string }>(
+      "SELECT name FROM tags WHERE name IN ('Demo Money moves', 'Demo Transfers')",
+    )
+    expect(names).toEqual([])
+  })
+
   it('has neighbouring rows that differ only by description (the neighbour rule)', async () => {
     for (const count of [60, 300]) {
       const fresh = await newMigratedDb()
@@ -285,7 +300,12 @@ describe('addDemoTransactions', () => {
     )
     expect(draws).toBe(RUN_PLACEMENT_ATTEMPTS)
     expect(placed).toEqual({ start: RUN_PLACEMENT_ATTEMPTS, clear: false })
-    expect(placeRunStart(() => 7, () => true)).toEqual({ start: 7, clear: true })
+    expect(
+      placeRunStart(
+        () => 7,
+        () => true,
+      ),
+    ).toEqual({ start: 7, clear: true })
     warn.mockRestore()
   })
 

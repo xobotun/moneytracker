@@ -24,6 +24,7 @@ function correctionRow(note: string | null, before: MoneyAmount | null = eur(150
       balance: eur(12379),
       corrected_at: localMoment('2026-10-28T11:00:00.000+01:00', 'Europe/Berlin'),
       note,
+      category_id: null,
       created_at_utc: AT,
       updated_at_utc: AT,
       deleted_at_utc: null,

@@ -22,6 +22,7 @@ const SAVED: BalanceCorrection = {
   balance: eur(12379),
   corrected_at: localMoment('2026-11-20T15:00:41.000+04:00', 'Asia/Tbilisi'),
   note: 'Pockets',
+  category_id: null,
   created_at_utc: new Date('2026-11-20T11:00:41.000Z'),
   updated_at_utc: new Date('2026-11-20T11:00:41.000Z'),
   deleted_at_utc: null,

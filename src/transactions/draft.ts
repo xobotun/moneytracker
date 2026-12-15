@@ -50,7 +50,7 @@ import {
   SIDES,
   zeroIn,
 } from './draftAmounts'
-import { splitView, type SplitView } from './draftSplit'
+import { NO_CATEGORY_KEY, NO_CATEGORY_NAME, splitView, type SplitView } from './draftSplit'
 import { liveTag, transactionKind, type TransactionKind } from './rowModel'
 
 /** A value the user typed (null inside included: "none"); null when not typed, and the app's value shows. */
@@ -78,10 +78,13 @@ export interface PartStandIn {
   hint: string
 }
 
-/** One category's share of a split; an amount null where the user typed none. */
+/**
+ * One category's share of a split; an amount null where the user typed none. `categoryId` null is
+ * the "No category" part (key `NO_CATEGORY_KEY`): a transfer's split may hold one (TXN-06.16).
+ */
 export interface DraftPart {
   key: string
-  categoryId: ShortId
+  categoryId: ShortId | null
   amount: Record<Side, MoneyAmount | null>
 }
 
@@ -312,7 +315,7 @@ export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
     split,
     parts: split
       ? t.categories.map((p) => ({
-          key: p.category_id,
+          key: p.category_id ?? NO_CATEGORY_KEY,
           categoryId: p.category_id,
           amount: sides(p.amount__from, p.amount__to),
         }))
@@ -509,7 +512,9 @@ function refundOf(
   category: ShortId | null,
   ctx: DraftContext,
 ): ResolvedDraft['refund'] {
-  const ids = d.split ? d.parts.map((p) => p.categoryId) : category === null ? [] : [category]
+  const ids = (d.split ? d.parts.map((p) => p.categoryId) : [category]).filter(
+    (id): id is ShortId => id !== null,
+  )
   const isIncome = (id: ShortId) =>
     ctx.tagsById.has(id)
       ? isIncomeCategory(id, ctx.tagsById)
@@ -678,6 +683,15 @@ function tagOffer(
     : null
 }
 
+/**
+ * Whether `id` is a deleted category, which counts as none on an expense or an income (TXN-03.19):
+ * only a transfer switched to one could hold it there (category-optional design §7).
+ */
+function deletedCategory(id: ShortId | null, ctx: DraftContext): boolean {
+  const tag = id === null ? undefined : ctx.tagsById.get(id)
+  return tag !== undefined && tag.kind === 'category' && tag.deleted_at_utc !== null
+}
+
 /** The list's one category as a new draft's offer: live, and on the kind's side (income or not); none on a transfer. */
 function listCategoryOffer(kind: TransactionKind, ctx: DraftContext): Derived<ShortId | null> {
   if (kind === 'transfer') return null
@@ -796,9 +810,13 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   const merchantDefault = merchantTag
     ? tagOffer(defaultCategory, 'category', ctx, `${merchantTag.name}'s default`)
     : null
+  // A transfer may have no category (TXN-03.18). On an expense or an income a deleted one counts
+  // as none and is asked for again; switched back to a transfer, it shows again (TXN-03.19).
+  const typedCategory =
+    kind !== 'transfer' && deletedCategory(d.category?.value ?? null, ctx) ? null : d.category
   const category = shown(
     derive,
-    d.category,
+    typedCategory,
     derive && !d.split ? (listCategoryOffer(kind, ctx) ?? merchantDefault) : null,
     null,
   )
@@ -911,7 +929,8 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
         twoCurrencies,
         derive,
         lastEditKey: d.lastEdit?.key ?? null,
-        nameOf: (id) => shownTagName(d, id, ctx.tagsById) ?? id,
+        nameOf: (id) =>
+          id === null ? NO_CATEGORY_NAME : (shownTagName(d, id, ctx.tagsById) ?? id),
         ...(d.standIns === undefined ? {} : { standIns: new Set(d.standIns.map((x) => x.id)) }),
       })
     : null
@@ -935,7 +954,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     zone,
     moment,
     split,
-    blocked: blockedBy(d, account, amount, currency, category.value, split),
+    blocked: blockedBy(d, account, amount, currency, category.value, split, ctx),
   }
 }
 
@@ -946,6 +965,7 @@ function blockedBy(
   currency: Record<Side, string>,
   category: ShortId | null,
   split: SplitView | null,
+  ctx: DraftContext,
 ): ResolvedDraft['blocked'] {
   const transfer = d.kind === 'transfer'
   for (const side of ACCOUNT_SIDES[d.kind]) {
@@ -970,7 +990,14 @@ function blockedBy(
       reason: `Type the amount in ${currency[second]} to save`,
     }
   }
-  if (split === null ? category === null : split.parts.length === 0) {
+  // A transfer may have no category (TXN-03.18); an expense or an income may not, nor a split
+  // part of one: no category, or a deleted one (TXN-03.19, TXN-06.16).
+  const none = (id: ShortId | null) => id === null || deletedCategory(id, ctx)
+  const noCategory =
+    split === null
+      ? category === null
+      : split.parts.length === 0 || split.parts.some((p) => none(p.categoryId))
+  if (!transfer && noCategory) {
     return { field: 'category', side: null, reason: 'Pick a category to save' }
   }
   const gap = split?.notes.find((n) => n.kind === 'gap')
@@ -1135,17 +1162,27 @@ function savedTotals(r: ResolvedDraft): Record<Side, MoneyAmount> {
 /**
  * One category takes both totals, and so does a split of one part; a split of more writes its
  * parts as `r.split` shows them, derived ones at their full precision, an empty side (an edit's
- * part not typed there) as the zero it counts as. Null while it cannot be written: no category,
- * or parts that do not add up.
+ * part not typed there) as the zero it counts as. A transfer with no category, or a split of none
+ * left, writes one part with no category over both totals (TXN-03.18, TXN-06.16). Null while it
+ * cannot be written: an expense or an income with no category (or a part with none), or parts
+ * that do not add up.
  */
-function categoriesOf(r: ResolvedDraft, totals: Record<Side, MoneyAmount>): CategoryPart[] | null {
-  const whole = (category: ShortId): CategoryPart[] => [
-    { category_id: category, amount__from: totals.from, amount__to: totals.to },
-  ]
-  if (r.split === null) return r.category.value === null ? null : whole(r.category.value)
+function categoriesOf(
+  d: TransactionDraft,
+  r: ResolvedDraft,
+  totals: Record<Side, MoneyAmount>,
+): CategoryPart[] | null {
+  const transfer = d.kind === 'transfer'
+  const whole = (category: ShortId | null): CategoryPart[] | null =>
+    category === null && !transfer
+      ? null
+      : [{ category_id: category, amount__from: totals.from, amount__to: totals.to }]
+  if (r.split === null) return whole(r.category.value)
   const { parts, notes } = r.split
-  if (parts.length === 0 || notes.some((n) => n.kind === 'gap')) return null
+  if (notes.some((n) => n.kind === 'gap')) return null
+  if (parts.length === 0) return whole(null)
   if (parts.length === 1) return whole(parts[0]!.categoryId)
+  if (!transfer && parts.some((p) => p.categoryId === null)) return null
   return parts.map((p) => ({
     category_id: p.categoryId,
     amount__from: p.amount.from.value ?? zeroIn(r.currency.from),
@@ -1271,7 +1308,7 @@ export function toCreate(
   r: ResolvedDraft,
 ): { input: TransactionCreateInput; newTags: NewTagInput[] } {
   const totals = savedTotals(r)
-  const categories = categoriesOf(r, totals)
+  const categories = categoriesOf(d, r, totals)
   if (categories === null) throw new Error(NO_CATEGORIES)
   const expense = d.kind === 'expense'
   return {
@@ -1339,7 +1376,7 @@ function editPatch(
   } else {
     if (!sameAmount(from, stored.amount__from)) patch.amount__from = from
     if (!sameAmount(to, stored.amount__to)) patch.amount__to = to
-    const categories = categoriesOf(r, { from, to })
+    const categories = categoriesOf(d, r, { from, to })
     if (categories === null) complete = false
     else if (!sameCategories(categories, stored.categories)) patch.categories = categories
   }

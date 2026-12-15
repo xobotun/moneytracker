@@ -252,7 +252,7 @@ function carriesTag(t: Transaction, match: TagMatch): boolean {
   const ids = match.ids
   switch (match.kind) {
     case 'category':
-      return t.categories.some((part) => ids.includes(part.category_id))
+      return t.categories.some((part) => part.category_id !== null && ids.includes(part.category_id))
     case 'merchant':
       return t.merchant_id !== null && ids.includes(t.merchant_id)
     case 'location':

@@ -94,10 +94,16 @@ export function mainCategoryOf(
   toSort: ReadonlySet<string>,
 ): ShortId | null {
   const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
+  // A part with no category (a transfer's, MTKR-291) takes part in the ranking: when it is the
+  // largest, the edit has no main category (category-optional design §2).
   const bySize = input.categories
-    .filter((c) => !toSort.has(c.category_id) && feeSlotOf(c.category_id) === null)
+    .filter(
+      (c) =>
+        c.category_id === null ||
+        (!toSort.has(c.category_id) && feeSlotOf(c.category_id) === null),
+    )
     .sort((a, b) => size(b) - size(a))
-  const main = bySize.find((c) => !skip.has(c.category_id))
+  const main = bySize.find((c) => c.category_id === null || !skip.has(c.category_id))
   if (main !== undefined) return main.category_id
   // Only a line that is all fee gives its fee category: every part is one, and they add up.
   const allFee =

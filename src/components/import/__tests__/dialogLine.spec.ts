@@ -157,7 +157,7 @@ describe('dialogLineOf', () => {
   it('names the "To sort" category the review stages, and keeps it out of the edit\'s own tags', async () => {
     const m = await h.month()
     const line = dialogLineOf(m.refs.nahkauf)!
-    const toSort = line.input.categories[0]!.category_id
+    const toSort = line.input.categories[0]!.category_id!
     expect(useTagsStore().byId.has(toSort)).toBe(false)
     expect(line.stagedTags).toEqual([{ id: toSort, kind: 'category', name: 'To sort' }])
     expect(line.newTags).toEqual([])

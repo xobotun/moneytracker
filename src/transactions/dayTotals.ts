@@ -38,7 +38,7 @@ function sidesOf(
   return focus === null
     ? [{ from: t.amount__from, to: t.amount__to }]
     : t.categories
-        .filter((c) => focus.has(c.category_id))
+        .filter((c) => c.category_id !== null && focus.has(c.category_id))
         .map((c) => ({ from: c.amount__from, to: c.amount__to }))
 }
 

@@ -85,9 +85,18 @@ function accountSide(t: Transaction, p: CategoryPart): MoneyAmount {
   return transactionKind(t) === 'income' ? p.amount__to : p.amount__from
 }
 
-function largestPart(t: Transaction): CategoryPart | undefined {
-  let best: CategoryPart | undefined
-  for (const p of t.categories) {
+/** A part that has a category: only a transfer's may have none (MTKR-291). */
+type CategorisedPart = CategoryPart & { category_id: ShortId }
+
+/** The parts that have a category. */
+function categorisedParts(t: Transaction): CategorisedPart[] {
+  return t.categories.filter((p): p is CategorisedPart => p.category_id !== null)
+}
+
+/** The largest part that has a category, by its account-side amount (TXLIST-02.5). */
+function largestPart(t: Transaction): CategorisedPart | undefined {
+  let best: CategorisedPart | undefined
+  for (const p of categorisedParts(t)) {
     if (!best || moneyToNumber(accountSide(t, p)) > moneyToNumber(accountSide(t, best))) best = p
   }
   return best
@@ -169,7 +178,7 @@ export function rowLook(t: Transaction, ctx: RowContext): TagLook | 'transfer' {
 
 export interface CategorySummary {
   categoryId: ShortId
-  /** How many other parts the transaction has ("+2"). */
+  /** How many other parts with a category the transaction has ("+2"). */
   extra: number
   /** The leading part's account-side amount; set only when a focus picked the part. */
   part: MoneyAmount | null
@@ -179,19 +188,21 @@ export interface CategorySummary {
  * The category chip of a row: the largest part by account-side amount. With a
  * `focus` (the categories filtered on) the first part in it leads instead, and
  * the amount is the account-side sum of every part in it (TXLIST-07.8), as the
- * day header adds them (`dayTotals`).
+ * day header adds them (`dayTotals`). A part with no category (a transfer's)
+ * neither leads nor counts in "+N"; null when no part has one (TXLIST-02.5).
  */
 export function categorySummary(
   t: Transaction,
   focus: ReadonlySet<ShortId> | null,
 ): CategorySummary | null {
-  const inFocus = focus === null ? [] : t.categories.filter((p) => focus.has(p.category_id))
+  const parts = categorisedParts(t)
+  const inFocus = focus === null ? [] : parts.filter((p) => focus.has(p.category_id))
   const focused = inFocus[0]
   const lead = focused ?? largestPart(t)
   if (!lead) return null
   return {
     categoryId: lead.category_id,
-    extra: t.categories.length - 1,
+    extra: parts.length - 1,
     part: focused
       ? sumMoney(
           inFocus.map((p) => accountSide(t, p)),
@@ -253,7 +264,7 @@ function tagsKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string {
   const ids = (list: readonly ShortId[]) => list.map(resolve).sort().join(',')
   const one = (id: ShortId | null) => (id === null ? '' : resolve(id))
   return [
-    ids(t.categories.map((p) => p.category_id)),
+    ids(categorisedParts(t).map((p) => p.category_id)),
     ids(t.tags),
     one(t.merchant_id),
     one(t.location_id),

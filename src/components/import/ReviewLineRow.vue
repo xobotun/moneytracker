@@ -105,7 +105,9 @@ const drawn = computed<Transaction | null>(() => {
     const input = store.draftInputOf(l.ref)
     if (input === null) return null
     // A fee part waiting on its question has no category to show (MTKR-312).
-    const categories = input.categories.filter((c) => feeSlotOf(c.category_id) === null)
+    const categories = input.categories.filter(
+      (c) => c.category_id === null || feeSlotOf(c.category_id) === null,
+    )
     t = created((l.key?.id ?? l.ref) as UUID, { ...input, categories })
   }
   if (l.missing.includes('category')) t = { ...t, categories: [] }

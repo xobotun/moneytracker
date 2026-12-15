@@ -94,8 +94,8 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   // A fee part waiting on its question is a part of its own under its stand-in (MTKR-312): named,
   // drawn as no answer, its hint naming the question.
   const waiting = input.categories.flatMap((c) => {
-    const slot = feeSlotOf(c.category_id)
-    if (slot === null) return []
+    const slot = c.category_id === null ? null : feeSlotOf(c.category_id)
+    if (slot === null || c.category_id === null) return []
     const hint = waitingForWords([{ kind: slot }])
     return [{ id: c.category_id, slot, name: waitingPartName(slot), hint }]
   })
@@ -166,7 +166,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   // The tags the import staged to make ("To sort", a merchant the text names) are in the commit's
   // pool already: the dialog names them, and never puts them into the edit it keeps.
   const used = new Set<ShortId>([
-    ...input.categories.map((c) => c.category_id),
+    ...input.categories.flatMap((c) => (c.category_id === null ? [] : [c.category_id])),
     ...(input.merchant_id ? [input.merchant_id] : []),
   ])
   const stagedTags = store.newTags.filter((t) => used.has(t.id)).map((t) => ({ ...t }))
@@ -183,7 +183,8 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   // while the review says the line lacks one: a live "To sort" Pavel picked is his answer.
   const lacksCategory = line.missing.some((m) => CATEGORY_MISSING.has(m))
   const standIn = lacksCategory
-    ? (input.categories.find((c) => store.toSortIds.has(c.category_id))?.category_id ?? null)
+    ? (input.categories.find((c) => c.category_id !== null && store.toSortIds.has(c.category_id))
+        ?.category_id ?? null)
     : null
 
   const heldRefs = [line.ref, ...line.refs, ...line.merged].filter(

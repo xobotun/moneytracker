@@ -19,7 +19,7 @@ import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/Tran
 import type { FeePart, FeeSlot, KeptEdit } from '@/import/types'
 import type { MadeOn } from '@/stores/importReview'
 import type { ShortId } from '@/db/shortId'
-import type { Tag, TagKind, Transaction } from '@/db/types'
+import type { CategoryPart, Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { deviceZone } from '@/format/date'
 import type { Side } from '@/money/split'
@@ -749,11 +749,14 @@ export function useTransactionDialog(
   function waits(made: KeptEdit, line: ImportDialogLine): KeptEdit {
     const slotOf = new Map<string, FeeSlot>((line.waiting ?? []).map((w) => [w.id, w.slot]))
     const waiting: FeePart[] = []
+    // A part with no category (a transfer's, MTKR-291) is under no stand-in.
+    const slotOfPart = (c: CategoryPart) =>
+      c.category_id === null ? undefined : slotOf.get(c.category_id)
     for (const c of made.input.categories) {
-      const slot = slotOf.get(c.category_id)
+      const slot = slotOfPart(c)
       if (slot !== undefined) waiting.push({ slot, from: c.amount__from, to: c.amount__to })
     }
-    const categories = made.input.categories.filter((c) => !slotOf.has(c.category_id))
+    const categories = made.input.categories.filter((c) => slotOfPart(c) === undefined)
     // A stand-in is no category: never a new merchant's default either.
     const newTags = made.newTags.map((t) =>
       t.input.details && slotOf.has(t.input.details.default_category_id ?? '')

@@ -911,7 +911,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       if (shown.has(p.slot) || own.some((o) => o.slot === p.slot)) continue
       const held = input.categories.some(
         (c) =>
-          !toSort.has(c.category_id) &&
+          (c.category_id === null || !toSort.has(c.category_id)) &&
           sameMoney(c.amount__from, p.from) &&
           sameMoney(c.amount__to, p.to),
       )
@@ -1072,7 +1072,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     // A fee part is placed only on a leg in the line's own currency, so the amounts compare as they are.
     const leg = sideOf(line) === 'from' ? row.amount__from : row.amount__to
     const unsorted =
-      row.categories.length > 0 && row.categories.every((c) => toSortIds.has(c.category_id))
+      row.categories.length > 0 &&
+      row.categories.every((c) => c.category_id !== null && toSortIds.has(c.category_id))
     const holds = unsorted && sameNumber(leg, movedOf(line))
     return { patch, missing: holds ? [] : ['fee_category'] }
   }
@@ -3492,7 +3493,11 @@ function applyEdit(
   e: TransactionCreateInput,
   resolve: (id: ShortId) => ShortId | null,
 ): { input: TransactionCreateInput; waiting: WaitingPart[] } {
-  let parts = e.categories.map((c) => ({ ...c, category_id: resolve(c.category_id) }))
+  // A part with no category waits for one, as a deleted category's does (T4 of MTKR-291 changes it).
+  let parts = e.categories.map((c) => ({
+    ...c,
+    category_id: c.category_id === null ? null : resolve(c.category_id),
+  }))
   const one = (id: ShortId | null | undefined, fallback: ShortId | null | undefined) => {
     if (id === null || id === undefined) return null
     return resolve(id) ?? fallback ?? null
@@ -3606,7 +3611,8 @@ function missingOf(
   if (
     (input.categories.length === 0 && fees.length === 0) ||
     waiting.some((p) => p.slot === 'category') ||
-    input.categories.some((c) => stagedToSort.has(c.category_id))
+    // A part with no category is no category yet, as no parts are (T4 of MTKR-291 changes it).
+    input.categories.some((c) => c.category_id === null || stagedToSort.has(c.category_id))
   ) {
     missing.push('category')
   }

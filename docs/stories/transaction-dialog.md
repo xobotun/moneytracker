@@ -132,14 +132,12 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.17** (data) In a new expense or income the category is pre-filled, derived, "the list's category", when the list is filtered to exactly one category, and only when it fits the kind the dialog opens with: a non-income category for an expense, an income category for an income (a transfer gets none). Only a live, not archived category is filled. When a merchant is filtered too, the list's category wins over the merchant's default. It follows its source like any derived value: switching the kind re-applies the rule, and typing over it makes it typed.
   Example: the list is filtered to Groceries alone: a new expense opens in Groceries "the list's category"; switched to Income it shows no category (Groceries is not an income category). Filtered to Salary (an income category), a new expense is not given it and a new income is.
   Source: MTKR-278; UX review 2026-12-13 (filtered-list-no-merchant-category-prefill), Pavel: "Good idea, thanks."
-- **TXN-03.18** (data) [known defect] A transfer's category is optional: a new transfer starts with none, and Save writes it with none, or with the category the user picks. On a transfer the empty category field is never marked missing.
+- **TXN-03.18** (data) A transfer's category is optional: a new transfer starts with none, and Save writes it with none, or with the category the user picks. On a transfer the empty category field is never marked missing.
   Example: a new transfer of 200.00 € from Card to Savings with the category left empty saves with no category; the same transfer with Savings picked saves in Savings.
   Source: MTKR-291 (Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may."); category-optional-design §2, §3.
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
-- **TXN-03.19** (data) [known defect] Switching a transfer with no category to an expense or an income leaves the category empty, and Save asks for one ("Pick a category to save"); no category is invented. A category the transfer had stays, unless it was deleted: on an expense or an income a deleted category counts as none.
+- **TXN-03.19** (data) Switching a transfer with no category to an expense or an income leaves the category empty, and Save asks for one ("Pick a category to save"); no category is invented. A category the transfer had stays, unless it was deleted: on an expense or an income a deleted category counts as none.
   Example: a transfer of 50.00 € from Wallet to Savings with no category, switched to Expense, shows no category, and Save says "Pick a category to save"; the same transfer in Savings switched to Expense keeps Savings. A transfer in "Old savings (deleted)" switched to Income shows no category and asks for one.
   Source: MTKR-291 (calls made: "switching kinds invents no category"); category-optional-design §2, §7.
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.
@@ -257,10 +255,9 @@ Where: the transaction dialog's category field and split editor (phone and PC)
 - **TXN-06.15** (screen) In an edit, a part amount typed in this dialog keeps its exact digits when the layout swaps (a phone turning across `md`); a part not typed here stays shown rounded.
   Example: a saved 33.333334 € part, typed over as 33.333, still shows 33.333 after the swap; its saved sibling shows 66.67 €.
   Source: MTKR-207; design §12 (Limits found).
-- **TXN-06.16** (data) [known defect] A transfer's split may hold one part with no category, shown as "No category": splitting a transfer that has none makes it the first part, clearing a part's category makes it that part (a second part cleared is added to it), and a split left with no part, or with that part alone, saves with no category. On an expense or an income a part with no category refuses Save with "Pick a category to save".
+- **TXN-06.16** (data) A transfer's split may hold one part with no category, shown as "No category": splitting a transfer that has none makes it the first part, clearing a part's category makes it that part (a second part cleared is added to it), and a split left with no part, or with that part alone, saves with no category. On an expense or an income a part with no category refuses Save with "Pick a category to save".
   Example: an imported ATM withdrawal stored as no category 100.00 € → 100.00 € and Bank fees 2.00 € → 0.00 € opens as a split of "No category" 100.00 € and Bank fees 2.00 €, and saves unchanged; switched to Expense, Save says "Pick a category to save".
   Source: MTKR-291 call 2 A (Pavel, 2026-12-15: the moved amount is "a part with no category" beside the fee part); category-optional-design §3, §9.
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 
 ## TXN-07 Pick or create a merchant, category, place, journey or #tag
 The user names who was paid, what kind of spending it was and what else it belongs to, by picking or typing, and a name that does not exist yet can be made on the spot.
@@ -603,9 +600,7 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 
 ## Gaps and conflicts
 
-- TXN-03.18 [known defect] A transfer saved with no category: MTKR-291, not built yet (T1).
-- TXN-03.19 [known defect] A kind switch from a transfer with no category, or a deleted one: MTKR-291, not built yet (T1).
-- TXN-06.16 [known defect] The "No category" part of a transfer's split: MTKR-291, not built yet (T1).
+- None open.
 
 ## Boundary notes
 

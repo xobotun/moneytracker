@@ -261,6 +261,47 @@ describe('categorySummary', () => {
   })
 })
 
+describe('TXLIST-02.5 a part with no category in the chip', () => {
+  /** A part of a transfer with no category (MTKR-291). */
+  const none = (from: number, to = from): CategoryPart => ({ ...part('x', from, to), category_id: null })
+  /** An ATM withdrawal from Revolut to Cash: no category 100.00 € and Bank fees 2.00 € on the paying side. */
+  const atm = txn({
+    account_id__from: id('Revolut'),
+    account_id__to: id('Cash'),
+    amount__from: moneyAmount(10200, 2, 'EUR'),
+    amount__to: moneyAmount(10000, 2, 'EUR'),
+    categories: [none(10000), part('Bank fees', 200, 0)],
+  })
+
+  it('TXLIST-02.5 a split leads with its largest part that has a category, and +N counts only the others that have one', () => {
+    expect(categorySummary(atm, null)).toEqual({
+      categoryId: 'Bank fees',
+      extra: 0,
+      part: null,
+    })
+    const three = txn({
+      ...atm,
+      amount__from: moneyAmount(10700, 2, 'EUR'),
+      amount__to: moneyAmount(10000, 2, 'EUR'),
+      categories: [none(10000), part('Bank fees', 200, 0), part('Taxes', 500, 0)],
+    })
+    expect(categorySummary(three, null)).toEqual({ categoryId: 'Taxes', extra: 1, part: null })
+    expect(categorySummary(three, new Set([id('Bank fees')]))).toEqual({
+      categoryId: 'Bank fees',
+      extra: 1,
+      part: moneyAmount(200, 2, 'EUR'),
+    })
+  })
+
+  it('TXLIST-02.5 a transfer with no category shows no category chip, and its title stays the accounts', () => {
+    const plain = txn({ ...atm, amount__from: atm.amount__to, categories: [none(10000)] })
+    expect(categorySummary(plain, null)).toBeNull()
+    const tags = byId(tag('Bank fees'))
+    expect(rowText(plain, ctx(tags)).title).toBe('Revolut → Cash')
+    expect(rowLook(plain, ctx(tags))).toBe('transfer')
+  })
+})
+
 describe('TXLIST-07.8 a split row under a category filter', () => {
   const food = txn({
     account_id__from: id('Cash'),

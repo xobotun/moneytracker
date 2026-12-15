@@ -60,7 +60,7 @@ export function whyOf(
       // The switch, not the category's flag, is the reason: nothing to link.
       if (t.is_refund === false) return { text: 'marked as earnings, not counted' }
       const category = t.categories[row.part]?.category_id
-      return category === undefined
+      return category === undefined || category === null
         ? { text: 'earnings, not counted' }
         : { text: 'earnings, not counted', tagId: category }
     }

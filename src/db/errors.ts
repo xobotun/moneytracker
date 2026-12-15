@@ -58,7 +58,7 @@ export class CategoryInUseError extends Error {
   }
 }
 
-/** A transaction without category parts: every transaction needs at least one. */
+/** An expense or an income with a part that has no category: only a transfer may have none (MTKR-291). */
 export class NoCategoryError extends Error {
   constructor(message: string) {
     super(message)

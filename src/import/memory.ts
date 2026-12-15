@@ -329,9 +329,12 @@ function decide<T extends string | null>(
   }
 }
 
-/** The category of a transaction as the examples count it: its biggest part on the line's account side. */
+/**
+ * The category of a transaction as the examples count it: its biggest part on the line's account
+ * side; null when that part has no category (a transfer's, MTKR-291), never the next part's.
+ */
 export function mainCategory(t: Transaction): ShortId | null {
-  let best: { id: ShortId; size: number } | null = null
+  let best: { id: ShortId | null; size: number } | null = null
   for (const part of t.categories) {
     const size = Math.abs(part.amount__from.value / 10 ** part.amount__from.scale)
     if (!best || size > best.size) best = { id: part.category_id, size }

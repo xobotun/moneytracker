@@ -860,13 +860,18 @@ describe('TransactionsRepository', () => {
       }
     }
 
-    it('requires at least one category', async () => {
+    it('requires a category on an expense', async () => {
+      // No parts are stored as one part with no category, which only a transfer may have (MTKR-291).
       await expect(repo.create(shop([]))).rejects.toThrow(NoCategoryError)
-      await expect(repo.create(shop([]))).rejects.toThrow(/at least one category/)
+      await expect(repo.create(shop([]))).rejects.toThrow(
+        /An expense or an income needs a category/,
+      )
       expect(await repo.list()).toEqual([])
 
       const t = await repo.create(shop(split()))
-      await expect(repo.update(t.id, { categories: [] })).rejects.toThrow(/at least one category/)
+      await expect(repo.update(t.id, { categories: [] })).rejects.toThrow(
+        /An expense or an income needs a category/,
+      )
       expect((await repo.findById(t.id))!.categories).toEqual(split())
     })
 
@@ -1032,11 +1037,6 @@ describe('TransactionsRepository', () => {
 
       await tags.softDelete(rewe.id)
       await tags.softDelete(birthday.id)
-      // A category in use is merged rather than deleted, but sync can still bring its deletion.
-      await db.run('UPDATE tags SET deleted_at_utc = ? WHERE id = ?', [
-        '2026-10-26T11:00:00.000Z',
-        gifts.id,
-      ])
 
       // The transaction keeps them through its edits...
       await repo.update(tagged.id, { description__user: 'still tagged' })
@@ -1047,6 +1047,12 @@ describe('TransactionsRepository', () => {
         tags: [birthday.id, mia.id],
         categories: resplit,
       })
+
+      // A category in use is merged rather than deleted, but sync can still bring its deletion.
+      await db.run('UPDATE tags SET deleted_at_utc = ? WHERE id = ?', [
+        '2026-10-26T11:00:00.000Z',
+        gifts.id,
+      ])
 
       // ...but nothing can newly reference them,
       await expect(repo.create({ ...shop(groceriesOnly()), merchant_id: rewe.id })).rejects.toThrow(
@@ -1060,6 +1066,13 @@ describe('TransactionsRepository', () => {
         tags: [],
         categories: groceriesOnly(),
       })
+
+      // An expense that holds a deleted category is refused it on any edit: only a transfer keeps
+      // one (MTKR-291, category-optional design §2); with another category it is edited again,
+      await expect(repo.update(tagged.id, { description__user: 'a note' })).rejects.toThrow(
+        /"Gifts" is deleted/,
+      )
+      await repo.update(tagged.id, { categories: groceriesOnly() })
 
       // not even the transaction that dropped one.
       await repo.update(tagged.id, { tags: [mia.id] })

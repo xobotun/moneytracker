@@ -21,6 +21,9 @@ import { mainSide, other } from '@/transactions/draftAmounts'
 import {
   addPart,
   applyGapFix,
+  clearPartCategory,
+  NO_CATEGORY_KEY,
+  NO_CATEGORY_NAME,
   removePart,
   typePartAmount,
   undoLastEdit,
@@ -36,8 +39,9 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
 /**
  * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
  * the draft is split: "Split into 2 categories", a row per part — its category's icon and name
- * (a part held under a stand-in, `PartStandIn`, is named by it and drawn as no answer), its amount (both sides when the second amount shows: two currencies, or a fee), faint while
- * derived, and Remove — then "Add a category" (a category picker, Create included, which takes the category's input
+ * (a part held under a stand-in, `PartStandIn`, is named by it and drawn as no answer; a transfer's
+ * part with no category is "No category", drawn so too), its amount (both sides when the second amount shows: two currencies, or a fee), faint while
+ * derived, on a transfer a "No category" Button for a part with one (TXN-06.16), and Remove — then "Add a category" (a category picker, Create included, which takes the category's input
  * id), the totals row (the transaction's own amounts), and one box with every split note, one
  * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
  * rates with "Undo last edit" (only while there is an edit to undo). The box shows as soon as it
@@ -76,19 +80,35 @@ const tags = useTagsStore()
 const { marked, reasonAt, reasonId } = saveBlockAt(() => props.block)
 
 const split = computed(() => props.resolved.split)
-const nameOf = (id: ShortId) => shownTagName(props.draft, id, tags.byId) ?? id
-/** The parts as rows: each with its category's name and look (its icon, a new one's too). */
+const nameOf = (id: ShortId | null) =>
+  id === null ? NO_CATEGORY_NAME : (shownTagName(props.draft, id, tags.byId) ?? id)
+/** Whether the part is held under a stand-in (`PartStandIn`): no category of its own to clear. */
+const standsIn = (id: ShortId | null) =>
+  id !== null && (props.standIn === id || (props.draft.standIns ?? []).some((s) => s.id === id))
+/**
+ * The parts as rows: each with its category's name and look (its icon, a new one's too). The "No
+ * category" part (a transfer's, TXN-06.16) has no look and is drawn as no answer.
+ */
 const rows = computed(() =>
   (split.value?.parts ?? []).map((part) => ({
     ...part,
     name: nameOf(part.categoryId),
-    look: heldPickerOption(part.categoryId, tags.tags, props.draft.newTags),
+    look:
+      part.categoryId === null
+        ? undefined
+        : heldPickerOption(part.categoryId, tags.tags, props.draft.newTags),
+    // The review's "To sort" stand-in (never the "No category" part: an imported line's `standIn`
+    // is null when it has none).
+    toSort: part.categoryId !== null && props.standIn === part.categoryId,
     // A part held under a stand-in has no category: drawn as no answer, its hint as its title
     // ("To sort", the `standIn`, keeps its own title).
     waits:
-      props.standIn === part.categoryId
+      part.categoryId === null || props.standIn === part.categoryId
         ? null
         : (props.draft.standIns?.find((s) => s.id === part.categoryId)?.hint ?? null),
+    // On a transfer a part's category can be cleared: it becomes (or joins) the "No category" part.
+    clearable:
+      props.draft.kind === 'transfer' && part.categoryId !== null && !standsIn(part.categoryId),
   })),
 )
 type Row = (typeof rows.value)[number]
@@ -199,6 +219,30 @@ function create(name: string): void {
   void clearAdd()
 }
 
+/**
+ * "No category" on a transfer's part (TXN-06.16): its category cleared, it becomes the "No
+ * category" part, or is added to it. Beside Remove and labelled like it (from `md` up while there
+ * is room); its name names the part. The focus goes to the "No category" part's Remove.
+ */
+const clearId = (key: string) => `${partInputId(key)}-clear`
+const clearButton = (row: Row) =>
+  ({
+    id: clearId(row.key),
+    type: 'button',
+    icon: 'pi pi-eraser',
+    label: NO_CATEGORY_NAME,
+    text: true,
+    severity: 'secondary',
+    'aria-label': `No category for ${row.name}`,
+    pt: { label: { class: sides.value.length > 1 ? 'hidden' : 'hidden md:inline' } },
+  }) as const
+
+async function clear(key: string): Promise<void> {
+  emit('change', (d) => clearPartCategory(d, key))
+  await nextTick()
+  document.getElementById(removeId(NO_CATEGORY_KEY))?.focus()
+}
+
 const removeId = (key: string) => `${partInputId(key)}-remove`
 /** Remove: labelled from `md` up while there is room, an icon only beside two amounts. */
 const removeButton = (row: Row) =>
@@ -301,8 +345,9 @@ const MESSAGE_PT = {
           :class="[
             'truncate pt-2',
             stacked && NAME_SPAN,
-            (guessed?.categoryId === row.categoryId ||
-              standIn === row.categoryId ||
+            (row.categoryId === null ||
+              guessed?.categoryId === row.categoryId ||
+              row.toSort ||
               row.waits !== null) &&
               DERIVED_CLASS,
           ]"
@@ -310,7 +355,7 @@ const MESSAGE_PT = {
           :title="
             guessed?.categoryId === row.categoryId
               ? `${row.name}, ${guessed.source}`
-              : standIn === row.categoryId
+              : row.toSort
                 ? `${row.name}: no category picked yet`
                 : row.waits !== null
                   ? `${row.name}. ${row.waits}`
@@ -318,7 +363,10 @@ const MESSAGE_PT = {
           "
           >{{ row.name }}</span
         >
-        <Button v-if="stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
+        <span v-if="stacked" class="flex justify-end">
+          <Button v-if="row.clearable" v-bind="clearButton(row)" @click="clear(row.key)" />
+          <Button v-bind="removeButton(row)" @click="remove(row.key)" />
+        </span>
         <AmountInput
           v-for="(at, i) in sides"
           :key="at.second ? 'second' : 'main'"
@@ -337,7 +385,10 @@ const MESSAGE_PT = {
           @update:model-value="type(row.key, at.side, partInputId(row.key, at.second), $event)"
           @pending="emit('pending', partInputId(row.key, at.second), $event)"
         />
-        <Button v-if="!stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
+        <span v-if="!stacked" class="flex justify-end">
+          <Button v-if="row.clearable" v-bind="clearButton(row)" @click="clear(row.key)" />
+          <Button v-bind="removeButton(row)" @click="remove(row.key)" />
+        </span>
         <span v-else aria-hidden="true" />
       </template>
 
@@ -348,7 +399,7 @@ const MESSAGE_PT = {
           :for-kind="draft.kind"
           :model-value="null"
           :pending="draft.newTags"
-          :exclude="rows.map((row) => row.categoryId)"
+          :exclude="rows.flatMap((row) => (row.categoryId === null ? [] : [row.categoryId]))"
           :input-id="INPUT_IDS.category"
           :describedby="reasonId(INPUT_IDS.category)"
           :invalid="marked(INPUT_IDS.category)"

@@ -31,6 +31,7 @@ import {
 import {
   addPart,
   applyGapFix,
+  NO_CATEGORY_KEY,
   removePart,
   startSplit,
   typePartAmount,
@@ -144,7 +145,7 @@ function table(r: ResolvedDraft): string[][] {
   return [
     ['Total', cell(r.amount.from), cell(r.amount.to)],
     ...r.split!.parts.map((p) => [
-      tagsById.get(p.categoryId)!.name,
+      p.categoryId === null ? 'No category' : tagsById.get(p.categoryId)!.name,
       cell(p.amount.from),
       cell(p.amount.to),
     ]),
@@ -288,7 +289,9 @@ describe('splits in the transaction draft', () => {
     let transfer = setAccount(newDraft('transfer', OPENED), 'from', id('Revolut'))
     transfer = typeAmount(setAccount(transfer, 'to', id('Cash')), 'from', eur(14000))
     for (const d of [income, transfer]) {
-      const split = addPart(addPart(startSplit(d, resolve(d)), clothing.id), office.id)
+      // A transfer with no category starts with its "No category" part (TXN-06.16): gone here.
+      const started = removePart(startSplit(d, resolve(d)), NO_CATEGORY_KEY)
+      const split = addPart(addPart(started, clothing.id), office.id)
       // One currency: a copy typed on the account side, To, goes when From is typed.
       let typed = typePartAmount(split, clothing.id, 'to', eur(100))
       typed = typePartAmount(typed, clothing.id, 'from', eur(6000))
