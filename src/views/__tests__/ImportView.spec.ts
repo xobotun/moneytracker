@@ -340,7 +340,7 @@ describe('ImportView', () => {
     expect(dialog.props('target')).toBeNull()
     w.findComponent(ImportResult).vm.$emit('open', m.refs.nahkauf)
     await settle()
-    expect(dialogLineOf).toHaveBeenLastCalledWith(m.refs.nahkauf)
+    expect(dialogLineOf).toHaveBeenLastCalledWith(m.refs.nahkauf, 'result')
     expect(dialog.props('target')).toEqual({ mode: 'import', line })
     dialog.vm.$emit('close')
     await settle()

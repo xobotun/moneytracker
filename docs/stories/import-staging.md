@@ -250,6 +250,12 @@ Where: the Import page, above the review (phone and PC)
 - **STAGE-07.10** (screen) An open question disables an Import button only when a line that button would take needs its answer. The bar and the button's title then say "Answer the fee question first", "Answer the question about the fee on interest (tax withheld) first" or "Answer the cash account question for <currency> first".
   Example: the question about the fee on interest is open; with only card payments ticked, Import selected works; ticking an interest line with a 0.01 € fee disables it with "Answer the question about the fee on interest (tax withheld) first".
   Source: page plan Task P4; page calls 67 (may be controversial), 68; MTKR-306 for the words of the interest fee (STAGE-07.9); MTKR-291 removed the question about moves between own accounts (MATCH-08.5).
+- **STAGE-07.11** (screen) A waiting line opened from the result page, which draws no question, says that its question is asked in the review and sends the user back there ("Go back to the review to answer it"), never "the question above the review"; in the review the words of STAGE-07.8 stay as they are.
+  Example: the user imports the complete lines of a statement, and an interest line still waits for the fee on interest's category. Opened from "Lines still waiting" on the result page, its dialog says "Waits for a question asked in the review, not on this page: “Which category does the fee on interest (tax withheld) go to?” Go back to the review to answer it; one answer there frees every line that waits for it."
+  Source: MTKR-315 (from the independent review of MTKR-306).
+- **STAGE-07.12** (screen) The sentence above the account question's per-file sections speaks of one file in the singular ("This file does not say which of your accounts it belongs to") and of several in the plural ("These files do not say which of your accounts they belong to").
+  Example: two Revolut CSVs of one account are dropped together: the page says "These files do not say which of your accounts they belong to. For each part of a file, pick the account in the app; …".
+  Source: MTKR-302 (browser check of MTKR-290, 2026-12-14).
 
 ## STAGE-08 Import the chosen lines
 The user imports the ticked lines, or every line that needs no decision; only complete transactions are created unless the user asked for more.

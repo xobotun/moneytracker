@@ -222,8 +222,11 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
 <template>
   <section class="flex flex-col gap-4" aria-label="Which account each part belongs to">
     <p>
-      This file does not say which of your accounts it belongs to. For each part of it, pick the
-      account in the app; the answers are remembered for the next import.
+      {{
+        files.length === 1
+          ? 'This file does not say which of your accounts it belongs to. For each part of it, pick the account in the app; the answers are remembered for the next import.'
+          : 'These files do not say which of your accounts they belong to. For each part of a file, pick the account in the app; the answers are remembered for the next import.'
+      }}
     </p>
     <div v-for="file in files" :key="file.id" class="flex flex-col gap-2" data-file>
       <h3 class="font-semibold break-all">{{ file.name }}</h3>

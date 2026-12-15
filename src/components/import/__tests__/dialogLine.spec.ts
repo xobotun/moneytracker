@@ -229,6 +229,32 @@ describe('dialogLineOf', () => {
     expect(dialogLineOf(second)!.hints.amount).toEqual({ text: waits, guessed: false, value: null })
   })
 
+  it('STAGE-07.11 sends a waiting line opened from the result page back to the review, where its question is', async () => {
+    const rule = h.store.rules.find((r) => r.pattern.type === 'tax')!
+    await h.store.removeRule(rule.id)
+    const file = await h.drop(
+      csv(
+        row({
+          Type: 'Interest',
+          Description: "Net interest paid to 'Trip fund' for Nov 2, 2026",
+          'Started Date': '2026-11-02 03:10:00',
+          'Completed Date': '2026-11-02 03:10:00',
+          Amount: '0.31',
+          Fee: '0.01',
+        }),
+      ),
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const ref = `${file.id}:0`
+    const asked = '“Which category does the fee on interest (tax withheld) go to?”'
+    const fromResult = dialogLineOf(ref, 'result')!.hints.amount!.text
+    expect(fromResult).toBe(
+      `Waits for a question asked in the review, not on this page: ${asked} Go back to the review to answer it; one answer there frees every line that waits for it.`,
+    )
+    expect(fromResult).not.toContain('above the review')
+    expect(dialogLineOf(ref)!.hints.amount!.text).toContain('Waits for the question above the review')
+  })
+
   it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {
     await h.drop(
       csv(

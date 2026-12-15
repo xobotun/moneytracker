@@ -6,6 +6,7 @@ import { isDeleted, readRows, rowsEqual, upsertRow } from './rows'
 import { resolveConflict } from './resolveConflict'
 import { SYNC_TABLES } from './syncTables'
 import {
+  DERIVED_COLUMNS,
   EQUALITY_IGNORED_COLUMNS,
   RECOMPUTED_TABLES,
   ROW_RANK,
@@ -37,6 +38,19 @@ async function sideBefore(db: SqlExecutor): Promise<MergeSide> {
     tagUses: await deletedTagsInUse(db),
     accountUses: await deletedAccountsInUse(db),
   }
+}
+
+/**
+ * A conflict's snapshots hold what a user changed: the cached columns of
+ * `DERIVED_COLUMNS` (an account's balance) may differ between the two sides
+ * for no data reason, so they are left out (SYNC-06.10).
+ */
+function withoutDerivedColumns(conflict: SyncConflict): SyncConflict {
+  const derived = DERIVED_COLUMNS[conflict.table]
+  if (!derived?.length) return conflict
+  const strip = (row: SyncRow): SyncRow =>
+    Object.fromEntries(Object.entries(row).filter(([column]) => !derived.includes(column)))
+  return { ...conflict, local: strip(conflict.local), remote: strip(conflict.remote) }
 }
 
 /**
@@ -177,6 +191,6 @@ export async function mergeDatabases(
     // so every device ends up with the same values (and the same hash).
     await recalculateBalances(tx)
     if (source && base) await writeSyncBase(tx, base, source)
-    return conflicts
+    return conflicts.map(withoutDerivedColumns)
   })
 }
