@@ -214,8 +214,8 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
     })
   })
 
-  it('MATCH-06.9 MATCH-05.4 "Use the bank\'s amount" changes the parts in proportion to what left the account, then takes the fee from the main part', () => {
-    // 50.00 typed as Groceries 40.00 and Household 10.00; 40.60 left the account: 0.812 of each.
+  it("MATCH-06.9 MATCH-05.4 \"Use the bank's amount\" on a row that holds none of the bank's amounts changes the parts other than the fee's in proportion to the price, and adds the fee part", () => {
+    // 50.00 typed as Groceries 40.00 and Household 10.00; the price is 40.00: 0.8 of each.
     expect(
       after(
         payment,
@@ -226,8 +226,43 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
       from: 4060,
       to: 4060,
       parts: [
-        [GROCERIES, 3188, 3188],
-        [HOUSEHOLD, 812, 812],
+        [GROCERIES, 3200, 3200],
+        [HOUSEHOLD, 800, 800],
+        [FEES, 60, 60],
+      ],
+    })
+  })
+
+  it("MATCH-06.4 MATCH-06.9 a pick on a split row that already holds one of the bank's amounts scales nothing: the fee splits off as on a plain add", () => {
+    // Typed at the till's price: the parts stay and the fee is added beside them.
+    expect(
+      after(
+        payment,
+        spent(4000, [part(GROCERIES, 3000), part(HOUSEHOLD, 1000)]),
+        options(FEES, { bankAmount: true, bankTime: true }),
+      ),
+    ).toEqual({
+      from: 4060,
+      to: 4060,
+      parts: [
+        [GROCERIES, 3000, 3000],
+        [HOUSEHOLD, 1000, 1000],
+        [FEES, 60, 60],
+      ],
+    })
+    // Typed as what left the account: the fee comes off the main part alone.
+    expect(
+      after(
+        payment,
+        spent(4060, [part(GROCERIES, 3060), part(HOUSEHOLD, 1000)]),
+        options(FEES, { bankAmount: true, bankTime: true }),
+      ),
+    ).toEqual({
+      from: 4060,
+      to: 4060,
+      parts: [
+        [GROCERIES, 3000, 3000],
+        [HOUSEHOLD, 1000, 1000],
         [FEES, 60, 60],
       ],
     })
@@ -252,6 +287,109 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
         [OWN_MOVES, 4000, 4000],
         [HOUSEHOLD, 2000, 2000],
         [FEES, 150, 0],
+      ],
+    })
+  })
+})
+
+describe('addPatch: "Use the bank\'s amount" or a pick on money in (MTKR-317)', () => {
+  const pick = (feeCategory: ShortId) => options(feeCategory, { bankAmount: true, bankTime: true })
+
+  it('MATCH-06.8 MATCH-06.9 a pick on interest typed at the gross scales nothing: the parts stay and the tax part goes beside them', () => {
+    expect(
+      after(
+        interest(1200, 300),
+        income(1200, [part(INTEREST, 800), part(HOUSEHOLD, 400)]),
+        pick(TAXES),
+      ),
+    ).toEqual({
+      from: 900,
+      to: 900,
+      parts: [
+        [INTEREST, 800, 800],
+        [HOUSEHOLD, 400, 400],
+        [TAXES, -300, -300],
+      ],
+    })
+  })
+
+  it('MATCH-06.8 MATCH-06.9 a pick on a top-up typed at what was paid scales nothing: the fee comes off the main part alone', () => {
+    expect(
+      after(
+        topUp(10000, 50),
+        income(10000, [part(HOUSEHOLD, 6000), part(INTEREST, 4000)]),
+        pick(FEES),
+      ),
+    ).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [
+        [HOUSEHOLD, 5950, 5950],
+        [INTEREST, 4000, 4000],
+        [FEES, 50, 0],
+      ],
+    })
+  })
+
+  it('MATCH-06.8 MATCH-06.9 "Use the bank\'s amount" on interest that holds none of the bank\'s amounts scales the parts to the gross, then adds the tax part', () => {
+    // 9.50 typed as Interest 6.00 and Household 3.50; the gross is 12.00.
+    expect(
+      after(
+        interest(1200, 300),
+        income(950, [part(INTEREST, 600), part(HOUSEHOLD, 350)]),
+        options(TAXES, { bankAmount: true }),
+      ),
+    ).toEqual({
+      from: 900,
+      to: 900,
+      parts: [
+        [INTEREST, 758, 758],
+        [HOUSEHOLD, 442, 442],
+        [TAXES, -300, -300],
+      ],
+    })
+  })
+})
+
+describe("addPatch: a part of the user's that already holds the fee (MTKR-326)", () => {
+  const payment = csv(0, '2026-03-05 12:00:20', -4000, 'Corner Shop', { fee: eur(60) })
+  const spent = (cents: number, parts: CategoryPart[]) =>
+    expense(-cents, '2026-03-05 12:00:00', { categories: parts })
+
+  it('MATCH-06.10 a part holding exactly the fee counts as the fee part whatever its category: no fee part is added and nothing is taken, money out or in, picked or not', () => {
+    const cases: [ParsedLine, Transaction, ShortId][] = [
+      // −40.60 typed as Groceries −40.00 and Household −0.60.
+      [payment, spent(4060, [part(GROCERIES, 4000), part(HOUSEHOLD, 60)]), FEES],
+      // 9.00 of interest typed as Interest 12.00 and Household −3.00.
+      [interest(1200, 300), income(900, [part(INTEREST, 1200), part(HOUSEHOLD, -300)]), TAXES],
+      // 99.50 of a top-up typed as Household 100.00 and Interest −0.50.
+      [topUp(10000, 50), income(9950, [part(HOUSEHOLD, 10000), part(INTEREST, -50)]), FEES],
+    ]
+    for (const [line, row, answer] of cases) {
+      for (const bankAmount of [false, true]) {
+        const at = { text: line.text, bankAmount }
+        expect({
+          at,
+          parts: addPatch(line, row, options(answer, { bankAmount })).categories,
+        }).toEqual({ at, parts: undefined })
+      }
+    }
+  })
+
+  it("MATCH-06.10 \"Use the bank's amount\" on a row that holds none of the bank's amounts keeps the user's fee part and scales the others to the price", () => {
+    // −41.00 typed as Groceries −40.40 and Household −0.60; 40.60 left the account.
+    expect(
+      after(
+        payment,
+        spent(4100, [part(GROCERIES, 4040), part(HOUSEHOLD, 60)]),
+        options(FEES, { bankAmount: true }),
+      ),
+    ).toEqual({
+      from: 4060,
+      to: 4060,
+      parts: [
+        [GROCERIES, 4000, 4000],
+        [HOUSEHOLD, 60, 60],
       ],
     })
   })
