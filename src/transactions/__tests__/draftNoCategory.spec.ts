@@ -25,8 +25,10 @@ import {
   clearPartCategory,
   NO_CATEGORY_KEY,
   removePart,
+  setPartCategory,
   startSplit,
   typePartAmount,
+  undoLastEdit,
 } from '../draftSplit'
 
 // A transfer's category is optional (MTKR-291, category-optional design §3, §9): the dialog saves
@@ -327,5 +329,49 @@ describe('the "No category" part of a transfer\'s split', () => {
     empty = removePart(startSplit(empty, resolve(empty)), NO_CATEGORY_KEY)
     expect([empty.split, empty.parts]).toEqual([true, []])
     expect(toCreate(empty, resolve(empty)).input.categories).toEqual([none(eur(20000))])
+  })
+})
+
+describe('a category picked for a split part with no category', () => {
+  it('TXN-06.17 the "No category" part of a transfer takes the category, its amounts and its place kept', () => {
+    const d = setPartCategory(draftFromInput(ATM), NO_CATEGORY_KEY, savings.id)
+    expect(d.parts.map((p) => [p.key, p.categoryId, p.amount.from])).toEqual([
+      [savings.id, savings.id, eur(10000)],
+      [fees.id, fees.id, eur(200)],
+    ])
+    expect(toPatch(d, resolve(d), ATM).patch.categories).toEqual([
+      inCategory(savings.id, eur(10000)),
+      inCategory(fees.id, eur(200), eur(0)),
+    ])
+  })
+
+  it('TXN-06.17 on an expense, the part that lacks a category takes it, and Save is no longer refused', () => {
+    const d = switchKind(draftFromInput(ATM), 'expense', ctx)
+    expect(resolve(d).blocked).toEqual(PICK)
+    const picked = setPartCategory(d, NO_CATEGORY_KEY, savings.id)
+    expect(picked.parts.map((p) => p.categoryId)).toEqual([savings.id, fees.id])
+    expect(resolve(picked).blocked).toBeNull()
+  })
+
+  it('TXN-06.17 a category another part has is not taken twice, and nothing changes outside a split', () => {
+    const d = draftFromInput(ATM)
+    expect(setPartCategory(d, NO_CATEGORY_KEY, fees.id)).toBe(d)
+    const single = draftFromInput(savedTransfer([none(eur(20000))]))
+    expect(setPartCategory(single, NO_CATEGORY_KEY, savings.id)).toBe(single)
+  })
+
+  it('TXN-06.17 the last amount edit can no longer be undone once its part has a category', () => {
+    let d = newTransfer()
+    d = startSplit(d, resolve(d))
+    d = typePartAmount(addPart(d, fees.id), fees.id, 'from', eur(200))
+    d = typePartAmount(d, NO_CATEGORY_KEY, 'from', eur(19000))
+    expect(d.undo).not.toBeNull()
+    d = setPartCategory(d, NO_CATEGORY_KEY, savings.id)
+    expect([d.lastEdit, d.undo]).toEqual([null, null])
+    expect(undoLastEdit(d)).toBe(d)
+    expect(d.parts.map((p) => [p.categoryId, p.amount.from])).toEqual([
+      [savings.id, eur(19000)],
+      [fees.id, eur(200)],
+    ])
   })
 })

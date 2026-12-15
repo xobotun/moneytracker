@@ -812,7 +812,8 @@ describe('TransactionDialog on the PC', () => {
     ]
     await openImport(line)
     const part = dialogEl().querySelector<HTMLElement>('[data-part-waits]')
-    expect(part?.textContent).toBe('Fee, no category yet')
+    // Its name is the placeholder of its own category picker (TXN-06.17).
+    expect(part?.querySelector('input')?.placeholder).toBe('Fee, no category yet')
     expect(part?.title).toBe(`Fee, no category yet. ${hint}`)
     expect(part?.classList).toContain(DERIVED_CLASS)
     // It is no tag: the category pickers never offer it.
@@ -1459,10 +1460,14 @@ describe('TransactionDialog on the PC', () => {
     dialogEl().querySelector<HTMLButtonElement>('[aria-label="No category for Savings"]')!.click()
     await settle()
     expect(pageText()).toContain('No category')
-    // On a transfer it is the chosen value, not a derived one: its name is drawn in normal text.
-    const name = [...dialogEl().querySelectorAll('span.truncate')].find(
-      (s) => s.textContent?.trim() === 'No category',
+    // On a transfer it is the chosen value, not a derived one: its name, the placeholder of its
+    // own category picker (TXN-06.17), reads in the text's colour, not the theme's muted
+    // placeholder one, and is not drawn faint.
+    const name = dialogEl().querySelector<HTMLInputElement>(
+      'input[aria-label="Category for No category"]',
     )!
+    expect(name.placeholder).toBe('No category')
+    expect(name.classList).toContain('placeholder:text-(--p-inputtext-color)!')
     expect(name.closest(`.${DERIVED_CLASS}`)).toBeNull()
     expect(dialogEl().querySelector('[aria-label="No category for Bank fees"]')).not.toBeNull()
 
@@ -1471,6 +1476,44 @@ describe('TransactionDialog on the PC', () => {
     expect((await transactionsRepo.findById(saved.id))!.categories).toEqual([
       { category_id: null, amount__from: eur(15000), amount__to: eur(15000) },
       { category_id: fees, amount__from: eur(5000), amount__to: eur(5000) },
+    ])
+  })
+
+  it('TXN-06.17 TXN-06.16 a transfer\'s "No category" part takes a category from its own picker, its amounts kept, and Save writes it', async () => {
+    const fees = await tag('category', 'Bank fees')
+    const savings = await tag('category', 'Savings')
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: cash,
+      amount__from: eur(20200),
+      amount__to: eur(20000),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [
+        { category_id: null, amount__from: eur(20000), amount__to: eur(20000) },
+        { category_id: fees, amount__from: eur(200), amount__to: eur(0) },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    // Only the part with no category has a picker; Bank fees keeps its name.
+    expect(
+      dialogEl().querySelector('input[aria-label="Category for No category"]')?.id ?? null,
+    ).toBe('transaction-part-no-category-category')
+    expect(dialogEl().querySelector('input[aria-label="Category for Bank fees"]')).toBeNull()
+
+    await pick('transaction-part-no-category-category', 'sav')
+
+    expect(dialogEl().querySelector('input[aria-label^="Category for"]')).toBeNull()
+    expect(activeId()).toBe(`transaction-part-${savings}-remove`)
+    button('Save').click()
+    await settle()
+    expect((await transactionsRepo.findById(saved.id))!.categories).toEqual([
+      { category_id: savings, amount__from: eur(20000), amount__to: eur(20000) },
+      { category_id: fees, amount__from: eur(200), amount__to: eur(0) },
     ])
   })
 
