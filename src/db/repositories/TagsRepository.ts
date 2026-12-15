@@ -26,7 +26,7 @@ import {
 } from './TagDetailsRepository'
 import { countCategoryNeeds, countTagUsage, redirectTagReferences } from '../tagReferences'
 import { applyUndo, recordMerge, type MergeUndo } from '../tagMergeUndo'
-import { reviveImagesInUse } from '../lookOwners'
+import { reviveIconPicture, reviveImagesInUse } from '../lookOwners'
 import {
   applyOtherNames,
   carriedNames,
@@ -386,6 +386,8 @@ export async function insertTag(
       now,
     ],
   )
+  // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+  await reviveIconPicture(tx, input.icon, now)
   if (details && DETAIL_FIELDS_BY_KIND[input.kind].some((field) => details[field] !== null)) {
     await assertDetailLinks(tx, input.kind, details)
     assertJourneyDates(details)
@@ -540,6 +542,8 @@ export class TagsRepository {
       if (sets.length > 0) {
         set('updated_at_utc', now)
         await tx.run(`UPDATE tags SET ${sets.join(', ')} WHERE id = ?`, [...params, id])
+        // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+        await reviveIconPicture(tx, input.icon, now)
       }
 
       const fields = DETAIL_FIELDS_BY_KIND[tag.kind]
@@ -685,11 +689,14 @@ export class TagsRepository {
       params.push(booleanToNullableColumn(patch.is_income))
     }
     if (sets.length === 0) return
+    const now = instantToColumn(new Date())
     sets.push('updated_at_utc = ?')
-    params.push(instantToColumn(new Date()))
+    params.push(now)
     params.push(id)
 
     await this.db.transaction(async (tx) => {
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, patch.icon, now)
       if (patch.is_income !== undefined) {
         const { kind } = await liveTagOrThrow(tx, id, 'Tag')
         params[sets.indexOf('is_income = ?')] = incomeToColumn(kind, patch.is_income)

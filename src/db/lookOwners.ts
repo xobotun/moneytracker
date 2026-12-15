@@ -1,11 +1,13 @@
 import type { SqlExecutor } from './Database'
+import type { Icon } from '../icons/types'
 
 // The rows that can have a look of their own (a colour, an icon), and the
 // pictures they name: one definition for the pickers' looks in use
 // (`LooksRepository`, TAGS-04.12), the guard of a picture's delete
 // (`ImagesRepository.deleteUnused`, TAGS-04.18), and bringing back a deleted
-// picture still in use: by the sync repair (`repairImages`, TAGS-04.17) and
-// after a tag comes back on this device (`reviveImagesInUse`, TAGS-04.19).
+// picture still in use: by the sync repair (`repairImages`, TAGS-04.17),
+// after a tag comes back on this device (`reviveImagesInUse`, TAGS-04.19) and
+// when an owner is saved with it as its icon (`reviveIconPicture`, TAGS-04.21).
 
 /**
  * SQL: every live row with a look of its own, as (name, colour, icon, id):
@@ -43,5 +45,25 @@ export async function reviveImagesInUse(tx: SqlExecutor, now: string): Promise<v
     `UPDATE images SET deleted_at_utc = NULL, updated_at_utc = ?
      WHERE deleted_at_utc IS NOT NULL AND id IN (${NAMED_IMAGES_SQL})`,
     [now],
+  )
+}
+
+/**
+ * Brings back the picture `icon` names if it is deleted, stamped `now`. Run in
+ * the transaction of every write that saves the icon of a tag, an account, an
+ * account group, a budget or a budget group: the picture may have been deleted
+ * as unused while a dialog (in another tab, say) held it as an unsaved pick,
+ * and on one device no sync would bring it back (TAGS-04.21).
+ */
+export async function reviveIconPicture(
+  tx: SqlExecutor,
+  icon: Icon | null | undefined,
+  now: string,
+): Promise<void> {
+  if (icon?.kind !== 'image') return
+  await tx.run(
+    `UPDATE images SET deleted_at_utc = NULL, updated_at_utc = ?
+     WHERE id = ? AND deleted_at_utc IS NOT NULL`,
+    [now, icon.image],
   )
 }

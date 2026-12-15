@@ -156,7 +156,7 @@ Where: Settings, "Sync status" section (phone and PC)
   Source: sync-change-detection §6 "Effects on the outcomes".
 - **SYNC-04.8** (sync) Rows each device works out for itself (the budgets' counts) settle their conflicts without a report.
   Example: both devices recomputed the counts of one transaction at different moments: the merge picks one and the summary lists no conflict for it.
-  Source: scenarios "Conflict resolution" (`budget_counts` exception); CLAUDE.md "Sync tables" (`RECOMPUTED_TABLES`). See also GAUGE-19.7 for the budgets' counts.
+  Source: scenarios "Conflict resolution" (`budget_counts` exception); CLAUDE.md "Sync tables" (`RECOMPUTED_TABLES`). See also GAUGE-19.7 for the budgets' counts, and TAGS-04.17 for pictures, whose conflicts are not reported either.
 - **SYNC-04.10** (sync) Exchange rates resolved by each device itself settle their conflicts without a report, to the same row on both devices.
   Example: the phone resolved the EUR/USD rate for 2 May in the morning and the laptop in the evening, with another `reference_date`: after both sync the two hold one and the same row, and the summary lists no conflict. A rate the user typed still outranks (SYNC-06.4).
   Source: MTKR-148; CLAUDE.md "Sync tables" (`RECOMPUTED_TABLES`).

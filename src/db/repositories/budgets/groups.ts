@@ -1,4 +1,5 @@
 import type { Database, SqlExecutor } from '../../Database'
+import { reviveIconPicture } from '../../lookOwners'
 import type { BudgetGroup } from '../../types'
 import { newShortId, type ShortId } from '../../shortId'
 import { nameBasedId } from '../../uuid'
@@ -97,11 +98,15 @@ export class SqliteBudgetGroupsRepository implements BudgetGroupsRepository {
       updated_at_utc: stamp,
       deleted_at_utc: null,
     }
-    await this.db.run(
-      `INSERT INTO budget_groups (id, name, icon, colour, history, created_at_utc, updated_at_utc)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [row.id, row.name, row.icon, row.colour, row.history, stamp, stamp],
-    )
+    await this.db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO budget_groups (id, name, icon, colour, history, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [row.id, row.name, row.icon, row.colour, row.history, stamp, stamp],
+      )
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, input.icon, stamp)
+    })
     return rowToGroup(row)
   }
 
@@ -124,10 +129,13 @@ export class SqliteBudgetGroupsRepository implements BudgetGroupsRepository {
       const icon = patch.icon !== undefined ? iconToColumn(patch.icon) : row.icon
       const colour = patch.colour !== undefined ? patch.colour : row.colour
       if (name === row.name && icon === row.icon && colour === row.colour) return
+      const stamp = this.stamp()
       await tx.run(
         'UPDATE budget_groups SET name = ?, icon = ?, colour = ?, updated_at_utc = ? WHERE id = ?',
-        [name, icon, colour, this.stamp(), id],
+        [name, icon, colour, stamp, id],
       )
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, patch.icon, stamp)
     })
   }
 

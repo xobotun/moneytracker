@@ -124,6 +124,29 @@ describe('ImagesRepository', () => {
     })
   })
 
+  it('TAGS-04.20 restore brings a deleted picture back, stamped now, and leaves a live one as it is', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-28T10:00:00.000Z'))
+    const id = await repo.put({ mediaType: 'image/svg+xml', content: SVG, width: 10, height: 10 })
+    await repo.restore(id)
+    expect(await repo.get(id)).toMatchObject({
+      updated_at_utc: new Date('2026-10-28T10:00:00.000Z'),
+    })
+    await db.run('UPDATE images SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
+      '2026-10-28T11:00:00.000Z',
+      '2026-10-28T11:00:00.000Z',
+      id,
+    ])
+    vi.setSystemTime(new Date('2026-10-28T12:00:00.000Z'))
+    await repo.restore(id)
+    expect(await repo.get(id)).toMatchObject({
+      content: SVG,
+      created_at_utc: new Date('2026-10-28T10:00:00.000Z'),
+      updated_at_utc: new Date('2026-10-28T12:00:00.000Z'),
+      deleted_at_utc: null,
+    })
+  })
+
   it('stores PNG, for browsers that cannot write WebP', async () => {
     const id = await repo.put({
       mediaType: 'image/png',

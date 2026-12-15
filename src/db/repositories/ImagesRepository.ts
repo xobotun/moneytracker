@@ -112,6 +112,20 @@ export class ImagesRepository {
     return changes > 0
   }
 
+  /**
+   * Brings a deleted picture back as it was stored, stamped now: the Undo of
+   * a delete (TAGS-04.20). Nothing is checked: a picture brought back is at
+   * worst one nothing uses. A live one is left as it is.
+   */
+  async restore(id: UUID): Promise<void> {
+    const now = instantToColumn(new Date())
+    await this.db.run(
+      `UPDATE images SET deleted_at_utc = NULL, updated_at_utc = ?
+       WHERE id = ? AND deleted_at_utc IS NOT NULL`,
+      [now, id],
+    )
+  }
+
   async get(id: UUID): Promise<StoredImage | null> {
     const rows = await this.db.exec<ImageRow>(
       'SELECT * FROM images WHERE id = ? AND deleted_at_utc IS NULL',

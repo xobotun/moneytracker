@@ -189,6 +189,45 @@ describe('a picture deleted on one device', () => {
     },
   )
 
+  it.each(['A', 'B'] as const)(
+    'TAGS-04.17 ACCT-11.6 comes back in the same merge that brings back its account, when %s syncs first: the account was deleted with it on A and used on B',
+    async (first) => {
+      const [a, b] = (world = await openPair()).devices
+      let logo!: UUID
+      let card!: ShortId
+      let misc!: ShortId
+      await start(world, async (d) => {
+        logo = await d.images.put(LOGO)
+        misc = (await d.tags.create({ kind: 'category', name: 'Misc' })).id
+        card = await openAccount(d, 'Card')
+        await d.accounts.update(card, { icon: imageIcon(logo) })
+      })
+      at(minute(1))
+      // A deletes the card (it has no rows); then nothing live uses its logo, so A deletes that too.
+      await a.accounts.softDelete(card)
+      expect(await a.images.deleteUnused(logo)).toBe(true)
+      at(minute(2))
+      // B, offline, spends from the card: the sync brings the card back (ACCT-11.6).
+      await record(b, { from: card, to: null, parts: [part(misc, 500)] })
+      const [x, y] = first === 'A' ? [a, b] : [b, a]
+      at(minute(3))
+      await x.sync()
+      at(minute(4))
+      const onY = await y.sync()
+      // The merge that brought the card back brought its logo back too, not a later one:
+      // `repairImages` runs after `repairAccounts`.
+      expect(onY.conflicts.map((c) => [c.table, c.resolution])).toEqual([
+        ['accounts', 'delete-undone'],
+      ])
+      expect(await accountIcon(y, card)).toEqual(imageIcon(logo))
+      expect(await y.images.get(logo), `the logo on ${y.name} after its merge`).not.toBeNull()
+      at(minute(5))
+      await x.sync()
+      await expectConverged([a, b], minute(6))
+      expect(await x.images.get(logo)).not.toBeNull()
+    },
+  )
+
   it('TAGS-04.17 comes back when a third device used it after the other two both held the delete', async () => {
     const [a, b, c] = (world = await openTrio()).devices
     let logo!: UUID

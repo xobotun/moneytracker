@@ -13,6 +13,7 @@ import { UploadError, WARN_IMAGE_BYTES, prepareUpload, type PreparedImage } from
 import type { ImageView } from '@/stores/images'
 import IconBadge from './IconBadge.vue'
 import IconPreview from './IconPreview.vue'
+import UndoToast from '@/components/transactions/UndoToast.vue'
 
 /**
  * The icon dialog's Image tab: first the pictures already in use across the
@@ -86,21 +87,53 @@ const deleting = ref<UUID | null>(null)
 
 /**
  * Deletes a picture nothing uses, at once: no question (Pavel, MTKR-296: "no
- * prompts about image deletions"). One used since the lists were read is kept
- * (TAGS-04.18); either way the lists are read again.
+ * prompts about image deletions"), but an Undo for a while (TAGS-04.20). One
+ * used since the lists were read is kept (TAGS-04.18) and offers no Undo;
+ * either way the lists are read again.
  */
 async function remove(image: UUID) {
   if (deleting.value) return
   deleting.value = image
   error.value = null
   try {
-    await getImagesRepository().deleteUnused(image)
+    if (await getImagesRepository().deleteUnused(image)) offerUndo(image)
   } catch (e) {
     console.error('Could not delete the picture.', e)
     error.value = 'Could not delete the picture. Try again.'
   } finally {
     await readPictures()
     deleting.value = null
+  }
+}
+
+// --- Undo right after a delete (TAGS-04.20): the last one, for 10 s, while the tab is open ---
+
+const UNDO_SECONDS = 10
+/** The picture the offer brings back; `key` starts a new offer's countdown afresh. */
+const undo = ref<{ image: UUID; key: number; text: string; attempt: number } | null>(null)
+let undoKeys = 0
+
+function offerUndo(image: UUID) {
+  undo.value = { image, key: ++undoKeys, text: 'Picture deleted', attempt: 0 }
+}
+
+/** Brings the picture back as it was; nothing to check, as it is at worst one nothing uses. */
+async function undoDelete() {
+  const offer = undo.value
+  if (!offer) return
+  try {
+    await getImagesRepository().restore(offer.image)
+    if (undo.value?.key === offer.key) undo.value = null
+    await readPictures()
+  } catch (e) {
+    console.error('Could not bring the picture back.', e)
+    if (undo.value?.key === offer.key) {
+      undo.value = {
+        ...offer,
+        text: 'The picture could not be brought back. Try again.',
+        attempt: offer.attempt + 1,
+      }
+    }
   }
 }
 
@@ -213,6 +246,17 @@ async function use() {
         </div>
       </div>
     </section>
+    <!-- In the tab, not in a page corner: the dialog covers the page. Ctrl+Z is the dialog's here. -->
+    <UndoToast
+      v-if="undo"
+      :key="undo.key"
+      :text="undo.text"
+      :seconds="UNDO_SECONDS"
+      :attempt="undo.attempt"
+      :keys="false"
+      @undo="undoDelete"
+      @expire="undo = null"
+    />
     <p class="text-sm text-gray-500 dark:text-gray-400">
       A logo or any picture: PNG, JPEG, WebP, GIF or SVG. Pictures are scaled down to 256 × 256; an
       SVG stays sharp at any size.

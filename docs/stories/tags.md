@@ -169,6 +169,12 @@ Where: the tag dialog and the icon dialog (phone and PC); the same pickers serve
 - **TAGS-04.19** (data) A tag that comes back on this device (a deleted tag restored on the Tags page, a merge undone) brings back its picture if that picture was deleted meanwhile, as unused while the tag was deleted.
   Example: the merchant Old shop, with an uploaded logo, is deleted; the logo, now used by nothing, is deleted in the Image tab; restoring Old shop on the Tags page shows it with its logo again.
   Source: MTKR-296 (Pavel, 2026-12-15: "if there are some that use it, then do not apply the deletion"; a deleted owner does not count as a use, TAGS-04.12).
+- **TAGS-04.20** (screen) After a Delete under "Pictures not in use", the Image tab shows "Picture deleted" with Undo and the seconds left, for 10 seconds; Undo brings the picture back as it was, to the pictures not in use. Only the last delete is offered: a later Delete starts its own 10 seconds. The offer ends when the icon dialog closes, and a Delete that kept a picture now in use offers none.
+  Example: the user deletes an old logo by mistake; within 10 seconds he presses Undo, and the logo is back under "Pictures not in use", ready to pick.
+  Source: MTKR-296 (Pavel, 2026-12-15: "no prompts about image deletions on the user's side, please"; an Undo instead of a question, the coordinator's call after the review, like TAGS-15.1's toast).
+- **TAGS-04.21** (data) Saving a tag, an account, an account group, a budget or a budget group with a picture as its icon brings that picture back if it was deleted meanwhile, in the same write: a dialog may hold a picture as an unsaved pick while another tab deletes it as unused.
+  Example: the account dialog holds the Revolut logo, picked but not saved; in another tab the logo, used by nothing yet, is deleted; saving the account keeps the logo, and the account shows it.
+  Source: MTKR-296 (Pavel, 2026-12-15: "if there are some that use it, then do not apply the deletion"; review of the first build: on one device no sync runs the repair).
 
 ## TAGS-05 Keep a tag's other names findable
 The user gives a tag other names (WB for Wildberries), and expects an old or short name to keep finding it, until he removes it.

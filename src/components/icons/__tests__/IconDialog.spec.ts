@@ -486,6 +486,58 @@ describe('IconDialog', () => {
     expect(inUse()!.querySelectorAll('button')).toHaveLength(1)
   })
 
+  /** The Undo offer the Image tab shows after a delete, if any. */
+  const undoOffer = () => shownPanel().querySelector<HTMLElement>('[role=status]')
+
+  it('TAGS-04.20 after Delete the tab says “Picture deleted” with Undo; Undo brings the picture back', async () => {
+    const old = await spare(1, '2026-01-01T00:00:00.000Z')
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+    expect(undoOffer()).toBeNull()
+
+    button('Delete unused picture 1').click()
+    await until(() => undoOffer() !== null)
+    expect(undoOffer()!.textContent).toContain('Picture deleted')
+    expect(undoOffer()!.textContent).toContain('10 s')
+    expect(await imagesRepo.get(old)).toBeNull()
+    expect(notInUse()).toBeNull()
+
+    undoOffer()!.querySelector<HTMLButtonElement>('button[aria-label=Undo]')!.click()
+    await until(() => notInUse() !== null && undoOffer() === null)
+    expect(await imagesRepo.get(old)).not.toBeNull()
+    expect(button('Unused picture 1')).toBeTruthy()
+    expect(visible.value).toBe(true)
+    expect(icon.value).toEqual(primeIcon('shop'))
+  })
+
+  it('TAGS-04.20 the Undo offer goes after 10 seconds, and a later Delete takes it over', async () => {
+    const first = await spare(1, '2026-01-01T00:00:00.000Z')
+    const second = await spare(2, '2026-02-01T00:00:00.000Z')
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      button('Delete unused picture 1').click()
+      await until(() => undoOffer() !== null)
+      vi.advanceTimersByTime(4000)
+      await settle()
+      expect(undoOffer()!.textContent).toContain('6 s')
+      // The second delete offers its own Undo, for the whole time again.
+      button('Delete unused picture 1').click()
+      await until(() => notInUse() === null)
+      expect(undoOffer()!.textContent).toContain('10 s')
+      vi.advanceTimersByTime(10_000)
+      await settle()
+      expect(undoOffer()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(await imagesRepo.get(first)).toBeNull()
+    expect(await imagesRepo.get(second)).toBeNull()
+  })
+
   it('TAGS-04.16 picking a picture not in use sets the icon, closes and stores nothing', async () => {
     const old = await spare(1, '2026-01-01T00:00:00.000Z')
     await open(primeIcon('shop'))
