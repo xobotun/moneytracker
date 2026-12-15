@@ -921,7 +921,11 @@ describe('ImportView', () => {
 
   it('STAGE-16.10 after a reload the failure reason of the session is gone: the section says its counts and the bar no reason', async () => {
     const first = await failedAtTheSecondBatch()
-    expect(h.store.failureReason).toEqual({ reason: 'the disk is full', written: 151, stuck: false })
+    expect(h.store.failureReason).toEqual({
+      reason: 'the disk is full',
+      written: 151,
+      stuck: false,
+    })
     first.unmount()
     h.store.lastFailure = null
     h.store.failureReason = null
@@ -1060,7 +1064,9 @@ describe('ImportView', () => {
     await openRef(w, m.refs.lidl)
     expect(pageText()).not.toContain('Apply to the')
     await vi.waitFor(() =>
-      expect(pageText()).toMatch(/Always give lines reading “Lidl” the category \S.* \(a rule for every account, ahead of the guesses\)/),
+      expect(pageText()).toMatch(
+        /Always give lines reading “Lidl” the category \S.* \(a rule for every account, ahead of the guesses\)/,
+      ),
     )
     expect(pageText()).toContain('From the import')
     expect(document.querySelectorAll('[data-raw-source]')).toHaveLength(0) // one file staged
@@ -1080,7 +1086,7 @@ describe('ImportView', () => {
     w.unmount()
   })
 
-  it('STAGE-04.15 the bank line of a dialog names its file once a second file is staged', async () => {
+  it('STAGE-04.17 the bank line of a dialog names its file once a second file is staged', async () => {
     const m = await h.month()
     const w = await withDialog()
     await h.drop(csv(cardPayment('Aldi', '2026-11-04 18:41:07', '-5.00')), 'second-invented.csv')
