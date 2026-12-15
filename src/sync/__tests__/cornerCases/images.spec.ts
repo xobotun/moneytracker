@@ -14,8 +14,9 @@ import {
 import { newMigratedDb } from '../helpers'
 import { ImagesRepository } from '../../../db/repositories/ImagesRepository'
 
-// Images are synced rows that never change, keyed by their content
-// (docs/plans/2026-10-28-icons-design.md §3).
+// Images are synced rows keyed by their content, which never changes
+// (docs/plans/2026-10-28-icons-design.md §3). Deleting one nothing uses, and
+// what a sync does with that delete: imageDeletes.spec.ts.
 
 // Markup with what CSV must quote: commas, quotes and a line break.
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">

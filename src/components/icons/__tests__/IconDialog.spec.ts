@@ -418,6 +418,165 @@ describe('IconDialog', () => {
     expect(shownPanel().textContent).toContain('Choose a file')
   })
 
+  const notInUse = () =>
+    shownPanel().querySelector<HTMLElement>('[role=group][aria-label="Pictures not in use"]')
+  const liveImages = async () =>
+    (await db.exec<{ id: UUID }>('SELECT id FROM images WHERE deleted_at_utc IS NULL ORDER BY id')).map(
+      (row) => row.id,
+    )
+
+  /** An uploaded picture no owner uses, created at `at`. */
+  async function spare(n: number, at: string): Promise<UUID> {
+    const image = await imagesRepo.put({
+      mediaType: 'image/svg+xml',
+      content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="${n}"/></svg>`,
+      width: 10,
+      height: 10,
+    })
+    await db.run('UPDATE images SET created_at_utc = ? WHERE id = ?', [at, image])
+    return image
+  }
+
+  it('TAGS-04.16 the Image tab lists the pictures not in use after those in use; Delete deletes one at once, with no question', async () => {
+    const logo = await imagesRepo.put({
+      mediaType: 'image/svg+xml',
+      content: svgOf(100),
+      width: 10,
+      height: 10,
+    })
+    await merchantShowing('Revolut', logo)
+    const old = await spare(1, '2026-01-01T00:00:00.000Z')
+    const word = await imagesRepo.put({
+      mediaType: 'image/svg+xml',
+      content: wordSvg(WORD),
+      width: 256,
+      height: 256,
+      source: wordSource(WORD),
+    })
+    await db.run('UPDATE images SET created_at_utc = ? WHERE id = ?', ['2026-02-01T00:00:00.000Z', word])
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+
+    // Oldest first, uploads and words alike, between those in use and the upload.
+    const tiles = [...notInUse()!.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
+    expect(tiles.map((t) => t.getAttribute('aria-label'))).toEqual([
+      'Unused picture 1',
+      'Unused word “C&A”',
+    ])
+    expect(inUse()!.compareDocumentPosition(notInUse()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const upload = button('Choose a picture file')
+    expect(notInUse()!.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    button('Delete unused picture 1').click()
+    await until(() => notInUse()?.querySelectorAll('button[aria-pressed]').length === 1)
+    // Deleted at once: no question asked, the dialog stays open on the Image tab, the icon is unchanged.
+    expect(pageText()).not.toMatch(/Delete .*\?/)
+    expect(await liveImages()).toEqual([logo, word].sort())
+    expect(await imagesRepo.get(old)).toBeNull()
+    expect(visible.value).toBe(true)
+    expect(selectedTab()).toBe('Image')
+    expect(icon.value).toEqual(primeIcon('shop'))
+
+    button('Delete the word “C&A”').click()
+    await until(() => notInUse() === null)
+    expect(await liveImages()).toEqual([logo])
+    // The picture in use offers no delete.
+    expect(inUse()!.textContent).not.toContain('Delete')
+    expect(inUse()!.querySelectorAll('button')).toHaveLength(1)
+  })
+
+  /** The Undo offer the Image tab shows after a delete, if any. */
+  const undoOffer = () => shownPanel().querySelector<HTMLElement>('[role=status]')
+
+  it('TAGS-04.20 after Delete the tab says “Picture deleted” with Undo; Undo brings the picture back', async () => {
+    const old = await spare(1, '2026-01-01T00:00:00.000Z')
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+    expect(undoOffer()).toBeNull()
+
+    button('Delete unused picture 1').click()
+    await until(() => undoOffer() !== null)
+    expect(undoOffer()!.textContent).toContain('Picture deleted')
+    expect(undoOffer()!.textContent).toContain('10 s')
+    expect(await imagesRepo.get(old)).toBeNull()
+    expect(notInUse()).toBeNull()
+
+    undoOffer()!.querySelector<HTMLButtonElement>('button[aria-label=Undo]')!.click()
+    await until(() => notInUse() !== null && undoOffer() === null)
+    expect(await imagesRepo.get(old)).not.toBeNull()
+    expect(button('Unused picture 1')).toBeTruthy()
+    expect(visible.value).toBe(true)
+    expect(icon.value).toEqual(primeIcon('shop'))
+  })
+
+  it('TAGS-04.20 the Undo offer goes after 10 seconds, and a later Delete takes it over', async () => {
+    const first = await spare(1, '2026-01-01T00:00:00.000Z')
+    const second = await spare(2, '2026-02-01T00:00:00.000Z')
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      button('Delete unused picture 1').click()
+      await until(() => undoOffer() !== null)
+      vi.advanceTimersByTime(4000)
+      await settle()
+      expect(undoOffer()!.textContent).toContain('6 s')
+      // The second delete offers its own Undo, for the whole time again.
+      button('Delete unused picture 1').click()
+      await until(() => notInUse() === null)
+      expect(undoOffer()!.textContent).toContain('10 s')
+      vi.advanceTimersByTime(10_000)
+      await settle()
+      expect(undoOffer()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(await imagesRepo.get(first)).toBeNull()
+    expect(await imagesRepo.get(second)).toBeNull()
+  })
+
+  it('TAGS-04.16 picking a picture not in use sets the icon, closes and stores nothing', async () => {
+    const old = await spare(1, '2026-01-01T00:00:00.000Z')
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+    button('Unused picture 1').click()
+    await settle()
+    expect(icon.value).toEqual(imageIcon(old))
+    expect(visible.value).toBe(false)
+    expect(await imageCount()).toBe(1)
+  })
+
+  it('TAGS-04.16 the picture of the icon being chosen is not offered for deleting', async () => {
+    const picked = await spare(1, '2026-01-01T00:00:00.000Z')
+    const other = await spare(2, '2026-02-01T00:00:00.000Z')
+    // The owner's dialog holds `picked`, not saved yet: nothing else uses it.
+    await open(imageIcon(picked))
+    expect(selectedTab()).toBe('Image')
+    await until(() => notInUse() !== null)
+    const tiles = [...notInUse()!.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
+    expect(tiles).toHaveLength(1)
+    tiles[0]!.click()
+    await settle()
+    expect(icon.value).toEqual(imageIcon(other))
+  })
+
+  it('TAGS-04.16 a picture used by the time Delete is pressed is kept, and the lists are read again', async () => {
+    const old = await spare(1, '2026-01-01T00:00:00.000Z')
+    await open(primeIcon('shop'))
+    await showTab('Image')
+    await until(() => notInUse() !== null)
+    // Another tab gives it to a merchant meanwhile.
+    await merchantShowing('Revolut', old)
+    button('Delete unused picture 1').click()
+    await until(() => notInUse() === null && inUse() !== null)
+    expect(await imagesRepo.get(old)).not.toBeNull()
+    expect(button('Picture used by Revolut')).toBeTruthy()
+  })
+
   it('stores a raster picture as the browser encoded it', async () => {
     await open(primeIcon('shop'))
     await showTab('Image')

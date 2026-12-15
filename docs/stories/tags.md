@@ -139,7 +139,7 @@ Where: the tag dialog and the icon dialog (phone and PC); the same pickers serve
 - **TAGS-04.9** (data) A picture file is stored as follows: a raster picture is scaled down to fit 256 × 256, never enlarged, on a transparent background and stored as WebP (PNG in a browser that cannot write WebP); an SVG stays vector after being cleaned of scripts, event handlers, external references and embedded objects, and a file that is no SVG or no image is refused. A picture over 100 KB after cleaning or encoding shows a warning that every device syncs it, with "Use it anyway"; one over 1 MB is refused.
   Example: a 4000 × 3000 JPEG is stored as an image of at most 256 × 256 with its proportions; an SVG of 300 KB shows the warning and a button "Use it anyway"; a text file is refused with "This file is not an image."
   Source: icons-design §3, §5 and "As built (step 2)" (Image tab).
-- **TAGS-04.10** (sync) The same picture added on two devices is one row, and a picture row never changes: a different picture is a new row.
+- **TAGS-04.10** (sync) [retired 2026-12-15: replaced by TAGS-04.15; a picture nothing uses can now be deleted, and adding it again brings its row back; MTKR-296] The same picture added on two devices is one row, and a picture row never changes: a different picture is a new row.
   Example: the same logo is uploaded on the phone and on the laptop for two different stores: after the sync there is one stored picture, which both stores use.
   Source: icons-design §3 (a synced `images` table; the id comes from the content); TASKS Done "Icons".
 - **TAGS-04.11** (data) An icon's id comes from the cleaned SVG text, so a browser that cleans an SVG differently makes a second row.
@@ -154,6 +154,27 @@ Where: the tag dialog and the icon dialog (phone and PC); the same pickers serve
 - **TAGS-04.14** (screen) The icon dialog's Image tab first shows the pictures in use, uploads and Text-tab words alike, most used first, then oldest first, each titled with who uses it, the current icon's picture shown selected. Picking one sets the icon and closes the dialog, and stores nothing new.
   Example: the merchant Revolut has an uploaded logo; in the account dialog, the Image tab of "All icons" shows that logo, titled "Used by Revolut"; picking it makes it the account's icon, and there is still one stored picture.
   Source: MTKR-286 ("The icon selector should also show the currently used logo icons, so I won't have to reupload Revolut logo every time").
+- **TAGS-04.15** (sync) The same picture added on two devices is one row, and a picture's content never changes: a different picture is a new row. Adding a deleted picture again brings its row back, and the sync brings it back on the other devices.
+  Example: the same logo is uploaded on the phone and on the laptop for two different stores: after the sync there is one stored picture, which both stores use. Later the logo, used by nothing, is deleted on the phone and synced; uploading it again on the laptop brings it back there and, after the next syncs, on the phone.
+  Source: icons-design §3 (a synced `images` table; the id comes from the content); MTKR-296 ("`put` revives a tombstone").
+- **TAGS-04.16** (screen) After the pictures in use, the Image tab lists the pictures not in use, uploads and words alike, oldest first: every stored picture that no live tag, account, account group, budget or budget group has as its icon (deleted ones do not count, archived ones do), except the icon being chosen, even one not saved yet. Picking one sets the icon and closes the dialog, storing nothing new. Each has a Delete button under it that deletes it at once, with no question; the dialog stays open and the lists are read again.
+  Example: a logo uploaded for a store that was later deleted, and a word "C&A" no tag uses any more, show under "Pictures not in use"; pressing Delete under the logo removes it from the list and from the stored pictures, and the icon being chosen does not change.
+  Source: MTKR-286 (Pavel, 2026-12-13: "If a logo is not used, it can be freely deleted."); MTKR-296 (what "unused" means; Pavel, 2026-12-15: "no prompts about image deletions on the user's side, please").
+- **TAGS-04.17** (sync) A picture deleted on one device while another device gave it to a tag, an account, an account group, a budget or a budget group (or while a sync brought back such an owner that names it) is not deleted: after the syncs it is there on every device, whichever device syncs first, and no conflict is counted for it. A picture that nothing live uses stays deleted, and one deleted on two devices counts no conflict either.
+  Example: the phone deletes the unused Revolut logo while the laptop, offline, makes it the icon of the account Revolut card; after both sync, the account shows the logo on both devices and the sync summary counts no conflict.
+  Source: MTKR-296 (Pavel, 2026-12-15: "Device B should verify if there are truly no entities use that deleted image – and if there are some that use it, then do not apply the deletion. Device A will see that the image is still being used, and restore the deleted image." and "no prompts about image deletions on the user's side, please"). app (2026-12-15): `src/sync/repairImages.ts`; `RECOMPUTED_TABLES` in `src/sync/syncColumns.ts`.
+- **TAGS-04.18** (data) A picture is deleted only while nothing live uses it: a Delete pressed after a tag, an account, an account group, a budget or a budget group got it as its icon (in another tab, or by a sync) deletes nothing, and the picture moves to the pictures in use.
+  Example: the Image tab lists an unused logo; in another tab the user makes it a merchant's icon; pressing Delete in the first tab keeps the logo, which now shows as used by that merchant.
+  Source: MTKR-296 (what "unused" means).
+- **TAGS-04.19** (data) A tag that comes back on this device (a deleted tag restored on the Tags page, a merge undone) brings back its picture if that picture was deleted meanwhile, as unused while the tag was deleted.
+  Example: the merchant Old shop, with an uploaded logo, is deleted; the logo, now used by nothing, is deleted in the Image tab; restoring Old shop on the Tags page shows it with its logo again.
+  Source: MTKR-296 (Pavel, 2026-12-15: "if there are some that use it, then do not apply the deletion"; a deleted owner does not count as a use, TAGS-04.12).
+- **TAGS-04.20** (screen) After a Delete under "Pictures not in use", the Image tab shows "Picture deleted" with Undo and the seconds left, for 10 seconds; Undo brings the picture back as it was, to the pictures not in use. Only the last delete is offered: a later Delete starts its own 10 seconds. The offer ends when the icon dialog closes, and a Delete that kept a picture now in use offers none.
+  Example: the user deletes an old logo by mistake; within 10 seconds he presses Undo, and the logo is back under "Pictures not in use", ready to pick.
+  Source: MTKR-296 (Pavel, 2026-12-15: "no prompts about image deletions on the user's side, please"; an Undo instead of a question, the coordinator's call after the review, like TAGS-15.1's toast).
+- **TAGS-04.21** (data) Saving a tag, an account, an account group, a budget or a budget group with a picture as its icon brings that picture back if it was deleted meanwhile, in the same write: a dialog may hold a picture as an unsaved pick while another tab deletes it as unused.
+  Example: the account dialog holds the Revolut logo, picked but not saved; in another tab the logo, used by nothing yet, is deleted; saving the account keeps the logo, and the account shows it.
+  Source: MTKR-296 (Pavel, 2026-12-15: "if there are some that use it, then do not apply the deletion"; review of the first build: on one device no sync runs the repair).
 
 ## TAGS-05 Keep a tag's other names findable
 The user gives a tag other names (WB for Wildberries), and expects an old or short name to keep finding it, until he removes it.
@@ -467,7 +488,6 @@ Where: the Tags page (phone and PC)
 - Fractional category splits, recurring transactions and a "for whom" field (people are plain tags until then). Source: category-vs-tag-decisions §4; TASKS To Do "Domain model gaps".
 - An Undo after discarding a dialog's changes, app-wide, the tag dialog included. Source: budgets-ux-fixes §1.6; TASKS To Do "Budgets (next)", "UX review fixes (18 Nov)" ("Later").
 - Disabling every control that writes while a sync runs: edits made during a sync are not frozen yet. Source: tags-page-design §7; TASKS To Do "External sync" ("Freeze edits while a sync runs", not a priority yet).
-- Deleting a picture that nothing uses ("If a logo is not used, it can be freely deleted"): left out of the pickers until it is decided how a delete on one device meets another device's new use of the picture in a sync. Source: MTKR-286; MTKR-296.
 
 ## Declined or undecided
 

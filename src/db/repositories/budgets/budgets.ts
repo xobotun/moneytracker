@@ -1,4 +1,5 @@
 import type { Database, SqlExecutor } from '../../Database'
+import { reviveIconPicture } from '../../lookOwners'
 import type { Budget } from '../../types'
 import { newShortId, type ShortId } from '../../shortId'
 import { nameBasedId } from '../../uuid'
@@ -208,11 +209,15 @@ export class SqliteBudgetsRepository implements BudgetsRepository {
       updated_at_utc: stamp,
       deleted_at_utc: null,
     }
-    await this.db.run(
-      `INSERT INTO budgets (id, name, colour, icon, history, starts, created_at_utc, updated_at_utc)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [row.id, row.name, row.colour, row.icon, row.history, row.starts, stamp, stamp],
-    )
+    await this.db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO budgets (id, name, colour, icon, history, starts, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [row.id, row.name, row.colour, row.icon, row.history, row.starts, stamp, stamp],
+      )
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, input.icon, stamp)
+    })
     return rowToBudget(row)
   }
 
@@ -238,10 +243,13 @@ export class SqliteBudgetsRepository implements BudgetsRepository {
       const colour = patch.colour !== undefined ? patch.colour : row.colour
       const icon = patch.icon !== undefined ? iconToNullableColumn(patch.icon) : row.icon
       if (name === row.name && colour === row.colour && icon === row.icon) return
+      const stamp = this.stamp()
       await tx.run(
         'UPDATE budgets SET name = ?, colour = ?, icon = ?, updated_at_utc = ? WHERE id = ?',
-        [name, colour, icon, this.stamp(), id],
+        [name, colour, icon, stamp, id],
       )
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, patch.icon, stamp)
     })
   }
 

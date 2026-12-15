@@ -4,21 +4,24 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { getImagesRepository } from '@/db/init'
 import { formatBytes } from '@/format/bytes'
-import { readPicturesInUse, usersText } from '@/components/looksInUse'
-import type { PictureInUse } from '@/db/repositories/LooksRepository'
+import { readPicturesInUse, readPicturesNotInUse, usersText } from '@/components/looksInUse'
+import type { PictureInUse, PictureNotInUse } from '@/db/repositories/LooksRepository'
+import type { UUID } from '@/db/uuid'
 import { encodeRaster } from '@/icons/rasterEncode'
 import { imageIcon, type Icon, type SetIcon } from '@/icons/types'
 import { UploadError, WARN_IMAGE_BYTES, prepareUpload, type PreparedImage } from '@/icons/upload'
 import type { ImageView } from '@/stores/images'
 import IconBadge from './IconBadge.vue'
 import IconPreview from './IconPreview.vue'
+import UndoToast from '@/components/transactions/UndoToast.vue'
 
 /**
  * The icon dialog's Image tab: first the pictures already in use across the
- * app, uploads and words alike, to pick again (TAGS-04.14); then a picture
- * from a file — a logo, a photo, an SVG — previewed as the badges will show
- * it, then stored (src/icons/upload.ts). `icon` is the icon being chosen,
- * `current` the picture it shows now, if it is an upload.
+ * app, uploads and words alike, to pick again (TAGS-04.14); then those no
+ * owner uses, to pick again or delete (TAGS-04.16); then a picture from a
+ * file — a logo, a photo, an SVG — previewed as the badges will show it, then
+ * stored (src/icons/upload.ts). `icon` is the icon being chosen, `current`
+ * the picture it shows now, if it is an upload.
  */
 const props = defineProps<{
   icon: Icon
@@ -41,8 +44,98 @@ const preview = computed<ImageView | null>(() =>
 
 /** The pictures in use, read when the tab opens. */
 const inUse = ref<PictureInUse[]>([])
-const isPicked = (picture: PictureInUse) =>
+const isPicked = (picture: { image: UUID }) =>
   props.icon.kind === 'image' && props.icon.image === picture.image
+
+/** The pictures no owner uses, read with those in use. */
+const notInUse = ref<PictureNotInUse[]>([])
+
+/**
+ * The ones that may be deleted, each with its names: not the icon being
+ * chosen, which the dialog behind holds even before it is saved. An upload
+ * has no name of its own, so it is numbered.
+ */
+const deletable = computed(() => {
+  let uploads = 0
+  return notInUse.value
+    .filter((picture) => !isPicked(picture))
+    .map((picture) => {
+      if (picture.word !== null) {
+        return {
+          ...picture,
+          label: `Unused word “${picture.word}”`,
+          deleteLabel: `Delete the word “${picture.word}”`,
+        }
+      }
+      uploads += 1
+      return {
+        ...picture,
+        label: `Unused picture ${uploads}`,
+        deleteLabel: `Delete unused picture ${uploads}`,
+      }
+    })
+})
+
+async function readPictures() {
+  const [used, unused] = await Promise.all([readPicturesInUse(), readPicturesNotInUse()])
+  inUse.value = used
+  notInUse.value = unused
+}
+
+/** The picture being deleted, while it is. */
+const deleting = ref<UUID | null>(null)
+
+/**
+ * Deletes a picture nothing uses, at once: no question (Pavel, MTKR-296: "no
+ * prompts about image deletions"), but an Undo for a while (TAGS-04.20). One
+ * used since the lists were read is kept (TAGS-04.18) and offers no Undo;
+ * either way the lists are read again.
+ */
+async function remove(image: UUID) {
+  if (deleting.value) return
+  deleting.value = image
+  error.value = null
+  try {
+    if (await getImagesRepository().deleteUnused(image)) offerUndo(image)
+  } catch (e) {
+    console.error('Could not delete the picture.', e)
+    error.value = 'Could not delete the picture. Try again.'
+  } finally {
+    await readPictures()
+    deleting.value = null
+  }
+}
+
+// --- Undo right after a delete (TAGS-04.20): the last one, for 10 s, while the tab is open ---
+
+const UNDO_SECONDS = 10
+/** The picture the offer brings back; `key` starts a new offer's countdown afresh. */
+const undo = ref<{ image: UUID; key: number; text: string; attempt: number } | null>(null)
+let undoKeys = 0
+
+function offerUndo(image: UUID) {
+  undo.value = { image, key: ++undoKeys, text: 'Picture deleted', attempt: 0 }
+}
+
+/** Brings the picture back as it was; nothing to check, as it is at worst one nothing uses. */
+async function undoDelete() {
+  const offer = undo.value
+  if (!offer) return
+  try {
+    await getImagesRepository().restore(offer.image)
+    if (undo.value?.key === offer.key) undo.value = null
+    await readPictures()
+  } catch (e) {
+    console.error('Could not bring the picture back.', e)
+    if (undo.value?.key === offer.key) {
+      undo.value = {
+        ...offer,
+        text: 'The picture could not be brought back. Try again.',
+        attempt: offer.attempt + 1,
+      }
+    }
+  }
+}
 
 const tileClass = (selected: boolean) =>
   selected
@@ -56,7 +149,7 @@ watch(
   async (active) => {
     if (!active) return
     cleaner().catch(() => {}) // a failure shows when a file is chosen
-    inUse.value = await readPicturesInUse()
+    await readPictures()
   },
   { immediate: true },
 )
@@ -117,6 +210,53 @@ async function use() {
         </button>
       </div>
     </section>
+    <section v-if="deletable.length > 0" class="flex flex-col gap-1">
+      <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400">Pictures not in use</h3>
+      <div role="group" aria-label="Pictures not in use" class="flex flex-wrap gap-1">
+        <!-- Each picture with its delete under it: a tap on the picture picks it. -->
+        <div
+          v-for="picture in deletable"
+          :key="picture.image"
+          class="flex flex-col items-center"
+        >
+          <button
+            type="button"
+            class="flex size-12 cursor-pointer items-center justify-center rounded-md border-2 transition-colors"
+            :class="tileClass(false)"
+            :aria-label="picture.label"
+            aria-pressed="false"
+            title="Not in use"
+            @click="emit('pick', imageIcon(picture.image))"
+          >
+            <IconBadge :icon="imageIcon(picture.image)" :colour="colour" :fallback="fallback" />
+          </button>
+          <Button
+            type="button"
+            icon="pi pi-trash"
+            text
+            rounded
+            size="small"
+            severity="secondary"
+            title="Delete"
+            :aria-label="picture.deleteLabel"
+            :loading="deleting === picture.image"
+            :disabled="deleting !== null && deleting !== picture.image"
+            @click="remove(picture.image)"
+          />
+        </div>
+      </div>
+    </section>
+    <!-- In the tab, not in a page corner: the dialog covers the page. Ctrl+Z is the dialog's here. -->
+    <UndoToast
+      v-if="undo"
+      :key="undo.key"
+      :text="undo.text"
+      :seconds="UNDO_SECONDS"
+      :attempt="undo.attempt"
+      :keys="false"
+      @undo="undoDelete"
+      @expire="undo = null"
+    />
     <p class="text-sm text-gray-500 dark:text-gray-400">
       A logo or any picture: PNG, JPEG, WebP, GIF or SVG. Pictures are scaled down to 256 × 256; an
       SVG stays sharp at any size.

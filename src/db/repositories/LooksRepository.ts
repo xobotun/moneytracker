@@ -1,6 +1,7 @@
 import type { SqlExecutor } from '../Database'
 import { iconFromColumn } from '../columnMappers'
 import type { UUID } from '../uuid'
+import { LOOK_OWNERS_SQL as OWNERS, NAMED_IMAGES_SQL } from '../lookOwners'
 
 /** A colour some owner has as its own, '#rrggbb' in lower case, with the names of its users. */
 export interface ColourInUse {
@@ -16,18 +17,12 @@ export interface PictureInUse {
   users: string[]
 }
 
-/**
- * Every live row with a look of its own: tags, accounts, account groups,
- * budgets and budget groups, archived ones included (they are still live).
- * A NULL colour or icon (a tag's inherited one, a budget's derived one) is
- * no use of anything.
- */
-const OWNERS = `
-  SELECT name, colour, icon, id FROM tags WHERE deleted_at_utc IS NULL
-  UNION ALL SELECT name, colour, icon, id FROM accounts WHERE deleted_at_utc IS NULL
-  UNION ALL SELECT name, colour, icon, id FROM account_groupings WHERE deleted_at_utc IS NULL
-  UNION ALL SELECT name, colour, icon, id FROM budgets WHERE deleted_at_utc IS NULL
-  UNION ALL SELECT name, colour, icon, id FROM budget_groups WHERE deleted_at_utc IS NULL`
+/** A stored, live picture no owner has as its icon: one that may be deleted. */
+export interface PictureNotInUse {
+  image: UUID
+  /** A word made in the Text tab: its text; null for an upload. */
+  word: string | null
+}
 
 const HEX_COLOUR = /^#[0-9a-f]{6}$/
 
@@ -95,5 +90,22 @@ export class LooksRepository {
           return at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : a.image < b.image ? -1 : 1
         }),
       )
+  }
+
+  /**
+   * The stored, live pictures that no live owner names as its icon, oldest
+   * first (TAGS-04.16): the ones the Image tab offers to delete. A picture an
+   * icon of an unknown shape names counts as named, so it is in neither list.
+   */
+  async picturesNotInUse(): Promise<PictureNotInUse[]> {
+    const rows = await this.db.exec<{ id: UUID; word: unknown }>(
+      `SELECT id, json_extract(source, '$.text') AS word FROM images
+       WHERE deleted_at_utc IS NULL AND id NOT IN (${NAMED_IMAGES_SQL})
+       ORDER BY created_at_utc, id`,
+    )
+    return rows.map((row) => ({
+      image: row.id,
+      word: typeof row.word === 'string' && row.word !== '' ? row.word : null,
+    }))
   }
 }

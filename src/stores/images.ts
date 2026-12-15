@@ -15,9 +15,12 @@ export interface ImageView {
 export { imageDataUrl }
 
 /**
- * Images for icons, read by id on demand and kept for the session (rows never
- * change). A miss is kept too, so a badge draws its default icon, but asked
- * again on the next `load`: the image may have synced since.
+ * Images for icons, read by id on demand and kept for the session: a picture's
+ * content never changes. One deleted since it was read still draws from here,
+ * which is right: an owner saved with it brings its row back (TAGS-04.21), and
+ * a sync brings it back where an owner uses it (TAGS-04.17). A miss is kept
+ * too, so a badge draws its default icon, but asked again on the next `load`:
+ * the image may have synced since.
  */
 export const useImagesStore = defineStore('images', () => {
   /** undefined = never asked; null = not in the database (not synced yet). */

@@ -1,4 +1,5 @@
 import type { Database, SqlExecutor } from '../Database'
+import { reviveIconPicture } from '../lookOwners'
 import { recalculateBalances, sumsAfter } from '../balances'
 import { namesNamingAccount } from '../budgetReferences'
 import { AccountInBudgetsError } from '../errors'
@@ -127,6 +128,8 @@ export class AccountsRepository {
           now,
         ],
       )
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, input.icon, now)
     })
 
     return (await this.findById(id))!
@@ -217,11 +220,14 @@ export class AccountsRepository {
 
     if (sets.length === 0) return
 
+    const now = instantToColumn(new Date())
     sets.push('updated_at_utc = ?')
-    params.push(instantToColumn(new Date()))
+    params.push(now)
     params.push(id)
 
     await this.db.transaction(async (tx) => {
+      // Its picture may have been deleted as unused meanwhile (TAGS-04.21).
+      await reviveIconPicture(tx, patch.icon, now)
       // The tags are checked only when the patch sets them: keeping a deleted
       // tag the account already has is fine, adding one is not.
       if (patch.tags !== undefined) {
