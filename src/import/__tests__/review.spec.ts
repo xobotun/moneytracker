@@ -26,6 +26,7 @@ import {
   HOLIDAY,
   HOUSEHOLD,
   IDBANK,
+  INTEREST,
   JOINT,
   JOINT_FILE,
   linked,
@@ -46,6 +47,7 @@ import {
   staged,
   tag,
   TAGS,
+  TAXES,
   textRule,
   wall,
   ZARA,
@@ -3625,5 +3627,235 @@ describe('buildReview: a kept edit when another line becomes the shown one (STAG
         input: { amount__from: eur(1234), categories: [{ category_id: GROCERIES }] },
       },
     })
+  })
+})
+
+describe('buildReview: a fee on money in, on a row of Pavel’s (MTKR-317)', () => {
+  const WAITS_FOR_TAX =
+    'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
+  const part = (id: ShortId, cents: number) => ({
+    category_id: id,
+    amount__from: eur(cents),
+    amount__to: eur(cents),
+  })
+  /** Interest of 12.00 gross with 3.00 tax withheld: 9.00 reaches Revolut EUR. */
+  const interest = csv(0, '2026-03-02 03:10:20', 1200, 'Net interest paid for Mar 2, 2026', {
+    kind: 'interest',
+    type: 'Interest',
+    fee: eur(300),
+  })
+  const ref = refOf(CSV_FILE, interest)
+  /** The 9.00 the user typed as an income into Revolut EUR, in Interest. */
+  const typed = expense(-900, '2026-03-02 03:10:00', {
+    account_id__from: null,
+    account_id__to: REVOLUT,
+    categories: [part(INTEREST, 900)],
+  })
+  const addTo = (answers: ReviewSnapshot['answers'], choice: LineChoice | null = null) =>
+    build({ lines: [staged(CSV_FILE, interest, choice)], transactions: [typed], answers })
+  const categoriesOf = (l: ReviewLine) =>
+    l.proposal?.action === 'add'
+      ? l.proposal.patch.categories?.map((c) => [
+          c.category_id,
+          c.amount__from.value,
+          c.amount__to.value,
+        ])
+      : undefined
+
+  it('STAGE-08.17 an interest line adding to a net income row waits for the tax question, ticked or not, and only for that one', () => {
+    for (const choice of [null, { ticked: true }]) {
+      // The fee question is answered; the tax question is not.
+      const review = addTo({ cash: { EUR: CASH }, fee: FEES, tax: null }, choice)
+      const line = lineOf(review, ref)
+      expect(line).toMatchObject({
+        group: 'waits',
+        reason: 'incomplete',
+        missing: ['tax_category'],
+        locked: true,
+        default_text: null,
+        proposal: { action: 'add', transaction_id: typed.id },
+      })
+      expect(line.why.endsWith(WAITS_FOR_TAX)).toBe(true)
+      expect(review.prompts).toEqual([{ kind: 'tax' }])
+      expect([...allAsIsRefs(review), ...tickedRefs(review)]).toEqual([])
+    }
+    // The tax question answered, the fee one open: the line needs no fee category.
+    const line = lineOf(addTo({ cash: { EUR: CASH }, fee: null, tax: TAXES }), ref)
+    expect(line).toMatchObject({ group: 'adds', missing: [] })
+  })
+
+  it('STAGE-08.17 MATCH-06.8 once the tax question is answered, the add splits the tax off the user’s row into the answer, and Import takes it', () => {
+    const review = addTo(ANSWERED)
+    const line = lineOf(review, ref)
+    expect(line).toMatchObject({
+      group: 'adds',
+      missing: [],
+      ticked: true,
+      proposal: {
+        action: 'add',
+        transaction_id: typed.id,
+        patch: { amount__from: eur(900), amount__to: eur(900) },
+      },
+    })
+    expect(categoriesOf(line)).toEqual([
+      [INTEREST, 1200, 1200],
+      [TAXES, -300, -300],
+    ])
+    expect(allAsIsRefs(review)).toEqual([ref])
+  })
+
+  it('STAGE-08.17 a fee taken on the way to money in waits for the fee question on an add, then goes into the fee part', () => {
+    const topUp = csv(0, '2026-03-05 10:00:20', 10000, 'Top-up by *1234', {
+      kind: 'card_top_up',
+      type: 'Topup',
+      fee: eur(50),
+    })
+    const row = expense(-9950, '2026-03-05 10:00:00', {
+      account_id__from: null,
+      account_id__to: REVOLUT,
+      categories: [part(HOUSEHOLD, 9950)],
+    })
+    const at = (answers: ReviewSnapshot['answers']) =>
+      lineOf(
+        build({ lines: [staged(CSV_FILE, topUp)], transactions: [row], answers }),
+        refOf(CSV_FILE, topUp),
+      )
+    expect(at(NO_FEE_CATEGORY)).toMatchObject({
+      group: 'waits',
+      missing: ['fee_category'],
+      locked: true,
+      proposal: { action: 'add', transaction_id: row.id },
+    })
+    const answered = at(ANSWERED)
+    expect(answered).toMatchObject({ group: 'adds', missing: [] })
+    expect(categoriesOf(answered)).toEqual([
+      [HOUSEHOLD, 9950, 9950],
+      [FEES, 50, 0],
+    ])
+  })
+})
+
+describe('buildReview: a pick, a combined group and a fee part of the user’s own on a row of Pavel’s (MTKR-317, MTKR-326)', () => {
+  const part = (id: ShortId, cents: number) => ({
+    category_id: id,
+    amount__from: eur(cents),
+    amount__to: eur(cents),
+  })
+  const partsOf = (l: ReviewLine) =>
+    l.proposal?.action === 'add'
+      ? l.proposal.patch.categories?.map((c) => [
+          c.category_id,
+          c.amount__from.value,
+          c.amount__to.value,
+        ])
+      : 'no add'
+  const totalsOf = (l: ReviewLine) =>
+    l.proposal?.action === 'add'
+      ? [l.proposal.patch.amount__from?.value, l.proposal.patch.amount__to?.value]
+      : 'no add'
+  /** Money out: −40.00 € with a 0.60 € fee, as one line or as two combined. */
+  const shop = (position: number, cents: number, fee: number) =>
+    csv(position, `2026-03-05 12:0${position}:20`, cents, 'Corner Shop', { fee: eur(fee) })
+  /** Money in: interest of 12.00 € gross with 3.00 € tax withheld, as one line or as two combined. */
+  const interestOf = (position: number, gross: number, tax: number) =>
+    csv(position, `2026-03-0${position + 2} 03:10:20`, gross, 'Net interest paid', {
+      kind: 'interest',
+      type: 'Interest',
+      fee: eur(tax),
+    })
+  /** The till's −40.00 € the user typed as Groceries −30.00 € and Household −10.00 €. */
+  const atTill = expense(-4000, '2026-03-05 12:00:00', {
+    categories: [part(GROCERIES, 3000), part(HOUSEHOLD, 1000)],
+  })
+  /** The 12.00 € gross the user typed as an income: Interest 8.00 € and Household 4.00 €. */
+  const atGross = expense(-1200, '2026-03-02 03:10:00', {
+    account_id__from: null,
+    account_id__to: REVOLUT,
+    categories: [part(INTEREST, 800), part(HOUSEHOLD, 400)],
+  })
+  const pickOf = (row: Transaction, lines: ParsedLine[]) => {
+    const head = refOf(CSV_FILE, lines[0]!)
+    const decision: Decision = { kind: 'pick', transaction_id: row.id }
+    const review = build({
+      lines: lines.map((l, i) =>
+        staged(
+          CSV_FILE,
+          l,
+          lines.length === 1
+            ? { decision }
+            : i === 0
+              ? { combine: head, decision }
+              : { combine: head },
+        ),
+      ),
+      transactions: [row],
+      answers: ANSWERED,
+    })
+    return lineOf(review, head)
+  }
+
+  it('MATCH-06.4 MATCH-06.9 a pick of a split row typed at the till’s price, by one line or a combined group, keeps its parts and adds the fee part', () => {
+    for (const lines of [[shop(0, -4000, 60)], [shop(0, -2000, 30), shop(1, -2000, 30)]]) {
+      const l = pickOf(atTill, lines)
+      const at = lines.length
+      expect({ at, totals: totalsOf(l), parts: partsOf(l) }).toEqual({
+        at,
+        totals: [4060, 4060],
+        parts: [
+          [GROCERIES, 3000, 3000],
+          [HOUSEHOLD, 1000, 1000],
+          [FEES, 60, 60],
+        ],
+      })
+    }
+  })
+
+  it('MATCH-06.8 MATCH-06.9 a pick of interest typed at the gross, by one line or a combined group, keeps its parts and adds the tax part', () => {
+    for (const lines of [
+      [interestOf(0, 1200, 300)],
+      [interestOf(0, 600, 150), interestOf(1, 600, 150)],
+    ]) {
+      const l = pickOf(atGross, lines)
+      const at = lines.length
+      expect({ at, totals: totalsOf(l), parts: partsOf(l) }).toEqual({
+        at,
+        totals: [900, 900],
+        parts: [
+          [INTEREST, 800, 800],
+          [HOUSEHOLD, 400, 400],
+          [TAXES, -300, -300],
+        ],
+      })
+    }
+  })
+
+  it('MATCH-06.10 a row whose own part already holds the fee needs no answer: the add waits for no question and changes no part, money out or in', () => {
+    const out = shop(0, -4000, 60)
+    const ownFee = expense(-4060, '2026-03-05 12:00:00', {
+      categories: [part(GROCERIES, 4000), part(HOUSEHOLD, 60)],
+    })
+    const into = interestOf(0, 1200, 300)
+    const ownTax = expense(-900, '2026-03-02 03:10:00', {
+      account_id__from: null,
+      account_id__to: REVOLUT,
+      categories: [part(INTEREST, 1200), part(HOUSEHOLD, -300)],
+    })
+    for (const [line, row] of [
+      [out, ownFee],
+      [into, ownTax],
+    ] as const) {
+      for (const answers of [{ cash: { EUR: CASH }, fee: null, tax: null }, ANSWERED]) {
+        const review = build({ lines: [staged(CSV_FILE, line)], transactions: [row], answers })
+        const l = lineOf(review, refOf(CSV_FILE, line))
+        const at = { text: line.text, answered: answers.fee !== null }
+        expect({ at, group: l.group, missing: l.missing, parts: partsOf(l) }).toEqual({
+          at,
+          group: 'adds',
+          missing: [],
+          parts: undefined,
+        })
+        expect({ at, prompts: review.prompts }).toEqual({ at, prompts: [] })
+      }
+    }
   })
 })
