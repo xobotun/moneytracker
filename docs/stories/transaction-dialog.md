@@ -105,9 +105,9 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.8** (screen) The merchant field shows for expenses; on incomes and transfers it hides behind a small "+ Merchant" button unless it already has a value (a refund needs it).
   Example: a new income shows "+ Merchant"; pressing it shows the merchant field; an income with Amazon saved opens with the field showing.
   Source: design §6.4; category-vs-tag-decisions §2.6; design §12 (Layout: "+ Merchant" placement).
-- **TXN-03.9** (data) A transfer has a category like every transaction (Savings, Cash withdrawal), but no journey; the journey field and the join offer are not shown on a transfer.
-  Example: an ATM withdrawal from Revolut EUR into Wallet has the category Cash withdrawal and shows no journey chip, even with On a journey on.
-  Source: design §3, §6.8, §12 (Journey); category-vs-tag-decisions §2.8.
+- **TXN-03.9** (data) A transfer has no journey: the journey field and the join offer are not shown on a transfer. Its category is optional (TXN-03.18).
+  Example: an ATM withdrawal from Revolut EUR into Wallet shows no journey chip, even with On a journey on.
+  Source: design §3, §6.8, §12 (Journey); category-vs-tag-decisions §2.8. The category it stated before ("a category like every transaction") was reversed by MTKR-291 (Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may."): see TXN-03.18.
 - **TXN-03.10** (data) [retired 2026-12-12: replaced by TXN-03.13; its "typed only when the amount's currency differs" dropped a typed price currency on a round trip (MTKR-263)] A kind switch in a new dialog keeps derived values derived and never hides a typed amount: switching a transfer to an expense or income leaves the price's currency following the account (it is typed only when the amount's currency differs from what it would follow), and switching a lone price to a transfer puts it on the account that stays only when its currency is that account's, else it stays on its own side where it shows.
   Example: a EUR to EUR transfer of 50 € switched to Expense, then the account changed to a GEL card: the price follows to GEL. An expense of 50 USD from a EUR account, switched to Transfer, shows 50 USD on To (not hidden under From's €).
   Source: MTKR-208; design §12 "Limits found" (Amounts).
@@ -132,6 +132,14 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.17** (data) In a new expense or income the category is pre-filled, derived, "the list's category", when the list is filtered to exactly one category, and only when it fits the kind the dialog opens with: a non-income category for an expense, an income category for an income (a transfer gets none). Only a live, not archived category is filled. When a merchant is filtered too, the list's category wins over the merchant's default. It follows its source like any derived value: switching the kind re-applies the rule, and typing over it makes it typed.
   Example: the list is filtered to Groceries alone: a new expense opens in Groceries "the list's category"; switched to Income it shows no category (Groceries is not an income category). Filtered to Salary (an income category), a new expense is not given it and a new income is.
   Source: MTKR-278; UX review 2026-12-13 (filtered-list-no-merchant-category-prefill), Pavel: "Good idea, thanks."
+- **TXN-03.18** (data) [known defect] A transfer's category is optional: a new transfer starts with none, and Save writes it with none, or with the category the user picks. On a transfer the empty category field is never marked missing.
+  Example: a new transfer of 200.00 € from Card to Savings with the category left empty saves with no category; the same transfer with Savings picked saves in Savings.
+  Source: MTKR-291 (Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may."); category-optional-design §2, §3.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
+- **TXN-03.19** (data) [known defect] Switching a transfer with no category to an expense or an income leaves the category empty, and Save asks for one ("Pick a category to save"); no category is invented. A category the transfer had stays, unless it was deleted: on an expense or an income a deleted category counts as none.
+  Example: a transfer of 50.00 € from Wallet to Savings with no category, switched to Expense, shows no category, and Save says "Pick a category to save"; the same transfer in Savings switched to Expense keeps Savings. A transfer in "Old savings (deleted)" switched to Income shows no category and asks for one.
+  Source: MTKR-291 (calls made: "switching kinds invents no category"); category-optional-design §2, §7.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.
@@ -204,9 +212,9 @@ Where: the transaction dialog's amount, currency and account amount (phone and P
 The user buys several kinds of things on one receipt and gives each kind its share of the amount.
 Where: the transaction dialog's category field and split editor (phone and PC)
 
-- **TXN-06.1** (data) Every transaction has at least one category, and a single category holds the whole amount, both sides.
-  Example: Rewe, 84.30 € with the category Groceries is saved as one part: Groceries 84.30 €. Saving with no category is refused.
-  Source: category-vs-tag-decisions §2.2; design §8; REQUIREMENTS "Categories".
+- **TXN-06.1** (data) An expense or an income has at least one category, and a single category holds the whole amount, both sides. (A transfer may have none: TXN-03.18.)
+  Example: Rewe, 84.30 € with the category Groceries is saved as one part: Groceries 84.30 €. Saving an expense with no category is refused.
+  Source: category-vs-tag-decisions §2.2, narrowed by MTKR-291 (Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may."); design §8; REQUIREMENTS "Categories".
 - **TXN-06.2** (screen) A "Split" button turns the category into a list of parts, each with a category and its amount (both sides with two currencies); the category shown, a derived one included, becomes the first part, typed.
   Example: the category Clothing shows; Split makes part 1 Clothing with the whole amount, and "Add a category" offers the next part.
   Source: design §6.5; plan Task 5, Task 13.
@@ -234,7 +242,7 @@ Where: the transaction dialog's category field and split editor (phone and PC)
 - **TXN-06.10** (screen) A gap comes with one-tap fixes: the part edited last first, then each other part, in new and edit mode.
   Example: the gap of TXN-06.9 offers "Add 2.00 € to Office" (edited last) and "Add to Clothing"; pressing the first makes Office 80.00 € (60.00 + 80.00 = 140.00 €).
   Source: UX14; design §12 (Split); plan Task 5.
-- **TXN-06.11** (data) Removing parts down to one goes back to a single category (typed); a split with one untyped part saves as a single category; removing the last part leaves an empty split that asks for a category.
+- **TXN-06.11** (data) Removing parts down to one goes back to a single category (typed); a split with one untyped part saves as a single category; removing the last part leaves an empty split that asks for a category on an expense or an income (on a transfer: TXN-06.16).
   Example: Clothing and Office; removing Office leaves the single category Clothing with the whole amount. Removing the only part leaves "Pick a category to save" (the plan's wording).
   Source: design §6.5, §12 (Split); plan Task 5.
 - **TXN-06.12** (calc) Rounding is display-only: a part shows rounded to its currency's decimals, while the totals row shows the transaction's own amounts.
@@ -249,6 +257,10 @@ Where: the transaction dialog's category field and split editor (phone and PC)
 - **TXN-06.15** (screen) In an edit, a part amount typed in this dialog keeps its exact digits when the layout swaps (a phone turning across `md`); a part not typed here stays shown rounded.
   Example: a saved 33.333334 € part, typed over as 33.333, still shows 33.333 after the swap; its saved sibling shows 66.67 €.
   Source: MTKR-207; design §12 (Limits found).
+- **TXN-06.16** (data) [known defect] A transfer's split may hold one part with no category, shown as "No category": splitting a transfer that has none makes it the first part, clearing a part's category makes it that part (a second part cleared is added to it), and a split left with no part, or with that part alone, saves with no category. On an expense or an income a part with no category refuses Save with "Pick a category to save".
+  Example: an imported ATM withdrawal stored as no category 100.00 € → 100.00 € and Bank fees 2.00 € → 0.00 € opens as a split of "No category" 100.00 € and Bank fees 2.00 €, and saves unchanged; switched to Expense, Save says "Pick a category to save".
+  Source: MTKR-291 call 2 A (Pavel, 2026-12-15: the moved amount is "a part with no category" beside the fee part); category-optional-design §3, §9.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 
 ## TXN-07 Pick or create a merchant, category, place, journey or #tag
 The user names who was paid, what kind of spending it was and what else it belongs to, by picking or typing, and a name that does not exist yet can be made on the spot.
@@ -418,7 +430,7 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.1** (data) Save is never disabled: pressing it, Enter or Ctrl/⌘ + Enter with something missing writes nothing, moves the focus to the field, selects its text, marks it with the reason under it and repeats the reason in a line above Save; before the first press nothing is marked, and after it the line follows what is still missing and goes when nothing is.
   Example: a new expense with the amount typed and no category: Save focuses the category and says "Pick a category to save" under it and above Save. Before any press the line is absent.
   Source: design "Rulings on UX round 1" (Saving blocked: overrides UX13 and §8's disabled button); §12 (Saving and refusing).
-- **TXN-11.2** (data) Save refuses: no account on a side the kind needs; the same account on both sides of a transfer; a missing amount (both are needed when the currencies differ); no category; parts that do not add up to both totals; text that does not parse.
+- **TXN-11.2** (data) Save refuses: no account on a side the kind needs; the same account on both sides of a transfer; a missing amount (both are needed when the currencies differ); no category on an expense or an income (a transfer may have none, TXN-03.18); parts that do not add up to both totals; text that does not parse.
   Example: a transfer from Wallet to Wallet, an expense with no amount, or an expense in GEL on a EUR card with no account amount are each refused with the reason at the field.
   Source: design §8; TXN-04, TXN-06.
 - **TXN-11.3** (screen) The reasons for text that does not parse show as soon as the text is committed; the reasons for missing fields wait for the first press of Save.
@@ -591,6 +603,9 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 
 ## Gaps and conflicts
 
+- TXN-03.18 [known defect] A transfer saved with no category: MTKR-291, not built yet (T1).
+- TXN-03.19 [known defect] A kind switch from a transfer with no category, or a deleted one: MTKR-291, not built yet (T1).
+- TXN-06.16 [known defect] The "No category" part of a transfer's split: MTKR-291, not built yet (T1).
 
 ## Boundary notes
 

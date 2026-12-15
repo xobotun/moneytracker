@@ -55,9 +55,10 @@ Where: the Transactions page, full rows (phone and PC)
 - **TXLIST-02.4** (screen) The time shown is the time of day at the place, in the device's time format. On the phone it starts line 2; on the PC it has its own column left of the badge. When the place's zone differs from the device's, hover or focus names the zone.
   Example: a coffee at 17:10 Tbilisi time viewed on a Berlin device shows 17:10 and, on hover, the zone Asia/Tbilisi; on the phone the line reads "17:10 · flat white · Kaspi KZT". Which zone and day a moment has is TZ's.
   Source: transactions-list-design §4 (Time, "my call"), §14 (CP 4); the CP 4 placement overrides design §4 "Time under the icon".
-- **TXLIST-02.5** (screen) Line 3 shows the categories as chips (a split shows the largest part's category plus "+N" for the others), then the journey, then the plain tags, as tag chips; a nested tag leads with its leaf: the parent path lighter on the PC, the leaf alone on the phone, the full path on hover and for screen readers.
-  Example: a split Groceries 18.00 €, Household 4.00 €, Pharmacy 2.00 € shows "Groceries +2"; the nested category Food › Groceries reads "Groceries" on the phone and "Food › Groceries" with the parent lighter on the PC.
-  Source: transactions-list-design §4 (Line 3), §14 (CP 4: "Category chips lead with the leaf").
+- **TXLIST-02.5** (screen) [known defect] Line 3 shows the categories as chips (a split shows the category of its largest part that has one, plus "+N" for the other parts that have one; a part with no category, which only a transfer has, shows no chip), then the journey, then the plain tags, as tag chips; a nested tag leads with its leaf: the parent path lighter on the PC, the leaf alone on the phone, the full path on hover and for screen readers.
+  Example: a split Groceries 18.00 €, Household 4.00 €, Pharmacy 2.00 € shows "Groceries +2"; the nested category Food › Groceries reads "Groceries" on the phone and "Food › Groceries" with the parent lighter on the PC. An ATM withdrawal of no category 100.00 € and Bank fees 2.00 € shows "Bank fees"; a transfer with no category shows no category chip.
+  Source: transactions-list-design §4 (Line 3), §14 (CP 4: "Category chips lead with the leaf"); MTKR-291 (a part with no category, category-optional-design §9).
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 - **TXLIST-02.6** (screen) The automatic note an import wrote (`description__auto`) is not shown in a row; the search finds the bank's own text in it (TXLIST-10.1).
   Example: a row an import created with an automatic summary shows only its own description on line 2; searching a word of the bank's text in the summary finds the row.
   Source: import-design §6.4 (`description__auto` is written "for the dialog's Auto note and for search"); import-engine-plan Task 18 (`descriptions()` returns the summary's `text`, "so search finds the bank's text"; spec "search finds the bank's text of an imported row"); transactions-list-design §4 (Line 2: "neither shown nor searched in this slice"). Overrides the "not searched" half of transactions-list-design §4 (a first-slice call, written before the import).
@@ -378,7 +379,7 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-13.3** (screen) In a statement the Balance column shows the amount typed, in plain text; in the all-accounts list line 2 says "set to <amount>".
   Example: Wallet's statement row shows 123.79 € in the Balance column; the all-accounts list shows "set to 123.79 €" on line 2.
   Source: balance-corrections-design §4 (The row).
-- **TXLIST-13.4** (screen) A correction never shows under a category or tag filter, since it carries none; under a search it shows only when its note matches; an account filter shows the corrections of the accounts picked.
+- **TXLIST-13.4** (screen) A correction with no category never shows under a category or tag filter (one with a category: TXLIST-13.10); under a search it shows only when its note matches; an account filter shows the corrections of the accounts picked.
   Example: with the category Groceries picked the correction is hidden; searching "counted" shows it when its note reads "counted the wallet"; picking Wallet shows Wallet's corrections only.
   Source: balance-corrections-design §4, "Calls made" (The Transactions list); TASKS Done "Balance corrections" (Transactions list). See also ACCT-07.11.
 - **TXLIST-13.5** (calc) A day header's "spent" and "earned" never count a correction; a statement's "out" and "in" count only transactions, while "end" includes it.
@@ -396,6 +397,10 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-13.9** (screen) A correction dated after today is read with the future days (counted in the Future bar's N when the span read includes it) and its row is not faded; this was read from the code and not traced to the end.
   Example: A correction dated 12 Dec seen on 9 Dec is read with the future days and its row is drawn in full.
   Source: balance-corrections-design §6 (A correction in the future: only the balances); transactions-list-design §3, §14 (CP 3). app (2026-12-10): `src/views/TransactionsView.vue:295-310,1090-1100`; `src/components/transactions/CorrectionRow.vue`.
+- **TXLIST-13.10** (screen) [known defect] A correction that carries a category (ACCT-07.14) shows it as a category chip in its row. It shows under a category filter that picks that category or one above it while no other tag kind is picked, and under a search that matches its note or its category's name. A filter on any other tag kind, and the import chip, still hide it.
+  Example: Wallet's correction in Cash differences shows with the category Cash differences picked, and with a search for "cash"; with Cash differences and the journey Lisbon picked it is hidden.
+  Source: MTKR-291 call 3 B (the calls page: "the Transactions list's category filter shows it"); category-optional-design §6.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T3).
 
 ## TXLIST-14 See what an import brought in
 After importing a bank statement the user looks at exactly the rows that import wrote or added to.
@@ -503,6 +508,8 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 ## Gaps and conflicts
 
+- TXLIST-02.5 [known defect] A split's chip skips a part with no category: MTKR-291, not built yet (T1).
+- TXLIST-13.10 [known defect] A correction's category in its row, the category filter and the search: MTKR-291, not built yet (T3).
 
 ## Boundary notes
 

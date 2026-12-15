@@ -43,6 +43,7 @@ Every kind except categories belongs to the whole transaction; only categories a
   - Example: Amazon, 140.00 € → Clothing: 60.00 €, Office: 80.00 €
 - **Reporting:** each transaction's amount is counted once across categories, so category reports always reconcile with actual spending and income. A category's total for a period shows only the expenses when there are only expenses, only the income when there is only income, and the net together with both parts when there are both.
   - Example: Clothing in July, two orders of 60.00 € and a refund of one of them → −60.00 € (+60.00 €, −120.00 €).
+- *Note, 2026-12-15 (MTKR-291):* the first bullet no longer holds for transfers. Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may." A transfer with no category stores one part with no category; an expense or an income still needs one on every part. Design: [2026-12-15-category-optional-design.md](2026-12-15-category-optional-design.md) §2.
 
 ### 2.3 Typed and derived values
 
@@ -101,6 +102,7 @@ In step 5, Groceries' 200 AMD cannot change (Gifts' 600 AMD and the 800 AMD tota
 - **Duplicates** (same kind, parent and name, for example Rewe created on two devices while offline) are highlighted on the Tags page. The users merge them by hand; the app does not offer it.
 - **Loops.** Moving a tag under one of its own descendants is refused. When sync creates a loop (the phone moves Groceries under Food while the laptop, offline, moves Food under Groceries), the later move is undone and the sync result says so.
 - **Deleting** is a soft delete, after a warning that says how many transactions use the tag. A deleted tag is no longer shown on its transactions or suggested, but the transactions keep the reference, so restoring the tag brings it back everywhere. A category in use is merged into another category instead (with a warning), since every transaction needs one. Children of a deleted tag move up one level.
+  - *Note, 2026-12-15 (MTKR-291):* only a category that an expense or an income uses must be merged. One that only transfers or balance corrections use is deleted like any tag, and they keep it, hidden ([2026-12-15-category-optional-design.md](2026-12-15-category-optional-design.md) §7).
 
 ### 2.6 Merchants and locations
 
@@ -129,6 +131,7 @@ In step 5, Groceries' 200 AMD cannot change (Gifts' 600 AMD and the 800 AMD tota
   | Account | Account | Transfer (for example, checking to savings, cash withdrawals)  |
 
 - Spending and income reports count only money that leaves to or arrives from the world. A transfer between the users' own accounts is neither, though it still has a category (for example, Savings).
+  - *Note, 2026-12-15 (MTKR-291):* a transfer's category is now optional; it normally has none (Pavel, 2026-12-14, quoted under §2.2). A fee inside a transfer keeps a part of its own in its fee category (call 2 A, [2026-12-15-category-optional-design.md](2026-12-15-category-optional-design.md) §4).
 
 ---
 
