@@ -4,10 +4,7 @@ import Button from 'primevue/button'
 import MoneyText from '@/components/MoneyText.vue'
 import { MUTED } from '@/components/transactions/rowShared'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
-import type { ShortId } from '@/db/shortId'
-import type { UUID } from '@/db/uuid'
 import { formatShortDate } from '@/format/date'
-import { partKeyOf } from '@/import/parts'
 import type { BalanceCheck, Review } from '@/import/types'
 import { addDays, todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
@@ -22,7 +19,7 @@ import ReviewDiscard from './ReviewDiscard.vue'
  * has no line: "Nothing to review in these files"), Add files (`addFiles`, also the list's own Add
  * files passed on: the page opens its file picker), Discard (outlined; its question, then
  * `discard`, then `discarded`; a phone has it behind the bar's ⋯) and the balances before Import
- * (`review.before`), one per balance group.
+ * (`review.before`), folded across the files: one line per day for the checks that continue the balance, and one per difference.
  */
 const props = defineProps<{ review: Review; files: readonly StagedFileView[] }>()
 const emit = defineEmits<{ addFiles: []; discarded: [] }>()
@@ -80,77 +77,100 @@ function minus(a: MoneyAmount, b: MoneyAmount): MoneyAmount | null {
   return moneyAmount(up(b) - up(a), scale, a.currency)
 }
 
-interface Balance {
-  key: string
+/** One account (or a pocket sum) of a continuing line, with the files that say it. */
+interface Entry {
   names: string
-  /** The difference the statement's first balance has from the app's; zero when it continues it. */
-  difference: MoneyAmount | null
-  /** The day whose balance the file continues: the day before its first line. */
-  day: string | null
-  /** The files whose lines are on these accounts, named. */
-  files: string[]
-  check: BalanceCheck
+  files: { short: string; full: string }[]
 }
-
 /**
- * Each account's first day in the review: the earliest day of a staged line on it, by the account
- * its part was answered with (the review line's own for a line decided line by line).
+ * A line of the balances before Import: every check that continues the balance of one day shares
+ * a line (`continues`); a difference, or a balance in two currencies, has a line of its own.
  */
-const firstDays = computed(() => {
-  const byPart = new Map<string, ShortId>()
-  for (const f of props.files)
-    for (const p of f.parts)
-      if (p.answer !== null && 'account_id' in p.answer)
-        byPart.set(`${f.id}|${p.key}`, p.answer.account_id)
-  const byRef = new Map<string, ShortId>()
-  for (const l of props.review.lines)
-    if (l.account_id !== null) for (const ref of l.refs) byRef.set(ref, l.account_id)
-  const out = new Map<ShortId, string>()
-  const filesOf = new Map<ShortId, Set<UUID>>()
-  for (const s of store.staged) {
-    const account = byPart.get(`${s.file_id}|${partKeyOf(s.line)}`) ?? byRef.get(s.ref)
-    if (account === undefined) continue
-    filesOf.set(account, (filesOf.get(account) ?? new Set()).add(s.file_id))
-    const day = dayOfLine(s.line)
-    if (day === null) continue
-    const was = out.get(account)
-    if (was === undefined || day < was) out.set(account, day)
-  }
-  return { days: out, files: filesOf }
-})
-
-/** The files holding staged lines of a balance group's accounts, as the file list names them. */
-function filesNamed(accountIds: readonly ShortId[]): string[] {
-  const ids = new Set<UUID>()
-  for (const a of accountIds) for (const id of firstDays.value.files.get(a) ?? []) ids.add(id)
-  const labels = fileLabels(props.files, filePeriods(store.staged))
-  return props.files.filter((f) => ids.has(f.id)).map((f) => labels.get(f.id)?.short ?? f.name)
-}
+type Balance =
+  | { kind: 'continues'; key: string; day: string; entries: Entry[]; accounts: number }
+  | {
+      kind: 'differs' | 'unknown'
+      key: string
+      names: string
+      files: { short: string; full: string }[]
+      /** The difference the statement's first balance has from the app's; null in two currencies. */
+      difference: MoneyAmount | null
+      check: BalanceCheck
+    }
 
 const balances = computed<Balance[]>(() => {
   const today = todayLocal()
-  return props.review.before.map((check) => {
+  const labels = fileLabels(props.files, filePeriods(store.staged))
+  const filesOf = (check: BalanceCheck) =>
+    check.files.flatMap((id) => {
+      const f = props.files.find((x) => x.id === id)
+      return f === undefined
+        ? []
+        : [{ short: labels.get(id)?.short ?? f.name, full: labels.get(id)?.full ?? f.name }]
+    })
+  const out: Balance[] = []
+  for (const check of props.review.before) {
     const names = check.account_ids
       .map((id) => accounts.byId.get(id)?.name ?? 'an account')
       .join(' + ')
-    let first: string | null = null
-    for (const id of check.account_ids) {
-      const day = firstDays.value.days.get(id) ?? null
-      if (day !== null && (first === null || day < first)) first = day
+    const files = filesOf(check)
+    const difference = minus(check.app, check.statement)
+    if (difference === null || difference.value !== 0) {
+      out.push({
+        kind: difference === null ? 'unknown' : 'differs',
+        key: `${check.product}|${check.account_ids.join('+')}|${check.files.join('+')}|${check.first_day}`,
+        names,
+        files,
+        difference,
+        check,
+      })
+      continue
     }
-    return {
-      key: check.account_ids.join('+'),
-      names,
-      difference: minus(check.app, check.statement),
-      day: first === null ? null : formatShortDate(addDays(first, -1), today),
-      files: filesNamed(check.account_ids),
-      check,
+    const day = formatShortDate(addDays(check.first_day, -1), today)
+    let line = out.find((b) => b.kind === 'continues' && b.day === day)
+    if (line === undefined || line.kind !== 'continues') {
+      line = { kind: 'continues', key: `continues|${day}`, day, entries: [], accounts: 0 }
+      out.push(line)
     }
-  })
+    // Two products on one account read as one entry, naming every file.
+    const entry = line.entries.find((e) => e.names === names)
+    if (entry === undefined) line.entries.push({ names, files: [...files] })
+    else
+      for (const f of files) if (!entry.files.some((x) => x.short === f.short)) entry.files.push(f)
+    line.accounts = new Set(line.entries.flatMap((e) => e.names.split(' + '))).size
+  }
+  return out
 })
-/** " account-statement.csv (CSV) continues": the files the balance group's lines came from, named. */
-const continuing = (files: readonly string[]) =>
-  ` ${files.length === 0 ? 'the statement' : files.join(', ')} ${files.length > 1 ? 'continue' : 'continues'}`
+/**
+ * The files of an account, as readable as the names allow: formats of one name read together
+ * ("Revolut EUR (CSV and PDF)"), a name that is the account's own is told by its formats alone
+ * ("CSV and PDF"), and files that are the account itself (its savings statement, `Deposit
+ * "Holiday"`) need no parentheses at all.
+ */
+function fileWords(names: string, files: Entry['files']): string {
+  const parts = names.split(' + ')
+  const own = (name: string) => parts.some((p) => name === p || name.endsWith(`"${p}"`))
+  if (files.every((f) => own(f.short))) return ''
+  const groups = new Map<string, string[]>()
+  for (const { short } of files) {
+    const m = /^(.+?) \(([^()]*)\)$/.exec(short)
+    const base = m === null ? short : m[1]!
+    groups.set(base, m === null ? [] : [...(groups.get(base) ?? []), m[2]!])
+  }
+  const join = (xs: string[]) =>
+    xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
+  return [...groups]
+    .map(([base, formats]) =>
+      formats.length === 0 ? base : own(base) ? join(formats) : `${base} (${join(formats)})`,
+    )
+    .join(', ')
+}
+/** " (CSV and PDF)" after an account, or nothing. */
+const entryText = (e: { names: string; files: Entry['files'] }) => {
+  const words = fileWords(e.names, e.files)
+  return words === '' ? '' : ` (${words})`
+}
+const fullNames = (files: Entry['files']) => files.map((f) => f.full).join(', ')
 const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.currency)
 </script>
 
@@ -203,18 +223,38 @@ const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.
       aria-label="Balances before Import"
     >
       <li v-for="b in balances" :key="b.key" data-balance-before>
-        <span class="font-medium">{{ b.names }}:</span>
-        <template v-if="b.difference !== null && b.difference.value === 0">
-          {{ continuing(b.files) }} your balance{{ b.day === null ? '' : ` of ${b.day}` }}
-        </template>
-        <template v-else-if="b.difference !== null">
-          differs by <MoneyText :amount="magnitude(b.difference)" /> (the statement starts from
-          <MoneyText :amount="b.check.statement" />, your balance is
-          <MoneyText :amount="b.check.app" />)
+        <template v-if="b.kind === 'continues'">
+          <template v-if="b.entries.length > 2">All {{ b.accounts }} accounts</template>
+          <template v-for="(e, i) in b.entries" v-else :key="e.names">
+            <template v-if="i > 0"> and </template>
+            <span :title="fullNames(e.files)"
+              ><span class="font-medium">{{ e.names }}</span
+              >{{ entryText(e) }}</span
+            >
+          </template>
+          {{ b.entries.length > 1 ? 'continue' : 'continues' }} your balance of {{ b.day
+          }}<template v-if="b.entries.length > 2"
+            >:
+            <template v-for="(e, i) in b.entries" :key="e.names"
+              ><template v-if="i > 0">, </template><span class="font-medium">{{ e.names }}</span
+              >{{ entryText(e) }}</template
+            ></template
+          >
         </template>
         <template v-else>
-          the statement starts from <MoneyText :amount="b.check.statement" />, your balance is
-          <MoneyText :amount="b.check.app" />
+          <span :title="fullNames(b.files)"
+            ><span class="font-medium">{{ b.names }}</span
+            >{{ entryText({ names: b.names, files: b.files }) }}</span
+          >:
+          <template v-if="b.difference !== null">
+            differs by <MoneyText :amount="magnitude(b.difference)" /> (the statement starts from
+            <MoneyText :amount="b.check.statement" />, your balance is
+            <MoneyText :amount="b.check.app" />)
+          </template>
+          <template v-else>
+            the statement starts from <MoneyText :amount="b.check.statement" />, your balance is
+            <MoneyText :amount="b.check.app" />
+          </template>
         </template>
       </li>
     </ul>

@@ -488,7 +488,15 @@ export type PromptKey =
 /** A balance compared before or after Import (§11.2). */
 export interface BalanceCheck {
   model: BalanceModel
+  /** The balance group's product ("Current", "Deposit", "Savings"): two products on one account are two balances. */
+  product: string
   account_ids: ShortId[]
+  /** The staged files whose check agrees (folded across files, MTKR-322), in the order they were staged. */
+  files: UUID[]
+  /** The day of the check's own first line: it continues the balance of the day before. */
+  first_day: string
+  /** The day of the check's own last line: the statement's balance is as of that day. */
+  last_day: string
   app: MoneyAmount
   statement: MoneyAmount
   waiting: string[] // refs of the lines still staged on these accounts

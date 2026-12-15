@@ -161,6 +161,43 @@ export function checkInstants(
   return [...out.values()]
 }
 
+const sameMoney = (a: MoneyAmount, b: MoneyAmount) =>
+  a.currency === b.currency && a.value * 10 ** b.scale === b.value * 10 ** a.scale
+
+/**
+ * Folds the checks of different files into one (MTKR-322): the same product's group over the same
+ * accounts, from the same day, with the same two balances, is one check naming every file whose
+ * check agrees, so a CSV and its PDF show once. Two files of one account that disagree stay two
+ * checks, each naming its own file, and so do two products that share an account (Savings and a
+ * pocket) and two people's statements (answered with their own accounts).
+ */
+export function foldChecks(checks: readonly BalanceCheck[]): BalanceCheck[] {
+  const out: BalanceCheck[] = []
+  for (const c of checks) {
+    const same = out.find(
+      (o) =>
+        o.model === c.model &&
+        o.product === c.product &&
+        o.first_day === c.first_day &&
+        o.account_ids.length === c.account_ids.length &&
+        o.account_ids.every((a) => c.account_ids.includes(a)) &&
+        sameMoney(o.app, c.app) &&
+        sameMoney(o.statement, c.statement),
+    )
+    if (!same) {
+      out.push({ ...c })
+      continue
+    }
+    same.files = [...new Set([...same.files, ...c.files])]
+    same.waiting = [...new Set([...same.waiting, ...c.waiting])]
+    same.unmatched_rows = [...new Set([...same.unmatched_rows, ...c.unmatched_rows])]
+    const seen = new Set(same.ignored.map((i) => i.id))
+    same.ignored = [...same.ignored, ...c.ignored.filter((i) => !seen.has(i.id))]
+    same.probable_opening ??= c.probable_opening
+  }
+  return out
+}
+
 function before(s: ReviewSnapshot, keys: ReviewKeys): BalanceCheck[] {
   const out: BalanceCheck[] = []
   for (const g of checkGroups(s, keys)) {
@@ -174,7 +211,11 @@ function before(s: ReviewSnapshot, keys: ReviewKeys): BalanceCheck[] {
     if (!statement || !app) continue
     out.push({
       model: g.group.model,
+      product: g.group.product,
       account_ids: g.accounts,
+      files: [g.file.id],
+      first_day: lineDay(first),
+      last_day: lineDay(g.lines[g.lines.length - 1]!),
       app,
       statement,
       waiting: [],
@@ -183,7 +224,7 @@ function before(s: ReviewSnapshot, keys: ReviewKeys): BalanceCheck[] {
       probable_opening: null,
     })
   }
-  return out
+  return foldChecks(out)
 }
 
 /**
@@ -299,7 +340,11 @@ export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
     }
     out.push({
       model: g.group.model,
+      product: g.group.product,
       account_ids: g.accounts,
+      files: [g.file.id],
+      first_day: firstDay,
+      last_day: lastDay,
       app,
       statement,
       waiting,
@@ -308,7 +353,7 @@ export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
       probable_opening,
     })
   }
-  return out
+  return foldChecks(out)
 }
 
 /** For review.ts: the checks before Import over keys already worked out. */
