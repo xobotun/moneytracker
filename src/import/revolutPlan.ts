@@ -107,7 +107,8 @@ function eachOnce(parts: readonly CategoryPart[]): CategoryPart[] {
 function momentOf(unit: PlanUnit, ctx: PlanContext) {
   const first = unit.kind === 'single' ? unit.line : unit.out
   if (unit.timed || first.started !== null) return momentAt(unit.at, ctx.zone)
-  const day = first.date ?? first.completed?.slice(0, 10) ?? wallOf(momentAt(unit.at, ctx.zone)).day
+  const day =
+    first.date ?? first.completed?.slice(0, 10) ?? wallOf(momentAt(unit.at, ctx.zone)).day
   return momentFromWallSeconds(day, '12:00:00', ctx.zone)
 }
 
@@ -349,6 +350,7 @@ export function planTransaction(
     description__user: null,
     description__auto: autoSummary(line),
   }
-  if (waiting.length === 0 && missing.length === 0) return { input, missing: [], waiting: [], fees }
+  if (waiting.length === 0 && missing.length === 0)
+    return { input, missing: [], waiting: [], fees }
   return { input, missing, waiting, fees }
 }

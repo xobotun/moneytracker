@@ -104,6 +104,7 @@ import {
   type Candidate,
   type CreateFees,
   type Decision,
+  type FeePart,
   type FeeSlot,
   type Guess,
   type GuessSource,
@@ -231,8 +232,7 @@ export const REOPEN_WORDS: Readonly<Record<'fee_part' | 'fee_fit', string>> = {
 /** What the dialog says under the amount of a line opened again for its fee part (MTKR-312). */
 export const REOPENED_HINT: Readonly<Record<'fee_part' | 'fee_fit', string>> = {
   fee_part: 'Kept before its fee part was shown: check its parts, then keep it again.',
-  fee_fit:
-    'Its fee part does not fit the amounts typed: make the parts add up, then keep it again.',
+  fee_fit: 'Its fee part does not fit the amounts typed: make the parts add up, then keep it again.',
 }
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
@@ -846,13 +846,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         }
       const rest = (side: 'from' | 'to'): MoneyAmount => {
         const total = side === 'from' ? input.amount__from : input.amount__to
-        return minus(
-          total,
-          sumMoney(
-            planned.fees.map((p) => p[side]),
-            total.currency,
-          ),
-        )
+        return minus(total, sumMoney(planned.fees.map((p) => p[side]), total.currency))
       }
       const main: CategoryPart = {
         category_id: null,
@@ -940,12 +934,16 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const f = choice.edit.follows
       const now = guess.category?.source.kind === 'staged_choice' ? guess.category.value : null
       const follow = (id: ShortId): ShortId | null => {
-        if (f?.category !== undefined && id === f.category)
-          return now === null ? null : resolve(now)
+        if (f?.category !== undefined && id === f.category) return now === null ? null : resolve(now)
         if (f?.merchant !== undefined && id === f.merchant) return null
         return resolve(id)
       }
-      const kept = applyEdit(planned.input, choice.edit.input, f === undefined ? resolve : follow)
+      const kept = applyEdit(
+        planned.input,
+        choice.edit.input,
+        f === undefined ? resolve : follow,
+        planned.fees,
+      )
       input = kept.input
       const fees = feesOfEdit(choice.edit, kept, planned)
       if (fees.reopen !== null) {
@@ -1448,7 +1446,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             why:
               (off
                 ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
-                : `Seen before; the bank changed its ${what}.`) + lackingWords(missing),
+                : `Seen before; the bank changed its ${what}.`) +
+              lackingWords(missing),
             default_text:
               missing.length > 0
                 ? null
@@ -1753,7 +1752,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             ? `Completed now at ${money(accountSide(line))}; you moved or changed the fee part, so your row stays as you have it.`
             : edited
               ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
-              : `Completes your pending row of ${dayText(rowDay(t))}.`) + lackingWords(missing),
+              : `Completes your pending row of ${dayText(rowDay(t))}.`) +
+          lackingWords(missing),
         default_text: lacking
           ? null
           : feeMoved
@@ -2618,12 +2618,15 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       continue
     }
     // Its category: the memory's for either line (a rule, the lines of its text before, MATCH-08.5),
-    // else none: a move between Pavel's own accounts needs none, and nothing is asked (MTKR-291).
+    // the out line's first, else none: a move between Pavel's own accounts needs none, and nothing
+    // is asked (MTKR-291). A rule on the in line beats the out line's earlier moves voting for none.
     let guess = guessOf(out)
-    if (guess.category === null) {
-      const other = guessOf(into).category
-      if (other !== null) guess = { ...guess, category: other }
-    }
+    const other = guessOf(into).category
+    if (
+      other !== null &&
+      (guess.category === null || (guess.category.value === null && other.source.kind === 'rule'))
+    )
+      guess = { ...guess, category: other }
     const from = keyOf(out).account_id
     const to = keyOf(into).account_id
     const day = dayOfLine(out)
@@ -3091,7 +3094,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           reason: match.reason,
           missing: made.missing,
           locked: blocked && !made.missing.includes('rate'),
-          why: why + note,
+          // A transaction of its own that lacks a category goes in only once given one (STAGE-08.19).
+          why: why + (made.missing.includes('category') ? ' No category yet.' : '') + note,
           default_text:
             made.missing.length === 0
               ? defaultText
@@ -3390,12 +3394,14 @@ function sumLine(lines: readonly ParsedLine[]): ParsedLine {
  * fee part's stand-in (`FEE_STAND_IN`) waits on its question (MTKR-312). A typed far amount of a
  * transfer between currencies spreads over the parts that receive, by their paying sides: a fee
  * part keeps 0 on its receiving side (MATCH-07.10). With none receiving yet (no rate for the day),
- * the moved part, the one with no category, takes it all; with none such, every part shares it.
+ * it spreads over the parts that are not one of the plan's fee parts (`fees`: the paying side of
+ * one, 0 on the receiving side); with none such, over every part.
  */
 function applyEdit(
   planned: TransactionCreateInput | null,
   e: TransactionCreateInput,
   resolve: (id: ShortId) => ShortId | null,
+  fees: readonly FeePart[] = [],
 ): { input: TransactionCreateInput; waiting: WaitingPart[] } {
   let parts = e.categories.map((c) => ({
     ...c,
@@ -3432,10 +3438,12 @@ function applyEdit(
     )
   ) {
     const receives = (c: CategoryPart) => c.amount__to.value !== 0
+    const moved = (c: CategoryPart) =>
+      !fees.some((f) => f.to.value === 0 && sameMoney(c.amount__from, f.from))
     const takes: (c: CategoryPart) => boolean = parts.some(receives)
       ? receives
-      : parts.some((c) => c.category_id === null)
-        ? (c) => c.category_id === null
+      : parts.some(moved)
+        ? moved
         : () => true
     const spread = inProportion(
       parts.filter(takes).map((c) => c.amount__from),
@@ -3470,8 +3478,8 @@ function applyEdit(
         : keepsInstant
           ? planned.transaction_at_source
           : e.transaction_at_source === 'date'
-            ? 'date'
-            : 'typed',
+          ? 'date'
+          : 'typed',
     },
     waiting,
   }

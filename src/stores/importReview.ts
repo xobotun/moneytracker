@@ -1804,12 +1804,7 @@ export const useImportStore = defineStore('import', () => {
     if (k === null || line === undefined) return null
     return {
       ref,
-      like: {
-        amount: accountSide(line),
-        account_id: k.account_id,
-        source: line.source,
-        kind: line.kind,
-      },
+      like: { amount: accountSide(line), account_id: k.account_id, source: line.source, kind: line.kind },
       at: k.line_at.getTime(),
     }
   }
@@ -1851,12 +1846,7 @@ export const useImportStore = defineStore('import', () => {
           : t.amount__to
       return {
         ref: `~${id}`,
-        like: {
-          amount: leg,
-          account_id: e.line.account_id,
-          source: e.line.source,
-          kind: e.line.kind,
-        },
+        like: { amount: leg, account_id: e.line.account_id, source: e.line.source, kind: e.line.kind },
         at: e.line.line_at_utc.getTime(),
       }
     }
@@ -2414,8 +2404,7 @@ export const useImportStore = defineStore('import', () => {
       const id = (f.slot === 'fee' ? a.fee : a.tax) ?? FEE_STAND_IN[f.slot]
       const i = parts.findIndex((c) => c.category_id === id)
       const same = parts[i]
-      if (same === undefined)
-        parts.push({ category_id: id, amount__from: f.from, amount__to: f.to })
+      if (same === undefined) parts.push({ category_id: id, amount__from: f.from, amount__to: f.to })
       else
         parts[i] = {
           category_id: id,
@@ -2495,9 +2484,7 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /** What `draftInputOf` gives, with the fee slots it shows as parts of their own (`feeSlotsOf`). */
-  function dialogInputOf(
-    ref: string,
-  ): { input: TransactionCreateInput; feeSlots: FeeSlot[] } | null {
+  function dialogInputOf(ref: string): { input: TransactionCreateInput; feeSlots: FeeSlot[] } | null {
     const s = snapshot.value
     const l = lineOfRef.get(ref)
     if (s === null || l === undefined) return null

@@ -783,10 +783,7 @@ export function useTransactionDialog(
     // A stand-in is no category: never a new merchant's default either.
     const newTags = made.newTags.map((t) =>
       t.input.details && slotOf.has(t.input.details.default_category_id ?? '')
-        ? {
-            ...t,
-            input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
-          }
+        ? { ...t, input: { ...t.input, details: { ...t.input.details, default_category_id: null } } }
         : t,
     )
     return {

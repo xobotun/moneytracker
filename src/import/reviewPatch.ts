@@ -665,7 +665,8 @@ export function editedSince(
   }
   if (written.fee_part) {
     const id = resolve(written.fee_part.category_id)
-    const now = t.categories.find((c) => c.category_id === id)
+    // A fee category deleted since resolves to none: never the moved part with no category (MTKR-291).
+    const now = id === null ? undefined : t.categories.find((c) => c.category_id === id)
     if (
       !now ||
       !sameMoney(now.amount__from, written.fee_part.amount__from) ||

@@ -23,11 +23,7 @@ function edit(total: number, parts: [ShortId | null, number][]): TransactionCrea
     transaction_at_source: 'bank',
     date_override: null,
     tags: [],
-    categories: parts.map(([id, c]) => ({
-      category_id: id,
-      amount__from: eur(c),
-      amount__to: eur(c),
-    })),
+    categories: parts.map(([id, c]) => ({ category_id: id, amount__from: eur(c), amount__to: eur(c) })),
     location_lat: null,
     location_lon: null,
     location_id: null,
