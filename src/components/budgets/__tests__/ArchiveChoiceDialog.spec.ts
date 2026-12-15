@@ -16,7 +16,10 @@ afterEach(() => teardownHarness(h))
 
 function open(id: ShortId, mode: 'archive' | 'unarchive') {
   const budget = h.store.budgets.find((b) => b.id === id)!
-  return h.mount(ArchiveChoiceDialog, { props: { visible: true, budget, mode } })
+  // The dialog reads no route. The default start, '/budgets', would load the whole Budgets page
+  // (lazy chunks and all) inside the first test, and under load that alone took over 5 s; an
+  // address no page owns starts on the small not-found page.
+  return h.mount(ArchiveChoiceDialog, { props: { visible: true, budget, mode }, path: '/no-page' })
 }
 
 const choice = (value: string) => input(`archive-choice-${value}`)

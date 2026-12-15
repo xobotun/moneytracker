@@ -49,5 +49,5 @@ describe('gate.sh GATE_ONLY', () => {
     const again = gate('test-zones-changed', join(root, 'scripts', 'gate.sh'))
     expect(again.status).toBe(0)
     expect(again.stdout).toMatch(/^ +test-zones-changed +skipped +\d+s +exit 0 +test-zones: skipped \(/m)
-  })
+  }, 60_000) // three gate.sh runs, each a bash with Node steps: 13 s seen on a machine loaded by other agents
 })

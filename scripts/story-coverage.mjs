@@ -113,8 +113,12 @@ export function formatCoverage(c) {
   return lines.join('\n')
 }
 
-/** @param {string[]} argv */
-function main(argv) {
+/**
+ * The command line, run in the process: the tests call it instead of starting a Node process each.
+ * @param {string[]} argv
+ * @returns {number} the exit code
+ */
+export function main(argv) {
   let root = resolve(fileURLToPath(new URL('..', import.meta.url)))
   /** @type {string | undefined} */
   let area
