@@ -142,6 +142,30 @@ export function addPart(d: TransactionDraft, categoryId: ShortId): TransactionDr
 }
 
 /**
+ * Gives the part `key` the category `categoryId`, its amounts kept (TXN-06.17): the "No category"
+ * part (a transfer's, or the one an expense or an income still lacks a category for), or a part
+ * held under a stand-in (`PartStandIn`), which then waits on nothing. Its key becomes the
+ * category's, as every part's is. Nothing when another part already has that category (the
+ * part's picker does not offer it). The last amount edit can no longer be undone: its part's key
+ * is gone.
+ */
+export function setPartCategory(
+  d: TransactionDraft,
+  key: string,
+  categoryId: ShortId,
+): TransactionDraft {
+  const part = d.parts.find((p) => p.key === key)
+  if (!d.split || part === undefined || d.parts.some((p) => p.categoryId === categoryId)) return d
+  const picked: DraftPart = { ...part, key: categoryId, categoryId }
+  return {
+    ...d,
+    lastEdit: null,
+    undo: null,
+    parts: d.parts.map((p) => (p === part ? picked : p)),
+  }
+}
+
+/**
  * Clears the category of the part `key` on a transfer: it becomes the "No category" part, or, when
  * the split has one already, is added to it, side by side (a transfer holds one at most,
  * TXN-06.16). A side typed on both adds up; in a new draft a side derived on either stays derived

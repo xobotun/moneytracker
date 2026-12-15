@@ -25,6 +25,7 @@ import {
   NO_CATEGORY_KEY,
   NO_CATEGORY_NAME,
   removePart,
+  setPartCategory,
   typePartAmount,
   undoLastEdit,
   type GapFix,
@@ -38,9 +39,12 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
 
 /**
  * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
- * the draft is split: "Split into 2 categories", a row per part — its category's icon and name
- * (a part held under a stand-in, `PartStandIn`, is named by it and drawn as no answer; a transfer's
- * part with no category is "No category", in normal text: there it is the value chosen), its amount (both sides when the second amount shows: two currencies, or a fee), faint while
+ * the draft is split: "Split into 2 categories", a row per part — its category's icon and name;
+ * a part with no category of its own has a category picker where its name is, the name as its
+ * placeholder in the text's colour, and a category picked there becomes the part's (TXN-06.17):
+ * the "No category" part (a transfer's, where it is the value chosen, or one an expense or an
+ * income still lacks a category for), and a part held under a stand-in, `PartStandIn`, named by
+ * it and drawn as no answer (faint, its question as its title) — its amount (both sides when the second amount shows: two currencies, or a fee), faint while
  * derived, on a transfer a "No category" Button for a part with one (TXN-06.16), and Remove — then "Add a category" (a category picker, Create included, which takes the category's input
  * id), the totals row (the transaction's own amounts), and one box with every split note, one
  * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
@@ -58,7 +62,8 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
  * Edits go up as draft changes (`change`); each amount reports text not committed with its input
  * id (`pending`), the dialog keeps text that does not parse (`AmountInput`), and `commit()`
  * commits them all. Removing a part keeps
- * the focus in the form: the next part's Remove, else the Split Button once the split ends; on
+ * the focus in the form: the next part's Remove, else the Split Button once the split ends; a
+ * category picked for a part leaves it on that part's Remove; on
  * the PC a fix or Undo that takes its Button away leaves the focus on the amount it changed.
  */
 const props = defineProps<{
@@ -103,9 +108,15 @@ const rows = computed(() =>
     // On a transfer a part's category can be cleared: it becomes (or joins) the "No category" part.
     clearable:
       props.draft.kind === 'transfer' && part.categoryId !== null && !standsIn(part.categoryId),
+    // A part with no category of its own takes one from a picker where its name is (TXN-06.17).
+    picks: part.categoryId === null || standsIn(part.categoryId),
   })),
 )
 type Row = (typeof rows.value)[number]
+/** The categories the split holds: neither Add a category nor a part's picker offers them. */
+const inSplit = computed(() =>
+  rows.value.flatMap((row) => (row.categoryId === null ? [] : [row.categoryId])),
+)
 
 const heading = computed(() =>
   rows.value.length > 1 ? `Split into ${rows.value.length} categories` : 'Split into categories',
@@ -211,6 +222,43 @@ function create(name: string): void {
     return addPart(made.draft, made.id)
   })
   void clearAdd()
+}
+
+/**
+ * The picker of a part with no category of its own (TXN-06.17): the "No category" part, or one
+ * held under a stand-in. Its placeholder is the part's name; its accessible name names the part.
+ */
+const pickId = (key: string) => `${partInputId(key)}-category`
+const pickLabel = (row: Row) => `Category for ${row.name}`
+/**
+ * The part's name, its picker's placeholder, reads in the text's colour, as the name did before it
+ * had a picker: a transfer's "No category" is the value chosen. The theme draws placeholders muted.
+ */
+const NAME_PLACEHOLDER = 'placeholder:text-(--p-inputtext-color)!'
+
+/**
+ * A category picked or created in a part's picker becomes that part's, its amounts kept
+ * (`setPartCategory`): the part then shows its name, and the focus goes to its Remove, at the
+ * same place in the split.
+ */
+async function pickFor(key: string, id: ShortId | null | ShortId[]): Promise<void> {
+  if (id === null || Array.isArray(id)) return
+  await afterPick(key, (d) => setPartCategory(d, key, id))
+}
+
+function createFor(key: string, name: string): Promise<void> {
+  return afterPick(key, (d) => {
+    const made = createTag(d, 'category', name)
+    return setPartCategory(made.draft, key, made.id)
+  })
+}
+
+async function afterPick(key: string, edit: (d: TransactionDraft) => TransactionDraft) {
+  const at = rows.value.findIndex((row) => row.key === key)
+  emit('change', edit)
+  await nextTick()
+  const now = rows.value[at]
+  if (now !== undefined) document.getElementById(removeId(now.key))?.focus()
 }
 
 /**
@@ -335,19 +383,36 @@ const MESSAGE_PT = {
             :fallback="row.look.fallback"
           />
         </span>
+        <!-- A part with no category of its own: a category picker where its name is, the name as its placeholder. -->
+        <div
+          v-if="row.picks"
+          :class="['min-w-0', stacked && NAME_SPAN, row.waits !== null && DERIVED_CLASS]"
+          :data-part-waits="row.waits === null ? undefined : row.key"
+          :title="row.waits !== null ? `${row.name}. ${row.waits}` : row.name"
+        >
+          <TagPicker
+            kind="category"
+            :for-kind="draft.kind"
+            :model-value="null"
+            :pending="draft.newTags"
+            :exclude="inSplit"
+            :input-id="pickId(row.key)"
+            :aria-label="pickLabel(row)"
+            :input-class="NAME_PLACEHOLDER"
+            :placeholder="row.name"
+            @update:model-value="pickFor(row.key, $event)"
+            @create="createFor(row.key, $event)"
+          />
+        </div>
         <span
+          v-else
           :class="[
             'truncate pt-2',
             stacked && NAME_SPAN,
-            (guessed?.categoryId === row.categoryId || row.waits !== null) && DERIVED_CLASS,
+            guessed?.categoryId === row.categoryId && DERIVED_CLASS,
           ]"
-          :data-part-waits="row.waits === null ? undefined : row.key"
           :title="
-            guessed?.categoryId === row.categoryId
-              ? `${row.name}, ${guessed.source}`
-              : row.waits !== null
-                ? `${row.name}. ${row.waits}`
-                : row.name
+            guessed?.categoryId === row.categoryId ? `${row.name}, ${guessed.source}` : row.name
           "
           >{{ row.name }}</span
         >
@@ -387,7 +452,7 @@ const MESSAGE_PT = {
           :for-kind="draft.kind"
           :model-value="null"
           :pending="draft.newTags"
-          :exclude="rows.flatMap((row) => (row.categoryId === null ? [] : [row.categoryId]))"
+          :exclude="inSplit"
           :input-id="INPUT_IDS.category"
           :describedby="reasonId(INPUT_IDS.category)"
           :invalid="marked(INPUT_IDS.category)"
