@@ -248,7 +248,7 @@ export function rowChips(
   byId: ReadonlyMap<ShortId, Tag>,
 ): RowChip[] {
   const result: RowChip[] = []
-  const summary = categorySummary(t, focus)
+  const summary = categorySummary(t, focus, byId)
   const category = summary === null ? undefined : liveTag(summary.categoryId, byId)
   if (summary && category) {
     result.push({ ...chipOf(category, 'category', byId), part: summary.part, extra: summary.extra })

@@ -163,7 +163,7 @@ const phoneParts = computed(() => {
   const t = props.transaction
   const byId = ctx.value.tagsById
   const lead = compactText({ ...t, categories: [], tags: [] }, null, ctx.value)
-  const summary = categorySummary(t, null)
+  const summary = categorySummary(t, null, byId)
   const name = summary === null ? undefined : liveTag(summary.categoryId, byId)?.name
   const category =
     summary === null || name === undefined
