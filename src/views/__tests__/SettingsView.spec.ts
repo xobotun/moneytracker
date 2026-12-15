@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
@@ -51,9 +51,7 @@ vi.mock('@/db/init', () => ({
 describe('SettingsView', () => {
   let wrapper: VueWrapper | null = null
 
-  beforeEach(async () => {
-    // PrimeVue's Select watches the orientation; jsdom has no matchMedia. Stubbed for each test
-    // and unstubbed after it, so no test's stub (BroadcastChannel, fetch) reaches another.
+  function stubMatchMedia() {
     vi.stubGlobal(
       'matchMedia',
       (query: string) =>
@@ -64,6 +62,20 @@ describe('SettingsView', () => {
           removeEventListener: () => {},
         }) as unknown as MediaQueryList,
     )
+  }
+
+  beforeAll(() => {
+    // PrimeVue's Select watches the orientation; jsdom has no matchMedia.
+    stubMatchMedia()
+  })
+
+  afterAll(() => {
+    vi.unstubAllGlobals()
+  })
+
+  beforeEach(async () => {
+    // Each test's stubs (BroadcastChannel, fetch) are removed after it, matchMedia with them.
+    stubMatchMedia()
     localStorage.clear()
     setActivePinia(createPinia())
     db = await newMigratedDb()
@@ -616,7 +628,12 @@ describe('SettingsView', () => {
       expect(wrapper.text()).toContain('phone-of-another-tab')
       expect(wrapper.text()).toContain('upload refused by the remote')
     } finally {
-      vi.unstubAllGlobals()
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        matches: false,
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
     }
   })
 
