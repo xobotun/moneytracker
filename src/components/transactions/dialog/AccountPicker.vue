@@ -14,7 +14,7 @@ import { useAccountsStore } from '@/stores/accounts'
  * marks the value as derived: faint, the source said after it ("· last used", unless `hideSource`) and as its title.
  * `variant`: a field (the PC's labelled row) or a line of text (the phone's "from Revolut EUR";
  * `prefix`, which an empty line asks with: "To which account?"). `ranked`: accounts to offer first,
- * in a "Most likely" group, each with its reasons under it (the Import page's account question);
+ * first, with no heading, each with its reasons under it (the Import page's account question);
  * `only`: offers just the accounts it accepts (an archived one the row holds stays).
  * `canAdd`: an empty list offers a Button "Add an account" (`add`), so a new user is not left at
  * "No available options" (TXN-03.14).
@@ -68,7 +68,7 @@ const groups = computed(() => {
       : []
   })
   const list = [
-    ...(likely.length > 0 ? [{ label: 'Most likely', items: likely }] : []),
+    ...(likely.length > 0 ? [{ label: '', items: likely }] : []),
     ...sections.map((s) => ({
       label: s.grouping?.name ?? (grouped || likely.length > 0 ? 'Other accounts' : 'Accounts'),
       items: s.accounts.map((a) => option(a)),
@@ -156,9 +156,21 @@ const LINE_PT = {
 /** `label` is the Select's focusable element, where the description belongs. */
 const passThrough = computed(() => {
   const describe = { 'aria-describedby': props.describedby }
-  return props.variant === 'line'
-    ? { ...LINE_PT, label: { ...LINE_PT.label, ...describe } }
-    : { label: describe }
+  const base =
+    props.variant === 'line'
+      ? { ...LINE_PT, label: { ...LINE_PT.label, ...describe } }
+      : { label: describe }
+  return {
+    ...base,
+    // The suggested accounts form a group with an empty label: its header row is hidden, so
+    // nothing hangs above them whichever account is picked (STMT-03.21).
+    optionGroup: { class: 'has-[>span:empty]:hidden' },
+    // PrimeVue names an option by its label alone; a suggestion's reasons are part of its name.
+    option: ({ context }: { context: { option: { label: string; reasons?: string } } }) =>
+      context.option.reasons
+        ? { 'aria-label': `${context.option.label}, ${context.option.reasons}` }
+        : {},
+  }
 })
 </script>
 

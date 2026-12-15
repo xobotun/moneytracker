@@ -114,8 +114,10 @@ describe('PartQuestions', () => {
     const options = [...document.querySelectorAll('.p-select-overlay [role=option]')].map((o) =>
       o.textContent!.trim(),
     )
-    // The group's label first, then the ranked account with its reasons, then the others.
-    expect(options[0]).toBe('Most likely')
+    // The ranked group's header row is empty (and hidden), then the ranked account with its
+    // reasons, then the others: no "Most likely" heading.
+    expect(options).not.toContain('Most likely')
+    expect(options[0]).toBe('')
     expect(options[1]).toContain('Rainy day')
     expect(options[1]).toContain(part.ranked[0]!.reasons[0]!)
     expect(options.indexOf('Other accounts')).toBeGreaterThan(1)
