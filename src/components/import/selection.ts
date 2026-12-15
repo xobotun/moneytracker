@@ -237,7 +237,7 @@ export function rowGuesses(
     (!onRow || patch?.merchant_id === g.merchant.value)
       ? o.words(g.merchant.source)
       : null
-  const shownCategory = categorySummary(t, null)?.categoryId ?? null
+  const shownCategory = categorySummary(t, null, o.tagsById)?.categoryId ?? null
   const category =
     !onRow && g.category !== null && g.category.value !== null && shownCategory === g.category.value
       ? o.words(g.category.source)

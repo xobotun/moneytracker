@@ -85,26 +85,36 @@ function accountSide(t: Transaction, p: CategoryPart): MoneyAmount {
   return transactionKind(t) === 'income' ? p.amount__to : p.amount__from
 }
 
-/** A part that has a category: only a transfer's may have none (MTKR-291). */
-type CategorisedPart = CategoryPart & { category_id: ShortId }
+/** A part whose category is live: `categoryId` is the live tag (a merged category's target). */
+type LivePart = CategoryPart & { categoryId: ShortId }
 
-/** The parts that have a category. */
-function categorisedParts(t: Transaction): CategorisedPart[] {
-  return t.categories.filter((p): p is CategorisedPart => p.category_id !== null)
+/** The parts that have a live category: a merged one stands for its live target, a deleted one and a part with none (a transfer's, MTKR-291) are skipped. */
+function liveParts(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): LivePart[] {
+  const result: LivePart[] = []
+  for (const p of t.categories) {
+    const tag = liveTag(p.category_id, byId)
+    if (tag) result.push({ ...p, categoryId: tag.id })
+  }
+  return result
 }
 
-/** The largest part that has a category, by its account-side amount (TXLIST-02.5). */
-function largestPart(t: Transaction): CategorisedPart | undefined {
-  let best: CategorisedPart | undefined
-  for (const p of categorisedParts(t)) {
+/** The parts that have a category, live or not: what the part-by-part checks (an import's guess) read. */
+function categorisedParts(t: Transaction): (CategoryPart & { category_id: ShortId })[] {
+  return t.categories.filter((p): p is CategoryPart & { category_id: ShortId } => p.category_id !== null)
+}
+
+/** The largest live part by its account-side amount (TXLIST-02.5). */
+function largestPart(t: Transaction, parts: LivePart[]): LivePart | undefined {
+  let best: LivePart | undefined
+  for (const p of parts) {
     if (!best || moneyToNumber(accountSide(t, p)) > moneyToNumber(accountSide(t, best))) best = p
   }
   return best
 }
 
 function largestCategory(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): Tag | undefined {
-  const part = largestPart(t)
-  return part && liveTag(part.category_id, byId)
+  const part = largestPart(t, liveParts(t, byId))
+  return part && byId.get(part.categoryId)
 }
 
 /** "Merchant · Location", either alone, or null when neither resolves. */
@@ -188,20 +198,25 @@ export interface CategorySummary {
  * The category chip of a row: the largest part by account-side amount. With a
  * `focus` (the categories filtered on) the first part in it leads instead, and
  * the amount is the account-side sum of every part in it (TXLIST-07.8), as the
- * day header adds them (`dayTotals`). A part with no category (a transfer's)
- * neither leads nor counts in "+N"; null when no part has one (TXLIST-02.5).
+ * day header adds them (`dayTotals`). A part with no category (a transfer's) or
+ * with a deleted one neither leads nor counts in "+N"; a merged one stands for
+ * its live target; null when no part has a live one (TXLIST-02.5, TAGS-07.2).
  */
 export function categorySummary(
   t: Transaction,
   focus: ReadonlySet<ShortId> | null,
+  byId: ReadonlyMap<ShortId, Tag>,
 ): CategorySummary | null {
-  const parts = categorisedParts(t)
-  const inFocus = focus === null ? [] : parts.filter((p) => focus.has(p.category_id))
+  const parts = liveParts(t, byId)
+  const inFocus =
+    focus === null
+      ? []
+      : parts.filter((p) => focus.has(p.categoryId) || (p.category_id !== null && focus.has(p.category_id)))
   const focused = inFocus[0]
-  const lead = focused ?? largestPart(t)
+  const lead = focused ?? largestPart(t, parts)
   if (!lead) return null
   return {
-    categoryId: lead.category_id,
+    categoryId: lead.categoryId,
     extra: parts.length - 1,
     part: focused
       ? sumMoney(
@@ -240,7 +255,7 @@ export function notYetHappened(t: Transaction, now: Date): boolean {
 }
 
 function categoryNames(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string | null {
-  const summary = categorySummary(t, null)
+  const summary = categorySummary(t, null, byId)
   const name = summary && liveTag(summary.categoryId, byId)?.name
   if (!summary || !name) return null
   return summary.extra > 0 ? `${name} +${summary.extra}` : name

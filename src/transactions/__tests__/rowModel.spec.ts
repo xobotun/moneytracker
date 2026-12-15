@@ -5,6 +5,7 @@ import { localMoment } from '@/db/LocalMoment'
 import type { Account, CategoryPart, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { byId, merged, tag } from '@/tags/__tests__/fixtures'
+import { rowChips } from '@/components/transactions/rowShared'
 import { accountDayFlow } from '../dayTotals'
 import {
   amountCells,
@@ -237,6 +238,8 @@ describe('rowText and rowLook', () => {
   })
 })
 
+const liveCats = byId(...['Clothing', 'Office', 'Bank fees', 'Taxes', 'Groceries', 'Cafe', 'Fun'].map((n) => tag(n)))
+
 describe('categorySummary', () => {
   const split = txn({
     amount__from: moneyAmount(14000, 2, 'EUR'),
@@ -245,7 +248,7 @@ describe('categorySummary', () => {
   })
 
   it('leads with the largest part and counts the others', () => {
-    expect(categorySummary(split, null)).toEqual({
+    expect(categorySummary(split, null, liveCats)).toEqual({
       categoryId: 'Office',
       extra: 1,
       part: null,
@@ -253,7 +256,7 @@ describe('categorySummary', () => {
   })
 
   it('leads with the focused category and its part', () => {
-    expect(categorySummary(split, new Set([id('Clothing')]))).toEqual({
+    expect(categorySummary(split, new Set([id('Clothing')]), liveCats)).toEqual({
       categoryId: 'Clothing',
       extra: 1,
       part: moneyAmount(6000, 2, 'EUR'),
@@ -274,7 +277,7 @@ describe('TXLIST-02.5 a part with no category in the chip', () => {
   })
 
   it('TXLIST-02.5 a split leads with its largest part that has a category, and +N counts only the others that have one', () => {
-    expect(categorySummary(atm, null)).toEqual({
+    expect(categorySummary(atm, null, liveCats)).toEqual({
       categoryId: 'Bank fees',
       extra: 0,
       part: null,
@@ -285,17 +288,41 @@ describe('TXLIST-02.5 a part with no category in the chip', () => {
       amount__to: moneyAmount(10000, 2, 'EUR'),
       categories: [none(10000), part('Bank fees', 200, 0), part('Taxes', 500, 0)],
     })
-    expect(categorySummary(three, null)).toEqual({ categoryId: 'Taxes', extra: 1, part: null })
-    expect(categorySummary(three, new Set([id('Bank fees')]))).toEqual({
+    expect(categorySummary(three, null, liveCats)).toEqual({ categoryId: 'Taxes', extra: 1, part: null })
+    expect(categorySummary(three, new Set([id('Bank fees')]), liveCats)).toEqual({
       categoryId: 'Bank fees',
       extra: 1,
       part: moneyAmount(200, 2, 'EUR'),
     })
   })
 
+
+  it('TXLIST-02.5 a deleted category is skipped: the largest live part leads and +N counts only live ones', () => {
+    const withdrawals = tag('Withdrawals', { deleted_at_utc: AT })
+    const tags = byId(withdrawals, ...liveCats.values())
+    // The ATM withdrawal: Withdrawals 100.00 (deleted) and Bank fees 2.00 (live).
+    const deleted = txn({ ...atm, categories: [part('Withdrawals', 10000, 10000), part('Bank fees', 200, 0)] })
+    expect(categorySummary(deleted, null, tags)).toEqual({ categoryId: 'Bank fees', extra: 0, part: null })
+    const chips = rowChips(deleted, null, tags)
+    expect(chips.map((c) => c.label)).toEqual(['Bank fees'])
+    expect(chips[0]!.extra).toBe(0)
+    // Three parts: the largest and the smallest live, the middle one deleted.
+    const three = txn({
+      ...atm,
+      amount__from: moneyAmount(10700, 2, 'EUR'),
+      categories: [part('Withdrawals', 10000, 10000), part('Bank fees', 200, 0), part('Taxes', 500, 0)],
+    })
+    expect(categorySummary(three, null, tags)).toEqual({ categoryId: 'Taxes', extra: 1, part: null })
+    // Every part deleted: no chip.
+    expect(categorySummary(txn({ ...atm, categories: [part('Withdrawals', 10200, 10000)] }), null, tags)).toBeNull()
+    // A merged category stands for its live target.
+    const viaMerge = byId(tag('Fees'), merged('Bank fees', 'Fees'), withdrawals)
+    expect(categorySummary(deleted, null, viaMerge)?.categoryId).toBe('Fees')
+  })
+
   it('TXLIST-02.5 a transfer with no category shows no category chip, and its title stays the accounts', () => {
     const plain = txn({ ...atm, amount__from: atm.amount__to, categories: [none(10000)] })
-    expect(categorySummary(plain, null)).toBeNull()
+    expect(categorySummary(plain, null, liveCats)).toBeNull()
     const tags = byId(tag('Bank fees'))
     expect(rowText(plain, ctx(tags)).title).toBe('Revolut → Cash')
     expect(rowLook(plain, ctx(tags))).toBe('transfer')
@@ -312,7 +339,7 @@ describe('TXLIST-07.8 a split row under a category filter', () => {
 
   it('TXLIST-07.8 a split\'s chip shows the sum of its parts in the picked category', () => {
     // Filter Food: Groceries and Cafe are in it, Fun is not.
-    const summary = categorySummary(food, new Set([id('Groceries'), id('Cafe')]))
+    const summary = categorySummary(food, new Set([id('Groceries'), id('Cafe')]), liveCats)
     expect(summary).toEqual({
       categoryId: id('Groceries'),
       extra: 2,
@@ -322,7 +349,7 @@ describe('TXLIST-07.8 a split row under a category filter', () => {
 
   it('TXLIST-07.8 the chip and the day header count the same parts', () => {
     const focus = new Set([id('Groceries'), id('Cafe')])
-    const chip = categorySummary(food, focus)!.part!
+    const chip = categorySummary(food, focus, liveCats)!.part!
     const header = accountDayFlow([food], food.account_id__from!, 'EUR', focus).outgoing
     expect(chip).toEqual(header)
   })
