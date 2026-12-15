@@ -146,6 +146,26 @@ describe('mergeDatabases', () => {
     expect(conflicts.map((c) => c.table).sort()).toEqual(['accounts', 'tags'])
   })
 
+  it('SYNC-06.10 keeps the cached balance out of an accounts conflict snapshot', async () => {
+    local = await newMigratedDb()
+    remote = await newMigratedDb()
+    await seedAccount(local, { id: 'a', name: 'A-local', created: CUTOFF, updated: '2026-05-05T00:00:00.000Z' })
+    await seedAccount(remote, { id: 'a', name: 'A-remote', created: CUTOFF, updated: '2026-05-06T00:00:00.000Z' })
+    await local.run("UPDATE accounts SET balance_value = -100 WHERE id = 'a'")
+    await remote.run("UPDATE accounts SET balance_value = -200 WHERE id = 'a'")
+
+    const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+    expect(conflicts).toHaveLength(1)
+    const c = conflicts[0]!
+    expect(c.local.name).toBe('A-local')
+    expect(c.remote.name).toBe('A-remote')
+    for (const side of [c.local, c.remote]) {
+      expect(side).not.toHaveProperty('balance_value')
+      expect(side).not.toHaveProperty('balance_scale')
+    }
+  })
+
   it('captures both local and remote snapshots on every conflict', async () => {
     // The conflict email (deferred) needs the loser's data. Lock in that
     // mergeDatabases stashes both row versions, not just the winner.

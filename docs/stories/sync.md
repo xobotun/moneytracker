@@ -200,6 +200,9 @@ Where: Settings, "Sync now" (phone and PC)
 - **SYNC-06.9** (sync) When two devices both deleted the same budget move, the sync settles it without a report, since the move is deleted either way: only the delete times differ.
   Example: the laptop redoes the IKEA purchase's spread, which deletes its two old moves, while the phone, offline, deletes the purchase, which deletes the same two moves: after the sync both are deleted on both devices, and Settings counts no conflict for them. A move deleted on one device and edited on the other is still reported (SYNC-06.2).
   Source: MTKR-162; stories-build part 2 final review, M2. app (2026-12-12): `src/sync/mergeEngine.ts` (`TOMBSTONES_SETTLED_TABLES` in `src/sync/syncColumns.ts`).
+- **SYNC-06.10** (sync) A reported conflict on an account carries both sides' rows without the cached balance, which may differ between the devices for no data reason and is rebuilt after the merge.
+  Example: the phone and the laptop both rename Cash while their cached balances differ; the conflict lists the two names and no balance.
+  Source: MTKR-195; CLAUDE.md "Cached (derived) columns" (`DERIVED_COLUMNS`). app (2026-12-15): `withoutDerivedColumns` in `src/sync/mergeEngine.ts`.
 
 ## SYNC-07 Tags changed on two devices
 The user merges, moves, deletes or renames tags on two devices, and the app has to end with a tag tree that makes sense on both.
@@ -357,7 +360,6 @@ Where: the provider's own site; Settings for the choice
 - The first real sync against a dedicated GitHub data repository once migrations stop changing, with a browser CORS check; live verification of all three providers. Source: TASKS To Do "External sync" (follow-up items); "Settings refactor (next)" item 1.
 - Fixing the Supabase/S3 lost-race and compare-and-swap defects (see SYNC-12.6). Source: TASKS To Do "External sync" (known sync defects).
 - Not counting machine-written applied rates, resolved on two devices at different times of day, as conflicts in the sync result. Source: TASKS To Do "Exchange rates".
-- Stripping the cached balance from an accounts conflict's snapshot once a conflict viewer exists. Source: TASKS "Known defects / open decisions".
 - Long term: sync over real git instead of the REST API; column-level merging (option B of the change-detection record) if it becomes a goal. Source: TASKS To Do "External sync"; sync-change-detection §5.
 
 ## Declined or undecided
