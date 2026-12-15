@@ -94,4 +94,49 @@ describe('AccountPicker', () => {
     expect(source.classes()).toContain('shrink-0')
     expect(source.classes()).not.toContain('truncate')
   })
+
+  /** The picker with `ranked` accounts, its list open. */
+  async function mountRanked(picked: ShortId | null) {
+    const pinia = createPinia()
+    seedStores(pinia)
+    wrapper = mount(AccountPicker, {
+      attachTo: document.body,
+      props: {
+        variant: 'field',
+        modelValue: picked,
+        inputId: 'a',
+        ranked: [
+          { account_id: id('Revolut'), reasons: ['the balance continues'] },
+          { account_id: id('Cash'), reasons: ['the same'] },
+        ],
+      },
+      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    document.getElementById('a')!.focus()
+    await press('ArrowDown')
+    await press('ArrowDown')
+    return [...document.querySelectorAll('.p-select-overlay [role=option]')]
+  }
+
+  it.each([null, id('Kaspi')])(
+    'STMT-03.21 lists the suggested accounts first with their reasons and no "Most likely" heading (picked %s)',
+    async (picked) => {
+      const rows = await mountRanked(picked)
+      const texts = rows.map((o) => o.textContent!.trim())
+      expect(texts.some((t) => t.includes('Most likely'))).toBe(false)
+      expect(texts[0]).toBe('')
+      expect(texts[1]).toBe('Revolutthe balance continues')
+      expect(texts[2]).toBe('Cashthe same')
+      expect(texts[3]).toBe('Other accounts')
+      // The empty heading row is hidden, so it takes no room and leaves the accessibility tree.
+      expect(rows[0]!.className).toContain('has-[>span:empty]:hidden')
+    },
+  )
+
+  it('STMT-03.21 a suggested option is named with its reasons for a screen reader', async () => {
+    const rows = await mountRanked(null)
+    expect(rows[1]!.getAttribute('aria-label')).toBe('Revolut, the balance continues')
+    expect(rows[2]!.getAttribute('aria-label')).toBe('Cash, the same')
+    expect(rows[4]!.getAttribute('aria-label')).toBe('Kaspi')
+  })
 })
