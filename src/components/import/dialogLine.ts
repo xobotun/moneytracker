@@ -16,7 +16,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
-import { fileNamed } from './fileLabels'
+import { fileLabels, filePeriods } from './fileLabels'
 import { cashCurrency } from './selection'
 import { namingFrom, ruleWords } from './ruleWords'
 
@@ -230,15 +230,16 @@ export function dialogLineOf(
   // With several files staged, each source of the line names its file and part, with its own PDF
   // crop when it has an area; on a transfer it also says which side it is (STAGE-04.17).
   const isTransfer = input.account_id__from !== null && input.account_id__to !== null
+  const labels = store.files.length < 2 ? null : fileLabels(store.files, filePeriods(staged))
   const sources =
     store.files.length < 2
       ? null
       : heldLines.map((l) => {
-          const file = store.files.find((f) => f.id === l.file_id)
+          const label = labels?.get(l.file_id)
           const area = l.line.pdf?.area
           return {
-            file: file === undefined ? 'Unknown file' : fileNamed(file),
-            title: file?.name ?? 'Unknown file',
+            file: label?.short ?? 'Unknown file',
+            title: label?.full ?? 'Unknown file',
             part: l.line.pocket === null ? l.line.product : `${l.line.product} "${l.line.pocket}"`,
             side: isTransfer
               ? accountSide(l.line).value > 0
