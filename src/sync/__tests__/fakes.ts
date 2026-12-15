@@ -260,7 +260,7 @@ export class FakeGitHubRemote {
         if (/[\s~^:?*[\\]|\.\./.test(ref.replace(/^refs\/heads\//, ''))) {
           return jsonRes(422, { message: `${ref} is not a valid ref name.` })
         }
-        // Recorded probe: a branch whose path runs through an existing branch ("money" and
+        // Recorded probe (sapientpants/software-factory PR #31): a branch whose path runs through an existing branch ("money" and
         // "money/2026") is answered like a lost update, however often it is tried.
         if (ref === this.collidingRef) return jsonRes(422, { message: 'Reference update failed' })
         if (this.branchHead) return jsonRes(422, { message: 'Reference already exists' })

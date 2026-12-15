@@ -22,15 +22,17 @@ export class GitHubInvalidBranchError extends Error {
 }
 
 /**
- * GitHub kept answering "Reference update failed" to creating the branch. It is the answer to a branch
- * whose path runs through an existing branch ("money/2026" while "money" exists), which no retry
- * fixes, so after as many tries as a sync makes the sync fails with this message (SYNC-01.18).
+ * GitHub kept answering "Reference update failed" to creating the branch. That is the answer to a
+ * branch whose path runs through another branch, in either direction ("money" and "money/2026"
+ * cannot both exist; a recorded probe, sapientpants/software-factory PR #31), which no retry
+ * fixes, though GitHub also gives it intermittently with no cause (rest-api-description#4887). So
+ * after as many tries as a sync makes, the sync fails with this message (SYNC-01.18). It does not
+ * guess which branch is in the way: the response does not say.
  */
 export class GitHubBranchBlockedError extends Error {
   constructor(readonly branch: string) {
-    const prefix = branch.includes('/') ? branch.slice(0, branch.indexOf('/')) : null
     super(
-      `GitHub could not create the branch "${branch}". A branch whose name is a prefix of it, such as "${prefix ?? 'money'}" for "${prefix ? branch : 'money/2026'}", blocks it: choose another Branch name in Settings → GitHub, or delete that branch on GitHub.`,
+      `GitHub could not create the branch "${branch}": another branch's name runs through it (for example "money" and "money/2026" cannot both exist). Choose another Branch name in Settings → GitHub, or delete or rename that branch on GitHub.`,
     )
     this.name = 'GitHubBranchBlockedError'
   }
@@ -211,7 +213,10 @@ export class GitHubTransport {
       `/repos/${this.cfg.repo}/git/refs/heads/${encodeURIComponent(this.cfg.branch)}`,
       { method: 'PATCH', body: JSON.stringify({ sha: newSha, force: false }) },
     )
-    if (res.ok) return true
+    if (res.ok) {
+      this.blockedTries = 0
+      return true
+    }
     if (res.status === 422) return await this.lostOrInvalid(res, false)
     throw await asError(res, 'updateRef')
   }
@@ -233,23 +238,22 @@ export class GitHubTransport {
   /**
    * What a 422 on a branch write means. GitHub's docs give no body for it; the answers reported
    * are "Update is not a fast forward" (PATCH) and "Reference already exists" (POST), both a lost
-   * race (false, the sync starts over), "<ref> is not a valid ref name." for a name it refuses, and
-   * "Reference update failed" for a lost update, which is also what creating a branch whose path
-   * runs through an existing one ("money/2026" with "money") gets, for good (a recorded probe).
-   * So a name git refuses (`githubBranchProblem`) or a body that says so is invalid whatever else
-   * the body reads, and a valid name is never taken for invalid: the sync fails at once with
-   * `GitHubInvalidBranchError` (SYNC-01.18). "Reference update failed" is retried like a lost
-   * race, but after `BLOCKED_AFTER` creations in a row it throws `GitHubBranchBlockedError`.
-   * Any other 422 is taken as a lost race.
+   * race (false, the sync starts over); "<ref> is not a valid ref name." for a name it refuses;
+   * and "Reference update failed", which rest-api-description#4887 reports intermittently with no
+   * cause, and which creating a branch whose path runs through another one ("money/2026" with
+   * "money", or the other way round) gets for good (a recorded probe, sapientpants/software-factory
+   * PR #31). Creating: a name git refuses (`githubBranchProblem`) or a body that says so is
+   * invalid whatever else the body reads, and a valid name is never taken for invalid: the sync
+   * fails at once with `GitHubInvalidBranchError` (SYNC-01.18). An update runs only after the read
+   * found the branch, so GitHub holds that name and no 422 on it is about the name. "Reference
+   * update failed" on a creation is retried like a lost race, but after `BLOCKED_AFTER` in a row
+   * it throws `GitHubBranchBlockedError`. Any other 422 is taken as a lost race.
    */
   private async lostOrInvalid(res: Response, creating: boolean): Promise<false> {
     const body = await res.text().catch(() => '')
     const branch = this.cfg.branch
-    if (githubBranchProblem(branch) !== null || /not a valid ref name/i.test(body)) {
-      throw new GitHubInvalidBranchError(
-        branch,
-        `GitHubTransport.${creating ? 'createRef' : 'updateRef'}: 422 — ${body}`,
-      )
+    if (creating && (githubBranchProblem(branch) !== null || /not a valid ref name/i.test(body))) {
+      throw new GitHubInvalidBranchError(branch, `GitHubTransport.createRef: 422 — ${body}`)
     }
     if (creating && /reference update failed/i.test(body)) {
       if (++this.blockedTries >= BLOCKED_AFTER) {

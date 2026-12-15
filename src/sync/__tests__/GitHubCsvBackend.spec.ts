@@ -303,7 +303,7 @@ describe('GitHubCsvBackend', () => {
       expect(await answering('Update is not a fast forward').updateRef('c1')).toBe(false)
     })
 
-    it("SYNC-01.18 GitHub's reported answer to a refused name, \"is not a valid ref name\", fails at once, on any name", async () => {
+    it('SYNC-01.18 GitHub\'s reported answer to a refused name, "is not a valid ref name", fails at once, on any name', async () => {
       await expect(
         answering('refs/heads/money is not a valid ref name.').createRef('c1'),
       ).rejects.toBeInstanceOf(GitHubInvalidBranchError)
@@ -317,7 +317,48 @@ describe('GitHubCsvBackend', () => {
       await expect(bad.createRef('c1')).rejects.toBeInstanceOf(GitHubInvalidBranchError)
     })
 
-    it('SYNC-01.18 a branch whose path runs through an existing branch fails after the retries with GitHub unable to create it, naming the prefix as the cause', async () => {
+    /** A transport whose branch writes are answered one by one from `script`: [status, message] or 'ok'. */
+    function scripted(script: Array<'ok' | string>, branch = 'money') {
+      const queue = [...script]
+      return new GitHubTransport({ repo: 'me/mt', branch, token: 't' }, async () => {
+        const next = queue.shift()
+        if (next === undefined) throw new Error('script ran out')
+        return next === 'ok'
+          ? new Response('{}', { status: 201 })
+          : new Response(JSON.stringify({ message: next }), { status: 422 })
+      })
+    }
+    const FAILED = 'Reference update failed'
+
+    it('SYNC-01.18 a lost race between "Reference update failed" answers restarts the count of tries', async () => {
+      const t = scripted([
+        ...Array(4).fill(FAILED),
+        'Reference already exists',
+        ...Array(4).fill(FAILED),
+      ])
+      for (let i = 0; i < 9; i++) expect(await t.createRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 the count of tries starts again after the failure is reported', async () => {
+      const t = scripted(Array(9).fill(FAILED))
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+      await expect(t.createRef('c1')).rejects.toBeInstanceOf(GitHubBranchBlockedError)
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 a successful update of the branch restarts the count of tries', async () => {
+      const t = scripted([...Array(4).fill(FAILED), 'ok', ...Array(4).fill(FAILED)])
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+      expect(await t.updateRef('c2')).toBe(true)
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 an update of a branch GitHub holds is a lost race on any 422, whatever the name reads', async () => {
+      const t = scripted(['refs/heads/my data is not a valid ref name.'], 'my data')
+      expect(await t.updateRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 a branch whose path runs through another branch fails after the retries with GitHub unable to create it, without guessing which branch blocks it', async () => {
       const remote = new FakeGitHubRemote({ collidingBranch: 'money/2026' })
       const local = await migratedDb()
       dbs.push(local)
@@ -341,9 +382,11 @@ describe('GitHubCsvBackend', () => {
 
       expect(err).toBeInstanceOf(GitHubBranchBlockedError)
       expect((err as Error).message).toBe(
-        'GitHub could not create the branch "money/2026". A branch whose name is a prefix of it, such as "money" for "money/2026", blocks it: choose another Branch name in Settings → GitHub, or delete that branch on GitHub.',
+        'GitHub could not create the branch "money/2026": another branch\'s name runs through it (for example "money" and "money/2026" cannot both exist). Choose another Branch name in Settings → GitHub, or delete or rename that branch on GitHub.',
       )
-      expect(remote.requests.filter((r) => r.endsWith('/git/refs') && r.startsWith('POST'))).toHaveLength(5)
+      expect(
+        remote.requests.filter((r) => r.endsWith('/git/refs') && r.startsWith('POST')),
+      ).toHaveLength(5)
     })
   })
 
@@ -401,7 +444,7 @@ describe('GitHubCsvBackend', () => {
       )
     })
 
-    it("SYNC-12.7 the first upload keeps a README of another name and a .gitattributes the repository already has", async () => {
+    it('SYNC-12.7 the first upload keeps a README of another name and a .gitattributes the repository already has', async () => {
       const remote = new FakeGitHubRemote({ empty: true })
       remote.injectForeignCommit([
         { path: 'readme.markdown', content: 'Our notes.\n' },

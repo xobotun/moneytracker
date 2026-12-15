@@ -314,9 +314,11 @@ bytes. The technique is documented in the `reference_sqlite_export` memory.
      *Note 2026-12-15 (MTKR-299):* not every 422 is a CAS miss. GitHub's docs give no
      422 body; reported ones are "Update is not a fast forward" (PATCH) and "Reference
      already exists" (POST), both a lost race, and "<ref> is not a valid ref name." for
-     a name it refuses, which no retry fixes (SYNC-01.18: `GitHubTransport` throws
-     `GitHubInvalidBranchError`). "Reference update failed" is also what creating a
-     branch whose path runs through an existing branch gets, for good: retried, then
+     a name it refuses when creating, which no retry fixes (SYNC-01.18: `GitHubTransport`
+     throws `GitHubInvalidBranchError`). "Reference update failed" is reported
+     intermittently with no cause (rest-api-description#4887), and is also what creating
+     a branch whose path runs through another branch gets, for good, in either direction
+     ("money" and "money/2026", sapientpants/software-factory PR #31): retried, then
      `GitHubBranchBlockedError`.
   6. Empty-repo bootstrap: if `getMetadata()` saw no branch ref at all
      (`404` on `GET /git/refs/heads/{branch}`), step 5 becomes a
