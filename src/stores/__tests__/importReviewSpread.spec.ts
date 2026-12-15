@@ -24,7 +24,9 @@ import {
   REWE,
   TAXES,
 } from '@/import/__tests__/reviewFixtures'
-import type { KeptEdit, ReviewLine } from '@/import/types'
+import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
+import { compareRuns, type PdfjsLike } from '@/import/pdfText'
+import type { KeptEdit, ReviewLine, TextRun } from '@/import/types'
 import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
 import { useAccountsStore } from '../accounts'
 import { useImportStore } from '../importReview'
@@ -32,6 +34,19 @@ import { useTagsStore } from '../tags'
 import { useTransactionsStore } from '../transactions'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+const mocks = vi.hoisted(() => ({ pdfjs: null as PdfjsLike | null }))
+// A PDF is read by a fake pdf.js holding a made-up statement page.
+vi.mock('@/import/pdfText', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/import/pdfText')>()
+  return {
+    ...actual,
+    loadPdfjs: async () => {
+      if (mocks.pdfjs === null) throw new Error('no pdf.js in this test')
+      return mocks.pdfjs
+    },
+  }
+})
 
 // A choice kept on one staged line is guessed for the other lines of the review with the same
 // bank text (MATCH-14.12 to MATCH-14.16): worked out by the review, never written to the other
@@ -79,6 +94,7 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 10))
   vi.restoreAllMocks()
   for (const key of Object.keys(held) as (keyof typeof held)[]) held[key] = null
+  mocks.pdfjs = null
   await closeWorld(w)
 })
 
@@ -93,6 +109,32 @@ async function dropAnswered(name: string, ...rows: string[]) {
   await store.answerPart(file.id, CURRENT, { account_id: REVOLUT })
   const refs = rows.map((_, i) => `${file.id}:${i}`)
   return refs
+}
+
+const PDF_CURRENT = 'revolut-pdf|Current|EUR|'
+
+/** Drops a made-up account PDF of March 2026 holding `rows` and answers its Current part: Revolut EUR. */
+async function dropPdfAnswered(name: string, rows: Parameters<typeof page>[1]) {
+  const run = (text: string, x: number, y: number, size: number): TextRun => ({
+    page: 1,
+    x,
+    y,
+    size,
+    width: text.length * size * 0.5,
+    text,
+  })
+  mocks.pdfjs = fakePdfjs([
+    [
+      ...page(1, rows),
+      run('Revolut Bank UAB', 365, 760, 8),
+      run('Account transactions from March 1, 2026 to March 31, 2026', 40, 725, 12),
+    ].sort(compareRuns),
+  ])
+  const bytes = new TextEncoder().encode(`%PDF-1.7\n${name}`)
+  await store.addFiles([new File([bytes], name, { type: 'application/pdf' })])
+  const file = store.files.find((f) => f.name === name)!
+  await store.answerPart(file.id, PDF_CURRENT, { account_id: REVOLUT })
+  return rows.map((_, i) => `${file.id}:${i}`)
 }
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -252,6 +294,56 @@ describe('a choice spreads to the lines of its text', () => {
       })
     // "Update it" takes the bank's line: the edit is no longer used, and leads no line.
     await store.decide(done!, { kind: 'update_pending', overwrite: true })
+    for (const ref of [first!, second!]) {
+      expect(lineOf(ref).guess?.category).toBeNull()
+      expect(lineOf(ref).missing).toEqual(['category'])
+    }
+  })
+
+  it('MATCH-14.19 a choice kept on a PDF line that now shows as its CSV line leads its text while that line waits on it, and none once "Update it" leaves it unused', async () => {
+    // The account PDF books three Kiosk payments; none has a category of its own.
+    const card = ['Card: ******1234']
+    const [first, second, booked] = await dropPdfAnswered('mar.pdf', [
+      pdfRow('Mar 2, 2026', 'Kiosk', { out: '€3.00', balance: '€97.00', sub: card }),
+      pdfRow('Mar 3, 2026', 'Kiosk', { out: '€4.00', balance: '€93.00', sub: card }),
+      pdfRow('Mar 4, 2026', 'Kiosk', { out: '€5.00', balance: '€88.00', sub: card }),
+    ])
+    expect(lineOf(first!)).toMatchObject({ missing: ['category'] })
+    await store.keep(booked!, editOf(booked!, HOUSEHOLD), NO_ALSO)
+    for (const ref of [first!, second!])
+      expect(lineOf(ref).guess?.category).toEqual({
+        value: HOUSEHOLD,
+        source: followed(booked!, '2026-03-04'),
+      })
+    // The CSV of the account holds the last payment: its line shows in place of the PDF line,
+    // and waits on the edit kept of the PDF line (STAGE-06.9).
+    const [shown] = await dropAnswered(
+      'mar.csv',
+      row({
+        Type: 'Card Payment',
+        Description: 'Kiosk',
+        'Started Date': '2026-03-04 12:00:00',
+        'Completed Date': '2026-03-04 12:00:00',
+        Amount: '-5.00',
+        Balance: '88.00',
+      }),
+    )
+    expect(lineOf(shown!)).toMatchObject({
+      ref: shown,
+      merged: [booked],
+      group: 'waits',
+      reason: 'pending_edited',
+    })
+    // The other PDF lines are no CSV line's: each is still shown as itself.
+    for (const ref of [first!, second!]) expect(lineOf(ref)).toMatchObject({ ref, merged: [] })
+    // The choice still leads its text, named by the line now shown.
+    for (const ref of [first!, second!])
+      expect(lineOf(ref).guess?.category).toEqual({
+        value: HOUSEHOLD,
+        source: followed(shown!, '2026-03-04'),
+      })
+    // "Update it" takes the bank's line: the edit is no longer used, and leads no line.
+    await store.decide(shown!, { kind: 'update_pending', overwrite: true })
     for (const ref of [first!, second!]) {
       expect(lineOf(ref).guess?.category).toBeNull()
       expect(lineOf(ref).missing).toEqual(['category'])
