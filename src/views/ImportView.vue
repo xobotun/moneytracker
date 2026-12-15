@@ -226,7 +226,7 @@ const dialogRefusal = ref<string | null>(null)
 
 /** A line of the review or of the result, in the transaction dialog; nothing when it left the review. */
 function openLine(ref: string): void {
-  const line = dialogLineOf(ref)
+  const line = dialogLineOf(ref, section.value === 'result' ? 'result' : 'review')
   dialogRefusal.value = null
   dialogTarget.value = line === null ? null : { mode: 'import', line }
 }

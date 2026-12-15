@@ -199,9 +199,20 @@ export function questionsFor(missing: readonly Missing[], currency: string): Pro
  * page asks it above the review, and that one answer there frees every line waiting for it, so a
  * line whose category is set is not taken for one still lacking it (MTKR-306). '' for none.
  */
-export function waitingForWords(questions: readonly PromptKey[]): string {
+export function waitingForWords(
+  questions: readonly PromptKey[],
+  where: 'review' | 'result' = 'review',
+): string {
   if (questions.length === 0) return ''
   const asked = questions.map((q) => `“${promptQuestion(q)}”`)
+  // The result page draws no question (MTKR-315): a line opened from it points back to the review.
+  if (where === 'result') {
+    const list =
+      asked.length === 1
+        ? asked[0]
+        : `${asked.slice(0, -1).join(', ')} and ${asked[asked.length - 1]}`
+    return `Waits for ${asked.length === 1 ? 'a question' : 'questions'} asked in the review, not on this page: ${list} Go back to the review to answer ${asked.length === 1 ? 'it' : 'them'}; one answer there frees every line that waits for ${asked.length === 1 ? 'it' : 'them'}.`
+  }
   if (asked.length === 1)
     return `Waits for the question above the review: ${asked[0]} One answer there frees every line that waits for it.`
   const listed = `${asked.slice(0, -1).join(', ')} and ${asked[asked.length - 1]}`

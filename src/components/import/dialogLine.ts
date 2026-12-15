@@ -88,7 +88,10 @@ function reviewLineOf(ref: string): ReviewLine | null {
 }
 
 /** The dialog's line for the review line that holds `ref`; null when no line holds it, or it has no transaction to edit. */
-export function dialogLineOf(ref: string): ImportDialogLine | null {
+export function dialogLineOf(
+  ref: string,
+  where: 'review' | 'result' = 'review',
+): ImportDialogLine | null {
   const store = useImportStore()
   const review = store.review
   const line = reviewLineOf(ref)
@@ -122,7 +125,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   const waiting = input.categories.flatMap((c) => {
     const slot = c.category_id === null ? null : feeSlotOf(c.category_id)
     if (slot === null || c.category_id === null) return []
-    const hint = waitingForWords([{ kind: slot }])
+    const hint = waitingForWords([{ kind: slot }], where)
     return [{ id: c.category_id, slot, name: waitingPartName(slot), hint }]
   })
 
@@ -172,6 +175,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   // edit here answers. Said under the amount.
   const waitsFor = waitingForWords(
     questionsFor(line.missing, cashCurrency(line, new Map(staged.map((s) => [s.ref, s]))) ?? ''),
+    where,
   )
   const reopen = line.missing.find((m) => m === 'fee_part' || m === 'fee_fit')
   if (line.missing.some((m) => m === 'rate' || m === 'account')) {
