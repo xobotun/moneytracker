@@ -483,6 +483,5 @@ Where: the Tags page (phone and PC)
 
 ## Gaps and conflicts
 
-
 ## Boundary notes
 

@@ -12,8 +12,9 @@ import {
   transactionsWithoutLiveCategory,
 } from './fixtures'
 
-// "Every transaction has at least one category" (decisions §2.2): a category
-// in use cannot be deleted, only merged into another one (§2.5). Each device
+// "An expense or an income has a category" (decisions §2.2, MTKR-291): a
+// category a live expense or income uses cannot be deleted, only merged into
+// another one (§2.5). Each device
 // checks that against its own rows; these scenarios bring a transaction and
 // a category's delete or merge together from different devices.
 
@@ -25,8 +26,8 @@ describe('categories deleted or merged elsewhere', () => {
   })
 
   // B's transaction arrives on a category A deleted while it was unused
-  // there. A category in use cannot be deleted (§2.5), so the repair undoes
-  // the delete (src/sync/repairTags.ts, "categories in use").
+  // there. A category a live expense or income uses cannot be deleted (§2.5), so
+  // the repair undoes the delete (src/sync/repairTags.ts, "categories in use").
   it('keeps a live category on a transaction recorded on a category deleted elsewhere', async () => {
     const [a, b] = (world = await openPair()).devices
     let fun!: ShortId, wallet!: ShortId

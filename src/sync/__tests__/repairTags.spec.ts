@@ -442,7 +442,7 @@ describe('repairTags', () => {
     ).toEqual({ outcome: '{"category_id":"groceries"}', updated_at_utc: T0 })
   })
 
-  describe('a deleted category in use', () => {
+  describe('a deleted category a live expense or income uses', () => {
     it('is restored as the live side had it, one millisecond after its delete, and reported', async () => {
       await tag('fun', { deleted: T1 })
       await txn('t1', { categories: [part('fun')] })
