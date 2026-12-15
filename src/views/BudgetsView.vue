@@ -263,6 +263,13 @@ function tintStyle(group: BudgetGroup) {
   return { '--tint-light': light, '--tint-dark': dark }
 }
 
+// A failed save puts the old state back (the store reverts), so there is nothing more to show.
+const foldGroup = (id: ShortId) => void layout.toggleBudgetGroup(id).catch(() => {})
+
+/** A group folded by the user; reorder mode shows every group open, whatever was folded. */
+const isCollapsed = (section: PageSection) =>
+  !reordering.value && section.group !== null && layout.collapsedBudgetGroups.includes(section.group.id)
+
 // --- Archived and hidden budgets: apart, collapsed, faint ---
 
 const archived = computed(() =>
@@ -1053,6 +1060,19 @@ async function arrange(scope: ChangeScope) {
                 >
                   <span class="pi pi-bars" />
                 </span>
+                <Button
+                  v-if="!reordering"
+                  type="button"
+                  :icon="isCollapsed(section) ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
+                  severity="secondary"
+                  text
+                  rounded
+                  :aria-label="`${isCollapsed(section) ? 'Expand' : 'Collapse'} ${section.group.name}`"
+                  :aria-expanded="!isCollapsed(section)"
+                  :aria-controls="`group-budgets-${section.group.id}`"
+                  :data-collapse-group="section.group.id"
+                  @click="foldGroup(section.group.id)"
+                />
                 <IconBadge
                   :icon="section.group.icon"
                   :colour="section.group.colour"
@@ -1135,6 +1155,8 @@ async function arrange(scope: ChangeScope) {
             </div>
 
             <TransitionGroup
+              v-if="!isCollapsed(section)"
+              :id="section.group ? `group-budgets-${section.group.id}` : undefined"
               tag="ul"
               move-class="transition-transform duration-200"
               class="flex flex-col gap-2"
@@ -1212,7 +1234,7 @@ async function arrange(scope: ChangeScope) {
 
             <!-- An empty group (or, while reordering, the empty no-group area): a drop target. -->
             <p
-              v-if="section.rows.length === 0"
+              v-if="section.rows.length === 0 && !isCollapsed(section)"
               class="rounded-lg border-2 border-dashed px-3 py-3 text-center text-sm text-gray-500 dark:text-gray-400"
               :class="dropHighlight(`empty:${sectionKey(section)}`)"
               :data-drop-key="`empty:${sectionKey(section)}`"

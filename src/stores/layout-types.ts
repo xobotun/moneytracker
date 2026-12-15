@@ -89,6 +89,10 @@ export const LayoutKeys = {
   transactionsLaterOpen: settingsKey<boolean>('layout.transactionsLaterOpen'),
   /** Accounts-page blocks folded on this device: group ids, and `currency:<code>` in "Show by currency". */
   collapsedAccountBlocks: settingsKey<string[]>('accounts.collapsedBlocks'),
+  /** Tags-page parent tags folded on this device (tag ids; ids are unique across the five kinds). */
+  collapsedTagBranches: settingsKey<string[]>('tags.collapsedBranches'),
+  /** Budgets-page groups folded on this device (group ids). */
+  collapsedBudgetGroups: settingsKey<string[]>('budgets.collapsedGroups'),
   /** Import-result "Lines still waiting" lists folded on this device, by their accounts (`waiting:<ids>`). */
   collapsedWaitingLists: settingsKey<string[]>('import.collapsedWaitingLists'),
   /** The clock rows and times show: the system's, 24-hour or 12-hour. */

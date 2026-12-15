@@ -143,6 +143,9 @@ export const useLayoutStore = defineStore('layout', () => {
   const collapsedWaitingLists = ref<string[]>([])
   /** Accounts-page blocks folded on this device (see LayoutKeys.collapsedAccountBlocks). */
   const collapsedAccountBlocks = ref<string[]>([])
+  /** Tags-page branches and Budgets-page groups folded on this device. */
+  const collapsedTagBranches = ref<string[]>([])
+  const collapsedBudgetGroups = ref<string[]>([])
   const onJourney = ref(false)
   const offeredJourneys = ref<ShortId[]>([])
   /** Settings → Budgets (keys `budgets.*`): how gauges are drawn and where they turn amber. */
@@ -181,6 +184,8 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.amountKeyboard, amountKeyboard, isAmountKeyboard),
       hydrateRef(LayoutKeys.lastAccounts, lastAccounts, isLastAccounts),
       hydrateRef(LayoutKeys.collapsedAccountBlocks, collapsedAccountBlocks, isStringArray),
+      hydrateRef(LayoutKeys.collapsedTagBranches, collapsedTagBranches, isStringArray),
+      hydrateRef(LayoutKeys.collapsedBudgetGroups, collapsedBudgetGroups, isStringArray),
       hydrateRef(LayoutKeys.collapsedWaitingLists, collapsedWaitingLists, isStringArray),
       hydrateRef(LayoutKeys.onJourney, onJourney, isBoolean),
       hydrateRef(LayoutKeys.offeredJourneys, offeredJourneys, isShortIdArray),
@@ -238,28 +243,31 @@ export const useLayoutStore = defineStore('layout', () => {
     })
   }
 
-  /** Folds or unfolds one Accounts-page block; saved at once, put back if saving fails. */
-  async function toggleAccountBlock(blockKey: string): Promise<void> {
-    const open = collapsedAccountBlocks.value.includes(blockKey)
+  /** Folds or unfolds one entry of a folded-list setting; saved at once, put back if saving fails. */
+  async function toggleFolded(
+    key: SettingsKey<string[]>,
+    folded: Ref<string[]>,
+    id: string,
+  ): Promise<void> {
     await persistOptimistic(
-      LayoutKeys.collapsedAccountBlocks,
-      collapsedAccountBlocks,
-      open
-        ? collapsedAccountBlocks.value.filter((key) => key !== blockKey)
-        : [...collapsedAccountBlocks.value, blockKey],
+      key,
+      folded,
+      folded.value.includes(id) ? folded.value.filter((x) => x !== id) : [...folded.value, id],
     )
   }
 
-  /** Folds or unfolds one import-result waiting list; saved at once, put back if saving fails. */
-  async function toggleWaitingList(listKey: string): Promise<void> {
-    await persistOptimistic(
-      LayoutKeys.collapsedWaitingLists,
-      collapsedWaitingLists,
-      collapsedWaitingLists.value.includes(listKey)
-        ? collapsedWaitingLists.value.filter((key) => key !== listKey)
-        : [...collapsedWaitingLists.value, listKey],
-    )
-  }
+  /** Folds or unfolds one Accounts-page block. */
+  const toggleAccountBlock = (blockKey: string) =>
+    toggleFolded(LayoutKeys.collapsedAccountBlocks, collapsedAccountBlocks, blockKey)
+  /** Folds or unfolds one import-result waiting list. */
+  const toggleWaitingList = (listKey: string) =>
+    toggleFolded(LayoutKeys.collapsedWaitingLists, collapsedWaitingLists, listKey)
+  /** Folds or unfolds one parent tag on the Tags page. */
+  const toggleTagBranch = (tagId: string) =>
+    toggleFolded(LayoutKeys.collapsedTagBranches, collapsedTagBranches, tagId)
+  /** Folds or unfolds one group on the Budgets page. */
+  const toggleBudgetGroup = (groupId: string) =>
+    toggleFolded(LayoutKeys.collapsedBudgetGroups, collapsedBudgetGroups, groupId)
 
   async function setOnJourney(on: boolean): Promise<void> {
     await persistOptimistic(LayoutKeys.onJourney, onJourney, on)
@@ -362,6 +370,8 @@ export const useLayoutStore = defineStore('layout', () => {
     amountKeyboard,
     lastAccounts,
     collapsedAccountBlocks,
+    collapsedTagBranches,
+    collapsedBudgetGroups,
     collapsedWaitingLists,
     toggleWaitingList,
     onJourney,
@@ -391,6 +401,8 @@ export const useLayoutStore = defineStore('layout', () => {
     setAmountKeyboard,
     rememberAccounts,
     toggleAccountBlock,
+    toggleTagBranch,
+    toggleBudgetGroup,
     setOnJourney,
     markJourneyOffered,
     setBudgetListGauge,

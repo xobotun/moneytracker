@@ -110,7 +110,6 @@ const nouns = computed(() => KIND_PLURALS[kind.value])
 // --- The tree ---
 
 const query = ref('')
-const collapsed = ref(new Set<ShortId>())
 
 // The dropdown beside the filter on the tabs whose tags link to another one:
 // locations by their merchant, merchants by their default category (or one
@@ -347,7 +346,7 @@ const shownTree = computed(() => {
 })
 // While filtering every branch is open, so each match shows.
 const rows = computed(() =>
-  flattenTree(shownTree.value, (id) => filtering.value || !collapsed.value.has(id)),
+  flattenTree(shownTree.value, (id) => filtering.value || !layout.collapsedTagBranches.includes(id)),
 )
 
 // The map: every placed location the filter lets through, and a count of the
@@ -356,11 +355,8 @@ const located = computed(() =>
   onMap.value ? mapLocations(store.tags, store.detailsById, shows) : { shown: [], unplaced: 0 },
 )
 
-function toggle(id: ShortId) {
-  const next = new Set(collapsed.value)
-  if (!next.delete(id)) next.add(id)
-  collapsed.value = next
-}
+// A branch's fold is remembered on this device; a failed save puts the old state back (the store reverts).
+const toggle = (id: ShortId) => void layout.toggleTagBranch(id).catch(() => {})
 
 // --- The journey under way today, at the top of the Journeys tab ---
 
