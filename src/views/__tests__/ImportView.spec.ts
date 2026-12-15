@@ -567,7 +567,7 @@ describe('ImportView', () => {
     const w = await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=1' })
     await mountedEnd()
     expect(shown(w)).toMatchObject({ questions: true, dropZone: true, resume: false })
-    expect(pageText()).toContain('Received from another app: shared.csv')
+    expect(pageText()).toContain('Received from another app: Revolut EUR (CSV)')
     expect(clear).toHaveBeenCalledOnce()
     expect(stagedWhenCleared).toEqual([1])
     expect(h.router!.currentRoute.value.query).toEqual({})

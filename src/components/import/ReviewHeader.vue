@@ -12,7 +12,7 @@ import type { BalanceCheck, Review } from '@/import/types'
 import { addDays, todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore, type StagedFileView } from '@/stores/importReview'
-import { countOf, fileNamed, formatName, periodText } from './fileLabels'
+import { countOf, fileLabels, filePeriods, formatName, periodText } from './fileLabels'
 import ImportFileList from './ImportFileList.vue'
 import ReviewDiscard from './ReviewDiscard.vue'
 
@@ -123,7 +123,8 @@ const firstDays = computed(() => {
 function filesNamed(accountIds: readonly ShortId[]): string[] {
   const ids = new Set<UUID>()
   for (const a of accountIds) for (const id of firstDays.value.files.get(a) ?? []) ids.add(id)
-  return props.files.filter((f) => ids.has(f.id)).map(fileNamed)
+  const labels = fileLabels(props.files, filePeriods(store.staged))
+  return props.files.filter((f) => ids.has(f.id)).map((f) => labels.get(f.id)?.short ?? f.name)
 }
 
 const balances = computed<Balance[]>(() => {
@@ -193,8 +194,8 @@ const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.
     <p v-if="empty" :class="MUTED">Nothing to review in these files.</p>
     <p v-if="balances.length > 0" :class="['text-sm', MUTED]" data-balances-help>
       Before Import, each line compares what the statements say an account held with the balance in
-      the app. Nothing to do when a file continues your balance; a difference is
-      only information and never stops the Import.
+      the app. Nothing to do when a file continues your balance; a difference is only information
+      and never stops the Import.
     </p>
     <ul
       v-if="balances.length > 0"

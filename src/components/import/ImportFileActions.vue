@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import type { UUID } from '@/db/uuid'
@@ -12,7 +12,10 @@ import { useImportStore } from '@/stores/importReview'
  * one, then takes the file (and its lines still in review) off the device. A failure shows beside
  * the buttons (it may quote nothing of the statement).
  */
-const props = defineProps<{ id: UUID; name: string }>()
+const props = defineProps<{ id: UUID; name: string; label?: string }>()
+
+/** What messages call the file: its short name when the list shows one, else its file name. */
+const shown = computed(() => props.label ?? props.name)
 
 const store = useImportStore()
 const asking = ref(false)
@@ -26,7 +29,7 @@ async function download(): Promise<void> {
   try {
     await store.downloadFile(props.id)
   } catch (e) {
-    failure.value = `Could not download ${props.name} (${messageOf(e)}).`
+    failure.value = `Could not download ${shown.value} (${messageOf(e)}).`
   }
 }
 
@@ -38,7 +41,7 @@ async function remove(): Promise<void> {
     asking.value = false
   } catch (e) {
     asking.value = false
-    failure.value = `Could not remove ${props.name} (${messageOf(e)}).`
+    failure.value = `Could not remove ${shown.value} (${messageOf(e)}).`
   } finally {
     busy.value = false
   }
@@ -50,7 +53,7 @@ async function remove(): Promise<void> {
     <Button
       icon="pi pi-download"
       label="Download"
-      :aria-label="`Download ${name}`"
+      :aria-label="`Download ${shown}`"
       size="small"
       outlined
       severity="secondary"
@@ -60,7 +63,7 @@ async function remove(): Promise<void> {
     <Button
       icon="pi pi-trash"
       label="Remove"
-      :aria-label="`Remove ${name}`"
+      :aria-label="`Remove ${shown}`"
       size="small"
       outlined
       severity="secondary"
@@ -78,7 +81,7 @@ async function remove(): Promise<void> {
       @confirm="remove"
     >
       <p>
-        Remove {{ name }} from this device? The transactions it imported stay. Download it first if
+        Remove {{ shown }} from this device? The transactions it imported stay. Download it first if
         you have no other copy.
       </p>
     </ConfirmActionDialog>
