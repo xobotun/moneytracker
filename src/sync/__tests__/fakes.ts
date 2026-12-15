@@ -140,6 +140,8 @@ export class FakeGitHubRemote {
   private commits = new Map<string, { tree: string; parents: string[]; atUtc: string }>()
   private branchHead: string | null = null
   private nextSha = 1
+  /** A ref whose creation always answers 422 "Reference update failed" (a path through an existing branch). */
+  private collidingRef: string | null
   /** No commit at all yet: GitHub's Git Data API answers 409 until the first commit lands. */
   private empty: boolean
   /** Test introspection: how many POST /git/blobs requests were served. */
@@ -152,8 +154,9 @@ export class FakeGitHubRemote {
    * use: GitHub answers 404 for the branch. `empty` starts it with no commit
    * at all, as a repository created on GitHub without a README.
    */
-  constructor(options: { empty?: boolean } = {}) {
+  constructor(options: { empty?: boolean; collidingBranch?: string } = {}) {
     this.empty = options.empty === true
+    this.collidingRef = options.collidingBranch ? `refs/heads/${options.collidingBranch}` : null
   }
 
   fetch(): GitHubFetch {
@@ -252,6 +255,14 @@ export class FakeGitHubRemote {
         return jsonRes(200, {})
       }
       if (method === 'POST' && u.pathname.endsWith('/git/refs')) {
+        const ref = String(body!.ref)
+        // GitHub's reported answer to a name git refuses (octokit.rb #675); its docs give no body.
+        if (/[\s~^:?*[\\]|\.\./.test(ref.replace(/^refs\/heads\//, ''))) {
+          return jsonRes(422, { message: `${ref} is not a valid ref name.` })
+        }
+        // Recorded probe (sapientpants/software-factory PR #31): a branch whose path runs through an existing branch ("money" and
+        // "money/2026") is answered like a lost update, however often it is tried.
+        if (ref === this.collidingRef) return jsonRes(422, { message: 'Reference update failed' })
         if (this.branchHead) return jsonRes(422, { message: 'Reference already exists' })
         this.branchHead = body!.sha as string
         return jsonRes(201, {})
