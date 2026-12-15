@@ -40,11 +40,14 @@ export function currenciesByUse(accounts: readonly Account[]): string[] {
   return [...counts.entries()].sort((x, y) => y[1] - x[1]).map(([currency]) => currency)
 }
 
-/** Draft for a new account: the most used currency and the next palette colour. */
-export function newAccountDraft(existing: readonly Account[]): AccountDraft {
+/**
+ * Draft for a new account: the most used currency (`fallbackCurrency`, the base currency, when
+ * there is no account yet) and the next palette colour.
+ */
+export function newAccountDraft(existing: readonly Account[], fallbackCurrency = ''): AccountDraft {
   return {
     name: '',
-    currency: currenciesByUse(existing)[0] ?? '',
+    currency: currenciesByUse(existing)[0] ?? fallbackCurrency,
     icon: ACCOUNT_ICON,
     colour: COLOUR_PRESETS[existing.length % COLOUR_PRESETS.length]!,
     tags: [],

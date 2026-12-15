@@ -14,6 +14,8 @@ import LookFields from '@/components/LookFields.vue'
 import { YELLOW_BUTTON } from './yellowButton'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
+import { DERIVED_CLASS } from '@/components/derived'
 import type { Account } from '@/db/types'
 import type { ShortId } from '@/db/shortId'
 import CurrencyInput from '@/components/CurrencyInput.vue'
@@ -51,6 +53,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 
 const store = useAccountsStore()
 const tagsStore = useTagsStore()
+const moneySettings = useMoneySettingsStore()
 
 const draft = ref<AccountDraft>(newAccountDraft([]))
 // Tag ids the draft cannot show (deleted or unknown tags); saving keeps them.
@@ -74,6 +77,19 @@ const recalculated = ref<{
   laterIncluded: boolean
 } | null>(null)
 const currencyLocked = ref(false)
+// What a new account's currency was filled in from while it is still untouched; null once typed.
+const currencyDerivedFrom = ref<string | null>(null)
+function currencySource(code: string): string | null {
+  if (code === '') return null
+  return store.accounts.some((a) => a.balance.currency === code)
+    ? 'The currency most of your accounts use'
+    : 'Your base currency (Settings)'
+}
+watch(
+  () => draft.value.currency,
+  () => (currencyDerivedFrom.value = null),
+  { flush: 'sync' },
+)
 // Transactions on the account being edited; null while counting (or for a new one).
 const transactionCount = ref<number | null>(null)
 // Its live balance corrections, counted with the transactions.
@@ -104,7 +120,13 @@ watch(
     if (!open) return
     draft.value = props.account
       ? draftFromAccount(props.account, visibleTagName)
-      : { ...newAccountDraft(store.accounts), ...presetFields(props.preset) }
+      : {
+          ...newAccountDraft(store.accounts, moneySettings.baseCurrency),
+          ...presetFields(props.preset),
+        }
+    // The currency is derived (faint) until the user types over it (ACCT-03.12).
+    currencyDerivedFrom.value =
+      props.account || props.preset ? null : currencySource(draft.value.currency)
     hiddenTags.value = props.account ? hiddenTagIds(props.account, visibleTagName) : []
     pickedTags.value = new Map()
     opened = JSON.stringify(draft.value)
@@ -391,6 +413,8 @@ function holdEnterForOpenList(event: KeyboardEvent): void {
         <label for="account-currency" class="text-sm font-medium">Currency</label>
         <CurrencyInput
           v-model="draft.currency"
+          :class="currencyDerivedFrom ? DERIVED_CLASS : undefined"
+          :title="currencyDerivedFrom ?? undefined"
           :preferred="currenciesByUse(store.accounts)"
           input-id="account-currency"
           fluid
