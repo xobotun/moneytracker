@@ -13,6 +13,7 @@ import {
 } from '@/import/__tests__/runFixtures'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { TextRun } from '@/import/types'
+import type { UUID } from '@/db/uuid'
 import { useImportStore } from '@/stores/importReview'
 import { button, pageText, settle } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -23,6 +24,7 @@ import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
 import { zoneNote } from '@/transactions/entryInput'
+import { fileLabels, filePeriods } from '../fileLabels'
 import ImportFileList from '../ImportFileList.vue'
 import {
   cardPayment,
@@ -113,6 +115,9 @@ async function dropPdf(name: string, date: string, foreign = 0) {
   ])
 }
 
+/** The short name the list gives a file (MTKR-322). */
+const labelOf = (file: { id: UUID }) =>
+  fileLabels(h.store.files, filePeriods(h.store.staged)).get(file.id)!.short
 const buttonOf = (w: VueWrapper, label: string) =>
   w.findAllComponents(Button).find((c) => c.attributes('aria-label') === label)!
 const buttons = (w: VueWrapper) => w.findAll('button')
@@ -144,7 +149,7 @@ async function pickZone(label: string) {
 }
 
 describe('ImportFileList', () => {
-  it('names each file, its format and what it brought', async () => {
+  it('STAGE-07.6 names each file by its short name, the file name on hover, and says what it brought', async () => {
     await h.drop(
       csv(
         cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'),
@@ -155,13 +160,49 @@ describe('ImportFileList', () => {
     await dropPdf('jan.pdf', 'Nov 5, 2026')
     await mountList()
     const text = pageText()
-    expect(text).toContain('jan.csv')
+    expect(text).toContain('Revolut EUR (CSV)')
+    expect(text).toContain('Revolut EUR (PDF)')
+    const titles = [...document.querySelectorAll('[title]')].map((e) => e.getAttribute('title'))
+    expect(titles).toContain('jan.csv')
+    expect(titles).toContain('jan.pdf')
     expect(text).toContain('Revolut CSV')
-    expect(text).toContain('2 lines · 3 Nov – 5 Nov 2026 · Current and Deposit (two pockets)')
-    expect(text).toContain('jan.pdf')
     expect(text).toContain('Revolut PDF')
+    expect(text).toContain('2 lines · 3 Nov – 5 Nov 2026 · Current and Deposit')
     expect(text).toContain('Matches the CSV line by line')
     expect(text).not.toContain('dates only')
+  })
+
+  it('STAGE-07.6 tells two CSVs of one account apart by their period', async () => {
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'nov.csv')
+    await h.drop(csv(cardPayment('Lidl', '2026-12-03 18:41:07', '-12.34')), 'dec.csv')
+    await mountList()
+    const names = [...document.querySelectorAll('li span.font-semibold')].map((e) =>
+      (e.textContent ?? '').trim(),
+    )
+    expect(names).toHaveLength(2)
+    expect(names[0]).toMatch(/^Revolut EUR \(CSV\), .*Nov 2026$/)
+    expect(names[1]).toMatch(/^Revolut EUR \(CSV\), .*Dec 2026$/)
+  })
+
+  it('a CSV with two pockets says two pockets, however many kinds of account it holds', async () => {
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'),
+        cardPayment('Kiosk', '2026-11-04 12:00:00', '-5.00', {
+          Product: 'Deposit',
+          Type: 'Transfer',
+          Description: 'To EUR Rainy day',
+        }),
+        cardPayment('Shop', '2026-11-04 13:00:00', '-5.00', {
+          Product: 'Savings',
+          Type: 'Transfer',
+          Description: 'To EUR Holiday',
+        }),
+      ),
+      'jan.csv',
+    )
+    await mountList()
+    expect(pageText()).toContain('Current, Deposit and Savings (two pockets)')
   })
 
   it('counts the foreign payments a PDF beside its CSV adds', async () => {
@@ -284,10 +325,10 @@ describe('ImportFileList', () => {
   it('Remove asks, then takes a file and its lines out', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
-    await w.get(`[aria-label="Remove ${file.name}"]`).trigger('click')
+    await w.get(`[aria-label="Remove ${labelOf(file)}"]`).trigger('click')
     await settle()
     expect(pageText()).toContain(
-      `Remove ${file.name} from this device? The transactions it imported stay. Download it first if you have no other copy.`,
+      `Remove ${labelOf(file)} from this device? The transactions it imported stay. Download it first if you have no other copy.`,
     )
     // Asking removes nothing.
     expect(h.store.files).toHaveLength(1)
@@ -295,7 +336,7 @@ describe('ImportFileList', () => {
     await settle()
     expect(h.store.files).toHaveLength(1)
 
-    await w.get(`[aria-label="Remove ${file.name}"]`).trigger('click')
+    await w.get(`[aria-label="Remove ${labelOf(file)}"]`).trigger('click')
     await settle()
     button('Remove').click()
     await settle()
@@ -308,7 +349,7 @@ describe('ImportFileList', () => {
     const text = csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'))
     const file = await h.drop(text, 'statement.csv')
     const w = await mountList()
-    await w.get(`[aria-label="Download ${file.name}"]`).trigger('click')
+    await w.get(`[aria-label="Download ${labelOf(file)}"]`).trigger('click')
     await settle()
     expect(mocks.saveFile).toHaveBeenCalledTimes(1)
     const saved = mocks.saveFile.mock.calls[0]![0]
@@ -321,7 +362,7 @@ describe('ImportFileList', () => {
     await mountList()
     expect(pageText()).toContain('Times are read as')
     expect(zoneShown()).toBe(zoneNote(momentAt(new Date(), file.zone)))
-    await openZones(file.name)
+    await openZones(labelOf(file))
     await pickZone('Yerevan (UTC+4)')
     const now = h.store.files[0]!
     expect(now.zone).toBe('Asia/Yerevan')
@@ -337,7 +378,7 @@ describe('ImportFileList', () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
     expect(w.findComponent(ZonePicker).exists()).toBe(true)
-    await openZones(file.name)
+    await openZones(labelOf(file))
     const texts = zoneOptions()
     const start = texts.findIndex((t) => t.startsWith("This device's zone")) + 1
     const lead = [...new Set([file.zone, 'Europe/Lisbon', 'Asia/Tokyo'])].map(zoneName)
@@ -353,7 +394,7 @@ describe('ImportFileList', () => {
       ['UTC−12', 'Etc/GMT+12', 'UTC−12 time'],
       ['UTC+14', 'Etc/GMT-14', 'UTC+14 time'],
     ] as const) {
-      await openZones(file.name)
+      await openZones(labelOf(file))
       await pickZone(label)
       expect(h.store.files[0]!.zone).toBe(stored)
       expect(zoneShown()).toBe(shown)
@@ -364,7 +405,7 @@ describe('ImportFileList', () => {
   it('TZ-11.3 TXN-10.14 a whole-hour offset picked is stored as Etc/GMT and read back as UTC±h', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     await mountList()
-    await openZones(file.name)
+    await openZones(labelOf(file))
     await pickZone('UTC+3')
     expect(h.store.files[0]!.zone).toBe('Etc/GMT-3')
     expect(zoneShown()).toBe('UTC+3 time')
@@ -387,7 +428,7 @@ describe('ImportFileList', () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     await h.store.setZone(file.id, 'America/Sao_Paulo')
     await mountList()
-    await openZones(file.name)
+    await openZones(labelOf(file))
     // After "This device's zone", the frequent group starts with the file's zone.
     expect(zoneOptions()[1]).toBe('Sao Paulo (UTC−3)')
   })
@@ -400,7 +441,7 @@ describe('ImportFileList', () => {
       const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
       await h.store.setZone(file.id, 'Asia/Yerevan')
       await mountList()
-      await openZones(file.name)
+      await openZones(labelOf(file))
       expect(zoneOptions()).toContain('Yerevan (UTC+4)')
       expect(zoneOptions()[0]).toMatch(/^This device's zone \(/)
       expect(zoneOptions()).toContain('UTC+14')
@@ -412,16 +453,16 @@ describe('ImportFileList', () => {
   it("TZ-11.3 the zone's Change is the zone picker, drawn derived while the app chose the zone", async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
-    expect(() => buttonOf(w, `Change the time zone of ${file.name}`).exists()).toThrow()
+    expect(() => buttonOf(w, `Change the time zone of ${labelOf(file)}`).exists()).toThrow()
     const picker = w.findComponent(ZonePicker)
-    expect(picker.props('label')).toBe(`Time zone of ${file.name}`)
+    expect(picker.props('label')).toBe(`Time zone of ${labelOf(file)}`)
     expect(picker.props('derived')).toBe(true)
     const shown = () => document.querySelector('[data-zone-shown]')!
     expect(shown().classList.contains(DERIVED_CLASS)).toBe(true)
     expect(shown().closest('[title]')?.getAttribute('title')).toBe(
-      "Your home time zone, from Settings: the file names none",
+      'Your home time zone, from Settings: the file names none',
     )
-    await openZones(file.name)
+    await openZones(labelOf(file))
     await pickZone('Tokyo (UTC+9)')
     expect(h.store.files[0]!.zone_source).toBe('typed')
     expect(shown().classList.contains(DERIVED_CLASS)).toBe(false)
@@ -431,7 +472,7 @@ describe('ImportFileList', () => {
   it('the file actions are outlined Buttons', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
-    for (const label of [`Download ${file.name}`, `Remove ${file.name}`]) {
+    for (const label of [`Download ${labelOf(file)}`, `Remove ${labelOf(file)}`]) {
       const b = buttonOf(w, label)
       expect(b.props('outlined')).toBe(true)
       expect(b.props('severity')).toBe('secondary')
