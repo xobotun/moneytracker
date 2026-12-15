@@ -81,6 +81,18 @@ describe('PartQuestions', () => {
     expect(text).toContain('Ignored lines are remembered and not offered again.')
   })
 
+  it('STAGE-07.12 speaks of several files in the plural', async () => {
+    await h.drop(csv(kiosk()), 'a.csv')
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'b.csv')
+    expect(h.store.files).toHaveLength(2)
+    await mountQuestions()
+    const text = pageText()
+    expect(text).toContain(
+      'These files do not say which of your accounts they belong to. For each part of a file, pick the account in the app; the answers are remembered for the next import.',
+    )
+    expect(text).not.toContain('This file does not say')
+  })
+
   it('lists the ranked accounts first with their reasons, the top one derived', async () => {
     await h.drop(csv(pocketLine('Rainy day'), kiosk('Deposit')))
     const file = h.store.files[0]!
