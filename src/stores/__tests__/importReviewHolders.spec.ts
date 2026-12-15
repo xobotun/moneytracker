@@ -187,6 +187,55 @@ async function answerRows(accountOf: (row: PartRow) => ShortId | null) {
   )
 }
 
+const MONTHS: Record<string, { full: string; short: string; last: number }> = {
+  '01': { full: 'January', short: 'Jan', last: 31 },
+  '02': { full: 'February', short: 'Feb', last: 28 },
+  '03': { full: 'March', short: 'Mar', last: 31 },
+}
+
+/** Anna's account PDF of month `mm`: Lidl −12.34 on the 5th, 200.00 into "Rainy day" on the 6th. */
+async function annaMonthPdf(mm: string, b1: string, b2: string, pocket: string) {
+  const m = MONTHS[mm]!
+  const span = `from ${m.full} 1, 2026 to ${m.full} ${m.last}, 2026`
+  const on =
+    (n: number) =>
+    (text: string, x: number, y: number, size: number): TextRun => ({
+      ...at(text, x, y, size),
+      page: n,
+    })
+  const name = `anna-${mm}.pdf`
+  pagesOf.set(name, [
+    [
+      ...page(1, [
+        row(`${m.short} 5, 2026`, 'Lidl', {
+          out: '€12.34',
+          balance: `€${b1}`,
+          sub: ['Card: ******1234'],
+        }),
+        row(`${m.short} 6, 2026`, 'To EUR Rainy day', { out: '€200.00', balance: `€${b2}` }),
+      ]),
+      at('Revolut Bank UAB', 365, 760, 8),
+      at(ANNA.name, 40, 752, 12),
+      at('IBAN', 353, 742, 8),
+      at(ANNA.iban, 376, 742, 8),
+      at(`Account transactions ${span}`, 40, 725, 12),
+    ].sort(compareRuns),
+    [
+      ...page(2, [
+        row(`${m.short} 6, 2026`, 'To EUR Rainy day', { in: '€200.00', balance: `€${pocket}` }),
+      ]),
+      on(2)('Revolut Bank UAB', 365, 760, 8),
+      on(2)(`Deposit transactions ${span}`, 40, 725, 12),
+    ].sort(compareRuns),
+  ])
+  await h.store.addFiles([
+    new File([new TextEncoder().encode(`%PDF-1.7\n${name}`)], name, { type: 'application/pdf' }),
+  ])
+  return h.store.files.find((f) => f.name === name)!
+}
+
+const PDF_RAINY = 'revolut-pdf|Deposit|EUR|Rainy day'
+
 const partOf = (name: string, key: string): PartView =>
   h.store.files.find((f) => f.name === name)!.parts.find((p) => p.key === key)!
 
@@ -430,5 +479,75 @@ describe("a part's answer and whose statement it is", () => {
       (r) => r.pattern.type === 'part' && r.pattern.part === 'revolut|Current|EUR|',
     )
     expect(rules.map((r) => r.outcome)).toEqual([{ account_id: h.ids.revolut }])
+  })
+
+  it('STMT-03.6 STMT-03.15 a part a saved rule answered, changed to "Ignore these lines", stays ignored the month after', async () => {
+    const jan = await annaMonthPdf('01', '456.78', '256.78', '200.00')
+    await h.store.answerPart(jan.id, PDF_CURRENT, { account_id: h.ids.revolut })
+    await h.store.answerPart(jan.id, PDF_RAINY, { account_id: h.ids.rainy })
+    await importAll()
+    const feb = await annaMonthPdf('02', '443.10', '243.10', '400.00')
+    expect(partOf(feb.name, PDF_RAINY)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    // Change → "Ignore these lines".
+    await h.store.answerPart(feb.id, PDF_RAINY, { ignore: true })
+    await importAll()
+    // The saved rule naming Rainy day for this statement is replaced, not kept beside the new one.
+    const rainyRules = h.store.rules.filter(
+      (r) => r.pattern.type === 'part' && r.pattern.part === 'revolut|Deposit|EUR|Rainy day',
+    )
+    expect(rainyRules.map((r) => r.outcome)).toEqual([{ ignore: true }])
+    const mar = await annaMonthPdf('03', '430.76', '230.76', '600.00')
+    expect(partOf(mar.name, PDF_RAINY)).toMatchObject({
+      answer: { ignore: true },
+      answer_source: 'rule',
+    })
+    expect(h.store.phase).toBe('review')
+  })
+
+  it('STMT-03.6 STMT-03.20 a replaced rule stops answering at once, in the same review', async () => {
+    const jan = await annaMonthPdf('01', '456.78', '256.78', '200.00')
+    await h.store.answerPart(jan.id, PDF_CURRENT, { account_id: h.ids.revolut })
+    await h.store.answerPart(jan.id, PDF_RAINY, { account_id: h.ids.rainy })
+    await importAll()
+    const feb = await annaMonthPdf('02', '443.10', '243.10', '400.00')
+    const mar = await annaMonthPdf('03', '430.76', '230.76', '600.00')
+    await h.store.answerPart(feb.id, PDF_RAINY, { ignore: true })
+    expect(partOf(mar.name, PDF_RAINY)).toMatchObject({
+      answer: { ignore: true },
+      answer_source: 'rule',
+    })
+  })
+
+  it('STMT-03.20 a part a saved rule answered, changed to another account, takes the new account the month after', async () => {
+    const jan = await annaMonthPdf('01', '456.78', '256.78', '200.00')
+    await h.store.answerPart(jan.id, PDF_CURRENT, { account_id: h.ids.revolut })
+    await h.store.answerPart(jan.id, PDF_RAINY, { account_id: h.ids.rainy })
+    await importAll()
+    const feb = await annaMonthPdf('02', '443.10', '243.10', '400.00')
+    await h.store.answerPart(feb.id, PDF_RAINY, { account_id: h.ids.holiday })
+    await importAll()
+    const mar = await annaMonthPdf('03', '430.76', '230.76', '600.00')
+    expect(partOf(mar.name, PDF_RAINY).answer).toEqual({ account_id: h.ids.holiday })
+  })
+
+  it('STMT-03.20 a CSV alone answered with another account keeps both rules: the personal and the joint account can both have a Current', async () => {
+    const personal = await h.drop(
+      csv(cardPayment('Lidl', '2026-01-09 10:00:00', '-1.00', { Balance: '9.00' })),
+      'personal.csv',
+    )
+    await h.store.answerPart(personal.id, CSV_CURRENT, { account_id: h.ids.revolut })
+    await importAll()
+    const joint = await h.drop(
+      csv(cardPayment('Lidl', '2026-01-10 10:00:00', '-2.00', { Balance: '70.00' })),
+      'joint.csv',
+    )
+    await h.store.answerPart(joint.id, CSV_CURRENT, { account_id: h.ids.joint })
+    await importAll()
+    expect(
+      h.store.rules.filter((r) => r.pattern.type === 'part').map((r) => r.outcome.account_id),
+    ).toEqual(expect.arrayContaining([h.ids.revolut, h.ids.joint]))
   })
 })

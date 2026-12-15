@@ -385,13 +385,15 @@ const rowDay = (t: Transaction) => wallOf(t.transaction_at).day
 
 /**
  * The live rules overlaid by the staged ones (staged on this device, saved with the next Import):
- * a staged rule replaces the live rule of the same question (`ruleId`) and is the newest.
+ * a staged rule replaces the live rule of the same question (`ruleId`) and is the newest, and the
+ * live rules it `replaces` (an answer changed in the account question) no longer count.
  */
 function rulesWithStaged(
   live: readonly ImportRule[],
   staged: readonly ImportRuleInput[],
 ): ImportRule[] {
   const byId = new Map<string, ImportRule>(live.map((r) => [r.id, r]))
+  for (const s of staged) for (const id of s.replaces ?? []) byId.delete(id)
   const now = new Date()
   for (const s of staged) {
     const id = ruleId(s)
@@ -2121,9 +2123,33 @@ export const useImportStore = defineStore('import', () => {
    * rule records the file parts it answers (`StagedPartRule.from`): answering a part again takes it
    * off the rule staged for it before, which goes once it answers no part, so two different answers
    * for one statement's parts both stay and the next import asks (STMT-03.20).
+   *
+   * An answer that differs from a saved rule of its question and statement (the rule that answered
+   * or suggested the part) replaces it: the staged rule `replaces` it, and the Import that saves
+   * the new rule removes the old one in the same transaction (`saveIn`), so a part changed to
+   * "Ignore these lines" stays ignored (STMT-03.6). For a file that does not say whose it is (a CSV
+   * alone), only a change between an account and ignoring replaces: another account answered there
+   * is kept beside the first, so the personal and the joint account can both have a Current.
    */
   function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
+      const live = await getImportRulesRepository().list()
+      const ignores = (o: ImportRuleInput['outcome']) => o.ignore === true
+      const replacedBy = (rule: StagedPartRule): UUID[] => {
+        const p = rule.pattern
+        if (p.type !== 'part') return []
+        const identity = p.identity ?? null
+        return live
+          .filter(
+            (r) =>
+              r.pattern.type === 'part' &&
+              ruleKeyOf(r.pattern.part) === p.part &&
+              sameIdentity(r.pattern.identity ?? null, identity) &&
+              r.id !== ruleId(rule) &&
+              (identity !== null || ignores(r.outcome) !== ignores(rule.outcome)),
+          )
+          .map((r) => r.id)
+      }
       const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
       const answered = new Set<string>()
       const rules: StagedPartRule[] = []
@@ -2148,7 +2174,10 @@ export const useImportStore = defineStore('import', () => {
           }
           const same = rules.find((r) => ruleId(r) === ruleId(rule))
           if (same) same.from = [...(same.from ?? []), from]
-          else rules.push(rule)
+          else {
+            const replaces = replacedBy(rule)
+            rules.push(replaces.length > 0 ? { ...rule, replaces } : rule)
+          }
         }
       }
       const restaged = (current: StagedPartRule[]): StagedPartRule[] => {
@@ -2173,7 +2202,14 @@ export const useImportStore = defineStore('import', () => {
           const i = kept.findIndex((k) => ruleId(k) === ruleId(r))
           const was = kept[i]
           if (was === undefined) kept.push(r)
-          else kept[i] = { ...was, from: [...new Set([...(was.from ?? []), ...(r.from ?? [])])] }
+          else {
+            const replaces = [...new Set([...(was.replaces ?? []), ...(r.replaces ?? [])])]
+            kept[i] = {
+              ...was,
+              from: [...new Set([...(was.from ?? []), ...(r.from ?? [])])],
+              ...(replaces.length > 0 ? { replaces } : {}),
+            }
+          }
         }
         return kept
       }

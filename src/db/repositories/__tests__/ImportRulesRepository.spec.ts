@@ -112,6 +112,23 @@ describe('ImportRulesRepository', () => {
     expect(await repo.list()).toHaveLength(2)
   })
 
+  it('STMT-03.6 a rule saved in place of another removes it in the same save, stamped like a removal', async () => {
+    await save([part(PERSONAL)])
+    const ignore: ImportRuleInput = { ...part(null), replaces: [ruleId(part(PERSONAL))] }
+    await save([ignore], LATER)
+    expect((await repo.list()).map((r) => r.outcome)).toEqual([{ ignore: true }])
+    const [gone] = await db.exec<{ deleted_at_utc: string | null; updated_at_utc: string }>(
+      'SELECT deleted_at_utc, updated_at_utc FROM import_rules WHERE id = ?',
+      [ruleId(part(PERSONAL))],
+    )
+    expect(gone).toEqual({ deleted_at_utc: LATER, updated_at_utc: LATER })
+    // A replaced rule saved again in the same batch stays.
+    await save([part(PERSONAL), { ...part(JOINT), replaces: [ruleId(part(PERSONAL))] }], LATER)
+    expect((await repo.list()).map((r) => r.outcome.account_id).sort()).toEqual(
+      [undefined, JOINT, PERSONAL].sort(),
+    )
+  })
+
   it('stating a text rule again replaces its outcome', async () => {
     await save([text(FOOD)])
     await save([text(GROCERIES)], LATER)
