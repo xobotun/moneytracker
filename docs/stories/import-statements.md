@@ -101,7 +101,7 @@ Where: the Import page, the account question (phone and PC)
 - **STMT-03.4** (calc) A file's balance before its first line is its first balance minus that line's account-side amount, where the account side is Amount minus Fee, so a fee charged on top is included.
   Example: first line Amount −14.78, Fee 0.15, Balance 85.07: the account side is −14.78 − 0.15 = −14.93, so the balance before the line is 85.07 − (−14.93) = 100.00.
   Source: engine plan "Calls made" 119; design §11.1 ("Revolut's account-side amount is always Amount − Fee").
-- **STMT-03.5** (data) An answer to the account question is kept as a rule, so the next import of the same part is not asked again; a second answer to the same question replaces the first, except that the answer for a part of a Revolut file is kept per account, so the personal and the joint account can both have a Current.
+- **STMT-03.5** (data) [retired 2026-12-15: replaced by STMT-03.20 with STMT-03.15 to STMT-03.17; MTKR-324 keeps an answer for both Revolut formats and per statement, so the same part of another holder's statement, or of a CSV alone once two statements have rules, is asked again] An answer to the account question is kept as a rule, so the next import of the same part is not asked again; a second answer to the same question replaces the first, except that the answer for a part of a Revolut file is kept per account, so the personal and the joint account can both have a Current.
   Example: the user answers "Current → Revolut EUR" for the personal file; next month's personal file has its Current part answered at once. The joint account's file, answered "Current → Joint EUR", does not replace the first answer.
   Source: design §6.2, §11.2; decisions R2.14 (Pavel: "Got it, make sense!"). See also STAGE-07.2 and STAGE-17.2 for the rule as the Rules list shows it.
 - **STMT-03.6** (screen) "Ignore these lines" leaves a part out of the file; the choice is remembered as a rule, and the lines are not offered again.
@@ -146,7 +146,9 @@ Where: the Import page, the account question (phone and PC)
 - **STMT-03.19** (screen) A row that covers several files has a "Different accounts" button, which asks for the part in each file on its own; while two rows read alike, their buttons name their files.
   Example: the user presses "Different accounts" on "Current · EUR" of a CSV and its PDF: two pickers show, and the user picks Revolut EUR for the CSV and Joint EUR for the PDF.
   Source: MTKR-324 (Pavel: "offer a button "File X actually has a different account with the same name" that will allow to select them individually").
-
+- **STMT-03.20** (data) An answer to the account question is kept as a rule for its part's question (STMT-03.15) and the statement it was answered for (STMT-03.16), one rule per account, so the next import of that part of that statement is not asked again; answering it again with another account keeps both rules, so the personal and the joint account can both have a Current, and a part two rules of one statement name two accounts for is asked. Within a review, answering a part again replaces the rule staged for the same part and statement, never another statement's.
+  Example: Anna answers "Current → Revolut EUR" for her CSV and PDF; next month's PDF of hers is answered at once. In one review she answers her Current, then Bea's: both rules are staged and saved with the Import.
+  Source: design §6.2, §11.2; decisions R2.14 (Pavel: "Got it, make sense!"); MTKR-324 (Pavel, 2026-12-15). Replaces STMT-03.5.
 
 ## STMT-04 Read a Revolut CSV correctly
 The user exports a month or a year from Revolut as CSV and expects every real line to come in once, with the right amounts.

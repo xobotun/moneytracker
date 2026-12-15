@@ -119,6 +119,41 @@ describe('foldPartRows', () => {
     ])
   })
 
+  it('STMT-03.18 folds the same whatever order the files came in', () => {
+    const CSV2 = asUuid('0194a000-0000-7000-8000-00000000000e')
+    // Two exports of one account and its PDF: the CSVs are tied only through the PDF.
+    const csv1 = statement(CSV, 'revolut-csv', [PDF])
+    const csv2 = statement(CSV2, 'revolut-csv', [PDF])
+    const pdf = statement(PDF, 'revolut-pdf', [CSV, CSV2])
+    const current = (files: FoldFile[]) =>
+      foldPartRows(files)[0]!.rows.filter(
+        (r) => foldKeyOf(r.members[0]!.part.key) === 'Current|EUR|',
+      )
+    for (const files of [
+      [csv1, csv2, pdf],
+      [csv1, pdf, csv2],
+      [pdf, csv2, csv1],
+    ]) {
+      const rows = current(files)
+      expect(rows).toHaveLength(1)
+      expect(new Set(rows[0]!.members.map((m) => m.file_id))).toEqual(new Set([CSV, CSV2, PDF]))
+    }
+    // Two exports and the pocket's savings statement: one row for the pocket, two for Current.
+    const rows = foldPartRows([
+      statement(CSV, 'revolut-csv', [SAVINGS]),
+      statement(CSV2, 'revolut-csv', [SAVINGS]),
+      savings([CSV, CSV2]),
+    ])[0]!.rows
+    expect(rows.find((r) => r.members[0]!.part.pocket === 'Rainy day')!.members).toHaveLength(3)
+    expect(rows.filter((r) => foldKeyOf(r.members[0]!.part.key) === 'Current|EUR|')).toHaveLength(2)
+  })
+
+  it('STMT-03.18 follows no tie to a file it is not shown', () => {
+    expect(shape(foldPartRows([statement(CSV, 'revolut-csv', [PDF])]))).toEqual([
+      [['a:Current|EUR|'], ['a:Deposit|EUR|Rainy day'], ['a:Deposit|EUR|']],
+    ])
+  })
+
   it("STMT-03.18 never folds files the review does not tie, nor another holder's statement", () => {
     // The same part names in a file tied to nothing: its own section, its own rows.
     expect(

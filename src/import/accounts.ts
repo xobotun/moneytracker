@@ -1,7 +1,7 @@
 import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { Account, ImportRule } from '../db/types'
-import { identitiesDiffer, sameIdentity, type FileIdentity } from './identity'
+import { identitiesDiffer, type FileIdentity } from './identity'
 import { isLineByLine, ruleKeyOf, type PartShape } from './parts'
 import type { AccountHints, ParsedLine, PartKey, PartView, RankedAccount } from './types'
 
@@ -62,8 +62,8 @@ function identityOfRule(rule: ImportRule): FileIdentity | null {
  * - `answering`, the rules that may answer the part without asking: for a file that says whose it
  *   is, those kept for an identity that does not differ from it (a rule that keeps none, answered
  *   before identities were kept or for a CSV alone, never does); for a file that does not say (a
- *   CSV with no PDF of it in the review), every one while the rules keep at most one identity,
- *   none once they keep two (two people's statements have the same parts).
+ *   CSV with no PDF of it in the review), every one while the rules keep no two identities that
+ *   differ, none once they do (two people's statements have the same parts).
  * - `ranking`, the rules that add their account's score: all but those kept for an identity
  *   that differs. Another holder's or another IBAN's statement is never helped by them.
  */
@@ -83,12 +83,11 @@ export function partRulesFor(
   if (identity !== null) {
     return { answering: ranking.filter((r) => identityOfRule(r) !== null), ranking }
   }
-  const kept: FileIdentity[] = []
-  for (const r of all) {
-    const id = identityOfRule(r)
-    if (id !== null && !kept.some((k) => sameIdentity(k, id))) kept.push(id)
-  }
-  return { answering: kept.length <= 1 ? all : [], ranking }
+  // Two statements: two identities that differ (one with an IBAN and one naming only its holder,
+  // a savings statement's, are one statement).
+  const kept = all.flatMap((r) => identityOfRule(r) ?? [])
+  const two = kept.some((a, i) => kept.slice(i + 1).some((b) => identitiesDiffer(a, b)))
+  return { answering: two ? [] : all, ranking }
 }
 
 const compact = (s: string) => s.replace(/\s+/g, '').toUpperCase()

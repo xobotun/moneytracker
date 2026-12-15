@@ -75,7 +75,7 @@ describe('ImportRulesRepository', () => {
     expect(ruleId(reordered)).toBe(ruleId(text(FOOD)))
   })
 
-  it('a part rule per account keeps two accounts for one part', async () => {
+  it('STMT-03.20 a part rule per account keeps two accounts for one part', async () => {
     await save([part(PERSONAL), part(JOINT)])
     await save([part(PERSONAL)], LATER)
 

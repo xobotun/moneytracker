@@ -108,7 +108,9 @@ function sameAnswer(a: PartAnswer, b: PartAnswer): boolean {
  * heading, and in it one row per part, which folds the same part (`foldKeyOf`) of several files
  * when:
  * - its file is tied to a file already in the row (a CSV and its PDF, a savings statement and the
- *   account statement of its pocket): never by the part's name alone;
+ *   account statement of its pocket): never by the part's name alone; a part tied to two rows
+ *   joins them both into one (two exports of one account, each tied only to a PDF dropped after
+ *   them), so the rows do not depend on the order the files came in;
  * - its identity does not differ from any of theirs (`identitiesDiffer`): another holder's or
  *   another IBAN's statement is never folded;
  * - its answer does not differ from theirs (an unanswered part joins any), and a part read line by
@@ -120,7 +122,10 @@ export function foldPartRows(
   files: readonly FoldFile[],
   split: ReadonlySet<string> = new Set(),
 ): PartSection[] {
-  // The files tied together, each group in file order, the groups by their first file.
+  // The files tied together, each group in file order, the groups by their first file. A tie to
+  // a file not shown here is not followed.
+  const byId = new Map(files.map((f) => [f.id as string, f]))
+  const order = new Map(files.map((x, i) => [x.id as string, i]))
   const group = new Map<UUID, number>()
   const sections: PartSection[] = []
   for (const f of files) {
@@ -133,40 +138,49 @@ export function foldPartRows(
       if (group.has(id)) continue
       group.set(id, index)
       ids.push(id)
-      for (const t of files.find((x) => x.id === id)?.tied ?? []) if (!group.has(t)) queue.push(t)
+      for (const t of byId.get(id)?.tied ?? []) if (byId.has(t) && !group.has(t)) queue.push(t)
     }
-    const order = new Map(files.map((x, i) => [x.id as string, i]))
     ids.sort((a, b) => order.get(a)! - order.get(b)!)
     sections.push({ file_ids: ids, rows: [] })
   }
-  const byId = new Map(files.map((f) => [f.id as string, f]))
-  const lineByLine = (fileId: UUID, part: PartView) =>
-    isLineByLine(part, byId.get(fileId)?.parts ?? [])
+  type Member = PartRow['members'][number]
+  const lineByLine = (m: Member) => isLineByLine(m.part, byId.get(m.file_id)?.parts ?? [])
+  const apart = (m: Member) => split.has(memberKey(m.file_id, m.part.key))
+  /** Whether two parts may be one row's: other files, whose identities and answers agree. */
+  const together = (a: Member, b: Member) =>
+    !apart(a) &&
+    !apart(b) &&
+    a.file_id !== b.file_id &&
+    !identitiesDiffer(byId.get(a.file_id)!.identity, byId.get(b.file_id)!.identity) &&
+    lineByLine(a) === lineByLine(b) &&
+    (a.part.answer === null || b.part.answer === null || sameAnswer(a.part.answer, b.part.answer))
+  const tiedTo = (m: Member, row: PartRow) =>
+    row.members.some((r) => byId.get(m.file_id)!.tied.includes(r.file_id))
   for (const section of sections) {
     for (const fileId of section.file_ids) {
-      const file = byId.get(fileId)!
-      for (const part of file.parts) {
+      for (const part of byId.get(fileId)!.parts) {
+        const member: Member = { file_id: fileId, part }
         const fold = foldKeyOf(part.key)
-        const apart = split.has(memberKey(fileId, part.key))
-        const row = apart
-          ? undefined
-          : section.rows.find(
-              (r) =>
-                foldKeyOf(r.members[0]!.part.key) === fold &&
-                r.members.every(
-                  (m) =>
-                    !split.has(memberKey(m.file_id, m.part.key)) &&
-                    m.file_id !== fileId &&
-                    !identitiesDiffer(byId.get(m.file_id)!.identity, file.identity) &&
-                    lineByLine(m.file_id, m.part) === lineByLine(fileId, part) &&
-                    (m.part.answer === null ||
-                      part.answer === null ||
-                      sameAnswer(m.part.answer, part.answer)),
-                ) &&
-                r.members.some((m) => file.tied.includes(m.file_id)),
-            )
-        if (row) row.members.push({ file_id: fileId, part })
-        else section.rows.push({ key: `${fold}\n${fileId}`, members: [{ file_id: fileId, part }] })
+        // Every row the part could join: it may tie two rows that were apart until now (two
+        // exports of one account, each tied only to the PDF dropped after them).
+        const joins = section.rows.filter(
+          (r) =>
+            foldKeyOf(r.members[0]!.part.key) === fold &&
+            tiedTo(member, r) &&
+            r.members.every((m) => together(m, member)),
+        )
+        const [row, ...more] = joins
+        if (row === undefined) {
+          section.rows.push({ key: `${fold}\n${fileId}`, members: [member] })
+          continue
+        }
+        row.members.push(member)
+        for (const other of more) {
+          if (!other.members.every((o) => row.members.every((m) => together(o, m)))) continue
+          row.members.push(...other.members)
+          section.rows.splice(section.rows.indexOf(other), 1)
+        }
+        row.members.sort((a, b) => order.get(a.file_id)! - order.get(b.file_id)!)
       }
     }
   }

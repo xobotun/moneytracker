@@ -601,12 +601,20 @@ function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {
   return x < y ? -1 : x > y ? 1 : 0
 }
 
+const identitiesBySnapshot = new WeakMap<ReviewSnapshot, FileIdentities>()
+
 /**
  * Whose statement each file is and which files show one account's lines (`fileIdentities`, MTKR-324),
- * over the staged lines of the files in review.
+ * over the staged lines of the files in review: worked out once per snapshot, which the review's
+ * setup and the account question both read.
  */
 export function identitiesOf(s: ReviewSnapshot): FileIdentities {
-  return fileIdentities(s.files, s.lines)
+  let found = identitiesBySnapshot.get(s)
+  if (found === undefined) {
+    found = fileIdentities(s.files, s.lines)
+    identitiesBySnapshot.set(s, found)
+  }
+  return found
 }
 
 /** The view of each file's parts and answers, for the account question (`StagedFileView.parts`). */

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
+import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import {
   cardPayment,
   setupImportHarness,
@@ -117,7 +119,7 @@ describe("a part's answer and whose statement it is", () => {
     })
   })
 
-  it('STMT-03.16 in one review, his staged answer leaves her part open and the two are asked apart', async () => {
+  it('STMT-03.16 STMT-03.20 in one review, his staged answer leaves her part open and the two are asked apart', async () => {
     const mine = await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
     await dropPdf('hers.pdf', BEA, 'Jan 6, 2026', '€100.00')
     await h.store.answerPart(mine.id, PDF_CURRENT, { account_id: h.ids.revolut })
@@ -127,9 +129,17 @@ describe("a part's answer and whose statement it is", () => {
     expect(hers.ranked.find((r) => r.account_id === h.ids.revolut)!.score).toBe(0)
     const sections = foldPartRows(h.store.files)
     expect(sections.flatMap((s) => s.rows).every((r) => r.members.length === 1)).toBe(true)
+    // Her answer, given after his, keeps his staged rule: each statement has its own.
+    await h.store.answerPart(partOf('hers.pdf', PDF_CURRENT).file_id, PDF_CURRENT, {
+      account_id: h.ids.joint,
+    })
+    const staged = (await held.staging!.value<ImportRuleInput[]>('rules')) ?? []
+    expect(
+      staged.filter((r) => r.pattern.type === 'part').map((r) => r.outcome.account_id),
+    ).toEqual([h.ids.revolut, h.ids.joint])
   })
 
-  it('STMT-03.16 STMT-03.17 two holders answered in one review keep a rule each; a CSV alone is asked after', async () => {
+  it('STMT-03.16 STMT-03.17 STMT-03.20 two holders answered in one review keep a rule each; a CSV alone is asked after', async () => {
     const mine = await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
     const hers = await dropPdf('hers.pdf', BEA, 'Jan 6, 2026', '€100.00')
     await h.store.answerParts([

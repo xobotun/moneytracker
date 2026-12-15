@@ -328,6 +328,16 @@ describe("the part rules of the Revolut family and of a statement's holder", () 
       answer: { account_id: id('joint') },
       answer_source: 'balance',
     })
+    // Rules answered for one statement, once with its IBAN and once from its holder alone (a
+    // savings statement's), are one statement's.
+    const oneStatement = [
+      ...one,
+      rule(
+        { type: 'part', part: FAMILY, identity: { iban: null, holders: mine.holders } },
+        { account_id: id('main') },
+      ),
+    ]
+    expect(answers(oneStatement, KEY, null).answer).toEqual({ account_id: id('main') })
     // Two holders naming the same account: still two statements, still asked.
     const same = [
       ...one,
