@@ -111,6 +111,15 @@ describe('whyOf', () => {
   })
 })
 
+describe('whyOf and a transfer with no category', () => {
+  it('GAUGE-03.9 GAUGE-10.2 names "no category" as the reason a transfer was left out', () => {
+    const t = spend('2026-11-05', 300, 'savings', { account_id__to: asShortId('savings') })
+    expect(whyOf(row(t, 'transfer_in', { kind: 'no_category' }), t, NAMES)).toEqual({
+      text: 'no category, not counted',
+    })
+  })
+})
+
 describe('whyOf and the refund switch', () => {
   it('GAUGE-10.2 names the switch, with no category link, when it is the reason', () => {
     const gift = { ...spend('2026-11-05', 30, 'office'), is_refund: false, account_id__from: null }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { RuleNode } from '@/aggregation/types'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import type { AppliedRate, Tag, Transaction } from '@/db/types'
@@ -363,7 +364,153 @@ describe('the budget engine', () => {
     expect(shownOf(r, 'any').spent.value).toBe(400)
     expect(placementOf(view(r, 'any'), plain)).toMatchObject({ counted: true })
     expect(shownOf(r, 'by_category').spent.value).toBe(100)
-    expect(placementOf(view(r, 'by_category'), plain)).toBeUndefined()
+  })
+
+  it('GAUGE-03.9 a transfer with no category is listed, not counted, under a rule that names a category', () => {
+    const intoSavings = { account_id__to: id('savings') }
+    const plain = spend('2026-11-05', 300, 'Savings', {
+      ...intoSavings,
+      categories: [{ ...part('Savings', 30000), category_id: null }],
+    })
+    const elsewhere = spend('2026-11-06', 80, 'Savings', {
+      account_id__to: id('other'),
+      categories: [{ ...part('Savings', 8000), category_id: null }],
+    })
+    const savingsBudget = (rule?: ReturnType<typeof tagRule>) =>
+      settings({
+        flow: 'transfers_in',
+        into_accounts: [id('savings')],
+        limit_kind: 'at_least',
+        ...(rule ? { rule } : {}),
+      })
+    const input = {
+      tags: [...TAGS, tag('Savings')],
+      budgets: ['any', 'by_category'].map((b) => budget(b)),
+      budgetVersions: [
+        version('any', '2026-10-01', savingsBudget()),
+        version('by_category', '2026-10-01', savingsBudget(tagRule('Savings'))),
+      ],
+      transactions: [plain, elsewhere],
+    }
+    const r = compute(input)
+    // Listed with its own reason, in no total.
+    expect(placementOf(view(r, 'by_category'), plain)).toEqual({
+      budget_id: 'by_category',
+      counted: false,
+      reason: { kind: 'no_category' },
+    })
+    expect(view(r, 'by_category').rows.find((x) => x.transaction_id === plain.id)).toMatchObject({
+      sign: 0,
+      converted: 0,
+    })
+    expect(shownOf(r, 'by_category').spent.value).toBe(0)
+    // A transfer that touches none of the budget's accounts is not listed.
+    expect(placementOf(view(r, 'by_category'), elsewhere)).toBeUndefined()
+    // "Any transaction" counts it, as before, and its row has no such reason.
+    expect(placementOf(view(r, 'any'), plain)).toMatchObject({ counted: true, reason: { kind: 'rule' } })
+    expect(shownOf(r, 'any').spent.value).toBe(300)
+    // It is not stored among the budgets that matched it, and the counts of the other budget stay.
+    expect(r.counts.get(plain.id)).toEqual({ counted: ['any'], not_counted: [] })
+    const solo = compute({
+      ...input,
+      budgets: [budget('by_category')],
+      budgetVersions: [version('by_category', '2026-10-01', savingsBudget(tagRule('Savings')))],
+    })
+    expect(solo.counts.get(plain.id)).toBeUndefined()
+    // Forced in, it counts like any forced part.
+    const forced = compute({
+      ...input,
+      overrides: [override('by_category', plain.id, 'in')],
+    })
+    expect(placementOf(view(forced, 'by_category'), plain)).toMatchObject({
+      counted: true,
+      reason: { kind: 'forced_in' },
+    })
+    expect(shownOf(forced, 'by_category').spent.value).toBe(300)
+  })
+
+  it('GAUGE-03.9 a rule that names no category, or only denies one, is not the reason a transfer with no category is left out', () => {
+    const noCategory = (to: string, from: string, units: number) =>
+      spend('2026-11-05', units, 'Savings', {
+        account_id__from: id(from),
+        account_id__to: id(to),
+        categories: [{ ...part('Savings', units * 100), category_id: null }],
+      })
+    const bankToVacation = noCategory('vacation', 'bank', 300)
+    const account = (a: string, negated = false) => ({
+      type: 'account' as const,
+      id: id(a),
+      negated,
+    })
+    const vacation = (rule: RuleNode) =>
+      settings({
+        flow: 'transfers_in',
+        into_accounts: [id('vacation')],
+        limit_kind: 'at_least',
+        rule,
+      })
+    const r = compute({
+      tags: [...TAGS, tag('Savings'), tag('Fees')],
+      budgets: ['by_account', 'by_tag', 'not_fees', 'not_fees_card'].map((b) => budget(b)),
+      budgetVersions: [
+        // Rules that name no category: the transfer is not matched, and no category is no reason.
+        version('by_account', '2026-10-01', vacation(account('card'))),
+        version('by_tag', '2026-10-01', vacation(tagRule('Savings'))),
+        // A negated category holds for a part with no category, so the account is the real reason.
+        version(
+          'not_fees',
+          '2026-10-01',
+          vacation({ type: 'all', negated: false, children: [tagRule('Fees', true), account('card')] }),
+        ),
+        version(
+          'not_fees_card',
+          '2026-10-01',
+          vacation({ type: 'all', negated: false, children: [tagRule('Fees', true), account('bank')] }),
+        ),
+      ],
+      transactions: [bankToVacation],
+    })
+    expect(placementOf(view(r, 'by_account'), bankToVacation)).toBeUndefined()
+    expect(placementOf(view(r, 'not_fees'), bankToVacation)).toBeUndefined()
+    // The same rule that holds counts it.
+    expect(placementOf(view(r, 'not_fees_card'), bankToVacation)).toMatchObject({ counted: true })
+    // A category named in a positive condition is the reason (by_tag names the category Savings).
+    expect(placementOf(view(r, 'by_tag'), bankToVacation)).toMatchObject({
+      reason: { kind: 'no_category' },
+    })
+  })
+
+  it('GAUGE-03.9 a transfer with no category out of the budget\'s accounts is listed, not counted, too', () => {
+    const out = spend('2026-11-05', 120, 'Savings', {
+      account_id__from: id('savings'),
+      account_id__to: id('card'),
+      categories: [{ ...part('Savings', 12000), category_id: null }],
+    })
+    const r = compute({
+      tags: [...TAGS, tag('Savings')],
+      budgets: [budget('by_category')],
+      budgetVersions: [
+        version(
+          'by_category',
+          '2026-10-01',
+          settings({
+            flow: 'transfers_in',
+            into_accounts: [id('savings')],
+            limit_kind: 'at_least',
+            rule: tagRule('Savings'),
+          }),
+        ),
+      ],
+      transactions: [out],
+    })
+    expect(placementOf(view(r, 'by_category'), out)).toEqual({
+      budget_id: 'by_category',
+      counted: false,
+      reason: { kind: 'no_category' },
+    })
+    expect(view(r, 'by_category').rows[0]).toMatchObject({ role: 'transfer_out', sign: 0 })
+    expect(shownOf(r, 'by_category').spent.value).toBe(0)
+    expect(r.counts.get(out.id)).toBeUndefined()
   })
 
   it("GAUGE-03.7 a refund into a savings budget's account counts back in the period it arrives", () => {

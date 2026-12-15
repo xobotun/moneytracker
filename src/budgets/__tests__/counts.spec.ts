@@ -75,5 +75,7 @@ describe('whyOf', () => {
     expect(whyOf({ kind: 'once', by_budget_id: id('a1') })).toBe('once')
     expect(whyOf({ kind: 'rule' })).toBeNull()
     expect(whyOf({ kind: 'forced_in' })).toBeNull()
+    // Listed on the page only, never stored (MTKR-291 call 1).
+    expect(whyOf({ kind: 'no_category' })).toBeNull()
   })
 })
