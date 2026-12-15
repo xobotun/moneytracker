@@ -4,10 +4,12 @@ import type { CategoryPart, Transaction } from '@/db/types'
 import { addPatch, lineFeeSlot, patched, type AddOptions } from '../reviewPatch'
 import type { ParsedLine } from '../types'
 import {
+  CASH,
   csv,
   eur,
   expense,
   FEES,
+  GROCERIES,
   HOUSEHOLD,
   INTEREST,
   OWN_MOVES,
@@ -16,9 +18,9 @@ import {
   TAXES,
 } from './reviewFixtures'
 
-// What a line of money in adds to a row the user already has when it carries a fee: an interest
-// line's tax withheld, or a fee taken on the way (MTKR-317). Pure: `addPatch` over made-up rows.
-// Every value is made up.
+// What a line adds to a row the user already has when it carries a fee: money in, an interest
+// line's tax withheld or a fee taken on the way; money going out, its fee taken from the main part
+// only (MTKR-317). Pure: `addPatch` over made-up rows. Every value is made up.
 
 const part = (id: ShortId, from: number, to = from): CategoryPart => ({
   category_id: id,
@@ -172,5 +174,85 @@ describe('addPatch: a fee on money in, on a row the user already has (MTKR-317)'
     )
     // Interest charged (money out) is a payment with a fee, as `planTransaction` plans it.
     expect(lineFeeSlot(interest(-1200, 300))).toBe('fee')
+  })
+})
+
+describe('addPatch: a fee on money going out, on a split row the user already has (MTKR-317)', () => {
+  /** A card payment: Amount −40.00 €, Fee 0.60 €, so 40.60 € left the account. */
+  const payment = csv(0, '2026-03-05 12:00:20', -4000, 'Corner Shop', { fee: eur(60) })
+  /** The user's expense of `cents` from Revolut EUR, typed, in `parts`. */
+  const spent = (cents: number, parts: CategoryPart[]) =>
+    expense(-cents, '2026-03-05 12:00:00', { categories: parts })
+
+  it('MATCH-06.9 MATCH-06.3 a fee split off what the user typed is taken from the main part only: a part he put in another category keeps its amount', () => {
+    for (const parts of [
+      [part(GROCERIES, 3060), part(HOUSEHOLD, 1000)],
+      [part(HOUSEHOLD, 1000), part(GROCERIES, 3060)],
+    ]) {
+      const got = after(payment, spent(4060, parts), options(FEES))
+      expect([got.from, got.to]).toEqual([4060, 4060])
+      expect(got.parts).toEqual(
+        parts
+          .map((p) => [p.category_id, p.amount__from.value, p.amount__to.value])
+          .map(([id, from, to]) => (id === GROCERIES ? [id, 3000, 3000] : [id, from, to]))
+          .concat([[FEES, 60, 60]]),
+      )
+    }
+  })
+
+  it("MATCH-06.9 MATCH-06.4 on a split row typed at the till's price the parts stay and the fee is added beside them", () => {
+    expect(
+      after(payment, spent(4000, [part(GROCERIES, 3000), part(HOUSEHOLD, 1000)]), options(FEES)),
+    ).toEqual({
+      from: 4060,
+      to: 4060,
+      parts: [
+        [GROCERIES, 3000, 3000],
+        [HOUSEHOLD, 1000, 1000],
+        [FEES, 60, 60],
+      ],
+    })
+  })
+
+  it('MATCH-06.9 MATCH-05.4 "Use the bank\'s amount" changes the parts in proportion to what left the account, then takes the fee from the main part', () => {
+    // 50.00 typed as Groceries 40.00 and Household 10.00; 40.60 left the account: 0.812 of each.
+    expect(
+      after(
+        payment,
+        spent(5000, [part(GROCERIES, 4000), part(HOUSEHOLD, 1000)]),
+        options(FEES, { bankAmount: true }),
+      ),
+    ).toEqual({
+      from: 4060,
+      to: 4060,
+      parts: [
+        [GROCERIES, 3188, 3188],
+        [HOUSEHOLD, 812, 812],
+        [FEES, 60, 60],
+      ],
+    })
+  })
+
+  it("MATCH-06.9 MATCH-10.5 on a transfer of the user's the fee comes off the main part on the side money leaves, 0 on the other side", () => {
+    // Revolut EUR → Cash EUR typed as 60.00 € / 60.00 € in two parts; 61.50 € left with a 1.50 € fee.
+    const atm = csv(0, '2026-03-05 12:00:20', -6000, 'ATM', {
+      kind: 'atm',
+      type: 'ATM',
+      fee: eur(150),
+    })
+    const typed = expense(-6150, '2026-03-05 12:00:00', {
+      account_id__to: CASH,
+      amount__to: eur(6000),
+      categories: [part(OWN_MOVES, 4150, 4000), part(HOUSEHOLD, 2000)],
+    })
+    expect(after(atm, typed, options(FEES))).toEqual({
+      from: 6150,
+      to: 6000,
+      parts: [
+        [OWN_MOVES, 4000, 4000],
+        [HOUSEHOLD, 2000, 2000],
+        [FEES, 150, 0],
+      ],
+    })
   })
 })
