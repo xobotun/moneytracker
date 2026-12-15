@@ -228,9 +228,9 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
   Example: the list shows 20 Oct while the rates repo is unreachable; the first online event comes before the connection works and the download fails again; on the next online event the list asks once more and 20 Oct takes its own rate.
   Source: MTKR-269 (MTKR-216 covered only an ask that threw).
 
-- **RATES-08.12** (screen) On the Transactions list a day that left the list and is shown again (a filter or a page change took its rows away, then brought them back) starts a new visit: a pair that holds only an earlier day's rate is asked again, once more (RATES-08.6). A pair that holds its own day's rate is not asked, and the same days shown again by a redraw ask nothing.
-  Example: 20 Oct shows the 19 Oct rate because its own file is not published yet; the user filters it out and removes the filter: the list asks for 20 Oct's rate once; redrawing the list asks nothing.
-  Source: MTKR-249 (left over from MTKR-216).
+- **RATES-08.12** (screen) On the Transactions list a new visit to a day (the day left the list and is shown again, after a filter or a page change took its rows away; or the device's day changed, for every day shown) asks again for each pair that holds only an earlier day's rate, once more (RATES-08.6): the day's stored rates are read again (another writer may have stored its own rate meanwhile), and a day not yet settled (RATES-04.12) has its files downloaded again although this session read them, at most once per file every 5 minutes. A settled day keeps what was read. A pair that holds its own day's rate is not asked, and the same days shown again by a redraw ask nothing.
+  Example: 20 Oct shows the 19 Oct rate because its own file was not published yet; the file appears; the user filters 20 Oct out and removes the filter (6 minutes later): the list downloads the file again and 20 Oct takes its own rate; doing it again at once downloads nothing. Redrawing the list asks nothing. At midnight the day that was "today" and was asked as the repo's newest file is asked again as a dated file.
+  Source: MTKR-249 (left over from MTKR-216; review of 2026-12-15).
 
 ## Decided, not built yet
 
