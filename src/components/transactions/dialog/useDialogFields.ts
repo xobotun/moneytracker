@@ -58,8 +58,6 @@ export interface DialogFieldsProps {
   position?: FieldsPosition
   /** An imported line: what each field says about where its value came from, shown under it. */
   hints?: ImportHints
-  /** An imported line: the review's "To sort" stand-in, which a split draws as no answer. */
-  standIn?: ShortId | null
   /** An imported line: `Create merchant "<name>"` offered under the merchant field, and whether it is ticked. */
   merchantOffer?: { name: string; ticked: boolean } | null
 }
@@ -418,7 +416,6 @@ export function useDialogFields(
 
   const splitBind = () => ({
     guessed: guessedPart.value,
-    standIn: props.standIn,
     draft: props.draft,
     resolved: props.resolved,
     block: props.block,

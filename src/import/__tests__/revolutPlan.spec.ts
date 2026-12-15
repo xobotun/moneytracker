@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import { moneyAmount, sumMoney } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
-import {
-  accountSide,
-  planTransaction,
-  withToSort,
-  type PlanContext,
-  type PlanUnit,
-} from '../revolutPlan'
+import { accountSide, planTransaction, type PlanContext, type PlanUnit } from '../revolutPlan'
 import type { Guess, ParsedLine } from '../types'
 import { eur, line } from './fixtures'
 
@@ -19,7 +13,6 @@ const CASH = id('cash')
 const FOOD = id('food')
 const FEE = id('feecat')
 const TAX = id('taxcat')
-const SORT = id('tosort')
 const amd = (cents: number) => moneyAmount(cents, 2, 'AMD')
 
 const ctx: PlanContext = {
@@ -63,7 +56,6 @@ function expectPartsAdd(input: TransactionCreateInput) {
 }
 const parts = (input: TransactionCreateInput, side: 'amount__from' | 'amount__to') =>
   input.categories.map((c) => [c.category_id, c[side].value, c[side].currency])
-const num = (m: MoneyAmount) => m.value
 
 describe('accountSide', () => {
   it('is Amount − Fee for a CSV line and the amount for a PDF or savings line', () => {
@@ -226,7 +218,6 @@ describe('planTransaction', () => {
     const p = planTransaction(single(l), guess(), { ...ctx, cash: {} })
     expect(p.missing).toEqual(['cash_account'])
     expect(p.input).toBeNull()
-    expect(withToSort(p.input, p.missing, SORT, p.waiting)).toBeNull()
   })
 
   it('interest is one income with a negative tax part', () => {
@@ -299,7 +290,6 @@ describe('planTransaction', () => {
     expect(i.amount__from).toEqual(eur(20000))
     expect(i.amount__to).toEqual(amd(0))
     expectPartsAdd(i)
-    expect(withToSort(p.input, p.missing, SORT, p.waiting)).toBeNull()
   })
 
   it("an account whose currency is unknown is taken as the line's", () => {
@@ -416,7 +406,9 @@ describe('planTransaction', () => {
   it('a line nothing covers is incomplete', () => {
     const p = planTransaction(single(line()), guess({ category: null }), ctx)
     expect(p.missing).toEqual(['category'])
-    expect(p.input!.categories).toEqual([])
+    expect(p.input!.categories).toEqual([
+      { category_id: null, amount__from: eur(1234), amount__to: eur(1234) },
+    ])
   })
 
   it('asks for the fee category when a fee needs one', () => {
@@ -436,80 +428,122 @@ describe('planTransaction', () => {
   })
 })
 
-describe('withToSort', () => {
-  it('STAGE-08.17 fills the missing main category, never the fee part waiting on its question', () => {
-    const p = planTransaction(
-      single(line({ amount: eur(-1478), fee: eur(15) })),
-      guess({ category: null }),
-      { ...ctx, fee: null },
-    )
-    expect([...p.missing].sort()).toEqual(['category', 'fee_category'])
-    expect(p.fees).toEqual([{ slot: 'fee', from: eur(15), to: eur(15) }])
-    const i = withToSort(p.input, p.missing, SORT, p.waiting)!
-    // The fee part is left out while it waits: the parts add up only with it.
-    expect(parts(i, 'amount__from')).toEqual([[SORT, 1478, 'EUR']])
-  })
+describe('a category is optional on a transfer (MTKR-291)', () => {
+  const USD_ACCOUNT = id('usdaccount')
+  const otherIs = (account: ReturnType<typeof id>) =>
+    guess({ category: null, other_account: { value: account, source: { kind: 'statement' } } })
+  const usd = (cents: number) => moneyAmount(cents, 2, 'USD')
 
-  it('STAGE-08.17 what an edited input leaves over goes to To sort, less the fee parts that wait', () => {
-    const p = planTransaction(
-      single(line({ amount: eur(-1478), fee: eur(15) })),
-      guess({ category: null }),
-      { ...ctx, fee: null },
-    )
-    const edited = { ...p.input!, categories: [] }
-    const fee = p.waiting.filter((w) => w.slot === 'fee')
-    const i = withToSort(edited, ['category', 'fee_category'], SORT, fee)!
-    expect(parts(i, 'amount__from')).toEqual([[SORT, 1478, 'EUR']])
-  })
-
-  it('gives each waiting part its own amounts when the other answers exist', () => {
-    const p = planTransaction(
-      single(line({ amount: eur(-1478), fee: eur(15) })),
-      guess({ category: null }),
-      ctx,
-    )
-    const i = withToSort(p.input, p.missing, SORT, p.waiting)!
-    expect(parts(i, 'amount__from')).toEqual([
-      [FEE, 15, 'EUR'],
-      [SORT, 1478, 'EUR'],
-    ])
-    expectPartsAdd(i)
-  })
-
-  it('leaves a complete input as it is', () => {
-    const p = planTransaction(single(line()), guess(), ctx)
-    expect(withToSort(p.input, p.missing, SORT, p.waiting)).toBe(p.input)
-  })
-
-  it('keeps the waiting parts for a copy of the input', () => {
-    const p = planTransaction(
-      single(line({ amount: eur(-1478), fee: eur(15) })),
-      guess({ category: null }),
-      ctx,
-    )
-    const copy = { ...p.input! }
-    expect(parts(withToSort(copy, p.missing, SORT, p.waiting)!, 'amount__from')).toEqual([
-      [FEE, 15, 'EUR'],
-      [SORT, 1478, 'EUR'],
+  it('MATCH-07.7 MATCH-14.8 an expense nothing covers gets a part with no category and waits for one', () => {
+    const p = planTransaction(single(line()), guess({ category: null }), ctx)
+    expect(p.missing).toEqual(['category'])
+    expect(p.waiting).toEqual([])
+    expect(p.input!.categories).toEqual([
+      { category_id: null, amount__from: eur(1234), amount__to: eur(1234) },
     ])
   })
 
-  it('fills a transfer whose category is missing', () => {
-    const l = line({ kind: 'atm', type: 'ATM', amount: eur(-5000), fee: eur(200) })
+  it('MATCH-07.7 an income nothing covers waits for a category as well', () => {
+    const l = line({ kind: 'top_up', type: 'Topup', amount: eur(5000), text: 'Payment from X' })
     const p = planTransaction(single(l), guess({ category: null }), ctx)
     expect(p.missing).toEqual(['category'])
-    const i = withToSort(p.input, p.missing, SORT, p.waiting)!
-    expect(parts(i, 'amount__to')).toEqual([
-      [FEE, 0, 'EUR'],
-      [SORT, 5000, 'EUR'],
+    expect(p.input!.categories).toEqual([
+      { category_id: null, amount__from: eur(5000), amount__to: eur(5000) },
+    ])
+  })
+
+  it('MATCH-07.7 MATCH-07.10 an ATM withdrawal nothing covers is complete: no category 100.00 € and the fee 2.00 € → 0.00 €', () => {
+    const l = line({ kind: 'atm', type: 'ATM', amount: eur(-10000), fee: eur(200) })
+    const p = planTransaction(single(l), guess({ category: null }), ctx)
+    expect(p.missing).toEqual([])
+    expect(p.waiting).toEqual([])
+    const i = p.input!
+    expect(i.amount__from).toEqual(eur(10200))
+    expect(i.amount__to).toEqual(eur(10000))
+    expect(i.categories).toEqual([
+      { category_id: null, amount__from: eur(10000), amount__to: eur(10000) },
+      { category_id: FEE, amount__from: eur(200), amount__to: eur(0) },
+    ])
+  })
+
+  it('MATCH-07.3 a top-up a rule maps to an account is a transfer whose moved amount has no category', () => {
+    const l = line({ kind: 'card_top_up', type: 'Topup', amount: eur(10000), fee: eur(120) })
+    const p = planTransaction(single(l), otherIs(OTHER), { ...ctx, currencyOf: () => 'EUR' })
+    expect(p.missing).toEqual([])
+    const i = p.input!
+    expect(i.account_id__from).toBe(OTHER)
+    expect(i.account_id__to).toBe(ACCOUNT)
+    expect(i.amount__from).toEqual(eur(10000))
+    expect(i.amount__to).toEqual(eur(9880))
+    expect(i.categories).toEqual([
+      { category_id: null, amount__from: eur(9880), amount__to: eur(9880) },
+      { category_id: FEE, amount__from: eur(120), amount__to: eur(0) },
+    ])
+    // Without the rule it is an income, which waits for a category (MATCH-07.7).
+    expect(planTransaction(single(l), guess({ category: null }), ctx).missing).toEqual(['category'])
+  })
+
+  it('MATCH-07.10 an incoming fee between two currencies is the fee at the rate the paying total uses', () => {
+    // 1 EUR = 1.10 USD: 100.00 € paid is 110.00 USD, the fee 1.20 € is 1.32 USD.
+    const l = line({ kind: 'card_top_up', type: 'Topup', amount: eur(10000), fee: eur(120) })
+    const p = planTransaction(single(l), otherIs(USD_ACCOUNT), {
+      ...ctx,
+      rateOn: (_day, from, to) => (from === 'EUR' && to === 'USD' ? 1.1 : null),
+      currencyOf: (a) => (a === USD_ACCOUNT ? 'USD' : 'EUR'),
+    })
+    expect(p.missing).toEqual([])
+    const i = p.input!
+    expect(i.amount__from).toEqual(usd(11000))
+    expect(i.amount__to).toEqual(eur(9880))
+    expect(i.categories).toEqual([
+      { category_id: null, amount__from: usd(10868), amount__to: eur(9880) },
+      { category_id: FEE, amount__from: usd(132), amount__to: eur(0) },
     ])
     expectPartsAdd(i)
   })
 
-  it('fills what an edited input leaves over', () => {
-    const p = planTransaction(single(line()), guess({ category: null }), ctx)
-    const edited = { ...p.input!, amount__from: eur(2000), amount__to: eur(2000) }
-    const i = withToSort(edited, ['category'], SORT)!
-    expect(i.categories.map((c) => num(c.amount__from))).toEqual([2000])
+  it('MATCH-07.10 every transfer with a fee holds it as a part whose receiving side is 0', () => {
+    const fee = (i: TransactionCreateInput) => i.categories.filter((c) => c.category_id === FEE)
+    const shapes: TransactionCreateInput[] = [
+      // an ATM withdrawal
+      planTransaction(
+        single(line({ kind: 'atm', type: 'ATM', amount: eur(-5000), fee: eur(200) })),
+        guess({ category: null }),
+        ctx,
+      ).input!,
+      // an outgoing line naming an account in another currency
+      planTransaction(
+        single(line({ kind: 'transfer', type: 'Transfer', amount: eur(-20000), fee: eur(50) })),
+        otherIs(OTHER),
+        ctx,
+      ).input!,
+      // a pair
+      planTransaction(
+        {
+          kind: 'pair',
+          out: line({ kind: 'transfer', type: 'Transfer', amount: eur(-3000), fee: eur(30) }),
+          in: line({ kind: 'transfer', type: 'Transfer', product: 'Deposit', amount: eur(3000) }),
+          from: ACCOUNT,
+          to: OTHER,
+          at: AT,
+          timed: true,
+        },
+        guess({ category: null }),
+        { ...ctx, currencyOf: () => 'EUR' },
+      ).input!,
+      // an incoming line in one currency
+      planTransaction(
+        single(line({ kind: 'card_top_up', type: 'Topup', amount: eur(10000), fee: eur(120) })),
+        otherIs(OTHER),
+        { ...ctx, currencyOf: () => 'EUR' },
+      ).input!,
+    ]
+    for (const i of shapes) {
+      expect(fee(i)).toHaveLength(1)
+      expect(fee(i)[0]!.amount__to.value).toBe(0)
+      expect(fee(i)[0]!.amount__from.value).not.toBe(0)
+      expect(i.categories.filter((c) => c.category_id === null)).toHaveLength(1)
+      expectPartsAdd(i)
+    }
   })
 })

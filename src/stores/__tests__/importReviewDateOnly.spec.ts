@@ -175,8 +175,6 @@ describe('the Import result counts a transfer of Pavel’s that a pair added to'
     )
     h.tick()
     await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
-    h.tick()
-    await h.store.answerPrompt({ kind: 'transfer_category' }, h.ids.savings)
     const line = h.lineOf(`${file.id}:0`)
     expect(line.refs).toHaveLength(2)
     expect(line.proposal).toMatchObject({ action: 'add', transaction_id: mine.id })

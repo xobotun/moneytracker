@@ -69,7 +69,6 @@ import {
   withNote,
   heldFeePart,
   sideOf,
-  movedOf,
   addOptionsFor,
   addPatch,
   bankOptionsOf,
@@ -86,7 +85,6 @@ import {
   accountSide,
   feeOf,
   planTransaction,
-  withToSort,
   type PlanContext,
   type Planned,
   type WaitingPart,
@@ -106,7 +104,6 @@ import {
   type Candidate,
   type CreateFees,
   type Decision,
-  type FeePart,
   type FeeSlot,
   type Guess,
   type GuessSource,
@@ -133,9 +130,6 @@ export { balancesAfter, balancesBefore }
 /** How far "Pick one of my rows…" looks around a line's day (design §18 leaves it to the builder). */
 export const PICK_DAYS = 14
 
-/** What "To sort" is called: the category a ticked incomplete line goes into (design §9.5). */
-export const TO_SORT = 'To sort'
-
 /** Why the review refuses a row decision of Pavel's on a row taken (`ReviewHolds.refused`); each reason is said after the line's why. */
 export const ROW_TAKEN = 'The row you chose is taken by another line.'
 /** A row decision on a row deleted since, or not among Pavel's rows the review read (`ReviewHolds.refused`). */
@@ -157,15 +151,15 @@ const SEEN_ADDS_NO_ROW =
 export const ROW_NOT_ADDED = 'This line cannot add to the row you chose.'
 
 /**
- * What a line may lack and still be proposed: categories, and a kept edit to open again. A ticked
- * line goes in lacking only its main category (`category`, `transfer_category`), which "To sort"
- * fills (design §9.5); the rest hold it back (`HELD_BACK`).
+ * What a line may lack and still be proposed, its transaction shown: a category (an expense's or
+ * an income's, MTKR-291), a fee or interest-fee part's answer, and a kept edit to open again.
+ * Still, it goes in with none of them missing (`importable`): the app makes no category itself
+ * (STAGE-08.19). A line lacking anything else (a rate, an account, a cash account) has no proposal.
  */
 export const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
   'category',
   'fee_category',
   'tax_category',
-  'transfer_category',
   'fee_part',
   'fee_fit',
 ])
@@ -184,8 +178,6 @@ export function promptQuestion(prompt: PromptKey): string {
       return 'Which category do fees go to?'
     case 'tax':
       return `Which category does ${INTEREST_FEE} go to?`
-    case 'transfer_category':
-      return 'Which category do moves between your own accounts go to?'
   }
 }
 
@@ -197,7 +189,6 @@ export function questionsFor(missing: readonly Missing[], currency: string): Pro
   const out: PromptKey[] = []
   if (missing.includes('fee_category')) out.push({ kind: 'fee' })
   if (missing.includes('tax_category')) out.push({ kind: 'tax' })
-  if (missing.includes('transfer_category')) out.push({ kind: 'transfer_category' })
   if (missing.includes('cash_account')) out.push({ kind: 'cash', currency })
   return out
 }
@@ -240,7 +231,8 @@ export const REOPEN_WORDS: Readonly<Record<'fee_part' | 'fee_fit', string>> = {
 /** What the dialog says under the amount of a line opened again for its fee part (MTKR-312). */
 export const REOPENED_HINT: Readonly<Record<'fee_part' | 'fee_fit', string>> = {
   fee_part: 'Kept before its fee part was shown: check its parts, then keep it again.',
-  fee_fit: 'Its fee part does not fit the amounts typed: make the parts add up, then keep it again.',
+  fee_fit:
+    'Its fee part does not fit the amounts typed: make the parts add up, then keep it again.',
 }
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
@@ -300,51 +292,18 @@ export function missingPocketStatements(
   return named.filter((p) => !covered.has(p))
 }
 
-// ---------- "To sort" ----------
-
-/**
- * The ids of "To sort" (design §9.5): a live category of that name, and the categories of that
- * name staged to be made (`newTags`), followed through merges (staging is another database: a
- * merge does not rewrite their ids). The review and the commit ask it alike.
- */
-export function toSortIdsOf(
-  tags: readonly Tag[],
-  newTags: readonly StagedTag[],
-  resolve: (id: ShortId) => ShortId | null,
-): Set<string> {
-  const named = (t: { kind: string; name: string }) =>
-    t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase()
-  return new Set<string>([
-    ...tags.filter((t) => named(t) && t.deleted_at_utc === null).map((t) => t.id),
-    ...newTags.filter(named).flatMap((t) => resolve(t.id) ?? []),
-  ])
-}
-
 // ---------- what Import selected and Import all as is take ----------
 
 /**
- * A line Import can write: something to do, not locked, and nothing missing but its main category,
- * which "To sort" fills on a new transaction. "To sort" never stands in for the fee or the
- * interest fee (`HELD_BACK`): a line whose part waits on that question is not taken until it is
- * answered. A line missing its rate, an account or a cash account never is (the commit,
+ * A line Import can write: something to do, not locked, and nothing missing. The app never fills
+ * a category itself (MTKR-291, STAGE-08.19): an expense or an income with no category waits until
+ * one is given, ticked or not, as a fee or interest-fee part waits on its question (MTKR-312,
+ * STAGE-08.17) and a line missing its rate, an account or a cash account does (the commit,
  * `planCommit`, asks the same).
  */
 export function importable(l: ReviewLine): boolean {
-  if (l.proposal === null || l.locked) return false
-  return l.missing.every((m) => CATEGORY_MISSING.has(m) && !HELD_BACK.has(m))
+  return l.proposal !== null && !l.locked && l.missing.length === 0
 }
-
-/**
- * What holds a line with a proposal back from every Import (MTKR-312, STAGE-08.17): a fee or
- * interest-fee part waiting on its first-time question, which is never dropped and never put into
- * "To sort", and a kept edit to open again (`fee_part`, `fee_fit`).
- */
-export const HELD_BACK: ReadonlySet<Missing> = new Set([
-  'fee_category',
-  'tax_category',
-  'fee_part',
-  'fee_fit',
-])
 
 /**
  * "Import all as is" (design §9.5): every row of New, Transfer pairs, Completes and Adds to your
@@ -557,7 +516,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const rows = rowsOf(s)
   const live = (id: UUID | null): id is UUID => id !== null && s.linked.has(id)
 
-  // ---- tags the proposals name: "To sort", a new merchant Pavel ticked ----
+  // ---- tags the proposals name: a new merchant Pavel ticked ----
   const newTags: StagedTag[] = []
   const seed = [...s.files].map((f) => f.id as string).sort(compareText)[0] ?? ''
   const takenIds = new Set<string>([...s.tags.map((t) => t.id), ...s.newTags.map((t) => t.id)])
@@ -579,19 +538,6 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     newTags.push({ id, kind, name })
     return id
   }
-  // The ids of the "To sort" the import has staged to make. It is never pickable, so a part of a
-  // kept edit that holds one is the stand-in for a category Pavel has not given: the line still
-  // lacks one.
-  const stagedToSort = (): Set<string> =>
-    new Set(
-      [...s.newTags, ...newTags]
-        .filter(
-          (t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase(),
-        )
-        .flatMap((t) => resolve(t.id) ?? []),
-    )
-  let toSortId: ShortId | null = null
-  const toSort = () => (toSortId ??= namedTag('category', TO_SORT))
 
   // ---- guesses and plans ----
   const memory: MemoryContext = {
@@ -623,7 +569,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   let choicesByText: Map<string, StagedChoice[]> | null = null
   /**
    * The choices of each `text_match`: the staged lines whose kept edit, made for the line alone,
-   * gives a main category (never "To sort", `mainCategoryOf`) or a merchant of Pavel's (not one it
+   * gives a main category (`mainCategoryOf`) or a merchant of Pavel's (not one it
    * kept as followed, `KeptEdit.follows`), and the lines this review's Imports took with such an
    * edit (`ReviewSnapshot.kept`), read as their transactions are now. A line shown as another
    * (`shownAs`), in a "Combine into one" group or ignored, or whose text reads as nothing, gives
@@ -639,10 +585,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       if (c.category === null && c.merchant === null) return
       byText.set(text, [...(byText.get(text) ?? []), c])
     }
-    const skip = new Set<string>(
-      [answers.fee, answers.tax].filter((x): x is ShortId => x !== null),
-    )
-    const toSort = new Set<string>([...toSortIds, ...stagedToSort()])
+    const skip = new Set<string>([answers.fee, answers.tax].filter((x): x is ShortId => x !== null))
     const live = (id: ShortId | null | undefined) => (id ? resolve(id) : null)
     const inherited = (ref: string): KeptEdit | undefined =>
       shownAs.has(ref) || tookBank(ref)
@@ -664,9 +607,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         },
         at: k.line_at.getTime(),
         category:
-          edit.follows?.category === undefined
-            ? live(mainCategoryOf(edit.input, skip, toSort))
-            : null,
+          edit.follows?.category === undefined ? live(mainCategoryOf(edit.input, skip)) : null,
         merchant: edit.follows?.merchant === undefined ? live(edit.input.merchant_id) : null,
         source: {
           kind: 'staged_choice',
@@ -693,7 +634,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           kind: e.line.kind,
         },
         at: e.line.line_at_utc.getTime(),
-        category: main !== null && !toSort.has(main) ? main : null,
+        category: main,
         merchant: kept.merchant ? live(e.transaction.merchant_id) : null,
         source: {
           kind: 'staged_choice',
@@ -844,39 +785,40 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     return { planned: planTransaction(unit, guess, planContext(guess)), guess }
   }
 
-  // ---- a create proposal: the plan, Pavel's kept edit, "To sort" when ticked on purpose ----
+  // ---- a create proposal: the plan, Pavel's kept edit ----
   interface Created {
     proposal: Proposal | null
     missing: Missing[]
     input: TransactionCreateInput | null
     edited: boolean
   }
-  /** The ids "To sort" goes by: a live one, and the ones staged or minted to be made. */
-  const anyToSort = (): Set<string> => new Set<string>([...toSortIds, ...stagedToSort()])
   /**
-   * The fee and interest-fee parts a kept edit leaves waiting on their question (MTKR-312,
-   * STAGE-08.17), or why the line must be opened again. An edit with no part at all (a note kept
-   * alone) made no choice of a category: the plan's fee parts wait as planned, and what they leave
-   * lacks a category, unless they do not fit the edit's currencies (`fee_fit`; `fee_part` for an
-   * edit kept before); a line that is all fee (a Charge) has its one fee part take the edit's
-   * amounts, whatever their currencies. Otherwise the edit's own waiting parts wait, and its other parts are
-   * Pavel's, never changed. A fee part of the plan whose slot the dialog did not show
+   * The parts and the fee and interest-fee parts a kept edit leaves waiting on their question
+   * (MTKR-312, STAGE-08.17), or why the line must be opened again. An edit with no category of its
+   * own (its parts all have none, a note kept alone, say) made no choice of a category: the plan's
+   * fee parts wait as planned beside one part with no category of what they leave of the edit's
+   * totals, unless they do not fit the edit's currencies (`fee_fit`; `fee_part` for an edit kept
+   * before); a line that is all fee (a Charge) has its one fee part take the edit's amounts,
+   * whatever their currencies. Otherwise the edit's own waiting parts wait, and its other parts
+   * are Pavel's, never changed. A fee part of the plan whose slot the dialog did not show
    * (`KeptEdit.fee_slots`; none for an edit kept before) must be among the edit's parts, in a
-   * category of its own (not "To sort"), with its amounts, as an older edit kept it once its
-   * question was answered; else the line waits to be opened again (`fee_part`).
+   * category, with its amounts, as an older edit kept it once its question was answered; else the
+   * line waits to be opened again (`fee_part`).
    */
   const feesOfEdit = (
     edit: KeptEdit,
     kept: { input: TransactionCreateInput; waiting: WaitingPart[] },
     planned: Planned,
-  ): { waiting: WaitingPart[]; reopen: 'fee_part' | 'fee_fit' | null } => {
-    const own: WaitingPart[] = [
-      ...(edit.waiting ?? []),
-      ...kept.waiting.filter((p) => p.slot !== 'category'),
-    ]
+  ): {
+    categories: CategoryPart[]
+    waiting: WaitingPart[]
+    reopen: 'fee_part' | 'fee_fit' | null
+  } => {
+    const own: WaitingPart[] = [...(edit.waiting ?? []), ...kept.waiting]
     const input = kept.input
-    if (edit.input.categories.length === 0 && own.length === 0) {
-      if (planned.fees.length === 0) return { waiting: [], reopen: null }
+    const parts = input.categories
+    if (own.length === 0 && edit.input.categories.every((c) => c.category_id === null)) {
+      if (planned.fees.length === 0) return { categories: parts, waiting: [], reopen: null }
       // A line that is all fee (a Charge): its one fee part takes the amounts the edit kept.
       const plan = planned.input
       const only = planned.fees.length === 1 ? planned.fees[0]! : null
@@ -887,6 +829,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         sameMoney(plan.amount__to, only.to)
       )
         return {
+          categories: [],
           waiting: [{ slot: only.slot, from: input.amount__from, to: input.amount__to }],
           reopen: null,
         }
@@ -896,32 +839,45 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           p.to.currency === input.amount__to.currency,
       )
       if (!fits)
-        return { waiting: [], reopen: edit.fee_slots === undefined ? 'fee_part' : 'fee_fit' }
+        return {
+          categories: parts,
+          waiting: [],
+          reopen: edit.fee_slots === undefined ? 'fee_part' : 'fee_fit',
+        }
       const rest = (side: 'from' | 'to'): MoneyAmount => {
         const total = side === 'from' ? input.amount__from : input.amount__to
-        return minus(total, sumMoney(planned.fees.map((p) => p[side]), total.currency))
+        return minus(
+          total,
+          sumMoney(
+            planned.fees.map((p) => p[side]),
+            total.currency,
+          ),
+        )
       }
-      const main: WaitingPart = { slot: 'category', from: rest('from'), to: rest('to') }
-      const none = main.from.value === 0 && main.to.value === 0
-      return { waiting: [...(none ? [] : [main]), ...planned.fees], reopen: null }
+      const main: CategoryPart = {
+        category_id: null,
+        amount__from: rest('from'),
+        amount__to: rest('to'),
+      }
+      const none = main.amount__from.value === 0 && main.amount__to.value === 0
+      return { categories: none ? [] : [main], waiting: planned.fees, reopen: null }
     }
     const shown = new Set<FeeSlot>(edit.fee_slots ?? [])
-    const toSort = anyToSort()
     for (const p of planned.fees) {
       if (shown.has(p.slot) || own.some((o) => o.slot === p.slot)) continue
-      const held = input.categories.some(
+      const held = parts.some(
         (c) =>
-          (c.category_id === null || !toSort.has(c.category_id)) &&
+          c.category_id !== null &&
           sameMoney(c.amount__from, p.from) &&
           sameMoney(c.amount__to, p.to),
       )
-      if (!held) return { waiting: [], reopen: 'fee_part' }
+      if (!held) return { categories: parts, waiting: [], reopen: 'fee_part' }
     }
-    return { waiting: own, reopen: null }
+    return { categories: parts, waiting: own, reopen: null }
   }
   /**
    * The parts in `waiting` whose fee question is answered, in the answer's category; the rest go
-   * on waiting. Never "To sort" (MTKR-312).
+   * on waiting (MTKR-312).
    */
   const answeredOf = (
     waiting: readonly WaitingPart[],
@@ -929,7 +885,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const parts: CategoryPart[] = []
     const still: WaitingPart[] = []
     for (const p of waiting) {
-      const id = p.slot === 'fee' ? answers.fee : p.slot === 'tax' ? answers.tax : null
+      const id = p.slot === 'fee' ? answers.fee : answers.tax
       if (id === null) still.push(p)
       else parts.push({ category_id: id, amount__from: p.from, amount__to: p.to })
     }
@@ -963,16 +919,16 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
   }
   /**
-   * `revive`: the line's own deleted transaction comes back on its id. `pair`: two lines paired
-   * into a move between Pavel's own accounts, whose category is the one he answered for such
-   * moves; while he has not, it lacks `transfer_category`.
+   * `revive`: the line's own deleted transaction comes back on its id. A proposal is made while the
+   * line lacks nothing but categories (`CATEGORY_MISSING`), so its transaction shows; it goes in
+   * only once nothing is missing (`importable`).
    */
   const createFrom = (
     id: UUID,
     planned: Planned,
     guess: Guess,
     choice: LineChoice | null,
-    o: { revive?: boolean; pair?: boolean } = {},
+    o: { revive?: boolean } = {},
   ): Created => {
     let input = planned.input
     let missing: Missing[] = [...planned.missing]
@@ -984,7 +940,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const f = choice.edit.follows
       const now = guess.category?.source.kind === 'staged_choice' ? guess.category.value : null
       const follow = (id: ShortId): ShortId | null => {
-        if (f?.category !== undefined && id === f.category) return now === null ? null : resolve(now)
+        if (f?.category !== undefined && id === f.category)
+          return now === null ? null : resolve(now)
         if (f?.merchant !== undefined && id === f.merchant) return null
         return resolve(id)
       }
@@ -995,18 +952,18 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         // The edit's parts cannot be told from a choice that left the fee out (MTKR-312): the
         // line shows the plan's parts under the edit's other fields, and waits to be opened again.
         // Its main category is never in doubt: the plan's main part takes it (STAGE-08.18).
-        const main = mainCategoryOf(choice.edit.input, feeAndTax(), anyToSort())
+        const main = mainCategoryOf(choice.edit.input, feeAndTax())
         const mainId = main === null ? null : (f === undefined ? resolve : follow)(main)
         const shaped = mainId === null ? null : withMainOf(planned, mainId)
         input = { ...input, categories: shaped?.categories ?? planned.input?.categories ?? [] }
         waiting = shaped?.waiting ?? planned.waiting
-        missing = [...missingOf(input, waiting, stagedToSort()), fees.reopen]
+        missing = [...missingOf(input, waiting), fees.reopen]
       } else {
         // A fee part waiting on its question takes the answer once given (STAGE-08.17).
         const answered = answeredOf(fees.waiting)
-        input = { ...input, categories: mergeParts([...input.categories, ...answered.parts]) }
-        waiting = [...kept.waiting.filter((p) => p.slot === 'category'), ...answered.waiting]
-        missing = missingOf(input, waiting, stagedToSort())
+        input = { ...input, categories: mergeParts([...fees.categories, ...answered.parts]) }
+        waiting = answered.waiting
+        missing = missingOf(input, waiting)
       }
     } else if (
       input !== null &&
@@ -1017,28 +974,17 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       input = { ...input, merchant_id: namedTag('merchant', guess.new_merchant) }
     }
     const blocked = missing.some((m) => !CATEGORY_MISSING.has(m))
-    let proposed: TransactionCreateInput | null = null
-    if (input !== null && !blocked) {
-      proposed = missing.length === 0 ? input : withToSort(input, missing, toSort(), waiting)
-    }
+    const proposed = input !== null && !blocked ? input : null
     // For the dialog: the fee parts that wait, kept out of the input, and the plan's fee slots.
-    const feeWaiting = waiting.flatMap((p): FeePart[] =>
-      p.slot === 'category' ? [] : [{ slot: p.slot, from: p.from, to: p.to }],
-    )
     const feeSlots = [...new Set(planned.fees.map((p) => p.slot))]
     const fees: CreateFees = {
-      ...(feeWaiting.length > 0 ? { waiting: feeWaiting } : {}),
+      ...(waiting.length > 0 ? { waiting: [...waiting] } : {}),
       ...(feeSlots.length > 0 ? { fee_slots: feeSlots } : {}),
     }
     const action: 'create' | 'revive' = o.revive ? 'revive' : 'create'
     return {
       proposal: proposed === null ? null : ({ action, id, input: proposed, ...fees } as Proposal),
-      // A pair's plan lacks its category while the own-moves one is not answered; a part of
-      // Pavel's kept edit whose category was deleted lacks a category of its own.
-      missing:
-        o.pair && !edited
-          ? missing.map((m) => (m === 'category' ? 'transfer_category' : m))
-          : missing,
+      missing,
       input: proposed ?? input,
       edited,
     }
@@ -1052,33 +998,22 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const feeMovedOn = (row: ImportLine, t: Transaction, line: ParsedLine): boolean =>
     writtenOf(row).fee_part !== undefined && writtenFeeOf(row, t, line) === null
   /**
-   * A patch onto a row of Pavel's (`row`) that may put the line's fee into a part of its own. On a
-   * row that exists, "To sort" never stands in for the fee: with the fee category not answered, a
-   * line whose fee needs a part of its own lacks `fee_category`, and the line is locked until it
-   * is answered, so neither a tick nor Import all as is takes it (`importable`). Pavel's typing
-   * what left the account into a category still wants the fee sorted out (design §9.3); only a
-   * row all in "To sort" that already holds it keeps the fee inside until he sorts the row.
+   * A patch onto a row of Pavel's that may put the line's fee into a part of its own. On a row that
+   * exists nothing stands in for the fee: with the fee category not answered, a line whose fee
+   * needs a part of its own lacks `fee_category`, and the line is locked until it is answered, so
+   * neither a tick nor Import all as is takes it (`importable`). Pavel's typing what left the
+   * account into a category still wants the fee sorted out (design §9.3); no row is an exception
+   * (MTKR-291).
    */
   const withFeePart = <T extends TransactionUpdateInput | null>(
     make: (fee: ShortId | null) => T,
-    line: ParsedLine,
-    row: Transaction,
   ): { patch: T; missing: Missing[] } => {
     if (feeCategory !== null) return { patch: make(feeCategory), missing: [] }
     const patch = make(null)
     const probe = make(FEE_PROBE)
-    if (!(probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false))
-      return { patch, missing: [] }
-    // A fee part is placed only on a leg in the line's own currency, so the amounts compare as they are.
-    const leg = sideOf(line) === 'from' ? row.amount__from : row.amount__to
-    const unsorted =
-      row.categories.length > 0 &&
-      row.categories.every((c) => c.category_id !== null && toSortIds.has(c.category_id))
-    const holds = unsorted && sameNumber(leg, movedOf(line))
-    return { patch, missing: holds ? [] : ['fee_category'] }
+    const ownPart = probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false
+    return { patch, missing: ownPart ? ['fee_category'] : [] }
   }
-  /** The ids of "To sort": a live category of that name, or the one staged to be created. */
-  const toSortIds = toSortIdsOf(s.tags, s.newTags, resolve)
 
   // ---- rows given to a line, one line per row ----
   const takenRows = new Map<string, Map<string, string>>() // account → row → the ref it went to
@@ -1489,7 +1424,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         const written = writtenOf(row)
         const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
         const changedFee = (farBound: boolean) =>
-          withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve, farBound), line, t)
+          withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve, farBound))
         const { patch, missing } =
           found.fields.includes('fee') && !keep
             ? changedFee(farLineOn(t, k.account_id))
@@ -1513,8 +1448,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             why:
               (off
                 ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
-                : `Seen before; the bank changed its ${what}.`) +
-              lackingWords(missing),
+                : `Seen before; the bank changed its ${what}.`) + lackingWords(missing),
             default_text:
               missing.length > 0
                 ? null
@@ -1787,10 +1721,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
     const completed = (farBound: boolean) =>
-      withFeePart(
-        (fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound),
-        line,
-        t,
+      withFeePart((fee) =>
+        completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound),
       )
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
@@ -1821,8 +1753,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             ? `Completed now at ${money(accountSide(line))}; you moved or changed the fee part, so your row stays as you have it.`
             : edited
               ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
-              : `Completes your pending row of ${dayText(rowDay(t))}.`) +
-          lackingWords(missing),
+              : `Completes your pending row of ${dayText(rowDay(t))}.`) + lackingWords(missing),
         default_text: lacking
           ? null
           : feeMoved
@@ -2019,29 +1950,23 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       t && !found.reverted
         ? feeMovedOn(one!, t, line)
           ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-          : withFeePart(
-              (fee) =>
-                completePatch(
-                  line,
-                  t,
-                  fee,
-                  false,
-                  writtenFeeOf(one!, t, line),
-                  writtenOf(one!),
-                  farLineOn(t, keyOf(ref).account_id),
-                ),
-              line,
-              t,
+          : withFeePart((fee) =>
+              completePatch(
+                line,
+                t,
+                fee,
+                false,
+                writtenFeeOf(one!, t, line),
+                writtenOf(one!),
+                farLineOn(t, keyOf(ref).account_id),
+              ),
             )
         : null
     if (t && !found.reverted && !feeMovedOn(one!, t, line)) {
       bounded.set(
         ref,
-        withFeePart(
-          (fee) =>
-            completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true),
-          line,
-          t,
+        withFeePart((fee) =>
+          completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true),
         ).patch,
       )
     }
@@ -2507,16 +2432,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         missing: made.missing,
         locked: blocked && !rate,
         why: (complete ? why : whyIncomplete) + (o.note ?? ''),
-        // "To sort" takes only a main category: a line held back for a fee part goes in as is.
-        default_text: complete
-          ? base
-          : blocked
-            ? null
-            : !made.missing.some((m) => m === 'category' || m === 'transfer_category')
-              ? base
-              : o.pair
-                ? `${base}, in ${TO_SORT}`
-                : `Default: a new transaction in ${TO_SORT}`,
+        // A line that lacks a category goes in only once given one (STAGE-08.19): no default.
+        default_text: complete ? base : blocked || made.missing.includes('category') ? null : base,
         choices:
           o.choices ??
           choicesOf(ref, account, {
@@ -2557,22 +2474,19 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     },
   ) => {
     const line = o.line ?? lineOf(ref)
-    return withFeePart(
-      (fee) =>
-        addPatch(
-          line,
-          t,
-          addOptionsFor(line, keyOf(ref).line_at, {
-            merchant: guessOf(ref).merchant.value,
-            feeCategory: fee,
-            bankAmount: o.bankAmount,
-            bankTime: o.bankTime,
-            note: editOf(ref, o.refs)?.input.description__user ?? null,
-            farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
-          }),
-        ),
-      line,
-      t,
+    return withFeePart((fee) =>
+      addPatch(
+        line,
+        t,
+        addOptionsFor(line, keyOf(ref).line_at, {
+          merchant: guessOf(ref).merchant.value,
+          feeCategory: fee,
+          bankAmount: o.bankAmount,
+          bankTime: o.bankTime,
+          note: editOf(ref, o.refs)?.input.description__user ?? null,
+          farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
+        }),
+      ),
     )
   }
   const pushAdd = (
@@ -2703,18 +2617,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       )
       continue
     }
-    // Its category: the memory's for either line, else the one Pavel answered for moves between
-    // his own accounts, asked once like the fee category (design §11.1); never one of the review's.
+    // Its category: the memory's for either line (a rule, the lines of its text before, MATCH-08.5),
+    // else none: a move between Pavel's own accounts needs none, and nothing is asked (MTKR-291).
     let guess = guessOf(out)
     if (guess.category === null) {
       const other = guessOf(into).category
       if (other !== null) guess = { ...guess, category: other }
-      else if (answers.transfer !== null) {
-        guess = {
-          ...guess,
-          category: { value: answers.transfer, source: { kind: 'transfer_category' } },
-        }
-      }
     }
     const from = keyOf(out).account_id
     const to = keyOf(into).account_id
@@ -2819,7 +2727,6 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       planned,
       guess,
       plannedChoiceOf(out, [out, into]),
-      { pair: true },
     )
     pushCreate(
       out,
@@ -2872,8 +2779,6 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           bankTime: o.bankTime,
           note,
         }).patch,
-      lineOf(out),
-      t,
     )
     const after = patched(t, patch)
     const lacking = missing.length > 0
@@ -3190,11 +3095,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           default_text:
             made.missing.length === 0
               ? defaultText
-              : blocked
+              : blocked || made.missing.includes('category')
                 ? null
-                : made.missing.includes('category')
-                  ? `${defaultText}, in ${TO_SORT}`
-                  : defaultText,
+                : defaultText,
           candidates: match.candidates,
           preselected,
           choices: choicesOf(ref, account, {
@@ -3368,7 +3271,6 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   for (const l of reviewLines) {
     if (l.missing.includes('fee_category')) prompt({ kind: 'fee' })
     if (l.missing.includes('tax_category')) prompt({ kind: 'tax' })
-    if (l.missing.includes('transfer_category')) prompt({ kind: 'transfer_category' })
     if (l.missing.includes('cash_account')) {
       const line = lines.get(l.ref) ?? stagedByRef.get(l.ref)?.line
       if (line) prompt({ kind: 'cash', currency: line.pdf?.purchase?.currency ?? line.currency })
@@ -3483,17 +3385,18 @@ function sumLine(lines: readonly ParsedLine[]): ParsedLine {
  * zone (the line's instant told there, its source kept: `toKeptEdit`, ruling C4) keeps that moment
  * and the line's source; another is `typed`, or `date` when the edit has a date only ("No exact
  * time"). Tag ids follow merges; a merchant, place or journey that was
- * deleted goes back to the plan's, and a part whose category was deleted keeps its amounts and
- * waits for a category (`waiting`, filled by "To sort" when ticked); a part under a fee part's
- * stand-in (`FEE_STAND_IN`) waits on its question (MTKR-312). A typed far amount of a
- * transfer between currencies spreads over the parts.
+ * deleted goes back to the plan's, and a part whose category was deleted keeps its amounts with no
+ * category (MTKR-291: a transfer goes in so, an expense or an income waits for one); a part under a
+ * fee part's stand-in (`FEE_STAND_IN`) waits on its question (MTKR-312). A typed far amount of a
+ * transfer between currencies spreads over the parts that receive, by their paying sides: a fee
+ * part keeps 0 on its receiving side (MATCH-07.10). With none receiving yet (no rate for the day),
+ * the moved part, the one with no category, takes it all; with none such, every part shares it.
  */
 function applyEdit(
   planned: TransactionCreateInput | null,
   e: TransactionCreateInput,
   resolve: (id: ShortId) => ShortId | null,
 ): { input: TransactionCreateInput; waiting: WaitingPart[] } {
-  // A part with no category waits for one, as a deleted category's does (T4 of MTKR-291 changes it).
   let parts = e.categories.map((c) => ({
     ...c,
     category_id: c.category_id === null ? null : resolve(c.category_id),
@@ -3528,24 +3431,34 @@ function applyEdit(
       amountTo,
     )
   ) {
+    const receives = (c: CategoryPart) => c.amount__to.value !== 0
+    const takes: (c: CategoryPart) => boolean = parts.some(receives)
+      ? receives
+      : parts.some((c) => c.category_id === null)
+        ? (c) => c.category_id === null
+        : () => true
     const spread = inProportion(
-      parts.map((c) => c.amount__from),
+      parts.filter(takes).map((c) => c.amount__from),
       amountTo,
     )
-    parts = parts.map((c, i) => ({ ...c, amount__to: spread[i]! }))
+    let next = 0
+    parts = parts.map((c) => ({
+      ...c,
+      amount__to: takes(c)
+        ? spread[next++]!
+        : moneyAmount(0, c.amount__to.scale, amountTo.currency),
+    }))
   }
   // A part under a fee part's stand-in waits on its question, as the dialog keeps it (MTKR-312).
   const waiting: WaitingPart[] = parts.flatMap((c): WaitingPart[] => {
-    const slot = c.category_id === null ? 'category' : feeSlotOf(c.category_id)
+    const slot = c.category_id === null ? null : feeSlotOf(c.category_id)
     return slot === null ? [] : [{ slot, from: c.amount__from, to: c.amount__to }]
   })
-  const live = parts.filter(
-    (c): c is CategoryPart => c.category_id !== null && feeSlotOf(c.category_id) === null,
-  )
+  const own = parts.filter((c) => c.category_id === null || feeSlotOf(c.category_id) === null)
   return {
     input: {
       ...e,
-      categories: mergeParts(live),
+      categories: mergeParts(own),
       merchant_id: one(e.merchant_id, planned?.merchant_id),
       location_id: one(e.location_id, planned?.location_id),
       journey_id: one(e.journey_id, planned?.journey_id),
@@ -3557,8 +3470,8 @@ function applyEdit(
         : keepsInstant
           ? planned.transaction_at_source
           : e.transaction_at_source === 'date'
-          ? 'date'
-          : 'typed',
+            ? 'date'
+            : 'typed',
     },
     waiting,
   }
@@ -3597,27 +3510,24 @@ function mergeParts(parts: readonly CategoryPart[]): CategoryPart[] {
 }
 
 /**
- * What an edited input still lacks: an account, a category (or a part's), the answer a fee or
- * interest-fee part waits on (MTKR-312), or a far amount between two currencies.
+ * What an edited input still lacks: an account; on an expense or an income, a category, which a
+ * part with none, or no part at all while no fee part waits, lacks (a transfer needs none,
+ * MTKR-291); the answer a fee or interest-fee part waits on (MTKR-312); or a far amount between two
+ * currencies.
  */
-function missingOf(
-  input: TransactionCreateInput,
-  waiting: readonly WaitingPart[],
-  stagedToSort: ReadonlySet<string>,
-): Missing[] {
+function missingOf(input: TransactionCreateInput, waiting: readonly WaitingPart[]): Missing[] {
   const missing: Missing[] = []
-  const fees = waiting.filter((p) => p.slot !== 'category')
+  const transfer = input.account_id__from !== null && input.account_id__to !== null
   if (input.account_id__from === null && input.account_id__to === null) missing.push('account')
   if (
-    (input.categories.length === 0 && fees.length === 0) ||
-    waiting.some((p) => p.slot === 'category') ||
-    // A part with no category is no category yet, as no parts are (T4 of MTKR-291 changes it).
-    input.categories.some((c) => c.category_id === null || stagedToSort.has(c.category_id))
+    !transfer &&
+    ((input.categories.length === 0 && waiting.length === 0) ||
+      input.categories.some((c) => c.category_id === null))
   ) {
     missing.push('category')
   }
-  if (fees.some((p) => p.slot === 'fee')) missing.push('fee_category')
-  if (fees.some((p) => p.slot === 'tax')) missing.push('tax_category')
+  if (waiting.some((p) => p.slot === 'fee')) missing.push('fee_category')
+  if (waiting.some((p) => p.slot === 'tax')) missing.push('tax_category')
   if (
     input.account_id__from !== null &&
     input.account_id__to !== null &&

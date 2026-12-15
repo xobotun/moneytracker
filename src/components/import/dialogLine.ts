@@ -9,7 +9,6 @@ import { todayLocal } from '@/money/dates'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { feeSlotOf, keptEditFor } from '@/import/keptEdit'
 import {
-  CATEGORY_MISSING,
   REOPENED_HINT,
   questionsFor,
   waitingForWords,
@@ -48,8 +47,6 @@ function sourceWords(source: GuessSource, text: string, ruleText: (id: string) =
       return 'where the payment was made'
     case 'statement':
       return 'the statement'
-    case 'transfer_category':
-      return 'your answer for moves between your own accounts'
     case 'staged_choice':
       return `from your choice on the “${text}” line of ${formatShortDate(source.day, todayLocal())}`
   }
@@ -163,7 +160,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     }
   }
 
-  // The tags the import staged to make ("To sort", a merchant the text names) are in the commit's
+  // The tags the import staged to make (a merchant the text names) are in the commit's
   // pool already: the dialog names them, and never puts them into the edit it keeps.
   const used = new Set<ShortId>([
     ...input.categories.flatMap((c) => (c.category_id === null ? [] : [c.category_id])),
@@ -179,14 +176,6 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
         if (used.has(t.id) && !followed.has(t.id)) followed.set(t.id, t)
   }
   const newTags = edit?.newTags ?? [...followed.values()]
-  // The review's "To sort" (staged, or live once an Import made it) stands in for a category only
-  // while the review says the line lacks one: a live "To sort" Pavel picked is his answer.
-  const lacksCategory = line.missing.some((m) => CATEGORY_MISSING.has(m))
-  const standIn = lacksCategory
-    ? (input.categories.find((c) => c.category_id !== null && store.toSortIds.has(c.category_id))
-        ?.category_id ?? null)
-    : null
-
   const heldRefs = [line.ref, ...line.refs, ...line.merged].filter(
     (r, i, all) => all.indexOf(r) === i,
   )
@@ -219,7 +208,6 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     input,
     newTags,
     stagedTags,
-    standIn,
     ...(waiting.length > 0 ? { waiting } : {}),
     feeSlots: store.feeSlotsOf(line.ref),
     hints,

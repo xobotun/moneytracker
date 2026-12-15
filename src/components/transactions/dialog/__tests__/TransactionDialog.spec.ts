@@ -683,23 +683,19 @@ describe('TransactionDialog on the PC', () => {
     expect(events.kept[0]![2]).toEqual({ always: true })
   })
 
-  it('the review\'s "To sort" opens as no category; a note keeps the line without one', async () => {
-    const toSort = 'tosort000001' as ShortId
-    const line = importLine({
-      stagedTags: [{ id: toSort, kind: 'category', name: 'To sort' }],
-    })
-    line.input.categories = [
-      { category_id: toSort, amount__from: eur(1199), amount__to: eur(1199) },
-    ]
+  it('STAGE-08.19 an expense line with no category opens with none; a note keeps it with a part that has none', async () => {
+    const line = importLine()
+    line.input.categories = [{ category_id: null, amount__from: eur(1199), amount__to: eur(1199) }]
     await openImport(line)
     expect(input('transaction-category').value).toBe('')
     await typeInto('transaction-note', 'bread')
     await click('Keep for import')
     const edit = events.kept[0]![1]
-    expect(edit.input.categories).toEqual([])
+    expect(edit.input.categories).toEqual([
+      { category_id: null, amount__from: eur(1199), amount__to: eur(1199) },
+    ])
     expect(edit.input.description__user).toBe('bread')
     expect(edit.newTags).toEqual([])
-    // The staged tag is named, never put into the edit.
     // An explicit pick is an answer.
     await refused()
     await pick('transaction-category', 'gro')
@@ -707,25 +703,21 @@ describe('TransactionDialog on the PC', () => {
     expect(events.kept[1]![1].input.categories.map((c) => c.category_id)).toEqual([groceries])
   })
 
-  it('a split\'s "To sort" part opens as the stand-in: faint, not a typed answer', async () => {
-    const toSort = 'tosort000001' as ShortId
-    const line = importLine({ stagedTags: [{ id: toSort, kind: 'category', name: 'To sort' }] })
+  it('STAGE-04.16 a split\'s "No category" part on an expense line is no stand-in: drawn in normal text, and kept with no category', async () => {
+    const line = importLine()
     line.input.categories = [
       { category_id: groceries, amount__from: eur(1000), amount__to: eur(1000) },
-      { category_id: toSort, amount__from: eur(199), amount__to: eur(199) },
+      { category_id: null, amount__from: eur(199), amount__to: eur(199) },
     ]
     await openImport(line)
-    const stand = [...dialogEl().querySelectorAll<HTMLElement>('[title]')].find((e) =>
-      e.title.startsWith('To sort: no category'),
-    )
-    expect(stand?.classList).toContain(DERIVED_CLASS)
-    const plain = [...dialogEl().querySelectorAll<HTMLElement>('[title="Groceries"]')]
-    expect(plain.every((e) => !e.classList.contains(DERIVED_CLASS))).toBe(true)
-    // Kept as it is, the staged tag is named only: the edit never makes (or re-derives) it.
+    const none = [...dialogEl().querySelectorAll<HTMLElement>('[title="No category"]')]
+    expect(none.length).toBeGreaterThan(0)
+    expect(none.every((e) => !e.classList.contains(DERIVED_CLASS))).toBe(true)
+    // Kept as it is: the line waits for its category in the review.
     await typeInto('transaction-note', 'bread')
     await click('Keep for import')
     const kept = events.kept[0]![1]
-    expect(kept.input.categories.map((c) => c.category_id)).toContain(toSort)
+    expect(kept.input.categories.map((c) => c.category_id)).toEqual([groceries, null])
     expect(kept.newTags).toEqual([])
   })
 

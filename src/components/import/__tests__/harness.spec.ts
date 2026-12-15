@@ -20,7 +20,6 @@ describe('the Import page test harness', () => {
       cash: { EUR: h.ids.cash },
       fee: h.ids.fees,
       tax: h.ids.taxes,
-      transfer: null,
     })
   })
 

@@ -79,7 +79,7 @@ export interface ImportHarnessIds {
   taxes: ShortId // category Taxes: the answer for withheld tax
   interest: ShortId // category Interest, an income one
   cashWithdrawal: ShortId // category Cash withdrawal
-  savings: ShortId // category Savings: `month()` answers it for moves between your own accounts
+  savings: ShortId // category Savings
   rewe: ShortId // merchant Rewe, synonym REWE.de, default category Groceries
 }
 
@@ -462,8 +462,6 @@ export async function setupImportHarness(): Promise<ImportHarness> {
     await store.answerPart(file.id, CURRENT_PART, { account_id: revolut })
     tick()
     await store.answerPart(file.id, RAINY_PART, { account_id: rainy })
-    tick()
-    await store.answerPrompt({ kind: 'transfer_category' }, savings)
 
     return {
       file: store.files.find((f) => f.id === file.id) ?? file,

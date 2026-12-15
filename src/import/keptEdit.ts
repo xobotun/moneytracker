@@ -83,25 +83,19 @@ export function withoutKeptEdit(choice: LineChoice | null): LineChoice | null {
  * The main category of a kept edit, to keep as a rule ("Always") or for the other lines of its
  * text to follow (MATCH-14.12): its largest part that is not in `skip` (the fee's and the tax's
  * categories); when every part is (a line that is all fee, kept in that category), its largest
- * part. "To sort" (`toSort`) never is one, even when Pavel's own edit is in it: it is no answer
- * (the edit keeps it for its own line); nor is a fee part's stand-in (`FEE_STAND_IN`). Beside a
- * main part in "To sort", under a stand-in, or left out of the parts (they fall short of the
- * total), a fee or tax part is no main category either (MTKR-312): null when nothing else is left.
+ * part. A fee part's stand-in (`FEE_STAND_IN`) never is one. A part with no category (MTKR-291)
+ * takes part in the ranking: when it is the largest, the edit has no main category, never the fee
+ * beside it (category-optional design §2). Beside a main part under a stand-in, or left out of the
+ * parts (they fall short of the total), a fee or tax part is no main category either (MTKR-312):
+ * null when nothing else is left.
  */
 export function mainCategoryOf(
   input: KeptEdit['input'],
   skip: ReadonlySet<string>,
-  toSort: ReadonlySet<string>,
 ): ShortId | null {
   const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
-  // A part with no category (a transfer's, MTKR-291) takes part in the ranking: when it is the
-  // largest, the edit has no main category (category-optional design §2).
   const bySize = input.categories
-    .filter(
-      (c) =>
-        c.category_id === null ||
-        (!toSort.has(c.category_id) && feeSlotOf(c.category_id) === null),
-    )
+    .filter((c) => c.category_id === null || feeSlotOf(c.category_id) === null)
     .sort((a, b) => size(b) - size(a))
   const main = bySize.find((c) => c.category_id === null || !skip.has(c.category_id))
   if (main !== undefined) return main.category_id

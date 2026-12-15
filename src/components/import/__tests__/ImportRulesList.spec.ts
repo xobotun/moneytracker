@@ -68,7 +68,6 @@ describe('ImportRulesList', () => {
     await h.store.saveRule(
       rule({ type: 'identifier', identifier: '****5678' }, { account_id: ids.idbank }),
     )
-    await h.store.saveRule(rule({ type: 'transfer' }, { category_id: ids.savings }))
     await h.store.saveRule(rule({ type: 'card', card: '*1234' }, { account_id: ids.joint }))
     const w = await mountOpen()
     expect(words(w)).toEqual(
@@ -80,11 +79,10 @@ describe('ImportRulesList', () => {
         'ATM withdrawals in EUR → Cash EUR',
         'Fees → Bank fees',
         'Fee on interest (tax withheld) → Taxes',
-        'Moves between your own accounts → Savings',
         'Top-ups from card *1234 → Joint EUR',
       ]),
     )
-    expect(words(w)).toHaveLength(9)
+    expect(words(w)).toHaveLength(8)
   })
 
   it('stays folded until opened', async () => {

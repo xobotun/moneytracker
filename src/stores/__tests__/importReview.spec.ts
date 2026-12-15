@@ -224,7 +224,7 @@ const allLines = () =>
 /** The line's own proposal with its categories replaced by one part of `category`: an edit as the dialog keeps it. */
 function editOf(
   line: ReviewLine,
-  category: ShortId,
+  category: ShortId | null,
   over: Partial<TransactionCreateInput> = {},
 ): KeptEdit {
   const p = line.proposal
@@ -423,7 +423,7 @@ describe('useImportStore', () => {
     expect(store.staged.find((l) => l.ref === other)!.choice).toBeNull()
   })
 
-  it('names the tags the review stages: "To sort", and a merchant made with the Import', async () => {
+  it('names the tags the review stages: a merchant made with the Import, and never a category', async () => {
     await textRule('nahkauf', HOUSEHOLD)
     await store.load()
     const file = await dropAnswered(
@@ -432,6 +432,7 @@ describe('useImportStore', () => {
       pay('Lidl', '2026-01-03 12:00:00', '-3.00'),
     )
     const [nahkauf, lidl] = [refOf(file, 0), refOf(file, 1)]
+    // Lidl lacks a category: ticked, it still has none, and nothing is made for it (MTKR-291).
     await store.setTicked([lidl], true)
     await store.setCreateMerchant(nahkauf, true)
     const inputOf = (ref: string) => {
@@ -439,19 +440,15 @@ describe('useImportStore', () => {
       return p && 'input' in p ? p.input : null
     }
     const merchant = inputOf(nahkauf)!.merchant_id!
-    const toSort = inputOf(lidl)!.categories[0]!.category_id
+    expect(inputOf(lidl)!.categories.map((c) => c.category_id)).toEqual([null])
     expect(useTagsStore().tags.map((t) => t.id)).not.toContain(merchant)
-    expect(useTagsStore().tags.map((t) => t.id)).not.toContain(toSort)
-    expect([...store.newTags].sort((a, b) => (a.kind < b.kind ? -1 : 1))).toEqual([
-      { id: toSort, kind: 'category', name: 'To sort' },
-      { id: merchant, kind: 'merchant', name: 'nahkauf' },
-    ])
+    expect(store.newTags).toEqual([{ id: merchant, kind: 'merchant', name: 'nahkauf' }])
     // A reload reads them from staging, and the ids stay.
     const again = await reloaded()
-    expect(again.newTags.map((t) => t.id).sort()).toEqual([merchant, toSort].sort())
+    expect(again.newTags.map((t) => t.id)).toEqual([merchant])
     // Once an Import made them, they are the app's tags, no longer new.
     await store.importSelected()
-    expect(useTagsStore().tags.map((t) => t.id)).toEqual(expect.arrayContaining([merchant, toSort]))
+    expect(useTagsStore().tags.map((t) => t.id)).toContain(merchant)
     expect(store.newTags).toEqual([])
   })
 
@@ -713,20 +710,17 @@ describe('useImportStore', () => {
     expect(lineOf(refOf(file, 1))).toMatchObject({ group: 'waits', reason: 'incomplete' })
   })
 
-  it('a ticked incomplete line goes in under To sort, made with the Import', async () => {
+  it('STAGE-08.19 a ticked incomplete line stays, and no category is made for it', async () => {
     const file = await dropAnswered('jan.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
     const ref = refOf(file, 0)
     await store.setTicked([ref], true)
-    const staged =
-      (await w.staging.value<{ id: string; kind: string; name: string }[]>('new_tags'))!
-    expect(staged.map((t) => [t.kind, t.name])).toEqual([['category', 'To sort']])
-    const reread = vi.spyOn(useTransactionsStore(), 'wroteMany')
+    expect((await w.staging.value<unknown[]>('new_tags')) ?? []).toEqual([])
     await store.importSelected()
-    expect(reread).toHaveBeenCalledExactlyOnceWith(true)
-    const toSort = useTagsStore().tags.find((t) => t.name === 'To sort')
-    expect(toSort).toMatchObject({ id: staged[0]!.id, kind: 'category' })
-    const [t] = await allTransactions()
-    expect(t!.categories.map((c) => c.category_id)).toEqual([toSort!.id])
+    expect(await allTransactions()).toEqual([])
+    expect(lineOf(ref)).toMatchObject({ group: 'waits', missing: ['category'], ticked: true })
+    expect(useTagsStore().tags.filter((t) => t.kind === 'category').map((t) => t.name)).not.toContain(
+      'To sort',
+    )
   })
 
   it('a new merchant is made with the Import when Pavel asks for it', async () => {
@@ -860,7 +854,7 @@ describe('useImportStore', () => {
     expect(lineOf(ref).missing).toEqual(['category'])
   })
 
-  it('the first-time questions are staged as rules: cash, tax and moves between your own accounts', async () => {
+  it('the first-time questions are staged as rules: cash and tax; moves between your own accounts ask none', async () => {
     const at = '2026-01-07 13:00:00'
     const file = await drop(
       'jan.csv',
@@ -897,23 +891,11 @@ describe('useImportStore', () => {
     )
     await store.answerPart(file.id, CURRENT, { account_id: REVOLUT })
     await store.answerPart(file.id, 'revolut-csv|Deposit|EUR|Rainy day', { account_id: RAINY })
-    expect(store.prompts).toEqual(
-      expect.arrayContaining([
-        { kind: 'cash', currency: 'EUR' },
-        { kind: 'tax' },
-        { kind: 'transfer_category' },
-      ]),
-    )
+    expect(store.prompts).toEqual([{ kind: 'cash', currency: 'EUR' }, { kind: 'tax' }])
     await store.answerPrompt({ kind: 'cash', currency: 'EUR' }, CASH)
     await store.answerPrompt({ kind: 'tax' }, TAXES)
-    await store.answerPrompt({ kind: 'transfer_category' }, OWN_MOVES)
     expect(store.prompts).toEqual([])
-    expect(store.answers).toEqual({
-      cash: { EUR: CASH },
-      fee: null,
-      tax: TAXES,
-      transfer: OWN_MOVES,
-    })
+    expect(store.answers).toEqual({ cash: { EUR: CASH }, fee: null, tax: TAXES })
     const staged = (await w.staging.value<ImportRuleInput[]>('rules'))!
     expect(staged.filter((r) => r.pattern.type !== 'part')).toEqual([
       {
@@ -923,12 +905,6 @@ describe('useImportStore', () => {
         outcome: { account_id: CASH },
       },
       { source: null, account_id: null, pattern: { type: 'tax' }, outcome: { category_id: TAXES } },
-      {
-        source: null,
-        account_id: null,
-        pattern: { type: 'transfer' },
-        outcome: { category_id: OWN_MOVES },
-      },
     ])
     const pair = lineOf(refOf(file, 2))
     expect(pair).toMatchObject({ group: 'pair', missing: [] })
@@ -2329,31 +2305,29 @@ describe('useImportStore', () => {
     })
   }
 
-  it('"To sort" is never followed by other lines nor kept as a rule, even from an edit in it', async () => {
+  it('STAGE-08.19 MATCH-14.12 an edit kept with no category is never followed by other lines nor kept as a rule, and both lines wait', async () => {
     const file = await dropAnswered(
       'jan.csv',
       pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
       pay('nahkauf', '2026-01-09 12:00:00', '-4.20'),
     )
     const [first, second] = [refOf(file, 0), refOf(file, 1)]
-    const p = lineOf(first).proposal
-    const toSort = p && 'input' in p ? p.input.categories[0]!.category_id : null
-    expect(
-      store.review!.new_tags.length + ((await w.staging.value<unknown[]>('new_tags'))?.length ?? 0),
-    ).toBeGreaterThan(0)
-    await store.keep(first, editOf(lineOf(first), toSort!), { always: true })
-    // His own line keeps his choice.
+    await store.keep(first, editOf(lineOf(first), null, { description__user: 'bread' }), {
+      always: true,
+    })
+    // His own line keeps his edit, with no category.
     expect(
       store.staged
         .find((l) => l.ref === first)!
         .choice?.edit?.input.categories.map((c) => c.category_id),
-    ).toEqual([toSort])
+    ).toEqual([null])
     expect(store.staged.find((l) => l.ref === second)!.choice).toBeNull()
     expect(lineOf(second)).toMatchObject({ group: 'waits', missing: ['category'] })
     const staged = (await w.staging.value<ImportRuleInput[]>('rules')) ?? []
     expect(staged.some((r) => r.pattern.type === 'text')).toBe(false)
     await store.importAllAsIs()
-    expect(store.staged.map((l) => l.ref)).toEqual([second])
+    expect(store.staged.map((l) => l.ref)).toEqual([first, second])
+    expect(lineOf(first)).toMatchObject({ group: 'waits', missing: ['category'] })
   })
 
   it('shared files are staged as a drop stages them and named as received', async () => {
@@ -3155,7 +3129,6 @@ describe('useImportStore: a kept edit applies only to the lines it was made for 
     const file = await drop('jan.csv', move('Current', '-100.00'), move('Deposit', '100.00'))
     await store.answerPart(file.id, CURRENT, { account_id: REVOLUT })
     await store.answerPart(file.id, 'revolut-csv|Deposit|EUR|Rainy day', { account_id: RAINY })
-    await store.answerPrompt({ kind: 'transfer_category' }, OWN_MOVES)
     const [out, into] = [refOf(file, 0), refOf(file, 1)]
     expect(lineOf(out)).toMatchObject({ refs: [out, into], group: 'pair' })
 

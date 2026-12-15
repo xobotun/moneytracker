@@ -51,6 +51,13 @@ const CORNER: ImportRuleInput = {
   pattern: { type: 'text', text: 'Corner Shop', prefix: false, kind: null, sign: null },
   outcome: { category_id: GROCERIES },
 }
+/** "Nobody Knows" → Household: a category for a shop no merchant names. */
+const KNOWS: ImportRuleInput = {
+  source: null,
+  account_id: null,
+  pattern: { type: 'text', text: 'Nobody Knows', prefix: false, kind: null, sign: null },
+  outcome: { category_id: HOUSEHOLD },
+}
 const HOUSE: ImportRuleInput = {
   source: null,
   account_id: null,
@@ -607,7 +614,8 @@ describe('writeCommit', () => {
   })
 
   it('saves the staged rules and creates each new tag once', async () => {
-    // A rule staged with a category since merged into Groceries, and two lines that go into To sort.
+    // A rule staged with a category since merged into Groceries, and two lines whose shop Pavel
+    // asked to make as a merchant with them.
     const OLD = asShortId('catOldFood01')
     await seedTag(w.db, {
       id: OLD,
@@ -623,21 +631,22 @@ describe('writeCommit', () => {
       pattern: { type: 'text', text: 'Bakery', prefix: false, kind: null, sign: null },
       outcome: { category_id: OLD },
     }
+    await w.rules.saveIn(w.db, [KNOWS], '2026-10-01T09:00:00.000Z')
     await w.staging.setValue('rules', [staged])
     const a = csv(0, '2026-11-07 10:00:00', -1000, 'Nobody Knows')
-    const b = csv(1, '2026-11-07 11:00:00', -2000, 'Nobody Else')
+    const b = csv(1, '2026-11-07 11:00:00', -2000, 'Nobody Knows')
     await stage(w, csvFile(), [a, b])
-    const toSort = buildReview(await snapshotOf(w)).new_tags.find((t) => t.name === 'To sort')!
-    await w.staging.setValue<StagedTag[]>('new_tags', [toSort])
-    await w.staging.setChoices(
-      [a, b].map((l) => ({ ref: refOf(CSV_FILE, l), choice: { ticked: true } })),
-    )
+    const made = { ticked: true, create_merchant: true } as const
+    await w.staging.setChoices([a, b].map((l) => ({ ref: refOf(CSV_FILE, l), choice: made })))
+    const shop = buildReview(await snapshotOf(w)).new_tags.find((t) => t.name === 'Nobody Knows')!
+    expect(shop).toMatchObject({ kind: 'merchant' })
+    await w.staging.setValue<StagedTag[]>('new_tags', [shop])
     const { units, error } = await importNow(w, { maxBatch: 1 })
     expect(error).toBeNull()
-    expect(units.map((u) => u.newTags.map((t) => t.id))).toEqual([[toSort.id], [toSort.id]])
+    expect(units.map((u) => u.newTags.map((t) => t.id))).toEqual([[shop.id], [shop.id]])
     expect(
-      (await w.tags.list('category')).filter((t) => t.name === 'To sort').map((t) => t.id),
-    ).toEqual([toSort.id])
+      (await w.tags.list('merchant')).filter((t) => t.name === 'Nobody Knows').map((t) => t.id),
+    ).toEqual([shop.id])
     const saved = (await w.rules.list()).find(
       (r) => r.pattern.type === 'text' && r.pattern.text === 'Bakery',
     )
@@ -645,14 +654,15 @@ describe('writeCommit', () => {
     expect(await w.staging.value('rules')).toBeNull()
 
     // Committed again with the same tag staged, a tag the table holds is not made twice.
-    const c = csv(2, '2026-11-07 12:00:00', -3000, 'Somebody')
+    const c = csv(2, '2026-11-07 12:00:00', -3000, 'Nobody Knows')
     await stage(w, csvFile({ id: CSV_FILE_2, name: 'second.csv', content_hash: 'hash-2' }), [c])
-    await w.staging.setChoices([{ ref: refOf(CSV_FILE_2, c), choice: { ticked: true } }])
+    await w.staging.setChoices([{ ref: refOf(CSV_FILE_2, c), choice: made }])
     const next = await importNow(w)
     expect(next.error).toBeNull()
-    expect(next.units[0]!.writes[0]).toMatchObject({
-      input: { categories: [{ category_id: toSort.id }] },
-    })
+    expect(next.units[0]!.writes[0]).toMatchObject({ input: { merchant_id: shop.id } })
+    expect(
+      (await w.tags.list('merchant')).filter((t) => t.name === 'Nobody Knows').map((t) => t.id),
+    ).toEqual([shop.id])
   })
 
   it('makes a kept edit’s new category under its new parent', async () => {
@@ -694,7 +704,10 @@ describe('writeCommit', () => {
       csv(2, '2026-11-07 12:00:00', -3000, 'Hardware'),
     ]
     await stage(w, csvFile(), lines)
-    await w.staging.setChoices([{ ref: refOf(CSV_FILE, lines[1]!), choice: { ticked: true } }])
+    await w.staging.setChoices([
+      { ref: refOf(CSV_FILE, lines[1]!), choice: { ticked: true, create_merchant: true } },
+    ])
+    await w.rules.saveIn(w.db, [KNOWS], '2026-10-01T09:00:00.000Z')
     await w.staging.setValue('rules', [CORNER])
     const { error, units } = await importNow(w, { maxBatch: 1 })
     expect(error).toBeNull()
@@ -707,7 +720,7 @@ describe('writeCommit', () => {
       ).flatMap((r) => [r.c, r.u])
     expect(new Set(await stamps('transactions'))).toEqual(new Set([STAMP]))
     expect(new Set(await stamps('import_lines'))).toEqual(new Set([STAMP]))
-    expect(new Set(await stamps("tags WHERE name = 'To sort'"))).toEqual(new Set([STAMP]))
+    expect(new Set(await stamps("tags WHERE name = 'Nobody Knows'"))).toEqual(new Set([STAMP]))
     expect(
       (await w.rules.list()).find(
         (r) => r.pattern.type === 'text' && r.pattern.text === 'Corner Shop',
@@ -1105,6 +1118,9 @@ describe('writeCommit: the legs of a transfer Pavel typed, each on its own side'
     })
     await stage(w, csvFile(), [pending])
     await w.staging.setChoices([{ ref: refOf(CSV_FILE, pending), choice: { ticked: true } }])
+    // An expense needs a category (MTKR-291): the text gives it one.
+    const joint = { ...KNOWS, pattern: { ...KNOWS.pattern, text: 'To Pavel Joint' } }
+    await w.rules.saveIn(w.db, [joint], '2026-10-01T09:00:00.000Z')
     const first = await importNow(w)
     expect(first.error).toBeNull()
     const id = first.units[0]!.writes[0]!.id

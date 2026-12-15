@@ -95,8 +95,8 @@ const openable = computed(() => props.line.group !== 'seen' && props.line.group 
 
 /**
  * The transaction the row shows: the preview, or the line on its own. An incomplete line shows no
- * category (the "To sort" a tick would give it is no category of its own), and a row nothing else
- * names (no merchant, place, note or category) is called by the bank's text.
+ * category (its part with none, MTKR-291), and a row nothing else names (no merchant, place, note
+ * or category) is called by the bank's text.
  */
 const drawn = computed<Transaction | null>(() => {
   const l = props.line

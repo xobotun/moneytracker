@@ -491,6 +491,9 @@ describe('a dialog refused once is refused again: the grouping it opened on stay
       expect(await stagedChoice(refs[1])).toEqual({ combine: refs[0] })
       expect(await rowsOf(cents)).toEqual([])
 
+      // The group, given a category in tab A (an expense needs one, MTKR-291), imports its sum.
+      h.tick()
+      await h.store.keep(refs[0], h.editOf(h.lineOf(refs[0]), h.ids.household), NO_ALSO)
       h.tick()
       await h.store.importSelected()
       expect(await rowsOf(1734)).toHaveLength(1)

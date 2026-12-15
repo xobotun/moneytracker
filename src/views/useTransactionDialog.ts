@@ -21,6 +21,7 @@ import type { MadeOn } from '@/stores/importReview'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import { formatMoney } from '@/format/currency'
 import { deviceZone } from '@/format/date'
 import type { Side } from '@/money/split'
 import { useToday } from '@/composables/useToday'
@@ -94,18 +95,10 @@ export interface ImportDialogLine {
   /** The tags the line's own kept edit makes (by name, with the transaction). */
   newTags: NewTagInput[]
   /**
-   * The tags the import has staged for the line ("To sort", a merchant its text names): the dialog
-   * names them and never puts them into the edit it keeps; the commit holds them already.
+   * The tags the import has staged for the line (a merchant its text names): the dialog names them
+   * and never puts them into the edit it keeps; the commit holds them already.
    */
   stagedTags: { id: ShortId; kind: 'category' | 'merchant'; name: string }[]
-  /**
-   * The review's "To sort" stand-in among the line's categories (design §9.5): the "To sort" the
-   * review fills a category the line lacks with, staged or a live tag once an earlier Import made
-   * it (the import store's `toSortIds`); null when the line holds none, or holds a "To sort" the
-   * review counts as an answer (Pavel's own pick of the live one). Absent: the staged "To sort"
-   * among `stagedTags`, which is never an answer.
-   */
-  standIn?: ShortId | null
   /**
    * The parts among `input.categories` that wait on a first-time question (the fee's, the
    * interest fee's: MTKR-312, STAGE-08.17), each under its stand-in id: the fee slot it waits for,
@@ -399,27 +392,25 @@ export function useTransactionDialog(
       let first: TransactionDraft
       if (next.mode === 'import') {
         // The line's own transaction as an edit draft: every field typed, and the tags it names by
-        // name made with it; nothing derives, no position is asked for, no journey offered.
-        const standIn = toSortStandIn(next.line)
+        // name made with it; nothing derives, no position is asked for, no journey offered. A
+        // category the line lacks is a part with no category (MTKR-291): the line opens with none,
+        // or with the split's "No category" part beside a fee part that waits (STAGE-04.16).
         const base = draftFromInput(next.line.input)
         const waiting = next.line.waiting ?? []
-        // The review's "To sort" in a split is no category either: a split never ends on it.
-        const toSort = toSortIdOf(next.line)
-        const sorts =
-          toSort !== null && next.line.input.categories.some((c) => c.category_id === toSort)
-            ? [{ id: toSort, name: 'To sort', hint: 'no category picked yet' }]
-            : []
-        const parts = [...waiting.map(({ id, name, hint }) => ({ id, name, hint })), ...sorts]
+        // A line that is all fee waiting on its question (a Charge) opens with no category, the
+        // question named under the field: its stand-in is no answer.
+        const allFee = !base.split && waiting.some((w) => w.id === base.category?.value)
         first = {
           ...base,
-          // The review's "To sort" stand-in is no answer: the line opens with no category.
-          category: standIn === null ? base.category : { value: null },
+          category: allFee ? { value: null } : base.category,
           newTags: [
             ...next.line.newTags.map((t) => ({ id: t.id, kind: t.input.kind, name: t.input.name })),
             ...next.line.stagedTags,
           ],
           // A fee part waiting on its question is a part of its own, named by its stand-in.
-          ...(parts.length > 0 ? { standIns: parts } : {}),
+          ...(waiting.length > 0
+            ? { standIns: waiting.map(({ id, name, hint }) => ({ id, name, hint })) }
+            : {}),
         }
       } else if (next.mode === 'edit') {
         const row = await transactions.find(next.id)
@@ -725,21 +716,53 @@ export function useTransactionDialog(
         (t) => !namedOnly.has(t.id) && !line.stagedTags.some((s) => s.id === t.id),
       ),
     })
-    if (d.split || r.category.value !== null) return own(waits(toKeptEdit(d, r, line.input), line))
-    // No category: the edit carries none, and the review keeps the line waiting for one.
-    const placeholder = 'no-category' as ShortId
-    const filled = { ...d, category: { value: placeholder } }
-    const made = toKeptEdit(filled, resolveDraft(filled, context.value), line.input)
-    // A new merchant's default category was the placeholder: it has none.
-    const newTags = made.newTags.map((t) =>
-      t.input.details?.default_category_id === placeholder
-        ? {
-            ...t,
-            input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
+    return own(waits(keptOf(d, r, line.input), line))
+  }
+
+  /**
+   * The draft as the edit kept for the line (`toKeptEdit`), the draft's own parts. An expense or
+   * an income with no category, or with a split part that has none, keeps that part with no
+   * category (MTKR-291): the review keeps the line waiting for one (STAGE-08.19), and nothing
+   * makes one for it. Such a draft cannot be saved, so `toKeptEdit` reads it with those parts
+   * under `KEPT_NONE`, which is then taken back to no category, a new merchant's default too.
+   */
+  function keptOf(
+    d: TransactionDraft,
+    r: ResolvedDraft,
+    input: TransactionCreateInput,
+  ): { input: TransactionCreateInput; newTags: NewTagInput[] } {
+    if (d.kind === 'transfer') return toKeptEdit(d, r, input)
+    const split = r.split
+    const lacks =
+      split === null
+        ? r.category.value === null
+        : split.parts.length === 0 || split.parts.some((p) => p.categoryId === null)
+    if (!lacks) return toKeptEdit(d, r, input)
+    const filled: TransactionDraft =
+      split === null || d.parts.length === 0
+        ? { ...d, split: false, parts: [], category: { value: KEPT_NONE } }
+        : {
+            ...d,
+            parts: d.parts.map((p) =>
+              p.categoryId === null ? { ...p, categoryId: KEPT_NONE } : p,
+            ),
           }
-        : t,
-    )
-    return own(waits({ input: { ...made.input, categories: [] }, newTags }, line))
+    const made = toKeptEdit(filled, resolveDraft(filled, context.value), input)
+    const none = (id: ShortId | null): ShortId | null => (id === KEPT_NONE ? null : id)
+    return {
+      input: {
+        ...made.input,
+        categories: made.input.categories.map((c) => ({ ...c, category_id: none(c.category_id) })),
+      },
+      newTags: made.newTags.map((t) =>
+        t.input.details?.default_category_id === KEPT_NONE
+          ? {
+              ...t,
+              input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
+            }
+          : t,
+      ),
+    }
   }
 
   /**
@@ -760,7 +783,10 @@ export function useTransactionDialog(
     // A stand-in is no category: never a new merchant's default either.
     const newTags = made.newTags.map((t) =>
       t.input.details && slotOf.has(t.input.details.default_category_id ?? '')
-        ? { ...t, input: { ...t.input, details: { ...t.input.details, default_category_id: null } } }
+        ? {
+            ...t,
+            input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
+          }
         : t,
     )
     return {
@@ -814,26 +840,11 @@ export function useTransactionDialog(
 }
 
 /**
- * The id of the review's "To sort" stand-in on the line (`ImportDialogLine.standIn`, staged or a
- * live tag); without it, the staged "To sort" among the line's staged tags; null when it has none.
+ * What `keptOf` holds a part with no category under while `toKeptEdit` reads an expense's or an
+ * income's draft, which cannot be saved with none: never a tag's id (a short id has letters and
+ * digits only) nor a part's key, and never kept.
  */
-export function toSortIdOf(line: ImportDialogLine): ShortId | null {
-  if (line.standIn !== undefined) return line.standIn
-  return (
-    line.stagedTags.find((t) => t.kind === 'category' && t.name.trim().toLowerCase() === 'to sort')
-      ?.id ?? null
-  )
-}
-
-/**
- * The line's one category, when it is a stand-in: the review's "To sort", or a fee part waiting on
- * its question (`ImportDialogLine.waiting`). Neither is an answer: the line opens with no category.
- */
-function toSortStandIn(line: ImportDialogLine): ShortId | null {
-  const only = line.input.categories.length === 1 ? line.input.categories[0]!.category_id : null
-  if (only === null) return null
-  return only === toSortIdOf(line) || (line.waiting ?? []).some((w) => w.id === only) ? only : null
-}
+const KEPT_NONE = 'none-kept' as ShortId
 
 /** The far side of a transfer between currencies the line left at 0 for Pavel to type (`rate` missing). */
 const NO_FAR_AMOUNT = (currency: string) => `Type the amount in ${currency} that arrived`
@@ -862,8 +873,19 @@ function withGuesses(r: ResolvedDraft, line: ImportDialogLine): ResolvedDraft {
     }
     out.account = shown
   }
-  // A category is the line's to wait for: the review keeps a line without one incomplete.
-  if (out.blocked?.field === 'category' && r.split === null) out.blocked = null
+  // A category is the line's to wait for: the review keeps an expense or an income without one
+  // waiting (STAGE-08.19), a split part with none too. Parts that do not add up still block.
+  if (out.blocked?.field === 'category') {
+    const gap = r.split?.notes.find((n) => n.kind === 'gap')
+    out.blocked =
+      r.split && gap?.kind === 'gap'
+        ? {
+            field: 'parts',
+            side: gap.side,
+            reason: `Parts must add up to ${formatMoney(r.split.total[gap.side])}`,
+          }
+        : null
+  }
   if (out.blocked === null && r.twoCurrencies && r.priceSide === null) {
     const side = (['to', 'from'] as const).find((s) => r.amount[s].value?.value === 0)
     if (side !== undefined) {

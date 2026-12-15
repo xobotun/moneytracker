@@ -25,7 +25,7 @@ import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { choiceOnLine, feeSlotOf, keptEditFor } from './keptEdit'
 import { endsWithHold, holdRowsOf, rawOf } from './keys'
-import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
+import { buildReview, importable, type ReviewSnapshot } from './review'
 import {
   addOptionsFor,
   addPatch,
@@ -413,11 +413,8 @@ export function planCommit(
   for (const leg of snapshot.loneLegs) rows.set(leg.transaction.id, leg.transaction)
   for (const [id, t] of snapshot.linked) rows.set(id, t)
 
-  // A new transaction's fee part is the line's in the fee category; it never waits in "To sort"
-  // (MTKR-312, STAGE-08.17), but a "To sort" part of the fee's amount Pavel's edit holds counts too.
-  const toSortIds = [
-    ...toSortIdsOf(snapshot.tags, [...snapshot.newTags, ...review.new_tags], resolve),
-  ]
+  // A fee part is the line's fee in the fee category (MTKR-312, STAGE-08.17), or in the category
+  // a fee part recorded before was written in (`more`).
   const feeIds = (more: readonly (string | null)[]) =>
     new Set([answers.fee, ...more].filter((id): id is string => id !== null))
 
@@ -454,7 +451,8 @@ export function planCommit(
   // goes in with it though the line that made it is not in this Import. Only the tags a unit's
   // writes name are made, so the pool holding more makes nothing more.
   for (const l of snapshot.lines)
-    for (const t of l.choice?.edit?.newTags ?? []) if (!tagPool.has(t.id)) tagPool.set(t.id, keptTag(t))
+    for (const t of l.choice?.edit?.newTags ?? [])
+      if (!tagPool.has(t.id)) tagPool.set(t.id, keptTag(t))
   const newTagsOf = (l: ReviewLine, writes: readonly BulkWrite[]): NewTagInput[] => {
     const pool = new Map(tagPool)
     for (const r of l.refs)
@@ -610,7 +608,7 @@ export function planCommit(
           )
         )
           throw new Error(`A fee part of ${l.ref} still waits on its question: nothing is written.`)
-        const ids = feeIds(toSortIds)
+        const ids = feeIds([])
         // The legs of a pair are on two accounts; the lines of a combined group, on one.
         const pair = new Set(members.map((m) => m.k.account_id)).size > 1
         const records = members.map((m) =>

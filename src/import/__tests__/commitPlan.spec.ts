@@ -26,7 +26,7 @@ import { setupOf } from '../reviewSetup'
 import type { Decision, LineChoice, ParsedLine, Review, ReviewLine } from '../types'
 import {
   amd,
-  ANSWERED_MOVES,
+  ANSWERED,
   CASH,
   CSV_FILE,
   CSV_FILE_2,
@@ -247,7 +247,7 @@ describe('planCommit: what each line writes', () => {
     })
     const { s, units } = commit({
       lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     })
     const [a, b] = [keyOf(s, refOf(CSV_FILE, out)), keyOf(s, refOf(CSV_FILE, into))]
     const smaller = a.id < b.id ? a : b
@@ -1071,6 +1071,7 @@ describe('planCommit: what is never written', () => {
       l.ref === refOf(CSV_FILE, b) ? { ...l, group: 'adds' as const, proposal: picked } : l,
     )
     const refs = [refOf(CSV_FILE, a), refOf(CSV_FILE, b)]
+    for (const l of lines) l.missing = []
     expect(() => planCommit({ ...review, lines }, refs, 'import', s, STAMP)).toThrow(
       RowTakenTwiceError,
     )
@@ -1109,25 +1110,11 @@ describe('planCommit: what is never written', () => {
     expect(planCommit({ ...review, lines }, [ref], 'import', s, STAMP)).toEqual([])
   })
 
-  it('a ticked line missing only its category goes in, in To sort, and To sort is created with it', () => {
+  it('STAGE-08.19 a ticked line missing only its category is not written, and no category is made for it', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Nobody Knows')
     const { review, units } = commit({ lines: [staged(CSV_FILE, line, { ticked: true })] })
-    const toSort = review.new_tags.find((t) => t.name === 'To sort')!
-    const unit = only(units)
-    expect(unit.writes[0]).toMatchObject({
-      op: 'create',
-      input: { categories: [{ category_id: toSort.id }] },
-    })
-    expect(unit.newTags).toEqual([{ id: toSort.id, input: { kind: 'category', name: 'To sort' } }])
-
-    // Unticked, nothing names it: it is not created.
-    const other = csv(1, '2026-11-07 19:00:00', -500, 'Corner Shop')
-    const quiet = commit({
-      lines: [staged(CSV_FILE, line), staged(CSV_FILE, other)],
-      rules: [textRule('1', 'Corner Shop', GROCERIES)],
-    })
-    expect(quiet.review.new_tags.map((t) => t.name)).toContain('To sort')
-    expect(quiet.units.flatMap((u) => u.newTags)).toEqual([])
+    expect(review.new_tags).toEqual([])
+    expect(units).toEqual([])
   })
 })
 
@@ -1298,7 +1285,7 @@ describe('planCommit: lines the app gives one row', () => {
         csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }),
       ],
       lines: [staged(CSV_FILE, out), staged(CSV_FILE, into), staged(CSV_FILE_2, earlier)],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     })
     expect(review.lines.map((l) => [l.group, l.refs.length, l.merged])).toEqual([
       ['pair', 2, [refOf(CSV_FILE_2, earlier)]],
@@ -1889,7 +1876,7 @@ describe('planCommit: fix round 1', () => {
     inLine: ReturnType<typeof inLeg>,
     inChoice: LineChoice | null,
   ) {
-    const base = { answers: ANSWERED_MOVES }
+    const base = { answers: ANSWERED }
     const first = buildReview(
       snapshot({
         ...base,
@@ -1923,7 +1910,7 @@ describe('planCommit: fix round 1', () => {
       files: [pdfFile(), jointFile],
       lines: [staged(PDF_FILE, outLeg()), staged(JOINT_FILE, inLine)],
       transactions: [row],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     }
     const s = snapshot(over)
     const review = buildReview(s)
@@ -1957,7 +1944,7 @@ describe('planCommit: fix round 1', () => {
         files: [pdfFile(), jointFile],
         lines: [staged(PDF_FILE, outLeg()), staged(JOINT_FILE, inLine, { ticked: true })],
         transactions: [row],
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
       }
       const { review, units } = commit(over)
       expect(lineOf(review, refOf(JOINT_FILE, inLine))).toMatchObject({
@@ -2304,7 +2291,7 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         staged(JOINT_FILE, into, choices.into ?? null),
       ],
       transactions: rows,
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     }
   }
   const OUT = refOf(CSV_FILE, legs().out)
@@ -2395,7 +2382,7 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         files: [csvFile(), jointFile],
         lines: [staged(CSV_FILE, out, decide(decision)), staged(JOINT_FILE, into)],
         transactions: [row],
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
       })
       expect(lineOf(review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'adds', highlight: true })
       const unit = only(units)
@@ -2445,10 +2432,14 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
   })
 
   it('"Two separate transactions" on a pair no transfer of his fits splits it, as before', () => {
-    const { review, units } = commit(over([], { out: decide({ kind: 'separate' }) }))
+    const { review, units } = commit({
+      ...over([], { out: decide({ kind: 'separate' }) }),
+      rules: LEG_RULES,
+    })
     expect(lineOf(review, OUT).refs).toEqual([OUT])
     expect(lineOf(review, IN).refs).toEqual([IN])
-    expect(units.flatMap((u) => u.writes.map((w) => w.op))).toEqual(['create'])
+    // Each leg a transaction of its own, in the category its text gives.
+    expect(units.flatMap((u) => u.writes.map((w) => w.op))).toEqual(['create', 'create'])
   })
 
   it('two typed transfers that both fit: the pair waits, and Pavel’s choice adds it to one', () => {
@@ -2695,7 +2686,7 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         files: [csvFile(), jointFile],
         lines: [a, b].flatMap((m) => [staged(CSV_FILE, m.out), staged(JOINT_FILE, m.into)]),
         transactions: [row],
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
       })
       expect(lineOf(review, refOf(CSV_FILE, a.out))).toMatchObject({
         group: 'adds',
@@ -2730,7 +2721,7 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       files: [csvFile(), jointFile],
       lines: [now, later].flatMap((m) => [staged(CSV_FILE, m.out), staged(JOINT_FILE, m.into)]),
       transactions: [first, second],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     })
     expect(lineOf(review, refOf(CSV_FILE, now.out))).toMatchObject({
       group: 'waits',
@@ -2771,7 +2762,7 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         staged(JOINT_FILE, b.into),
       ],
       transactions: [row],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     })
     for (const out of [a.out, b.out]) {
       expect(lineOf(review, refOf(CSV_FILE, out))).toMatchObject({
@@ -2889,10 +2880,13 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       files: [csvFile(), jointFile],
       lines: [staged(CSV_FILE, out, choice), staged(JOINT_FILE, into)],
       transactions: [row],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
       rules: [
         rule('7', { type: 'identifier', identifier: '****4321' }, { account_id: JOINT }),
         rule('8', { type: 'identifier', identifier: '****1234' }, { account_id: REVOLUT }),
+        // A category for each leg alone: an expense and an income need one (MTKR-291).
+        textRule('1', 'Transfer to ****4321', HOUSEHOLD),
+        textRule('2', 'Transfer from ****1234', GROCERIES),
       ],
     })
     expect(lineOf(commit(snap(null)).review, refOf(CSV_FILE, out))).toMatchObject({
@@ -2911,7 +2905,8 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       files: [csvFile()],
       lines: [staged(CSV_FILE, out, decide({ kind: 'new_transfer' }))],
       transactions: [typedTransfer()],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
+      rules: LEG_RULES,
     })
     expect(lineOf(review, OUT)).toMatchObject({
       refs: [OUT],
@@ -2968,7 +2963,9 @@ describe('planCommit: a line naming the far account of a transfer of his (call 3
 
   it('"Two separate transactions": an expense of its own, his row untouched', () => {
     const row = typed()
-    const writes = writesOf(over(row, decide({ kind: 'separate' })))
+    // An expense needs a category (MTKR-291): the text gives it one.
+    const rules = [NAMES_IDBANK, textRule('3', 'Transfer to ****5678', HOUSEHOLD)]
+    const writes = writesOf(over(row, decide({ kind: 'separate' }), rules))
     expect(writes).toEqual([
       expect.objectContaining({
         op: 'create',
@@ -3099,7 +3096,7 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
     })
     const { units } = commit({
       lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     })
     const [o, i] = only(units).records
     expect(o!.written).toMatchObject({ amount__from: eur(10000) })
@@ -3210,7 +3207,7 @@ describe('planCommit: R1 fix round 1', () => {
           ),
         ],
         transactions: [row],
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
       })
       const write = patched(
         row,
@@ -3269,7 +3266,7 @@ describe('planCommit: R1 fix round 1', () => {
       files: [csvFile(), jointFile],
       lines: [staged(CSV_FILE, legs().out, outChoice), staged(JOINT_FILE, legs().into)],
       transactions: [row],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
       // A line of Joint's statement is recorded on his transfer already.
       claimed: new Map([[JOINT, new Set([row.id])]]),
     })
@@ -3348,7 +3345,7 @@ describe('planCommit: R1 fix round 1', () => {
           files: [pdfFile(), jointFile],
           lines: [staged(PDF_FILE, out), staged(JOINT_FILE, into, { ticked: true })],
           transactions: [row],
-          answers: ANSWERED_MOVES,
+          answers: ANSWERED,
         })
         expect(lineOf(review, refOf(JOINT_FILE, into))).toMatchObject({
           group: 'waits',

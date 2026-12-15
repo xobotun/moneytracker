@@ -119,7 +119,7 @@ describe('ImportActionBar', () => {
     await click(buttonNamed('Import all as is', bar()))
     // nahkauf lacks a category, RevPayment an account: the question says what is missing.
     expect(dialogText()).toContain(
-      'Import 4 lines as they are? 4 lines that wait, 2 of them missing a category or an account, stay here unless ticked.',
+      'Import 4 lines as they are? 4 lines that wait stay here unless ticked; 2 of them lack a category or an account and stay until it is given.',
     )
     await click(buttonNamed('Cancel'))
     expect(importAll).not.toHaveBeenCalled()
@@ -473,6 +473,14 @@ describe('ImportActionBar', () => {
     const rule = h.store.rules.find((r) => r.pattern.type === 'fee')!
     h.tick()
     await h.store.removeRule(rule.id)
+    // The Bakery line's category: an expense with none would wait for it (STAGE-08.19).
+    h.tick()
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Bakery', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
     const file = await h.drop(
       csv(
         cardPayment('Corner Shop', '2026-11-07 18:30:20', '-14.78', { Fee: '0.15' }),

@@ -7,9 +7,10 @@ import type { AllAsIsCounts } from '@/stores/importReview'
 import { confirmText } from './selection'
 
 /**
- * "Import all as is" asks first (import design §9.5, board 3): "Import <total> lines as they are?
- * <waitingLeft> lines that wait, <incompleteLeft> of them missing <what they lack>, stay here
- * unless ticked." `left`: the waiting lines it leaves, which say what is missing. `confirm`: go.
+ * "Import all as is" asks first (import design §9.5, board 3, STAGE-08.3): "Import <total> lines
+ * as they are? <waitingLeft> lines that wait stay here unless ticked; <incompleteLeft> of them lack
+ * <what they lack> and stay until it is given." `left`: the waiting lines it leaves, which say what
+ * is missing. `confirm`: go.
  */
 const props = defineProps<{ counts: AllAsIsCounts; left: readonly ReviewLine[]; busy?: boolean }>()
 const visible = defineModel<boolean>('visible', { default: false })
