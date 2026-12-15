@@ -5,7 +5,7 @@ import type { ShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
 import type { CategoryPart, Transaction } from '@/db/types'
 import { ACCOUNTS, id, txn } from '@/components/transactions/__tests__/fixtures'
-import { byId, tag } from '@/tags/__tests__/fixtures'
+import { byId, merged, tag } from '@/tags/__tests__/fixtures'
 import {
   draftFromInput,
   hasChanges,
@@ -167,6 +167,23 @@ describe('a kind switch invents no category', () => {
       oldSavings.id,
       'account',
     ])
+  })
+})
+
+describe('a merged category is no deleted one', () => {
+  it('TXN-03.19 an expense whose category was merged into a live one (a sync while the dialog is open) still saves', () => {
+    const food = tag('Food')
+    const oldFood = merged('Old food', 'Food')
+    const c: DraftContext = { ...ctx, tagsById: byId(savings, fees, oldSavings, food, oldFood) }
+    const stored = txn({
+      id: asUuid('meal'),
+      account_id__from: id('Revolut'),
+      amount__from: eur(1200),
+      amount__to: eur(1200),
+      categories: [inCategory(oldFood.id, eur(1200))],
+    })
+    const r = resolveDraft(draftFromInput(stored), c)
+    expect([r.category.value, r.blocked]).toEqual([oldFood.id, null])
   })
 })
 

@@ -685,11 +685,13 @@ function tagOffer(
 
 /**
  * Whether `id` is a deleted category, which counts as none on an expense or an income (TXN-03.19):
- * only a transfer switched to one could hold it there (category-optional design §7).
+ * only a transfer switched to one could hold it there (category-optional design §7). A merged one
+ * is not: it stands for the live tag it went into (`liveTag`), as a sync landing while the dialog
+ * is open leaves it (TXN-11.x keeps the row's category then).
  */
 function deletedCategory(id: ShortId | null, ctx: DraftContext): boolean {
   const tag = id === null ? undefined : ctx.tagsById.get(id)
-  return tag !== undefined && tag.kind === 'category' && tag.deleted_at_utc !== null
+  return tag !== undefined && tag.kind === 'category' && liveTag(id, ctx.tagsById) === undefined
 }
 
 /** The list's one category as a new draft's offer: live, and on the kind's side (income or not); none on a transfer. */

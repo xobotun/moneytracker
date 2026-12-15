@@ -140,6 +140,26 @@ describe('TransactionsRepository: a transfer with no category', () => {
     expect(t.categories).toEqual(input.categories)
   })
 
+  it('TXN-06.16 a tag merge moves the fee part and leaves the part with no category as it was', async () => {
+    const atm: TransactionCreateInput = {
+      ...move([]),
+      amount__from: eur(10200),
+      amount__to: eur(10000),
+      categories: [
+        nonePart(eur(10000)),
+        { category_id: fees, amount__from: eur(200), amount__to: eur(0) },
+      ],
+    }
+    const t = await repo.create(atm)
+    const charges = (await tags.create({ kind: 'category', name: 'Charges' })).id
+    await tags.merge(fees, charges)
+    expect((await repo.findById(t.id))!.categories).toEqual([
+      nonePart(eur(10000)),
+      { category_id: charges, amount__from: eur(200), amount__to: eur(0) },
+    ])
+    expect(await storedText(db, t.id)).toMatch(/^\[\{"category_id":null,"amount_value__from":10000,/)
+  })
+
   it('TXN-06.16 a transfer holds one part with no category at most', async () => {
     const twice = [nonePart(eur(15000)), nonePart(eur(5000))]
     await expect(repo.create(move(twice))).rejects.toThrow(DuplicateReferenceError)

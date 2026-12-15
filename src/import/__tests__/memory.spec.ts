@@ -16,7 +16,13 @@ import type {
 import type { ImportExample } from '@/db/repositories/ImportLinesRepository'
 import { DEFAULT_TOLERANCES } from '../tolerances'
 import { textMatch } from '../textMatch'
-import { guessLine, guessMerchant, type MemoryContext, type MemoryLine } from '../memory'
+import {
+  guessLine,
+  guessMerchant,
+  mainCategory,
+  type MemoryContext,
+  type MemoryLine,
+} from '../memory'
 
 const D = new Date('2026-01-01T00:00:00.000Z')
 const sid = (s: string) => asShortId(s.padEnd(12, '_'))
@@ -601,5 +607,19 @@ describe('refunds', () => {
   it('a payment on another account is no match', () => {
     const refundable = [payment('2026-11-07', -20, ELECTRONICS, { account: OTHER })]
     expect(guessLine(refund, ctx({ tags, refundable })).category).toBeNull()
+  })
+})
+
+describe('mainCategory', () => {
+  it('is none when the biggest part has no category, never the fee beside it (MTKR-291)', () => {
+    // An ATM withdrawal: no category 100.00 € moved, Bank fees 2.00 € on the paying side.
+    const fees = sid('fees')
+    const atm = {
+      categories: [
+        { category_id: null, amount__from: eur(100), amount__to: eur(100) },
+        { category_id: fees, amount__from: eur(2), amount__to: eur(0) },
+      ],
+    } as unknown as Transaction
+    expect(mainCategory(atm)).toBeNull()
   })
 })
