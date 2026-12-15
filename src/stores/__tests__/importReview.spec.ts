@@ -313,6 +313,8 @@ describe('useImportStore', () => {
         account_id: null,
         pattern: { type: 'part', part: 'revolut|Current|EUR|' },
         outcome: { account_id: REVOLUT },
+        // The file part it answers, kept in staging only.
+        from: [`${file.id}\n${CURRENT}`],
       },
     ])
   })
