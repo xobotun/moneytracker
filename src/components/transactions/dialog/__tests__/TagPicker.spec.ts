@@ -424,6 +424,26 @@ describe('TagPicker', () => {
     expect(chip().getAttribute('title')).toBe('the journey')
   })
 
+  it("TXN-14.14 a derived many-value picker names its source in its input's accessible description", async () => {
+    const describedBy = () =>
+      (input().getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent?.trim())
+    await mountPicker([asShortId('a')], {
+      kind: 'tag',
+      multiple: true,
+      source: 'the journey',
+      describedby: 'reason',
+    })
+    // The chip's title shows on hover only; a keyboard user reaches the source through the input.
+    expect(describedBy()).toContain('From the journey')
+    expect(input().getAttribute('aria-describedby')?.split(' ')[0]).toBe('reason')
+    wrapper?.unmount()
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true })
+    expect(describedBy().filter(Boolean)).toEqual([])
+  })
+
   it('shows a typed value plain', async () => {
     await mountPicker(asShortId('rewe'))
     expect(document.querySelector(`.${DERIVED_CLASS}`)).toBeNull()

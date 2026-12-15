@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import AutoComplete, { type AutoCompleteCompleteEvent } from 'primevue/autocomplete'
 import Chip from 'primevue/chip'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -288,6 +288,18 @@ const chipTitle = (value: string | PickerOption): string => props.source ?? opti
  * keyboard-only form (UX16), for a list the focus already shows. It never shrinks: beside the
  * chips' box of a many-value picker PrimeVue lets it give way, which made #tags' narrower.
  */
+/**
+ * A many-value picker's chips carry the source as a title, which shows on hover only (TXN-14.8):
+ * while the value is derived, a visually hidden line names it, and the input is described by it
+ * as well as by `describedby` (TXN-14.14).
+ */
+const sourceNoteId = useId()
+const sourceNote = computed(() => (props.multiple && props.source ? props.source : null))
+const inputDescription = computed(
+  () =>
+    [props.describedby, sourceNote.value ? sourceNoteId : undefined].filter(Boolean).join(' ') ||
+    undefined,
+)
 const passThrough = computed(() => ({
   overlay: { onMousedown: keepFocus },
   dropdown: {
@@ -297,11 +309,11 @@ const passThrough = computed(() => ({
   },
   pcInputText: {
     root: {
-      'aria-describedby': props.describedby,
+      'aria-describedby': inputDescription.value,
       class: props.inputClass === undefined ? 'text-ellipsis' : `text-ellipsis ${props.inputClass}`,
     },
   },
-  input: { 'aria-describedby': props.describedby },
+  input: { 'aria-describedby': inputDescription.value },
 }))
 
 defineExpose({ focus })
@@ -371,5 +383,6 @@ defineExpose({ focus })
         </Chip>
       </template>
     </AutoComplete>
+    <span v-if="sourceNote" :id="sourceNoteId" class="sr-only">{{ `From ${sourceNote}` }}</span>
   </div>
 </template>
