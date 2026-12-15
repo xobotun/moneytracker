@@ -14,14 +14,12 @@ import { downloadRateFile, LATEST_FILE, parseRateFile, parseYearFile } from './r
 export const RATES_REPO_URL = 'https://raw.githubusercontent.com/xobotun/exchange-rates/main/v1'
 
 /**
- * The repo's history starts here (`first_date` in every bank's `meta.json`, checked 2026-12-15;
- * the repo's README says 2019-12-24, which its data does not hold); a date it does not hold
- * answers 404.
+ * Where the repo's history starts when a bank's `meta.json` does not say (its `first_date`, which
+ * was 2022-01-01 for every bank on 2026-12-15; the repo's README says 2019-12-24, which its data
+ * does not hold). A date before it is not asked for unless the bank's own `first_date` is earlier;
+ * a date the repo does not hold answers 404.
  */
 export const RATES_REPO_FIRST_DATE = '2022-01-01'
-
-/** The first calendar year the repo has a year file for. */
-const RATES_REPO_FIRST_YEAR = 2022
 
 export interface CentralBank {
   /** The repo's provider id. */
@@ -47,19 +45,40 @@ export function createCentralBank(
   { id, home }: CentralBank,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
 ): RateProvider {
+  // The bank's `first_date` from its meta.json, once a read has given one (`fetchLastDate`, which
+  // the service runs before any file, or `learnFirstDate`): a backfill of earlier years in the
+  // repo is used without a change here.
+  let firstDate: string | null = null
+  const learn = (body: unknown): void => {
+    const { first_date: first } = (body ?? {}) as Record<string, unknown>
+    if (typeof first === 'string' && isCalendarDate(first)) firstDate = first
+  }
+  const startsOn = () => firstDate ?? RATES_REPO_FIRST_DATE
+  /** Before the start the app knows: reads the meta.json once more, in case the bank starts earlier. */
+  async function startsBefore(date: string): Promise<boolean> {
+    if (date >= startsOn()) return false
+    if (firstDate === null) {
+      try {
+        learn(await downloadRateFile(fetchFn, [`${RATES_REPO_URL}/${id}/meta.json`], true))
+      } catch {
+        // Unreadable: the default start stands.
+      }
+    }
+    return date < startsOn()
+  }
   return {
     id,
     priority: PROVIDER_LEVELS[id]!,
     fileFor,
     async fetchDay(date, today) {
-      if (date < RATES_REPO_FIRST_DATE) return []
+      if (await startsBefore(date)) return []
       const tag = fileFor(date, today)
       const url = `${RATES_REPO_URL}/${id}/${tag}/currencies/${home.toLowerCase()}.json`
       const body = await downloadRateFile(fetchFn, [url], tag === LATEST_FILE)
       return body === null ? [] : [parseRateFile(body, home, id)]
     },
     async fetchYear(year, today) {
-      if (year < RATES_REPO_FIRST_YEAR) return []
+      if (await startsBefore(`${String(year).padStart(4, '0')}-12-31`)) return []
       const url = `${RATES_REPO_URL}/${id}/years/${year}/currencies/${home.toLowerCase()}.json`
       // Only the current year's file still grows; earlier ones may be cached.
       const body = await downloadRateFile(fetchFn, [url], String(year) === today.slice(0, 4))
@@ -69,6 +88,7 @@ export function createCentralBank(
     // the bank's last publication, so it moves on weekends and holidays too.
     async fetchLastDate() {
       const body = await downloadRateFile(fetchFn, [`${RATES_REPO_URL}/${id}/meta.json`], true)
+      learn(body)
       const { last_date: last } = (body ?? {}) as Record<string, unknown>
       return typeof last === 'string' && isCalendarDate(last) ? last : null
     },
