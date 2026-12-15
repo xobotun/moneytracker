@@ -16,6 +16,7 @@ import { EPOCH_UTC } from '../types'
 import type { RemoteState, SyncMetadata } from '../types'
 import {
   GitHubEmptyRepositoryError,
+  GitHubBranchBlockedError,
   GitHubInvalidBranchError,
   GitHubTransport,
 } from '../GitHubTransport'
@@ -287,6 +288,62 @@ describe('GitHubCsvBackend', () => {
       expect(
         remote.requests.filter((r) => r === 'POST /repos/acme-co/budget-data/git/refs'),
       ).toHaveLength(1)
+    })
+  })
+
+  describe('SYNC-01.18 what GitHub answers 422 to on a branch write', () => {
+    const answering = (message: string) =>
+      new GitHubTransport(
+        { repo: 'me/mt', branch: 'money', token: 't' },
+        async () => new Response(JSON.stringify({ message }), { status: 422 }),
+      )
+
+    it('SYNC-01.18 SYNC-12.8 "Reference already exists" on a valid name is a lost race, never an invalid name', async () => {
+      expect(await answering('Reference already exists').createRef('c1')).toBe(false)
+      expect(await answering('Update is not a fast forward').updateRef('c1')).toBe(false)
+    })
+
+    it("SYNC-01.18 GitHub's reported answer to a refused name, \"is not a valid ref name\", fails at once, on any name", async () => {
+      await expect(
+        answering('refs/heads/money is not a valid ref name.').createRef('c1'),
+      ).rejects.toBeInstanceOf(GitHubInvalidBranchError)
+    })
+
+    it('SYNC-01.18 a name git refuses is invalid whatever the body says, so it is never read as a lost race', async () => {
+      const bad = new GitHubTransport(
+        { repo: 'me/mt', branch: 'my data', token: 't' },
+        async () => new Response('{"message":"Reference already exists"}', { status: 422 }),
+      )
+      await expect(bad.createRef('c1')).rejects.toBeInstanceOf(GitHubInvalidBranchError)
+    })
+
+    it('SYNC-01.18 a branch whose path runs through an existing branch fails after the retries with GitHub unable to create it, naming the prefix as the cause', async () => {
+      const remote = new FakeGitHubRemote({ collidingBranch: 'money/2026' })
+      const local = await migratedDb()
+      dbs.push(local)
+      const saved: RemoteState[] = []
+      const run = () =>
+        runSync(local, {
+          backend: new GitHubCsvBackend(
+            remote.transport({ repo: 'me/mt', branch: 'money/2026', token: 't', path: '' }),
+          ),
+          deviceName: 'Office laptop',
+          now: () => new Date(LATER),
+          migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+          loadLastKnown: () => saved[saved.length - 1] ?? null,
+          saveLastKnown: (state) => {
+            saved.push(state)
+          },
+          sleep: async () => {},
+        })
+
+      const err: unknown = await run().catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(GitHubBranchBlockedError)
+      expect((err as Error).message).toBe(
+        'GitHub could not create the branch "money/2026". A branch whose name is a prefix of it, such as "money" for "money/2026", blocks it: choose another Branch name in Settings → GitHub, or delete that branch on GitHub.',
+      )
+      expect(remote.requests.filter((r) => r.endsWith('/git/refs') && r.startsWith('POST'))).toHaveLength(5)
     })
   })
 

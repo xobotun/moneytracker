@@ -125,6 +125,8 @@ export interface SyncSettings {
   providerConfigError: Ref<string | null>
   /** Why the GitHub Branch field is not saved (SYNC-01.18: git's branch-name rules), else null. */
   githubBranchError: Ref<string | null>
+  /** The GitHub branch as stored: what the sync and "Create a README" use while the field holds a refused name. */
+  githubBranchInUse: Ref<string>
 
   // Sync-now flow.
   /** True while a backend is registered (follows provider switches). */
@@ -146,7 +148,11 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   const lastFetchedRemoteSnapshot = ref(loadLastFetchedRemoteSnapshot())
   const providerConfig = ref<ProviderConfig>(loadProviderConfig())
   const providerConfigError = ref<string | null>(null)
-  const githubBranchError = ref<string | null>(null)
+  const githubBranchInUse = ref(githubBranch(providerConfig.value.github.branch))
+  // A branch an earlier version stored invalid shows its message from the start (SYNC-01.18).
+  const githubBranchError = ref<string | null>(
+    githubBranchProblem(githubBranch(providerConfig.value.github.branch)),
+  )
 
   const localHash = ref<string | null>(null)
   const localHashComputedAt = ref<Date | null>(null)
@@ -218,10 +224,15 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       providerConfigError.value = STORAGE_REFUSED
       void nextTick(() => {
         providerConfig.value = loadProviderConfig()
+        // The form shows the stored branch again, so the message is about that one.
+        githubBranchError.value = githubBranchProblem(
+          githubBranch(providerConfig.value.github.branch),
+        )
       })
       return
     }
     providerConfigError.value = null
+    githubBranchInUse.value = loadProviderConfig().github.branch
     // Pass a fresh copy of what was stored, never the form's reactive object:
     // transports keep the config they are built with, so sharing it would let
     // unsaved keystrokes (a half-typed token) reach a running sync.
@@ -415,6 +426,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     saveProviderConfig: saveProviderConfigNow,
     providerConfigError,
     githubBranchError,
+    githubBranchInUse,
     backendAvailable,
     syncing,
     lastSyncError,

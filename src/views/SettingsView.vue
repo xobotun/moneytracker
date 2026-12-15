@@ -184,8 +184,15 @@ const canValidateGitHub = computed(
 const gitHubTokenUrl = computed(() =>
   githubTokenUrl(sync.providerConfig.value.github.repo, sync.deviceName.value),
 )
+// While the Branch field holds a name that is refused, the stored branch is the one in use
+// (SYNC-01.18), so the link follows that.
 const gitHubReadmeUrl = computed(() =>
-  githubReadmeUrl(sync.providerConfig.value.github.repo, sync.providerConfig.value.github.branch),
+  githubReadmeUrl(
+    sync.providerConfig.value.github.repo,
+    sync.githubBranchError.value
+      ? sync.githubBranchInUse.value
+      : sync.providerConfig.value.github.branch,
+  ),
 )
 const gitHubRepoToPick = computed(
   () => parseGitHubRepo(sync.providerConfig.value.github.repo)?.repo ?? null,

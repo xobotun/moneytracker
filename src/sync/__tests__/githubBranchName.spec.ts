@@ -25,7 +25,6 @@ describe('githubBranchProblem', () => {
     ['.hidden', 'start with "."'],
     ['money.lock', 'end with ".lock"'],
     ['feature/money.lock/x', 'end with ".lock"'],
-    ['@', '"@" alone'],
     ['HEAD', '"HEAD"'],
     ['', 'empty'],
   ])('SYNC-01.18 refuses %j and says why', (name, words) => {
@@ -48,6 +47,7 @@ describe('githubBranchProblem', () => {
     'x.lockfile',
     'a.b/c.d',
     'head',
+    '@',
   ])('SYNC-01.18 accepts %j', (name) => {
     expect(githubBranchProblem(name)).toBeNull()
   })

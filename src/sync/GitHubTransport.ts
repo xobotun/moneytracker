@@ -1,5 +1,6 @@
 import type { GitHubConfig } from './localState/providerConfig'
 import { withSyncFetchPolicy } from './fetchPolicy'
+import { githubBranchProblem } from './githubBranchName'
 
 /** Injectable fetch — defaults to global fetch, overrideable for tests. */
 export type GitHubFetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -19,6 +20,24 @@ export class GitHubInvalidBranchError extends Error {
     this.name = 'GitHubInvalidBranchError'
   }
 }
+
+/**
+ * GitHub kept answering "Reference update failed" to creating the branch. It is the answer to a branch
+ * whose path runs through an existing branch ("money/2026" while "money" exists), which no retry
+ * fixes, so after as many tries as a sync makes the sync fails with this message (SYNC-01.18).
+ */
+export class GitHubBranchBlockedError extends Error {
+  constructor(readonly branch: string) {
+    const prefix = branch.includes('/') ? branch.slice(0, branch.indexOf('/')) : null
+    super(
+      `GitHub could not create the branch "${branch}". A branch whose name is a prefix of it, such as "${prefix ?? 'money'}" for "${prefix ? branch : 'money/2026'}", blocks it: choose another Branch name in Settings → GitHub, or delete that branch on GitHub.`,
+    )
+    this.name = 'GitHubBranchBlockedError'
+  }
+}
+
+/** Tries of creating the branch that GitHub answers "Reference update failed" to before it is given up (a sync's own attempt limit). */
+const BLOCKED_AFTER = 5
 
 export interface TreeEntry {
   path: string
@@ -61,12 +80,15 @@ export class GitHubEmptyRepositoryError extends Error {
  * blob → tree → commit → ref-update sequence is the backend's job.
  *
  * 404 (not found) and 422 (non-fast-forward, or branch already exists) are
- * translated to null / false so the backend can branch on them. A 409 "Git
+ * translated to null / false so the backend can branch on them; a 422 that
+ * says the branch name is invalid throws (`lostOrInvalid`). A 409 "Git
  * Repository is empty." on the ref read throws GitHubEmptyRepositoryError.
  * Other non-2xx statuses throw with the response body for diagnostics.
  */
 export class GitHubTransport {
   private readonly fetch: GitHubFetch
+  /** Creations of the branch in a row that GitHub answered "Reference update failed". */
+  private blockedTries = 0
 
   constructor(
     private readonly cfg: GitHubConfig,
@@ -190,19 +212,54 @@ export class GitHubTransport {
       { method: 'PATCH', body: JSON.stringify({ sha: newSha, force: false }) },
     )
     if (res.ok) return true
-    if (res.status === 422) return await lostOrInvalid(res, this.cfg.branch, 'updateRef')
+    if (res.status === 422) return await this.lostOrInvalid(res, false)
     throw await asError(res, 'updateRef')
   }
 
-  /** Creates the branch. Returns false (422) when it already exists — another device created it first. */
+  /** Creates the branch. Returns false (422) when it already exists — another device created it first. Throws when the name is invalid. */
   async createRef(newSha: string): Promise<boolean> {
     const res = await this.req(`/repos/${this.cfg.repo}/git/refs`, {
       method: 'POST',
       body: JSON.stringify({ ref: `refs/heads/${this.cfg.branch}`, sha: newSha }),
     })
-    if (res.ok) return true
-    if (res.status === 422) return await lostOrInvalid(res, this.cfg.branch, 'createRef')
+    if (res.ok) {
+      this.blockedTries = 0
+      return true
+    }
+    if (res.status === 422) return await this.lostOrInvalid(res, true)
     throw await asError(res, 'createRef')
+  }
+
+  /**
+   * What a 422 on a branch write means. GitHub's docs give no body for it; the answers reported
+   * are "Update is not a fast forward" (PATCH) and "Reference already exists" (POST), both a lost
+   * race (false, the sync starts over), "<ref> is not a valid ref name." for a name it refuses, and
+   * "Reference update failed" for a lost update, which is also what creating a branch whose path
+   * runs through an existing one ("money/2026" with "money") gets, for good (a recorded probe).
+   * So a name git refuses (`githubBranchProblem`) or a body that says so is invalid whatever else
+   * the body reads, and a valid name is never taken for invalid: the sync fails at once with
+   * `GitHubInvalidBranchError` (SYNC-01.18). "Reference update failed" is retried like a lost
+   * race, but after `BLOCKED_AFTER` creations in a row it throws `GitHubBranchBlockedError`.
+   * Any other 422 is taken as a lost race.
+   */
+  private async lostOrInvalid(res: Response, creating: boolean): Promise<false> {
+    const body = await res.text().catch(() => '')
+    const branch = this.cfg.branch
+    if (githubBranchProblem(branch) !== null || /not a valid ref name/i.test(body)) {
+      throw new GitHubInvalidBranchError(
+        branch,
+        `GitHubTransport.${creating ? 'createRef' : 'updateRef'}: 422 — ${body}`,
+      )
+    }
+    if (creating && /reference update failed/i.test(body)) {
+      if (++this.blockedTries >= BLOCKED_AFTER) {
+        this.blockedTries = 0
+        throw new GitHubBranchBlockedError(branch)
+      }
+    } else {
+      this.blockedTries = 0
+    }
+    return false
   }
 
   private req(path: string, init: RequestInit): Promise<Response> {
@@ -217,20 +274,6 @@ export class GitHubTransport {
       },
     })
   }
-}
-
-/**
- * GitHub's 422 on a branch write means two things: the race was lost ("Update is not a fast
- * forward", "Reference already exists": false, the sync starts over) or the name was refused
- * ("Validation failed": it is no use trying again, SYNC-01.18). Any other 422 is taken as a lost race.
- */
-async function lostOrInvalid(res: Response, branch: string, op: string): Promise<false> {
-  const body = await res.text().catch(() => '')
-  const lost = /fast.?forward|already exists|reference update failed/i.test(body)
-  if (!lost && /validation failed/i.test(body)) {
-    throw new GitHubInvalidBranchError(branch, `GitHubTransport.${op}: 422 — ${body}`)
-  }
-  return false
 }
 
 async function asError(res: Response, op: string): Promise<Error> {

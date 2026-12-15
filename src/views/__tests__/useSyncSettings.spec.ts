@@ -319,6 +319,51 @@ describe('useSyncSettings', () => {
       expect(s.githubBranchError.value).toBeNull()
       expect(loadProviderConfig().github.branch).toBe('feature/data')
     })
+
+    it('SYNC-01.18 a branch an earlier version stored invalid shows its message from the start, and stays stored until corrected', () => {
+      saveProviderConfig({
+        ...EMPTY_PROVIDER_CONFIG,
+        github: { repo: 'me/money', branch: 'my data', token: 't' },
+      })
+      const s = useSyncSettings({ db: NO_DB, backend: null })
+      expect(s.githubBranchError.value).toBe(
+        '"my data" is not a valid branch name: it cannot hold a space.',
+      )
+      expect(s.providerConfig.value.github.branch).toBe('my data')
+
+      s.providerConfig.value.github.branch = 'money'
+      s.saveProviderConfig()
+      expect(s.githubBranchError.value).toBeNull()
+      expect(loadProviderConfig().github.branch).toBe('money')
+    })
+
+    it('SYNC-01.18 a Branch git accepts but looks odd, "@" alone, is saved', () => {
+      const s = useSyncSettings({ db: NO_DB, backend: null })
+      s.providerConfig.value.github.branch = '@'
+      s.saveProviderConfig()
+      expect(s.githubBranchError.value).toBeNull()
+      expect(loadProviderConfig().github.branch).toBe('@')
+    })
+
+    it('SYNC-01.18 the branch message goes when storage refuses the save, and the refusal is the one shown', async () => {
+      const s = useSyncSettings({ db: NO_DB, backend: null })
+      s.providerConfig.value.github.branch = 'my data'
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      })
+      try {
+        s.saveProviderConfig()
+        await nextTick()
+      } finally {
+        refuse.mockRestore()
+      }
+      expect(s.providerConfigError.value).toBe(
+        'Could not save: this browser does not let the app store settings.',
+      )
+      // The form is back to what is stored ("main"), so no message about the refused text.
+      expect(s.providerConfig.value.github.branch).toBe('main')
+      expect(s.githubBranchError.value).toBeNull()
+    })
   })
 })
 
