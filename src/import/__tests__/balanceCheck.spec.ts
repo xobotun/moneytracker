@@ -86,6 +86,7 @@ describe('balancesBefore', () => {
         account_ids: [REVOLUT],
         files: [CSV_FILE],
         first_day: '2026-11-07',
+        last_day: '2026-11-07',
         app: eur(124018),
         statement: eur(124018),
         waiting: [],

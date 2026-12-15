@@ -80,7 +80,7 @@ function minus(a: MoneyAmount, b: MoneyAmount): MoneyAmount | null {
 /** One account (or a pocket sum) of a continuing line, with the files that say it. */
 interface Entry {
   names: string
-  files: string[]
+  files: { short: string; full: string }[]
 }
 /**
  * A line of the balances before Import: every check that continues the balance of one day shares
@@ -92,7 +92,7 @@ type Balance =
       kind: 'differs' | 'unknown'
       key: string
       names: string
-      files: string[]
+      files: { short: string; full: string }[]
       /** The difference the statement's first balance has from the app's; null in two currencies. */
       difference: MoneyAmount | null
       check: BalanceCheck
@@ -104,7 +104,9 @@ const balances = computed<Balance[]>(() => {
   const filesOf = (check: BalanceCheck) =>
     check.files.flatMap((id) => {
       const f = props.files.find((x) => x.id === id)
-      return f === undefined ? [] : [labels.get(id)?.short ?? f.name]
+      return f === undefined
+        ? []
+        : [{ short: labels.get(id)?.short ?? f.name, full: labels.get(id)?.full ?? f.name }]
     })
   const out: Balance[] = []
   for (const check of props.review.before) {
@@ -133,14 +135,42 @@ const balances = computed<Balance[]>(() => {
     // Two products on one account read as one entry, naming every file.
     const entry = line.entries.find((e) => e.names === names)
     if (entry === undefined) line.entries.push({ names, files: [...files] })
-    else for (const f of files) if (!entry.files.includes(f)) entry.files.push(f)
+    else
+      for (const f of files) if (!entry.files.some((x) => x.short === f.short)) entry.files.push(f)
     line.accounts = new Set(line.entries.flatMap((e) => e.names.split(' + '))).size
   }
   return out
 })
-/** "Current (Revolut EUR (CSV), Revolut EUR (PDF))": an account with the files that say it. */
-const entryText = (e: Entry) => (e.files.length === 0 ? '' : ` (${e.files.join(', ')})`)
-const filesText = (files: readonly string[]) => (files.length === 0 ? '' : ` (${files.join(', ')})`)
+/**
+ * The files of an account, as readable as the names allow: formats of one name read together
+ * ("Revolut EUR (CSV and PDF)"), a name that is the account's own is told by its formats alone
+ * ("CSV and PDF"), and files that are the account itself (its savings statement, `Deposit
+ * "Holiday"`) need no parentheses at all.
+ */
+function fileWords(names: string, files: Entry['files']): string {
+  const parts = names.split(' + ')
+  const own = (name: string) => parts.some((p) => name === p || name.endsWith(`"${p}"`))
+  if (files.every((f) => own(f.short))) return ''
+  const groups = new Map<string, string[]>()
+  for (const { short } of files) {
+    const m = /^(.+?) \(([^()]*)\)$/.exec(short)
+    const base = m === null ? short : m[1]!
+    groups.set(base, m === null ? [] : [...(groups.get(base) ?? []), m[2]!])
+  }
+  const join = (xs: string[]) =>
+    xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
+  return [...groups]
+    .map(([base, formats]) =>
+      formats.length === 0 ? base : own(base) ? join(formats) : `${base} (${join(formats)})`,
+    )
+    .join(', ')
+}
+/** " (CSV and PDF)" after an account, or nothing. */
+const entryText = (e: { names: string; files: Entry['files'] }) => {
+  const words = fileWords(e.names, e.files)
+  return words === '' ? '' : ` (${words})`
+}
+const fullNames = (files: Entry['files']) => files.map((f) => f.full).join(', ')
 const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.currency)
 </script>
 
@@ -197,8 +227,10 @@ const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.
           <template v-if="b.entries.length > 2">All {{ b.accounts }} accounts</template>
           <template v-for="(e, i) in b.entries" v-else :key="e.names">
             <template v-if="i > 0"> and </template>
-            <span class="font-medium">{{ e.names }}</span
-            >{{ entryText(e) }}
+            <span :title="fullNames(e.files)"
+              ><span class="font-medium">{{ e.names }}</span
+              >{{ entryText(e) }}</span
+            >
           </template>
           {{ b.entries.length > 1 ? 'continue' : 'continues' }} your balance of {{ b.day
           }}<template v-if="b.entries.length > 2"
@@ -210,8 +242,10 @@ const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.
           >
         </template>
         <template v-else>
-          <span class="font-medium">{{ b.names }}</span
-          >{{ filesText(b.files) }}:
+          <span :title="fullNames(b.files)"
+            ><span class="font-medium">{{ b.names }}</span
+            >{{ entryText({ names: b.names, files: b.files }) }}</span
+          >:
           <template v-if="b.difference !== null">
             differs by <MoneyText :amount="magnitude(b.difference)" /> (the statement starts from
             <MoneyText :amount="b.check.statement" />, your balance is

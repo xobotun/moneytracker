@@ -488,6 +488,8 @@ export interface BalanceCheck {
   files: UUID[]
   /** The day of the check's own first line: it continues the balance of the day before. */
   first_day: string
+  /** The day of the check's own last line: the statement's balance is as of that day. */
+  last_day: string
   app: MoneyAmount
   statement: MoneyAmount
   waiting: string[] // refs of the lines still staged on these accounts

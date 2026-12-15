@@ -223,6 +223,35 @@ const rows = computed(() =>
   }),
 )
 
+/**
+ * The balances that match with nothing to show under them share one line per day (MTKR-322, as the
+ * review's header does): "All 3 accounts match the statement of 14 Nov: A, B, C". A difference, and
+ * a match with lines or rows to look at, keeps its own row.
+ */
+const isPlain = (r: (typeof rows.value)[number]) =>
+  r.matches &&
+  r.waiting.length === 0 &&
+  r.ignored.length === 0 &&
+  r.check.unmatched_rows.length === 0 &&
+  r.check.probable_opening === null
+const detailRows = computed(() => rows.value.filter((r) => !isPlain(r)))
+const matchDays = computed(() => {
+  const days: { day: string; names: string[] }[] = []
+  for (const r of rows.value.filter(isPlain)) {
+    const day = days.find((d) => d.day === r.check.last_day)
+    const names = r.names === '' ? ['an account'] : r.names.split(', ')
+    if (day === undefined) days.push({ day: r.check.last_day, names })
+    else for (const n of names) if (!day.names.includes(n)) day.names.push(n)
+  }
+  return days.map((d) => ({
+    day: formatDay(d.day),
+    text:
+      d.names.length > 2
+        ? `All ${d.names.length} accounts match the statement of ${formatDay(d.day)}: ${d.names.join(', ')}`
+        : `${d.names.join(' and ')} ${d.names.length > 1 ? 'match' : 'matches'} the statement of ${formatDay(d.day)}`,
+  }))
+})
+
 // --- Pavel's rows the check names: read when the result shows ---------------------------------------
 
 const found = ref<ReadonlyMap<UUID, Transaction>>(new Map())
@@ -384,7 +413,11 @@ function openRow(id: UUID): void {
       aria-label="Balances against the statement"
     >
       <h3 class="font-semibold">Balances against the statement</h3>
+      <ul v-if="matchDays.length > 0" class="flex flex-col gap-0.5">
+        <li v-for="d in matchDays" :key="d.day" data-matches>✓ {{ d.text }}</li>
+      </ul>
       <div
+        v-if="detailRows.length > 0"
         class="hidden grid-cols-[1fr_auto_auto] gap-x-6 text-sm text-gray-500 md:grid dark:text-gray-400"
       >
         <span>Account</span>
@@ -392,7 +425,7 @@ function openRow(id: UUID): void {
         <span class="text-right">Statement</span>
       </div>
       <div
-        v-for="row in rows"
+        v-for="row in detailRows"
         :key="row.key"
         class="flex flex-col gap-2 border-b border-gray-200 pb-3 last:border-b-0 dark:border-gray-700"
         data-balance-row

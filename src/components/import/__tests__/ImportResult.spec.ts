@@ -52,6 +52,7 @@ function check(over: Partial<BalanceCheck> = {}): BalanceCheck {
     account_ids: [h.ids.revolut],
     files: [],
     first_day: '2026-11-01',
+    last_day: '2026-11-14',
     app: EUR(67910),
     statement: EUR(67910),
     waiting: [],
@@ -313,8 +314,39 @@ describe('ImportResult', () => {
     expect(rows[0]!.find('[data-differs]').text()).toContain('differs by')
     expect(rows[0]!.find('[data-differs]').text()).toContain('20.90')
     expect(rows[0]!.find('[data-differs]').text()).toContain('2 lines still wait')
-    expect(rows[1]!.text()).toContain('✓ matches')
+    expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('Revolut EUR')
+    expect(w.find('[data-matches]').text()).toContain('Rainy day')
+  })
+
+  it('STAGE-07.13 the balances that match share one line per day, and a difference keeps its own row', async () => {
+    const { stamp } = await (async () => {
+      await h.month()
+      return h.store.importSelected()
+    })()
+    const result = summary(stamp, [
+      check({ app: EUR(67910), statement: EUR(67910) }),
+      check({ account_ids: [h.ids.rainy], product: 'Deposit', app: EUR(5), statement: EUR(5) }),
+      check({ account_ids: [h.ids.holiday], product: 'Deposit', app: EUR(6), statement: EUR(6) }),
+      check({
+        account_ids: [h.ids.joint],
+        last_day: '2026-11-03',
+        app: EUR(7),
+        statement: EUR(7),
+      }),
+      check({ account_ids: [h.ids.cash], app: EUR(100), statement: EUR(90) }),
+    ])
+    const w = await h.mount(ImportResult, { props: { result } })
+    const lines = w.findAll('[data-matches]').map((l) => l.text().replace(/\s+/g, ' '))
+    expect(lines).toEqual([
+      expect.stringMatching(
+        /^✓ All 3 accounts match the statement of 14 Nov 2026: Revolut EUR, Rainy day, Holiday$/,
+      ),
+      expect.stringMatching(/^✓ Joint EUR matches the statement of 3 Nov 2026$/),
+    ])
+    const rows = w.findAll('[data-balance-row]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.find('[data-differs]').text()).toContain('differs by')
   })
 
   describe('the waiting lines fold', () => {

@@ -65,18 +65,17 @@ describe('ReviewHeader', () => {
     expect(header().querySelector('[data-files-line]')!.textContent).toBe(
       `Revolut CSV · ${periodText('2026-11-01', '2026-11-11')} · 10 lines`,
     )
-    const monthFile = 'Revolut EUR (CSV)'
     const balances = [...header().querySelectorAll('[data-balance-before]')].map((li) =>
       li.textContent!.replace(/\s+/g, ' ').trim(),
     )
     const rainy = balances.find((b) => b.startsWith('Rainy day'))
     // Revolut EUR: the statement starts from 970.01 €, the app holds what Pavel typed before.
     expect(balances[0]).toMatch(
-      /^Revolut EUR \(Revolut EUR \(CSV\)\): differs by .+ \(the statement starts from .+, your balance is .+\)$/,
+      /^Revolut EUR \(CSV\): differs by .+ \(the statement starts from .+, your balance is .+\)$/,
     )
     // Rainy day: nothing in the app yet, nothing before the statement's first line on 6 Nov.
     expect(rainy).toBe(
-      `Rainy day (${monthFile}) continues your balance of ${formatShortDate('2026-11-05', today)}`,
+      `Rainy day (Revolut EUR (CSV)) continues your balance of ${formatShortDate('2026-11-05', today)}`,
     )
   })
 
@@ -95,7 +94,7 @@ describe('ReviewHeader', () => {
 
   /** The header over the month's review, with the checks and files the test gives (a PDF twin of the CSV). */
   async function mountFolded(
-    before: (twin: UUID, csvId: UUID) => Partial<BalanceCheck>[],
+    before: (twin: UUID, csvId: UUID, savings: UUID) => Partial<BalanceCheck>[],
   ): Promise<string[]> {
     await h.month()
     const store = useImportStore()
@@ -106,15 +105,22 @@ describe('ReviewHeader', () => {
       name: 'account-statement.pdf',
       format: 'revolut-pdf',
     }
+    const savings: StagedFileView = {
+      ...csvFile,
+      id: '0194a000-0000-7000-8000-0000000000e1' as UUID,
+      name: 'savings_statement_2026.pdf',
+      format: 'revolut-savings-pdf',
+      hints: { ...csvFile.hints, pockets: ['Holiday'] },
+    }
     const base = store.review!.before[0]!
     const review = {
       ...store.review!,
-      before: before(twin.id, csvFile.id).map((c) => ({ ...base, ...c })),
+      before: before(twin.id, csvFile.id, savings.id).map((c) => ({ ...base, ...c })),
     }
     h.tick()
     await h.mount(
       defineComponent({
-        setup: () => () => vh(ReviewHeader, { review, files: [csvFile, twin] }),
+        setup: () => () => vh(ReviewHeader, { review, files: [csvFile, twin, savings] }),
       }),
     )
     return [...header().querySelectorAll('[data-balance-before]')].map((li) =>
@@ -151,9 +157,34 @@ describe('ReviewHeader', () => {
     ])
     expect(lines).toEqual([
       `All 3 accounts continue your balance of ${formatShortDate('2026-10-31', today)}: ` +
-        'Revolut EUR (Revolut EUR (CSV), Revolut EUR (PDF)), ' +
-        'Holiday (Revolut EUR (CSV), Revolut EUR (PDF)), Rainy day (Revolut EUR (CSV))',
+        'Revolut EUR (CSV and PDF), Holiday (Revolut EUR (CSV and PDF)), Rainy day (Revolut EUR (CSV))',
     ])
+  })
+
+  it('STAGE-07.13 a file named like the account needs no parentheses, and the full file names stay on hover', async () => {
+    const lines = await mountFolded((pdf, csv, savings) => [
+      {
+        account_ids: [h.ids.revolut],
+        files: [csv, pdf],
+        first_day: '2026-11-01',
+        ...same(100000, 100000),
+      },
+      {
+        account_ids: [h.ids.holiday],
+        files: [savings],
+        first_day: '2026-11-01',
+        product: 'Savings',
+        ...same(5000, 5000),
+      },
+    ])
+    expect(lines).toEqual([
+      `Revolut EUR (CSV and PDF) and Holiday continue your balance of ${formatShortDate('2026-10-31', today)}`,
+    ])
+    expect(
+      [...header().querySelectorAll('[data-balance-before] [title]')].map((e) =>
+        e.getAttribute('title'),
+      ),
+    ).toEqual(['account-statement.csv, account-statement.pdf', 'savings_statement_2026.pdf'])
   })
 
   it('STAGE-07.13 an account that continues from another day gets its own day’s line', async () => {
@@ -173,7 +204,7 @@ describe('ReviewHeader', () => {
       },
     ])
     expect(lines).toEqual([
-      `Revolut EUR (Revolut EUR (CSV), Revolut EUR (PDF)) continues your balance of ${formatShortDate('2026-10-31', today)}`,
+      `Revolut EUR (CSV and PDF) continues your balance of ${formatShortDate('2026-10-31', today)}`,
       `Rainy day (Revolut EUR (CSV)) continues your balance of ${formatShortDate('2026-09-14', today)}`,
     ])
   })
