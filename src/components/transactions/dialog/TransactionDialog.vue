@@ -513,6 +513,22 @@ const rawText = computed(() =>
   layout.hideAmounts ? 'Hidden while Hide amounts is on.' : (importLine.value?.raw ?? ''),
 )
 
+/** The bank's line's sources in one list, or on a transfer under "Money out · <part>" and "Money in · <part>" (STAGE-04.17). */
+const sourceGroups = computed(() => {
+  const sources = importLine.value?.sources ?? []
+  const groups: { heading: string; sources: typeof sources }[] = []
+  for (const source of sources) {
+    const heading =
+      source.side == null
+        ? ''
+        : `${source.side === 'out' ? 'Money out' : 'Money in'} · ${source.part ?? ''}`
+    const same = groups.find((g) => g.heading === heading)
+    if (same === undefined) groups.push({ heading, sources: [source] })
+    else same.sources.push(source)
+  }
+  return groups
+})
+
 /** The merchant the line's text names, made with the transaction while ticked: a new tag in the draft. */
 const createdMerchant = computed(() => {
   const name = importLine.value?.newMerchant ?? null
@@ -951,20 +967,42 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         <span class="text-sm text-gray-600 dark:text-gray-300">The bank's line</span>
         <template v-if="importLine.sources && importLine.sources.length > 0">
           <div
-            v-for="(source, i) in importLine.sources"
-            :key="i"
-            data-raw-source
-            class="flex flex-col gap-1"
+            v-for="group in sourceGroups"
+            :key="group.heading"
+            data-source-group
+            class="flex flex-col gap-2"
           >
-            <span class="text-xs break-words text-gray-500 dark:text-gray-400">{{
-              source.file
-            }}</span>
-            <p
-              data-raw-line
-              class="rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            <span
+              v-if="group.heading !== ''"
+              data-source-heading
+              class="text-xs font-medium text-gray-600 dark:text-gray-300"
+              >{{ group.heading }}</span
             >
-              {{ layout.hideAmounts ? 'Hidden while Hide amounts is on.' : source.raw }}
-            </p>
+            <div
+              v-for="(source, i) in group.sources"
+              :key="i"
+              data-raw-source
+              class="flex flex-col gap-1"
+            >
+              <span
+                :title="source.title"
+                class="text-xs break-words text-gray-500 dark:text-gray-400"
+                >{{ source.file }}</span
+              >
+              <p
+                data-raw-line
+                class="rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+              >
+                {{ layout.hideAmounts ? 'Hidden while Hide amounts is on.' : source.raw }}
+              </p>
+              <!-- An image of the statement shows its amounts: none while Hide amounts is on. -->
+              <PdfCrop
+                v-if="source.crop && !layout.hideAmounts"
+                :file-id="source.crop.fileId"
+                :area="source.crop.area"
+                :alt="source.raw"
+              />
+            </div>
           </div>
         </template>
         <p
@@ -976,7 +1014,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         </p>
         <!-- An image of the statement shows its amounts: none while Hide amounts is on. -->
         <PdfCrop
-          v-if="importLine.crop && !layout.hideAmounts"
+          v-if="!importLine.sources?.length && importLine.crop && !layout.hideAmounts"
           :file-id="importLine.crop.fileId"
           :area="importLine.crop.area"
           :alt="importLine.raw"

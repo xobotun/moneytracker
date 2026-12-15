@@ -169,6 +169,34 @@ describe('dialogLineOf', () => {
     expect(dialogLineOf(m.refs.pocketIn)!.ref).toBe(line.ref)
   })
 
+  it('STAGE-04.17 a pair across files lists its sources by side, money out first, each with its part and own crop', async () => {
+    const m = await h.month()
+    const out = dialogLineOf(m.refs.pocketOut)!
+    // One staged file: the raw lines alone, no sources.
+    expect(out.sources).toBeNull()
+    await h.drop(csv(cardPayment('Aldi', '2026-11-04 18:41:07', '-5.00')), 'second-invented.csv')
+    // Give the money-in leg a PDF area, as a PDF line of the same move would carry.
+    const area = { page: 2, top: 500, bottom: 480 }
+    const inLeg = h.store.staged.find((l) => l.ref === m.refs.pocketIn)!
+    inLeg.line.pdf = {
+      purchase: null,
+      rate: null,
+      to: null,
+      city: null,
+      card: null,
+      reference: null,
+      iban: null,
+      fee: null,
+      area,
+    }
+    const line = dialogLineOf(m.refs.pocketOut)!
+    expect(line.sources!.map((s) => s.side)).toEqual(['out', 'in'])
+    expect(line.sources![0]!.part).toBe('Current')
+    expect(line.sources![1]!.part).toMatch(/"Rainy day"$/)
+    expect(line.sources![0]!.crop).toBeNull()
+    expect(line.sources![1]!.crop).toEqual({ fileId: inLeg.file_id, area })
+  })
+
   it('opens a line the review blocks, as the transaction it would write alone', async () => {
     const m = await h.month()
     // Uber waits on a choice between two rows: its own transaction is still the line's to edit.
@@ -252,7 +280,9 @@ describe('dialogLineOf', () => {
       `Waits for a question asked in the review, not on this page: ${asked} Go back to the review to answer it; one answer there frees every line that waits for it.`,
     )
     expect(fromResult).not.toContain('above the review')
-    expect(dialogLineOf(ref)!.hints.amount!.text).toContain('Waits for the question above the review')
+    expect(dialogLineOf(ref)!.hints.amount!.text).toContain(
+      'Waits for the question above the review',
+    )
   })
 
   it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {

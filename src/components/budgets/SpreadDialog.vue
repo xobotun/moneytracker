@@ -48,10 +48,24 @@ const transaction = computed(
 /** The purchase's live spread in this budget: when there is one, saving redoes it (PILE-08.9). */
 const earlier = computed(() => store.spreadMovesOf(props.budgetId, props.row.transaction_id))
 const redo = computed(() => earlier.value.length > 0)
-/** What the earlier spread moved into this period, in the budget's currency: the room it made is not the budget's own. */
-const alreadyBorrowed = computed(() =>
-  earlier.value.reduce((sum, m) => sum + m.amount.value / 10 ** m.amount.scale, 0),
-)
+/**
+ * What the earlier spread moved into the period shown, less what it moved out of it, in the
+ * budget's currency: the room it made here is not the budget's own. After the purchase's day
+ * moved, only the moves that touch this period count (PILE-08.11): one into it adds room, one
+ * out of it took room away, and a move between two other periods changes nothing here.
+ */
+const alreadyBorrowed = computed(() => {
+  const period = view.value?.shown?.period
+  if (!period) return 0
+  const inside = (day: string | null) =>
+    day !== null && day >= period.start && (period.end === null || day <= period.end)
+  return earlier.value.reduce((sum, m) => {
+    const amount = m.amount.value / 10 ** m.amount.scale
+    if (inside(m.to_date)) return sum + amount
+    if (inside(m.from_date)) return sum - amount
+    return sum
+  }, 0)
+})
 
 const { today, now, deviceZone, tableFor } = useRowSupport(() =>
   transaction.value ? [transaction.value] : [],
