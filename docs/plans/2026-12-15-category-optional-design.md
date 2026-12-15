@@ -307,6 +307,7 @@ Both are built as recommended until Pavel answers. Each is cheap to change befor
 - **Example:** the user filed his last five "To EUR Trip fund" moves under Travel savings. With A the next one takes Travel savings; with B it has none, and he files it again each time.
 - **Why A:** it follows Pavel's "though they may" without asking, the way every other line learns from his choices (MATCH-14). An "Always" rule he ticked for that text is his explicit choice, and B would ignore it.
 - **If the guess is wrong,** it is cheap to change: one branch in the memory, no stored data. MATCH-08.5 is written for A.
+- **2026-12-15, the coordinator's call after the T4 review:** a vote for none from the memory does not stop a line following another line's choice in this review (MATCH-14.12): with five earlier "To EUR Trip fund" moves in no category, a category kept on one such line in the review is followed by the others of its text; with none kept, the vote for none stands. A real category from the memory still beats following. A pair still reads the memory alone (MATCH-14.12), so a pocket move's two lines follow no choice.
 
 ## 13. Calls made
 
