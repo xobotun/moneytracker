@@ -225,3 +225,4 @@ export type PlacementReason =
   | { kind: 'forced_out' } // not counted: left out on the budget's page
   | { kind: 'kept_out'; group_id: ShortId; by_budget_id: ShortId } // not counted: a group above counted it and keeps it out
   | { kind: 'once'; by_budget_id: ShortId } // not counted: its group counts once, an earlier budget took it
+  | { kind: 'no_category' } // not counted, listed only: a transfer part with no category, under a rule that names a category (MTKR-291 call 1)

@@ -82,7 +82,7 @@
 - **When it applies.** In `placementsOf`, a part with no category of a budget counting `transfers_in` qualifies when all of these hold:
   - the flow lists the part: `countPart` is not null, so the transfer touches the budget's accounts;
   - the budget's rule in effect does not hold for it;
-  - the rule names at least one category: `ruleTagIds` with a category kind;
+  - the rule names at least one category: a plain (not negated) condition on a category, reached through plain (not negated) groups (narrowed 2026-12-15 by the T2 review: a negated category holds for a part with no category, so the rule's real reason is another condition);
   - the part is not forced in or out.
 - **What it does.** Such a part is listed on that budget's page with a new `PlacementReason` `{ kind: 'no_category' }`. It counts nothing: its sign is 0, like `earnings_ignored`, and it is in no total.
   - It never goes through the groups' policy, so no other budget's placement changes.

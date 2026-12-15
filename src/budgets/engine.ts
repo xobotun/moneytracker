@@ -6,7 +6,7 @@ import type { UUID } from '@/db/uuid'
 import { countingDate, countPart, type AmountContext } from '@/aggregation/amounts'
 import { makeRuleContext, ruleMatches, type RuleContext } from '@/aggregation/rule'
 import { totalOf } from '@/aggregation/totals'
-import type { CountedAmount, Total } from '@/aggregation/types'
+import type { CountedAmount, RuleNode, Total } from '@/aggregation/types'
 import { addDays } from '@/money/dates'
 import type { RateHistory } from '@/money/rateHistory'
 import { RateTable } from '@/money/rates'
@@ -161,7 +161,7 @@ export interface BudgetView {
   budget: Budget
   shown: BudgetPeriodView | null // the period holding shownDate; null when the budget does not count then
   previous: BudgetPeriodView | null // "Last period" (§11): the one before the shown period (or before shownDate)
-  /** The shown period's rows, counted or not (kept out, once, forced out), by counting date; with later_dated off, none after today. */
+  /** The shown period's rows, counted or not (kept out, once, forced out, no category), by counting date; with later_dated off, none after today. */
   rows: CountedRow[]
   also_counted_in: { budget_id: ShortId; total: Total }[] // this budget's counted amounts another budget counted too, in policy order
   kept_out_by: { group_id: ShortId; total: Total }[]
@@ -846,7 +846,7 @@ interface Seed {
   settings: BudgetSettings
   day: string // its counting date for this budget (`countingSettings`)
   placement: Placement
-  placements: readonly Placement[] // every budget's placement of the part
+  placements: readonly Placement[] // every budget's placement of the part (a part left out for having no category holds only its own, outside the policy)
   signs: ReadonlyMap<ShortId, number> // the sign each of those budgets counts the part with (0: none of it)
 }
 
@@ -901,10 +901,47 @@ export function countingSettings(
 }
 
 /**
+ * Whether `rule` has a category among its conditions that must hold: a plain (not negated)
+ * category condition, reached through plain groups only. A negated category holds for a part
+ * with no category, so it is never the reason such a part was left out.
+ */
+function namesCategory(rule: RuleNode, ctx: RuleContext): boolean {
+  switch (rule.type) {
+    case 'tag':
+      return !rule.negated && ctx.tagKind(rule.id) === 'category'
+    case 'all':
+    case 'any':
+      return !rule.negated && rule.children.some((c) => namesCategory(c, ctx))
+    default:
+      return false
+  }
+}
+
+/**
+ * Whether a part with no category (a transfer's) is listed, not counted, on a
+ * budget whose rule does not hold for it (MTKR-291 call 1): the budget counts
+ * transfers into accounts, its flow lists the part, and the rule names a
+ * category, which is what the part lacks.
+ */
+function leftOutForNoCategory(
+  t: Transaction,
+  part: number,
+  s: BudgetSettings,
+  ctx: RuleContext,
+  amount: AmountContext,
+): boolean {
+  if (s.flow !== 'transfers_in' || t.categories[part]?.category_id !== null) return false
+  if (!namesCategory(s.rule, ctx)) return false
+  return countPart(t, part, s.flow, intoOf(s), s.options, amount) !== null
+}
+
+/**
  * Every part of every transaction, placed (§5): the candidates are the
  * budgets with settings on their own counting date whose kind of counting
  * lists the part and whose rule holds there, or that have it forced in or
  * out; the policy places them on the part's accounted date (plan call 10).
+ * Besides those, a budget that has a part with no category (a transfer's) left out by a
+ * category rule lists it, not counted, outside the policy (`leftOutForNoCategory`).
  */
 function placementsOf(
   transactions: readonly Transaction[],
@@ -930,16 +967,30 @@ function placementsOf(
       const candidates: PolicyCandidate[] = []
       const settingsOf = new Map<ShortId, { settings: BudgetSettings; day: string }>()
       const signs = new Map<ShortId, number>()
+      const noCategory: { id: ShortId; settings: BudgetSettings; day: string }[] = []
       for (const { id, settings: s, day } of counting) {
         const forced = overrides.get(pairKey(id, t.id)) ?? null
         const matches = ruleMatches(s.rule, t, part, day, ctx, id)
-        if (!matches && forced === null) continue
+        if (!matches && forced === null) {
+          if (leftOutForNoCategory(t, part, s, ctx, amounts(s.currency))) {
+            noCategory.push({ id, settings: s, day })
+          }
+          continue
+        }
         // A forced-in transaction counts each part its flow can count (plan call 12).
         const counted = countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency))
         if (counted === null) continue
         candidates.push({ budget_id: id, matches, forced })
         settingsOf.set(id, { settings: s, day })
         signs.set(id, counted.sign)
+      }
+      // Listed only (MTKR-291 call 1): outside the policy, so no other budget's placement changes,
+      // and outside `countsOf`, which skips the reason.
+      for (const { id, settings, day } of noCategory) {
+        const placement: Placement = { budget_id: id, counted: false, reason: { kind: 'no_category' } }
+        const list = out.get(id) ?? []
+        list.push({ t, part, settings, day, placement, placements: [placement], signs: new Map([[id, 0]]) })
+        out.set(id, list)
       }
       if (candidates.length === 0) return
       const placements = policy.place(accounted, candidates)
@@ -953,12 +1004,13 @@ function placementsOf(
   return out
 }
 
-/** Per transaction some budget placed, its placements over all its parts, in part order (`countValuesOf`). */
+/** Per transaction some budget placed, its placements over all its parts, in part order (`countValuesOf`); a part listed only for having no category is no placement. */
 function countsOf(seeds: ReadonlyMap<ShortId, Seed[]>): Map<UUID, BudgetCountValues> {
-  // Every budget's seed of a part holds the same list of the part's placements.
+  // Every policy-placed budget's seed of a part holds the same list of the part's placements.
   const parts = new Map<UUID, Map<number, readonly Placement[]>>()
   for (const list of seeds.values()) {
-    for (const { t, part, placements } of list) {
+    for (const { t, part, placements, placement } of list) {
+      if (placement.reason.kind === 'no_category') continue // listed only, never stored
       let byPart = parts.get(t.id)
       if (byPart === undefined) {
         byPart = new Map()
@@ -996,7 +1048,10 @@ function rowsOf(
       const amount = countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency))
       // The counting date `countingSettings` chose: its own option's, unless the two days disagree.
       if (amount !== null) {
-        rows.push({ row: { ...amount, counting_date: day, placement }, placements, signs })
+        // A part left out for having no category is listed and counts nothing.
+        const noCategory = placement.reason.kind === 'no_category'
+        const counts = noCategory ? { sign: 0 as const, converted: 0 } : {}
+        rows.push({ row: { ...amount, ...counts, counting_date: day, placement }, placements, signs })
       }
     }
     rows.sort((a, b) => compareDays(a.row.counting_date, b.row.counting_date))

@@ -20,6 +20,7 @@ export function whyOf(reason: PlacementReason): NotCountedWhy | null {
       return 'once'
     case 'rule':
     case 'forced_in':
+    case 'no_category': // listed on the page only, never stored (MTKR-291 call 1)
       return null
   }
 }

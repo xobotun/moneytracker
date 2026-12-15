@@ -47,6 +47,8 @@ export function whyOf(
       return { text: `kept out by ${names.group(reason.group_id)}` }
     case 'once':
       return { text: `counted in ${names.budget(reason.by_budget_id)}` }
+    case 'no_category':
+      return { text: 'no category, not counted' }
     case 'rule':
       break
   }
