@@ -75,18 +75,18 @@ describe('central bank providers', () => {
     expect(inits[0]?.signal).toBeInstanceOf(AbortSignal)
   })
 
-  it(`have nothing before ${RATES_REPO_FIRST_DATE}, without asking`, async () => {
+  it(`RATES-04.14 have nothing before ${RATES_REPO_FIRST_DATE}, without asking`, async () => {
     const { urls, fetchFn } = stubFetch()
     expect(
-      await createCentralBank({ id: 'cbr', home: 'RUB' }, fetchFn).fetchDay('2019-12-23', TODAY),
+      await createCentralBank({ id: 'cbr', home: 'RUB' }, fetchFn).fetchDay('2021-12-31', TODAY),
     ).toEqual([])
     expect(urls).toEqual([])
   })
 
-  it('have nothing for a day the repo does not hold yet (404)', async () => {
+  it('RATES-04.14 have nothing for a day the repo does not hold yet (404)', async () => {
     const { fetchFn } = stubFetch(status(404))
     expect(
-      await createCentralBank({ id: 'nbg', home: 'GEL' }, fetchFn).fetchDay('2021-06-01', TODAY),
+      await createCentralBank({ id: 'nbg', home: 'GEL' }, fetchFn).fetchDay('2022-06-01', TODAY),
     ).toEqual([])
   })
 
@@ -170,12 +170,12 @@ describe('central bank providers', () => {
       expect(inits[0]?.cache).toBe('no-store')
     })
 
-    it('have no year before 2019 and none for a 404', async () => {
+    it('RATES-04.14 have no year before 2022 and none for a 404', async () => {
       const { urls, fetchFn } = stubFetch(status(404))
       const bank = createCentralBank(kzt, fetchFn)
-      expect(await bank.fetchYear!(2018, TODAY)).toEqual([])
+      expect(await bank.fetchYear!(2021, TODAY)).toEqual([])
       expect(urls).toEqual([])
-      expect(await bank.fetchYear!(2019, TODAY)).toEqual([])
+      expect(await bank.fetchYear!(2022, TODAY)).toEqual([])
       expect(urls).toHaveLength(1)
     })
 

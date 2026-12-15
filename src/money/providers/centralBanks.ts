@@ -13,11 +13,15 @@ import { downloadRateFile, LATEST_FILE, parseRateFile, parseYearFile } from './r
 
 export const RATES_REPO_URL = 'https://raw.githubusercontent.com/xobotun/exchange-rates/main/v1'
 
-/** The repo's history starts here; a date it does not hold yet answers 404. */
-export const RATES_REPO_FIRST_DATE = '2019-12-24'
+/**
+ * The repo's history starts here (`first_date` in every bank's `meta.json`, checked 2026-12-15;
+ * the repo's README says 2019-12-24, which its data does not hold); a date it does not hold
+ * answers 404.
+ */
+export const RATES_REPO_FIRST_DATE = '2022-01-01'
 
 /** The first calendar year the repo has a year file for. */
-const RATES_REPO_FIRST_YEAR = 2019
+const RATES_REPO_FIRST_YEAR = 2022
 
 export interface CentralBank {
   /** The repo's provider id. */
