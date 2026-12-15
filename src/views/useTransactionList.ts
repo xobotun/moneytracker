@@ -61,9 +61,10 @@ export interface TransactionListParams {
  * (design §6); `dayEnds` the balance at the end of each of its days, from the
  * same legs.
  *
- * `corrections` holds every live balance correction the filter shows (none
- * under a category or tag filter; under a search, those whose note matched:
- * `showsCorrection`), each with the
+ * `corrections` holds every live balance correction the filter shows (under a
+ * tag filter, only those whose category it picks, and none when it picks
+ * another kind; under a search, those whose note or category matched:
+ * `showsCorrection`, TXLIST-13.10), each with the
  * balance just before it; the page merges in those that fall among the rows
  * loaded (`withCorrections`). They are few, so they are read whole, with each
  * reload and refresh.
@@ -290,7 +291,8 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
    * of its account's history (one read of the legs per account that has any).
    */
   async function correctionsOf(p: TransactionListParams): Promise<CorrectionListRow[]> {
-    if (p.filter.tags !== undefined) return []
+    // A pick of a tag kind other than category hides every correction: nothing to read.
+    if (Object.keys(p.filter.tags ?? {}).some((kind) => kind !== 'category')) return []
     const found = (await getBalanceCorrectionsRepository().list(p.filter.accountIds)).filter((c) =>
       showsCorrection(p.filter, c),
     )

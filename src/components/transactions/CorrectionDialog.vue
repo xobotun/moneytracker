@@ -17,6 +17,7 @@ import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { useCloseOnEscape } from '@/components/budgets/closeOnEscape'
 import { ACCOUNT_ICON } from '@/components/accounts/accountForm'
 import AmountInput from '@/components/transactions/dialog/AmountInput.vue'
+import TagPicker from '@/components/transactions/dialog/TagPicker.vue'
 import { getTransactionsRepository } from '@/db/init'
 import { momentAt, wallOf, type LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
@@ -49,7 +50,10 @@ import { balanceBefore } from '@/transactions/runningBalance'
  * its zone. The zone (`ZonePicker`) is the device's for a new correction, faint, until another is
  * picked (now keeps its instant there, a typed day and time their wall clock); an edit's is its
  * own, and another picked keeps its wall clock (`formMoment`). Save is refused until an amount is typed. The amount may be below zero (an overdraft):
- * typed with a minus, or turned round by "±", as a phone's number pad has no minus. An edit can be deleted, after a question
+ * typed with a minus, or turned round by "±", as a phone's number pad has no minus. An optional
+ * category, a label only (ACCT-07.15): one, never split, from the live, active categories (the
+ * transaction dialog's picker, with no "Create": a correction saves no new tags); one it holds
+ * that is deleted or archived shows so. An edit can be deleted, after a question
  * in the footer; the page offers Undo (`deleted`).
  */
 const props = defineProps<{
@@ -69,6 +73,7 @@ const IDS = {
   date: 'correction-date',
   time: 'correction-time',
   zone: 'correction-zone',
+  category: 'correction-category',
 }
 
 const form = ref<CorrectionForm>(newCorrectionForm())
@@ -86,7 +91,9 @@ const error = ref<string | null>(null)
 const unparsed = ref(new Map<string, string>())
 /** The date's calendar is open: Escape closes it, not the dialog (every open dialog hears it). */
 const calendarOpen = ref(false)
-const closeOnEscape = useCloseOnEscape(() => calendarOpen.value)
+/** The category's list is open: Escape closes it, not the dialog. */
+const categoryListOpen = ref(false)
+const closeOnEscape = useCloseOnEscape(() => calendarOpen.value || categoryListOpen.value)
 const amountField = ref<{ commit(): void } | null>(null)
 const dateField = ref<{ commit(): void } | null>(null)
 const timeField = ref<{ commit(): void } | null>(null)
@@ -116,6 +123,7 @@ watch(
     submitted.value = false
     saving.value = false
     confirmingDelete.value = false
+    categoryListOpen.value = false
     error.value = null
     unparsed.value = new Map()
     discardGuard.keepEditing()
@@ -181,6 +189,11 @@ function onUnparsed(inputId: string, reason: string | null) {
   unparsed.value = next
 }
 
+/** The category picked (a label only); null for none. */
+function pickCategory(id: ShortId | ShortId[] | null) {
+  form.value = { ...form.value, categoryId: Array.isArray(id) ? (id[0] ?? null) : id }
+}
+
 /** The amount below zero, or back above it: what is typed is committed first. */
 function flipSign() {
   amountField.value?.commit()
@@ -209,6 +222,7 @@ async function save() {
         balance,
         corrected_at: moment.value,
         note,
+        category_id: form.value.categoryId,
       })
     }
     visible.value = false
@@ -342,6 +356,21 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
           class="text-sm text-red-600 dark:text-red-400"
           >{{ r.reason }}</small
         >
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label :for="IDS.category" class="text-sm font-medium">Category</label>
+        <TagPicker
+          kind="category"
+          :model-value="form.categoryId"
+          :pending="[]"
+          :input-id="IDS.category"
+          placeholder="None"
+          no-create
+          data-category
+          @update:model-value="pickCategory"
+          @open-change="categoryListOpen = $event"
+        />
       </div>
 
       <div class="flex flex-col gap-1">

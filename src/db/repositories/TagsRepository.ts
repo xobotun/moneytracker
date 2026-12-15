@@ -24,7 +24,7 @@ import {
   readJourneyDates,
   writeDetailValues,
 } from './TagDetailsRepository'
-import { countTagUsage, redirectTagReferences } from '../tagReferences'
+import { countCategoryNeeds, countTagUsage, redirectTagReferences } from '../tagReferences'
 import { applyUndo, recordMerge, type MergeUndo } from '../tagMergeUndo'
 import {
   applyOtherNames,
@@ -902,17 +902,28 @@ export class TagsRepository {
     })
   }
 
-  /** How many live transactions and accounts use the tag (each counted once). */
+  /** How many live transactions, accounts and balance corrections use the tag (each counted once). */
   async usageCount(id: ShortId): Promise<number> {
     return countTagUsage(this.db, id)
+  }
+
+  /**
+   * How many live expenses and incomes use the category (each counted once):
+   * while any does, it can only be merged, never deleted (TAGS-07.4).
+   */
+  async expenseIncomeUseCount(id: ShortId): Promise<number> {
+    return countCategoryNeeds(this.db, id)
   }
 
   /**
    * Soft-deletes the tag. Its live children move up to its parent (or to the
    * top level) in the same transaction. References to it stay, so restoring
    * the tag brings it back everywhere (a child that inherited the deleted
-   * category's own income flag gets it written on itself, TAGS-09.7). A category in use cannot be deleted
-   * (every transaction needs one): it is merged into another one instead.
+   * category's own income flag gets it written on itself, TAGS-09.7). A
+   * category that a live expense or income uses cannot be deleted (an expense
+   * or an income needs one): it is merged into another one instead. One that
+   * only transfers or corrections use is deleted, and they keep it, hidden
+   * (TAGS-07.4, MTKR-291).
    */
   async softDelete(id: ShortId): Promise<void> {
     const now = instantToColumn(new Date())
@@ -920,10 +931,10 @@ export class TagsRepository {
       const tag = await selectTag(tx, id, true)
       if (!tag) return
       if (tag.kind === 'category') {
-        const uses = await countTagUsage(tx, id)
+        const uses = await countCategoryNeeds(tx, id)
         if (uses > 0) {
           throw new CategoryInUseError(
-            `"${tag.name}" is used by ${uses} transaction${uses === 1 ? '' : 's'}; merge it into another category instead`,
+            `"${tag.name}" is used by ${uses} ${uses === 1 ? 'expense or income' : 'expenses or incomes'}; merge it into another category instead`,
           )
         }
       }

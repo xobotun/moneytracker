@@ -287,6 +287,160 @@ describe('TransactionsView: balance corrections', () => {
     expect(correctionRows()).toEqual([])
   })
 
+  describe("a correction's category (MTKR-291)", () => {
+    /** Moves the focus as Tab would. */
+    async function focus(id: string) {
+      input(id).focus()
+      await settle()
+    }
+    /** Presses a key in the focused element. */
+    async function press(key: string) {
+      ;(document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }),
+      )
+      await settle()
+    }
+    const options = () =>
+      [...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]')].map(
+        (o) => o.textContent?.trim(),
+      )
+    const labelled = (categoryId: ShortId, note: string | null = null) =>
+      correctionsRepo.create({
+        account_id: cash,
+        balance: eur(12379),
+        corrected_at: localMoment(`${today}T09:00:00.000+01:00`, 'Europe/Berlin'),
+        note,
+        category_id: categoryId,
+      })
+    const openStatementCorrection = async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!
+        .click()
+      await settle()
+    }
+
+    it('ACCT-07.15 offers the live, active categories, income ones too; the one picked is saved, and picking alone asks "Discard your changes?"', async () => {
+      const diffs = (await tagsRepo.create({ kind: 'category', name: 'Cash differences' })).id
+      await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+      const old = await tagsRepo.create({ kind: 'category', name: 'Old diffs' })
+      await tagsRepo.archive(old.id)
+      const gone = await tagsRepo.create({ kind: 'category', name: 'Gone' })
+      await tagsRepo.softDelete(gone.id)
+      await add(yesterday, '09:00', 15000, true)
+      await mountView(`?account=${cash}`)
+      await openStatementCorrection()
+
+      await focus('correction-category')
+      expect(options()).toEqual(['Cash differences', 'Food', 'Salary'])
+      await typeInto('correction-category', 'cash')
+      await press('Enter')
+      expect(input('correction-category').value).toBe('Cash differences')
+      // Picking a category is a change: closing asks first.
+      button('Cancel').click()
+      await settle()
+      expect(dialog()?.textContent).toContain('Discard your changes?')
+      button('Keep editing').click()
+      await settle()
+
+      await typeInto('correction-amount', '123.79')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await settle()
+      button('Correct').click()
+      await settle()
+      await settle()
+      expect(dialog()).toBeNull()
+      expect((await correctionsRepo.list([cash]))[0]).toMatchObject({
+        balance: eur(12379),
+        category_id: diffs,
+      })
+    })
+
+    it('ACCT-07.15 an edit shows the category it holds, marked "(deleted)" or "(archived)", keeps it on Save, and clears it when emptied', async () => {
+      const old = (await tagsRepo.create({ kind: 'category', name: 'Old diffs' })).id
+      const kept = (await tagsRepo.create({ kind: 'category', name: 'Kept diffs' })).id
+      const c = await labelled(old)
+      const d = await correctionsRepo.create({
+        account_id: cash,
+        balance: eur(10000),
+        corrected_at: localMoment(`${yesterday}T09:00:00.000+01:00`, 'Europe/Berlin'),
+        category_id: kept,
+      })
+      await tagsRepo.softDelete(old) // only a correction uses it: allowed (TAGS-07.4)
+      await tagsRepo.archive(kept)
+      await mountView(`?account=${cash}`)
+      const openRow = async (id: string) => {
+        document
+          .querySelector<HTMLButtonElement>(`li[data-id="${id}"] [data-row-button]`)!
+          .click()
+        await settle()
+      }
+
+      await openRow(c.id)
+      expect(input('correction-category').value).toBe('Old diffs (deleted)')
+      await typeInto('correction-amount', '120')
+      button('Save').click()
+      await settle()
+      await settle()
+      expect(await correctionsRepo.findById(c.id)).toMatchObject({
+        balance: moneyAmount(120, 0, 'EUR'),
+        category_id: old,
+      })
+
+      await openRow(d.id)
+      expect(input('correction-category').value).toBe('Kept diffs (archived)')
+      await focus('correction-category')
+      await typeInto('correction-category', '')
+      button('Save').click()
+      await settle()
+      await settle()
+      expect((await correctionsRepo.findById(d.id))!.category_id).toBeNull()
+    })
+
+    it('TXLIST-13.10 shows its category as a chip, a deleted one not', async () => {
+      const cashParent = (await tagsRepo.create({ kind: 'category', name: 'Cash' })).id
+      const diffs = (
+        await tagsRepo.create({ kind: 'category', name: 'Cash differences', parent_id: cashParent })
+      ).id
+      const gone = (await tagsRepo.create({ kind: 'category', name: 'Gone' })).id
+      const c = await labelled(diffs)
+      const d = await correct(yesterday, '09:00', 5000)
+      await correctionsRepo.update(d.id, { category_id: gone })
+      await tagsRepo.softDelete(gone)
+      await mountView()
+
+      const chips = (id: string) =>
+        [...document.querySelectorAll(`li[data-id="${id}"] [data-tag-chip]`)].map((e) =>
+          e.textContent?.replace(/\s+/g, ' ').trim(),
+        )
+      expect(chips(c.id)).toEqual([expect.stringContaining('Cash differences')])
+      expect(chips(d.id)).toEqual([])
+    })
+
+    it('TXLIST-13.10 shows under a filter on its category or one above it and under a search for its name; another kind or category picked hides it', async () => {
+      const cashParent = (await tagsRepo.create({ kind: 'category', name: 'Cash' })).id
+      const diffs = (
+        await tagsRepo.create({ kind: 'category', name: 'Cash differences', parent_id: cashParent })
+      ).id
+      const lisbon = (await tagsRepo.create({ kind: 'journey', name: 'Lisbon' })).id
+      await add(yesterday, '09:00', 15000, true)
+      const c = await labelled(diffs, 'Counted')
+      const shown = async (query: string) => {
+        wrapper?.unmount()
+        wrapper = null
+        document.body.innerHTML = ''
+        await mountView(query)
+        await settle()
+        return correctionRows().map((r) => r.dataset.id)
+      }
+
+      expect(await shown(`?category=${diffs}`)).toEqual([c.id])
+      expect(await shown(`?category=${cashParent}`)).toEqual([c.id])
+      expect(await shown('?q=differences')).toEqual([c.id])
+      expect(await shown(`?category=${food}`)).toEqual([])
+      expect(await shown(`?category=${diffs}&journey=${lisbon}`)).toEqual([])
+    })
+  })
+
   describe('with real transitions (a Dialog listens for Escape once it has entered)', () => {
     const stubs = config.global.stubs
     beforeEach(() => {
@@ -322,6 +476,43 @@ describe('TransactionsView: balance corrections', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', key))
       await settle()
       expect(leaving()).toBe(true)
+    })
+  })
+
+  describe("the category's list, with real transitions", () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+
+    it('ACCT-07.15 Escape in the open category list closes the list, not the dialog', async () => {
+      await add(yesterday, '09:00', 15000, true)
+      await mountView(`?account=${cash}`)
+      document
+        .querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!
+        .click()
+      await settle()
+      // The dialog has entered and placed its own focus before the field takes it, as a user's
+      // tap comes after the dialog opened: the Escape below is pressed in the focused field.
+      await vi.waitFor(() => expect(dialog()!.contains(document.activeElement)).toBe(true))
+      await settle()
+      const field = input('correction-category')
+      field.focus()
+      await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('true'))
+      expect(document.activeElement).toBe(field)
+      // As a browser sends it: the input's own handler first, then every listener on the document.
+      const key = { code: 'Escape', key: 'Escape', bubbles: true }
+      field.dispatchEvent(new KeyboardEvent('keydown', key))
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      document.dispatchEvent(new KeyboardEvent('keydown', key))
+      await settle()
+      // With real transitions a closed Dialog stays in the page, leaving (jsdom ends no transition).
+      const leaving = () => dialog()?.classList.contains('p-dialog-leave-active') ?? true
+      expect(leaving()).toBe(false)
+      await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('false'))
     })
   })
 

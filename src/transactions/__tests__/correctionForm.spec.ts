@@ -68,8 +68,28 @@ describe('the correction form', () => {
     expect(correctionPatch(SAVED, correctionFormOf(SAVED), moment)).toEqual({})
     const later = localMoment('2026-11-21T09:00:00.000+04:00', 'Asia/Tbilisi')
     expect(
-      correctionPatch(SAVED, { balance: eur(12000), when: null, zone: null, note: '  ' }, later),
+      correctionPatch(
+        SAVED,
+        { balance: eur(12000), when: null, zone: null, note: '  ', categoryId: null },
+        later,
+      ),
     ).toEqual({ balance: eur(12000), corrected_at: later, note: null })
+  })
+
+  it('ACCT-07.15 opens with the saved category (none for a new correction), and an edit sends it only when it changed', () => {
+    const diffs = 'diffs0000001' as ShortId
+    const labelled = { ...SAVED, category_id: diffs }
+    const at = SAVED.corrected_at
+    expect(newCorrectionForm().categoryId).toBeNull()
+    expect(correctionFormOf(SAVED).categoryId).toBeNull()
+    expect(correctionFormOf(labelled).categoryId).toBe(diffs)
+    expect(correctionPatch(labelled, correctionFormOf(labelled), at)).toEqual({})
+    expect(correctionPatch(SAVED, { ...correctionFormOf(SAVED), categoryId: diffs }, at)).toEqual({
+      category_id: diffs,
+    })
+    expect(
+      correctionPatch(labelled, { ...correctionFormOf(labelled), categoryId: null }, at),
+    ).toEqual({ category_id: null })
   })
 
   it("TZ-10.1 a new correction's now keeps its instant in the zone picked; a typed day and time keep their wall clock", () => {

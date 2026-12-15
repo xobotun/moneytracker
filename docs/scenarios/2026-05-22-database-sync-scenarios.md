@@ -167,16 +167,18 @@ merge, in the same transaction, `repairTags` mends them in this order:
    the tag with the latest `updated_at_utc` is restored from the side where it was live, stamped
    `max(the cycle's latest updated_at_utc + 1 ms, that row's updated_at_utc)`. Reported as `loop-undone`.
 2. **References to merged tags** move to the end of each merge chain (transactions, accounts, the details
-   tables, child tags, and the budgets' and named periods' histories: rules, salary rules, a journey period's
-   journey). No timestamp is bumped.
-3. **Deletes undone.** A deleted, unmerged category that a live transaction uses comes back from the side where
-   it was live (or as its tombstone, when no side had it live): a category in use cannot be deleted on a device. A
-   deleted, unmerged merchant, place or journey comes back the same way only when a live transaction uses it (as
-   its merchant, place or journey, after step 2's redirect) that the side holding its tombstone did not have, live
-   with that reference, before the merge. `mergeDatabases` reads each side's live uses of what it holds deleted
-   before the tables merge. One deleted with its uses in view stays deleted (its rows keep it, hidden), and so
-   does one that both sides hold deleted. Stamped `max(deleted_at_utc + 1 ms, that row's updated_at_utc)`.
-   Reported as `delete-undone`.
+   tables, balance corrections' categories, child tags, and the budgets' and named periods' histories: rules,
+   salary rules, a journey period's journey). No timestamp is bumped.
+3. **Deletes undone.** A deleted, unmerged category that a live expense or income uses comes back from the side
+   where it was live (or as its tombstone, when no side had it live): a category an expense or an income uses
+   cannot be deleted on a device (TAGS-07.4). A deleted, unmerged merchant, place or journey, or a category that
+   only transfers or balance corrections use (MTKR-291), comes back the same way only when a live row uses it (a
+   transaction as its merchant, place or journey, a transfer in one of its parts, a correction as its category,
+   after step 2's redirect) that the side holding its tombstone did not have, live with that reference, before the
+   merge (SYNC-07.10). `mergeDatabases` reads each side's live uses of what it holds deleted before the tables
+   merge. One deleted with its uses in view stays deleted (its rows keep it, hidden), and so does one that both
+   sides hold deleted. Stamped `max(deleted_at_utc + 1 ms, that row's updated_at_utc)`. Reported as
+   `delete-undone`.
 4. **Children of deleted or merged tags** are lifted to the nearest live ancestor, or to the top level. No
    timestamp is bumped.
 5. **Parent loops** are undone at the tag moved last (the greatest `moved_at_utc`, which only the user's moves

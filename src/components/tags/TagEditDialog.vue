@@ -110,8 +110,10 @@ const confirmingDelete = ref(false)
 const keepChoice = ref<boolean | null>(null)
 // The icon dialog opens on top of this one: Escape then closes only it.
 const iconDialogOpen = ref(false)
-// Live transactions and accounts using the tag; read when Delete is pressed.
+// Live transactions, accounts and corrections using the tag; read when Delete is pressed.
 const uses = ref(0)
+// Of a category, the live expenses and incomes using it, which need it (TAGS-07.4); read with `uses`.
+const needs = ref(0)
 const locating = ref(false)
 const positionError = ref<string | null>(null)
 // A location's map opens where its nearest placed ancestor is, once that is known.
@@ -639,14 +641,23 @@ async function save() {
 const childCount = computed(
   () => store.tags.filter((t) => t.parent_id === props.tag?.id && t.deleted_at_utc === null).length,
 )
-// A category in use cannot be deleted: every transaction needs one (§2.5).
-const mustMerge = computed(() => props.kind === 'category' && uses.value > 0)
+// A category a live expense or income uses cannot be deleted: an expense or an income needs one
+// (TAGS-07.4). One only transfers or corrections use is deleted like any tag; they keep it, hidden.
+const mustMerge = computed(() => props.kind === 'category' && needs.value > 0)
+const MUST_MERGE =
+  'An expense or an income needs a category, so a category one uses can only be merged into another one.'
 
 async function askDelete() {
   if (!props.tag) return
+  const tag = props.tag
   error.value = null
   try {
-    uses.value = await store.usageCount(props.tag.id)
+    const [all, needed] = await Promise.all([
+      store.usageCount(tag.id),
+      props.kind === 'category' ? store.expenseIncomeUseCount(tag.id) : 0,
+    ])
+    uses.value = all
+    needs.value = needed
     confirmingDelete.value = true
   } catch (e) {
     error.value = `Could not count the ${noun.value}'s uses. ${(e as Error).message}`
@@ -655,7 +666,7 @@ async function askDelete() {
 
 function deleteError(e: unknown): string {
   return e instanceof CategoryInUseError
-    ? `Every transaction needs a category, so a category in use can only be merged into another one.`
+    ? MUST_MERGE
     : `Could not delete the ${noun.value}. ${(e as Error).message}`
 }
 
@@ -1139,8 +1150,8 @@ async function setArchived(archived: boolean) {
         >
           <template v-if="mustMerge">
             <p>
-              Every transaction needs a category, so a category in use can only be merged into
-              another one. “{{ tag.name }}” is used {{ uses }} time{{ uses === 1 ? '' : 's' }}.
+              {{ MUST_MERGE }} “{{ tag.name }}” is used by {{ needs }}
+              {{ needs === 1 ? 'expense or income' : 'expenses or incomes' }}.
             </p>
             <div class="flex justify-end gap-2">
               <Button

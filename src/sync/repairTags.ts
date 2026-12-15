@@ -12,11 +12,12 @@ import { readRows, rowsEqual, upsertRow } from './rows'
 
 // The row-by-row merge takes each tag row whole from one side, so it can
 // combine changes into states no device produced (decisions §2.2, §2.5):
-// references to a tag merged on the other device, a live transaction on a
-// deleted category, or on a merchant, place or journey deleted on a device
-// that never saw that transaction, a live tag under a deleted or merged
-// parent, parent loops, merge cycles. `repairTags` mends them after the table
-// merges, inside the merge's transaction.
+// references to a tag merged on the other device, a live expense or income on
+// a deleted category, a transfer or a balance correction on a category, or a
+// transaction on a merchant, place or journey, deleted on a device that never
+// saw that row, a live tag under a deleted or merged parent, parent loops,
+// merge cycles. `repairTags` mends them after the table merges, inside the
+// merge's transaction.
 
 /** One side's `tags` rows before a merge, by id. */
 export type TagSnapshot = ReadonlyMap<string, SyncRow>
@@ -50,19 +51,22 @@ type Nodes = ReadonlyMap<string, TagNode>
  *     that restores the restored row again keeps its stamp, so every device
  *     that meets the cycle writes the same row. Then every reference to a
  *     merged tag moves to the end of its merge chain.
- *  2. **Deletes undone.** A category in use cannot be deleted: a deleted,
- *     unmerged category that a live transaction's parts use (recorded on the
- *     other device, or moved there by the redirect) is restored — as the side
- *     where it was live had it (an edit made there is kept), with its parent
- *     redirected, stamped one millisecond after its delete or at the row's
- *     own time when that is later. With no live side, the tombstone itself
- *     is restored. A merchant, place or journey may be deleted while rows
- *     use it (they keep it, hidden), so a deleted, unmerged one is restored
- *     the same way only when a live transaction uses it (as its merchant,
- *     place or journey, after the redirect) that the side holding its
- *     tombstone did not have, live with it, before the merge
- *     (`unseenUseSide`, ruling B2); with both sides holding the tombstone it
- *     stays deleted. Again every device writes the same row.
+ *  2. **Deletes undone.** A category that an expense or an income uses
+ *     cannot be deleted (TAGS-07.4): a deleted, unmerged category that a live
+ *     expense's or income's parts use (recorded on the other device, or moved
+ *     there by the redirect) is restored — as the side where it was live had
+ *     it (an edit made there is kept), with its parent redirected, stamped one
+ *     millisecond after its delete or at the row's own time when that is
+ *     later. With no live side, the tombstone itself is restored. A merchant,
+ *     place or journey may be deleted while rows use it (they keep it,
+ *     hidden), and so may a category that only transfers or corrections use
+ *     (MTKR-291), so a deleted, unmerged one is restored the same way only
+ *     when a live row uses it (a transaction as its merchant, place or
+ *     journey, a transfer in a part, a correction as its category, after the
+ *     redirect) that the side holding its tombstone did not have, live with
+ *     it, before the merge (`unseenUseSide`, ruling B2; SYNC-07.10); with
+ *     both sides holding the tombstone it stays deleted. Again every device
+ *     writes the same row.
  *  3. **Lift.** A live tag whose parent is deleted or merged moves to the
  *     parent's nearest live ancestor, or to the top level.
  *  4. **Parent loops.** In each loop, the tag moved last (the latest
@@ -183,11 +187,13 @@ export async function repairTags(
     node.movedAt = restored.moved_at_utc as string
     report(id, 'delete-undone', side ?? otherSide(id))
   }
-  // A category in use, whatever the sides had.
+  // A category an expense or an income uses, whatever the sides had.
   for (const id of await deletedCategoriesInUse(tx)) await restore(id, liveSide(id))
-  // A merchant, place or journey, only for a use the side holding its
-  // tombstone did not have (ruling B2): one deleted with its uses in view
-  // stays deleted, and its rows keep it, hidden.
+  // A merchant, place or journey, or a category only transfers or corrections
+  // use, only for a use the side holding its tombstone did not have (ruling
+  // B2, SYNC-07.10): one deleted with its uses in view stays deleted, and its
+  // rows keep it, hidden. Read after the loop above: a category it restored
+  // is no longer listed.
   const sides = {
     local: { rows: before.local.tags, uses: before.local.tagUses },
     remote: { rows: before.remote.tags, uses: before.remote.tagUses },

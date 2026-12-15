@@ -10,13 +10,18 @@ import { formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 import type { TransactionRowStyle } from '@/stores/layout-types'
 import type { CorrectionListRow } from '@/transactions/correctionRows'
+import { merged, tag } from '@/tags/__tests__/fixtures'
 import CorrectionRow from '../CorrectionRow.vue'
 import { DEVICE_ZONE, id, mountWith, seedStores } from './fixtures'
 
 const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
 const AT = new Date('2026-10-28T10:00:00.000Z')
 
-function correctionRow(note: string | null, before: MoneyAmount | null = eur(15000)) {
+function correctionRow(
+  note: string | null,
+  before: MoneyAmount | null = eur(15000),
+  categoryId: ShortId | null = null,
+) {
   return {
     correction: {
       id: asUuid('0193aaaa-0000-7000-8000-000000000001'),
@@ -24,7 +29,7 @@ function correctionRow(note: string | null, before: MoneyAmount | null = eur(150
       balance: eur(12379),
       corrected_at: localMoment('2026-10-28T11:00:00.000+01:00', 'Europe/Berlin'),
       note,
-      category_id: null,
+      category_id: categoryId,
       created_at_utc: AT,
       updated_at_utc: AT,
       deleted_at_utc: null,
@@ -88,6 +93,45 @@ describe('CorrectionRow', () => {
     expect(onLine.classes()).toContain('md:hidden')
     expect(w.find('[data-account]').text()).toBe('Cash')
     expect(w.find('[data-title]').text()).toContain(`set to ${formatMoney(eur(12379))}`)
+  })
+
+  describe('its category (TXLIST-13.10)', () => {
+    beforeEach(() => {
+      seedStores(pinia, [
+        tag('Cash'),
+        tag('Diffs', { name: 'Cash differences', parent_id: id('Cash') }),
+        merged('Old diffs', 'Diffs'),
+        tag('Gone', { deleted_at_utc: AT }),
+      ])
+    })
+    const chipText = (w: VueWrapper) => w.findAll('[data-tag-chip]').map((c) => c.text())
+
+    it('TXLIST-13.10 shows it as a chip on a third line of a full row, its path on hover', () => {
+      const w = mountRow('full', null, correctionRow('Pockets', eur(15000), id('Diffs')))
+      expect(chipText(w)).toEqual([expect.stringContaining('Cash differences')])
+      expect(w.find('[data-chips] [data-tag-chip]').attributes('title')).toBe('Cash › Cash differences')
+    })
+
+    it('TXLIST-13.10 shows it in the tags column of a compact row on the PC and names it on the line on a phone', () => {
+      const w = mountRow('compact', null, correctionRow('Pockets', eur(15000), id('Diffs')))
+      expect(w.find('[data-tags] [data-tag-chip]').text()).toContain('Cash differences')
+      const name = w.find('[data-category-name]')
+      expect(name.text()).toBe('· Cash differences')
+      expect(name.classes()).toContain('md:hidden')
+    })
+
+    it('TXLIST-13.10 shows a merged one as the category it went into, and no chip for a deleted one or none', () => {
+      const merged = mountRow('full', null, correctionRow(null, eur(15000), id('Old diffs')))
+      expect(chipText(merged)).toEqual([expect.stringContaining('Cash differences')])
+      merged.unmount()
+      for (const categoryId of [id('Gone'), null]) {
+        const w = mountRow('compact', null, correctionRow(null, eur(15000), categoryId))
+        expect(w.find('[data-tag-chip]').exists()).toBe(false)
+        expect(w.find('[data-category-name]').exists()).toBe(false)
+        w.unmount()
+      }
+      wrapper = null
+    })
   })
 
   it('names no figure in the title while amounts are hidden, and shows no difference without a balance before it', async () => {

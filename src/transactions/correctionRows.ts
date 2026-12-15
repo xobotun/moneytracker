@@ -34,16 +34,29 @@ export function isCorrectionRow(entry: ListEntry): entry is CorrectionListRow {
 
 /**
  * Whether the list shows `correction` under `filter`, its accounts aside (the read applies
- * them): never under a category or tag filter, since a correction carries none, nor under an
- * import's filter, which no import line made one; under a search,
- * only when its note matched (its id among `search.ids`, as a transaction's description is).
+ * them). A correction's only tag is its category, a label (ACCT-07.14), so under a tag filter it
+ * shows only when the filter picks categories alone and they (with their sub-categories, as
+ * `filter.tags` holds them) include its category; a pick of any other kind hides it (TXLIST-13.10).
+ * Never under an import's filter, which no import line made one. Under a search, only when its
+ * note matched (its id among `search.ids`, as a transaction's description is) or its category is
+ * among the categories whose name matched.
  */
 export function showsCorrection(
   filter: TransactionListFilter,
   correction: BalanceCorrection,
 ): boolean {
-  if (filter.tags !== undefined || filter.importedAt !== undefined) return false
-  return filter.search === undefined || filter.search.ids.includes(correction.id)
+  if (filter.importedAt !== undefined) return false
+  const category = correction.category_id
+  if (filter.tags !== undefined) {
+    const kinds = Object.keys(filter.tags)
+    if (kinds.length !== 1 || kinds[0] !== 'category') return false
+    if (category === null || !filter.tags.category!.includes(category)) return false
+  }
+  if (filter.search === undefined || filter.search.ids.includes(correction.id)) return true
+  return (
+    category !== null &&
+    filter.search.tags.some((match) => match.kind === 'category' && match.ids.includes(category))
+  )
 }
 
 /**

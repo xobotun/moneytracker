@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
+import TagChip from '@/components/tags/TagChip.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { ShortId } from '@/db/shortId'
 import { formatMoney } from '@/format/currency'
@@ -11,18 +12,30 @@ import { formatTimeOfDay } from '@/format/date'
 import type { TagLook } from '@/tags/look'
 import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore } from '@/stores/layout'
+import { useTagsStore } from '@/stores/tags'
 import type { TransactionRowStyle } from '@/stores/layout-types'
 import { correctionDifference, type CorrectionListRow } from '@/transactions/correctionRows'
+import { liveTag } from '@/transactions/rowModel'
 import { COLUMNS, GRID_CLASS, columnLayout, gridColumn, type ColumnKey } from './columns'
 import { CORRECTION_ICON } from './correctionLook'
-import { MUTED, ROW_BUTTON_CLASS, ROW_CONTENT_CLASS, opensRow, useRowOpen } from './rowShared'
+import {
+  MUTED,
+  ROW_BUTTON_CLASS,
+  ROW_CONTENT_CLASS,
+  chipOf,
+  opensRow,
+  useRowOpen,
+} from './rowShared'
 
 /**
  * A balance correction in the Transactions list (docs/plans/2026-11-29-balance-corrections-design.md
  * §4), in the columns of the rows around it, full or compact: "Balance correction" with its account
  * and note, the time, the difference it makes in the amount column — derived, so faint, its
  * source in its title — and the amount typed: in the Balance column of a statement, else on the
- * row's line ("set to 123.79 €"). The whole row opens it (`open`), like a transaction's.
+ * row's line ("set to 123.79 €"). Its category, a label only (TXLIST-13.10), is a chip as a
+ * transaction's is: on a third line of a full row, in the tags column of a compact one on the PC,
+ * named on the line on a phone; a deleted one is not shown, a merged one shows its target. The
+ * whole row opens it (`open`), like a transaction's.
  */
 const props = defineProps<{
   row: CorrectionListRow
@@ -39,6 +52,7 @@ const emit = defineEmits<{ open: [row: CorrectionListRow] }>()
 
 const accounts = useAccountsStore()
 const layout = useLayoutStore()
+const tags = useTagsStore()
 /** The statement balance is revealed (its "= " shows with it: a hidden balance shows no sign of its line). */
 const balanceRevealed = ref(false)
 
@@ -55,6 +69,11 @@ const column = (key: ColumnKey) =>
   COLUMNS[columns.value].includes(key) ? gridColumn(columns.value, key) : undefined
 
 const accountName = computed(() => accounts.byId.get(correction.value.account_id)?.name ?? '')
+/** The category's chip; null with none, or a deleted one (hidden, TAGS-07.2). */
+const chip = computed(() => {
+  const tag = liveTag(correction.value.category_id, tags.byId)
+  return tag ? chipOf(tag, 'category', tags.byId) : null
+})
 /** The account on the row's line: in the all-accounts list (none in a statement). */
 const lineAccount = computed(() => (statement.value ? null : accountName.value || null))
 /** A compact row's Account column names it from `md` up: on the line only on a phone then. */
@@ -127,6 +146,7 @@ const onClick = useRowOpen(opensRow, () => emit('open', props.row))
             ><span v-if="lineAccount" :class="lineAccountClass">{{ ` · ${lineAccount}` }}</span
             ><template v-if="!statement"
               >{{ ' · set to ' }}<MoneyText :amount="correction.balance" /></template
+            ><span v-if="chip" class="md:hidden" data-category-name>{{ ` · ${chip.label}` }}</span
             ><template v-if="correction.note">{{ ` · ${correction.note}` }}</template></span
           >
         </p>
@@ -152,6 +172,38 @@ const onClick = useRowOpen(opensRow, () => emit('open', props.row))
             >{{ correction.note }}</template
           >
         </p>
+        <div v-if="full && chip" class="mt-1 flex flex-wrap items-center gap-1" data-chips>
+          <TagChip
+            class="flex"
+            :label="chip.label"
+            :parents="chip.parents"
+            :title="chip.title"
+            :icon="chip.icon"
+            :colour="chip.colour"
+            :fallback="chip.fallback"
+            :sr-prefix="chip.srPrefix"
+            data-tag-chip
+          />
+        </div>
+      </div>
+      <div
+        v-if="!full && column('tags')"
+        class="hidden min-w-0 flex-wrap items-center gap-1 md:flex"
+        :style="{ gridColumn: column('tags') }"
+        data-tags
+      >
+        <TagChip
+          v-if="chip"
+          class="flex"
+          :label="chip.label"
+          :parents="chip.parents"
+          :title="chip.title"
+          :icon="chip.icon"
+          :colour="chip.colour"
+          :fallback="chip.fallback"
+          :sr-prefix="chip.srPrefix"
+          data-tag-chip
+        />
       </div>
       <p
         v-if="!full && column('account')"

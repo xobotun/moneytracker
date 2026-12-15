@@ -226,7 +226,8 @@ export interface RowChip extends TagLook {
   extra: number
 }
 
-function chipOf(tag: Tag, role: string, byId: ReadonlyMap<ShortId, Tag>): RowChip {
+/** A tag's chip in a row, in the role it plays there ('category', 'journey', 'tag'); also a correction's category. */
+export function chipOf(tag: Tag, role: string, byId: ReadonlyMap<ShortId, Tag>): RowChip {
   const path = tagPath(tag, byId)
   return {
     key: `${role}:${tag.id}`,
