@@ -1,6 +1,8 @@
+import { sumMoney } from '../db/MoneyAmount'
+import { sameNumber } from '../db/repositories/transactionRules'
 import type { ShortId } from '../db/shortId'
 import type { CategoryPart } from '../db/types'
-import type { KeptEdit, LineChoice } from './types'
+import type { FeeSlot, KeptEdit, LineChoice } from './types'
 
 // A kept edit holds a whole transaction, amounts included, made for the lines its dialog showed:
 // one line, a "Combine into one" group (design §9.8) or a pair. So it is used only for a review
@@ -9,6 +11,23 @@ import type { KeptEdit, LineChoice } from './types'
 // that lost a line (Remove file, an Import of some of its lines), a line paired since, another
 // tab (the final review's third pass, (a)). The edit stays stored, so a group that comes back
 // whole (Undo of an Ignore, Undo of an Import) has it again.
+
+/**
+ * The ids the transaction dialog holds a fee or interest-fee part under while it waits on its
+ * first-time question (MTKR-312): never a tag's (a short id has letters and digits only), never
+ * kept as a category. The dialog's Keep for import turns such a part into `KeptEdit.waiting`.
+ */
+export const FEE_STAND_IN: Readonly<Record<FeeSlot, ShortId>> = {
+  fee: 'fee-waits' as ShortId,
+  tax: 'tax-waits' as ShortId,
+}
+
+/** The fee slot a part held under `id` waits for, when `id` is a stand-in (`FEE_STAND_IN`); else null. */
+export function feeSlotOf(id: string): FeeSlot | null {
+  if (id === FEE_STAND_IN.fee) return 'fee'
+  if (id === FEE_STAND_IN.tax) return 'tax'
+  return null
+}
 
 /**
  * Whether the edit `choice` keeps on the staged line `ref` was made for exactly the staged lines
@@ -63,9 +82,11 @@ export function withoutKeptEdit(choice: LineChoice | null): LineChoice | null {
 /**
  * The main category of a kept edit, to keep as a rule ("Always") or for the other lines of its
  * text to follow (MATCH-14.12): its largest part that is not in `skip` (the fee's and the tax's
- * categories); when every part is (a fee or a tax line kept in that category), its largest part.
- * "To sort" (`toSort`) never is one, even when Pavel's own edit is in it: it is no answer (the edit
- * keeps it for its own line); null when nothing else is left.
+ * categories); when every part is (a line that is all fee, kept in that category), its largest
+ * part. "To sort" (`toSort`) never is one, even when Pavel's own edit is in it: it is no answer
+ * (the edit keeps it for its own line); nor is a fee part's stand-in (`FEE_STAND_IN`). Beside a
+ * main part in "To sort", under a stand-in, or left out of the parts (they fall short of the
+ * total), a fee or tax part is no main category either (MTKR-312): null when nothing else is left.
  */
 export function mainCategoryOf(
   input: KeptEdit['input'],
@@ -74,9 +95,23 @@ export function mainCategoryOf(
 ): ShortId | null {
   const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
   const bySize = input.categories
-    .filter((c) => !toSort.has(c.category_id))
+    .filter((c) => !toSort.has(c.category_id) && feeSlotOf(c.category_id) === null)
     .sort((a, b) => size(b) - size(a))
-  return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
+  const main = bySize.find((c) => !skip.has(c.category_id))
+  if (main !== undefined) return main.category_id
+  // Only a line that is all fee gives its fee category: every part is one, and they add up.
+  const allFee =
+    bySize.length === input.categories.length &&
+    bySize.every((c) => c.amount__from.currency === input.amount__from.currency) &&
+    bySize.length > 0 &&
+    sameNumber(
+      sumMoney(
+        bySize.map((c) => c.amount__from),
+        input.amount__from.currency,
+      ),
+      input.amount__from,
+    )
+  return allFee ? bySize[0]!.category_id : null
 }
 
 /**

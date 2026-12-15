@@ -2684,7 +2684,7 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
     expect(Object.keys(patchOf(line) ?? {})).toEqual(['description__auto'])
   })
 
-  it('on a row of Pavel’s, To sort never stands in for the fee: the line waits for the fee category, ticked or not', () => {
+  it('STAGE-08.17 To sort never stands in for the fee: a line on a row of Pavel’s or a new one waits for the fee category, ticked or not', () => {
     const shop = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
     const shopRef = refOf(CSV_FILE, shop)
     for (const ticked of [false, true]) {
@@ -2786,7 +2786,7 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
         taken: [],
       })
     }
-    // A new transaction ticked on purpose still puts its fee into a To sort part of its own.
+    // A new transaction ticked on purpose waits too: its fee never goes into "To sort" (STAGE-08.17).
     const fresh = csv(1, '2026-11-08 18:30:20', -1478, 'Lidl', { fee: eur(15) })
     const created = build({
       tags,
@@ -2796,7 +2796,8 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
     })
     const made = lineOf(created, refOf(CSV_FILE, fresh))
     expect(made).toMatchObject({ missing: ['fee_category'], locked: false, ticked: true })
-    expect(tickedRefs(created)).toEqual([refOf(CSV_FILE, fresh)])
+    expect(tickedRefs(created)).toEqual([])
+    expect(allAsIsRefs(created)).toEqual([])
   })
 
   it('a missing fee category blocks an add onto a row even unlocked', () => {
@@ -3148,7 +3149,7 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
     expect(ambiguous.proposal).toMatchObject({ action: 'complete', transaction_id: t.id })
   })
 
-  it('a deleted transaction brought back on purpose goes in with its fee in To sort, as a new one does', () => {
+  it('STAGE-08.17 a deleted transaction brought back on purpose waits for the fee category, as a new one does', () => {
     const seenLine = csv(0, '2026-11-07 10:00:00', -1478, 'Bakery', { fee: eur(15) })
     const rows = recorded([{ line: seenLine, account: REVOLUT }])
     const review = build({
@@ -3164,7 +3165,7 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
       missing: ['fee_category'],
       proposal: { action: 'revive' },
     })
-    expect(tickedRefs(review)).toEqual([refOf(CSV_FILE, seenLine)])
+    expect(tickedRefs(review)).toEqual([])
   })
 })
 

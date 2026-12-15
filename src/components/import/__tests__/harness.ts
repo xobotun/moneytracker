@@ -345,6 +345,9 @@ export async function setupImportHarness(): Promise<ImportHarness> {
         ...over,
       },
       newTags: [],
+      // As the dialog keeps it since MTKR-312: the fee slots it showed (a fee taken into the one
+      // part is the user's choice).
+      fee_slots: [...(p.fee_slots ?? [])],
     }
   }
 

@@ -63,6 +63,21 @@ export interface NewTag {
   name: string
 }
 
+/**
+ * A part's stand-in (MTKR-312): an id a split part is held under while it has no category and
+ * waits on something outside the dialog (an imported line's fee part, waiting on its first-time
+ * question; the import's "To sort", standing in for a category not picked yet). The dialog names
+ * the part by `name` unless a tag of that id names it, draws it as no answer with `hint` as its
+ * title, never ends a split on it and never makes it a default category; a fee part's stand-in is
+ * no tag and is never offered in a picker. Whoever opened the draft turns such a part into what it
+ * waits as when it keeps the draft.
+ */
+export interface PartStandIn {
+  id: ShortId
+  name: string
+  hint: string
+}
+
 /** One category's share of a split; an amount null where the user typed none. */
 export interface DraftPart {
   key: string
@@ -117,6 +132,8 @@ export interface TransactionDraft {
   overrideDay: string | null
   position: { lat: number; lon: number } | null
   newTags: NewTag[]
+  /** The stand-ins its parts may be held under (`PartStandIn`); absent: none. */
+  standIns?: PartStandIn[]
   /**
    * The last amount edit (a total: key null; a part: its key) and the draft before it, for
    * "Undo last edit" (draftSplit.ts). `undo.undo` is always null. `hasChanges` and `toPatch`
@@ -463,14 +480,20 @@ export function createTag(
 
 /**
  * The name a tag shows under in the dialog: a saved tag's own (as its picker holds it, merged or
- * deleted ones included), else a new one's made in this draft; null for an id neither knows.
+ * deleted ones included), else a new one's made in this draft, else a part's stand-in's
+ * (`PartStandIn`); null for an id none knows.
  */
 export function shownTagName(
   d: TransactionDraft,
   id: ShortId,
   tagsById: ReadonlyMap<ShortId, Tag>,
 ): string | null {
-  return tagsById.get(id)?.name ?? d.newTags.find((t) => t.id === id)?.name ?? null
+  return (
+    tagsById.get(id)?.name ??
+    d.newTags.find((t) => t.id === id)?.name ??
+    d.standIns?.find((s) => s.id === id)?.name ??
+    null
+  )
 }
 
 /**
@@ -889,6 +912,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
         derive,
         lastEditKey: d.lastEdit?.key ?? null,
         nameOf: (id) => shownTagName(d, id, ctx.tagsById) ?? id,
+        ...(d.standIns === undefined ? {} : { standIns: new Set(d.standIns.map((x) => x.id)) }),
       })
     : null
 
@@ -1161,10 +1185,13 @@ function descriptionOf(d: TransactionDraft): string | null {
   return d.description === '' ? null : d.description
 }
 
-/** The one category a new merchant takes as its default: none in a split of several. */
+/**
+ * The one category a new merchant takes as its default: none in a split of several, nor a part's
+ * stand-in (`PartStandIn`), which is no category (MTKR-312).
+ */
 function singleCategory(d: TransactionDraft, r: ResolvedDraft): ShortId | null {
-  if (!d.split) return r.category.value
-  return d.parts.length === 1 ? d.parts[0]!.categoryId : null
+  const one = !d.split ? r.category.value : d.parts.length === 1 ? d.parts[0]!.categoryId : null
+  return one !== null && (d.standIns ?? []).some((s) => s.id === one) ? null : one
 }
 
 /**

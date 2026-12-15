@@ -11,7 +11,7 @@ import type { UUID } from '@/db/uuid'
 import { formatShortDate } from '@/format/date'
 import { shownTime } from '@/transactions/dateOnly'
 import type { RateTable } from '@/money/rates'
-import { keptEditFor } from '@/import/keptEdit'
+import { feeSlotOf, keptEditFor } from '@/import/keptEdit'
 import { created } from '@/import/reviewPatch'
 import { accountSide } from '@/import/revolutPlan'
 import type { ReviewLine, StagedLine } from '@/import/types'
@@ -104,7 +104,9 @@ const drawn = computed<Transaction | null>(() => {
   if (t === null) {
     const input = store.draftInputOf(l.ref)
     if (input === null) return null
-    t = created((l.key?.id ?? l.ref) as UUID, input)
+    // A fee part waiting on its question has no category to show (MTKR-312).
+    const categories = input.categories.filter((c) => feeSlotOf(c.category_id) === null)
+    t = created((l.key?.id ?? l.ref) as UUID, { ...input, categories })
   }
   if (l.missing.includes('category')) t = { ...t, categories: [] }
   const untitled =

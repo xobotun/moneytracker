@@ -267,6 +267,8 @@ const LACKS: Record<Missing, string> = {
   cash_account: 'the cash account',
   account: 'an account',
   rate: 'the amount that arrived',
+  fee_part: 'its fee part shown again',
+  fee_fit: 'a fee part that fits its amounts',
 }
 
 /** "a, b or c". */

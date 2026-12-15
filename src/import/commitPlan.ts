@@ -23,7 +23,7 @@ import type {
 } from '../db/repositories/TransactionsRepository'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
-import { choiceOnLine, keptEditFor } from './keptEdit'
+import { choiceOnLine, feeSlotOf, keptEditFor } from './keptEdit'
 import { endsWithHold, holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
 import {
@@ -407,7 +407,8 @@ export function planCommit(
   for (const leg of snapshot.loneLegs) rows.set(leg.transaction.id, leg.transaction)
   for (const [id, t] of snapshot.linked) rows.set(id, t)
 
-  // The fee goes into the fee category, or a new transaction's into "To sort" (design §9.5).
+  // A new transaction's fee part is the line's in the fee category; it never waits in "To sort"
+  // (MTKR-312, STAGE-08.17), but a "To sort" part of the fee's amount Pavel's edit holds counts too.
   const toSortIds = [
     ...toSortIdsOf(snapshot.tags, [...snapshot.newTags, ...review.new_tags], resolve),
   ]
@@ -432,7 +433,11 @@ export function planCommit(
               details: {
                 ...d,
                 merchant_id: follow(d.merchant_id) ?? null,
-                default_category_id: follow(d.default_category_id) ?? null,
+                // A fee part's stand-in is no category: never a default (MTKR-312).
+                default_category_id:
+                  d.default_category_id && feeSlotOf(d.default_category_id) !== null
+                    ? null
+                    : (follow(d.default_category_id) ?? null),
               },
             }
           : {}),
@@ -590,6 +595,13 @@ export function planCommit(
         return ignoreUnit(l, by)
       case 'create':
       case 'revive': {
+        // A fee part waiting on its question is never written, nor its stand-in (MTKR-312): such a
+        // line is not importable, so this never happens.
+        if (
+          (p.waiting ?? []).length > 0 ||
+          p.input.categories.some((c) => feeSlotOf(c.category_id) !== null)
+        )
+          throw new Error(`A fee part of ${l.ref} still waits on its question: nothing is written.`)
         const ids = feeIds(toSortIds)
         // The legs of a pair are on two accounts; the lines of a combined group, on one.
         const pair = new Set(members.map((m) => m.k.account_id)).size > 1
