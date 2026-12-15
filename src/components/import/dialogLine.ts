@@ -16,7 +16,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
-import { fileNamed } from './fileLabels'
+import { fileLabels, filePeriods } from './fileLabels'
 import { cashCurrency } from './selection'
 import { namingFrom, ruleWords } from './ruleWords'
 
@@ -227,14 +227,33 @@ export function dialogLineOf(
     .map((r) => staged.find((l) => l.ref === r))
     .filter((l) => l !== undefined)
   const raw = heldLines.map((l) => rawOf(l.line)).join('\n')
-  // With several files staged, each source of the line names its file (STAGE-04.15).
+  // With several files staged, each source of the line names its file and part, with its own PDF
+  // crop when it has an area; on a transfer it also says which side it is (STAGE-04.17).
+  const isTransfer = input.account_id__from !== null && input.account_id__to !== null
+  const labels = store.files.length < 2 ? null : fileLabels(store.files, filePeriods(staged))
   const sources =
     store.files.length < 2
       ? null
       : heldLines.map((l) => {
-          const file = store.files.find((f) => f.id === l.file_id)
-          return { file: file === undefined ? 'Unknown file' : fileNamed(file), raw: rawOf(l.line) }
+          const label = labels?.get(l.file_id)
+          const area = l.line.pdf?.area
+          return {
+            file: label?.short ?? 'Unknown file',
+            title: label?.full ?? 'Unknown file',
+            part: l.line.pocket === null ? l.line.product : `${l.line.product} "${l.line.pocket}"`,
+            side: isTransfer
+              ? accountSide(l.line).value > 0
+                ? ('in' as const)
+                : ('out' as const)
+              : null,
+            raw: rawOf(l.line),
+            crop: area == null ? null : { fileId: l.file_id, area },
+          }
         })
+  if (isTransfer && sources !== null) {
+    // Money out first, each side in the order the lines are held.
+    sources.sort((a, b) => (a.side === b.side ? 0 : a.side === 'out' ? -1 : 1))
+  }
 
   return {
     ref: line.ref,

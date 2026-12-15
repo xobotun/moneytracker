@@ -149,10 +149,22 @@ export interface ImportDialogLine {
    */
   ruleNames?: (edit: KeptEdit) => { merchant: string | null; category: string | null }
   /**
-   * Where the bank's line came from, one entry per file with its raw text, when more than one file
-   * is staged (STAGE-04.15); null or absent with a single staged file.
+   * Where the bank's line came from, one entry per staged line behind it with its file, part, raw
+   * text and own PDF crop (null without an area), when more than one file is staged (STAGE-04.17).
+   * On a transfer `side` says which side the line is (money out first); null for any other line.
+   * Null or absent with a single staged file.
    */
-  sources?: { file: string; raw: string }[] | null
+  sources?:
+    | {
+        file: string
+        /** The file's full name, for the hover. */
+        title?: string
+        part?: string
+        side?: 'out' | 'in' | null
+        raw: string
+        crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null
+      }[]
+    | null
   textLabel: string
   accountLabel: string
   newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field
@@ -844,7 +856,10 @@ export function useTransactionDialog(
     // A stand-in is no category: never a new merchant's default either.
     const newTags = made.newTags.map((t) =>
       t.input.details && slotOf.has(t.input.details.default_category_id ?? '')
-        ? { ...t, input: { ...t.input, details: { ...t.input.details, default_category_id: null } } }
+        ? {
+            ...t,
+            input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
+          }
         : t,
     )
     return {
