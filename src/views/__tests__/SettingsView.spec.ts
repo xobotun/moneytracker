@@ -51,7 +51,8 @@ vi.mock('@/db/init', () => ({
 describe('SettingsView', () => {
   let wrapper: VueWrapper | null = null
 
-  function stubMatchMedia() {
+  beforeAll(() => {
+    // PrimeVue's Select watches the orientation; jsdom has no matchMedia.
     vi.stubGlobal(
       'matchMedia',
       (query: string) =>
@@ -62,20 +63,33 @@ describe('SettingsView', () => {
           removeEventListener: () => {},
         }) as unknown as MediaQueryList,
     )
-  }
-
-  beforeAll(() => {
-    // PrimeVue's Select watches the orientation; jsdom has no matchMedia.
-    stubMatchMedia()
   })
 
   afterAll(() => {
     vi.unstubAllGlobals()
   })
 
+  // Each test's own stubs (BroadcastChannel, fetch) are removed after it, matchMedia with them:
+  // this brings matchMedia back for the next test whatever the order.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
   beforeEach(async () => {
-    // Each test's stubs (BroadcastChannel, fetch) are removed after it, matchMedia with them.
-    stubMatchMedia()
     localStorage.clear()
     setActivePinia(createPinia())
     db = await newMigratedDb()
@@ -87,8 +101,6 @@ describe('SettingsView', () => {
     wrapper = null
     githubBackend = null
     blobBackend = null
-    vi.unstubAllGlobals()
-    vi.restoreAllMocks()
     await db?.close()
     await backend?.close()
   })
