@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { RETRY_FAILED_FETCH_MS } from '../retryWindow'
 import { CENTRAL_BANKS, createCentralBank, RATES_REPO_FIRST_DATE } from '../providers/centralBanks'
 
 const TODAY = '2026-10-26'
@@ -123,6 +124,81 @@ describe('central bank providers', () => {
     const bank = createCentralBank({ id: 'nbg', home: 'GEL' }, fetchFn)
     expect((await bank.fetchDay('2020-06-01', TODAY)).map((r) => r.date)).toEqual(['2020-06-01'])
     expect(urls).toHaveLength(2)
+  })
+
+  describe('RATES-04.14 the meta.json lookup is shared', () => {
+    afterEach(() => vi.useRealTimers())
+    const ecb = { id: 'ecb', home: 'EUR' }
+
+    /** A fetch answering the bank's meta.json with `meta` and every other file with a 404. */
+    function counting(meta: () => Response | Error) {
+      const counts = { meta: 0, files: 0 }
+      const fetchFn = (async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/meta.json')) {
+          counts.meta++
+          const answer = meta()
+          if (answer instanceof Error) throw answer
+          return answer
+        }
+        counts.files++
+        return status(404)
+      }) as typeof fetch
+      return { counts, fetchFn }
+    }
+    /** 90 days of 2021 and the years 2019 to 2021, asked at once, as `ensureMany` does. */
+    const askMany = async (bank: ReturnType<typeof createCentralBank>) => {
+      const days = Array.from(
+        { length: 90 },
+        (_, i) => `2021-${i < 45 ? '05' : '06'}-${String(((i % 45) % 28) + 1).padStart(2, '0')}`,
+      )
+      await Promise.all([
+        ...days.map((d) => bank.fetchDay(d, TODAY)),
+        ...[2019, 2020, 2021].map((y) => bank.fetchYear!(y, TODAY)),
+      ])
+    }
+
+    it('RATES-04.14 reads a failing meta.json once per retry window, however many days and years ask', async () => {
+      vi.useFakeTimers()
+      const { counts, fetchFn } = counting(() => new TypeError('Failed to fetch'))
+      const bank = createCentralBank(ecb, fetchFn)
+      await askMany(bank)
+      expect(counts).toEqual({ meta: 1, files: 0 })
+      await askMany(bank)
+      expect(counts.meta).toBe(1)
+      vi.advanceTimersByTime(RETRY_FAILED_FETCH_MS)
+      await askMany(bank)
+      expect(counts.meta).toBe(2)
+    })
+
+    it('RATES-04.14 reads a meta.json without first_date, or a 404 one, once per retry window', async () => {
+      vi.useFakeTimers()
+      for (const answer of [() => json({ provider: 'ecb' }), () => status(404)]) {
+        const { counts, fetchFn } = counting(answer)
+        const bank = createCentralBank(ecb, fetchFn)
+        await askMany(bank)
+        await askMany(bank)
+        expect(counts).toEqual({ meta: 1, files: 0 })
+      }
+    })
+
+    it('RATES-04.14 reads a good meta.json once, and then asks the files it allows', async () => {
+      const { counts, fetchFn } = counting(() => json({ first_date: '2021-06-01' }))
+      const bank = createCentralBank(ecb, fetchFn)
+      await askMany(bank)
+      await askMany(bank)
+      expect(counts.meta).toBe(1)
+      // Only the days from 1 June on and the years 2021 reach a file.
+      expect(counts.files).toBeGreaterThan(0)
+    })
+
+    it('RATES-04.14 takes the service’s own read of the meta.json, so asking days adds no read', async () => {
+      vi.useFakeTimers()
+      const { counts, fetchFn } = counting(() => json({ provider: 'ecb', last_date: '2026-10-25' }))
+      const bank = createCentralBank(ecb, fetchFn)
+      await bank.fetchLastDate!()
+      await askMany(bank)
+      expect(counts.meta).toBe(1)
+    })
   })
 
   it('RATES-04.14 have nothing for a day the repo does not hold yet (404)', async () => {

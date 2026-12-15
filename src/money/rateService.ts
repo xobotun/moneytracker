@@ -2,6 +2,7 @@ import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepos
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ExchangeRate } from '@/db/types'
 import { addDays } from './dates'
+import { RETRY_FAILED_FETCH_MS } from './retryWindow'
 import { fileOf, topLevel, type RateProvider } from './providers'
 import { LATEST_FILE } from './providers/rateFile'
 import {
@@ -31,14 +32,7 @@ export interface RateServiceDeps {
   now?: () => number
 }
 
-/**
- * How long a failed download is remembered before it is tried again: retrying
- * at once would stall every caller for up to a timeout behind a captive portal
- * (where the browser still reports being online), never retrying would keep
- * the rates of a flaky connection stale for the session. The browser's
- * `online` event forgets failures sooner (`forgetFailures`).
- */
-export const RETRY_FAILED_FETCH_MS = 5 * 60_000
+export { RETRY_FAILED_FETCH_MS }
 
 /**
  * A day's file is settled, so final, when the day is at least this many full
@@ -70,7 +64,9 @@ const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine
  *
  * Network work never runs inside a database transaction: each fetch completes
  * before its rows are saved, one statement at a time. Each provider file is
- * downloaded at most once per session (until `refresh`), whichever dates it
+ * downloaded at most once per session (until `refresh`; a new visit to a day that has not
+ * settled yet, `ensure` with `again`, downloads its file again, at most once per
+ * RETRY_FAILED_FETCH_MS), whichever dates it
  * serves; concurrent callers share the request. A dated file never changes
  * once its day has settled: one read then, or a day whose publication the
  * library holds, is not downloaded again, in any later session either
@@ -368,7 +364,8 @@ export class RateService {
 
   /**
    * Fetches and stores the provider's file for `date`, once per session for
-   * every date it serves; true when it answered. The newest file is kept per
+   * every date it serves (again after RETRY_FAILED_FETCH_MS for a re-ask of a
+   * day that has not settled, `renew`); true when it answered. The newest file is kept per
    * device day, so it is asked for again after midnight. A day file that
    * answered once its day had settled (SETTLE_DAYS full UTC days back) is recorded as held
    * in full; one that answered nothing (not found) is not, and is asked again

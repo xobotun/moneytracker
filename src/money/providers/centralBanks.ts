@@ -1,5 +1,6 @@
 import { isCalendarDate } from '../dates'
 import { PROVIDER_LEVELS } from '../levels'
+import { RETRY_FAILED_FETCH_MS } from '../retryWindow'
 import type { RateProvider } from '../providers'
 import { downloadRateFile, LATEST_FILE, parseRateFile, parseYearFile } from './rateFile'
 
@@ -45,24 +46,40 @@ export function createCentralBank(
   { id, home }: CentralBank,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
 ): RateProvider {
-  // The bank's `first_date` from its meta.json, once a read has given one (`fetchLastDate`, which
-  // the service runs before any file, or `learnFirstDate`): a backfill of earlier years in the
-  // repo is used without a change here.
+  // The bank's `first_date` from its meta.json, once a read has given one: a backfill of earlier
+  // years in the repo is used without a change here. One shared lookup per bank: the service's
+  // own read of the meta.json (`fetchLastDate`) feeds it, concurrent callers join the one in
+  // flight, and a read that failed or named no `first_date` settles to the default start and is
+  // tried again no sooner than RETRY_FAILED_FETCH_MS after it, however many days and years ask.
   let firstDate: string | null = null
+  let lookup: { done: Promise<void>; at: number; settled: boolean } | null = null
   const learn = (body: unknown): void => {
     const { first_date: first } = (body ?? {}) as Record<string, unknown>
     if (typeof first === 'string' && isCalendarDate(first)) firstDate = first
   }
+  const metaUrl = `${RATES_REPO_URL}/${id}/meta.json`
   const startsOn = () => firstDate ?? RATES_REPO_FIRST_DATE
-  /** Before the start the app knows: reads the meta.json once more, in case the bank starts earlier. */
+  /** Before the start the app knows: looks the meta.json up (shared), in case the bank starts earlier. */
   async function startsBefore(date: string): Promise<boolean> {
     if (date >= startsOn()) return false
     if (firstDate === null) {
-      try {
-        learn(await downloadRateFile(fetchFn, [`${RATES_REPO_URL}/${id}/meta.json`], true))
-      } catch {
-        // Unreadable: the default start stands.
+      if (!lookup || (lookup.settled && Date.now() - lookup.at >= RETRY_FAILED_FETCH_MS)) {
+        const mine = {
+          at: Date.now(),
+          settled: false,
+          done: Promise.resolve(),
+        }
+        mine.done = downloadRateFile(fetchFn, [metaUrl], true)
+          .then(learn, () => {
+            // Unreadable: the default start stands.
+          })
+          .finally(() => {
+            mine.settled = true
+            mine.at = Date.now()
+          })
+        lookup = mine
       }
+      await lookup.done
     }
     return date < startsOn()
   }
@@ -87,8 +104,15 @@ export function createCentralBank(
     // `last_date` is the UTC day of the repo's last run for the bank, not of
     // the bank's last publication, so it moves on weekends and holidays too.
     async fetchLastDate() {
-      const body = await downloadRateFile(fetchFn, [`${RATES_REPO_URL}/${id}/meta.json`], true)
+      let body: unknown
+      try {
+        body = await downloadRateFile(fetchFn, [metaUrl], true)
+      } catch (e) {
+        lookup = { done: Promise.resolve(), at: Date.now(), settled: true }
+        throw e
+      }
       learn(body)
+      lookup = { done: Promise.resolve(), at: Date.now(), settled: true }
       const { last_date: last } = (body ?? {}) as Record<string, unknown>
       return typeof last === 'string' && isCalendarDate(last) ? last : null
     },

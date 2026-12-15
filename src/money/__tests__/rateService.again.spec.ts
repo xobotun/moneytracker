@@ -68,6 +68,9 @@ afterEach(async () => {
 
 const referenceOfDay = async () => (await applied.find(DAY, 'EUR', 'USD'))?.reference_date
 
+// Not tested, as both are guards for states the shipped callers do not produce: `known.done` in
+// `fetchOnce` (a running fetch is shared whatever the clock says) and `state.seen.has` in
+// `useDayRates.resetPairs` (a pair never asked has nothing to forget).
 describe('RATES-08.12 ensure again', () => {
   it('RATES-08.12 downloads a day’s file again once published, after the retry window', async () => {
     expect(await referenceOfDay()).toBe(BEFORE)
@@ -97,6 +100,25 @@ describe('RATES-08.12 ensure again', () => {
     clock += 1
     await service.ensure(DAY, PAIR, { again: true })
     expect(calls.length).toBe(asked + 2)
+  })
+
+  it('RATES-08.12 a re-ask never joins a plain ask of the same pair that is still running', async () => {
+    published = true
+    clock += RETRY_FAILED_FETCH_MS
+    // The plain ask waits at its first read of the stored rate.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const find = applied.find.bind(applied)
+    vi.spyOn(applied, 'find').mockImplementationOnce(async (...args) => {
+      await gate
+      return find(...args)
+    })
+    const plain = service.ensure(DAY, PAIR)
+    const again = service.ensure(DAY, PAIR, { again: true })
+    release()
+    const [, written] = await Promise.all([plain, again])
+    expect(written).toBe(1)
+    expect(await referenceOfDay()).toBe(DAY)
   })
 
   it('RATES-08.12 keeps the session’s answer for a day that has settled', async () => {
