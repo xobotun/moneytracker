@@ -29,6 +29,7 @@ import type { Side } from '@/money/split'
 import { useToday } from '@/composables/useToday'
 import { useGeolocation, type Fix, type PositionStatus } from '@/composables/useGeolocation'
 import { useAccountsStore } from '@/stores/accounts'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
@@ -272,13 +273,14 @@ export function useTransactionDialog(
   const tags = useTagsStore()
   const layout = useLayoutStore()
   const money = useMoneySettingsStore()
+  const budgets = useBudgetsStore()
   const { today } = useToday()
 
   // Drafts are immutable: shallow refs, replaced on every change.
   const draft = shallowRef<TransactionDraft | null>(null)
   const stored = shallowRef<Transaction | null>(null)
   /** The budgets the stored purchase is spread in, read when an edit opens (PILE-08.9). */
-  const spreadBudgets = shallowRef<readonly string[]>([])
+  const spreadBudgets = shallowRef<readonly { id: ShortId; name: string }[]>([])
   /** An imported line's draft as it opened (or as the import last held it): what discarding compares with. */
   const opened = shallowRef<TransactionDraft | null>(null)
   const loadError = ref<string | null>(null)
@@ -287,9 +289,9 @@ export function useTransactionDialog(
   const elsewhere = ref<Elsewhere>(null)
 
   /** The budgets the purchase is spread in; a failed read gives none (the note is only a hint). */
-  async function spreadBudgetsOf(id: UUID): Promise<string[]> {
+  async function spreadBudgetsOf(id: UUID): Promise<{ id: ShortId; name: string }[]> {
     try {
-      return await transactions.spreadBudgetNames(id)
+      return await transactions.spreadBudgetsOf(id)
     } catch (e) {
       console.warn('Could not read the budgets this purchase is spread in.', e)
       return []
@@ -607,20 +609,43 @@ export function useTransactionDialog(
   })
 
   /**
-   * The note under an edit whose amount differs from the saved one while the purchase is spread
-   * in a budget (PILE-08.9): the moves keep their old amounts, so the spread no longer fits. Not
-   * for any other change.
+   * The spread budgets whose moves no longer fit an edit (PILE-08.9, PILE-08.11): all of them when
+   * the amount differs from the saved one, else those that no longer count the purchase, or count
+   * it in another period (its day moved over a period's edge).
    */
-  const spreadNote = computed(() => {
+  const staleSpreadBudgets = computed(() => {
     const row = stored.value
     const r = resolved.value
-    if (row === null || r === null || draft.value?.mode !== 'edit') return null
-    if (spreadBudgets.value.length === 0) return null
-    const from = r.amount.from.value
-    const to = r.amount.to.value
-    if (sameAmount(from, row.amount__from) && sameAmount(to, row.amount__to)) return null
-    const names = spreadBudgets.value.join(' and ')
-    return spreadBudgets.value.length === 1
+    const d = draft.value
+    if (row === null || r === null || d === null || d.mode !== 'edit') return []
+    if (spreadBudgets.value.length === 0) return []
+    if (
+      !sameAmount(r.amount.from.value, row.amount__from) ||
+      !sameAmount(r.amount.to.value, row.amount__to)
+    ) {
+      return spreadBudgets.value
+    }
+    if (!budgets.loaded) return []
+    let after: Transaction
+    try {
+      const { patch } = toPatch(d, r, row)
+      if (Object.keys(patch).length === 0) return []
+      after = { ...row, ...patch } as Transaction
+    } catch {
+      return [] // an incomplete draft: nothing to compare yet
+    }
+    return spreadBudgets.value.filter((b) => !budgets.spreadStillFits(b.id, row, after))
+  })
+
+  /**
+   * The note under an edit that makes the spread of a spread purchase stale (PILE-08.9,
+   * PILE-08.11): the moves keep their old amounts, periods and budget, so the spread no longer fits.
+   */
+  const spreadNote = computed(() => {
+    const stale = staleSpreadBudgets.value
+    if (stale.length === 0) return null
+    const names = stale.map((b) => b.name).join(' and ')
+    return stale.length === 1
       ? `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on ${names}'s page.`
       : `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on each of their pages.`
   })

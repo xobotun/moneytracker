@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { ShortId } from '@/db/shortId'
 import { defineStore } from 'pinia'
 import { getBalanceCorrectionsRepository, getTransactionsRepository } from '@/db/init'
 import type {
@@ -71,6 +72,11 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** The names of the budgets the purchase `id` is spread in (none for most): the dialog's note on an amount change. */
   function spreadBudgetNames(id: UUID): Promise<string[]> {
     return getTransactionsRepository().spreadBudgetNames(id)
+  }
+
+  /** The budgets the purchase `id` is spread in, by id and name: the dialog's note on a change that makes the spread stale. */
+  function spreadBudgetsOf(id: UUID): Promise<{ id: ShortId; name: string }[]> {
+    return getTransactionsRepository().spreadBudgetsOf(id)
   }
 
   /**
@@ -175,6 +181,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     wroteMany,
     find,
     spreadBudgetNames,
+    spreadBudgetsOf,
     create,
     update,
     remove,

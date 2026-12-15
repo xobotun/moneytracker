@@ -1090,14 +1090,19 @@ export class TransactionsRepository {
    * dialog's note about an amount change. Empty for a purchase that was never spread.
    */
   async spreadBudgetNames(id: UUID): Promise<string[]> {
-    const rows = await this.db.exec<{ name: string }>(
-      `SELECT DISTINCT b.name AS name
+    return (await this.spreadBudgetsOf(id)).map((b) => b.name)
+  }
+
+  /** The budgets the purchase `id` has a live spread in, by id and name, by name (PILE-08.9, PILE-08.11). */
+  async spreadBudgetsOf(id: UUID): Promise<{ id: ShortId; name: string }[]> {
+    const rows = await this.db.exec<{ id: string; name: string }>(
+      `SELECT DISTINCT b.id AS id, b.name AS name
        FROM budget_moves m JOIN budgets b ON b.id = m.budget_id__to
        WHERE m.spread_of = ? AND m.deleted_at_utc IS NULL AND b.deleted_at_utc IS NULL
-       ORDER BY b.name`,
+       ORDER BY b.name, b.id`,
       [id],
     )
-    return rows.map((r) => r.name)
+    return rows.map((r) => ({ id: r.id as ShortId, name: r.name }))
   }
 
   async softDelete(id: UUID): Promise<void> {

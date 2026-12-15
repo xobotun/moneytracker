@@ -1190,6 +1190,28 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
+   * Whether a purchase `before` spread in the budget `id` still fits the spread's moves as
+   * `after` (PILE-08.11): the budget still counts it, and the period holding its counting day
+   * is the one it was in. True while the budgets are not read: there is nothing to compare with.
+   */
+  function spreadStillFits(id: ShortId, before: Transaction, after: Transaction): boolean {
+    if (!loaded.value) return true
+    const s = snapshotNow()
+    if (!engine.countsFor(s, after).counted.includes(id)) return false
+    const dayOf = (t: Transaction): string | null => {
+      const settings = versionAt(settingsInEffect(id), countingDate(t, 'accounted'))?.value
+      return settings ? countingDate(t, settings.options.date) : null
+    }
+    const dayBefore = dayOf(before)
+    const dayAfter = dayOf(after)
+    if (dayBefore === null || dayAfter === null) return dayBefore === dayAfter
+    if (dayBefore === dayAfter) return true
+    const was = enginePeriodsOf(s, id, dayBefore, dayBefore)[0]?.start
+    const is = enginePeriodsOf(s, id, dayAfter, dayAfter)[0]?.start
+    return was === is
+  }
+
+  /**
    * The named period's own range holding `day`: never cut at a budget's
    * start or moved by one budget's manual start. What a change to the
    * period's definition counts from (`changePeriod`).
@@ -2761,6 +2783,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     settingsAt,
     versionsOf,
     periodsOf,
+    spreadStillFits,
     namedPeriodAt,
     periodIfUnarchived,
     versionsAsListed,

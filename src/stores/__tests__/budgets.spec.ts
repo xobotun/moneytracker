@@ -16,7 +16,7 @@ import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import { newShortId, type ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
-import type { BudgetCountValues } from '@/db/types'
+import type { BudgetCountValues, Transaction } from '@/db/types'
 import { primeIcon } from '@/icons/sets'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import { setBudgetRepositories } from '@/budgets/init'
@@ -741,6 +741,74 @@ describe('useBudgetsStore', () => {
       expect(store.moves[0]!.amount).toEqual(EUR(250))
       const all = await db.exec('SELECT id FROM budget_moves')
       expect(all).toHaveLength(3)
+    })
+  })
+
+  describe('a spread purchase changed in its day or budget (PILE-08.11)', () => {
+    async function spreadSofa() {
+      const sofaBudget = (
+        await store.createBudget(
+          { name: 'Furniture', ...NAME },
+          food700({ rule: tagRule(furniture), limit: EUR(200) }),
+          '2026-10-01',
+        )
+      ).id
+      const sofa = await useTransactionsStore().create({
+        ...expense(EUR(500), furniture, '2026-11-10'),
+        description__user: 'sofa',
+      })
+      await vi.waitFor(() => expect(store.view(sofaBudget)?.shown?.spent.value).toBe(500))
+      await store.spread(sofaBudget, sofa, [200, 150, 150])
+      return { sofaBudget, sofa }
+    }
+    const onDay = (t: Transaction, day: string): Transaction => ({
+      ...t,
+      transaction_at: localMoment(`${day}T09:00:00.000+01:00`, 'Europe/Berlin'),
+    })
+
+    it('PILE-08.11 a day in another period of the budget no longer fits the spread', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      expect(store.spreadStillFits(sofaBudget, sofa, onDay(sofa, '2026-12-03'))).toBe(false)
+    })
+
+    it('PILE-08.11 a day in the same period still fits the spread', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      expect(store.spreadStillFits(sofaBudget, sofa, onDay(sofa, '2026-11-25'))).toBe(true)
+    })
+
+    it('PILE-08.11 a purchase the budget no longer counts no longer fits the spread', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      const other = (await tagsRepo.create({ kind: 'category', name: 'Garden' })).id
+      const moved: Transaction = {
+        ...sofa,
+        categories: [{ category_id: other, amount__from: EUR(500), amount__to: EUR(500) }],
+      }
+      expect(store.spreadStillFits(sofaBudget, sofa, moved)).toBe(false)
+    })
+
+    it('PILE-08.11 an unchanged purchase fits its spread, and the moves stay as they were', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      expect(store.spreadStillFits(sofaBudget, sofa, { ...sofa })).toBe(true)
+      const before = store.spreadMovesOf(sofaBudget, sofa.id).map((m) => m.id)
+      // Declining the note: saving the new day writes no move.
+      await useTransactionsStore().update(sofa.id, {
+        transaction_at: localMoment('2026-12-03T09:00:00.000+01:00', 'Europe/Berlin'),
+      })
+      expect(store.spreadMovesOf(sofaBudget, sofa.id).map((m) => m.id)).toEqual(before)
+    })
+
+    it('PILE-08.11 Redo the spread after a day change replaces the moves for the new day', async () => {
+      const { sofaBudget, sofa } = await spreadSofa()
+      await useTransactionsStore().update(sofa.id, {
+        transaction_at: localMoment('2026-12-03T09:00:00.000+01:00', 'Europe/Berlin'),
+      })
+      const moved = (await useTransactionsStore().find(sofa.id))!
+      const old = store.spreadMovesOf(sofaBudget, sofa.id).map((m) => m.id)
+      await store.spread(sofaBudget, moved, [200, 150, 150], true)
+      const now = store.spreadMovesOf(sofaBudget, sofa.id)
+      expect(now).toHaveLength(2)
+      expect(now.map((m) => m.id)).not.toEqual(expect.arrayContaining(old))
+      expect(now.map((m) => m.to_date)).toEqual(['2026-12-03', '2026-12-03'])
     })
   })
 
