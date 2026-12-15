@@ -1,7 +1,8 @@
 import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { Account, ImportRule } from '../db/types'
-import { isLineByLine, type PartShape } from './parts'
+import { identitiesDiffer, type FileIdentity } from './identity'
+import { isLineByLine, ruleKeyOf, type PartShape } from './parts'
 import type { AccountHints, ParsedLine, PartKey, PartView, RankedAccount } from './types'
 
 /** What each piece of evidence adds to an account's score (design §11.2). */
@@ -45,12 +46,48 @@ export interface RankInput {
   continues: ShortId[]
   rules: readonly ImportRule[]
   accounts: readonly Account[]
+  /** Whose statement the file is (`fileIdentities`); null or absent when it does not say. */
+  identity?: FileIdentity | null
 }
 
-function partRules(rules: readonly ImportRule[], key: PartKey): ImportRule[] {
-  return rules.filter(
-    (r) => r.deleted_at_utc === null && r.pattern.type === 'part' && r.pattern.part === key,
+/** The identity a part rule was answered for; null when it keeps none. */
+function identityOfRule(rule: ImportRule): FileIdentity | null {
+  return rule.pattern.type === 'part' ? (rule.pattern.identity ?? null) : null
+}
+
+/**
+ * The live part rules of a part's question and what they may do for a file whose statement is
+ * `identity` (MTKR-324). A part's question is its `ruleKeyOf`: a Revolut CSV's and account PDF's
+ * same part are one, and a rule kept under either source's own key before counts for both.
+ * - `answering`, the rules that may answer the part without asking: for a file that says whose it
+ *   is, those kept for an identity that does not differ from it (a rule that keeps none, answered
+ *   before identities were kept or for a CSV alone, never does); for a file that does not say (a
+ *   CSV with no PDF of it in the review), every one while the rules keep no two identities that
+ *   differ, none once they do (two people's statements have the same parts).
+ * - `ranking`, the rules that add their account's score: all but those kept for an identity
+ *   that differs. Another holder's or another IBAN's statement is never helped by them.
+ */
+export function partRulesFor(
+  rules: readonly ImportRule[],
+  key: PartKey,
+  identity: FileIdentity | null = null,
+): { answering: ImportRule[]; ranking: ImportRule[] } {
+  const question = ruleKeyOf(key)
+  const all = rules.filter(
+    (r) =>
+      r.deleted_at_utc === null &&
+      r.pattern.type === 'part' &&
+      ruleKeyOf(r.pattern.part) === question,
   )
+  const ranking = all.filter((r) => !identitiesDiffer(identityOfRule(r), identity))
+  if (identity !== null) {
+    return { answering: ranking.filter((r) => identityOfRule(r) !== null), ranking }
+  }
+  // Two statements: two identities that differ (one with an IBAN and one naming only its holder,
+  // a savings statement's, are one statement).
+  const kept = all.flatMap((r) => identityOfRule(r) ?? [])
+  const two = kept.some((a, i) => kept.slice(i + 1).some((b) => identitiesDiffer(a, b)))
+  return { answering: two ? [] : all, ranking }
 }
 
 const compact = (s: string) => s.replace(/\s+/g, '').toUpperCase()
@@ -64,7 +101,7 @@ const lower = (s: string) => s.trim().toLowerCase()
  * A scored list; nothing is learned. Equal scores keep the order of `accounts`.
  */
 export function rankAccounts(input: RankInput): ScoredAccount[] {
-  const { hints, part, recorded, continues, rules, accounts } = input
+  const { hints, part, recorded, continues, rules, accounts, identity = null } = input
   const identifiers = [hints.iban, hints.card].filter((x): x is string => !!x).map(compact)
   const live = rules.filter((r) => r.deleted_at_utc === null)
   const identifierAccounts = new Set(
@@ -77,7 +114,9 @@ export function rankAccounts(input: RankInput): ScoredAccount[] {
     ),
   )
   const ruleAccounts = new Set(
-    partRules(rules, part.key).flatMap((r) => (r.outcome.account_id ? [r.outcome.account_id] : [])),
+    partRulesFor(rules, part.key, identity).ranking.flatMap((r) =>
+      r.outcome.account_id ? [r.outcome.account_id] : [],
+    ),
   )
   const fileName = lower(hints.file_name)
 
@@ -112,17 +151,23 @@ export function rankAccounts(input: RankInput): ScoredAccount[] {
 
 /**
  * The answer the ranking gives a part without asking, and where it comes from:
- * an ignore rule naming the part; the top account when it has recorded lines, an
+ * an ignore rule naming the part (none at all when another rule of it names an
+ * account: the part is asked); the top account when it has recorded lines, an
  * identifier or a continuing balance among its reasons and leads the next by at
- * least 20; or the one account that exactly one part rule names. Else none.
+ * least 20; or the one account that the part rules name. Else none. Only the
+ * rules that may answer a file of `identity` count (`partRulesFor`).
  */
 export function answerFromRanking(
   ranked: readonly (RankedAccount & { evidence?: readonly AccountEvidence[] })[],
   rules: readonly ImportRule[],
   key: PartKey,
+  identity: FileIdentity | null = null,
 ): Pick<PartView, 'answer' | 'answer_source'> {
-  const named = partRules(rules, key)
+  const named = partRulesFor(rules, key, identity).answering
   if (named.some((r) => r.outcome.ignore === true)) {
+    // An ignore rule and an account's for one question disagree (two answers for one statement,
+    // or the CSV's and the PDF's kept apart before): the part is asked.
+    if (named.some((r) => r.outcome.account_id)) return { answer: null, answer_source: null }
     return { answer: { ignore: true }, answer_source: 'rule' }
   }
   const [top, next] = ranked
@@ -154,11 +199,12 @@ export function answerPart(
   allParts: readonly PartShape[],
   ranked: readonly (RankedAccount & { evidence?: readonly AccountEvidence[] })[],
   rules: readonly ImportRule[],
+  identity: FileIdentity | null = null,
 ): Pick<PartView, 'answer' | 'answer_source'> {
   if (isLineByLine(part, allParts)) {
     return { answer: { line_by_line: true }, answer_source: null }
   }
-  return answerFromRanking(ranked, rules, part.key)
+  return answerFromRanking(ranked, rules, part.key, identity)
 }
 
 /**

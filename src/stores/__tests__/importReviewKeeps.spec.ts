@@ -12,6 +12,7 @@ import {
 import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { ruleKeyOf } from '@/import/parts'
 import type { Decision, ReviewLine } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
 
@@ -169,7 +170,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
 
   /** The live part rule that answers `part`. */
   const partRule = (part: string) =>
-    h.store.rules.find((r) => r.pattern.type === 'part' && r.pattern.part === part)!
+    h.store.rules.find((r) => r.pattern.type === 'part' && r.pattern.part === ruleKeyOf(part))!
 
   it('after a failed Import, a part whose rule is removed is asked again', async () => {
     await december()
@@ -214,13 +215,22 @@ describe('a partial Import keeps the answers a file part was given', () => {
       [d.pocketOut, d.pocketIn, d.revPayment].sort(),
     )
     expect(answersShown()).toEqual(byRules())
-    // A rule stated now reaches the parts still in review: Rainy day's lines are left out.
+    // A rule stated now reaches the parts still in review. Beside the rule naming Rainy day, an
+    // ignore rule for its part disagrees: the part is asked, and its kept answer stands (MTKR-324).
+    const old = partRule(RAINY_PART)
     await h.store.saveRule({
       source: 'revolut-csv',
       account_id: null,
       pattern: { type: 'part', part: RAINY_PART },
       outcome: { ignore: true },
     })
+    expect(answersShown()).toEqual([
+      byRules()[0],
+      [RAINY_PART, { account_id: h.ids.rainy }, 'kept'],
+      byRules()[2],
+    ])
+    // Changed in the rules list (the new rule saved, the old one gone): Rainy day's lines are left out.
+    await h.store.removeRule(old.id)
     expect(answersShown()).toEqual([
       byRules()[0],
       [RAINY_PART, { ignore: true }, 'rule'],

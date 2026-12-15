@@ -305,13 +305,16 @@ describe('useImportStore', () => {
     })
     const line = lineOf(refOf(file, 0))
     expect(line).toMatchObject({ group: 'new', ticked: true, account_id: REVOLUT })
-    // The answer is staged as a part rule, saved with the next Import.
+    // The answer is staged as a part rule, saved with the next Import: kept for the Revolut
+    // family, so it answers the part in a CSV or a PDF; a CSV alone says not whose it is.
     expect(await w.staging.value<ImportRuleInput[]>('rules')).toEqual([
       {
-        source: 'revolut-csv',
+        source: null,
         account_id: null,
-        pattern: { type: 'part', part: CURRENT },
+        pattern: { type: 'part', part: 'revolut|Current|EUR|' },
         outcome: { account_id: REVOLUT },
+        // The file part it answers, kept in staging only.
+        from: [`${file.id}\n${CURRENT}`],
       },
     ])
   })
@@ -676,7 +679,7 @@ describe('useImportStore', () => {
     // The part rule went in with the Import.
     expect((await w.rules.list()).map((r) => r.pattern)).toContainEqual({
       type: 'part',
-      part: CURRENT,
+      part: 'revolut|Current|EUR|',
     })
     store.dismissResult()
     expect(store.phase).toBe('review')
