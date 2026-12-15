@@ -44,6 +44,13 @@ export interface AccountHints {
   file_name: string
   pockets: string[]
   first_balance: MoneyAmount | null
+  /**
+   * Who the statement is of, each holder's name as the header writes it (MTKR-324): the account
+   * PDF's holders (a joint account's every one), a savings statement's one holder. Absent: the
+   * file names none (a CSV), or it was staged before the readers read it. Kept on the device only
+   * (staging); a rule keeps them hashed (`FileIdentity`).
+   */
+  holders?: string[]
 }
 
 /** What only a PDF line has (§7.2). */

@@ -19,6 +19,7 @@ import type { JourneyDates } from '../db/repositories/TagDetailsRepository'
 import { answerPart, openingBalance, rankAccounts } from './accounts'
 import { bridgeInReview, bridgesOf, compareText } from './bridges'
 import { readerOf } from './detect'
+import { fileIdentities, type FileIdentities } from './identity'
 import {
   assignOccurrences,
   lineAt,
@@ -253,6 +254,7 @@ export function fileParts(
   rules: readonly ImportRule[],
 ): Map<string, FileParts> {
   const out = new Map<string, FileParts>()
+  const { identity } = identitiesOf(s)
   for (const file of s.files) {
     const lines = staged.filter((x) => x.file.id === file.id).map((x) => x.line)
     const shapes = partsOf(file.id, lines)
@@ -302,11 +304,12 @@ export function fileParts(
         continues,
         rules,
         accounts: s.accounts,
+        identity: identity.get(file.id) ?? null,
       })
       const given = file.answers[part.key]
       const own: Pick<PartView, 'answer' | 'answer_source'> = given
         ? { answer: given, answer_source: 'asked' }
-        : answerPart(part, shapes, ranked, rules)
+        : answerPart(part, shapes, ranked, rules, identity.get(file.id) ?? null)
       const kept = kept_answers[part.key]
       const answered: Pick<PartView, 'answer' | 'answer_source'> =
         own.answer === null && kept !== undefined
@@ -478,13 +481,16 @@ export interface ReviewKeys {
 
 /**
  * A line with what the lines of other sources that are the same bank line add: a CSV line takes
- * a PDF line's extras (`pdf`: the purchase side, the acceptor, the IBAN, the fee), and the raw
- * fields of each, under its source's name, beside its own (design §7.2).
+ * an account PDF line's extras (`pdf`: the purchase side, the acceptor, the IBAN, the fee), and the
+ * raw fields of each, under its source's name, beside its own (design §7.2). A savings statement's
+ * line gives no extras: it has only where it sits on its page (MTKR-321), and taking that would
+ * keep out the account PDF's purchase side, fee and card, whichever line came first.
  */
 export function mergedLine(line: ParsedLine, lessers: readonly ParsedLine[]): ParsedLine {
   let out = line
   for (const lesser of lessers) {
-    if (lesser.pdf && out.pdf === null) out = { ...out, pdf: lesser.pdf }
+    if (lesser.source === 'revolut-pdf' && lesser.pdf && out.pdf === null)
+      out = { ...out, pdf: lesser.pdf }
     const prefix = lesser.source === 'revolut-pdf' ? 'PDF' : 'Savings statement'
     const raw = { ...out.raw }
     for (const [key, value] of Object.entries(lesser.raw)) raw[`${prefix} ${key}`] = value
@@ -593,6 +599,14 @@ function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {
   const x = BigInt(a.value) * 10n ** BigInt(scale - a.scale)
   const y = BigInt(b.value) * 10n ** BigInt(scale - b.scale)
   return x < y ? -1 : x > y ? 1 : 0
+}
+
+/**
+ * Whose statement each file is and which files show one account's lines (`fileIdentities`, MTKR-324),
+ * over the staged lines of the files in review.
+ */
+export function identitiesOf(s: ReviewSnapshot): FileIdentities {
+  return fileIdentities(s.files, s.lines)
 }
 
 /** The view of each file's parts and answers, for the account question (`StagedFileView.parts`). */

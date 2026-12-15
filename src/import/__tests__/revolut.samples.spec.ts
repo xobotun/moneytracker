@@ -8,6 +8,7 @@ import { aligned, compareDecimals, decimalOf, minus, type Decimal } from '../dec
 import { readStatement, type ReadResult } from '../detect'
 import { bridgeInReview, dayOf } from '../bridges'
 import { assignOccurrences, isSyntheticTime, lineAt, lineKeyOf, lookUp } from '../keys'
+import { fileIdentities, identitiesDiffer } from '../identity'
 import { pairTransfers, type PairLine } from '../pairs'
 import type { PdfjsLike } from '../pdfText'
 import { DEFAULT_TOLERANCES, tolerancesFor } from '../tolerances'
@@ -507,6 +508,68 @@ describe.skipIf(!present)('the real statements', () => {
       expect(unknown).toBe(0)
       expect(notOpposite).toBe(0)
       expect(reused).toBe(0)
+    })
+  })
+
+  // MTKR-324: whose statement each file is, and which files the account question asks about
+  // together. Counts and booleans only: no name, IBAN or hash is printed.
+  describe('whose statement', () => {
+    const groupOf = (s: Sample) => groups.findIndex((g) => g.samples.includes(s))
+    const read = () => {
+      const all = samples.filter((s) => s.read.format !== 'unknown')
+      return {
+        all,
+        ...fileIdentities(
+          all.map((s) => ({ id: s.file_id, format: s.read.format, hints: s.read.hints })),
+          all.flatMap((s) => s.read.lines.map((line) => ({ file_id: s.file_id, line }))),
+        ),
+      }
+    }
+
+    it('every account PDF and savings statement names its holders; no CSV does', () => {
+      const missing = samples.filter(
+        (s) => s.kind !== 'csv' && (s.read.hints.holders ?? []).length === 0,
+      ).length
+      const csvWithHolders = samples.filter(
+        (s) => s.kind === 'csv' && s.read.hints.holders !== undefined,
+      ).length
+      expect(missing).toBe(0)
+      expect(csvWithHolders).toBe(0)
+    })
+
+    it("a savings statement's holder is among the holders of its account's PDFs", () => {
+      const { identity } = read()
+      let outside = 0
+      for (const s of samples.filter((x) => x.kind === 'savings')) {
+        const own = identity.get(s.file_id) ?? null
+        const pdfs = groups[groupOf(s)]?.samples.filter((x) => x.kind === 'pdf') ?? []
+        if (pdfs.some((p) => identitiesDiffer(own, identity.get(p.file_id) ?? null))) outside += 1
+      }
+      expect(outside).toBe(0)
+    })
+
+    it("files are tied only within one account's group, and each PDF to a CSV of its group", () => {
+      const { all, tied, identity } = read()
+      let across = 0
+      let differ = 0
+      for (const s of all)
+        for (const t of tied.get(s.file_id) ?? []) {
+          const other = all.find((x) => x.file_id === t)!
+          if (groupOf(other) !== groupOf(s)) across += 1
+          if (identitiesDiffer(identity.get(s.file_id) ?? null, identity.get(t) ?? null))
+            differ += 1
+        }
+      const pdfsUntied = all.filter(
+        (s) =>
+          s.kind === 'pdf' &&
+          groups[groupOf(s)]!.samples.some((x) => x.kind === 'csv') &&
+          !(tied.get(s.file_id) ?? []).some(
+            (t) => all.find((x) => x.file_id === t)!.kind === 'csv',
+          ),
+      ).length
+      expect(across).toBe(0)
+      expect(differ).toBe(0)
+      expect(pdfsUntied).toBe(0)
     })
   })
 })

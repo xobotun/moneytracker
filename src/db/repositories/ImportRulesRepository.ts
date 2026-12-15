@@ -1,5 +1,10 @@
 import type { Database, SqlExecutor } from '../Database'
-import type { ImportRule, ImportRuleOutcome, ImportRulePattern } from '../types'
+import type {
+  ImportRule,
+  ImportRuleIdentity,
+  ImportRuleOutcome,
+  ImportRulePattern,
+} from '../types'
 import {
   instantFromColumn,
   instantFromNullableColumn,
@@ -31,25 +36,29 @@ type ImportRuleRow = {
 export type ImportRuleInput = Pick<ImportRule, 'source' | 'account_id' | 'pattern' | 'outcome'>
 
 /** `value` as JSON with every object's keys sorted: the same value is always the same text. */
-function canonicalJson(value: ImportRulePattern | ImportRuleOutcome): string {
-  return jsonObjectToCanonicalNullableColumn(value as Record<string, unknown>)!
+function canonicalJson(value: ImportRulePattern | ImportRuleOutcome | ImportRuleIdentity): string {
+  return jsonObjectToCanonicalNullableColumn(value as unknown as Record<string, unknown>)!
 }
 
 /**
  * The rule's id: one per question. A part of a file keeps one rule per
  * answer (several accounts may claim one part: a personal and a joint
- * account can both have a `Current`, design §6.2); any other rule is one per
- * source, account and pattern, so stating it again replaces its outcome.
+ * account can both have a `Current`, design §6.2) and per statement it was
+ * answered for (`identity`, MTKR-324: two people's statements have the same
+ * parts; a rule with none keeps the id it had before); any other rule is one
+ * per source, account and pattern, so stating it again replaces its outcome.
  */
 export function ruleId(rule: ImportRuleInput): UUID {
   const source = rule.source ?? ''
   if (rule.pattern.type === 'part') {
+    const identity = rule.pattern.identity
     return nameBasedId(
       'import_rule',
       source,
       'part',
       rule.pattern.part,
       rule.outcome.account_id ?? 'ignore',
+      ...(identity === undefined ? [] : [canonicalJson(identity)]),
     )
   }
   return nameBasedId('import_rule', source, rule.account_id ?? '', canonicalJson(rule.pattern))

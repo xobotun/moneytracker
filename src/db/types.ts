@@ -392,9 +392,21 @@ export interface ImportLine {
   deleted_at_utc: Date | null
 }
 
+/**
+ * Whose statement a part rule was answered for (MTKR-324): the statement's IBAN and its holders'
+ * names, each hashed (`ibanKey`, `holderKey` in src/import/identity.ts), holders sorted; null or
+ * empty where the file did not say. No name or IBAN is kept, only their hashes.
+ */
+export interface ImportRuleIdentity {
+  iban: string | null
+  holders: string[]
+}
+
 /** What a rule matches (§6.2). */
 export type ImportRulePattern =
-  | { type: 'part'; part: string } // a part of a file (`PartKey`) → an account, or ignore
+  // A part of a file (`PartKey`; for Revolut's CSV and account PDF the family's key, `revolut|…`,
+  // `ruleKeyOf`) → an account, or ignore; with `identity`, only for the statement it names.
+  | { type: 'part'; part: string; identity?: ImportRuleIdentity }
   | { type: 'text'; text: string; prefix: boolean; kind: string | null; sign: 1 | -1 | null }
   | { type: 'identifier'; identifier: string } // a masked card (`****1234`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
   | { type: 'cash'; currency: string }

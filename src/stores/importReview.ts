@@ -64,7 +64,9 @@ import {
   type ReviewHolds,
   type ReviewSnapshot,
 } from '@/import/review'
-import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
+import { identitiesOf, resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
+import { mergeIdentities, sameIdentity, type FileIdentity } from '@/import/identity'
+import { ruleKeyOf } from '@/import/parts'
 import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
@@ -175,6 +177,15 @@ export interface StagedFileView extends StagedFile {
    * reload only the file's note ("Not readable") is left.
    */
   error: string | null
+  /** Whose statement it is (`fileIdentities`, MTKR-324): a CSV's is its account PDF's; null when unknown. */
+  identity: FileIdentity | null
+  /** The files of the review that show the same account's lines (`fileIdentities`), in file order. */
+  tied: UUID[]
+  /**
+   * Its holders' names as the statement writes them, joined by " & " (a CSV: its account PDF's),
+   * for telling two people's files apart on screen (`fileLabels`); null when unknown.
+   */
+  holder: string | null
 }
 
 /**
@@ -1002,6 +1013,23 @@ export const useImportStore = defineStore('import', () => {
   /** Each file in review as the file list shows it. */
   function fileViews(s: ReviewSnapshot): StagedFileView[] {
     const parts = partViews(s, s.rules)
+    const { identity, tied } = identitiesOf(s)
+    const holdersOf = (f: StagedFile): string[] => f.hints.holders ?? []
+    const holderOf = (f: StagedFile): string | null => {
+      const own = holdersOf(f)
+      if (own.length > 0) return own.join(' & ')
+      if (f.format !== 'revolut-csv') return null
+      // A CSV names no one: its account PDF's holders, when its PDFs agree.
+      const named = [
+        ...new Set(
+          (tied.get(f.id) ?? [])
+            .map((id) => s.files.find((x) => x.id === id))
+            .filter((x) => x?.format === 'revolut-pdf' && holdersOf(x).length > 0)
+            .map((x) => holdersOf(x!).join(' & ')),
+        ),
+      ]
+      return named.length === 1 ? named[0]! : null
+    }
     const formatOf = new Map(s.files.map((f) => [f.id as string, f.format]))
     const savingsLines = s.lines.filter((l) => formatOf.get(l.file_id) === 'revolut-savings-pdf')
     const linesOf = new Map<string, StagedLine[]>()
@@ -1029,6 +1057,9 @@ export const useImportStore = defineStore('import', () => {
           ? missingPocketStatements(s.files, [...own, ...savingsLines])
           : [],
         error: readErrors.get(f.id) ?? null,
+        identity: identity.get(f.id) ?? null,
+        tied: tied.get(f.id) ?? [],
+        holder: holderOf(f),
       }
     })
   }
@@ -2070,30 +2101,50 @@ export const useImportStore = defineStore('import', () => {
    * Answers the account question for many parts at once ("Review <n> lines"), each staged as its
    * part rule saved with the Import: every file's answers and the rules in one staging
    * transaction, then one build of the review (STMT-03.14).
+   *
+   * A group's parts are one account's (the question folds the same part of files the review ties
+   * together, MTKR-324): its rules are kept for the statement they are (`mergeIdentities` of the
+   * files' identities), one per question (`ruleKeyOf`: a Revolut CSV's and PDF's part is one).
+   * A rule staged before for the same question and statement is replaced; one for another
+   * statement, another holder's, stays.
    */
   function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
       const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
-      const answered = new Set<PartKey>()
       const rules: ImportRuleInput[] = []
+      const fileOf = (fileId: UUID) => {
+        const file = files.value.find((f) => f.id === fileId)
+        if (file === undefined) throw new Error('This file is not in the review.')
+        return file
+      }
       for (const { parts, answer } of groups) {
+        const identity = mergeIdentities(parts.map((p) => fileOf(p.fileId).identity))
         for (const { fileId, part } of parts) {
-          const file = files.value.find((f) => f.id === fileId)
-          if (file === undefined) throw new Error('This file is not in the review.')
+          const file = fileOf(fileId)
           answersOf.set(fileId, { ...(answersOf.get(fileId) ?? file.answers), [part]: answer })
-          answered.add(part)
           if (!('account_id' in answer) && !('ignore' in answer)) continue
+          const key = ruleKeyOf(part)
+          const source = key.slice(0, key.indexOf('|'))
           const rule: ImportRuleInput = {
-            source: part.slice(0, part.indexOf('|')) || null,
+            // A family's rule (`revolut|…`) is for any of its sources.
+            source: (STATEMENT_SOURCES as readonly string[]).includes(source) ? source : null,
             account_id: null,
-            pattern: { type: 'part', part },
+            pattern: { type: 'part', part: key, ...(identity === null ? {} : { identity }) },
             outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
           }
           if (!rules.some((r) => ruleId(r) === ruleId(rule))) rules.push(rule)
         }
       }
-      const others = (x: ImportRuleInput) =>
-        !(x.pattern.type === 'part' && answered.has(x.pattern.part))
+      const others = (x: ImportRuleInput) => {
+        const old = x.pattern
+        if (old.type !== 'part') return true
+        return !rules.some(
+          (r) =>
+            r.pattern.type === 'part' &&
+            ruleKeyOf(old.part) === r.pattern.part &&
+            sameIdentity(old.identity ?? null, r.pattern.identity ?? null),
+        )
+      }
       // The files' answers and their rules in one transaction: a reload never finds one without the other.
       const repo = staging()
       await repo.transaction(async (tx) => {

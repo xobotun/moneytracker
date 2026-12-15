@@ -471,14 +471,57 @@ describe('revolutPdf', () => {
       file_name: 'my.pdf',
       pockets: [],
       first_balance: eur(45678),
+      holders: ['A Person'],
     })
     expect(r.balance_models).toBe(REVOLUT_BALANCE_MODELS)
     expect(revolutPdf.balance_models).toBe(REVOLUT_BALANCE_MODELS)
     expect(readRevolutPdfHeader(runs)).toEqual({
       iban: 'DE00123456789012345678',
       account_name: 'A Person',
+      holders: ['A Person'],
       currency: 'EUR',
     })
+  })
+
+  it("STMT-05.12 reads the holder from the name line above the IBAN, a joint account's every holder from its Account name", async () => {
+    // The real layout: the name opens the address block on the left, the IBAN block on the right.
+    const block = (...names: string[]): TextRun[] => [
+      ...names.map((name, i) => run(1, name, 40 + i * 92, 752, 12)),
+      run(1, 'Example Street 12', 40, 742, 8),
+      run(1, 'IBAN', 353, 742, 8),
+      run(1, 'DE00 1234 5678 9012 3456 78', 376, 742, 8),
+    ]
+    const holders = (extra: TextRun[]) =>
+      readRevolutPdfHeader(revolutPage(1, [lidl], { heading: ACCOUNT, extra })).holders
+    expect(holders(block('Anna Example'))).toEqual(['Anna Example'])
+    // A joint account: two names side by side, and its Account name lists both.
+    expect(holders(block('Anna Example', 'BEN SAMPLE'))).toEqual(['Anna Example', 'BEN SAMPLE'])
+    expect(
+      holders([
+        ...block('Anna Example', 'BEN SAMPLE'),
+        run(1, 'Account name BEN SAMPLE & Anna Example', 353, 756, 8),
+      ]),
+    ).toEqual(['BEN SAMPLE', 'Anna Example'])
+    // The file's hints carry them; a CSV's never do.
+    const r = await read(revolutPage(1, [lidl], { heading: ACCOUNT, extra: block('Anna Example') }))
+    expect(r.hints.holders).toEqual(['Anna Example'])
+  })
+
+  it('STMT-05.12 reads no holder rather than a wrong one', async () => {
+    const holders = (extra: TextRun[]) =>
+      readRevolutPdfHeader(revolutPage(1, [lidl], { heading: ACCOUNT, extra })).holders
+    // No IBAN label: no name line to stand on ("EUR Statement" and "Generated on" are furniture).
+    expect(holders([run(1, 'Anna Example', 40, 752, 12)])).toEqual([])
+    // The first line on the left above the IBAN is no name (a number in it): none, not the next line.
+    expect(
+      holders([
+        run(1, 'Flat 12', 40, 752, 12),
+        run(1, 'Anna Example', 40, 746, 8),
+        run(1, 'IBAN', 353, 742, 8),
+        run(1, 'DE00 1234 5678 9012 3456 78', 376, 742, 8),
+      ]),
+    ).toEqual([])
+    expect((await read(revolutPage(1, [lidl], { heading: ACCOUNT }))).hints.holders).toBeUndefined()
   })
 
   it('skips page furniture and the repeated header', async () => {

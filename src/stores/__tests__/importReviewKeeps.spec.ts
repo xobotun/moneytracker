@@ -12,6 +12,7 @@ import {
 import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { ruleKeyOf } from '@/import/parts'
 import type { Decision, ReviewLine } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
 
@@ -169,7 +170,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
 
   /** The live part rule that answers `part`. */
   const partRule = (part: string) =>
-    h.store.rules.find((r) => r.pattern.type === 'part' && r.pattern.part === part)!
+    h.store.rules.find((r) => r.pattern.type === 'part' && r.pattern.part === ruleKeyOf(part))!
 
   it('after a failed Import, a part whose rule is removed is asked again', async () => {
     await december()

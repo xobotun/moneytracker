@@ -86,6 +86,32 @@ describe('ImportRulesRepository', () => {
     )
   })
 
+  it('STMT-03.16 a part rule per statement: its identity is in its id and its pattern, a rule with none keeps its id', async () => {
+    const family = (identity?: { iban: string | null; holders: string[] }): ImportRuleInput => ({
+      source: null,
+      account_id: null,
+      pattern: {
+        type: 'part',
+        part: 'revolut|Current|EUR|',
+        ...(identity === undefined ? {} : { identity }),
+      },
+      outcome: { account_id: PERSONAL },
+    })
+    const anna = { iban: 'hash-of-an-iban', holders: ['hash-of-a-name'] }
+    const bea = { iban: 'hash-of-another-iban', holders: ['hash-of-another-name'] }
+    expect(ruleId(family())).toBe(
+      nameBasedId('import_rule', '', 'part', 'revolut|Current|EUR|', PERSONAL),
+    )
+    expect(ruleId(family(anna))).not.toBe(ruleId(family()))
+    expect(ruleId(family(anna))).not.toBe(ruleId(family(bea)))
+    // Two statements answered with one account are two rules, each keeping its identity.
+    await save([family(anna), family(bea)])
+    expect((await repo.list()).map((r) => r.pattern)).toEqual(
+      expect.arrayContaining([family(anna).pattern, family(bea).pattern]),
+    )
+    expect(await repo.list()).toHaveLength(2)
+  })
+
   it('stating a text rule again replaces its outcome', async () => {
     await save([text(FOOD)])
     await save([text(GROCERIES)], LATER)

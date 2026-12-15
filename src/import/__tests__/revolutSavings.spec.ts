@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { compareRuns } from '../pdfText'
+import { mergedLine } from '../reviewSetup'
 import { revolutCsv } from '../revolutCsv'
+import { revolutPdf } from '../revolutPdf'
 import { revolutSavings } from '../revolutSavings'
 import type { TextRun } from '../types'
 import { ACCOUNT_COLUMNS, page, row, type Column, type FixtureRow } from './runFixtures'
@@ -66,7 +68,18 @@ describe('revolutSavings', () => {
       kind: 'transfer',
       state: 'completed',
       text: `Deposit to "${POCKET}"`,
-      pdf: null,
+      // Only where the row sits (STMT-05.13).
+      pdf: {
+        purchase: null,
+        rate: null,
+        to: null,
+        city: null,
+        card: null,
+        reference: null,
+        iban: null,
+        fee: null,
+        area: expect.any(Object),
+      },
     })
     expect(parsed.lines[1]).toMatchObject({
       kind: 'interest',
@@ -378,5 +391,109 @@ describe('revolutSavings', () => {
         ),
       ).rejects.toThrow(/row 1.*Money in and Money out/)
     })
+  })
+  it("STMT-05.12 reads the holder's name above the balance summary, the first line on the left", async () => {
+    const holder = (text: string, x = 40): TextRun => ({
+      page: 1,
+      x,
+      y: 745,
+      size: 9,
+      width: text.length * 4.5,
+      text,
+    })
+    const pageWith = (...extra: TextRun[]) =>
+      [
+        ...savingsPage(1, [
+          row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
+        ]),
+        ...extra,
+      ].sort(compareRuns)
+    expect((await read(pageWith(holder('Anna Example')))).hints.holders).toEqual(['Anna Example'])
+    // The furniture above it (the title, "Generated on" at the left in this layout) is passed over.
+    expect((await read(pageWith())).hints.holders).toBeUndefined()
+    // A line there that is no name (an address with a number) gives none, never a guess.
+    expect((await read(pageWith(holder('Example Street 12')))).hints.holders).toBeUndefined()
+    // A run on the right half (where the real statement says when it was made) is not the holder.
+    expect((await read(pageWith(holder('Anna Example', 420)))).hints.holders).toBeUndefined()
+  })
+
+  it('STMT-05.13 records where each row sits on its page, a wrapped row whole, a row split by a page on its first page', async () => {
+    const { lines } = await read(
+      savingsPage(1, [
+        row('Aug 10,\n2026', `Net interest paid to "${POCKET}" for Aug 10,\n2026`, {
+          in: '€0.09',
+          balance: '€500.09',
+          more: rate,
+        }),
+        row('Aug 11, 2026', `Withdrawal from "${POCKET}"`, { out: '€5.00', balance: '€495.09' }),
+      ]),
+      // A row's last words carried over to the top of the next page.
+      titled([
+        ...page(
+          2,
+          [row('Aug 12, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€500.09' })],
+          SAVINGS_COLUMNS,
+        ),
+        { page: 2, x: 110, y: 692, size: 9, width: 40, text: 'carried over' },
+      ]),
+    )
+    // The first row's two lines: 682 (size 9, so its top is 691) down to 670.
+    expect(lines[0]!.pdf!.area).toEqual({ page: 1, top: 691, bottom: 670 })
+    expect(lines[1]!.pdf!.area).toEqual({ page: 1, top: 661, bottom: 652 })
+    expect(lines[1]!.text).toBe(`Withdrawal from "${POCKET}" carried over`)
+    expect(lines[2]!.pdf!.area!.page).toBe(2)
+    // Nothing else of a PDF line: no purchase side, card, fee or IBAN.
+    expect(lines[0]!.pdf).toMatchObject({ purchase: null, card: null, fee: null, iban: null })
+  })
+
+  it("STMT-05.13 a savings line merged into a line never takes the place of the account PDF's purchase side, fee and card", async () => {
+    const [savingsLine] = (
+      await read(
+        savingsPage(1, [
+          row('Jan 5, 2026', `Withdrawal from "${POCKET}"`, { out: '€12.34', balance: '€0.00' }),
+        ]),
+      )
+    ).lines
+    const pdfPage = [
+      ...page(1, [
+        row('Jan 5, 2026', 'Lidl', {
+          out: '€12.34',
+          balance: '€456.78',
+          sub: ['To: Lidl Filiale, Berlin, DEU', 'Card: ******1234', 'Fee: €0.10'],
+        }),
+      ]),
+      { page: 1, x: 365, y: 760, size: 8, width: 64, text: 'Revolut Bank UAB' },
+      {
+        page: 1,
+        x: 40,
+        y: 725,
+        size: 12,
+        width: 360,
+        text: 'Account transactions from January 1, 2026 to January 31, 2026',
+      },
+    ].sort(compareRuns)
+    const [pdfLine] = (
+      await revolutPdf.read({ name: 'a.pdf', bytes: new ArrayBuffer(0) }, null, pdfPage)
+    ).lines
+    const [csvLine] = (
+      await revolutCsv.read(
+        { name: 'a.csv', bytes: new ArrayBuffer(0) },
+        [
+          'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance',
+          'Card Payment,Current,2026-01-04 18:41:07,2026-01-05 11:20:45,Lidl,-12.34,0.00,EUR,COMPLETED,456.78',
+        ].join('\n'),
+        null,
+      )
+    ).lines
+    for (const lessers of [
+      [savingsLine!, pdfLine!],
+      [pdfLine!, savingsLine!],
+    ]) {
+      const merged = mergedLine(csvLine!, lessers)
+      expect(merged.pdf).toBe(pdfLine!.pdf)
+      expect(merged.pdf).toMatchObject({ card: '******1234', to: 'Lidl Filiale' })
+    }
+    // With the savings line alone, the CSV line keeps no PDF extras, as before.
+    expect(mergedLine(csvLine!, [savingsLine!]).pdf).toBeNull()
   })
 })

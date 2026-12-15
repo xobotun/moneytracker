@@ -12,6 +12,7 @@ import {
   type RankInput,
 } from '../accounts'
 import type { AccountHints } from '../types'
+import { holderKey, ibanKey, type FileIdentity } from '../identity'
 import { isLineByLine, partsOf } from '../parts'
 import { eur, line } from './fixtures'
 
@@ -245,6 +246,94 @@ describe('answerPart', () => {
       answer: { ignore: true },
       answer_source: 'rule',
     })
+  })
+})
+
+// Whose statement a part's rule was answered for (MTKR-324). Every name and IBAN is made up.
+describe("the part rules of the Revolut family and of a statement's holder", () => {
+  const PDF_KEY = 'revolut-pdf|Current|EUR|'
+  const FAMILY = 'revolut|Current|EUR|'
+  const mine: FileIdentity = {
+    iban: ibanKey('DE00 1111 2222 3333 4444 55'),
+    holders: [holderKey('Anna Example')],
+  }
+  const hers: FileIdentity = {
+    iban: ibanKey('DE00 9999 8888 7777 6666 55'),
+    holders: [holderKey('Bea Sample')],
+  }
+  const answers = (rules: ImportRule[], key: string, identity: FileIdentity | null) =>
+    answerFromRanking(rankAccounts(input({ rules, identity })), rules, key, identity)
+
+  it("STMT-03.15 a rule answered for a CSV's part answers the same part of the PDF, and the other way round", () => {
+    const rules = [rule({ type: 'part', part: FAMILY, identity: mine }, { account_id: id('main') })]
+    for (const key of [KEY, PDF_KEY])
+      expect(answers(rules, key, mine)).toEqual({
+        answer: { account_id: id('main') },
+        answer_source: 'rule',
+      })
+    // A rule kept under one format's own key before is the same question.
+    const old = [rule({ type: 'part', part: KEY }, { account_id: id('main') })]
+    expect(answers(old, PDF_KEY, null).answer).toEqual({ account_id: id('main') })
+    // A savings statement's part is a question of its own.
+    expect(answers(rules, 'revolut-savings-pdf|Current|EUR|', mine).answer).toBeNull()
+  })
+
+  it("STMT-03.16 a rule never answers, nor suggests, another IBAN's or another holder's statement", () => {
+    const rules = [rule({ type: 'part', part: FAMILY, identity: mine }, { account_id: id('main') })]
+    expect(answers(rules, PDF_KEY, hers)).toEqual({ answer: null, answer_source: null })
+    expect(rankAccounts(input({ rules, identity: hers })).every((r) => r.score === 0)).toBe(true)
+    // Her savings statement: no IBAN, her name.
+    const herSavings: FileIdentity = { iban: null, holders: hers.holders }
+    expect(answers(rules, PDF_KEY, herSavings).answer).toBeNull()
+    // An ignore rule of mine does not leave her lines out either.
+    const ignore = [rule({ type: 'part', part: FAMILY, identity: mine }, { ignore: true })]
+    expect(answers(ignore, PDF_KEY, hers).answer).toBeNull()
+  })
+
+  it('STMT-03.16 a rule answers its own statement: the same IBAN, or the holder among its holders', () => {
+    const rules = [rule({ type: 'part', part: FAMILY, identity: mine }, { account_id: id('main') })]
+    // The same IBAN settles it, whatever the names read.
+    expect(
+      answers(rules, PDF_KEY, { iban: mine.iban, holders: [holderKey('A. Example')] }).answer,
+    ).toEqual({
+      account_id: id('main'),
+    })
+    // A file naming only the holder (a savings statement) agrees with a rule naming the IBAN too.
+    expect(answers(rules, PDF_KEY, { iban: null, holders: mine.holders }).answer).toEqual({
+      account_id: id('main'),
+    })
+  })
+
+  it('STMT-03.16 a rule kept with no statement suggests its account but answers no file that says whose it is', () => {
+    const rules = [rule({ type: 'part', part: FAMILY }, { account_id: id('main') })]
+    expect(answers(rules, PDF_KEY, hers).answer).toBeNull()
+    expect(rankAccounts(input({ rules, identity: hers }))[0]).toMatchObject({
+      account_id: id('main'),
+      evidence: ['rule'],
+    })
+  })
+
+  it('STMT-03.17 a CSV alone is answered by the rules while they are of one statement, and asked once they are of two', () => {
+    const one = [rule({ type: 'part', part: FAMILY, identity: mine }, { account_id: id('main') })]
+    expect(answers(one, KEY, null).answer).toEqual({ account_id: id('main') })
+    const two = [
+      ...one,
+      rule({ type: 'part', part: FAMILY, identity: hers }, { account_id: id('joint') }),
+    ]
+    expect(answers(two, KEY, null)).toEqual({ answer: null, answer_source: null })
+    // Both accounts stay suggested; a balance that continues one of them still answers the part.
+    expect(rankAccounts(input({ rules: two })).map((r) => r.evidence)).toEqual([['rule'], ['rule']])
+    const ranked = rankAccounts(input({ rules: two, continues: [id('joint')] }))
+    expect(answerFromRanking(ranked, two, KEY, null)).toEqual({
+      answer: { account_id: id('joint') },
+      answer_source: 'balance',
+    })
+    // Two holders naming the same account: still two statements, still asked.
+    const same = [
+      ...one,
+      rule({ type: 'part', part: FAMILY, identity: hers }, { account_id: id('main') }),
+    ]
+    expect(answers(same, KEY, null).answer).toBeNull()
   })
 })
 

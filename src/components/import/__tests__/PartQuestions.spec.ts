@@ -195,11 +195,15 @@ describe('PartQuestions', () => {
     ]
     const w = await h.mount(PartQuestions, { props: { files } })
     const text = pageText()
-    expect(text).toContain('march-statement.csv (CSV) names this account')
-    expect(text).toContain('the first balance in march-statement.csv (CSV) continues')
+    expect(text).toContain('Revolut EUR (CSV) names this account')
+    expect(text).toContain('the first balance in Revolut EUR (CSV) continues')
     expect(text).not.toMatch(/the file (names|continues)|the file's first/)
     const titles = w.findAll('[data-answer] span[title]').map((e) => e.attributes('title'))
-    expect(titles).toContain('Taken because march-statement.csv (CSV) names this account.')
+    expect(titles).toContain('Taken because Revolut EUR (CSV) names this account.')
+    // The heading names the file by its short name, the full one on hover.
+    const heading = w.find('h3 span')
+    expect(heading.text()).toBe('Revolut EUR (CSV)')
+    expect(heading.attributes('title')).toBe('march-statement.csv')
   })
 
   it('"Review" refuses while a part has no account, naming it', async () => {
@@ -266,7 +270,7 @@ describe('PartQuestions', () => {
     await buttonLabel(w, 'Cancel').trigger('click')
     await settle()
     // Asks first: the kept copy may be the only one.
-    expect(pageText()).toContain('Remove one.csv from this device?')
+    expect(pageText()).toContain('Remove Revolut EUR (CSV), 6 Nov 2026 from this device?')
     expect(w.emitted('cancel')).toBeUndefined()
     expect(h.store.files).toHaveLength(2)
     button('Remove').click()
