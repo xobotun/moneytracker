@@ -978,6 +978,32 @@ describe('TagEditDialog', () => {
       expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
     })
 
+    it('TAGS-12.13 Continue journey closes the dialog only after the switch has been written', async () => {
+      let written!: () => void
+      const realSet = settingsRepo.set.bind(settingsRepo)
+      vi.spyOn(settingsRepo, 'set').mockImplementation(
+        (key, value) =>
+          new Promise<void>((resolve) => {
+            written = () => void realSet(key, value).then(resolve)
+          }),
+      )
+      const georgia = await tagsRepo.create({
+        kind: 'journey',
+        name: 'Georgia',
+        details: { ...noDetails(), start_date: '2026-10-01' },
+      })
+      const w = await open('journey', null, null, georgia)
+      await type('tag-name', 'Armenia')
+      await save('Add journey')
+      // The journey is saved, the write of the switch is still pending: the dialog stays open.
+      expect(await tagsRepo.findByName('journey', 'Armenia')).not.toBeNull()
+      expect(w.emitted('update:visible')).toBeUndefined()
+      written()
+      await settle()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
+    })
+
     it('a switch that could not be turned on still closes the dialog', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       vi.spyOn(settingsRepo, 'set').mockRejectedValue(new Error('disk full'))

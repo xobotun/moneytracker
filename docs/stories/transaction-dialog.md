@@ -583,6 +583,9 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - **TXN-14.13** (screen) Below `md` a one-value picker (merchant, category, place, journey) shows the leaf of a nested tag alone, as the Transactions list does (TXLIST-02.5); the open list keeps the path. At any width a value too long for its field ends with an ellipsis, not a cut in the middle of a word.
   Example: at 390 px the category field reads "Restaurants" (it read "Food › Restaur" cut); at 1440 px it reads "Food › Restaurants".
   Source: MTKR-278; UX review 2026-12-13 (phone-category-path-cuts-leaf).
+- **TXN-14.14** (screen) While a many-value picker's value is derived, its input is described by a line naming the source ("From the journey"), as well as by the reason under it, so a keyboard or screen-reader user reaches the source that a chip's title shows on hover only (TXN-14.8). A typed value has no such line.
+  Example: with the journey's tags derived, Tab into the Tags input and a screen reader reads "From the journey" after its name.
+  Source: MTKR-251 (left over from MTKR-238).
 
 ## Decided, not built yet
 
