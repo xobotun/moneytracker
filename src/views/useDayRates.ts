@@ -21,6 +21,8 @@ interface DayState {
   failed: Set<string>
   /** Whether the day holds a slot (queued or running). */
   queued: boolean
+  /** A new visit asked again for pairs: the next ensure may download the day's files again (RATES-08.12). */
+  again: boolean
 }
 
 /**
@@ -44,6 +46,7 @@ interface DayState {
 export function useDayRates(): {
   tableFor(day: string): RateTable
   need(day: string, pairs: Pairs): void
+  show(shown: ReadonlyMap<string, Pairs>, options?: { newDay?: boolean }): void
 } {
   // Shallow: the tables are replaced, never changed in place.
   const tables = shallowReactive(new Map<string, RateTable>())
@@ -74,8 +77,12 @@ export function useDayRates(): {
   async function resolve(day: string, state: DayState): Promise<void> {
     while (!disposed && state.pending.length > 0) {
       const pairs = state.pending.splice(0)
+      const again = state.again
+      state.again = false
       try {
-        const written = await getRateService().ensure(day, pairs)
+        const written = await (again
+          ? getRateService().ensure(day, pairs, { again: true })
+          : getRateService().ensure(day, pairs))
         if (written > 0 && !disposed) await load(day)
       } catch (e) {
         console.warn(`Could not resolve the exchange rates for ${day}.`, e)
@@ -156,10 +163,54 @@ export function useDayRates(): {
     let state = days.get(day)
     const isNew = !state
     if (!state) {
-      state = { seen: new Set(), pending: [], unresolved: [], retried: new Set(), failed: new Set(), queued: false }
+      state = { seen: new Set(), pending: [], unresolved: [], retried: new Set(), failed: new Set(), queued: false, again: false }
       days.set(day, state)
     }
     add(day, state, pairs, isNew ? load(day) : Promise.resolve())
+  }
+
+  /** Days that were shown and have left the list since: coming back is a new visit (RATES-08.12). */
+  const away = new Set<string>()
+
+  /**
+   * The days the list shows now, with their pairs. A day that was shown, left the list (a filter,
+   * another page) and is shown again starts a new visit, and so does every shown day when the
+   * device's day changed (`newDay`): a pair that holds only an earlier day's rate is asked again,
+   * once more, the day's stored table is read again (another writer may have stored its own rate
+   * meanwhile) and the service may download the day's files again (RATES-08.12). Showing the same
+   * days again, a redraw, asks nothing new, so the reset follows a real change, never rendering.
+   */
+  function show(shown: ReadonlyMap<string, Pairs>, options: { newDay?: boolean } = {}): void {
+    if (disposed) return
+    for (const day of days.keys()) if (!shown.has(day)) away.add(day)
+    for (const [day, pairs] of shown) {
+      const state = days.get(day)
+      const returned = away.delete(day)
+      const visit = returned || options.newDay === true
+      if (state && visit && !state.queued && resetPairs(day, state, pairs)) {
+        state.again = true
+        add(day, state, pairs, load(day))
+        continue
+      }
+      need(day, pairs)
+    }
+  }
+
+  /** Forgets that the pairs without their own day's rate were asked; true when it forgot any. */
+  function resetPairs(day: string, state: DayState, pairs: Pairs): boolean {
+    const table = tableFor(day)
+    let reset = false
+    for (const pair of pairs) {
+      const key = `${pair[0]}|${pair[1]}`
+      if (!state.seen.has(key) || table.source(pair[0], pair[1])?.date === day) continue
+      reset = true
+      state.seen.delete(key)
+      state.retried.delete(key)
+      state.failed.delete(key)
+      const at = state.unresolved.findIndex((p) => p[0] === pair[0] && p[1] === pair[1])
+      if (at >= 0) state.unresolved.splice(at, 1)
+    }
+    return reset
   }
 
   /** Queues the pairs not asked for yet; `loaded` is the day's stored table being read. */
@@ -180,5 +231,5 @@ export function useDayRates(): {
     }
   }
 
-  return { tableFor, need }
+  return { tableFor, need, show }
 }

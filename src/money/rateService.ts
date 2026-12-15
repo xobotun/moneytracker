@@ -2,6 +2,7 @@ import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepos
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ExchangeRate } from '@/db/types'
 import { addDays } from './dates'
+import { RETRY_FAILED_FETCH_MS } from './retryWindow'
 import { fileOf, topLevel, type RateProvider } from './providers'
 import { LATEST_FILE } from './providers/rateFile'
 import {
@@ -31,14 +32,7 @@ export interface RateServiceDeps {
   now?: () => number
 }
 
-/**
- * How long a failed download is remembered before it is tried again: retrying
- * at once would stall every caller for up to a timeout behind a captive portal
- * (where the browser still reports being online), never retrying would keep
- * the rates of a flaky connection stale for the session. The browser's
- * `online` event forgets failures sooner (`forgetFailures`).
- */
-export const RETRY_FAILED_FETCH_MS = 5 * 60_000
+export { RETRY_FAILED_FETCH_MS }
 
 /**
  * A day's file is settled, so final, when the day is at least this many full
@@ -50,6 +44,17 @@ export const RETRY_FAILED_FETCH_MS = 5 * 60_000
  */
 export const SETTLE_DAYS = 2
 
+/** How `ensure` runs. */
+export interface EnsureOptions {
+  /**
+   * A new visit to a day (RATES-08.12): a file of a day that has not settled yet, which this
+   * session already read (and may have found missing, as not published yet), is downloaded
+   * again, at most once per RETRY_FAILED_FETCH_MS for each file. A settled day's file keeps the
+   * session's answer.
+   */
+  again?: boolean
+}
+
 const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 
 /**
@@ -59,7 +64,9 @@ const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine
  *
  * Network work never runs inside a database transaction: each fetch completes
  * before its rows are saved, one statement at a time. Each provider file is
- * downloaded at most once per session (until `refresh`), whichever dates it
+ * downloaded at most once per session (until `refresh`; a new visit to a day that has not
+ * settled yet, `ensure` with `again`, downloads its file again, at most once per
+ * RETRY_FAILED_FETCH_MS), whichever dates it
  * serves; concurrent callers share the request. A dated file never changes
  * once its day has settled: one read then, or a day whose publication the
  * library holds, is not downloaded again, in any later session either
@@ -76,7 +83,7 @@ export class RateService {
    */
   private fetches = new Map<
     string,
-    { job: Promise<boolean>; done: boolean; failedAt: number | null }
+    { job: Promise<boolean>; done: boolean; failedAt: number | null; startedAt: number }
   >()
   /**
    * Pairs whose last run that may download could not read a file it wanted
@@ -127,8 +134,13 @@ export class RateService {
    * those with no row or one that may still improve. Returns how many rows
    * were written.
    */
-  async ensure(date: string, pairs: readonly (readonly [string, string])[]): Promise<number> {
-    const written = await Promise.all(pairs.map(([x, y]) => this.ensureOne(date, x, y, true)))
+  async ensure(
+    date: string,
+    pairs: readonly (readonly [string, string])[],
+    options: EnsureOptions = {},
+  ): Promise<number> {
+    const again = options.again === true
+    const written = await Promise.all(pairs.map(([x, y]) => this.ensureOne(date, x, y, true, again)))
     return written.filter(Boolean).length
   }
 
@@ -194,13 +206,19 @@ export class RateService {
     return newest === null || newest < addDays(this.deps.today(), -1)
   }
 
-  private ensureOne(date: string, x: string, y: string, fetch: boolean): Promise<boolean> {
+  private ensureOne(
+    date: string,
+    x: string,
+    y: string,
+    fetch: boolean,
+    again = false,
+  ): Promise<boolean> {
     if (x === y) return Promise.resolve(false)
     const [a, b] = x < y ? [x, y] : [y, x]
-    const key = `${date}|${a}|${b}|${fetch ? 'download' : 'library'}`
+    const key = `${date}|${a}|${b}|${fetch ? (again ? 'again' : 'download') : 'library'}`
     let job = this.ensuring.get(key)
     if (!job) {
-      job = this.resolveAndSave(date, a, b, fetch).finally(() => this.ensuring.delete(key))
+      job = this.resolveAndSave(date, a, b, fetch, again).finally(() => this.ensuring.delete(key))
       this.ensuring.set(key, job)
     }
     return job
@@ -211,6 +229,7 @@ export class RateService {
     a: string,
     b: string,
     fetch: boolean,
+    again: boolean,
   ): Promise<boolean> {
     const { appliedRates, providers } = this.deps
     const key = `${date}|${a}|${b}`
@@ -219,7 +238,7 @@ export class RateService {
       if (fetch) this.unread.delete(key)
       return false
     }
-    const { found, unread } = await this.resolve(date, a, b, fetch)
+    const { found, unread } = await this.resolve(date, a, b, fetch, again)
     if (fetch) {
       if (unread) this.unread.add(key)
       else this.unread.delete(key)
@@ -252,6 +271,7 @@ export class RateService {
     a: string,
     b: string,
     fetch: boolean,
+    again: boolean,
   ): Promise<{ found: Resolution | null; unread: boolean }> {
     const { exchangeRates } = this.deps
     const providers = await this.countedOn(date)
@@ -267,7 +287,7 @@ export class RateService {
         const lacking = providers.filter(
           (p) => p.priority === level && this.mayAdd(p, date, rows, held!),
         )
-        const answered = fetch ? await Promise.all(lacking.map((p) => this.fetchDay(p, date))) : []
+        const answered = fetch ? await Promise.all(lacking.map((p) => this.fetchDay(p, date, again))) : []
         if (answered.length < lacking.length || answered.includes(false)) unread = true
         if (answered.some(Boolean)) {
           rows = await read()
@@ -344,7 +364,8 @@ export class RateService {
 
   /**
    * Fetches and stores the provider's file for `date`, once per session for
-   * every date it serves; true when it answered. The newest file is kept per
+   * every date it serves (again after RETRY_FAILED_FETCH_MS for a re-ask of a
+   * day that has not settled, `renew`); true when it answered. The newest file is kept per
    * device day, so it is asked for again after midnight. A day file that
    * answered once its day had settled (SETTLE_DAYS full UTC days back) is recorded as held
    * in full; one that answered nothing (not found) is not, and is asked again
@@ -355,10 +376,12 @@ export class RateService {
     return utcToday ? utcToday() : new Date((now ?? Date.now)()).toISOString().slice(0, 10)
   }
 
-  private fetchDay(provider: RateProvider, date: string): Promise<boolean> {
+  private fetchDay(provider: RateProvider, date: string, again = false): Promise<boolean> {
     const today = this.deps.today()
     const file = fileOf(provider, date, today)
     const key = `${provider.id}|${file === LATEST_FILE ? `${file}@${today}` : file}`
+    // A settled day's file never changes: only an unsettled one is worth asking for again.
+    const renew = again && date > addDays(this.utcToday(), -SETTLE_DAYS)
     return this.fetchOnce(key, `the ${provider.id} rates for ${date}`, async () => {
       const rows = await provider.fetchDay(date, today)
       for (const row of rows) await this.deps.exchangeRates.save(row)
@@ -369,7 +392,7 @@ export class RateService {
       } else if (rows.length > 0 && date <= addDays(this.utcToday(), -SETTLE_DAYS)) {
         await this.deps.exchangeRates.recordHeld(provider.id, date, date)
       }
-    })
+    }, renew)
   }
 
   /**
@@ -389,14 +412,32 @@ export class RateService {
     })
   }
 
-  private fetchOnce(key: string, what: string, run: () => Promise<void>): Promise<boolean> {
+  /**
+   * `renew`: a finished ask that answered (or answered nothing) is asked again once
+   * RETRY_FAILED_FETCH_MS have passed since it started; one still running is shared.
+   */
+  private fetchOnce(
+    key: string,
+    what: string,
+    run: () => Promise<void>,
+    renew = false,
+  ): Promise<boolean> {
     if (!this.isOnline()) return Promise.resolve(false)
     const now = this.deps.now ?? Date.now
     const known = this.fetches.get(key)
-    if (known && (known.failedAt === null || now() - known.failedAt < RETRY_FAILED_FETCH_MS)) {
+    if (
+      known &&
+      (known.failedAt === null || now() - known.failedAt < RETRY_FAILED_FETCH_MS) &&
+      !(renew && known.done && known.failedAt === null && now() - known.startedAt >= RETRY_FAILED_FETCH_MS)
+    ) {
       return known.job
     }
-    const entry = { job: Promise.resolve(false), done: false, failedAt: null as number | null }
+    const entry = {
+      job: Promise.resolve(false),
+      done: false,
+      failedAt: null as number | null,
+      startedAt: now(),
+    }
     entry.job = (async () => {
       try {
         await run()
