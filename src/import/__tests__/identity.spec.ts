@@ -118,17 +118,34 @@ describe('the files a review ties together', () => {
     })
   })
 
-  it("STMT-03.18 ties a savings statement to the account statement that names its pocket and shares the pocket's line", () => {
+  it("STMT-03.18 ties a savings statement to the account statement that names its pocket and shares the pocket's line, when both say whose they are", () => {
     const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvPocket])
+    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl])
     const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
       savingsPocket,
     ])
-    expect(identities(csv, savings).tied.get(savings.file.id)).toEqual([csv.file.id])
+    expect(identities(csv, pdf, savings).tied.get(savings.file.id)).toEqual([csv.file.id])
     // The same amounts under another pocket's name: no tie by numbers alone.
     const other = file('revolut-savings-pdf', { pockets: ['Car'], holders: [ANNA] }, [
       { ...savingsPocket, pocket: 'Car' },
     ])
-    expect(identities(csv, other).tied.get(other.file.id)).toEqual([])
+    expect(identities(csv, pdf, other).tied.get(other.file.id)).toEqual([])
+    // Another holder's pocket of the same name: no tie.
+    const hers = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [BEA] }, [
+      savingsPocket,
+    ])
+    expect(identities(csv, pdf, hers).tied.get(hers.file.id)).toEqual([])
+  })
+
+  it('STMT-03.18 never ties a CSV alone, which says not whose it is, to a savings statement that names its holder', () => {
+    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvPocket])
+    const named = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
+      savingsPocket,
+    ])
+    expect(identities(csv, named).tied.get(csv.file.id)).toEqual([])
+    // A savings statement whose holder could not be read says nothing either: they are tied.
+    const unnamed = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [savingsPocket])
+    expect(identities(csv, unnamed).tied.get(csv.file.id)).toEqual([unnamed.file.id])
   })
 
   it("STMT-03.18 never ties by part names alone: two people's statements with the same parts and no line in common", () => {

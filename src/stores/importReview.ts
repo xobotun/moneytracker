@@ -65,7 +65,7 @@ import {
   type ReviewSnapshot,
 } from '@/import/review'
 import { identitiesOf, resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
-import { mergeIdentities, sameIdentity, type FileIdentity } from '@/import/identity'
+import { sameIdentity, type FileIdentity } from '@/import/identity'
 import { ruleKeyOf } from '@/import/parts'
 import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
@@ -196,6 +196,16 @@ export interface PartAnswerGroup {
   parts: readonly { fileId: UUID; part: PartKey }[]
   answer: PartAnswer
 }
+
+/**
+ * A rule as staging keeps it until the next Import saves it: a part rule also names the file
+ * parts it answers (`stagedFrom`), so answering one of them again replaces only its own rule.
+ * Staging only: saving keeps the rule's own fields (`ImportRulesRepository.saveIn`).
+ */
+export type StagedPartRule = ImportRuleInput & { from?: string[] }
+
+/** A file's part as a staged rule names it (`StagedPartRule.from`). */
+export const stagedFrom = (fileId: UUID, part: PartKey): string => `${fileId}\n${part}`
 
 /** A file kept on the device (design §12.1); `waiting`: its lines still staged. */
 export interface DeviceFileView {
@@ -2105,54 +2115,73 @@ export const useImportStore = defineStore('import', () => {
    * part rule saved with the Import: every file's answers and the rules in one staging
    * transaction, then one build of the review (STMT-03.14).
    *
-   * A group's parts are one account's (the question folds the same part of files the review ties
-   * together, MTKR-324): its rules are kept for the statement they are (`mergeIdentities` of the
-   * files' identities), one per question (`ruleKeyOf`: a Revolut CSV's and PDF's part is one).
-   * A rule staged before for the same question and statement is replaced; one for another
-   * statement, another holder's, stays.
+   * Each part's rule is one per question (`ruleKeyOf`: a Revolut CSV's and PDF's part is one) and
+   * is kept for its own file's statement (`StagedFileView.identity`, MTKR-324), never another
+   * file's of its group: a savings statement's holder never goes on a CSV's or PDF's rule. A staged
+   * rule records the file parts it answers (`StagedPartRule.from`): answering a part again takes it
+   * off the rule staged for it before, which goes once it answers no part, so two different answers
+   * for one statement's parts both stay and the next import asks (STMT-03.20).
    */
   function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
       const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
-      const rules: ImportRuleInput[] = []
-      const fileOf = (fileId: UUID) => {
-        const file = files.value.find((f) => f.id === fileId)
-        if (file === undefined) throw new Error('This file is not in the review.')
-        return file
-      }
+      const answered = new Set<string>()
+      const rules: StagedPartRule[] = []
       for (const { parts, answer } of groups) {
-        const identity = mergeIdentities(parts.map((p) => fileOf(p.fileId).identity))
         for (const { fileId, part } of parts) {
-          const file = fileOf(fileId)
+          const file = files.value.find((f) => f.id === fileId)
+          if (file === undefined) throw new Error('This file is not in the review.')
           answersOf.set(fileId, { ...(answersOf.get(fileId) ?? file.answers), [part]: answer })
+          const from = stagedFrom(fileId, part)
+          answered.add(from)
           if (!('account_id' in answer) && !('ignore' in answer)) continue
           const key = ruleKeyOf(part)
           const source = key.slice(0, key.indexOf('|'))
-          const rule: ImportRuleInput = {
+          const identity = file.identity
+          const rule: StagedPartRule = {
             // A family's rule (`revolut|…`) is for any of its sources.
             source: (STATEMENT_SOURCES as readonly string[]).includes(source) ? source : null,
             account_id: null,
             pattern: { type: 'part', part: key, ...(identity === null ? {} : { identity }) },
             outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
+            from: [from],
           }
-          if (!rules.some((r) => ruleId(r) === ruleId(rule))) rules.push(rule)
+          const same = rules.find((r) => ruleId(r) === ruleId(rule))
+          if (same) same.from = [...(same.from ?? []), from]
+          else rules.push(rule)
         }
       }
-      const others = (x: ImportRuleInput) => {
-        const old = x.pattern
-        if (old.type !== 'part') return true
-        return !rules.some(
-          (r) =>
-            r.pattern.type === 'part' &&
-            ruleKeyOf(old.part) === r.pattern.part &&
-            sameIdentity(old.identity ?? null, r.pattern.identity ?? null),
-        )
+      const restaged = (current: StagedPartRule[]): StagedPartRule[] => {
+        const kept = current.flatMap((x): StagedPartRule[] => {
+          const old = x.pattern
+          if (old.type !== 'part') return [x]
+          // Staged before rules named their parts: replaced by a rule of its question and statement.
+          if (x.from === undefined)
+            return rules.some(
+              (r) =>
+                r.pattern.type === 'part' &&
+                ruleKeyOf(old.part) === r.pattern.part &&
+                sameIdentity(old.identity ?? null, r.pattern.identity ?? null),
+            )
+              ? []
+              : [x]
+          const left = x.from.filter((f) => !answered.has(f))
+          if (left.length === x.from.length) return [x]
+          return left.length > 0 ? [{ ...x, from: left }] : []
+        })
+        for (const r of rules) {
+          const i = kept.findIndex((k) => ruleId(k) === ruleId(r))
+          const was = kept[i]
+          if (was === undefined) kept.push(r)
+          else kept[i] = { ...was, from: [...new Set([...(was.from ?? []), ...(r.from ?? [])])] }
+        }
+        return kept
       }
       // The files' answers and their rules in one transaction: a reload never finds one without the other.
       const repo = staging()
       await repo.transaction(async (tx) => {
         for (const [fileId, answers] of answersOf) await repo.updateFileIn(tx, fileId, { answers })
-        await stageRulesIn(tx, (current) => [...current.filter(others), ...rules])
+        await stageRulesIn(tx, restaged)
       })
       received.value = null
       await rebuild()

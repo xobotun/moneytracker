@@ -148,6 +148,12 @@ describe('foldPartRows', () => {
     expect(rows.filter((r) => foldKeyOf(r.members[0]!.part.key) === 'Current|EUR|')).toHaveLength(2)
   })
 
+  it('STMT-03.18 never folds a file that says not whose it is with one that does, even tied', () => {
+    const unknown: FoldFile = { ...statement(CSV, 'revolut-csv', [SAVINGS]), identity: null }
+    const rows = foldPartRows([unknown, savings([CSV])])[0]!.rows
+    expect(rows.find((r) => r.members[0]!.part.pocket === 'Rainy day')!.members).toHaveLength(1)
+  })
+
   it('STMT-03.18 follows no tie to a file it is not shown', () => {
     expect(shape(foldPartRows([statement(CSV, 'revolut-csv', [PDF])]))).toEqual([
       [['a:Current|EUR|'], ['a:Deposit|EUR|Rainy day'], ['a:Deposit|EUR|']],

@@ -111,8 +111,9 @@ function sameAnswer(a: PartAnswer, b: PartAnswer): boolean {
  *   account statement of its pocket): never by the part's name alone; a part tied to two rows
  *   joins them both into one (two exports of one account, each tied only to a PDF dropped after
  *   them), so the rows do not depend on the order the files came in;
- * - its identity does not differ from any of theirs (`identitiesDiffer`): another holder's or
- *   another IBAN's statement is never folded;
+ * - its identity does not differ from any of theirs (`identitiesDiffer`), and is known when
+ *   theirs are and unknown when theirs are: another holder's or another IBAN's statement is never
+ *   folded, nor a file that does not say whose it is with one that does;
  * - its answer does not differ from theirs (an unanswered part joins any), and a part read line by
  *   line joins only parts read line by line;
  * - none of them is in `split` (`memberKey`: "Different accounts" asked for one row per file).
@@ -146,12 +147,17 @@ export function foldPartRows(
   type Member = PartRow['members'][number]
   const lineByLine = (m: Member) => isLineByLine(m.part, byId.get(m.file_id)?.parts ?? [])
   const apart = (m: Member) => split.has(memberKey(m.file_id, m.part.key))
-  /** Whether two parts may be one row's: other files, whose identities and answers agree. */
+  const identityOf = (m: Member) => byId.get(m.file_id)!.identity
+  /**
+   * Whether two parts may be one row's: other files, whose identities agree (both known and not
+   * differing, or both unknown) and whose answers agree.
+   */
   const together = (a: Member, b: Member) =>
     !apart(a) &&
     !apart(b) &&
     a.file_id !== b.file_id &&
-    !identitiesDiffer(byId.get(a.file_id)!.identity, byId.get(b.file_id)!.identity) &&
+    (identityOf(a) === null) === (identityOf(b) === null) &&
+    !identitiesDiffer(identityOf(a), identityOf(b)) &&
     lineByLine(a) === lineByLine(b) &&
     (a.part.answer === null || b.part.answer === null || sameAnswer(a.part.answer, b.part.answer))
   const tiedTo = (m: Member, row: PartRow) =>

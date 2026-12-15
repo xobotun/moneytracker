@@ -17,12 +17,7 @@ export type FileIdentity = ImportRuleIdentity
 
 /** A holder's name as compared: accents off, case folded, spaces collapsed. */
 export function normaliseHolder(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
+  return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
 /** A holder's name hashed (name-based, the same on every device). */
@@ -106,7 +101,8 @@ const ACCOUNT_STATEMENT: readonly FileFormat[] = ['revolut-csv', 'revolut-pdf']
  * - a Revolut CSV and an account PDF sharing a completed line (product, day, amount and balance:
  *   a `stmt` bridge);
  * - a savings statement and an account statement (CSV or PDF) naming its pocket and sharing a
- *   pocket's line (day and amount: a `pocket` bridge).
+ *   pocket's line (day and amount: a `pocket` bridge), when both say whose they are and do not
+ *   differ, or neither says: a CSV alone is never tied to a savings statement naming its holder.
  * Files of two currencies are never tied. And each file's identity: its own (`ownIdentity`), a
  * CSV's the one of the account PDFs it is tied to, when they do not differ.
  */
@@ -127,30 +123,20 @@ export function fileIdentities(
   const shares = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x))
   const sameCurrency = (a: IdentityFile, b: IdentityFile) =>
     a.hints.currency === null || b.hints.currency === null || a.hints.currency === b.hints.currency
-  const isTie = (a: IdentityFile, b: IdentityFile): boolean => {
-    if (!sameCurrency(a, b)) return false
-    const ka = keys.get(a.id)!
-    const kb = keys.get(b.id)!
-    if (ACCOUNT_STATEMENT.includes(a.format) && ACCOUNT_STATEMENT.includes(b.format))
-      return a.format !== b.format && shares(ka.stmt, kb.stmt)
-    const savings = a.format === 'revolut-savings-pdf' ? a : b
-    const other = savings === a ? b : a
-    if (savings.format !== 'revolut-savings-pdf' || !ACCOUNT_STATEMENT.includes(other.format))
-      return false
-    const pocket = savings.hints.pockets[0]
-    return (
-      pocket !== undefined &&
-      other.hints.pockets.includes(pocket) &&
-      shares(keys.get(savings.id)!.pocket, keys.get(other.id)!.pocket)
-    )
-  }
+  // First a CSV and an account PDF: one statement in two formats, the PDF saying whose it is.
+  const statements = (a: IdentityFile, b: IdentityFile): boolean =>
+    sameCurrency(a, b) &&
+    ACCOUNT_STATEMENT.includes(a.format) &&
+    ACCOUNT_STATEMENT.includes(b.format) &&
+    a.format !== b.format &&
+    shares(keys.get(a.id)!.stmt, keys.get(b.id)!.stmt)
   const tied = new Map<UUID, UUID[]>(files.map((f) => [f.id, []]))
+  const tie = (a: IdentityFile, b: IdentityFile) => {
+    tied.get(a.id)!.push(b.id)
+    tied.get(b.id)!.push(a.id)
+  }
   files.forEach((a, i) => {
-    for (const b of files.slice(i + 1)) {
-      if (!isTie(a, b)) continue
-      tied.get(a.id)!.push(b.id)
-      tied.get(b.id)!.push(a.id)
-    }
+    for (const b of files.slice(i + 1)) if (statements(a, b)) tie(a, b)
   })
   const own = new Map(files.map((f) => [f.id, ownIdentity(f)]))
   const identity = new Map<UUID, FileIdentity | null>()
@@ -165,5 +151,35 @@ export function fileIdentities(
     const agree = pdfs.every((a, i) => pdfs.slice(i + 1).every((b) => !identitiesDiffer(a, b)))
     identity.set(f.id, agree ? mergeIdentities(pdfs) : null)
   }
+  // Then a savings statement and an account statement of its pocket, when both say whose they are
+  // and agree, or neither does: a file that does not say (a CSV alone) is never tied to one that
+  // names a holder by a line in common, which two people's pockets of one name may well have.
+  const pocketOf = (savings: IdentityFile, other: IdentityFile): boolean => {
+    if (!sameCurrency(savings, other)) return false
+    const pocket = savings.hints.pockets[0]
+    const a = identity.get(savings.id) ?? null
+    const b = identity.get(other.id) ?? null
+    return (
+      pocket !== undefined &&
+      other.hints.pockets.includes(pocket) &&
+      (a === null) === (b === null) &&
+      !identitiesDiffer(a, b) &&
+      shares(keys.get(savings.id)!.pocket, keys.get(other.id)!.pocket)
+    )
+  }
+  files.forEach((a, i) => {
+    for (const b of files.slice(i + 1)) {
+      const savings = a.format === 'revolut-savings-pdf' ? a : b
+      const other = savings === a ? b : a
+      if (
+        savings.format === 'revolut-savings-pdf' &&
+        ACCOUNT_STATEMENT.includes(other.format) &&
+        pocketOf(savings, other)
+      )
+        tie(a, b)
+    }
+  })
+  const order = new Map(files.map((f, i) => [f.id as string, i]))
+  for (const list of tied.values()) list.sort((x, y) => order.get(x)! - order.get(y)!)
   return { identity, tied }
 }

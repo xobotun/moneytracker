@@ -313,6 +313,21 @@ describe("the part rules of the Revolut family and of a statement's holder", () 
     })
   })
 
+  it('STMT-03.15 rules of one question that disagree, one ignoring and one naming an account, ask', () => {
+    const rules = [
+      rule({ type: 'part', part: KEY }, { account_id: id('main') }),
+      rule({ type: 'part', part: PDF_KEY }, { ignore: true }),
+    ]
+    expect(answers(rules, KEY, null)).toEqual({ answer: null, answer_source: null })
+    const ofMine = [
+      rule({ type: 'part', part: FAMILY, identity: mine }, { account_id: id('main') }),
+      rule({ type: 'part', part: FAMILY, identity: mine }, { ignore: true }),
+    ]
+    expect(answers(ofMine, PDF_KEY, mine).answer).toBeNull()
+    // An ignore rule alone still answers.
+    expect(answers([ofMine[1]!], PDF_KEY, mine).answer).toEqual({ ignore: true })
+  })
+
   it('STMT-03.17 a CSV alone is answered by the rules while they are of one statement, and asked once they are of two', () => {
     const one = [rule({ type: 'part', part: FAMILY, identity: mine }, { account_id: id('main') })]
     expect(answers(one, KEY, null).answer).toEqual({ account_id: id('main') })

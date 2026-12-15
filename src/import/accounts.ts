@@ -151,7 +151,8 @@ export function rankAccounts(input: RankInput): ScoredAccount[] {
 
 /**
  * The answer the ranking gives a part without asking, and where it comes from:
- * an ignore rule naming the part; the top account when it has recorded lines, an
+ * an ignore rule naming the part (none at all when another rule of it names an
+ * account: the part is asked); the top account when it has recorded lines, an
  * identifier or a continuing balance among its reasons and leads the next by at
  * least 20; or the one account that the part rules name. Else none. Only the
  * rules that may answer a file of `identity` count (`partRulesFor`).
@@ -164,6 +165,9 @@ export function answerFromRanking(
 ): Pick<PartView, 'answer' | 'answer_source'> {
   const named = partRulesFor(rules, key, identity).answering
   if (named.some((r) => r.outcome.ignore === true)) {
+    // An ignore rule and an account's for one question disagree (two answers for one statement,
+    // or the CSV's and the PDF's kept apart before): the part is asked.
+    if (named.some((r) => r.outcome.account_id)) return { answer: null, answer_source: null }
     return { answer: { ignore: true }, answer_source: 'rule' }
   }
   const [top, next] = ranked

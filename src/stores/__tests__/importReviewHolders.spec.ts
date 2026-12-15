@@ -7,10 +7,15 @@ import {
   teardownImportHarness,
   type ImportHarness,
 } from '@/components/import/__tests__/harness'
-import { csv } from '@/import/__tests__/csvFixtures'
-import { fakePdfjs, page, row } from '@/import/__tests__/runFixtures'
+import { ruleId } from '@/db/repositories/ImportRulesRepository'
+import type { ShortId } from '@/db/shortId'
+import type { ImportRule } from '@/db/types'
+import { partRulesFor } from '@/import/accounts'
+import { csv, row as csvRow } from '@/import/__tests__/csvFixtures'
+import { holderKey, ibanKey } from '@/import/identity'
+import { fakePdfjs, page, row, type Column } from '@/import/__tests__/runFixtures'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
-import { foldPartRows } from '@/import/parts'
+import { foldPartRows, type PartRow } from '@/import/parts'
 import type { PartView, TextRun } from '@/import/types'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -73,10 +78,12 @@ async function dropPdf(
   holder: { name: string; iban: string },
   date: string,
   balance: string,
+  extra: TextRun[] = [],
 ) {
   pagesOf.set(name, [
     [
       ...page(1, [row(date, 'Lidl', { out: '€12.34', balance, sub: ['Card: ******1234'] })]),
+      ...extra,
       at('Revolut Bank UAB', 365, 760, 8),
       at(holder.name, 40, 752, 12),
       at('IBAN', 353, 742, 8),
@@ -88,6 +95,96 @@ async function dropPdf(
     new File([new TextEncoder().encode(`%PDF-1.7\n${name}`)], name, { type: 'application/pdf' }),
   ])
   return h.store.files.find((f) => f.name === name)!
+}
+
+const SAVINGS_COLUMNS: readonly Column[] = [
+  { name: 'Date', x: 40 },
+  { name: 'Description', x: 110 },
+  { name: 'Gross interest', x: 300 },
+  { name: 'Money in', x: 380 },
+  { name: 'Money out', x: 450 },
+  { name: 'Balance', x: 520 },
+]
+
+/** A savings statement of `holder` for `pocket`: one deposit of `amount` on `date`. */
+async function dropSavings(
+  name: string,
+  holder: string,
+  pocket: string,
+  date: string,
+  amount: string,
+) {
+  pagesOf.set(name, [
+    [
+      ...page(
+        1,
+        [row(date, `Deposit to "${pocket}"`, { in: amount, balance: amount })],
+        SAVINGS_COLUMNS,
+      ),
+      at('Savings Statement', 360, 759, 22),
+      at('© 2026 Revolut Bank UAB', 48, 40, 9),
+      at(holder, 40, 745, 9),
+    ].sort(compareRuns),
+  ])
+  await h.store.addFiles([
+    new File([new TextEncoder().encode(`%PDF-1.7\n${name}`)], name, { type: 'application/pdf' }),
+  ])
+  return h.store.files.find((f) => f.name === name)!
+}
+
+/** A CSV with Lidl −12.34 booked 5 Jan (456.78 after it) and 200.00 moved into "<pocket>" on 6 Jan. */
+function csvWithPocket(pocket: string): string {
+  const move = (product: string, amount: string, balance: string) =>
+    csvRow({
+      Type: 'Transfer',
+      Product: product,
+      Description: `To EUR ${pocket}`,
+      'Started Date': '2026-01-06 09:00:00',
+      'Completed Date': '2026-01-06 09:00:00',
+      Amount: amount,
+      Balance: balance,
+    })
+  return csv(
+    cardPayment('Lidl', '2026-01-04 18:41:07', '-12.34', {
+      'Completed Date': '2026-01-05 11:20:45',
+      Balance: '456.78',
+    }),
+    move('Current', '-200.00', '256.78'),
+    move('Deposit', '200.00', '200.00'),
+  )
+}
+
+/** The part rules staged so far. */
+async function stagedPartRules(): Promise<ImportRuleInput[]> {
+  const staged = (await held.staging!.value<ImportRuleInput[]>('rules')) ?? []
+  return staged.filter((r) => r.pattern.type === 'part')
+}
+
+/** A staged rule as the rules hold it once saved. */
+const saved = (r: ImportRuleInput): ImportRule => ({
+  ...r,
+  id: ruleId(r),
+  created_at_utc: new Date(0),
+  updated_at_utc: new Date(0),
+  deleted_at_utc: null,
+})
+
+/** Every row of the account question answered at once, as "Review" does. */
+async function answerRows(accountOf: (row: PartRow) => ShortId | null) {
+  const rows = foldPartRows(h.store.files).flatMap((s) => s.rows)
+  await h.store.answerParts(
+    rows.flatMap((r) => {
+      const id = accountOf(r)
+      return id === null || r.members.some((m) => m.part.answer && 'line_by_line' in m.part.answer)
+        ? []
+        : [
+            {
+              parts: r.members.map((m) => ({ fileId: m.file_id, part: m.part.key })),
+              answer: { account_id: id },
+            },
+          ]
+    }),
+  )
 }
 
 const partOf = (name: string, key: string): PartView =>
@@ -144,7 +241,8 @@ describe("a part's answer and whose statement it is", () => {
     const hers = await dropPdf('hers.pdf', BEA, 'Jan 6, 2026', '€100.00')
     await h.store.answerParts([
       { parts: [{ fileId: mine.id, part: PDF_CURRENT }], answer: { account_id: h.ids.revolut } },
-      { parts: [{ fileId: hers.id, part: PDF_CURRENT }], answer: { account_id: h.ids.joint } },
+      // One account for both: only the holders tell the two rules apart.
+      { parts: [{ fileId: hers.id, part: PDF_CURRENT }], answer: { account_id: h.ids.revolut } },
     ])
     await importAll()
     const partRules = h.store.rules.filter((r) => r.pattern.type === 'part')
@@ -154,8 +252,9 @@ describe("a part's answer and whose statement it is", () => {
     await dropPdf('mine-feb.pdf', ANNA, 'Jan 7, 2026', '€444.44')
     await dropPdf('hers-feb.pdf', BEA, 'Jan 8, 2026', '€87.66')
     expect(partOf('mine-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
-    expect(partOf('hers-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.joint })
-    // A CSV with no PDF of it says not whose it is: with rules of two holders, it is asked.
+    expect(partOf('hers-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
+    // A CSV with no PDF of it says not whose it is: with rules of two holders, it is asked, though
+    // both name one account.
     await h.drop(
       csv(cardPayment('Lidl', '2026-01-09 10:00:00', '-1.00', { Balance: '9.00' })),
       'alone.csv',
@@ -201,5 +300,135 @@ describe("a part's answer and whose statement it is", () => {
       'feb.csv',
     )
     expect(partOf('feb.csv', CSV_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
+  })
+
+  it("STMT-03.18 STMT-03.16 a CSV alone never folds with another holder's savings statement, and its rule never takes her name", async () => {
+    await h.drop(csvWithPocket('Rainy day'), 'anna.csv')
+    const bea = await dropSavings('bea-rainy.pdf', BEA.name, 'Rainy day', 'Jan 6, 2026', '€200.00')
+    const annaCsv = h.store.files.find((f) => f.name === 'anna.csv')!
+    // The CSV says not whose it is; the savings statement does: one line in common ties nothing.
+    expect(annaCsv.tied).toEqual([])
+    const rows = foldPartRows(h.store.files).flatMap((s) => s.rows)
+    const rainy = rows.find((r) =>
+      r.members.some((m) => m.part.key === 'revolut-csv|Deposit|EUR|Rainy day'),
+    )!
+    expect(rainy.members).toHaveLength(1)
+    await answerRows((r) =>
+      r.members.some((m) => m.part.pocket === 'Rainy day') ? h.ids.rainy : h.ids.revolut,
+    )
+    const family = (await stagedPartRules()).find(
+      (r) => r.pattern.type === 'part' && r.pattern.part === 'revolut|Deposit|EUR|Rainy day',
+    )!
+    expect(family.pattern.type === 'part' && family.pattern.identity).toBeFalsy()
+    // Bea's own account PDF is never answered by the rule of Anna's CSV pocket.
+    const beaPdf = { iban: ibanKey(BEA.iban), holders: [holderKey(BEA.name)] }
+    expect(
+      partRulesFor([saved(family)], 'revolut-pdf|Deposit|EUR|Rainy day', beaPdf).answering,
+    ).toHaveLength(0)
+    expect(bea.identity).toEqual({ iban: null, holders: [holderKey(BEA.name)] })
+  })
+
+  it("STMT-03.16 each part's rule keeps its own file's identity: a joint account's never reaches one holder's pocket statement", async () => {
+    // A joint account's CSV and PDF (both holders named), and Anna's statement of its pocket.
+    await h.drop(csvWithPocket('Holiday'), 'joint.csv')
+    await dropPdf('joint.pdf', { name: ANNA.name, iban: BEA.iban }, 'Jan 5, 2026', '€456.78', [
+      at(`Account name ${ANNA.name} & ${BEA.name}`, 353, 756, 8),
+    ])
+    await dropSavings('holiday.pdf', ANNA.name, 'Holiday', 'Jan 6, 2026', '€200.00')
+    const holiday = foldPartRows(h.store.files)
+      .flatMap((s) => s.rows)
+      .find((r) => r.members.some((m) => m.part.pocket === 'Holiday'))!
+    expect(holiday.members.map((m) => m.part.key)).toEqual([
+      'revolut-csv|Deposit|EUR|Holiday',
+      'revolut-savings-pdf|Deposit|EUR|Holiday',
+    ])
+    await answerRows((r) => (r === holiday ? h.ids.holiday : h.ids.joint))
+    const staged = await stagedPartRules()
+    const savingsRule = staged.find(
+      (r) => r.pattern.type === 'part' && r.pattern.part.startsWith('revolut-savings-pdf|'),
+    )!
+    // Its own identity: Anna's name, no IBAN; never the joint account's IBAN and both names.
+    expect(savingsRule.pattern).toMatchObject({
+      identity: { iban: null, holders: [holderKey(ANNA.name)] },
+    })
+    const familyRule = staged.find(
+      (r) => r.pattern.type === 'part' && r.pattern.part === 'revolut|Deposit|EUR|Holiday',
+    )!
+    expect(familyRule.pattern).toMatchObject({
+      identity: {
+        iban: ibanKey(BEA.iban),
+        holders: [holderKey(ANNA.name), holderKey(BEA.name)].sort(),
+      },
+    })
+    // Bea's own pocket of the same name is not answered by Anna's pocket rule.
+    const beaSavings = { iban: null, holders: [holderKey(BEA.name)] }
+    expect(
+      partRulesFor([saved(savingsRule)], 'revolut-savings-pdf|Deposit|EUR|Holiday', beaSavings)
+        .answering,
+    ).toHaveLength(0)
+  })
+
+  it('STMT-03.19 STMT-03.20 "Different accounts" with an account on one file and Ignore on the other keeps both rules; the next statement asks', async () => {
+    await h.drop(csvWithPocket('Rainy day'), 'mine.csv')
+    const pdf = await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
+    const csvFile = h.store.files.find((f) => f.name === 'mine.csv')!
+    await h.store.answerParts([
+      { parts: [{ fileId: pdf.id, part: PDF_CURRENT }], answer: { account_id: h.ids.revolut } },
+    ])
+    await h.store.answerParts([
+      { parts: [{ fileId: csvFile.id, part: CSV_CURRENT }], answer: { ignore: true } },
+    ])
+    expect((await stagedPartRules()).map((r) => r.outcome)).toEqual([
+      { account_id: h.ids.revolut },
+      { ignore: true },
+    ])
+    await answerRows((r) =>
+      r.members.some((m) => m.part.pocket === 'Rainy day') ? h.ids.rainy : null,
+    )
+    await importAll()
+    await dropPdf('feb.pdf', ANNA, 'Feb 5, 2026', '€400.00')
+    expect(h.store.phase).toBe('accounts')
+    expect(partOf('feb.pdf', PDF_CURRENT).answer).toBeNull()
+  })
+
+  it('STMT-03.15 old rules of one question that disagree, one ignoring and one naming an account, ask', async () => {
+    await h.store.saveRule({
+      source: 'revolut-csv',
+      account_id: null,
+      pattern: { type: 'part', part: CSV_CURRENT },
+      outcome: { account_id: h.ids.revolut },
+    })
+    await h.store.saveRule({
+      source: 'revolut-pdf',
+      account_id: null,
+      pattern: { type: 'part', part: PDF_CURRENT },
+      outcome: { ignore: true },
+    })
+    await h.drop(
+      csv(cardPayment('Lidl', '2026-01-09 10:00:00', '-1.00', { Balance: '9.00' })),
+      'lone.csv',
+    )
+    expect(h.store.phase).toBe('accounts')
+    expect(partOf('lone.csv', CSV_CURRENT).answer).toBeNull()
+  })
+
+  it('STMT-03.20 a part answered again replaces the rule staged for it, also once its PDF joined the review', async () => {
+    const lone = await h.drop(csvWithPocket('Rainy day'), 'mine.csv')
+    await h.store.answerPart(lone.id, CSV_CURRENT, { account_id: h.ids.joint })
+    await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
+    const current = foldPartRows(h.store.files)
+      .flatMap((s) => s.rows)
+      .find((r) => r.members.some((m) => m.part.key === CSV_CURRENT))!
+    expect(current.members).toHaveLength(2)
+    await h.store.answerParts([
+      {
+        parts: current.members.map((m) => ({ fileId: m.file_id, part: m.part.key })),
+        answer: { account_id: h.ids.revolut },
+      },
+    ])
+    const rules = (await stagedPartRules()).filter(
+      (r) => r.pattern.type === 'part' && r.pattern.part === 'revolut|Current|EUR|',
+    )
+    expect(rules.map((r) => r.outcome)).toEqual([{ account_id: h.ids.revolut }])
   })
 })
