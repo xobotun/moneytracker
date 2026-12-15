@@ -221,6 +221,10 @@ Where: the tag dialog's "Merge into…" and the merge dialog (phone and PC)
 - **TAGS-06.13** (data) A merge cannot be undone: the page offers no Undo.
   Example: after merging Lunch into Everyday, there is no Undo button, and restoring Lunch from "Show deleted" is not offered either (merged tags are never listed).
   Source: ideas decisions (Pavel, 2026-10-28, group 3: "4 — later, narrowed to an Undo right after a merge"); ideas "Too cumbersome" 4; TASKS Done "Tags page" (merged tags cannot come back).
+- **TAGS-06.14** (data) [known defect] A merge also moves a balance correction's category to the target and counts it among the source's uses (TAGS-06.4); a merge synced from another device does the same (SYNC-07.2), and Undo of a merge puts the correction's category back (TAGS-15.1).
+  Example: the category Cash diff., on one correction, is merged into Cash differences: the correction now shows Cash differences; Undo within 10 seconds puts Cash diff. back on it.
+  Source: MTKR-291 call 3 B (a correction's category is a tag reference like any other); category-optional-design §6.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T3).
 
 ## TAGS-07 Delete a tag, and bring it back
 The user removes a tag he no longer wants, knowing what it will do to the transactions that carry it, and can restore it.
@@ -235,9 +239,10 @@ Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
 - **TAGS-07.3** (data) The children of a deleted tag move up one level, to its parent or, with none, to the top level.
   Example: deleting Food › Everyday leaves its sub-category "Lunch" directly under Food; deleting a top-level Food leaves it at the top level.
   Source: category-vs-tag-decisions §2.5 (Deleting); TASKS Done "Tags and categories — data layer" (repairs lift children).
-- **TAGS-07.4** (data) A category that a live transaction uses cannot be deleted; instead of the confirmation the dialog says "Every transaction needs a category, so a category in use can only be merged into another one", with a "Merge into…" button. A category no transaction uses can be deleted.
-  Example: Delete on Groceries, which 40 transactions use, shows that sentence and a "Merge into…" button and deletes nothing; an empty category "Test" is deleted after the confirmation.
-  Source: category-vs-tag-decisions §2.5 (Deleting); tags-page-design §6; tags-and-categories-plan Task A4 (`CategoryInUseError`).
+- **TAGS-07.4** (data) [known defect] A category that a live expense or income uses cannot be deleted; instead of the confirmation the dialog says "An expense or an income needs a category, so a category one uses can only be merged into another one", with a "Merge into…" button. A category that only transfers or corrections use, or that nothing uses, is deleted after the confirmation (TAGS-07.1), and those rows keep it, hidden (TAGS-07.2).
+  Example: Delete on Groceries, which 40 expenses use, shows that sentence and a "Merge into…" button and deletes nothing. Delete on Savings, which only 12 transfers use, asks "Used by 12 transactions or accounts: they keep it, hidden, …" and deletes it; the 12 transfers show no category until Savings is restored.
+  Source: category-vs-tag-decisions §2.5 (Deleting), narrowed by MTKR-291 (Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may."); tags-page-design §6; tags-and-categories-plan Task A4 (`CategoryInUseError`); category-optional-design §7.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T3).
 - **TAGS-07.5** (screen) "Show deleted" on a tab lists the deleted, unmerged tags of that kind below the tree, flat, each with its name, "was under <parent>" when that parent still exists, and a Restore button. Merged tags are never listed.
   Example: Food › Everyday was deleted: the list shows "Everyday", "was under Food" and Restore.
   Source: tags-page-design §2 (Deleted tags, "my call").
@@ -473,9 +478,12 @@ Where: the Tags page (phone and PC)
 - Whether the same SVG uploaded in two different browsers may make two rows: named as a limit, no decision (TAGS-04.11). Source: icons-design "As built (step 2)" (Not done / limits).
 - A true offline run of the Emoji tab was not shown by a browser: the offline behaviour is shown by the precache list. Source: icons-design "As built (step 2)" (Not done / limits).
 - Whether an import rule that matches a name blocks removing that name: named as depending on import rules, now built, with no decision (TAGS-05.7). Source: tags-page-design §4 (What counts as a use).
+- Whether deleting a category that only transfers or corrections use keeps it on them, hidden, or clears it from them (TAGS-07.4, SYNC-07.10): open call 1 on MTKR-291, built as recommended (kept, hidden) until Pavel answers. Source: category-optional-design §12.
 
 ## Gaps and conflicts
 
+- TAGS-06.14 [known defect] A merge moves a correction's category: MTKR-291, not built yet (T3).
+- TAGS-07.4 [known defect] A category only transfers or corrections use can be deleted: MTKR-291, not built yet (T3).
 
 ## Boundary notes
 

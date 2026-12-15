@@ -95,6 +95,7 @@ The import side (offering the conversion, comparing a statement's closing balanc
 - A correction stores the amount Pavel typed, never the difference. The difference (the typed amount minus the app's balance just before it) is worked out whenever it is shown. **Sensible.**
 - Corrections live in a table of their own (`balance_corrections`), not as a new kind of row in `transactions`. Budgets, reports and the import's matching can then never count one as income or spending by mistake. **May be controversial** (Pavel spoke of "a new type of transaction").
 - A correction has no category, merchant, place, journey or tags: only its account, moment, amount and note. **Sensible.**
+  - *Note, 2026-12-15 (MTKR-291, call 3 B):* a correction may now carry one category, as a label only; nothing counts it. Pavel: "Right now with no meaningful category. Make a ticket for `v1.1` to add categories logic for them. Change the migration in-place." (MTKR-319 for the logic; [2026-12-15-category-optional-design.md](2026-12-15-category-optional-design.md) §6).
 - A correction's amount is always in its account's currency, and an account's currency is locked once it has a correction, as it is once it has a transaction. **Sensible.**
 
 ### Balances

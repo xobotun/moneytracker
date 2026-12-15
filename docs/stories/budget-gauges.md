@@ -90,6 +90,10 @@ Where: a "transfers into accounts" budget's page and row (phone and PC)
 - **GAUGE-03.8** (calc) An income into one of those accounts in a category marked income is income, whatever it is (interest, a salary, a gift): it counts only while the interest switch is on (GAUGE-03.3). An income in a category not marked income is a refund and counts back (GAUGE-03.7). The income's own refund switch wins over its category (GAUGE-02.8), and a split counts part by part until that switch is set.
   Example: 4.00 € of bank interest into Savings in "Bank interest", an income category, reads "interest, not counted" with the interest switch off and counts 4.00 € with it on. A 50.00 € refund of a flight into Savings in "Travel", not an income category, counts 50.00 €, switch or not. An income of 54.00 € split into Travel 50.00 € and Bank interest 4.00 € counts 50.00 € with the switch off.
   Source: MTKR-123 (Pavel, 2026-12-14, answering the savings income call with A: "Err. All interest is to be explicitly marked as income – there's no distinction between interest, salary or money found on the street – the user may want to use a different category, but app-wise it's all income. Refunds are on categories that aren't marked as income categories."); GAUGE-02.8 (MTKR-172).
+- **GAUGE-03.9** (calc) [known defect] A transfer with no category into or out of those accounts counts under a rule that names no category, such as "Any transaction" (GAUGE-03.1). A rule that names a category leaves it out, like every other rule, and the budget's list still shows it, with the note "no category, not counted"; it is not recorded among the budgets that matched it (GAUGE-19.1).
+  Example: "Vacation fund" watches the Vacation account with the rule category Savings. 300.00 € moved from Card to Vacation with no category leaves the gauge as it was and is listed "no category, not counted"; with the rule "Any transaction" it counts 300.00 €.
+  Source: MTKR-291 call 1 A (Pavel, 2026-12-15; note: "We will later add more budget rules"); category-optional-design §5.
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T2).
 
 ## GAUGE-04 Keep personal money out of the family's budgets
 The user lets a dinner in Lisbon count in Food and in the Lisbon trip at once, while Max's personal money must not leak into any other budget ("Max's personal money should take precedence, and transactions there not leak to anywhere else", Pavel, 10 Nov).
@@ -287,9 +291,10 @@ Where: a budget's page, its list of transactions (phone and PC)
 - **GAUGE-10.1** (screen) The page lists the shown period's transactions in the Transactions page's own row (category chips, the ≈ amount, the device's row density), under plain day headers by the day the budget counts them on, with no day totals.
   Example: Food's November lists the 130.00 € market receipt of 12 Nov under its day's header, drawn exactly as on the Transactions page, compact when the device's density is compact; the header shows no day total.
   Source: budgets-design §10.2; budgets-decisions 8.11 (`scheduled-changes-invisible`: "use the same format of rows … that we use on the 'transactions' page"; `spread-name-differs`: "We need to show transactions as uniformly across the app as we can"); budgets-ux-fixes §1.1; budgets-ux-fixes-plan calls 11, 13, 84 (accepted by Pavel, 18 Nov).
-- **GAUGE-10.2** (screen) A row's note says why, when the reason is not plain: "forced in", "left out", "kept out by <group>", "counted in <budget>", "refund", "refund, not counted", "earnings, not counted" (with a link to the category), "marked as a refund", "marked as a refund, not counted" or "marked as earnings, not counted" (the income's own switch is the reason, GAUGE-02.8: no link), "paid back", "moved out", "spent from it", "interest" or "interest, not counted". An expense, earnings in an income budget and a transfer into a savings budget's accounts carry no reason.
+- **GAUGE-10.2** (screen) [known defect] A row's note says why, when the reason is not plain: "forced in", "left out", "kept out by <group>", "counted in <budget>", "refund", "refund, not counted", "earnings, not counted" (with a link to the category), "marked as a refund", "marked as a refund, not counted" or "marked as earnings, not counted" (the income's own switch is the reason, GAUGE-02.8: no link), "paid back", "moved out", "spent from it", "interest", "interest, not counted" or "no category, not counted" (GAUGE-03.9). An expense, earnings in an income budget and a transfer into a savings budget's accounts carry no reason.
   Example: on "Joint card", the REWE refund reads "refund" and the salary "earnings, not counted"; the 80.00 € of groceries carries no reason.
-  Source: budgets-design §4.2 ("a budget's transaction list labels income rows 'refund' or 'earnings, not counted', with a link to the category"), §10.2; budgets-step1-pages-plan Task P3 (`whyOf`); budgets-ux-fixes-plan Task B7.
+  Source: budgets-design §4.2 ("a budget's transaction list labels income rows 'refund' or 'earnings, not counted', with a link to the category"), §10.2; budgets-step1-pages-plan Task P3 (`whyOf`); budgets-ux-fixes-plan Task B7; MTKR-291 call 1 A ("no category").
+  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T2).
 - **GAUGE-10.3** (screen) For a split, the row's category chip leads with the part the budget counts.
   Example: on "Clothing", the Amazon row's chip leads with Clothing 60.00 €, not Office 80.00 €.
   Source: budgets-ux-fixes-plan Task B7 (the row's `focus` is the part's category).
@@ -576,6 +581,8 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 
 ## Gaps and conflicts
 
+- GAUGE-03.9 [known defect] A transfer with no category under a rule naming a category, and its note: MTKR-291, not built yet (T2).
+- GAUGE-10.2 [known defect] The note "no category, not counted": MTKR-291, not built yet (T2).
 
 ## Boundary notes
 
