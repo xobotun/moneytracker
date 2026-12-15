@@ -105,9 +105,6 @@ describe('guessWords', () => {
     expect(
       guessWords({ kind: 'rule', rule_id: 'r1' as UUID }, byId, { rule: () => '"ATM" → Cash EUR' }),
     ).toBe('rule: "ATM" → Cash EUR')
-    expect(guessWords({ kind: 'transfer_category' }, byId)).toBe(
-      'your answer for moves between your own accounts',
-    )
   })
 
   it('MATCH-14.15 a guess that follows a choice names the line it was made on, by its day', () => {
@@ -124,7 +121,7 @@ describe('guessWords', () => {
 })
 
 describe('confirmText', () => {
-  it('words what the lines left behind lack, never more than they do', () => {
+  it('STAGE-08.3 words what the lines left behind lack, never more than they do', () => {
     const counts = { total: 4, waitingTicked: 0, waitingLeft: 4, incompleteLeft: 2 }
     const left = [
       line({ group: 'waits', missing: ['category'] }),
@@ -133,18 +130,32 @@ describe('confirmText', () => {
       line({ group: 'waits' }),
     ]
     expect(confirmText(counts, left)).toBe(
-      'Import 4 lines as they are? 4 lines that wait, 2 of them missing a category or an account, stay here unless ticked.',
+      'Import 4 lines as they are? 4 lines that wait stay here unless ticked; 2 of them lack a category or an account and stay until it is given.',
     )
     expect(
       confirmText({ total: 1, waitingTicked: 0, waitingLeft: 1, incompleteLeft: 1 }, [
         line({ group: 'waits', missing: ['category'] }),
       ]),
     ).toBe(
-      'Import 1 line as it is? 1 line that waits, missing a category, stays here unless ticked.',
+      'Import 1 line as it is? 1 line that waits stays here unless ticked; it lacks a category and stays until it is given.',
     )
     expect(confirmText({ total: 3, waitingTicked: 0, waitingLeft: 0, incompleteLeft: 0 }, [])).toBe(
       'Import 3 lines as they are?',
     )
+    expect(
+      confirmText({ total: 133, waitingTicked: 1, waitingLeft: 6, incompleteLeft: 1 }, [
+        line({ group: 'waits', missing: ['category'] }),
+        line({ group: 'waits' }),
+      ]),
+    ).toBe(
+      'Import 133 lines as they are? 6 lines that wait stay here unless ticked; 1 of them lacks a category and stays until it is given.',
+    )
+    expect(
+      confirmText({ total: 2, waitingTicked: 0, waitingLeft: 2, incompleteLeft: 0 }, [
+        line({ group: 'waits' }),
+        line({ group: 'waits' }),
+      ]),
+    ).toBe('Import 2 lines as they are? 2 lines that wait stay here unless ticked.')
   })
 })
 
@@ -162,7 +173,7 @@ describe('the fee on interest', () => {
         line({ group: 'waits', missing: ['tax_category'] }),
       ]),
     ).toBe(
-      'Import 1 line as it is? 1 line that waits, missing the category for the fee on interest (tax withheld), stays here unless ticked.',
+      'Import 1 line as it is? 1 line that waits stays here unless ticked; it lacks the category for the fee on interest (tax withheld) and stays until it is given.',
     )
     expect(promptWords(tax)).toBe(
       'Answer the question about the fee on interest (tax withheld) first',
@@ -195,5 +206,22 @@ describe('blockingPrompt', () => {
     const usd: PromptKey = { kind: 'cash', currency: 'USD' }
     const eur: PromptKey = { kind: 'cash', currency: 'EUR' }
     expect(blockingPrompt([atm], [usd, eur], () => 'EUR')).toEqual(eur)
+  })
+})
+
+describe('the questions an Import waits for (MTKR-291)', () => {
+  it('STAGE-07.10 are the fee, the fee on interest and the cash account questions; a move between own accounts waits for none', () => {
+    const prompts: PromptKey[] = [
+      { kind: 'fee' },
+      { kind: 'tax' },
+      { kind: 'cash', currency: 'EUR' },
+    ]
+    expect(prompts.map(promptWords)).toEqual([
+      'Answer the fee question first',
+      'Answer the question about the fee on interest (tax withheld) first',
+      'Answer the cash account question for EUR first',
+    ])
+    const move = line({ group: 'pair', missing: [] })
+    expect(blockingPrompt([move], prompts, () => 'EUR')).toBeNull()
   })
 })

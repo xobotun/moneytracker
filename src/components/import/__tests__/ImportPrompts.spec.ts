@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as vh } from 'vue'
 import { primeIcon } from '@/icons/sets'
 import { csv, row } from '@/import/__tests__/csvFixtures'
-import type { PromptKey } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
 import { choose, input, pageText, settle } from '@/components/tags/__tests__/dom'
 import ImportPrompts from '../ImportPrompts.vue'
@@ -71,7 +70,6 @@ async function pickCategory(id: string, query: string): Promise<void> {
 
 const ids = () =>
   [...document.querySelectorAll('[data-prompt] label')].map((l) => l.textContent!.trim())
-const keys = (prompts: readonly PromptKey[]) => prompts.map((p) => p.kind)
 
 describe('ImportPrompts', () => {
   it('asks for the fee category when a line needs it, and the line unlocks', async () => {
@@ -92,7 +90,7 @@ describe('ImportPrompts', () => {
     expect(h.store.answers.fee).toBe(h.ids.fees)
   })
 
-  it('asks for the category of moves between your own accounts, and the pair unlocks', async () => {
+  it('STAGE-07.1 MATCH-08.5 asks no question about moves between your own accounts: the pair needs no category', async () => {
     const file = await h.drop(
       csv(
         row({
@@ -114,15 +112,11 @@ describe('ImportPrompts', () => {
     )
     await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
     await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
-    expect(keys(h.store.prompts)).toContain('transfer_category')
+    expect(h.store.prompts).toEqual([])
     await h.mount(Host)
-    expect(pageText()).toContain('Which category do moves between your own accounts go to?')
-    const waiting = h.store.review!.lines.filter((l) => l.missing.includes('transfer_category'))
-    expect(waiting.length).toBeGreaterThan(0)
-    await pickCategory('import-prompt-transfer_category', 'Savings')
-    expect(keys(h.store.prompts)).not.toContain('transfer_category')
-    expect(h.store.answers.transfer).toBe(h.ids.savings)
-    expect(h.store.review!.lines.filter((l) => l.missing.includes('transfer_category'))).toEqual([])
+    expect(pageText()).not.toContain('moves between your own accounts')
+    const pair = h.store.review!.lines.find((l) => l.refs.length === 2)!
+    expect(pair).toMatchObject({ group: 'pair', missing: [] })
   })
 
   it('offers no "Create" for a category that does not exist: a first-time question cannot save one', async () => {

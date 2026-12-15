@@ -444,7 +444,7 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
   }
 
   // Category
-  let category: Guessed<ShortId> | null = null
+  let category: Guessed<ShortId | null> | null = null
   const ruleCategory = ruleFor('category_id')
   if (ruleCategory) {
     category = {
@@ -461,17 +461,22 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
       }
   }
   if (!category) {
+    // A transaction whose biggest part has no category (a move between Pavel's own accounts,
+    // MTKR-291) votes for none (MATCH-08.5); a deleted or archived category casts no vote
+    // (MATCH-14.5), nor does a transaction with no part at all.
     const fromExamples = decide<ShortId | null>(
       sample,
       (e) => {
+        if (e.transaction.categories.length === 0) return null
         const id = mainCategory(e.transaction)
-        return id && votableTag(ctx.tags, id, 'category') ? { value: id } : null
+        if (id === null) return { value: null }
+        return votableTag(ctx.tags, id, 'category') ? { value: id } : null
       },
       ctx.tolerances.memory,
     )
-    if (fromExamples && fromExamples.value !== null)
-      category = { value: fromExamples.value, source: fromExamples.source }
+    if (fromExamples) category = { value: fromExamples.value, source: fromExamples.source }
   }
+  // A vote for none is the examples' answer: no merchant's default replaces it.
   if (!category && merchant.value !== null) {
     const fallback = ctx.details.get(merchant.value)?.default_category_id ?? null
     if (fallback && liveTag(ctx.tags, fallback, 'category'))

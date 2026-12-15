@@ -476,6 +476,8 @@ describe('import end to end', () => {
   ) => pay(text, started, amount, { Type: 'Transfer', Product: 'Deposit', ...over })
 
   it('a savings statement assigns the line naming no pocket', async () => {
+    // An expense needs a category (MTKR-291): the text gives the withdrawal one.
+    await textRule('RevPayment supporting withdrawal', HOUSEHOLD)
     await store.load()
     await store.addFiles([
       fileOf(
@@ -520,7 +522,7 @@ describe('import end to end', () => {
     expect(assigned.merged).toEqual([refOf(savings, 1)])
     expect(store.review!.lines.filter((l) => l.ref === refOf(savings, 1))).toEqual([])
 
-    // It goes in under Holiday, with a category still to sort.
+    // It goes in under Holiday, in the category its text gives.
     await store.setTicked([nameless], true)
     const result = await store.importSelected()
     expect(result.created).toBe(1)
@@ -713,7 +715,10 @@ describe('import end to end', () => {
     await store.answerPart(savings.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', {
       account_id: HOLIDAY,
     })
-    // The deposits have no category the memory knows: they go in under To sort.
+    // The deposits are an income and an expense of Holiday: their texts give each a category.
+    await textRule('To EUR Holiday', INTEREST)
+    await textRule('RevPayment supporting withdrawal', HOUSEHOLD)
+    await store.load()
     await store.setTicked(
       store.review!.lines.map((l) => l.ref),
       true,

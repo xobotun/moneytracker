@@ -66,14 +66,14 @@ describe('what a followed choice does not reach', () => {
     expect(p?.action === 'add' ? (p.patch.merchant_id ?? null) : 'not an add').toBeNull()
   })
 
-  it('MATCH-14.12 a move between the own accounts keeps the category answered for such moves, whatever a line of its text was given', async () => {
+  it('MATCH-14.12 MATCH-08.5 a move between the own accounts follows no category a line of its text was given: it keeps what the memory gives, here none', async () => {
     const m = await h.month()
     expect(h.lineOf(m.refs.pocketOut).group).toBe('pair')
     const pairCategories = () => {
       const p = h.lineOf(m.refs.pocketOut).proposal
       return p?.action === 'create' ? p.input.categories.map((c) => c.category_id) : null
     }
-    expect(pairCategories()).toEqual([h.ids.savings])
+    expect(pairCategories()).toEqual([null])
     // A line of the same text alone, a fortnight later, given a category of its own.
     const file = await h.drop(
       csv(
@@ -92,6 +92,6 @@ describe('what a followed choice does not reach', () => {
     const alone = `${file.id}:0`
     await h.store.keep(alone, h.editOf(h.lineOf(alone), h.ids.household), { always: false })
     expect(h.store.staged.find((l) => l.ref === alone)!.choice?.edit).toBeDefined()
-    expect(pairCategories()).toEqual([h.ids.savings])
+    expect(pairCategories()).toEqual([null])
   })
 })

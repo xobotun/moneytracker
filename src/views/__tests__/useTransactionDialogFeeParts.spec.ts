@@ -114,8 +114,7 @@ const pocket = (name: string, day: number, amount: string) =>
 /** The row's parts as [category, account-side cents]. */
 const partsOf = (t: {
   categories: { category_id: string | null; amount__to: { value: number } }[]
-}) =>
-  t.categories.map((c) => [c.category_id, c.amount__to.value])
+}) => t.categories.map((c) => [c.category_id, c.amount__to.value])
 
 describe('a fee part waiting on its question in the dialog', () => {
   it('STAGE-04.16 an interest line whose tax question is open opens with its tax part as a part of its own, with no category and the question named', async () => {
@@ -138,9 +137,7 @@ describe('a fee part waiting on its question in the dialog', () => {
       name: line.waiting![0]!.name,
       hint: line.waiting![0]!.hint,
     })
-    expect(dialog.resolved.value!.split!.parts.map((p) => p.categoryId)).toContain(
-      FEE_STAND_IN.tax,
-    )
+    expect(dialog.resolved.value!.split!.parts.map((p) => p.categoryId)).toContain(FEE_STAND_IN.tax)
     // Kept with a note: the tax part waits, as a waiting part and never as a category.
     dialog.change((x) => ({ ...x, description: 'a note' }))
     const edit = await dialog.keep()
@@ -225,7 +222,7 @@ describe('a fee part waiting on its question in the dialog', () => {
 })
 
 describe('a waiting part in a split', () => {
-  it('STAGE-04.16 removing the main part leaves the waiting part a part of its own, never the line\'s one category', async () => {
+  it("STAGE-04.16 removing the main part leaves the waiting part a part of its own, never the line's one category", async () => {
     const [ref] = await dropAnswered(pay('Corner Shop', 5, '-23.00', '0.50'))
     await openLine(ref!)
     const main = dialog.draft.value!.parts.find((p) => p.categoryId !== FEE_STAND_IN.fee)!
@@ -248,20 +245,28 @@ describe('a waiting part in a split', () => {
     expect(edit.waiting).toEqual([{ slot: 'fee', from: eur(50), to: eur(50) }])
   })
 
-  it('STAGE-04.16 STAGE-08.17 removing the waiting part beside the faint "To sort" never leaves "To sort" the line\'s one category', async () => {
+  it('STAGE-04.16 STAGE-08.17 removing the waiting part beside the "No category" part takes the tax into the main part: kept, nothing waits on the tax question', async () => {
     const [ref] = await dropAnswered(interest(2, '0.31'))
     await openLine(ref!)
-    const toSort = dialog.draft.value!.parts.find((p) => p.categoryId !== FEE_STAND_IN.tax)!
+    expect(dialog.draft.value!.parts.map((p) => p.categoryId)).toEqual([null, FEE_STAND_IN.tax])
     dialog.change((x) => removePart(x, FEE_STAND_IN.tax))
-    const d = dialog.draft.value!
-    expect(d.split).toBe(true)
-    expect(d.parts.map((p) => p.categoryId)).toEqual([toSort.categoryId])
-    // Not the line's one category of 0.30: the tax would be gone. Kept only once the parts add up.
-    await expect(dialog.keep()).rejects.toThrow(/Parts must add up/)
-    expect(dialog.resolved.value!.split!.fixes.map((f) => f.key)).not.toContain(toSort.key)
+    // The split ends on the "No category" part: no category, and none made for it.
+    expect(dialog.draft.value!.split).toBe(false)
+    expect(dialog.resolved.value!.category.value).toBeNull()
+    const edit = await dialog.keep()
+    expect(edit.input.categories.map((c) => [c.category_id, c.amount__to.value])).toEqual([
+      [null, 30],
+    ])
+    expect(edit.waiting).toBeUndefined()
+    // The tax part his dialog showed is in the main part now: the line waits only for a category.
+    await h.store.keep(ref!, edit, NO_ALSO)
+    expect(h.lineOf(ref!).missing).toEqual(['category'])
+    expect(
+      h.store.draftInputOf(ref!)!.categories.map((c) => [c.category_id, c.amount__to.value]),
+    ).toEqual([[null, 30]])
   })
 
-  it('STAGE-04.16 a waiting part is never a new merchant\'s default category', async () => {
+  it("STAGE-04.16 a waiting part is never a new merchant's default category", async () => {
     const [ref, later] = await dropAnswered(
       pay('Corner Shop', 5, '-23.00', '0.50'),
       pay('Corner Shop', 6, '-11.00', '0.00'),
@@ -302,9 +307,9 @@ describe('a waiting part in a split', () => {
     await h.store.answerPrompt({ kind: 'fee' }, h.ids.fees)
     await h.store.saveNow(ref!, null, NO_ALSO)
     const [made] = await rowsNow()
-    expect(
-      made!.categories.map((c) => [c.category_id, c.amount__from, c.amount__to]),
-    ).toEqual([[h.ids.fees, eur(799), moneyAmount(850, 2, 'USD')]])
+    expect(made!.categories.map((c) => [c.category_id, c.amount__from, c.amount__to])).toEqual([
+      [h.ids.fees, eur(799), moneyAmount(850, 2, 'USD')],
+    ])
   })
 })
 

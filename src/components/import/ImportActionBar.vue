@@ -9,13 +9,13 @@ import { useToday } from '@/composables/useToday'
 import { formatShortDate } from '@/format/date'
 import type { UUID } from '@/db/uuid'
 import { RowTakenTwiceError } from '@/import/commitPlan'
-import { allAsIsRefs } from '@/import/review'
+import { allAsIsRefs, tickedRefs } from '@/import/review'
 import type { Review, ReviewGroup, ReviewLine } from '@/import/types'
 import { DecisionRefusedError, useImportStore } from '@/stores/importReview'
 import ImportAllConfirm from './ImportAllConfirm.vue'
 import ReviewDiscard from './ReviewDiscard.vue'
 import RowPicker from './RowPicker.vue'
-import { blockingPrompt, cashCurrency, promptWords } from './selection'
+import { blockingPrompt, cashCurrency, promptWords, tickedLackWords } from './selection'
 import { lineWords } from './waitWords'
 
 /**
@@ -122,9 +122,22 @@ const blockedSelected = computed(() =>
   goingIn(props.review.lines.filter((l) => l.ticked || (l.bridged && l.proposal !== null))),
 )
 const blockedAll = computed(() => goingIn(takenByAll.value))
+/**
+ * Import selected waits while it would write nothing because each ticked line lacks something, a
+ * category above all (STAGE-08.19): its words say what. Null otherwise.
+ */
+const lackingSelected = computed(() =>
+  blockedSelected.value !== null || tickedRefs(props.review).length > 0
+    ? null
+    : tickedLackWords(ticked.value),
+)
+/** Why Import selected waits, for its title. */
+const selectedWords = computed(() =>
+  blockedSelected.value !== null ? promptWords(blockedSelected.value) : lackingSelected.value,
+)
 const blockedWords = computed(() => {
   const p = blockedSelected.value ?? blockedAll.value
-  return p === null ? null : promptWords(p)
+  return p === null ? lackingSelected.value : promptWords(p)
 })
 
 // --- one account ----------------------------------------------------------------------------------
@@ -320,7 +333,7 @@ const menuItems = computed(() => {
           <Button
             :label="`Import ${count}`"
             icon="pi pi-download"
-            :disabled="busy || count === 0 || blockedSelected !== null"
+            :disabled="busy || count === 0 || blockedSelected !== null || lackingSelected !== null"
             :loading="busy"
             @click="importSelected"
           />
@@ -374,11 +387,13 @@ const menuItems = computed(() => {
               @click="confirming = true"
             />
           </span>
-          <span :title="blockedSelected ? promptWords(blockedSelected) : undefined">
+          <span :title="selectedWords ?? undefined">
             <Button
               label="Import selected"
               icon="pi pi-download"
-              :disabled="busy || count === 0 || blockedSelected !== null"
+              :disabled="
+                busy || count === 0 || blockedSelected !== null || lackingSelected !== null
+              "
               :loading="busy"
               @click="importSelected"
             />

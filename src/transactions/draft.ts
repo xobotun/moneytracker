@@ -66,7 +66,7 @@ export interface NewTag {
 /**
  * A part's stand-in (MTKR-312): an id a split part is held under while it has no category and
  * waits on something outside the dialog (an imported line's fee part, waiting on its first-time
- * question; the import's "To sort", standing in for a category not picked yet). The dialog names
+ * question). A part with no category is no stand-in: it is the "No category" part. The dialog names
  * the part by `name` unless a tag of that id names it, draws it as no answer with `hint` as its
  * title, never ends a split on it and never makes it a default category; a fee part's stand-in is
  * no tag and is never offered in a picker. Whoever opened the draft turns such a part into what it

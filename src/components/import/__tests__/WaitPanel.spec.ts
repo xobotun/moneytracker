@@ -777,7 +777,19 @@ describe('WaitPanel: a pending line and its completed lines', () => {
     expect(w.emitted('close')).toHaveLength(1)
   })
 
+  /** Lidl → Groceries, live: the lines imported first need a category to go in (STAGE-08.19). */
+  async function lidlInGroceries() {
+    h.tick()
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Lidl', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
+  }
+
   it('words each recorded completed line it may be', async () => {
+    await lidlInGroceries()
     const pdf = await dropPdf()
     h.tick()
     await h.store.setTicked([`${pdf.id}:0`, `${pdf.id}:1`], true)
@@ -809,6 +821,7 @@ describe('WaitPanel: a pending line and its completed lines', () => {
 
   it('a completed line one of several pending rows may be offers Update it on each row', async () => {
     // Two pending Lidl payments of the same day and amount, imported while pending.
+    await lidlInGroceries()
     const older = await h.drop(
       csv(
         pendingLidl(),

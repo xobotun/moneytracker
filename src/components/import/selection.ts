@@ -208,8 +208,6 @@ export function guessWords(
       return 'the place of your row'
     case 'statement':
       return 'the statement'
-    case 'transfer_category':
-      return 'your answer for moves between your own accounts'
     case 'staged_choice':
       return `from your choice on the ${lines(1, more.text)} of ${more.day?.(source.day) ?? source.day}`
   }
@@ -263,7 +261,6 @@ const LACKS: Record<Missing, string> = {
   category: 'a category',
   fee_category: 'the category for fees',
   tax_category: `the category for ${INTEREST_FEE}`,
-  transfer_category: 'the category for moves between your own accounts',
   cash_account: 'the cash account',
   account: 'an account',
   rate: 'the amount that arrived',
@@ -278,9 +275,10 @@ function either(words: readonly string[]): string {
 }
 
 /**
- * The question "Import all as is" asks first (design §9.5): how many lines it takes, how many
- * that wait stay, and what the incomplete ones among those lack, from `left` (the waiting lines
- * it leaves), so the words are true to what is missing.
+ * The question "Import all as is" asks first (design §9.5, STAGE-08.3): how many lines it takes,
+ * how many that wait stay unless ticked, and how many of those lack something (`missing`) and stay
+ * until it is given, ticked or not (STAGE-08.19), with what they lack, from `left` (the waiting
+ * lines it leaves), so the words are true to what is missing.
  */
 export function confirmText(counts: AllAsIsCounts, left: readonly ReviewLine[]): string {
   const { total, waitingLeft, incompleteLeft } = counts
@@ -290,13 +288,27 @@ export function confirmText(counts: AllAsIsCounts, left: readonly ReviewLine[]):
   for (const l of left)
     for (const m of l.missing) if (!kinds.includes(LACKS[m])) kinds.push(LACKS[m])
   const one = waitingLeft === 1
-  const lacking =
-    incompleteLeft === 0
-      ? ''
-      : one
-        ? `, missing ${either(kinds)},`
-        : `, ${incompleteLeft} of them missing ${either(kinds)},`
-  return `${ask} ${waitingLeft} ${one ? 'line that waits' : 'lines that wait'}${lacking} ${one ? 'stays' : 'stay'} here unless ticked.`
+  const waits = `${waitingLeft} ${one ? 'line that waits stays' : 'lines that wait stay'} here unless ticked`
+  if (incompleteLeft === 0) return `${ask} ${waits}.`
+  const lacking = one
+    ? `it lacks ${either(kinds)} and stays`
+    : `${incompleteLeft} of them ${incompleteLeft === 1 ? 'lacks' : 'lack'} ${either(kinds)} and ${incompleteLeft === 1 ? 'stays' : 'stay'}`
+  return `${ask} ${waits}; ${lacking} until it is given.`
+}
+
+/**
+ * What Import selected says while each of the ticked lines `ticked` lacks something (STAGE-08.19):
+ * none of them can go in until it is given, "The ticked lines still lack a category or an account".
+ * Null when none is ticked, or a ticked line lacks nothing.
+ */
+export function tickedLackWords(ticked: readonly ReviewLine[]): string | null {
+  if (ticked.length === 0 || ticked.some((l) => l.missing.length === 0)) return null
+  const kinds: string[] = []
+  for (const l of ticked)
+    for (const m of l.missing) if (!kinds.includes(LACKS[m])) kinds.push(LACKS[m])
+  return ticked.length === 1
+    ? `The ticked line still lacks ${either(kinds)}`
+    : `The ticked lines still lack ${either(kinds)}`
 }
 
 /** What each first-time question answers: the `missing` it fills. */
@@ -304,7 +316,6 @@ const ANSWERS: Record<PromptKey['kind'], Missing> = {
   cash: 'cash_account',
   fee: 'fee_category',
   tax: 'tax_category',
-  transfer_category: 'transfer_category',
 }
 
 /** The id of a first-time question's picker above the review (`ImportPrompts`), which a waiting line's "Go to the question" focuses. */
@@ -359,7 +370,5 @@ export function promptWords(p: PromptKey): string {
       return 'Answer the fee question first'
     case 'tax':
       return `Answer the question about ${INTEREST_FEE} first`
-    case 'transfer_category':
-      return 'Answer the question about moves between your own accounts first'
   }
 }

@@ -16,7 +16,6 @@ import { asShortId } from '@/db/shortId'
 import { localMoment } from '@/db/LocalMoment'
 import { formatShortDate } from '@/format/date'
 import { todayLocal } from '@/money/dates'
-import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -154,13 +153,13 @@ describe('dialogLineOf', () => {
     expect(line.hints.merchant).toBeUndefined()
   })
 
-  it('names the "To sort" category the review stages, and keeps it out of the edit\'s own tags', async () => {
+  it('STAGE-08.19 a line with no category opens with a part with no category, and no tag staged for it', async () => {
     const m = await h.month()
     const line = dialogLineOf(m.refs.nahkauf)!
-    const toSort = line.input.categories[0]!.category_id!
-    expect(useTagsStore().byId.has(toSort)).toBe(false)
-    expect(line.stagedTags).toEqual([{ id: toSort, kind: 'category', name: 'To sort' }])
+    expect(line.input.categories.map((c) => c.category_id)).toEqual([null])
+    expect(line.stagedTags).toEqual([])
     expect(line.newTags).toEqual([])
+    expect(line.hints.category).toMatchObject({ guessed: false, value: null })
   })
 
   it('reads the pair of a move between own accounts as one line, with both bank lines', async () => {

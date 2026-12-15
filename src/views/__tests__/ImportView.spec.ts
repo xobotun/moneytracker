@@ -1266,7 +1266,7 @@ describe('ImportView', () => {
     w.unmount()
   })
 
-  it('a kept income line imported with "To sort" does not make it an income category', async () => {
+  it('STAGE-08.19 a kept income line with no category stays, and no category is made for it', async () => {
     await h.month()
     await h.drop(csv(cardPayment('Shop refund', '2026-11-12 10:00:00', '25.00')), 'refund.csv')
     await settle()
@@ -1278,12 +1278,13 @@ describe('ImportView', () => {
     bread.dispatchEvent(new Event('input', { bubbles: true }))
     await settle()
     await click('Keep for import')
-    // The staged "To sort" is named in the dialog, never carried by the edit.
-    expect(h.store.staged.find((l) => l.ref === refund)!.choice!.edit!.newTags).toEqual([])
+    // Kept with a part with no category, and no tag made with it.
+    const edit = h.store.staged.find((l) => l.ref === refund)!.choice!.edit!
+    expect(edit.newTags).toEqual([])
+    expect(edit.input.categories.map((c) => c.category_id)).toEqual([null])
     await h.store.importAllAsIs()
-    const toSort = useTagsStore().tags.filter((t) => t.name === 'To sort')
-    expect(toSort).toHaveLength(1)
-    expect(toSort[0]!.is_income).not.toBe(true)
+    expect(h.lineOf(refund)).toMatchObject({ group: 'waits', missing: ['category'] })
+    expect(useTagsStore().tags.filter((t) => t.name === 'To sort')).toEqual([])
     w.unmount()
   })
 
@@ -1309,15 +1310,7 @@ describe('ImportView', () => {
       expect(offer === null).toBe(i > 0)
       offer?.click()
       await vi.waitFor(() => expect(input('transaction-merchant').value).toBe('nahkauf'))
-      const category = input('transaction-category')
-      category.focus()
-      category.value = 'gro'
-      category.dispatchEvent(new Event('input', { bubbles: true }))
-      await settle()
-      category.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
-      )
-      await settle()
+      await pickCategory('gro')
       await click('Keep for import')
       expect(dialogOpen()).toBe(false)
     }
@@ -1402,11 +1395,12 @@ describe('ImportView', () => {
     await click('Keep for import')
     expect(dialogOpen()).toBe(false)
     expect(h.store.staged.find((l) => l.ref === ref)!.choice!.edit).toBeDefined()
-    // The staged "To sort" is the stand-in for a category not given: still waiting for it.
+    // Kept with no category: still waiting for one.
     expect(h.lineOf(ref).group).toBe('waits')
     expect(h.lineOf(ref).missing).toEqual(['category'])
-    // Kept, so ticked: a waiting line Pavel ticked goes in "To sort" with Import all as is, as before.
-    expect(h.store.allAsIsCounts.waitingTicked).toBe(1)
+    // Kept, so ticked: still, Import all as is does not take it (STAGE-08.19).
+    expect(h.lineOf(ref).ticked).toBe(true)
+    expect(h.store.allAsIsCounts.waitingTicked).toBe(0)
     w.unmount()
   })
 

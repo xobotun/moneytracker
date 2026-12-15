@@ -68,8 +68,6 @@ const props = defineProps<{
   block: SaveBlock | null
   /** An imported line: the part whose category the app guessed is drawn derived, `source` its title. */
   guessed?: { categoryId: ShortId; source: string } | null
-  /** An imported line: the review's "To sort" stand-in, which is no answer: drawn derived. */
-  standIn?: ShortId | null
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
@@ -84,7 +82,7 @@ const nameOf = (id: ShortId | null) =>
   id === null ? NO_CATEGORY_NAME : (shownTagName(props.draft, id, tags.byId) ?? id)
 /** Whether the part is held under a stand-in (`PartStandIn`): no category of its own to clear. */
 const standsIn = (id: ShortId | null) =>
-  id !== null && (props.standIn === id || (props.draft.standIns ?? []).some((s) => s.id === id))
+  id !== null && (props.draft.standIns ?? []).some((s) => s.id === id)
 /**
  * The parts as rows: each with its category's name and look (its icon, a new one's too). The "No
  * category" part (a transfer's, TXN-06.16) has no look; its name is in normal text, the value chosen.
@@ -97,13 +95,9 @@ const rows = computed(() =>
       part.categoryId === null
         ? undefined
         : heldPickerOption(part.categoryId, tags.tags, props.draft.newTags),
-    // The review's "To sort" stand-in (never the "No category" part: an imported line's `standIn`
-    // is null when it has none).
-    toSort: part.categoryId !== null && props.standIn === part.categoryId,
-    // A part held under a stand-in has no category: drawn as no answer, its hint as its title
-    // ("To sort", the `standIn`, keeps its own title).
+    // A part held under a stand-in has no category: drawn as no answer, its hint as its title.
     waits:
-      part.categoryId === null || props.standIn === part.categoryId
+      part.categoryId === null
         ? null
         : (props.draft.standIns?.find((s) => s.id === part.categoryId)?.hint ?? null),
     // On a transfer a part's category can be cleared: it becomes (or joins) the "No category" part.
@@ -345,18 +339,15 @@ const MESSAGE_PT = {
           :class="[
             'truncate pt-2',
             stacked && NAME_SPAN,
-            (guessed?.categoryId === row.categoryId || row.toSort || row.waits !== null) &&
-              DERIVED_CLASS,
+            (guessed?.categoryId === row.categoryId || row.waits !== null) && DERIVED_CLASS,
           ]"
           :data-part-waits="row.waits === null ? undefined : row.key"
           :title="
             guessed?.categoryId === row.categoryId
               ? `${row.name}, ${guessed.source}`
-              : row.toSort
-                ? `${row.name}: no category picked yet`
-                : row.waits !== null
-                  ? `${row.name}. ${row.waits}`
-                  : row.name
+              : row.waits !== null
+                ? `${row.name}. ${row.waits}`
+                : row.name
           "
           >{{ row.name }}</span
         >

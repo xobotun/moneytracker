@@ -146,8 +146,9 @@ export function resolvedRules<R extends Pick<ImportRule, 'outcome'>>(
 }
 
 /**
- * The answers with the fee, tax and own-moves categories followed through merges; a deleted one is
- * asked again. Answers staged before the own-moves question existed lack it: not asked yet.
+ * The answers with the fee and tax categories followed through merges; a deleted one is asked
+ * again. Nothing else is kept: an answer to the former question about moves between Pavel's own
+ * accounts is no longer applied (MATCH-08.5).
  */
 export function resolvedAnswers(
   answers: StagedAnswers,
@@ -159,7 +160,6 @@ export function resolvedAnswers(
     cash: answers.cash,
     fee: category(answers.fee),
     tax: category(answers.tax),
-    transfer: category(answers.transfer),
   }
 }
 

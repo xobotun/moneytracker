@@ -298,7 +298,7 @@ describe('ReviewList', () => {
     await h.mount(Host)
     const nahkauf = rowOf(m.refs.nahkauf)!
     expect(groupEl('waits')!.contains(nahkauf)).toBe(true)
-    // No chip for the "To sort" it would get: it has no category yet.
+    // No chip: it has no category yet.
     expect(nahkauf.querySelector('[data-tag-chip]')).toBeNull()
     expect(nahkauf.querySelector('[data-title]')!.textContent).toBe('nahkauf')
     // Its title is the bank's text: the note does not say it again.
@@ -306,7 +306,8 @@ describe('ReviewList', () => {
       formatShortDate('2026-11-05', TODAY),
     )
     expect(nahkauf.textContent).toContain('No category yet')
-    expect(nahkauf.textContent).toContain('Default: a new transaction in To sort')
+    // It goes in only once given a category: no default (STAGE-08.19).
+    expect(nahkauf.querySelector('[data-default]')).toBeNull()
     expect(boxOf(m.refs.nahkauf)!.checked).toBe(false)
   })
 

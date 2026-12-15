@@ -6,7 +6,6 @@ import {
   buildReview,
   missingPocketStatements,
   tickedRefs,
-  TO_SORT,
   type ReviewSnapshot,
 } from '../review'
 import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
@@ -14,7 +13,7 @@ import { momentAt, momentFromWallSeconds } from '@/db/LocalMoment'
 import type { Decision, KeptEdit, LineChoice, ParsedLine, ReviewLine, StagedLine } from '../types'
 import {
   amd,
-  ANSWERED_MOVES,
+  ANSWERED,
   CASH,
   CSV_FILE,
   CSV_FILE_2,
@@ -31,7 +30,6 @@ import {
   JOINT_FILE,
   linked,
   NO_FEE_CATEGORY,
-  OWN_MOVES,
   pdf,
   PDF_FILE,
   pdfFile,
@@ -94,7 +92,7 @@ describe('buildReview: groups and words', () => {
       lines: [rewe, lidl, out!, into!, reverted].map((l) => staged(CSV_FILE, l)),
       transactions: [typed],
       rules: [textRule('1', 'Lidl', GROCERIES)],
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
     })
 
     const added = lineOf(review, refOf(CSV_FILE, rewe))
@@ -146,7 +144,7 @@ describe('buildReview: groups and words', () => {
 })
 
 describe('buildReview: what goes in by itself', () => {
-  it('Import all as is leaves an incomplete line', () => {
+  it('Import all as is leaves an incomplete line, ticked or not', () => {
     const nahkauf = csv(0, '2026-11-07 11:00:00', -1199, 'nahkauf')
     const ref = refOf(CSV_FILE, nahkauf)
     const review = build({ lines: [staged(CSV_FILE, nahkauf)] })
@@ -161,68 +159,28 @@ describe('buildReview: what goes in by itself', () => {
     expect(allAsIsRefs(review)).not.toContain(ref)
     expect(tickedRefs(review)).not.toContain(ref)
 
+    // Ticked, it still lacks its category: nothing is made for it (MTKR-291).
     const ticked = build({ lines: [staged(CSV_FILE, nahkauf, { ticked: true })] })
-    const toSort = ticked.new_tags.find((t) => t.name === TO_SORT)
-    expect(toSort).toMatchObject({ kind: 'category' })
-    const proposal = lineOf(ticked, ref).proposal
-    expect(proposal).toMatchObject({ action: 'create' })
-    expect(proposal && 'input' in proposal && proposal.input.categories).toEqual([
-      { category_id: toSort!.id, amount__from: eur(1199), amount__to: eur(1199) },
-    ])
-    expect(tickedRefs(ticked)).toContain(ref)
-    expect(allAsIsRefs(ticked)).toContain(ref)
-    // The id stays the same in a rebuild, so the store can stage it.
-    expect(build({ lines: [staged(CSV_FILE, nahkauf, { ticked: true })] }).new_tags).toEqual(
-      ticked.new_tags,
-    )
-  })
-
-  it('To sort is reused when a live category of that name exists', () => {
-    const nahkauf = csv(0, '2026-11-07 11:00:00', -1199, 'nahkauf')
-    const toSort = tag(asShortId('catToSort001'), 'category', 'To sort')
-    const review = build({
-      lines: [staged(CSV_FILE, nahkauf, { ticked: true })],
-      tags: [...TAGS, toSort],
-    })
-    expect(review.new_tags).toEqual([])
-    const proposal = lineOf(review, refOf(CSV_FILE, nahkauf)).proposal
-    expect(proposal && 'input' in proposal && proposal.input.categories[0]!.category_id).toBe(
-      toSort.id,
-    )
+    expect(ticked.new_tags).toEqual([])
+    expect(lineOf(ticked, ref).missing).toEqual(['category'])
+    expect(tickedRefs(ticked)).not.toContain(ref)
+    expect(allAsIsRefs(ticked)).not.toContain(ref)
   })
 
   it('a pocket move goes in with Import all as is', () => {
     const [out, into] = pocketMove(0, '2026-11-07 13:00:00')
     const lines = [staged(CSV_FILE, out!), staged(CSV_FILE, into!)]
-    const review = build({ lines, answers: ANSWERED_MOVES })
+    const review = build({ lines, answers: ANSWERED })
     const pair = lineOf(review, refOf(CSV_FILE, out!))
     expect(pair).toMatchObject({ group: 'pair', missing: [] })
+    // A move between Pavel's own accounts needs no category (MATCH-08.5).
     expect(pair.proposal && 'input' in pair.proposal && pair.proposal.input.categories).toEqual([
-      { category_id: OWN_MOVES, amount__from: eur(10000), amount__to: eur(10000) },
+      { category_id: null, amount__from: eur(10000), amount__to: eur(10000) },
     ])
-    expect(pair.guess?.category).toEqual({
-      value: OWN_MOVES,
-      source: { kind: 'transfer_category' },
-    })
+    expect(pair.guess?.category).toBeNull()
     expect(allAsIsRefs(review)).toEqual([refOf(CSV_FILE, out!), refOf(CSV_FILE, into!)])
   })
 
-  it('a pair waits for the category of moves between your own accounts, asked once', () => {
-    const [out, into] = pocketMove(0, '2026-11-07 13:00:00')
-    const review = build({ lines: [staged(CSV_FILE, out!), staged(CSV_FILE, into!)] })
-    const pair = lineOf(review, refOf(CSV_FILE, out!))
-    expect(pair).toMatchObject({
-      group: 'waits',
-      reason: 'incomplete',
-      missing: ['transfer_category'],
-      refs: [refOf(CSV_FILE, out!), refOf(CSV_FILE, into!)],
-      ticked: false,
-    })
-    expect(review.prompts).toContainEqual({ kind: 'transfer_category' })
-    // The review creates no category of its own for it.
-    expect(review.new_tags.map((t) => t.name)).not.toContain('Transfers')
-    expect(allAsIsRefs(review)).toEqual([])
-  })
 })
 
 describe('buildReview: pockets', () => {
@@ -1096,10 +1054,10 @@ describe('buildReview: matching and transfers', () => {
     })
     const review = build({ lines: [staged(CSV_FILE, atm)], transactions: [toIdbank] })
     const line = lineOf(review, refOf(CSV_FILE, atm))
-    // Listed as a row the same day, never proposed: the default is a transaction of its own,
-    // which, like any line nothing names a category for, lacks one.
+    // Listed as a row the same day, never proposed: the default is a transaction of its own, a
+    // move into the cash account, which needs no category (MATCH-07.7).
     expect(line.preselected).toEqual({ kind: 'separate' })
-    expect(line.missing).toEqual(['category'])
+    expect(line.missing).toEqual([])
     expect(line.proposal).toMatchObject({
       action: 'create',
       input: { account_id__from: REVOLUT, account_id__to: CASH },
@@ -1215,7 +1173,7 @@ describe('buildReview: matching and transfers', () => {
       build({
         files,
         rules,
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
         transactions: rows,
         lines: pairs.flatMap((p) => [staged(CSV_FILE, p.out), staged(JOINT_FILE, p.in)]),
       })
@@ -1575,7 +1533,7 @@ describe('buildReview: Pavel’s decisions and edits', () => {
     expect(back.missing).toEqual(['category'])
   })
 
-  it('a kept edit whose category was deleted keeps its amounts, its category missing', () => {
+  it('a kept edit whose category was deleted keeps its amounts with no category, which an expense lacks', () => {
     const rewe = csv(0, '2026-11-07 18:41:07', -3120, 'REWE.de')
     const ref = refOf(CSV_FILE, rewe)
     const plan = lineOf(build({ lines: [staged(CSV_FILE, rewe)] }), ref).proposal
@@ -1602,9 +1560,8 @@ describe('buildReview: Pavel’s decisions and edits', () => {
     expect(proposed?.amount__to).toEqual(amd(1250000))
     expect(proposed?.categories).toEqual([
       { category_id: HOUSEHOLD, amount__from: eur(1000), amount__to: amd(400000) },
-      { category_id: expect.any(String), amount__from: eur(2120), amount__to: amd(850000) },
+      { category_id: null, amount__from: eur(2120), amount__to: amd(850000) },
     ])
-    expect(proposed?.categories[1]!.category_id).not.toBe(OLD)
   })
 })
 
@@ -2189,7 +2146,7 @@ describe('buildReview: fix round 1', () => {
         { category_id: TO_SORT_TAG, amount__from: eur(15), amount__to: eur(15) },
       ],
     }
-    const answered = (fee: ShortId | null) => ({ cash: {}, fee, tax: null, transfer: null })
+    const answered = (fee: ShortId | null) => ({ cash: {}, fee, tax: null })
     for (const fee of [null, FEES]) {
       // A seen line whose fee changed.
       const first = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(10) })
@@ -2318,14 +2275,14 @@ describe('buildReview: fix round 1', () => {
     })
   })
 
-  it('a pair with a kept edit whose category was deleted lacks a category, not the own-moves one', () => {
+  it('a pair with a kept edit whose category was deleted goes in with no category', () => {
     const [out, into] = pocketMove(0, '2026-11-07 13:00:00')
     const ref = refOf(CSV_FILE, out!)
     const lines = (choice: LineChoice | null) => [
       staged(CSV_FILE, out!, choice),
       staged(CSV_FILE, into!),
     ]
-    const plan = lineOf(build({ answers: ANSWERED_MOVES, lines: lines(null) }), ref).proposal
+    const plan = lineOf(build({ answers: ANSWERED, lines: lines(null) }), ref).proposal
     const input = plan && 'input' in plan ? plan.input : null
     const OLD = asShortId('catOldHouse1')
     const edit = {
@@ -2339,12 +2296,16 @@ describe('buildReview: fix round 1', () => {
     // Kept on the pair: made for both its lines.
     const edit_refs = [ref, refOf(CSV_FILE, into!)]
     const review = build({
-      answers: ANSWERED_MOVES,
+      answers: ANSWERED,
       tags: [...TAGS, deleted],
       lines: lines({ edit, edit_refs }),
     })
-    expect(lineOf(review, ref)).toMatchObject({ group: 'waits', missing: ['category'] })
-    expect(review.prompts).not.toContainEqual({ kind: 'transfer_category' })
+    const line = lineOf(review, ref)
+    expect(line).toMatchObject({ group: 'pair', missing: [] })
+    expect(line.proposal && 'input' in line.proposal && line.proposal.input.categories).toEqual([
+      { category_id: null, amount__from: eur(10000), amount__to: eur(10000) },
+    ])
+    expect(review.prompts).toEqual([])
   })
 
   it('a typed minute gains the bank’s seconds as far as matching reaches for it', () => {
@@ -2552,7 +2513,7 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
       deleted_at_utc: new Date(),
     }),
   ]
-  const answered = (fee: ShortId | null) => ({ cash: {}, fee, tax: null, transfer: null })
+  const answered = (fee: ShortId | null) => ({ cash: {}, fee, tax: null })
   const part = (id: ShortId, cents: number) => ({
     category_id: id,
     amount__from: eur(cents),
@@ -2988,8 +2949,9 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
     expect(categoriesOf(line)).toEqual([part(HOUSEHOLD, 700), part(FEES, 90)])
   })
 
-  it('a row all in To sort that already holds what left the account does not ask for the fee category', () => {
-    // Pavel's row is all in To sort at 14.93: the fee stays inside it until he sorts the row.
+  it('STAGE-08.17 a row all in one category that already holds what left the account still waits for the fee category: no row is an exception', () => {
+    // Pavel's row is all in a category named "To sort" at 14.93: no name is an exception any more
+    // (MTKR-291), so the fee needs its own part, and the line waits for the fee category.
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
     const shapes = [
       expense(-1493, '2026-11-07 18:30:00', { categories: [part(TO_SORT_TAG, 1493)] }),
@@ -3011,10 +2973,10 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
       const l = lineOf(review, refOf(CSV_FILE, line))
       expect({ to: row.amount__to.currency, group: l.group, missing: l.missing }).toEqual({
         to: row.amount__to.currency,
-        group: 'adds',
-        missing: [],
+        group: 'waits',
+        missing: ['fee_category'],
       })
-      expect(review.prompts).not.toContainEqual({ kind: 'fee' })
+      expect(review.prompts).toContainEqual({ kind: 'fee' })
     }
   })
 
@@ -3305,7 +3267,7 @@ describe('buildReview: a kept edit applies only to the lines it was made for (R5
     const [out, into] = pocketMove(0, '2026-11-07 13:00:00')
     const ref = refOf(CSV_FILE, out!)
     const alone = lineOf(
-      build({ answers: ANSWERED_MOVES, lines: [staged(CSV_FILE, out!)] }),
+      build({ answers: ANSWERED, lines: [staged(CSV_FILE, out!)] }),
       ref,
     ).proposal
     const input = alone && 'input' in alone ? alone.input : null
@@ -3313,7 +3275,7 @@ describe('buildReview: a kept edit applies only to the lines it was made for (R5
     // Alone, the line takes it.
     const kept = lineOf(
       build({
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
         lines: [staged(CSV_FILE, out!, { edit, edit_refs: [ref] })],
       }),
       ref,
@@ -3322,7 +3284,7 @@ describe('buildReview: a kept edit applies only to the lines it was made for (R5
     // Paired with the pocket's line, the transfer is planned afresh.
     const paired = lineOf(
       build({
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
         lines: [staged(CSV_FILE, out!, { edit, edit_refs: [ref] }), staged(CSV_FILE, into!)],
       }),
       ref,
@@ -3617,14 +3579,14 @@ describe('buildReview: a kept edit when another line becomes the shown one (STAG
     })
     const [doneOut, doneIn] = pocketMove(0, at)
     const outRef = refOf(CSV_FILE, out)
-    const alone = lineOf(build({ answers: ANSWERED_MOVES, lines: [staged(CSV_FILE, out)] }), outRef)
+    const alone = lineOf(build({ answers: ANSWERED, lines: [staged(CSV_FILE, out)] }), outRef)
     const p = alone.proposal
     if (p === null || !('input' in p)) throw new Error('no create proposal')
     const edit = { input: { ...p.input, description__user: 'mine' }, newTags: [] }
     const pair = lineOf(
       build({
         files: [csvFile(), later],
-        answers: ANSWERED_MOVES,
+        answers: ANSWERED,
         lines: [
           staged(CSV_FILE, out, { edit, edit_refs: [outRef], ticked: true }),
           staged(CSV_FILE_2, doneOut!),

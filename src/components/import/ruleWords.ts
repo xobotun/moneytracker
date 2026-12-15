@@ -69,8 +69,6 @@ export function matchWords(rule: ImportRuleInput, names: RuleNaming): string {
       return 'Fees'
     case 'tax':
       return 'Fee on interest (tax withheld)'
-    case 'transfer':
-      return 'Moves between your own accounts'
     case 'card':
       return `Top-ups from card ${p.card}`
   }

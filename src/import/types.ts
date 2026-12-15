@@ -197,7 +197,7 @@ export interface KeptEdit {
    * The fee and interest-fee parts the edit keeps waiting on their first-time question, each with
    * its own amounts (the dialog showed them as parts with no category, STAGE-08.17). They are not
    * among `input.categories`, which add up to the totals only with them. Once the question is
-   * answered each goes into the answer's category; never into "To sort".
+   * answered each goes into the answer's category, and only then.
    */
   waiting?: FeePart[]
   /**
@@ -205,7 +205,7 @@ export interface KeptEdit {
    * by the dialog since MTKR-312 (empty for a line with none). Absent: an edit kept before, whose
    * dialog merged a fee waiting on its question into another part. A fee part of the line's plan
    * whose slot is not listed was never shown: unless the edit holds it as a part of its own in a
-   * category (not "To sort"), the line waits until it is opened again (`fee_part`).
+   * category, the line waits until it is opened again (`fee_part`).
    */
   fee_slots?: FeeSlot[]
 }
@@ -261,7 +261,6 @@ export interface StagedAnswers {
   cash: Record<string, ShortId>
   fee: ShortId | null
   tax: ShortId | null
-  transfer: ShortId | null // the category of moves between Pavel's own accounts (a `transfer` rule)
 }
 export interface StagedTag {
   id: ShortId
@@ -301,13 +300,12 @@ export type WaitReason =
   | 'edit_and_row' // Pavel kept an edit of a line that one of his rows is: which one stands is his to say
   | 'pending_completed' // a pending line that one of several completed lines (staged or recorded) may complete: which, Pavel says
 export type Missing =
-  | 'category'
+  | 'category' // an expense or an income with a part that has no category; a transfer needs none (MTKR-291)
   | 'fee_category'
   | 'tax_category'
   | 'cash_account'
   | 'account'
   | 'rate' // a transfer between currencies whose day has no rate: the far side's amount is left for Pavel
-  | 'transfer_category' // a move between Pavel's own accounts, while the category for them is not answered
   // A kept edit that does not show a fee part the line's plan has (`KeptEdit.fee_slots`): made
   // before its dialog showed such parts, it cannot be told from Pavel's choice; the line waits
   // until it is opened again (MTKR-312).
@@ -327,7 +325,6 @@ export type GuessSource =
   | { kind: 'typed_row'; transaction_id: UUID }
   | { kind: 'coordinates'; transaction_id: UUID }
   | { kind: 'statement' }
-  | { kind: 'transfer_category' } // the category Pavel answered for moves between his own accounts
   // Pavel's kept edit on another staged line of the review with the same `text_match` (MATCH-14.12):
   // `line_id` its import line's id (`KeyedLine.id`, the one it is recorded under), `day` its day at
   // the bank ('YYYY-MM-DD'), for the words; the review works it out, nothing is stored for it.
@@ -338,7 +335,11 @@ export interface Guessed<T> {
 }
 export interface Guess {
   merchant: Guessed<ShortId | null>
-  category: Guessed<ShortId> | null
+  /**
+   * Null: nothing gave a category. A value of null: the examples voted for none, the earlier lines
+   * of the text having gone in with no category (moves between Pavel's own accounts, MATCH-08.5).
+   */
+  category: Guessed<ShortId | null> | null
   other_account: Guessed<ShortId | null>
   new_merchant: string | null
   zone: Guessed<string>
@@ -476,7 +477,6 @@ export type PromptKey =
   | { kind: 'cash'; currency: string }
   | { kind: 'fee' }
   | { kind: 'tax' }
-  | { kind: 'transfer_category' } // "Category for moves between your own accounts", asked once, kept as a `transfer` rule
 
 /** A balance compared before or after Import (§11.2). */
 export interface BalanceCheck {
@@ -496,7 +496,7 @@ export interface Review {
   before: BalanceCheck[]
   /**
    * The tags the proposals name that neither the tags table nor the staged `new_tags` hold yet
-   * ("To sort", a new merchant Pavel ticked): the store stages them, and their ids stay the same in
+   * (a new merchant Pavel ticked): the store stages them, and their ids stay the same in
    * every rebuild of the review until it does. The commit creates one only when a unit it writes
    * names it.
    */

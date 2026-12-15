@@ -132,7 +132,11 @@ const choiceOf = (ref: string) => store.staged.find((l) => l.ref === ref)!.choic
 const categoriesOf = (ref: string) => inputOf(ref).categories.map((c) => c.category_id)
 
 /** The line's own proposal with one part of `category` (all of it), as the dialog keeps it. */
-function editOf(ref: string, category: ShortId, over: Partial<TransactionCreateInput> = {}): KeptEdit {
+function editOf(
+  ref: string,
+  category: ShortId | null,
+  over: Partial<TransactionCreateInput> = {},
+): KeptEdit {
   const input = inputOf(ref)
   return {
     input: {
@@ -329,7 +333,11 @@ describe('a choice spreads to the lines of its text', () => {
     // A line earlier than the one imported: the memory gives it nothing (MATCH-14.1).
     const [february] = await dropAnswered('feb.csv', pay('Kiosk', '2026-02-10 12:00:00', '-6.00'))
     expect(lineOf(february!).guess?.category).toBeNull()
-    expect(lineOf(february!)).toMatchObject({ group: 'waits', missing: ['category'], ticked: false })
+    expect(lineOf(february!)).toMatchObject({
+      group: 'waits',
+      missing: ['category'],
+      ticked: false,
+    })
   })
 
   it('MATCH-14.12 the lines of a text left behind by an Import keep following a line it took with its choice', async () => {
@@ -356,7 +364,11 @@ describe('a choice spreads to the lines of its text', () => {
     const [first, noted, third] = refs as [string, string, string]
     await store.keep(first, editOf(first, HOUSEHOLD), NO_ALSO)
     // The dialog keeps the whole transaction it showed: the followed category, and a note.
-    await store.keep(noted, { input: { ...inputOf(noted), description__user: 'for the flat' }, newTags: [] }, NO_ALSO)
+    await store.keep(
+      noted,
+      { input: { ...inputOf(noted), description__user: 'for the flat' }, newTags: [] },
+      NO_ALSO,
+    )
     await store.keep(first, editOf(first, GROCERIES), NO_ALSO)
     for (const ref of refs.slice(1)) expect(categoriesOf(ref), ref).toEqual([GROCERIES])
     expect(lineOf(noted).guess?.category).toEqual({
@@ -428,22 +440,21 @@ describe('a merchant spreads the same way', () => {
 // ---------- following ----------
 
 describe('a guessed line follows its source', () => {
-  it('MATCH-14.14 a follower changes with the choice, loses it when the choice leaves its category on To sort, and stops following once it has an edit of its own', async () => {
+  it('MATCH-14.14 a follower changes with the choice, loses it when the choice is kept with no category, and stops following once it has an edit of its own', async () => {
     const [first, second, third] = await dropAnswered(
       'mar.csv',
       pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
       pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
       pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
     )
-    const toSort = categoriesOf(first!)[0]!
-    expect(store.toSortIds.has(toSort)).toBe(true)
+    expect(categoriesOf(first!)).toEqual([null])
     await store.keep(first!, editOf(first!, HOUSEHOLD), NO_ALSO)
     expect(categoriesOf(third!)).toEqual([HOUSEHOLD])
     await store.keep(first!, editOf(first!, GROCERIES), NO_ALSO)
     expect(categoriesOf(second!)).toEqual([GROCERIES])
     expect(categoriesOf(third!)).toEqual([GROCERIES])
-    // "To sort" is no answer: the others lack a category again.
-    await store.keep(first!, editOf(first!, toSort), NO_ALSO)
+    // No category is no answer: the others lack a category again.
+    await store.keep(first!, editOf(first!, null), NO_ALSO)
     expect(lineOf(third!).guess?.category).toBeNull()
     expect(lineOf(third!)).toMatchObject({ group: 'waits', missing: ['category'] })
     await store.keep(first!, editOf(first!, GROCERIES), NO_ALSO)
@@ -487,8 +498,8 @@ describe('the dialog says how many lines will follow', () => {
       pay('Kiosk', '2026-03-09 12:00:00', '-3.00'),
     )
     expect(store.followersOf(first!, editOf(first!, HOUSEHOLD))).toBe(3)
-    // "To sort" is no category to follow.
-    expect(store.followersOf(first!, editOf(first!, categoriesOf(first!)[0]!))).toBe(0)
+    // No category is nothing to follow.
+    expect(store.followersOf(first!, editOf(first!, null))).toBe(0)
     await store.keep(last!, editOf(last!, GROCERIES), NO_ALSO)
     expect(categoriesOf(second!)).toEqual([GROCERIES])
     // The 2nd and the 3rd lie nearer the first line than the last: they would follow it instead.

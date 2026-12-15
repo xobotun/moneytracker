@@ -8,7 +8,7 @@ import type { ShortId } from '../db/shortId'
 import type { CategoryPart } from '../db/types'
 import type { TransactionCreateInput } from '../db/repositories/TransactionsRepository'
 import { autoSummary } from './autoSummary'
-import type { FeePart, Guess, Missing, ParsedLine } from './types'
+import type { FeePart, FeeSlot, Guess, Missing, ParsedLine } from './types'
 
 export type PlanUnit =
   | { kind: 'single'; line: ParsedLine; account_id: ShortId; at: Date; timed: boolean }
@@ -33,12 +33,12 @@ export interface PlanContext {
   currencyOf(account: ShortId): string | null
 }
 
-/** A part that waits for a category: `slot` says which answer it needs, and the amounts are its own. */
-export interface WaitingPart {
-  slot: 'category' | 'fee' | 'tax'
-  from: MoneyAmount
-  to: MoneyAmount
-}
+/**
+ * A fee or interest-fee part that waits on its first-time question (MTKR-312): `slot` says which
+ * answer it needs, and the amounts are its own. A main part with no category never waits: it is a
+ * part with no category in the input (MTKR-291), which an expense or an income lacks (`category`).
+ */
+export type WaitingPart = FeePart
 
 /**
  * A line's own transaction as planned. `fees`: its fee and interest-fee parts with their amounts,
@@ -53,8 +53,12 @@ export type Planned =
       fees: FeePart[]
     }
 
-type Slot = WaitingPart['slot']
-type PartSpec = WaitingPart
+type Slot = 'category' | FeeSlot
+interface PartSpec {
+  slot: Slot
+  from: MoneyAmount
+  to: MoneyAmount
+}
 
 const negate = (m: MoneyAmount): MoneyAmount => moneyAmount(-m.value, m.scale, m.currency)
 const abs = (m: MoneyAmount): MoneyAmount => (m.value < 0 ? negate(m) : m)
@@ -249,7 +253,14 @@ function shapeSingle(
   if (other !== null) {
     payingTotal = farSide(paid, other, day, ctx, missing)
   }
-  const feeOnPaying = payingTotal.currency === paid.currency ? fee : zeroLike(payingTotal)
+  // From an account in another currency the fee is converted as the paying total is, so the fee
+  // part keeps its paying side and stays told from the moved amount by its shape (MATCH-07.10).
+  const feeOnPaying =
+    payingTotal.currency === fee.currency
+      ? fee
+      : other !== null
+        ? farSide(fee, other, day, ctx, missing)
+        : zeroLike(payingTotal)
   const mainFrom = fee.value === 0 ? payingTotal : minus(payingTotal, feeOnPaying)
   return {
     from: other,
@@ -297,22 +308,24 @@ export function planTransaction(
     p.slot === 'category' ? [] : [{ slot: p.slot, from: p.from, to: p.to }],
   )
 
-  const ids: Record<Slot, ShortId | null> = {
-    category: guess.category?.value ?? null,
-    fee: ctx.fee,
-    tax: ctx.tax,
-  }
-  const askedFor: Record<Slot, Missing> = {
-    category: 'category',
-    fee: 'fee_category',
-    tax: 'tax_category',
-  }
+  const answers: Record<FeeSlot, ShortId | null> = { fee: ctx.fee, tax: ctx.tax }
+  const askedFor: Record<FeeSlot, Missing> = { fee: 'fee_category', tax: 'tax_category' }
+  // The main part with no guess has no category (MTKR-291): a transfer goes in so, while an
+  // expense or an income lacks one (a side is the world). A fee or interest-fee part with no
+  // answer waits on its question (MTKR-312).
+  const transfer = shape.from !== null && shape.to !== null
   const categories: CategoryPart[] = []
-  const waiting: PartSpec[] = []
+  const waiting: WaitingPart[] = []
   for (const part of shape.parts) {
-    const id = ids[part.slot]
+    if (part.slot === 'category') {
+      const id = guess.category?.value ?? null
+      if (id === null && !transfer && !missing.includes('category')) missing.push('category')
+      categories.push({ category_id: id, amount__from: part.from, amount__to: part.to })
+      continue
+    }
+    const id = answers[part.slot]
     if (id === null) {
-      waiting.push(part)
+      waiting.push({ slot: part.slot, from: part.from, to: part.to })
       if (!missing.includes(askedFor[part.slot])) missing.push(askedFor[part.slot])
     } else {
       categories.push({ category_id: id, amount__from: part.from, amount__to: part.to })
@@ -340,52 +353,4 @@ export function planTransaction(
   if (waiting.length === 0 && missing.length === 0)
     return { input, missing: [], waiting: [], fees }
   return { input, missing, waiting, fees }
-}
-
-/**
- * The input with the main category the guess lacked given to "To sort" (design §9.5), each part
- * with its own amounts (`waiting`, from `planTransaction`); null while an account or the far
- * side's rate is missing. "To sort" never takes a fee or interest-fee part waiting on its
- * question (MTKR-312, STAGE-08.17): such a part is left out, so the input does not add up while
- * it waits, and the line is not imported until it is answered. Given no main part waiting for an
- * input that still lacks a category (it was edited), it gets one part with what its parts and the
- * waiting fee parts leave over.
- */
-export function withToSort(
-  input: TransactionCreateInput | null,
-  missing: readonly Missing[],
-  toSort: ShortId,
-  waiting: readonly WaitingPart[] = [],
-): TransactionCreateInput | null {
-  if (
-    input === null ||
-    missing.includes('account') ||
-    missing.includes('cash_account') ||
-    missing.includes('rate')
-  ) {
-    return null
-  }
-  if (!missing.includes('category')) return input
-  const mains = waiting.filter((p) => p.slot === 'category')
-  const fees = waiting.filter((p) => p.slot !== 'category')
-  let added: CategoryPart[]
-  if (mains.length > 0) {
-    added = mains.map((p) => ({ category_id: toSort, amount__from: p.from, amount__to: p.to }))
-  } else {
-    const left = (side: 'amount__from' | 'amount__to'): MoneyAmount => {
-      const taken = [
-        ...input.categories.map((c) => c[side]),
-        ...fees.map((f) => (side === 'amount__from' ? f.from : f.to)),
-      ]
-      return minus(
-        input[side],
-        taken.length === 0 ? zeroLike(input[side]) : sumMoney(taken, input[side].currency),
-      )
-    }
-    added = [
-      { category_id: toSort, amount__from: left('amount__from'), amount__to: left('amount__to') },
-    ]
-  }
-  // Each category once: parts for the same category merge.
-  return { ...input, categories: eachOnce([...input.categories, ...added]) }
 }

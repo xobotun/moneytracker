@@ -665,7 +665,9 @@ export function editedSince(
   }
   if (written.fee_part) {
     const id = resolve(written.fee_part.category_id)
-    const now = t.categories.find((c) => c.category_id === id)
+    // Defensive: a fee category deleted since resolves to none, which must never find the moved
+    // part with no category (MTKR-291); no route is known where it changes the outcome.
+    const now = id === null ? undefined : t.categories.find((c) => c.category_id === id)
     if (
       !now ||
       !sameMoney(now.amount__from, written.fee_part.amount__from) ||
@@ -706,7 +708,7 @@ export function completePatch(
   if (row[KEY[side]].currency !== line.currency) return patch
   const fee = feeOf(line)
   // The fee part the pending line wrote, while the row holds it as written (`heldFeePart`), keeps
-  // its own category (one put in "To sort" stays there); else the fee category's part. A fee of 0
+  // its own category (the one it was written in); else the fee category's part. A fee of 0
   // folds back only the part the line wrote, never one of Pavel's own.
   const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
   const follow = followingSide(row, side, line, written, farBound)
@@ -760,7 +762,7 @@ export function feeChangePatch(
 ): TransactionUpdateInput | null {
   const side = sideOf(line)
   if (side !== 'from' || row[KEY[side]].currency !== line.currency) return null
-  // The fee part the line wrote, in its own category (one put in "To sort" stays there), while
+  // The fee part the line wrote, in its own category (the one it was written in), while
   // the row holds it as written; with none written, a new part in the fee category, while the
   // row has none of it and the category is answered.
   let feeId: ShortId | null

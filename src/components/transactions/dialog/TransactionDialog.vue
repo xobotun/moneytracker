@@ -15,7 +15,7 @@ import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
 import { useVisualViewport } from '@/composables/useVisualViewport'
 import { wallOf } from '@/db/LocalMoment'
-import { toSortIdOf, type ImportDialogLine } from '@/views/useTransactionDialog'
+import type { ImportDialogLine } from '@/views/useTransactionDialog'
 import type { ShortId } from '@/db/shortId'
 import type { Account, Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -499,7 +499,8 @@ watch(
   { immediate: true },
 )
 const followWords = computed(
-  () => `${followCount.value} other ${followCount.value === 1 ? 'line' : 'lines'} of this text will follow`,
+  () =>
+    `${followCount.value} other ${followCount.value === 1 ? 'line' : 'lines'} of this text will follow`,
 )
 
 /** "Always use this for ...": a text rule, unticked. */
@@ -519,8 +520,6 @@ const createdMerchant = computed(() => {
   if (name === null || d === null) return null
   return d.newTags.find((t) => t.kind === 'merchant' && t.name === name) ?? null
 })
-/** The review's "To sort" stand-in, drawn as no answer in a split. */
-const standIn = computed(() => (importLine.value === null ? null : toSortIdOf(importLine.value)))
 const merchantOffer = computed(() => {
   const name = importLine.value?.newMerchant ?? null
   const r = resolved.value
@@ -864,7 +863,6 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :block="shownBlock"
         :position="position"
         :hints="importLine?.hints"
-        :stand-in="standIn"
         :merchant-offer="merchantOffer"
         @create-merchant="toggleCreateMerchant"
         @add-account="startAddingAccount"
@@ -881,7 +879,6 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :block="shownBlock"
         :position="position"
         :hints="importLine?.hints"
-        :stand-in="standIn"
         :merchant-offer="merchantOffer"
         @create-merchant="toggleCreateMerchant"
         @add-account="startAddingAccount"
@@ -918,7 +915,11 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       >
         From the import
       </h3>
-      <p v-if="followCount > 0" data-import-followers class="text-sm text-gray-500 dark:text-gray-400">
+      <p
+        v-if="followCount > 0"
+        data-import-followers
+        class="text-sm text-gray-500 dark:text-gray-400"
+      >
         {{ followWords }}
       </p>
       <div class="flex flex-col gap-1">
@@ -928,10 +929,13 @@ defineExpose({ hasChanges, askDiscard: requestClose })
             input-id="import-always"
             binary
             :disabled="ruleLabel === null"
-            :pt="{ input: { 'aria-describedby': ruleLabel === null ? 'import-always-why' : undefined } }"
+            :pt="{
+              input: { 'aria-describedby': ruleLabel === null ? 'import-always-why' : undefined },
+            }"
           />
           <label for="import-always" class="min-w-0 text-sm break-words">{{
-            ruleLabel ?? `Always give lines reading “${importLine.textLabel}” a merchant or a category`
+            ruleLabel ??
+            `Always give lines reading “${importLine.textLabel}” a merchant or a category`
           }}</label>
         </div>
         <p
@@ -952,7 +956,9 @@ defineExpose({ hasChanges, askDiscard: requestClose })
             data-raw-source
             class="flex flex-col gap-1"
           >
-            <span class="text-xs break-words text-gray-500 dark:text-gray-400">{{ source.file }}</span>
+            <span class="text-xs break-words text-gray-500 dark:text-gray-400">{{
+              source.file
+            }}</span>
             <p
               data-raw-line
               class="rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"

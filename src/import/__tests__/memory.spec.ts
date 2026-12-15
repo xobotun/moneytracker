@@ -623,3 +623,70 @@ describe('mainCategory', () => {
     expect(mainCategory(atm)).toBeNull()
   })
 })
+
+describe('guessLine: a move with no category (MTKR-291)', () => {
+  const MOVE: MemoryLine = {
+    ...LINE,
+    kind: 'transfer',
+    amount: eur(-50),
+    text: 'To EUR Trip fund',
+    text_match: 'to eur trip fund',
+  }
+  /** An earlier move of the text into OTHER, in `category`, or with no category at all. */
+  const move = (day: string, category: ShortId | null) => {
+    const e = example({ day, amount: -50, to: OTHER, kind: 'transfer', text: 'To EUR Trip fund' })
+    e.transaction.categories = [
+      { category_id: category, amount__from: eur(50), amount__to: eur(50) },
+    ]
+    return e
+  }
+
+  it('MATCH-08.5 an earlier move whose transaction has no category votes for none', () => {
+    // Weights from the newest: none 7 + 8 + 9 against Household 10.
+    const examples = [
+      move('2026-02-01', null),
+      move('2026-02-02', null),
+      move('2026-02-03', null),
+      move('2026-02-04', HOUSEHOLD),
+    ]
+    const g = guessLine(MOVE, ctx({ examples }))
+    expect(g.category).toMatchObject({
+      value: null,
+      source: { kind: 'examples', count: 4, agreeing: 3, streak: false },
+    })
+  })
+
+  it('MATCH-08.5 moves mostly filed under a category still take it', () => {
+    const examples = [
+      move('2026-02-01', HOUSEHOLD),
+      move('2026-02-02', null),
+      move('2026-02-03', HOUSEHOLD),
+      move('2026-02-04', HOUSEHOLD),
+    ]
+    expect(guessLine(MOVE, ctx({ examples })).category?.value).toBe(HOUSEHOLD)
+  })
+
+  it('MATCH-08.5 MATCH-14.5 a deleted category in earlier moves still casts no vote, so it is no vote for none', () => {
+    const tags = TAGS.map((t) => (t.id === BOOKS ? { ...t, deleted_at_utc: D } : t))
+    const examples = [
+      move('2026-02-01', BOOKS),
+      move('2026-02-02', BOOKS),
+      move('2026-02-03', BOOKS),
+      move('2026-02-04', HOUSEHOLD),
+    ]
+    expect(guessLine(MOVE, ctx({ tags, examples })).category?.value).toBe(HOUSEHOLD)
+  })
+
+  it("MATCH-08.5 a vote for none is the memory's answer: the merchant's default category does not replace it", () => {
+    const byMerchant = new Map([[REWE, details({ default_category_id: FOOD })]])
+    const examples = [1, 2, 3].map((d) => {
+      const e = move(`2026-02-0${d}`, null)
+      e.transaction.merchant_id = REWE
+      return e
+    })
+    const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe')]
+    const g = guessLine(MOVE, ctx({ tags, examples, details: byMerchant }))
+    expect(g.merchant.value).toBe(REWE)
+    expect(g.category).toMatchObject({ value: null, source: { kind: 'examples' } })
+  })
+})

@@ -119,7 +119,7 @@ describe('ImportActionBar', () => {
     await click(buttonNamed('Import all as is', bar()))
     // nahkauf lacks a category, RevPayment an account: the question says what is missing.
     expect(dialogText()).toContain(
-      'Import 4 lines as they are? 4 lines that wait, 2 of them missing a category or an account, stay here unless ticked.',
+      'Import 4 lines as they are? 4 lines that wait stay here unless ticked; 2 of them lack a category or an account and stay until it is given.',
     )
     await click(buttonNamed('Cancel'))
     expect(importAll).not.toHaveBeenCalled()
@@ -473,6 +473,14 @@ describe('ImportActionBar', () => {
     const rule = h.store.rules.find((r) => r.pattern.type === 'fee')!
     h.tick()
     await h.store.removeRule(rule.id)
+    // The Bakery line's category: an expense with none would wait for it (STAGE-08.19).
+    h.tick()
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Bakery', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.groceries },
+    })
     const file = await h.drop(
       csv(
         cardPayment('Corner Shop', '2026-11-07 18:30:20', '-14.78', { Fee: '0.15' }),
@@ -548,6 +556,46 @@ describe('ImportActionBar', () => {
     )
     expect(items).toEqual(
       expect.arrayContaining(['Import all as is', 'Ignore selected', 'Discard']),
+    )
+  })
+})
+
+describe('ImportActionBar: ticked lines that lack a category (MTKR-291)', () => {
+  it('STAGE-08.20 STAGE-08.19 Import selected waits, saying what they lack, while every ticked line lacks something', async () => {
+    const m = await h.month()
+    h.tick()
+    await h.store.setTicked(
+      h.store.review!.lines.map((l) => l.ref),
+      false,
+    )
+    h.tick()
+    await h.store.setTicked([m.refs.nahkauf], true)
+    await h.mount(Page)
+    const importSelected = () => buttonNamed('Import selected', bar())
+    expect(bar().querySelector('[data-selected-count]')!.textContent).toBe('1 selected')
+    expect(importSelected().disabled).toBe(true)
+    expect(importSelected().closest('[title]')!.getAttribute('title')).toBe(
+      'The ticked line still lacks a category',
+    )
+    expect(bar().querySelector('[data-blocked]')!.textContent).toContain(
+      'The ticked line still lacks a category',
+    )
+    // With a line that lacks nothing ticked too, Import goes ahead: that line goes in.
+    h.tick()
+    await h.store.setTicked([m.refs.lidl], true)
+    await settle()
+    expect(importSelected().disabled).toBe(false)
+    expect(bar().querySelector('[data-blocked]')).toBeNull()
+  })
+
+  it('STAGE-08.20 the phone’s Import <n> waits the same way, its title saying what the ticked line lacks', async () => {
+    phone.value = true
+    await monthWith((m) => [m.refs.nahkauf])
+    await h.mount(Page)
+    const importN = buttonNamed('Import 1', bar())
+    expect(importN.disabled).toBe(true)
+    expect(importN.closest('[title]')!.getAttribute('title')).toBe(
+      'The ticked line still lacks a category',
     )
   })
 })

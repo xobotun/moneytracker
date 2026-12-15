@@ -417,7 +417,7 @@ export function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
   return {
     files: [csvFile()],
     lines: [],
-    answers: { cash: { EUR: CASH }, fee: FEES, tax: TAXES, transfer: null },
+    answers: { cash: { EUR: CASH }, fee: FEES, tax: TAXES },
     newTags: [] as StagedTag[],
     recorded: [],
     claimed: new Map(),
@@ -444,6 +444,6 @@ export function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
 export const linked = (...rows: Transaction[]) => new Map(rows.map((t) => [t.id, t]))
 
 /** The answers with the category of moves between Pavel's own accounts answered: Own moves. */
-export const ANSWERED_MOVES = { cash: { EUR: CASH }, fee: FEES, tax: TAXES, transfer: OWN_MOVES }
+export const ANSWERED = { cash: { EUR: CASH }, fee: FEES, tax: TAXES }
 /** The answers with no fee category asked yet. */
-export const NO_FEE_CATEGORY = { cash: { EUR: CASH }, fee: null, tax: TAXES, transfer: null }
+export const NO_FEE_CATEGORY = { cash: { EUR: CASH }, fee: null, tax: TAXES }

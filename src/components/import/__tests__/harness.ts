@@ -79,7 +79,7 @@ export interface ImportHarnessIds {
   taxes: ShortId // category Taxes: the answer for withheld tax
   interest: ShortId // category Interest, an income one
   cashWithdrawal: ShortId // category Cash withdrawal
-  savings: ShortId // category Savings: `month()` answers it for moves between your own accounts
+  savings: ShortId // category Savings
   rewe: ShortId // merchant Rewe, synonym REWE.de, default category Groceries
 }
 
@@ -132,9 +132,8 @@ export interface ImportHarness {
   drop(text: string, name?: string): Promise<StagedFileView>
   /**
    * Stages the made-up month of the recipe, its parts answered (Current → Revolut EUR, Rainy day
-   * → Rainy day) and the category for moves between your own accounts answered (Savings, staged
-   * as the question would), after recording, first, the earlier lines that make Lidl and Yerevan
-   * City known and typing Pavel's rows. See `ImportHarnessMonth` for what each line becomes.
+   * → Rainy day), after recording, first, the earlier lines that make Lidl and Yerevan City known
+   * and typing Pavel's rows; its move between own accounts has no category (MTKR-291). See `ImportHarnessMonth` for what each line becomes.
    */
   month(): Promise<ImportHarnessMonth>
   /** Pavel's expense from `account` (Revolut EUR) at a Berlin wall clock, typed by him. */
@@ -462,8 +461,6 @@ export async function setupImportHarness(): Promise<ImportHarness> {
     await store.answerPart(file.id, CURRENT_PART, { account_id: revolut })
     tick()
     await store.answerPart(file.id, RAINY_PART, { account_id: rainy })
-    tick()
-    await store.answerPrompt({ kind: 'transfer_category' }, savings)
 
     return {
       file: store.files.find((f) => f.id === file.id) ?? file,

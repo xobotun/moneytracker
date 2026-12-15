@@ -134,9 +134,6 @@ function proposedParts(ref: string) {
   if (p === null || (p.action !== 'create' && p.action !== 'revive')) return null
   return p.input.categories.map((c) => [c.category_id, c.amount__from.value, c.amount__to.value])
 }
-/** The "To sort" an Import made. */
-const toSort = async (): Promise<ShortId> =>
-  (await w.tags.list()).find((t) => t.kind === 'category' && t.name === 'To sort')!.id
 const TAX_REASON = /answer which category the fee on interest \(tax withheld\) goes to first/i
 const REOPEN = /open this line again: its fee part was not shown when it was edited/i
 
@@ -147,7 +144,7 @@ const REOPEN = /open this line again: its fee part was not shown when it was edi
  */
 function dialogEdit(
   ref: string,
-  parts: [ShortId, number][],
+  parts: [ShortId | null, number][],
   waiting: [FeeSlot, number][] = [],
   over: Partial<TransactionCreateInput> = {},
 ): KeptEdit {
@@ -173,7 +170,7 @@ function dialogEdit(
 }
 
 /** An edit kept before MTKR-312: no fee slots recorded, no part waiting. */
-function oldEdit(ref: string, parts: [ShortId, number][]): KeptEdit {
+function oldEdit(ref: string, parts: [ShortId | null, number][]): KeptEdit {
   const { fee_slots: _shown, waiting: _waits, ...rest } = dialogEdit(ref, parts)
   return rest
 }
@@ -205,6 +202,8 @@ describe('a fee part waiting on its question is never dropped nor put into To so
       pay('Lidl', '2026-03-05 12:00:00', '-3.00'),
     )
     await store.keep(ref!, dialogEdit(ref!, [[INTEREST, 31]], [['tax', -1]]), NO_ALSO)
+    // The other line, an expense, needs a category of its own to go in (STAGE-08.19).
+    await store.keep(other!, dialogEdit(other!, [[GROCERIES, 300]]), NO_ALSO)
     await store.setTicked([ref!, other!], true)
     await store.importSelected()
     expect(await written()).toBe(1)
@@ -331,21 +330,31 @@ describe('a fee part waiting on its question is never dropped nor put into To so
   })
 
   for (const kept of ['by the dialog', 'before the fee part was shown'] as const) {
-    it(`STAGE-08.17 a note kept alone (${kept}), the question then answered, imports the fee part in the answer beside the main part`, async () => {
+    it(`STAGE-08.17 STAGE-08.19 a note kept alone (${kept}), the question then answered, shows the fee part in the answer beside a main part with no category, which waits for one`, async () => {
       const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
-      const edit = dialogEdit(ref!, [], [], { description__user: 'a note' })
-      const { fee_slots: _shown, ...before } = edit
-      await store.keep(ref!, kept === 'by the dialog' ? edit : before, NO_ALSO)
+      const note = { description__user: 'a note' }
+      // The dialog keeps the main part with no category beside the tax part waiting; an edit kept
+      // before the fee part was shown has one part with no category over the net, no fee slots.
+      const edit =
+        kept === 'by the dialog'
+          ? dialogEdit(ref!, [[null, 31]], [['tax', -1]], note)
+          : oldEdit(ref!, [[null, 30]])
+      await store.keep(
+        ref!,
+        kept === 'by the dialog' ? edit : { ...edit, input: { ...edit.input, ...note } },
+        NO_ALSO,
+      )
       expect(lineOf(ref!).missing).toEqual(['category', 'tax_category'])
       await store.answerPrompt({ kind: 'tax' }, TAXES)
       expect(lineOf(ref!).missing).toEqual(['category'])
-      await store.importSelected()
-      const [made] = await rows()
-      expect(made!.description__user).toBe('a note')
-      expect(partsOf(made!)).toEqual([
+      expect(proposedParts(ref!)).toEqual([
+        [null, 31, 31],
         [TAXES, -1, -1],
-        [await toSort(), 31, 31],
       ])
+      await store.setTicked([ref!], true)
+      await store.importSelected()
+      expect(await written()).toBe(0)
+      expect(lineOf(ref!).missing).toEqual(['category'])
     })
   }
 
@@ -382,7 +391,11 @@ describe('a fee part waiting on its question is never dropped nor put into To so
 
   it('STAGE-08.17 a line with no category and a price typed in another currency waits: its fee part does not fit, and Save now says to open it again', async () => {
     const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
-    const edit = dialogEdit(ref!, [], [], { amount__to: moneyAmount(2600, 2, 'USD') })
+    // Kept from a dialog that showed no fee part (no fee slots): the fee was never shown to him.
+    const edit = {
+      ...dialogEdit(ref!, [], [], { amount__to: moneyAmount(2600, 2, 'USD') }),
+      fee_slots: [],
+    }
     await store.answerPrompt({ kind: 'fee' }, FEES)
     await expect(store.saveNow(ref!, edit, NO_ALSO)).rejects.toThrow(
       /open this line again and make its parts add up: its fee part does not fit the amounts you typed/i,
@@ -395,15 +408,25 @@ describe('a fee part waiting on its question is never dropped nor put into To so
 })
 
 describe('what the other lines of a text follow', () => {
-  it('MATCH-14.12 a line kept with its main part in To sort beside the tax leads no follower to the tax category', async () => {
+  it('MATCH-14.12 a line kept with its main part with no category beside the tax leads no follower to the tax category', async () => {
     await store.answerPrompt({ kind: 'tax' }, TAXES)
     const [a, b] = await dropAnswered('mar.csv', interest(2, '0.31'), interest(3, '0.41'))
-    const sort = store
-      .draftInputOf(a!)!
-      .categories.find((c) => store.toSortIds.has(c.category_id!))!.category_id!
-    // A note kept alone in the dialog: its parts as shown, the main one in "To sort".
+    // A note kept alone in the dialog: its parts as shown, the main one with no category.
+    expect(store.draftInputOf(a!)!.categories.map((c) => c.category_id)).toEqual([null, TAXES])
     const note = { description__user: 'a note' }
-    await store.keep(a!, dialogEdit(a!, [[sort, 31], [TAXES, -1]], [], note), NO_ALSO)
+    await store.keep(
+      a!,
+      dialogEdit(
+        a!,
+        [
+          [null, 31],
+          [TAXES, -1],
+        ],
+        [],
+        note,
+      ),
+      NO_ALSO,
+    )
     expect(lineOf(b!).guess?.category?.value ?? null).not.toBe(TAXES)
     expect(lineOf(b!).missing).toContain('category')
   })
@@ -428,12 +451,16 @@ describe('an edit kept before the dialog showed fee parts', () => {
     ])
   })
 
-  it('STAGE-08.18 one with the fee in a "To sort" part waits to be opened again', async () => {
+  it('STAGE-08.18 one with the fee in a part with no category waits to be opened again', async () => {
     const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
-    const sort = store.draftInputOf(ref!)!.categories.find((c) =>
-      store.toSortIds.has(c.category_id!),
-    )!.category_id!
-    await store.keep(ref!, oldEdit(ref!, [[INTEREST, 31], [sort, -1]]), NO_ALSO)
+    await store.keep(
+      ref!,
+      oldEdit(ref!, [
+        [INTEREST, 31],
+        [null, -1],
+      ]),
+      NO_ALSO,
+    )
     expect(lineOf(ref!).missing).toContain('fee_part')
     await store.answerPrompt({ kind: 'tax' }, TAXES)
     await store.setTicked([ref!], true)

@@ -44,7 +44,6 @@ import type { LoneLeg } from '@/import/pairs'
 import { compareText } from '@/import/bridges'
 import {
   allAsIsRefs,
-  toSortIdsOf,
   balanceInstants,
   balanceKey,
   balancesAfter,
@@ -381,9 +380,9 @@ function rulesWithStaged(
   return [...byId.values()]
 }
 
-/** The answers the rules give (`cash`, `fee`, `tax`, `transfer`), the newest rule of each question winning. */
+/** The answers the rules give (`cash`, `fee`, `tax`), the newest rule of each question winning. */
 function answersOf(rules: readonly ImportRule[]): StagedAnswers {
-  const out: StagedAnswers = { cash: {}, fee: null, tax: null, transfer: null }
+  const out: StagedAnswers = { cash: {}, fee: null, tax: null }
   const ordered = rules
     .filter((r) => r.deleted_at_utc === null)
     .sort((a, b) => a.updated_at_utc.getTime() - b.updated_at_utc.getTime())
@@ -393,7 +392,6 @@ function answersOf(rules: readonly ImportRule[]): StagedAnswers {
     if (p.type === 'cash' && account_id) out.cash[p.currency] = account_id
     else if (p.type === 'fee' && category_id) out.fee = category_id
     else if (p.type === 'tax' && category_id) out.tax = category_id
-    else if (p.type === 'transfer' && category_id) out.transfer = category_id
   }
   return out
 }
@@ -412,8 +410,6 @@ function promptRule(prompt: PromptKey, id: ShortId): ImportRuleInput {
       return { ...base, pattern: { type: 'fee' }, outcome: { category_id: id } }
     case 'tax':
       return { ...base, pattern: { type: 'tax' }, outcome: { category_id: id } }
-    case 'transfer_category':
-      return { ...base, pattern: { type: 'transfer' }, outcome: { category_id: id } }
   }
 }
 
@@ -470,7 +466,6 @@ const MISSING_WORDS: Record<Missing, string> = {
   category: 'a category',
   fee_category: 'the category for fees',
   tax_category: `the category for ${INTEREST_FEE}`,
-  transfer_category: 'the category for moves between your own accounts',
   cash_account: 'the cash account',
   account: 'an account',
   rate: 'the amount that arrived',
@@ -1057,7 +1052,7 @@ export const useImportStore = defineStore('import', () => {
     await yieldNow()
     const { review: r, holds: h } = reviewWithHolds(s)
     await yieldNow()
-    // The tags the proposals name ("To sort", a merchant Pavel ticked) are staged, so their ids
+    // The tags the proposals name (a merchant Pavel ticked) are staged, so their ids
     // stay the same in every rebuild until the Import makes them.
     const held = new Set<string>(st.newTags.map((t) => t.id))
     const fresh = r.new_tags.filter((t) => !held.has(t.id))
@@ -1190,13 +1185,13 @@ export const useImportStore = defineStore('import', () => {
   /** The answers in force: the live rules' with the staged ones over them, tag ids followed through merges. */
   const answers = computed<StagedAnswers>(() => {
     const s = snapshot.value
-    if (s === null) return { cash: {}, fee: null, tax: null, transfer: null }
+    if (s === null) return { cash: {}, fee: null, tax: null }
     return resolvedAnswers(s.answers, tagResolver(s.tags))
   })
 
   /**
-   * The tags the review stages for an Import to make, which the app does not hold yet: "To sort",
-   * and a merchant the bank text names that Pavel asked to make with the line. The proposals name
+   * The tags the review stages for an Import to make, which the app does not hold yet: a merchant
+   * the bank text names that Pavel asked to make with the line. The proposals name
    * them by these ids, the same in every rebuild until an Import makes them.
    */
   const newTags = computed<readonly StagedTag[]>(() => {
@@ -1208,18 +1203,6 @@ export const useImportStore = defineStore('import', () => {
       if (!held.has(t.id) && !byId.has(t.id)) byId.set(t.id, t)
     }
     return [...byId.values()]
-  })
-
-  /**
-   * The ids the open review uses as "To sort" (design §9.5; `toSortIdsOf` over the held snapshot
-   * and review): a live category of that name (once an Import made it, or Pavel did), and the one
-   * staged to be made, followed through merges. Empty while nothing is loaded.
-   */
-  const toSortIds = computed<ReadonlySet<string>>(() => {
-    const s = snapshot.value
-    if (s === null) return new Set()
-    const staged = [...s.newTags, ...(review.value?.new_tags ?? [])]
-    return toSortIdsOf(s.tags, staged, tagResolver(s.tags))
   })
 
   const allAsIsCounts = computed<AllAsIsCounts>(() => {
@@ -1751,7 +1734,6 @@ export const useImportStore = defineStore('import', () => {
     s: ReviewSnapshot,
     gone: ReadonlySet<string>,
   ): Promise<void> {
-    const toSort = toSortIds.value
     const skip = feeAndTax()
     const choices: KeptLineChoice[] = []
     for (const u of written) {
@@ -1761,7 +1743,7 @@ export const useImportStore = defineStore('import', () => {
       const edit = keptEditFor(s.lines.find((l) => l.ref === ref)?.choice ?? null, ref, [ref])
       if (edit === undefined) continue
       const category =
-        edit.follows?.category === undefined && mainCategoryOf(edit.input, skip, toSort) !== null
+        edit.follows?.category === undefined && mainCategoryOf(edit.input, skip) !== null
       const merchant =
         edit.follows?.merchant === undefined && (edit.input.merchant_id ?? null) !== null
       if (category || merchant) choices.push({ line_id: record.id, category, merchant })
@@ -1801,7 +1783,8 @@ export const useImportStore = defineStore('import', () => {
     const category = g.category
     if (
       category?.source.kind === 'staged_choice' &&
-      mainCategoryOf(edit.input, feeAndTax(), toSortIds.value) === category.value
+      category.value !== null &&
+      mainCategoryOf(edit.input, feeAndTax()) === category.value
     )
       follows.category = category.value
     const merchant = g.merchant
@@ -1840,7 +1823,7 @@ export const useImportStore = defineStore('import', () => {
     if (s === null || r === null || own === undefined || mine === null || own.refs.length !== 1)
       return 0
     const field: 'category' | 'merchant' | null =
-      mainCategoryOf(edit.input, feeAndTax(), toSortIds.value) !== null
+      mainCategoryOf(edit.input, feeAndTax()) !== null
         ? 'category'
         : (edit.input.merchant_id ?? null) !== null
           ? 'merchant'
@@ -1877,9 +1860,10 @@ export const useImportStore = defineStore('import', () => {
       const g = l.guess
       if (g === null) continue
       const now = field === 'category' ? g.category : g.merchant
+      // A vote for none from the memory is no guess of its own here (MATCH-14.12).
       const free =
         field === 'category'
-          ? g.category === null
+          ? g.category === null || g.category.value === null
           : g.merchant.value === null &&
             g.merchant.source.kind !== 'rule' &&
             choiceOf(l.ref)?.create_merchant !== true
@@ -1898,7 +1882,7 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * What an "Always" rule would give for `edit` (STAGE-04.9): its main category (never "To sort")
+   * What an "Always" rule would give for `edit` (STAGE-04.9): its main category
    * and its merchant, as the edit names them; null for one it has none of. The dialog's label and
    * `alwaysRule` both take it from here.
    */
@@ -1908,7 +1892,7 @@ export const useImportStore = defineStore('import', () => {
     const a = resolvedAnswers(s.answers, tagResolver(s.tags))
     const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
     return {
-      category: mainCategoryOf(edit.input, skip, toSortIds.value),
+      category: mainCategoryOf(edit.input, skip),
       merchant: edit.input.merchant_id ?? null,
     }
   }
@@ -2475,15 +2459,16 @@ export const useImportStore = defineStore('import', () => {
    * dialog's draft takes (page Task P6): Pavel's kept edit, when made for this line's lines
    * (`keptEditOf`; one made for another grouping is not shown); else its create proposal's input;
    * else the plan the review makes of it (`planTransaction` over its account, guesses and the
-   * answers in force) with the main category it lacks left out (no part for it, except under the
-   * review's "To sort" beside a fee part that waits), the far side at 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash account),
+   * answers in force), its main part with no category when nothing gave one (MTKR-291), the far
+   * side at 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash account),
    * the line alone (`lineAlone`). A line that adds to a row of Pavel's gets the transaction it
    * would be on its own ("Two separate transactions"); its `preview` shows the row.
    *
    * A fee or interest-fee part is always a part of its own (MTKR-312, STAGE-08.17): one waiting on
    * its question under its stand-in (`withFeeParts`), the kept edit's waiting ones in the answer's
-   * category once given. An edit kept with no part at all (a note alone) opens with the parts the
-   * review plans, and so does one to open again (`fee_part`, `fee_fit`).
+   * category once given. An edit kept with no category of its own (its parts all have none, a
+   * note kept alone, say) opens with the parts the review plans, and so does one to open again
+   * (`fee_part`, `fee_fit`).
    * Null when the review holds no such line.
    */
   function draftInputOf(ref: string): TransactionCreateInput | null {
@@ -2514,8 +2499,10 @@ export const useImportStore = defineStore('import', () => {
       // one to open again, with the parts the review plans under its other fields.
       if (edit.follows !== undefined || l.missing.some((m) => m === 'fee_part' || m === 'fee_fit'))
         return { input: proposed, feeSlots }
-      const noPart = edit.input.categories.length === 0 && (edit.waiting ?? []).length === 0
-      if (noPart && feeSlots.length > 0)
+      const noCategory =
+        (edit.waiting ?? []).length === 0 &&
+        edit.input.categories.every((c) => c.category_id === null)
+      if (noCategory && feeSlots.length > 0)
         return { input: { ...edit.input, categories: proposed.categories }, feeSlots }
       return { input: withFeeParts(edit.input, edit.waiting ?? []), feeSlots }
     }
@@ -2533,28 +2520,10 @@ export const useImportStore = defineStore('import', () => {
     if (staged === undefined) return null
     const fileZone =
       s.files.find((f) => f.id === staged.file_id)?.zone ?? useTimeSettingsStore().effectiveHomeZone
-    if (planned !== null && planned.input !== null) {
-      const fees = planned.waiting.flatMap((p): FeePart[] =>
-        p.slot === 'category' ? [] : [{ slot: p.slot, from: p.from, to: p.to }],
-      )
-      const main = planned.waiting.find((p) => p.slot === 'category')
-      // The main part lacks a category too: it shows under the review's "To sort", which the
-      // dialog draws as no answer; with none, the fee parts that wait are not shown.
-      const toSort = [...toSortIds.value][0] as ShortId | undefined
-      if (main !== undefined && (toSort === undefined || fees.length === 0))
-        return { input: planned.input, feeSlots: planSlots.filter(answered) }
-      const base =
-        main === undefined
-          ? planned.input
-          : {
-              ...planned.input,
-              categories: [
-                ...planned.input.categories,
-                { category_id: toSort!, amount__from: main.from, amount__to: main.to },
-              ],
-            }
-      return { input: withFeeParts(base, fees), feeSlots: planSlots }
-    }
+    // The plan's main part with no category is a part of its own (MTKR-291): the fee parts that
+    // wait are shown beside it.
+    if (planned !== null && planned.input !== null)
+      return { input: withFeeParts(planned.input, planned.waiting), feeSlots: planSlots }
     return {
       input: lineAlone(staged.line, l.account_id, l.guess?.zone.value ?? fileZone, fileZone),
       feeSlots: [],
@@ -2974,7 +2943,6 @@ export const useImportStore = defineStore('import', () => {
     failureReason,
     allAsIsCounts,
     newTags,
-    toSortIds,
     undoStamp,
     canUndo,
     undoBlocked,

@@ -7,15 +7,11 @@ import { formatShortDate } from '@/format/date'
 import { zoneName } from '@/format/zoneName'
 import { todayLocal } from '@/money/dates'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
-import { feeSlotOf, keptEditFor } from '@/import/keptEdit'
-import {
-  CATEGORY_MISSING,
-  REOPENED_HINT,
-  questionsFor,
-  waitingForWords,
-  waitingPartName,
-} from '@/import/review'
-import type { GuessSource, ReviewLine } from '@/import/types'
+import { sumMoney } from '@/db/MoneyAmount'
+import { FEE_STAND_IN, feeSlotOf, keptEditFor } from '@/import/keptEdit'
+import { accountSide, feeOf } from '@/import/revolutPlan'
+import { REOPENED_HINT, questionsFor, waitingForWords, waitingPartName } from '@/import/review'
+import type { GuessSource, ParsedLine, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
@@ -48,11 +44,36 @@ function sourceWords(source: GuessSource, text: string, ruleText: (id: string) =
       return 'where the payment was made'
     case 'statement':
       return 'the statement'
-    case 'transfer_category':
-      return 'your answer for moves between your own accounts'
     case 'staged_choice':
       return `from your choice on the “${text}” line of ${formatShortDate(source.day, todayLocal())}`
   }
+}
+
+/**
+ * What the dialog fills once the far side of `line`'s transfer between currencies is typed, the
+ * review having no rate for it (`ImportDialogLine.noRate`): the side, the fee part among the
+ * parts of `input`, and, for money coming in, the fee over what was paid (MATCH-07.10).
+ */
+function noRateOf(
+  line: ReviewLine,
+  input: TransactionCreateInput,
+  parsed: ParsedLine | null,
+  feeAnswer: ShortId | null,
+): ImportDialogLine['noRate'] {
+  if (!line.missing.includes('rate') || parsed === null || line.account_id === null)
+    return undefined
+  if (input.account_id__from === null || input.account_id__to === null) return undefined
+  const side = input.account_id__from === line.account_id ? ('to' as const) : ('from' as const)
+  const fee = feeOf(parsed)
+  const feeId =
+    fee.value === 0
+      ? null
+      : ([feeAnswer, FEE_STAND_IN.fee].find(
+          (id) => id !== null && input.categories.some((c) => c.category_id === id),
+        ) ?? null)
+  const paid = sumMoney([accountSide(parsed), fee], fee.currency)
+  const share = side === 'from' && feeId !== null ? { fee, of: paid } : null
+  return { side, feeId, share }
 }
 
 /** The line of the review that holds `ref` (a line combined or merged into another is shown in that one). */
@@ -90,6 +111,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   }
   const text = own?.line.text ?? ''
   const guess = line.guess
+  const noRate = noRateOf(line, input, own?.line ?? null, store.answers.fee)
 
   // A fee part waiting on its question is a part of its own under its stand-in (MTKR-312): named,
   // drawn as no answer, its hint naming the question.
@@ -142,7 +164,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   }
   // What the line lacks that the dialog cannot give: the far side's rate, an account, in the
   // review's own words; else the first-time questions above the review it waits for (the cash
-  // account of a withdrawal, the fee's, the tax's or own moves' category, STAGE-07.8), which no
+  // account of a withdrawal, the fee's or the tax's category, STAGE-07.8), which no
   // edit here answers. Said under the amount.
   const waitsFor = waitingForWords(
     questionsFor(line.missing, cashCurrency(line, new Map(staged.map((s) => [s.ref, s]))) ?? ''),
@@ -163,7 +185,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     }
   }
 
-  // The tags the import staged to make ("To sort", a merchant the text names) are in the commit's
+  // The tags the import staged to make (a merchant the text names) are in the commit's
   // pool already: the dialog names them, and never puts them into the edit it keeps.
   const used = new Set<ShortId>([
     ...input.categories.flatMap((c) => (c.category_id === null ? [] : [c.category_id])),
@@ -179,14 +201,6 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
         if (used.has(t.id) && !followed.has(t.id)) followed.set(t.id, t)
   }
   const newTags = edit?.newTags ?? [...followed.values()]
-  // The review's "To sort" (staged, or live once an Import made it) stands in for a category only
-  // while the review says the line lacks one: a live "To sort" Pavel picked is his answer.
-  const lacksCategory = line.missing.some((m) => CATEGORY_MISSING.has(m))
-  const standIn = lacksCategory
-    ? (input.categories.find((c) => c.category_id !== null && store.toSortIds.has(c.category_id))
-        ?.category_id ?? null)
-    : null
-
   const heldRefs = [line.ref, ...line.refs, ...line.merged].filter(
     (r, i, all) => all.indexOf(r) === i,
   )
@@ -219,8 +233,8 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     input,
     newTags,
     stagedTags,
-    standIn,
     ...(waiting.length > 0 ? { waiting } : {}),
+    ...(noRate === undefined ? {} : { noRate }),
     feeSlots: store.feeSlotsOf(line.ref),
     hints,
     raw,

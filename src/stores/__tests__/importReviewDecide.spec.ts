@@ -111,6 +111,27 @@ async function ignoreOnly(refs: string[]): Promise<string | null> {
   return h.store.ignoreSelected()
 }
 
+/**
+ * "To EUR Rainy day" → Savings, live: a category for each leg of the month's pocket move split off
+ * its pair, an expense and an income, which need one to go in (MTKR-291, STAGE-08.19).
+ */
+async function movesInSavings(): Promise<void> {
+  const rule = {
+    source: null,
+    account_id: null,
+    pattern: {
+      type: 'text' as const,
+      text: 'To EUR Rainy day',
+      prefix: false,
+      kind: null,
+      sign: null,
+    },
+    outcome: { category_id: h.ids.savings },
+  }
+  await held.db!.transaction((tx) => held.importRules!.saveIn(tx, [rule], new Date().toISOString()))
+  await h.store.load()
+}
+
 describe('decide stores nothing the review refuses', () => {
   it("a pick of a row an earlier Import recorded is refused with the review's reason, nothing stored", async () => {
     const m = await h.month()
@@ -485,6 +506,7 @@ describe('Ignore selected keeps the lines in the open review as "Ignored earlier
 
   it('the two legs of an ignored pair, imported from there, are each a transaction of their own', async () => {
     const m = await h.month()
+    await movesInSavings()
     const pair = [m.refs.pocketOut, m.refs.pocketIn]
     expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'pair', refs: pair })
     await ignoreOnly(pair)
@@ -610,6 +632,7 @@ describe('a pair his transfers fit: a new transfer, or two separate transactions
 
   it('"Two separate transactions" imports an expense and an income, his transfers untouched', async () => {
     const { m, typed } = await twoTypedMoves()
+    await movesInSavings()
     await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
     const before = await held.transactions!.list()
     await h.store.importSelected()
@@ -687,6 +710,7 @@ describe('a pair that adds to his transfer by default: both choices replace the 
 
   it('"Two separate transactions": an expense and an income, his row untouched', async () => {
     const { m, typed } = await oneTypedMove()
+    await movesInSavings()
     await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
     // Both legs ticked: the decision ticks the first, and the other follows it.
     expect([m.refs.pocketOut, m.refs.pocketIn].map((r) => h.lineOf(r).ticked)).toEqual([true, true])
