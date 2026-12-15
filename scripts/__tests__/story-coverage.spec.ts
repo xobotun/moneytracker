@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { coverage, formatCoverage } from '../story-coverage.mjs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { coverage, formatCoverage, main } from '../story-coverage.mjs'
 
 const made: string[] = []
 afterEach(() => {
@@ -51,6 +51,26 @@ function repo(specs: Record<string, string>): string {
   return root
 }
 
+/**
+ * The command line, run in this process (a Node process per call took seconds under load): the
+ * exit code and what it printed. `stderr` is what `console.error` got; the command prints none.
+ */
+function cli(...args: string[]): { status: number; stdout: string; stderr: string } {
+  const out = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const status = main(args)
+    return {
+      status,
+      stdout: out.mock.calls.map((c) => `${c.join(' ')}\n`).join(''),
+      stderr: err.mock.calls.map((c) => `${c.join(' ')}\n`).join(''),
+    }
+  } finally {
+    out.mockRestore()
+    err.mockRestore()
+  }
+}
+
 const SPECS = {
   'src/a.spec.ts': `it('THG-01.1 does a', () => {})\nit('THG-01.3 known defect test', () => {})\nit('THG-01.4 a retired one', () => {})\nit('THG-01.9 no such rule', () => {})\nit('no id here', () => {})`,
   'scripts/__tests__/b.spec.ts': `it('THG-01.1 THG-01.5 two ids', () => {})\nit('OTH-01.1 other area', () => {})`,
@@ -58,6 +78,19 @@ const SPECS = {
 }
 
 describe('story-coverage', () => {
+  // The one test that starts the script as a Node process: the entry-point guard and the exit code.
+  // Every other CLI test calls `main` in this process.
+  it('runs as a Node process, printing the same text and exiting with the same code', () => {
+    const root = repo({ ...SPECS, 'src/broken.spec.ts': `it('THG-01.1 x', () => {\n` })
+    for (const args of [['--root', root, '--area', 'OTH'], ['--root', root]]) {
+      const run = spawnSync(process.execPath, ['scripts/story-coverage.mjs', ...args], { encoding: 'utf8' })
+      const here = cli(...args)
+      expect(run.status).toBe(here.status)
+      expect(run.stdout).toBe(here.stdout)
+      expect(run.stderr).toBe('')
+    }
+  }, 30_000) // two Node starts: seconds when the machine is loaded
+
   it('lists named and unnamed rules per area with the test files', () => {
     const c = coverage(repo(SPECS))
     const thg = c.areas.find((a) => a.prefix === 'THG')!
@@ -90,7 +123,7 @@ describe('story-coverage', () => {
   it('--area limits the output', () => {
     const root = repo(SPECS)
     expect(coverage(root, { area: 'OTH' }).areas.map((a) => a.prefix)).toEqual(['OTH'])
-    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'OTH'], { encoding: 'utf8' })
+    const run = cli('--root', root, '--area', 'OTH')
     expect(run.status).toBe(0)
     expect(run.stdout).toContain('OTH Other things')
     expect(run.stdout).not.toContain('THG Things')
@@ -99,16 +132,16 @@ describe('story-coverage', () => {
 
   it('--json gives the same lists', () => {
     const root = repo(SPECS)
-    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--json'], { encoding: 'utf8' })
+    const run = cli('--root', root, '--json')
     expect(run.status).toBe(0)
     expect(JSON.parse(run.stdout)).toEqual(coverage(root))
-    const text = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    const text = cli('--root', root)
     expect(text.stdout.trim()).toBe(formatCoverage(coverage(root)))
   })
 
   it('exits 1 naming a file that does not parse', () => {
     const root = repo({ ...SPECS, 'src/broken.spec.ts': `it('THG-01.1 x', () => {\n` })
-    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    const run = cli('--root', root)
     expect(run.status).toBe(1)
     expect(run.stdout).toMatch(/parse error: src\/broken\.spec\.ts:\d+: /)
     expect(run.stderr).toBe('')
@@ -116,7 +149,7 @@ describe('story-coverage', () => {
 
   it("reads past Playwright's screenshot folders, which are named like their spec file", () => {
     const root = repo({ ...SPECS, 'e2e/__screenshots__/darwin/phone/c.spec.ts/accounts.png': 'png' })
-    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    const run = cli('--root', root)
     expect(run.stderr).toBe('')
     expect(run.status).toBe(0)
     expect(run.stdout).toContain('read 8 tests in 3 spec files; 0 dynamic titles; 0 parse errors')
@@ -129,7 +162,7 @@ describe('story-coverage', () => {
 
   it('--root reads another repository root than its own', () => {
     const root = repo(SPECS)
-    const run = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'THG'], { encoding: 'utf8' })
+    const run = cli('--root', root, '--area', 'THG')
     expect(run.status).toBe(0)
     expect(run.stdout).toContain('THG Things (things.md): 4 live rules, 3 named by a test, 1 by none')
     expect(run.stdout).toContain('read 8 tests in 3 spec files')
@@ -137,11 +170,11 @@ describe('story-coverage', () => {
 
   it('exits 1 for an unknown --area or argument, without a stack trace', () => {
     const root = repo(SPECS)
-    const area = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--area', 'NOPE'], { encoding: 'utf8' })
+    const area = cli('--root', root, '--area', 'NOPE')
     expect(area.status).toBe(1)
     expect(area.stdout).toContain('NOPE is no prefix')
     expect(area.stderr).toBe('')
-    const arg = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--bogus'], { encoding: 'utf8' })
+    const arg = cli('--root', root, '--bogus')
     expect(arg.status).toBe(1)
     expect(arg.stdout).toContain('unknown argument --bogus')
     expect(arg.stderr).toBe('')
@@ -153,13 +186,13 @@ describe('story-coverage', () => {
       'src/broken1.spec.ts': `it('THG-01.1 x', () => {\n`,
       'e2e/broken2.spec.ts': `describe('y', () => {\n`,
     })
-    const text = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root], { encoding: 'utf8' })
+    const text = cli('--root', root)
     expect(text.status).toBe(1)
     expect(text.stdout).toMatch(/parse error: src\/broken1\.spec\.ts:\d+: /)
     expect(text.stdout).toMatch(/parse error: e2e\/broken2\.spec\.ts:\d+: /)
     expect(text.stdout).toContain('2 parse errors')
     expect(text.stderr).toBe('')
-    const json = spawnSync('node', ['scripts/story-coverage.mjs', '--root', root, '--json', '--area', 'OTH'], { encoding: 'utf8' })
+    const json = cli('--root', root, '--json', '--area', 'OTH')
     expect(json.status).toBe(1)
     expect(JSON.parse(json.stdout).parseErrors).toHaveLength(2)
     expect(json.stderr).toBe('')

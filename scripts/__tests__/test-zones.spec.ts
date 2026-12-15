@@ -124,13 +124,15 @@ describe('test-zones', () => {
 
   it('runZones runs the file once per zone, with that zone as MT_TEST_TZ, and tells a failing zone from a passing one', async () => {
     // zonePin.spec.ts expects MT_TEST_TZ to be the zone the run is in: a name the platform does not
-    // know falls back to UTC, so that zone fails and the other two pass.
-    const results = await runZones(['src/test-utils/__tests__/zonePin.spec.ts'], ['Asia/Tokyo', 'Nope/Zone', 'UTC'])
-    expect(results.map((r) => r.zone)).toEqual(['Asia/Tokyo', 'Nope/Zone', 'UTC'])
-    expect(results.map((r) => r.code === 0)).toEqual([true, false, true])
-    expect(results[0].summary).toContain('Tests 1 passed')
-    expect(results[1].summary).toContain('1 failed')
-  }, 60_000)
+    // know falls back to UTC, so that zone fails and the other one passes. Two zones are enough to
+    // tell the two outcomes apart; each zone is a whole Vitest run (config, workers, transform), the
+    // slow part of this test, so a third one only added load.
+    const results = await runZones(['src/test-utils/__tests__/zonePin.spec.ts'], ['Nope/Zone', 'UTC'])
+    expect(results.map((r) => r.zone)).toEqual(['Nope/Zone', 'UTC'])
+    expect(results.map((r) => r.code === 0)).toEqual([false, true])
+    expect(results[0].summary).toContain('1 failed')
+    expect(results[1].summary).toContain('Tests 1 passed')
+  }, 180_000) // two real Vitest runs one after the other: 40 s each seen on a machine loaded by other agents
 
   it('the CLI exits 1 and prints a line per zone when every zone fails (a file that does not exist)', () => {
     const run = cli('--files', 'src/test-utils/__tests__/no-such-file.spec.ts')
@@ -140,7 +142,7 @@ describe('test-zones', () => {
     // The missing file is named, and the zone line carries Vitest's own words, not only "no summary".
     expect(run.stdout).toContain('no such file: src/test-utils/__tests__/no-such-file.spec.ts')
     expect(run.stdout).toMatch(/No test files found|no-such-file/)
-  }, 90_000)
+  }, 180_000) // four real Vitest runs, one per zone: 17 s each seen on a machine loaded by other agents
 
   it('runZones passes a run of files the config leaves out only with passWithNoTests (the --changed runs)', async () => {
     // The live specs are excluded by vitest.config.ts: Vitest finds no test file to run.
@@ -149,7 +151,7 @@ describe('test-zones', () => {
     const [lenient] = await runZones(files, ['UTC'], { passWithNoTests: true })
     expect(strict.code).toBe(1)
     expect(lenient.code, lenient.output).toBe(0)
-  }, 60_000)
+  }, 120_000) // two real Vitest runs one after the other: 20 s or more each on a loaded machine
 
   it('--changed runs only the zone-sensitive changed files', () => {
     // Failing files that must not run: one changed but not zone-sensitive, one zone-sensitive but
@@ -173,7 +175,7 @@ describe('test-zones', () => {
     expect(run.stdout).toContain('test-zones: 2 spec files')
     for (const zone of ZONES) expect(run.stdout).toMatch(new RegExp(`${zone}\\s+exit 0 .*Tests 2 passed \\(2\\)`))
     expect(run.stdout.trim().split('\n').at(-1)).toBe('test-zones: passed in 4 zones (2 spec files)')
-  }, 120_000)
+  }, 180_000) // four real Vitest runs, one per zone: 57 s in all seen on a machine loaded by other agents
 
   it('--changed with none prints skipped', () => {
     const dir = repo({ 'src/a.spec.ts': zoneSpec(true), 'src/b.spec.ts': plainSpec, 'src/util.ts': 'export const zone = 1\n' })
