@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, Transaction } from '@/db/types'
 import { addPatch, lineFeeSlot, patched, type AddOptions } from '../reviewPatch'
@@ -392,5 +393,63 @@ describe("addPatch: a part of the user's that already holds the fee (MTKR-326)",
         [HOUSEHOLD, 60, 60],
       ],
     })
+  })
+})
+
+describe('addPatch: "Use the bank\'s amount" or a pick always ends at what moved (MTKR-317)', () => {
+  const pick = (feeCategory: ShortId) => options(feeCategory, { bankAmount: true, bankTime: true })
+
+  it("MATCH-06.9 MATCH-10.7 a pick on the user's transfer typed at what was sent sets the receiving side to what arrived, though no fee part is split there", () => {
+    // From Rainy day to Revolut EUR, typed 100.00 € / 100.00 €; 99.50 € arrived after a 0.50 € fee.
+    const transfer = income(
+      10000,
+      [{ category_id: null, amount__from: eur(10000), amount__to: eur(10000) }],
+      {
+        account_id__from: RAINY,
+      },
+    )
+    const leg = csv(0, '2026-03-02 03:10:00', 10000, 'From Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      fee: eur(50),
+    })
+    expect(after(leg, transfer, pick(FEES))).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [[null, 10000, 9950]],
+    })
+  })
+
+  it("MATCH-06.9 MATCH-06.4 a pick on a row at the till's price that has a fee part of the wrong size sets the fee and what left the account", () => {
+    // −40.00 € typed as Groceries −39.50 € and Bank fees −0.50 €; the bank's fee is 0.60 €.
+    const payment = csv(0, '2026-03-05 12:00:20', -4000, 'Corner Shop', { fee: eur(60) })
+    const row = expense(-4000, '2026-03-05 12:00:00', {
+      categories: [part(GROCERIES, 3950), part(FEES, 50)],
+    })
+    expect(after(payment, row, pick(FEES))).toEqual({
+      from: 4060,
+      to: 4060,
+      parts: [
+        [GROCERIES, 4000, 4000],
+        [FEES, 60, 60],
+      ],
+    })
+  })
+
+  it('MATCH-06.9 a pick on an income at what was paid whose paying side is in another currency sets the receiving side to what arrived', () => {
+    const paid = moneyAmount(4000000, 2, 'AMD')
+    const row = income(
+      10000,
+      [{ category_id: HOUSEHOLD, amount__from: paid, amount__to: eur(10000) }],
+      {
+        amount__from: paid,
+      },
+    )
+    const t = patched(row, addPatch(topUp(10000, 50), row, pick(FEES)))
+    expect([
+      t.amount__from,
+      t.amount__to.value,
+      t.categories.map((c) => c.amount__to.value),
+    ]).toEqual([paid, 9950, [9950]])
   })
 })

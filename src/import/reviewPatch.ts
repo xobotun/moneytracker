@@ -460,7 +460,8 @@ export function bankOptionsOf(d: Decision | null | undefined): {
  * the main part alone, unless a part of Pavel's holds it already (`ownFeePart`, MTKR-326). With
  * `bankAmount` the amount becomes the bank's, the parts other than the fee's in proportion to the
  * price, unless the row holds one of the bank's amounts already: then nothing is scaled and the
- * fee splits off as without it (MTKR-317); with `bankTime` the time too.
+ * fee splits off as without it (MTKR-317); either way the line's side ends at what moved. With
+ * `bankTime` the time too.
  * A row whose time is "now" takes the bank's time; a row with a date only (`date`) takes it when
  * the bank's moment falls on the row's own day there, and keeps its day otherwise.
  * On a transfer every change of amounts is on the line's own side (`withSideAmount`), except that
@@ -482,11 +483,15 @@ export function addPatch(
   let amounts: Amounts = row
   let follows = false
   const sameCurrency = leg.currency === line.currency
+  const follow =
+    sameCurrency &&
+    o.bankAmount &&
+    twoAccounts(row) &&
+    o.farBound !== true &&
+    row[KEY[other(side)]].currency === line.currency
+      ? priceOf(line)
+      : null
   if (sameCurrency && o.bankAmount) {
-    const follow =
-      twoAccounts(row) && o.farBound !== true && row[KEY[other(side)]].currency === line.currency
-        ? priceOf(line)
-        : null
     follows = follow !== null
     if (heldByBank(leg, line)) {
       // The row already holds one of the bank's amounts: nothing is scaled, and the fee splits off
@@ -556,6 +561,26 @@ export function addPatch(
       ? withIncomingFee(row, amounts, line, o.feeCategory)
       : null
   if (splitIn !== null) amounts = splitIn
+  // With the bank's amount the line's side always ends at what moved, its fee part at the fee: where
+  // no split above got it there (no answer yet, a transfer's money in, a side in another currency,
+  // a fee part of the wrong size), the parts other than the fee's follow in proportion, as before.
+  const fixed =
+    o.feeCategory === null ||
+    !out ||
+    fee.value === 0 ||
+    amounts.categories.every(
+      (c) => c.category_id !== o.feeCategory || sameNumber(c[KEY[side]], fee),
+    )
+  if (sameCurrency && o.bankAmount && (!sameNumber(amounts[KEY[side]], movedOf(line)) || !fixed)) {
+    amounts = withSideAmount(
+      row,
+      side,
+      movedOf(line),
+      out && fee.value !== 0 ? fee : null,
+      o.feeCategory,
+      follow,
+    )
+  }
 
   // A one-currency row gets the paid foreign side the PDF gives.
   const purchase = line.pdf?.purchase
