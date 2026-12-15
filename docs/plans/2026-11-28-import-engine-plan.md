@@ -1,5 +1,7 @@
 # Import, part 1: the engine — implementation plan
 
+> **Synthetic data.** Every amount, name, card tail and other value in this file is synthetic (invented or generalised), never copied from a real statement. Use only synthetic data in this file (MTKR-281).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Read every Revolut source (the CSV, the account PDF and the per-pocket savings statement), each alone or together, keep the review on the device, classify every line against the table of lines and the transactions already in the app, guess what new lines are, and commit an import (create or add to transactions, record every line with its decision), so that the page (part 2) only draws what the import store gives.

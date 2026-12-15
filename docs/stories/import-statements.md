@@ -1,5 +1,7 @@
 # Import: statements in: stories
 
+> **Synthetic data.** Every amount, name, card tail and other value in this file is synthetic (invented or generalised), never copied from a real statement. Use only synthetic data in this file (MTKR-281).
+
 Prefix: STMT
 Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/import-statements.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-28-import-decisions.md (Rounds 1 to 10, "Review page, round 1" R1.x, "Context page, round 2" R2.x, the chat notes of 2026-11-29, "2026-12-09: answers on the build's calls"); docs/plans/2026-11-28-import-design.md §3, §5, §6.1, §6.3, §6.5, §7, §9.1, §9.4, §9.5, §11.2, §11.3, §12, §12.1, §15, §16; docs/import-map.md (the readers, the share target, pdf.js offline); docs/plans/2026-11-28-import-engine-plan.md "Calls made while building" (numbers cited per rule); docs/plans/2026-11-28-import-page-plan.md Tasks P1, P2, P3, P14 and "Calls made while building"; build records `.superpowers/sdd/2026-11-28-import/` (calls-wave6-night.md, calls-wave7.md, rulings-wave8.md, handover-3.md, engine-constraints.md); TASKS.md "Import"; REQUIREMENTS.md "Import"; CLAUDE.md "Tech Stack" (pdf.js, tz lookup), "Per-device state" (the staging database), "CI/CD & Hosting" (Web Share Target). Only Revolut's CSV, account PDF and savings statement are built; the other banks' PDFs are not (see "Decided, not built yet"). All example values are invented.

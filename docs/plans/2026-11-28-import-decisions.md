@@ -1,5 +1,7 @@
 # Money Tracker: Import — Q&A record
 
+> **Synthetic data.** Every amount, name, card tail and other value in this file is synthetic (invented or generalised), never copied from a real statement. Use only synthetic data in this file (MTKR-281).
+
 **Status:** Q&A with Pavel Maminov, 2026-11-28. The design built from it is [2026-11-28-import-design.md](2026-11-28-import-design.md).
 **Scope:** an Import page that brings transactions in, one or many: bank statements first (Revolut CSV and PDF), then other banks' PDFs, another app's history, receipt photos and pasted screenshots; deduplication against what is already in the app.
 **Users:** Pavel (imports mostly on the PC); the household's devices share the data through sync.
