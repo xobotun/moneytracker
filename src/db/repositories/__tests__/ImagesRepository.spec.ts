@@ -28,7 +28,7 @@ describe('ImagesRepository', () => {
 
   const count = async () => (await db.exec<{ n: number }>('SELECT COUNT(*) AS n FROM images'))[0]!.n
 
-  it('derives a UUIDv5 from the content: the same picture gets the same id', async () => {
+  it('TAGS-04.15 derives a UUIDv5 from the content: the same picture gets the same id', async () => {
     const id = await imageId(SVG)
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(await imageId(SVG)).toBe(id)
@@ -68,7 +68,7 @@ describe('ImagesRepository', () => {
     expect(await repo.get(id)).toMatchObject({ width: null, height: null, source })
   })
 
-  it('writes nothing when the same picture is put again', async () => {
+  it('TAGS-04.15 writes nothing when the same picture is put again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-28T10:00:00.000Z'))
     const first = await repo.put({
@@ -92,6 +92,35 @@ describe('ImagesRepository', () => {
       source: null,
       created_at_utc: new Date('2026-10-28T10:00:00.000Z'),
       updated_at_utc: new Date('2026-10-28T10:00:00.000Z'),
+    })
+  })
+
+  it('TAGS-04.15 putting a deleted picture again brings its row back, stamped now, as it was stored', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-28T10:00:00.000Z'))
+    const first = await repo.put({ mediaType: 'image/svg+xml', content: SVG, width: 10, height: 10 })
+    await db.run('UPDATE images SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
+      '2026-10-28T11:00:00.000Z',
+      '2026-10-28T11:00:00.000Z',
+      first,
+    ])
+    expect(await repo.get(first)).toBeNull()
+    vi.setSystemTime(new Date('2026-10-28T12:00:00.000Z'))
+    const again = await repo.put({
+      mediaType: 'image/svg+xml',
+      content: SVG,
+      width: 20,
+      height: 20,
+      source: { text: 'other' },
+    })
+    expect(again).toBe(first)
+    expect(await count()).toBe(1)
+    expect(await repo.get(first)).toMatchObject({
+      width: 10,
+      source: null,
+      created_at_utc: new Date('2026-10-28T10:00:00.000Z'),
+      updated_at_utc: new Date('2026-10-28T12:00:00.000Z'),
+      deleted_at_utc: null,
     })
   })
 

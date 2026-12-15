@@ -13,9 +13,10 @@ import type { Migration } from './index'
 // duplicates are shown, and merged by hand).
 //
 // `images` holds the pictures icons show (docs/plans/2026-10-28-icons-design.md
-// §3). A row never changes after it is written: a new picture is a new row,
-// and the same picture is the same row on every device (the id is derived
-// from the content).
+// §3). A picture's content never changes after it is written: a new picture is
+// a new row, and the same picture is the same row on every device (the id is
+// derived from the content). One nothing uses may be soft-deleted, and putting
+// it again brings it back (MTKR-296).
 export const migration: Migration = {
   version: 2,
   up: `

@@ -150,7 +150,9 @@ hash leaves out) are settled the same way below, but not reported.
 
 Every conflicting row (the chosen winner and the discarded loser) is collected and included in an **email to the user** 
 so the discarded change is never lost silently. The exception is a `budget_counts` row: every device recomputes it from
-the merged data, so a conflict on it is settled the same way but not reported (`RECOMPUTED_TABLES`). Email sending is deferred — it needs a Supabase Edge Function and will
+the merged data, so a conflict on it is settled the same way but not reported (`RECOMPUTED_TABLES`). So is an `images`
+row: a picture's id is its content, so two copies differ only in being deleted, which `repairImages` decides again
+after the merge (see "Tag repairs"). Email sending is deferred — it needs a Supabase Edge Function and will
 be implemented later.
 
 > This is last-writer-wins at row granularity. It cannot tell apart "both
@@ -198,11 +200,23 @@ When the restoring device's upload loses a race with another device's sync, the 
 and reports nothing: the restore is reported only if the racing device's own merge restored the row too, and
 otherwise on no device. A restored account's plain tags follow step 2's redirect, as a restored tag's parent does.
 
+After `repairAccounts`, `repairImages` (`src/sync/repairImages.ts`, MTKR-296) brings back every deleted picture that a
+live tag, account, account group, budget or budget group (archived ones included) names as its icon, whatever each side
+had: a device deletes a picture only while nothing uses it (TAGS-04.18), so any use is one the deleting device did not
+have, and an owner that `repairTags` or `repairAccounts` just restored counts too. Pavel, 2026-12-15: "Device B should
+verify if there are truly no entities use that deleted image – and if there are some that use it, then do not apply the
+deletion. Device A will see that the image is still being used, and restore the deleted image." The picture comes back
+as its tombstone holds it, stamped `max(deleted_at_utc + 1 ms, updated_at_utc)`, and nothing is reported (he asked for
+"no prompts about image deletions"). When the deleting device synced first, the using device's merge restores the
+picture and the deleting device then takes the restored row by change detection. When the using device synced first,
+the deleting device's merge restores it, and the using device keeps its own live copy, which differs only in the
+timestamps that the comparison and the hash skip for `images`, so the devices agree either way (TAGS-04.17).
+
 ## Budget repairs
 
 After `repairAccounts`, in the same transaction, `repairMoves` (`src/sync/repairMoves.ts`) soft-deletes every live row of `budget_moves` whose `spread_of` is a deleted transaction (a spread made offline on a purchase another device deleted). Both stamps of such a move are the purchase's `deleted_at_utc`, so every device writes equal rows and the Undo of the delete, whose `restore` matches that stamp, brings the moves back (PILE-08.9). The repair itself reports nothing.
 
-The stamps of steps 1 and 3 and of `repairAccounts` come from the rows, not the clock, and steps 2 and 4 keep
+The stamps of steps 1 and 3 and of `repairAccounts` and `repairImages` come from the rows, not the clock, and steps 2 and 4 keep
 timestamps, so every device that meets the same state writes the same rows — including a device that restores
 another device's restore again.
 

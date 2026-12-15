@@ -17,6 +17,7 @@ import { recalculateBalances } from '../db/balances'
 import { repairTags } from './repairTags'
 import { repairMoves } from './repairMoves'
 import { deletedAccountsInUse, repairAccounts } from './repairAccounts'
+import { repairImages } from './repairImages'
 import { deletedTagsInUse } from '../db/tagReferences'
 
 /** Index a list of rows by the value of their primary key column. */
@@ -141,10 +142,10 @@ export async function mergeTable(
 /**
  * Reconcile every domain table from `remote` into `local` (algorithm steps
  * 6–7), then repair the tags (`repairTags`) and restore the accounts another
- * device used unseen by the deleting one (`repairAccounts`), then delete the
- * spread moves of a deleted purchase (`repairMoves`); the tag and account
- * repairs' `loop-undone` and `delete-undone` conflicts are returned with the
- * merge's.
+ * device used unseen by the deleting one (`repairAccounts`) and the deleted
+ * pictures a live owner names (`repairImages`), then delete the spread moves
+ * of a deleted purchase (`repairMoves`); the tag and account repairs'
+ * `loop-undone` and `delete-undone` conflicts are returned with the merge's.
  * Tables are merged parents-before-children, and all writes run inside one
  * transaction so a crash or failure cannot leave a half-merged database.
  * Foreign keys are checked when it commits.
@@ -185,6 +186,8 @@ export async function mergeDatabases(
     conflicts.push(...(await repairTags(tx, before)))
     // An account deleted on one side and used on the other, unseen (ACCT-11.6).
     conflicts.push(...(await repairAccounts(tx, before)))
+    // A deleted picture a live owner names comes back, unreported (TAGS-04.17).
+    await repairImages(tx)
     // A deleted purchase takes its spread's moves with it, whichever device made them (PILE-08.9).
     await repairMoves(tx)
     // The derived columns were not merged: rebuild them from the merged rows,
