@@ -62,7 +62,7 @@ describe('ReviewHeader', () => {
     expect(header().querySelector('[data-files-line]')!.textContent).toBe(
       `Revolut CSV · ${periodText('2026-11-01', '2026-11-11')} · 10 lines`,
     )
-    const monthFile = h.store.files.map((f) => `${f.name} (CSV)`).join(', ')
+    const monthFile = 'Revolut EUR (CSV)'
     const balances = [...header().querySelectorAll('[data-balance-before]')].map((li) =>
       li.textContent!.replace(/\s+/g, ' ').trim(),
     )

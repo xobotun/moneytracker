@@ -20,6 +20,7 @@ import PartQuestions from '@/components/import/PartQuestions.vue'
 import ReviewHeader from '@/components/import/ReviewHeader.vue'
 import ReviewList from '@/components/import/ReviewList.vue'
 import { dialogLineOf } from '@/components/import/dialogLine'
+import { fileLabels, filePeriods } from '@/components/import/fileLabels'
 import { ignoredRefsOf, resumeOf } from '@/components/import/resume'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import { useToday } from '@/composables/useToday'
@@ -89,7 +90,13 @@ const inReview = computed(() => store.files.length > 0 && resume.value.waiting >
 /** "Received from another app: <names>", while the store holds what `receiveShared` staged. */
 const receivedLine = computed(() => {
   const added = store.received?.added ?? []
-  return added.length === 0 ? null : `Received from another app: ${added.join(', ')}`
+  if (added.length === 0) return null
+  const labels = fileLabels(store.files, filePeriods(store.staged))
+  const shown = added.map((name) => {
+    const file = store.files.find((f) => f.name === name)
+    return (file && labels.get(file.id)?.short) ?? name
+  })
+  return `Received from another app: ${shown.join(', ')}`
 })
 /** Where a zone shows, the files of a drop already here are its to name. */
 const zoneShown = computed(() => section.value === 'start' || section.value === 'accounts')
