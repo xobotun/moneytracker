@@ -59,6 +59,10 @@ const props = withDefaults(
     noCreate?: boolean
     /** A one-value picker's field shows the tag's name alone, not its path (the phone); the list keeps the path. */
     leafOnly?: boolean
+    /** The input's accessible name, where no label names it (a split part's picker). */
+    ariaLabel?: string
+    /** Classes added to the input (a split part's picker: its placeholder in the text's colour). */
+    inputClass?: string
   }>(),
   { openOnFocus: true },
 )
@@ -291,7 +295,12 @@ const passThrough = computed(() => ({
     'aria-label': `Show ${PLURALS[props.kind]}`,
     tabindex: props.openOnFocus ? -1 : undefined,
   },
-  pcInputText: { root: { 'aria-describedby': props.describedby, class: 'text-ellipsis' } },
+  pcInputText: {
+    root: {
+      'aria-describedby': props.describedby,
+      class: props.inputClass === undefined ? 'text-ellipsis' : `text-ellipsis ${props.inputClass}`,
+    },
+  },
   input: { 'aria-describedby': props.describedby },
 }))
 
@@ -314,6 +323,7 @@ defineExpose({ focus })
       :suggestions="found"
       :option-label="fieldText"
       :input-id="inputId"
+      :aria-label="ariaLabel"
       :placeholder="placeholder"
       :invalid="invalid"
       :delay="0"

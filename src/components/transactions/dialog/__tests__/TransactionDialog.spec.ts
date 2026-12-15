@@ -392,7 +392,9 @@ describe('TransactionDialog on the PC', () => {
       }),
     )
     const said = () => document.querySelector('[data-import-followers]')
-    await vi.waitFor(() => expect(said()?.textContent).toBe('2 other lines of this text will follow'))
+    await vi.waitFor(() =>
+      expect(said()?.textContent).toBe('2 other lines of this text will follow'),
+    )
     expect(said()!.className).toContain('text-gray-500')
     // Counted from the edit the draft makes as it stands.
     expect(asked[asked.length - 1]!.input.categories[0]!.category_id).toBe(
@@ -400,13 +402,15 @@ describe('TransactionDialog on the PC', () => {
     )
     n = 1
     await typeInto('transaction-note', 'bread')
-    await vi.waitFor(() => expect(said()?.textContent).toBe('1 other line of this text will follow'))
+    await vi.waitFor(() =>
+      expect(said()?.textContent).toBe('1 other line of this text will follow'),
+    )
     n = 0
     await typeInto('transaction-note', 'bread rolls')
     await vi.waitFor(() => expect(said()).toBeNull())
   })
 
-  it('STAGE-04.15 the Always box names the merchant and the category it saves, and follows the category', async () => {
+  it('STAGE-04.17 the Always box names the merchant and the category it saves, and follows the category', async () => {
     let names: { merchant: string | null; category: string | null } = {
       merchant: 'Nahkauf',
       category: 'Groceries',
@@ -420,7 +424,9 @@ describe('TransactionDialog on the PC', () => {
     )
     names = { merchant: 'Nahkauf', category: 'Bakery' }
     await typeInto('transaction-note', 'bread')
-    await vi.waitFor(() => expect(label()).toContain('the merchant Nahkauf and the category Bakery'))
+    await vi.waitFor(() =>
+      expect(label()).toContain('the merchant Nahkauf and the category Bakery'),
+    )
     names = { merchant: null, category: 'Bakery' }
     await typeInto('transaction-note', 'bread rolls')
     await vi.waitFor(() =>
@@ -433,7 +439,7 @@ describe('TransactionDialog on the PC', () => {
     await vi.waitFor(() => expect(label()).toContain('the merchant Nahkauf (a rule'))
   })
 
-  it('STAGE-04.15 disables the Always box with the reason when the edit gives neither', async () => {
+  it('STAGE-04.17 disables the Always box with the reason when the edit gives neither', async () => {
     await openImport(importLine({ ruleNames: () => ({ merchant: null, category: null }) }))
     const box = document.querySelector<HTMLInputElement>('#import-always')!
     await vi.waitFor(() => expect(box.disabled).toBe(true))
@@ -442,17 +448,87 @@ describe('TransactionDialog on the PC', () => {
     expect(box.getAttribute('aria-describedby')).toBe(why.id)
   })
 
-  it('STAGE-04.15 puts a divider headed "From the import" before the import-only part', async () => {
+  it('STAGE-04.17 puts a divider headed "From the import" before the import-only part', async () => {
     await openImport()
     const extras = document.querySelector('[data-import-extras]')!
     expect(extras.className).toContain('border-t')
-    expect(extras.querySelector('[data-import-divider]')?.textContent?.trim()).toBe('From the import')
+    expect(extras.querySelector('[data-import-divider]')?.textContent?.trim()).toBe(
+      'From the import',
+    )
     // After the form's own fields.
     const form = document.querySelector('form')!
     expect(form.compareDocumentPosition(extras) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('STAGE-04.15 names the file of each source of the bank line when several files are staged, and none for one file', async () => {
+  it('STAGE-04.17 groups the bank line of a transfer by side: five texts and three crops over three files', async () => {
+    const crop = (n: number) => ({
+      fileId: `pdf-${n}` as never,
+      area: { page: n, top: 700, bottom: 680 },
+    })
+    const src = (file: string, part: string, side: 'out' | 'in', raw: string, c?: number) => ({
+      file,
+      title: file,
+      part,
+      side,
+      raw,
+      crop: c === undefined ? null : crop(c),
+    })
+    await openImport(
+      importLine({
+        input: {
+          ...importLine().input,
+          account_id__from: 'a1' as never,
+          account_id__to: 'a2' as never,
+        },
+        sources: [
+          src('main.csv (CSV)', 'Deposit "Rainy day"', 'out', 'csv out'),
+          src('main.pdf (PDF)', 'Deposit "Rainy day"', 'out', 'pdf out', 1),
+          src('pocket.pdf (savings statement)', 'Deposit "Rainy day"', 'out', 'savings out', 2),
+          src('main.csv (CSV)', 'Current', 'in', 'csv in'),
+          src('main.pdf (PDF)', 'Current', 'in', 'pdf in', 3),
+        ],
+      }),
+    )
+    const groups = [...document.querySelectorAll('[data-source-group]')]
+    expect(groups.map((g) => g.querySelector('[data-source-heading]')?.textContent)).toEqual([
+      'Money out · Deposit "Rainy day"',
+      'Money in · Current',
+    ])
+    expect(document.querySelectorAll('[data-raw-line]')).toHaveLength(5)
+    expect(groups[0]!.querySelectorAll('[data-pdf-crop-stub]')).toHaveLength(2)
+    expect(groups[1]!.querySelectorAll('[data-pdf-crop-stub]')).toHaveLength(1)
+    // Each crop sits inside the block of its own source.
+    const sources = [...document.querySelectorAll('[data-raw-source]')]
+    expect(sources.map((s) => s.querySelector('[data-pdf-crop-stub]') !== null)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      true,
+    ])
+    expect(sources[2]!.textContent).toContain('pocket.pdf (savings statement)')
+  })
+
+  it('STAGE-04.17 a line that is not a transfer keeps one list, with a crop per PDF source, none while Hide amounts is on', async () => {
+    await openImport(
+      importLine({
+        sources: [
+          { file: 'a.csv (CSV)', raw: 'csv text', side: null, crop: null },
+          {
+            file: 'a.pdf (PDF)',
+            raw: 'pdf text',
+            side: null,
+            crop: { fileId: FILE_ID, area: { page: 1, top: 700, bottom: 680 } },
+          },
+        ],
+      }),
+    )
+    expect(document.querySelectorAll('[data-source-heading]')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-raw-source]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-pdf-crop-stub]')).toHaveLength(1)
+  })
+
+  it('STAGE-04.17 names the file of each source of the bank line when several files are staged', async () => {
     await openImport(
       importLine({
         sources: [
@@ -469,7 +545,7 @@ describe('TransactionDialog on the PC', () => {
     expect(sources[1]).toContain('5 Nov nahkauf 11.99')
   })
 
-  it('STAGE-04.15 names no file under the bank line with one staged file', async () => {
+  it('STAGE-04.17 names no file under the bank line with one staged file', async () => {
     await openImport(importLine({ sources: null }))
     expect(document.querySelectorAll('[data-raw-source]')).toHaveLength(0)
     expect(document.querySelector('[data-raw-line]')?.textContent).toContain('nahkauf')
@@ -554,7 +630,9 @@ describe('TransactionDialog on the PC', () => {
   it('STAGE-07.8 says under the amount which question above the review the line waits for', async () => {
     const waits =
       'Waits for the question above the review: “Which category does the fee on interest (tax withheld) go to?” One answer there frees every line that waits for it.'
-    await openImport(importLine({ hints: { amount: { text: waits, guessed: false, value: null } } }))
+    await openImport(
+      importLine({ hints: { amount: { text: waits, guessed: false, value: null } } }),
+    )
     expect(document.querySelector('[data-hint=amount]')?.textContent).toBe(waits)
   })
 
@@ -734,7 +812,8 @@ describe('TransactionDialog on the PC', () => {
     ]
     await openImport(line)
     const part = dialogEl().querySelector<HTMLElement>('[data-part-waits]')
-    expect(part?.textContent).toBe('Fee, no category yet')
+    // Its name is the placeholder of its own category picker (TXN-06.17).
+    expect(part?.querySelector('input')?.placeholder).toBe('Fee, no category yet')
     expect(part?.title).toBe(`Fee, no category yet. ${hint}`)
     expect(part?.classList).toContain(DERIVED_CLASS)
     // It is no tag: the category pickers never offer it.
@@ -1093,7 +1172,9 @@ describe('TransactionDialog on the PC', () => {
       await typeInto('transaction-currency', 'ge')
       // The list opens after the AutoComplete's typing delay, with its first match highlighted.
       await vi.waitFor(() =>
-        expect(document.querySelector('.p-autocomplete-option-selected, [data-p-focused=true]')).not.toBeNull(),
+        expect(
+          document.querySelector('.p-autocomplete-option-selected, [data-p-focused=true]'),
+        ).not.toBeNull(),
       )
 
       await press('Enter')
@@ -1379,10 +1460,14 @@ describe('TransactionDialog on the PC', () => {
     dialogEl().querySelector<HTMLButtonElement>('[aria-label="No category for Savings"]')!.click()
     await settle()
     expect(pageText()).toContain('No category')
-    // On a transfer it is the chosen value, not a derived one: its name is drawn in normal text.
-    const name = [...dialogEl().querySelectorAll('span.truncate')].find(
-      (s) => s.textContent?.trim() === 'No category',
+    // On a transfer it is the chosen value, not a derived one: its name, the placeholder of its
+    // own category picker (TXN-06.17), reads in the text's colour, not the theme's muted
+    // placeholder one, and is not drawn faint.
+    const name = dialogEl().querySelector<HTMLInputElement>(
+      'input[aria-label="Category for No category"]',
     )!
+    expect(name.placeholder).toBe('No category')
+    expect(name.classList).toContain('placeholder:text-(--p-inputtext-color)!')
     expect(name.closest(`.${DERIVED_CLASS}`)).toBeNull()
     expect(dialogEl().querySelector('[aria-label="No category for Bank fees"]')).not.toBeNull()
 
@@ -1391,6 +1476,44 @@ describe('TransactionDialog on the PC', () => {
     expect((await transactionsRepo.findById(saved.id))!.categories).toEqual([
       { category_id: null, amount__from: eur(15000), amount__to: eur(15000) },
       { category_id: fees, amount__from: eur(5000), amount__to: eur(5000) },
+    ])
+  })
+
+  it('TXN-06.17 TXN-06.16 a transfer\'s "No category" part takes a category from its own picker, its amounts kept, and Save writes it', async () => {
+    const fees = await tag('category', 'Bank fees')
+    const savings = await tag('category', 'Savings')
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: cash,
+      amount__from: eur(20200),
+      amount__to: eur(20000),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [
+        { category_id: null, amount__from: eur(20000), amount__to: eur(20000) },
+        { category_id: fees, amount__from: eur(200), amount__to: eur(0) },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    // Only the part with no category has a picker; Bank fees keeps its name.
+    expect(
+      dialogEl().querySelector('input[aria-label="Category for No category"]')?.id ?? null,
+    ).toBe('transaction-part-no-category-category')
+    expect(dialogEl().querySelector('input[aria-label="Category for Bank fees"]')).toBeNull()
+
+    await pick('transaction-part-no-category-category', 'sav')
+
+    expect(dialogEl().querySelector('input[aria-label^="Category for"]')).toBeNull()
+    expect(activeId()).toBe(`transaction-part-${savings}-remove`)
+    button('Save').click()
+    await settle()
+    expect((await transactionsRepo.findById(saved.id))!.categories).toEqual([
+      { category_id: savings, amount__from: eur(20000), amount__to: eur(20000) },
+      { category_id: fees, amount__from: eur(200), amount__to: eur(0) },
     ])
   })
 
@@ -2183,7 +2306,7 @@ describe('TransactionDialog on the PC', () => {
     expect(spreadNote()).toBeNull()
   })
 
-  it('PILE-08.9 a change of note or category of a spread purchase gives no note', async () => {
+  it('PILE-08.9 with the budgets not read, a change of note or category of a spread purchase gives no note', async () => {
     await spreadPurchase()
     await typeInto('transaction-note', 'a sofa')
     expect(spreadNote()).toBeNull()
@@ -2207,6 +2330,14 @@ describe('TransactionDialog on the PC', () => {
     })
     await open({ mode: 'edit', id: saved.id })
     await typeInto('transaction-amount', '120')
+    await focus('transaction-note')
+    expect(spreadNote()).toBeNull()
+  })
+
+  it('PILE-08.11 while the budgets are not read, a changed day of a spread purchase gives no note (only the amount is known)', async () => {
+    await spreadPurchase()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-12-03')
     await focus('transaction-note')
     expect(spreadNote()).toBeNull()
   })
@@ -2881,48 +3012,51 @@ describe('TransactionDialog on the PC', () => {
     it.each([
       ['Join', 'Join Lisbon on this device'],
       ['Not now', 'Not now'],
-    ])('TXN-09.8 %s leaves the focus alone on the phone, where it would raise the keyboard', async (_, label) => {
-      await tag('journey', 'Lisbon', { start_date: today })
-      // A phone-wide window: the dialog reads it as it is set up, so it is mounted again.
-      wrapper?.unmount()
-      document.body.innerHTML = ''
-      vi.stubGlobal(
-        'matchMedia',
-        (query: string) =>
-          ({
-            matches: query === '(max-width: 767.98px)',
-            media: query,
-            addEventListener: () => {},
-            removeEventListener: () => {},
-          }) as unknown as MediaQueryList,
-      )
-      target.value = null
-      wrapper = mount(
-        defineComponent({
-          setup: () => () =>
-            h(TransactionDialog, {
-              target: target.value,
-              listAccountId: null,
-              refusal: null,
-              onClose: () => events.close++,
-            }),
-        }),
-        {
-          attachTo: document.body,
-          global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
-        },
-      )
-      target.value = { mode: 'new', kind: 'expense' }
-      await vi.waitFor(() => expect(offer()).not.toBeNull())
-      await settle()
-      // The focus is elsewhere (on no field): a press of either Button leaves it so.
-      ;(document.activeElement as HTMLElement).blur()
-      expect(document.activeElement).toBe(document.body)
-      button(label).click()
-      await settle()
-      expect(offer()).toBeNull()
-      expect(document.activeElement).toBe(document.body)
-    })
+    ])(
+      'TXN-09.8 %s leaves the focus alone on the phone, where it would raise the keyboard',
+      async (_, label) => {
+        await tag('journey', 'Lisbon', { start_date: today })
+        // A phone-wide window: the dialog reads it as it is set up, so it is mounted again.
+        wrapper?.unmount()
+        document.body.innerHTML = ''
+        vi.stubGlobal(
+          'matchMedia',
+          (query: string) =>
+            ({
+              matches: query === '(max-width: 767.98px)',
+              media: query,
+              addEventListener: () => {},
+              removeEventListener: () => {},
+            }) as unknown as MediaQueryList,
+        )
+        target.value = null
+        wrapper = mount(
+          defineComponent({
+            setup: () => () =>
+              h(TransactionDialog, {
+                target: target.value,
+                listAccountId: null,
+                refusal: null,
+                onClose: () => events.close++,
+              }),
+          }),
+          {
+            attachTo: document.body,
+            global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+          },
+        )
+        target.value = { mode: 'new', kind: 'expense' }
+        await vi.waitFor(() => expect(offer()).not.toBeNull())
+        await settle()
+        // The focus is elsewhere (on no field): a press of either Button leaves it so.
+        ;(document.activeElement as HTMLElement).blur()
+        expect(document.activeElement).toBe(document.body)
+        button(label).click()
+        await settle()
+        expect(offer()).toBeNull()
+        expect(document.activeElement).toBe(document.body)
+      },
+    )
 
     it('not on transfers', async () => {
       await tag('journey', 'Lisbon', { start_date: today })
