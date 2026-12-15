@@ -1,5 +1,7 @@
 # Money Tracker: Import — design
 
+> **Synthetic data.** Every amount, name, card tail and other value in this file is synthetic (invented or generalised), never copied from a real statement. Use only synthetic data in this file (MTKR-281).
+
 **Status:** design, 2026-11-28; revised 2026-11-29 with Pavel's two review rounds (the Q&A record [2026-11-28-import-decisions.md](2026-11-28-import-decisions.md): "Review page, round 1" and "Context page, round 2"). Pavel's words there are the source for everything marked "Pavel".
 **Scope of this design:** the shared import core and its first source, Revolut (CSV, PDF and the savings statements). The other sources are sketched in §15 and get a design of their own when their turn comes.
 **UI mockup:** [2026-11-28-import-mockup.html](2026-11-28-import-mockup.html). Where the mockup settled a behaviour the first draft left open, this document follows it. **Pavel's answers of 2026-11-29 override the mockup on:** the words (Adds to your row, Two separate transactions, Ignore, and "Default:" in place of "If ticked:"), outlined secondary buttons, no clickable chips in a row, the dialog's Save now, no fallback category in Import all as is, pocket balance checks per format. The mockup file is not edited.

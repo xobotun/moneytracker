@@ -1,5 +1,7 @@
 # Import, part 2: the page — implementation plan
 
+> **Synthetic data.** Every amount, name, card tail and other value in this file is synthetic (invented or generalised), never copied from a real statement. Use only synthetic data in this file (MTKR-281).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Draw what the import store gives: the Import page (drop zone, files, the account question, the first-time questions, the review with its groups, boxes and waiting lines, the result after Import with Undo), the transaction dialog reused for an imported line ("Keep for import", "Save now"), a Transactions filter for an import's rows, the Online checkbox of a merchant, the private-repository note and warning in Settings, the statement files kept on the device (Download, Remove), and the files Android's "Send to" brings to the installed app.

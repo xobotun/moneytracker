@@ -1,5 +1,7 @@
 # Import map
 
+> **Synthetic data.** Every amount, name, card tail and other value in this file is synthetic (invented or generalised), never copied from a real statement. Use only synthetic data in this file (MTKR-281).
+
 Where the bank statement import lives in the code: its files, the import store, the Import page's components, the staging database and Undo, and the build and PWA parts it needs. It was moved word for word out of CLAUDE.md on 2026-12-09 (CLAUDE.md had grown past 7,000 words); CLAUDE.md keeps the rules an agent follows anywhere and points here. The design is in docs/plans/2026-11-28-import-design.md, the answers it was built on in docs/plans/2026-11-28-import-decisions.md.
 
 When a file or function named here changes, fix this file in the same commit (CLAUDE.md "Working rules": Update every copy). Where one sentence of the original ran on with semicolons, each clause is a bullet here.
