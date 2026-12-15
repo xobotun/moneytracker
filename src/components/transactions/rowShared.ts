@@ -124,9 +124,13 @@ export function useRowSupport(rows: () => readonly Transaction[]): {
   const rates = useDayRates()
   const rateDay = (day: string) => (day > today.value ? today.value : day)
   const tableFor = (day: string) => rates.tableFor(rateDay(day))
+  let shownOn = today.value
   watch(
     [rows, () => money.baseCurrency, today],
     () => {
+      // A new device day starts a new visit to every day shown (RATES-08.12).
+      const newDay = shownOn !== today.value
+      shownOn = today.value
       const base = money.baseCurrency
       const byDay = new Map<string, Map<string, readonly [string, string]>>()
       for (const t of rows()) {
@@ -138,7 +142,10 @@ export function useRowSupport(rows: () => readonly Transaction[]): {
           byDay.set(day, pairs)
         }
       }
-      for (const [day, pairs] of byDay) rates.need(day, [...pairs.values()])
+      rates.show(
+        new Map([...byDay].map(([day, pairs]) => [day, [...pairs.values()]])),
+        { newDay },
+      )
     },
     { immediate: true },
   )

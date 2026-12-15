@@ -275,3 +275,8 @@ and file shape, so one parser serves both (`src/money/providers/rateFile.ts`).
 - Correction to "History starts on 2019-12-24" above: research on 2026-12-12 found every bank's history in xobotun/exchange-rates starts on 2022-01-01 (MTKR-275).
 - Pavel chose option A for MTKR-273 (merged as b8251146): days stored with a bank's frozen rate keep it after the bank is judged dead (no downgrade). Even knowing it can last up to 7 days while a device is offline, Pavel: 'Yeah, A makes sense.'
 - GitHub switches off a public repository's scheduled workflows after 60 days without activity, around 25 Dec 2026 for that repo (MTKR-274).
+
+## Notes, 2026-12-15
+
+- Added to the 2026-12-12 notes above (MTKR-275): the app also reads each bank's `meta.json` for `first_date` (the start of its history, 2022-01-01 for every bank on 2026-12-15; the default when the meta.json cannot be read or names none), so a later backfill of earlier years in the repo is used without a change of the app (RATES-04.14). One lookup per bank is shared by all callers, and a failed one is tried again no sooner than 5 minutes later. Its own read for `last_date` feeds the same lookup.
+- On a new visit to a day of the Transactions list (RATES-08.12, MTKR-249), a day not yet settled has its files downloaded again although the session read them, at most once per file every 5 minutes (`RateService.ensure(..., { again: true })`).

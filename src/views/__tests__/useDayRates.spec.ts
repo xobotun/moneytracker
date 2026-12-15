@@ -28,13 +28,13 @@ function deferred<T>(): Deferred<T> {
 }
 
 let stored: Record<string, Row[]> = {}
-const ensureCalls: { day: string; pairs: unknown; d: Deferred<number> }[] = []
+const ensureCalls: { day: string; pairs: unknown; options: unknown; d: Deferred<number> }[] = []
 const fakeService = {
   forgetFailures: vi.fn(),
   lastAskFailed: vi.fn(() => false),
-  ensure: vi.fn((day: string, pairs: unknown) => {
+  ensure: vi.fn((day: string, pairs: unknown, options?: unknown) => {
     const d = deferred<number>()
-    ensureCalls.push({ day, pairs, d })
+    ensureCalls.push({ day, pairs, options, d })
     return d.promise
   }),
 }
@@ -319,6 +319,180 @@ describe('useDayRates', () => {
       // One ask per visit: the page asked again on the first online, and is done.
       expect(ensureCalls).toHaveLength(2)
       expect(fakeService.forgetFailures).toHaveBeenCalledTimes(3)
+    })
+
+    it('RATES-08.12 a day that left the list and comes back asks again for a pair with only an earlier day\'s rate, once', async () => {
+      stored['2026-10-27'] = [eurUsd(1.1, '2026-10-20')]
+      const { show } = useDayRates()
+      const days = new Map([['2026-10-27', PAIR]])
+      show(days)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+      // The same days again (a redraw) ask nothing.
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+      // The day leaves the list (a filter) and comes back: one new ask.
+      show(new Map())
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+      call(1).d.resolve(0)
+      await flush()
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(2)
+    })
+
+    it('RATES-08.12 a day that left and comes back does not ask again for a pair that holds its own day\'s rate', async () => {
+      stored['2026-10-27'] = [eurUsd(1.1, '2026-10-27')]
+      const { show } = useDayRates()
+      const days = new Map([['2026-10-27', PAIR]])
+      show(days)
+      await flush()
+      call(0).d.resolve(0)
+      await flush()
+      show(new Map())
+      show(days)
+      await flush()
+      expect(ensureCalls).toHaveLength(1)
+    })
+
+    describe('RATES-08.12 a new visit', () => {
+      const D = '2026-10-27'
+      const days = new Map([[D, PAIR]])
+      const leaveAndReturn = (show: (d: ReadonlyMap<string, typeof PAIR>) => void) => {
+        show(new Map())
+        show(days)
+      }
+      beforeEach(() => {
+        stored[D] = [eurUsd(1.1, '2026-10-20')]
+      })
+
+      it('RATES-08.12 asks the service to download the day’s files again, only on the new visit', async () => {
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        expect(call(0).options).toBeUndefined()
+        call(0).d.resolve(0)
+        await flush()
+        leaveAndReturn(show)
+        await flush()
+        expect(call(1).options).toEqual({ again: true })
+      })
+
+      it('RATES-08.12 reads the day’s stored table again, which another writer may have filled', async () => {
+        const { show, tableFor } = useDayRates()
+        show(days)
+        await flush()
+        call(0).d.resolve(0)
+        await flush()
+        expect(tableFor(D).source('EUR', 'USD')?.date).toBe('2026-10-20')
+        // A refresh, a sync merge or the budgets store stored the day's own rate meanwhile.
+        stored[D] = [eurUsd(1.2, D)]
+        leaveAndReturn(show)
+        await flush()
+        expect(tableFor(D).source('EUR', 'USD')?.date).toBe(D)
+        call(1).d.resolve(0)
+        await flush()
+      })
+
+      it('RATES-08.12 a new device day is a new visit for every shown day', async () => {
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        call(0).d.resolve(0)
+        await flush()
+        show(days)
+        await flush()
+        expect(ensureCalls).toHaveLength(1)
+        show(days, { newDay: true })
+        await flush()
+        expect(ensureCalls).toHaveLength(2)
+        expect(call(1).options).toEqual({ again: true })
+      })
+
+      it('RATES-08.12 a new device day asks nothing for a pair that holds its own day’s rate', async () => {
+        stored[D] = [eurUsd(1.1, D)]
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        call(0).d.resolve(0)
+        await flush()
+        show(days, { newDay: true })
+        await flush()
+        expect(ensureCalls).toHaveLength(1)
+      })
+
+      it('RATES-08.12 the new visit’s ask is its own: it is asked once more on the next online event', async () => {
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        call(0).d.resolve(0)
+        await flush()
+        online() // the visit's one ask (RATES-08.6)
+        await flush()
+        call(1).d.resolve(0)
+        await flush()
+        leaveAndReturn(show)
+        await flush()
+        expect(ensureCalls).toHaveLength(3)
+        call(2).d.resolve(0)
+        await flush()
+        online()
+        await flush()
+        expect(ensureCalls).toHaveLength(4)
+      })
+
+      it('RATES-08.12 a failed ask forgotten by the new visit does not stand for the next ask', async () => {
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        call(0).d.reject(new Error('offline'))
+        await flush()
+        leaveAndReturn(show)
+        await flush()
+        call(1).d.resolve(0)
+        await flush()
+        online() // spends the visit's one ask
+        await flush()
+        call(2).d.resolve(0)
+        await flush()
+        online()
+        await flush()
+        expect(ensureCalls).toHaveLength(3)
+      })
+
+      it('RATES-08.12 a failed ask is not kept twice by the new visit', async () => {
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        call(0).d.reject(new Error('offline'))
+        await flush()
+        leaveAndReturn(show)
+        await flush()
+        call(1).d.reject(new Error('offline'))
+        await flush()
+        online() // the failed ask does not spend the visit's one ask
+        await flush()
+        call(2).d.resolve(0)
+        await flush()
+        online()
+        await flush()
+        expect(ensureCalls).toHaveLength(4)
+      })
+
+      it('RATES-08.12 a day whose ask is still running is not asked again by a new visit', async () => {
+        const { show } = useDayRates()
+        show(days)
+        await flush()
+        leaveAndReturn(show)
+        await flush()
+        call(0).d.resolve(0)
+        await flush()
+        expect(ensureCalls).toHaveLength(1)
+      })
     })
 
     it('RATES-08.4 a pair that fails again on online is asked again on the next online', async () => {
