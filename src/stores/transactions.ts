@@ -69,11 +69,6 @@ export const useTransactionsStore = defineStore('transactions', () => {
     return getTransactionsRepository().findById(id)
   }
 
-  /** The names of the budgets the purchase `id` is spread in (none for most): the dialog's note on an amount change. */
-  function spreadBudgetNames(id: UUID): Promise<string[]> {
-    return getTransactionsRepository().spreadBudgetNames(id)
-  }
-
   /** The budgets the purchase `id` is spread in, by id and name: the dialog's note on a change that makes the spread stale. */
   function spreadBudgetsOf(id: UUID): Promise<{ id: ShortId; name: string }[]> {
     return getTransactionsRepository().spreadBudgetsOf(id)
@@ -180,7 +175,6 @@ export const useTransactionsStore = defineStore('transactions', () => {
     takeChanged,
     wroteMany,
     find,
-    spreadBudgetNames,
     spreadBudgetsOf,
     create,
     update,

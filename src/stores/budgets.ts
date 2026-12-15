@@ -1190,25 +1190,51 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Whether a purchase `before` spread in the budget `id` still fits the spread's moves as
-   * `after` (PILE-08.11): the budget still counts it, and the period holding its counting day
-   * is the one it was in. True while the budgets are not read: there is nothing to compare with.
+   * Which of the budgets `ids`, each holding a spread of the purchase `before`, no longer fit it
+   * as `after` (PILE-08.11), and why. `redo`: the budget still counts it, but another amount
+   * (a re-split, another kind) or in another period, so "Redo the spread" on its row mends the
+   * spread. `dropped`: the budget no longer counts it, so its row is gone from the budget's page
+   * and only its moves are left. A budget that did not count `before` is skipped (the edit did
+   * not make the spread stale). Empty while the budgets are not read.
    */
-  function spreadStillFits(id: ShortId, before: Transaction, after: Transaction): boolean {
-    if (!loaded.value) return true
+  function staleSpreads(
+    ids: readonly ShortId[],
+    before: Transaction,
+    after: Transaction,
+  ): { id: ShortId; why: 'redo' | 'dropped' }[] {
+    if (!loaded.value || ids.length === 0) return []
     const s = snapshotNow()
-    if (!engine.countsFor(s, after).counted.includes(id)) return false
-    const dayOf = (t: Transaction): string | null => {
-      const settings = versionAt(settingsInEffect(id), countingDate(t, 'accounted'))?.value
-      return settings ? countingDate(t, settings.options.date) : null
+    const was = engine.countedFor(s, before)
+    const is = engine.countedFor(s, after)
+    const out: { id: ShortId; why: 'redo' | 'dropped' }[] = []
+    for (const id of ids) {
+      const countedBefore = was.get(id)
+      if (countedBefore === undefined) continue
+      const countedAfter = is.get(id)
+      if (countedAfter === undefined) {
+        out.push({ id, why: 'dropped' })
+        continue
+      }
+      if (countedAfter !== countedBefore) {
+        out.push({ id, why: 'redo' })
+        continue
+      }
+      const dayOf = (t: Transaction): string | null => {
+        const settings = versionAt(settingsInEffect(id), countingDate(t, 'accounted'))?.value
+        return settings ? countingDate(t, settings.options.date) : null
+      }
+      const dayBefore = dayOf(before)
+      const dayAfter = dayOf(after)
+      if (dayBefore === null || dayAfter === null) {
+        if (dayBefore !== dayAfter) out.push({ id, why: 'redo' })
+        continue
+      }
+      if (dayBefore === dayAfter) continue
+      // One period over both days (a single lookup): the same period, as the moves were made for.
+      const [from, to] = dayBefore < dayAfter ? [dayBefore, dayAfter] : [dayAfter, dayBefore]
+      if (enginePeriodsOf(s, id, from, to).length !== 1) out.push({ id, why: 'redo' })
     }
-    const dayBefore = dayOf(before)
-    const dayAfter = dayOf(after)
-    if (dayBefore === null || dayAfter === null) return dayBefore === dayAfter
-    if (dayBefore === dayAfter) return true
-    const was = enginePeriodsOf(s, id, dayBefore, dayBefore)[0]?.start
-    const is = enginePeriodsOf(s, id, dayAfter, dayAfter)[0]?.start
-    return was === is
+    return out
   }
 
   /**
@@ -2783,7 +2809,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     settingsAt,
     versionsOf,
     periodsOf,
-    spreadStillFits,
+    staleSpreads,
     namedPeriodAt,
     periodIfUnarchived,
     versionsAsListed,

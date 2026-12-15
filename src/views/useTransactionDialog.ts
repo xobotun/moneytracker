@@ -221,6 +221,13 @@ export interface TransactionDialog {
   markKept(as?: TransactionDraft): void
 }
 
+/** The fields of an edit that no budget counts by (PILE-08.11): changing only these never makes a spread stale. */
+const NOT_COUNTED_FIELDS: ReadonlySet<string> = new Set([
+  'description__user',
+  'description__auto',
+  'transaction_at_source',
+])
+
 const GONE = 'This transaction is not there any more.'
 
 function sameTarget(a: DialogTarget | null, b: DialogTarget | null): boolean {
@@ -609,46 +616,79 @@ export function useTransactionDialog(
   })
 
   /**
-   * The spread budgets whose moves no longer fit an edit (PILE-08.9, PILE-08.11): all of them when
-   * the amount differs from the saved one, else those that no longer count the purchase, or count
-   * it in another period (its day moved over a period's edge).
+   * The spread budgets whose moves no longer fit an edit, and why (PILE-08.9, PILE-08.11).
+   * Budgets read: each budget by what it counts of the row before and after (`staleSpreads`).
+   * Not read: only an amount change is known, and it names every spread budget.
    */
-  const staleSpreadBudgets = computed(() => {
+  const staleSpreadBudgets = computed((): { id: ShortId; name: string; why: 'redo' | 'dropped' }[] => {
     const row = stored.value
     const r = resolved.value
     const d = draft.value
     if (row === null || r === null || d === null || d.mode !== 'edit') return []
-    if (spreadBudgets.value.length === 0) return []
-    if (
-      !sameAmount(r.amount.from.value, row.amount__from) ||
-      !sameAmount(r.amount.to.value, row.amount__to)
-    ) {
-      return spreadBudgets.value
+    const spread = spreadBudgets.value
+    if (spread.length === 0) return []
+    if (!budgets.loaded) {
+      const same =
+        sameAmount(r.amount.from.value, row.amount__from) &&
+        sameAmount(r.amount.to.value, row.amount__to)
+      return same ? [] : spread.map((b) => ({ ...b, why: 'redo' as const }))
     }
-    if (!budgets.loaded) return []
     let after: Transaction
     try {
       const { patch } = toPatch(d, r, row)
-      if (Object.keys(patch).length === 0) return []
+      // A note, or what an import wrote as one, changes nothing a budget counts.
+      if (Object.keys(patch).every((k) => NOT_COUNTED_FIELDS.has(k))) return []
       after = { ...row, ...patch } as Transaction
     } catch {
       return [] // an incomplete draft: nothing to compare yet
     }
-    return spreadBudgets.value.filter((b) => !budgets.spreadStillFits(b.id, row, after))
+    const names = new Map(spread.map((b) => [b.id, b.name]))
+    return budgets
+      .staleSpreads(
+        spread.map((b) => b.id),
+        row,
+        after,
+      )
+      .map(({ id, why }) => ({ id, name: names.get(id)!, why }))
   })
 
   /**
    * The note under an edit that makes the spread of a spread purchase stale (PILE-08.9,
-   * PILE-08.11): the moves keep their old amounts, periods and budget, so the spread no longer fits.
+   * PILE-08.11): the moves keep their old amounts, periods and budget. For a budget that still
+   * counts the purchase it points to "Redo the spread" on its row; for one that no longer does
+   * there is no such row, so it says what its moves still borrow and where to remove them.
    */
   const spreadNote = computed(() => {
     const stale = staleSpreadBudgets.value
     if (stale.length === 0) return null
-    const names = stale.map((b) => b.name).join(' and ')
-    return stale.length === 1
-      ? `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on ${names}'s page.`
-      : `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on each of their pages.`
+    const redo = stale.filter((b) => b.why === 'redo').map((b) => b.name)
+    const dropped = stale.filter((b) => b.why === 'dropped')
+    const parts: string[] = []
+    if (redo.length > 0) {
+      const names = redo.join(' and ')
+      parts.push(
+        `This purchase is spread over later periods of ${names}. After this change the spread no longer fits: use Redo the spread on its row on ${redo.length === 1 ? `${names}'s page` : 'each of their pages'}.`,
+      )
+    }
+    if (dropped.length > 0) {
+      const named = dropped.map((b) => `${b.name} (${borrowedBy(b.id)})`).join(' and ')
+      const where = dropped.length === 1 ? `${dropped[0]!.name}'s page` : 'their pages'
+      parts.push(
+        `After this change ${named} no longer counts it, so the spread's moves there still borrow from later periods: remove them on ${where}, in the list of moves.`,
+      )
+    }
+    return parts.join(' ')
   })
+
+  /** What the purchase's live spread in budget `id` borrows, written out. */
+  function borrowedBy(id: ShortId): string {
+    const row = stored.value
+    if (row === null) return ''
+    const moves = budgets.spreadMovesOf(id, row.id)
+    if (moves.length === 0) return 'nothing'
+    const currency = moves[0]!.amount.currency
+    return formatMoney(sumMoney(moves.map((m) => m.amount), currency))
+  }
 
   // --- editing -------------------------------------------------------------------------------
 

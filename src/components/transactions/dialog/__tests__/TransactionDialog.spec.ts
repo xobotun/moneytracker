@@ -2183,7 +2183,7 @@ describe('TransactionDialog on the PC', () => {
     expect(spreadNote()).toBeNull()
   })
 
-  it('PILE-08.9 a change of note or category of a spread purchase gives no note', async () => {
+  it('PILE-08.9 with the budgets not read, a change of note or category of a spread purchase gives no note', async () => {
     await spreadPurchase()
     await typeInto('transaction-note', 'a sofa')
     expect(spreadNote()).toBeNull()
@@ -2211,48 +2211,12 @@ describe('TransactionDialog on the PC', () => {
     expect(spreadNote()).toBeNull()
   })
 
-  describe('a changed day or budget of a spread purchase (PILE-08.11)', () => {
-    /** The budgets store holds the budgets; its verdict on the new version of the row is stubbed. */
-    async function stubFit(fits: boolean) {
-      const { useBudgetsStore } = await import('@/stores/budgets')
-      const budgets = useBudgetsStore()
-      budgets.loaded = true
-      return vi.spyOn(budgets, 'spreadStillFits').mockReturnValue(fits)
-    }
-
-    it('PILE-08.11 a day or budget that no longer fits the spread gives the same note as an amount change', async () => {
-      await spreadPurchase()
-      const fit = await stubFit(false)
-      await focus('transaction-date')
-      await typeInto('transaction-date', '2026-12-03')
-      await focus('transaction-note')
-      expect(spreadNote()?.textContent?.trim()).toBe(
-        "This purchase is spread over later periods of Furniture. After this change the spread no longer fits: use Redo the spread on its row on Furniture's page.",
-      )
-      expect(button('Save').disabled).toBe(false)
-      // It asked about the purchase as the dialog would save it, on the new day.
-      const [id, before, after] = fit.mock.calls[fit.mock.calls.length - 1]!
-      expect(id).toBe('bgt000000001')
-      expect(wallOf(before.transaction_at).day).toBe('2026-10-30')
-      expect(wallOf(after.transaction_at).day).toBe('2026-12-03')
-    })
-
-    it('PILE-08.11 a change that still fits the spread gives no note', async () => {
-      await spreadPurchase()
-      await stubFit(true)
-      await focus('transaction-date')
-      await typeInto('transaction-date', '2026-10-31')
-      await focus('transaction-note')
-      expect(spreadNote()).toBeNull()
-    })
-
-    it('PILE-08.11 an unchanged purchase gives no note, and the budgets are not asked', async () => {
-      await spreadPurchase()
-      const fit = await stubFit(false)
-      await focus('transaction-note')
-      expect(spreadNote()).toBeNull()
-      expect(fit).not.toHaveBeenCalled()
-    })
+  it('PILE-08.11 while the budgets are not read, a changed day of a spread purchase gives no note (only the amount is known)', async () => {
+    await spreadPurchase()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-12-03')
+    await focus('transaction-note')
+    expect(spreadNote()).toBeNull()
   })
 
   // --- When (§6.6) ------------------------------------------------------------------------------

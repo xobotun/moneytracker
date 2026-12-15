@@ -228,6 +228,13 @@ export interface BudgetEngine {
    * transaction that writes `t`.
    */
   countsFor(s: EngineSnapshot, t: Transaction): BudgetCountValues
+  /**
+   * What `t` counts for each budget that counts it (PILE-08.11): the signed sum of the parts
+   * the budget counts, each on the side its settings count, unconverted (the one snapshot's
+   * rates are the same for two versions of a row, so two versions compare). A budget that
+   * counts nothing of `t` is absent. Synchronous, reads nothing.
+   */
+  countedFor(s: EngineSnapshot, t: Transaction): Map<ShortId, number>
 }
 
 // ---- Memoizing --------------------------------------------------------------
@@ -1630,6 +1637,38 @@ export function createBudgetEngine(): BudgetEngine {
         index,
       )
       return countsOf(placed).get(t.id) ?? EMPTY_COUNTS
+    },
+    countedFor(s, t) {
+      const { index, inputs, eff, ctx } = applied(s)
+      const placed = placementsOf(
+        [t],
+        budgets(s.budgets),
+        eff,
+        ctx,
+        overrides(s.overrides),
+        arrangements(s.arrangements, inputs),
+        index,
+      )
+      const amounts = amountContexts(index, () => RateTable.empty)
+      const out = new Map<ShortId, number>()
+      for (const [id, seeds] of placed) {
+        for (const seed of seeds) {
+          if (!seed.placement.counted) continue
+          const sign = seed.signs.get(id) ?? 0
+          const part = countPart(
+            t,
+            seed.part,
+            seed.settings.flow,
+            intoOf(seed.settings),
+            seed.settings.options,
+            amounts(seed.settings.currency),
+          )
+          if (part === null) continue
+          const value = (part.amount.value / 10 ** part.amount.scale) * sign
+          out.set(id, Math.round(((out.get(id) ?? 0) + value) * 1e6) / 1e6)
+        }
+      }
+      return out
     },
   }
 }
