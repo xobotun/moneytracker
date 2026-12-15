@@ -205,6 +205,11 @@ export const useTagsStore = defineStore('tags', () => {
     return getTagsRepository().usageCount(id)
   }
 
+  /** How many live expenses and incomes use the category: while any does, it can only be merged (TAGS-07.4). */
+  function expenseIncomeUseCount(id: ShortId): Promise<number> {
+    return getTagsRepository().expenseIncomeUseCount(id)
+  }
+
   function detailConflicts(sourceId: ShortId, targetId: ShortId): Promise<TagDetailConflict[]> {
     return getTagsRepository().detailConflicts(sourceId, targetId)
   }
@@ -242,6 +247,7 @@ export const useTagsStore = defineStore('tags', () => {
     archive,
     unarchive,
     usageCount,
+    expenseIncomeUseCount,
     detailConflicts,
     details,
     journeyDates,

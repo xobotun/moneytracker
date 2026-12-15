@@ -50,7 +50,10 @@ export class TagLoopError extends Error {
   }
 }
 
-/** A category still used by transactions cannot be deleted, only merged into another one. */
+/**
+ * A category a live expense or income uses cannot be deleted, only merged into another one
+ * (TAGS-07.4); one only transfers or corrections use can (MTKR-291).
+ */
 export class CategoryInUseError extends Error {
   constructor(message: string) {
     super(message)

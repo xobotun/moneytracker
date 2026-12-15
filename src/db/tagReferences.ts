@@ -26,6 +26,8 @@ const SINGLE_REFERENCES = [
   ['transactions', 'journey_id'],
   ['location_details', 'merchant_id'],
   ['merchant_details', 'default_category_id'],
+  // A correction's category, a label only (MTKR-291, ACCT-07.14).
+  ['balance_corrections', 'category_id'],
 ] as const
 
 /** Tables with a `tags` column: a JSON array of plain-tag ids. */
@@ -175,7 +177,8 @@ export function redirectParts(
  * Rewrites every reference to `fromId` into `toId`, in rows of any liveness:
  * the transactions' merchant, location, journey, plain tags and category
  * parts, the accounts' plain tags, a location's merchant, a merchant's
- * default category, the parent of `fromId`'s children, and in every entry of
+ * default category, a balance correction's category, the parent of
+ * `fromId`'s children, and in every entry of
  * a history, a budget's rule, a named period's salary rule and a journey
  * period's journey, and an import rule's merchant and category. A list that
  * would hold `toId` twice keeps it once; two parts of one category are
@@ -337,11 +340,11 @@ export async function redirectTagReferencesByMap(
 }
 
 /**
- * How many live transactions and live accounts use the tag, in any field
- * (a transaction's merchant, location, journey, plain tags and category parts;
- * an account's plain tags). Each row counts once, however many of its fields
- * hold the tag. A malformed tags or categories value (not a list) does not
- * count.
+ * How many live transactions, live accounts and live balance corrections use
+ * the tag, in any field (a transaction's merchant, location, journey, plain
+ * tags and category parts; an account's plain tags; a correction's category).
+ * Each row counts once, however many of its fields hold the tag. A malformed
+ * tags or categories value (not a list) does not count.
  */
 export async function countTagUsage(db: SqlExecutor, id: ShortId): Promise<number> {
   const rows = await db.exec<{ uses: number }>(
@@ -354,6 +357,8 @@ export async function countTagUsage(db: SqlExecutor, id: ShortId): Promise<numbe
      + (SELECT COUNT(*) FROM accounts a
         WHERE a.deleted_at_utc IS NULL
           AND ${arrayHas('a.tags', 'element.value = ?1')})
+     + (SELECT COUNT(*) FROM balance_corrections c
+        WHERE c.deleted_at_utc IS NULL AND c.category_id = ?1)
        AS uses`,
     [id],
   )
@@ -361,18 +366,44 @@ export async function countTagUsage(db: SqlExecutor, id: ShortId): Promise<numbe
 }
 
 /**
- * The deleted, unmerged categories that a live transaction's category parts
- * use, by id — what sync brings together when one device deletes a category
- * another device still records on (decisions §2.5: a category in use cannot
- * be deleted). A merged one is left out: its references move to its target.
- * A malformed categories value (not a list of parts) does not count.
+ * SQL: transaction `t` is an expense or an income — a side is the world. Only
+ * those need a category (MTKR-291: a transfer may have none, and a
+ * correction's category is a label).
+ */
+const NEEDS_A_CATEGORY = '(t.account_id__from IS NULL OR t.account_id__to IS NULL)'
+
+/**
+ * How many live expenses and incomes have a part in the category (each
+ * counted once): the uses that keep it from being deleted, since an expense or
+ * an income needs a category (TAGS-07.4). Transfers and corrections that use
+ * it do not count. A malformed categories value (not a list) does not count.
+ */
+export async function countCategoryNeeds(db: SqlExecutor, id: ShortId): Promise<number> {
+  const rows = await db.exec<{ uses: number }>(
+    `SELECT COUNT(*) AS uses FROM transactions t
+     WHERE t.deleted_at_utc IS NULL AND ${NEEDS_A_CATEGORY}
+       AND ${arrayHas('t.categories', `${PART_CATEGORY_ID} = ?1`)}`,
+    [id],
+  )
+  return rows[0]!.uses
+}
+
+/**
+ * The deleted, unmerged categories that a live expense's or income's category
+ * parts use, by id — what sync brings together when one device deletes a
+ * category another device still records an expense or an income on (TAGS-07.4:
+ * a category one uses cannot be deleted, so that use was never in view of the
+ * delete). A merged one is left out: its references move to its target. A
+ * category only transfers or corrections use is `deletedTagsInUse`'s
+ * (SYNC-07.10). A malformed categories value (not a list of parts) does not
+ * count.
  */
 export async function deletedCategoriesInUse(db: SqlExecutor): Promise<ShortId[]> {
   const rows = await db.exec<{ id: ShortId }>(
     `SELECT c.id FROM tags c
      WHERE c.kind = 'category' AND c.deleted_at_utc IS NOT NULL AND c.merged_into_id IS NULL
        AND EXISTS (SELECT 1 FROM transactions t
-                   WHERE t.deleted_at_utc IS NULL
+                   WHERE t.deleted_at_utc IS NULL AND ${NEEDS_A_CATEGORY}
                      AND ${arrayHas('t.categories', `${PART_CATEGORY_ID} = c.id`)})
      ORDER BY c.id`,
   )
@@ -386,26 +417,42 @@ const KIND_COLUMNS = [
   ['journey_id', 'journey'],
 ] as const
 
+/** SQL: tag `g` is a deleted, unmerged category. */
+const DELETED_CATEGORY =
+  "g.kind = 'category' AND g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL"
+
 /**
  * The deleted, unmerged merchants, places and journeys that live transactions
- * use (as their merchant, place or journey), each with its users as
- * `transactions:<id>`. Unlike a category, one of these may be deleted while
- * transactions use it: they keep it, hidden (decisions §2.5). Sync reads this
- * on each side before a merge and on the merged rows after it, to tell a use
- * the deleting side never saw from one it had in view.
+ * use (as their merchant, place or journey), and the deleted, unmerged
+ * categories that live transfers' parts or live balance corrections use, each
+ * with its users as `transactions:<id>` or `balance_corrections:<id>`. Unlike
+ * a category an expense or an income uses (`deletedCategoriesInUse`), each of
+ * these may be deleted while rows use it: they keep it, hidden (decisions
+ * §2.5; TAGS-07.4 for a category, MTKR-291). Sync reads this on each side
+ * before a merge and on the merged rows after it, to tell a use the deleting
+ * side never saw from one it had in view (TAGS-07.7, SYNC-07.10).
  */
 export async function deletedTagsInUse(db: SqlExecutor): Promise<Map<ShortId, Set<string>>> {
   // CROSS JOIN keeps the deleted tags as the outer loop: each finds its
-  // transactions through the column's index, and with none deleted nothing
-  // else is read.
+  // transactions through the column's index (a category: by a scan of the
+  // transfers' parts), and with none deleted nothing else is read.
   const rows = await db.exec<{ id: ShortId; used_by: string }>(
-    KIND_COLUMNS.map(
-      ([column, kind]) =>
-        `SELECT g.id AS id, 'transactions:' || t.id AS used_by
-         FROM tags g CROSS JOIN transactions t ON t.${column} = g.id
-         WHERE g.kind = '${kind}' AND g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL
-           AND t.deleted_at_utc IS NULL`,
-    ).join(' UNION ALL ') + ' ORDER BY id, used_by',
+    [
+      ...KIND_COLUMNS.map(
+        ([column, kind]) =>
+          `SELECT g.id AS id, 'transactions:' || t.id AS used_by
+           FROM tags g CROSS JOIN transactions t ON t.${column} = g.id
+           WHERE g.kind = '${kind}' AND g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL
+             AND t.deleted_at_utc IS NULL`,
+      ),
+      `SELECT g.id, 'transactions:' || t.id
+       FROM tags g CROSS JOIN transactions t
+       WHERE ${DELETED_CATEGORY} AND t.deleted_at_utc IS NULL AND NOT ${NEEDS_A_CATEGORY}
+         AND ${arrayHas('t.categories', `${PART_CATEGORY_ID} = g.id`)}`,
+      `SELECT g.id, 'balance_corrections:' || c.id
+       FROM tags g CROSS JOIN balance_corrections c ON c.category_id = g.id
+       WHERE ${DELETED_CATEGORY} AND c.deleted_at_utc IS NULL`,
+    ].join(' UNION ALL ') + ' ORDER BY id, used_by',
   )
   const uses = new Map<ShortId, Set<string>>()
   for (const row of rows) {

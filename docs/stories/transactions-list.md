@@ -396,10 +396,9 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-13.9** (screen) A correction dated after today is read with the future days (counted in the Future bar's N when the span read includes it) and its row is not faded; this was read from the code and not traced to the end.
   Example: A correction dated 12 Dec seen on 9 Dec is read with the future days and its row is drawn in full.
   Source: balance-corrections-design §6 (A correction in the future: only the balances); transactions-list-design §3, §14 (CP 3). app (2026-12-10): `src/views/TransactionsView.vue:295-310,1090-1100`; `src/components/transactions/CorrectionRow.vue`.
-- **TXLIST-13.10** (screen) [known defect] A correction that carries a category (ACCT-07.14) shows it as a category chip in its row. It shows under a category filter that picks that category or one above it while no other tag kind is picked, and under a search that matches its note or its category's name. A filter on any other tag kind, and the import chip, still hide it.
+- **TXLIST-13.10** (screen) A correction that carries a category (ACCT-07.14) shows it as a category chip in its row. It shows under a category filter that picks that category or one above it while no other tag kind is picked, and under a search that matches its note or its category's name. A filter on any other tag kind, and the import chip, still hide it.
   Example: Wallet's correction in Cash differences shows with the category Cash differences picked, and with a search for "cash"; with Cash differences and the journey Lisbon picked it is hidden.
   Source: MTKR-291 call 3 B (the calls page: "the Transactions list's category filter shows it"); category-optional-design §6.
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T3).
 
 ## TXLIST-14 See what an import brought in
 After importing a bank statement the user looks at exactly the rows that import wrote or added to.
@@ -507,7 +506,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 ## Gaps and conflicts
 
-- TXLIST-13.10 [known defect] A correction's category in its row, the category filter and the search: MTKR-291, not built yet (T3).
 
 ## Boundary notes
 

@@ -83,6 +83,7 @@ One dialog creates and edits a tag of any kind ("New category", "Edit category")
 
 - Delete asks for confirmation inline in the dialog with the use count: "Used by N transactions and accounts. They keep it, hidden, and get it back if you restore it. Its sub-tags move up one level." (`usageCount`; zero uses: no count sentence.)
 - A category in use cannot be deleted (`CategoryInUseError`): instead of the confirmation, the dialog says "Every transaction needs a category, so a category in use can only be merged into another one" with a "Merge into…" Button.
+  - *Note, 2026-12-15 (MTKR-291, TAGS-07.4):* only a category that a live expense or income uses; the dialog now says "An expense or an income needs a category, so a category one uses can only be merged into another one. “Food” is used by N expenses or incomes." (`expenseIncomeUseCount`). One that only transfers or balance corrections use gets the confirmation like any tag, and its count includes the corrections ([2026-12-15-category-optional-design.md](2026-12-15-category-optional-design.md) §7).
 - Restore (in the deleted list) returns the tag under its old parent when that parent is live, else at the top level (the repository does this).
 
 ---

@@ -711,7 +711,7 @@ describe('TagsRepository', () => {
     await expect(repo.merge(rewe.id, asShortId('nowhere00000'))).rejects.toThrow(TagNotFoundError)
   })
 
-  it('refuses to delete a category in use', async () => {
+  it('TAGS-07.4 refuses to delete a category an expense uses', async () => {
     const food = await repo.create({ kind: 'category', name: 'Food' })
     const snacks = await repo.create({ kind: 'category', name: 'Snacks', parent_id: food.id })
     const groceries = await repo.create({ kind: 'category', name: 'Groceries' })

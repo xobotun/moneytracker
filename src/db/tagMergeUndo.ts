@@ -16,6 +16,7 @@ const TABLES = [
   ['journey_details', 'tag_id'],
   ['transactions', 'id'],
   ['accounts', 'id'],
+  ['balance_corrections', 'id'],
   ['budgets', 'id'],
   ['budget_periods', 'id'],
   ['import_rules', 'id'],

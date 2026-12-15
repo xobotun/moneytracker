@@ -232,10 +232,9 @@ Where: Settings, "Sync now"; the Tags page and the Transactions page show the ou
 - **SYNC-07.9** (sync) When both devices deleted a tag, the one that was merged wins over the plain delete, so its references still go where the merge sent them.
   Example: the phone merged "Cafe" into "Coffee"; the laptop deleted "Cafe" plainly: after the sync "Cafe" is still a merged tag pointing to "Coffee".
   Source: scenarios "Conflict resolution" (merged tombstone wins).
-- **SYNC-07.10** (sync) [known defect] A category deleted on one device while only transfers or corrections used it stays deleted after a sync when the deleting device had those uses in view: they keep it, hidden (TAGS-07.4), and no conflict is reported. One that another device put, offline, on a transfer or a correction the deleting device never saw comes back, as a merchant does (TAGS-07.7), and only the sync that brings the delete and the new use together counts the undone delete.
+- **SYNC-07.10** (sync) A category deleted on one device while only transfers or corrections used it stays deleted after a sync when the deleting device had those uses in view: they keep it, hidden (TAGS-07.4), and no conflict is reported. One that another device put, offline, on a transfer or a correction the deleting device never saw comes back, as a merchant does (TAGS-07.7), and only the sync that brings the delete and the new use together counts the undone delete.
   Example: the laptop deletes Savings, which 12 transfers use: after both sync it stays deleted on both, hidden on the 12. Had the phone, offline, filed a new transfer under Savings, Savings would be live again on both, and the phone's sync would count the undone delete.
   Source: MTKR-291 (Pavel, 2026-12-14: "Expenses and incomes always must have a category. Transfers and corrections normally don't have it. Though they may."); TAGS-07.7 (Pavel, 2026-12-10, pick A: a use the deleting device never saw restores); category-optional-design §7.
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T3).
 
 ## SYNC-08 Work offline and sync later
 The user keeps tracking money with no network and catches up when it is back.
@@ -373,7 +372,6 @@ Where: the provider's own site; Settings for the choice
 - SYNC-10.3 [gap] The fallback sync after a provider change or cleared site data can report conflicts the user did not cause.
 - SYNC-10.4 [gap] A remote emptied or rolled back at the same address: older rows win silently; whether that is wanted is not decided.
 - SYNC-12.6 [known defect] Supabase and S3: lost-race overwrites and the compare-and-swap, postponed until a blob provider is used.
-- SYNC-07.10 [known defect] A category only transfers or corrections use: deleted with its uses in view it stays deleted, an unseen use restores it: MTKR-291, not built yet (T3).
 
 ## Boundary notes
 

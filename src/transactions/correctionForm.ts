@@ -7,6 +7,7 @@ import {
 } from '@/db/LocalMoment'
 import { sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { BalanceCorrectionPatch } from '@/db/repositories/BalanceCorrectionsRepository'
+import type { ShortId } from '@/db/shortId'
 import type { BalanceCorrection } from '@/db/types'
 
 // The correction dialog's form (docs/plans/2026-11-29-balance-corrections-design.md §5), apart
@@ -21,16 +22,18 @@ export interface CorrectionForm {
   /** The zone picked; null while it is the saved one (an edit) or the device's (a new correction). */
   zone: string | null
   note: string
+  /** The category picked, a label only (ACCT-07.14, ACCT-07.15); null for none. */
+  categoryId: ShortId | null
 }
 
-/** What the dialog opens with for a new correction: nothing typed, the moment now. */
+/** What the dialog opens with for a new correction: nothing typed, the moment now, no category. */
 export function newCorrectionForm(): CorrectionForm {
-  return { balance: null, when: null, zone: null, note: '' }
+  return { balance: null, when: null, zone: null, note: '', categoryId: null }
 }
 
-/** What the dialog opens with for a saved correction: its amount and note, its own moment. */
+/** What the dialog opens with for a saved correction: its amount, note and category, its own moment. */
 export function correctionFormOf(c: BalanceCorrection): CorrectionForm {
-  return { balance: c.balance, when: null, zone: null, note: c.note ?? '' }
+  return { balance: c.balance, when: null, zone: null, note: c.note ?? '', categoryId: c.category_id }
 }
 
 /** The zone the form starts in: the saved correction's, else the device's (the moment now's). */
@@ -102,5 +105,6 @@ export function correctionPatch(
   }
   const note = form.note.trim() === '' ? null : form.note.trim()
   if (note !== stored.note) patch.note = note
+  if (form.categoryId !== stored.category_id) patch.category_id = form.categoryId
   return patch
 }

@@ -162,6 +162,10 @@ async function tagReferences(device: Device): Promise<[string, string][]> {
      SELECT tag_id, default_category_id FROM merchant_details WHERE default_category_id IS NOT NULL`,
   )
   for (const s of sideLinks) refs.push([`details of ${s.tag_id}`, s.link])
+  const corrections = await device.db.exec<{ id: string; category_id: string }>(
+    'SELECT id, category_id FROM balance_corrections WHERE category_id IS NOT NULL',
+  )
+  for (const c of corrections) refs.push([`correction ${c.id}`, c.category_id])
   return refs
 }
 
@@ -203,11 +207,16 @@ export async function expectTransactionInvariants(device: Device): Promise<void>
   expect(problems, device.name).toEqual([])
 }
 
-/** Live transactions none of whose categories is a live tag ("every transaction has a category", §2.2). */
+/**
+ * Live expenses and incomes none of whose categories is a live tag ("an expense
+ * or an income needs a category", §2.2 as MTKR-291 narrowed it: a transfer may
+ * have none, or keep one deleted with it in view, TAGS-07.4).
+ */
 export async function transactionsWithoutLiveCategory(device: Device): Promise<string[]> {
   const rows = await device.db.exec<{ id: string }>(
     `SELECT t.id FROM transactions t
      WHERE t.deleted_at_utc IS NULL
+       AND (t.account_id__from IS NULL OR t.account_id__to IS NULL)
        AND NOT EXISTS (
          SELECT 1 FROM json_each(t.categories) AS p
          JOIN tags c ON c.id = json_extract(p.value, '$.category_id')

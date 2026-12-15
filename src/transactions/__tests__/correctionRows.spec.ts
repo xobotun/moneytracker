@@ -136,6 +136,33 @@ describe('correction rows in the Transactions list', () => {
     ).toBe(false)
   })
 
+  it('TXLIST-13.10 shows a correction with a category under a filter on only categories that holds it, and under a search on its note or its category', async () => {
+    const diffs = (await new TagsRepository(db).create({ kind: 'category', name: 'Cash differences' }))
+      .id
+    const lisbon = 'lisbon000001' as ShortId
+    const c = { ...(await correct('2026-11-10T12:00:00.000+01:00')), category_id: diffs }
+    const none = await correct('2026-11-11T12:00:00.000+01:00')
+
+    expect(showsCorrection({ tags: { category: [misc, diffs] } }, c)).toBe(true)
+    expect(showsCorrection({ tags: { category: [misc] } }, c)).toBe(false)
+    expect(showsCorrection({ tags: { category: [diffs] } }, none)).toBe(false)
+    // Any other kind picked hides it, as does the import chip.
+    expect(showsCorrection({ tags: { category: [diffs], journey: [lisbon] } }, c)).toBe(false)
+    expect(showsCorrection({ tags: { journey: [lisbon] } }, c)).toBe(false)
+    expect(showsCorrection({ importedAt: '2026-11-12T10:00:00.000Z' }, c)).toBe(false)
+    // A search finds it by its category's name (a category match) or by its note.
+    const byName = { ids: [], tags: [{ kind: 'category' as const, ids: [diffs] }] }
+    expect(showsCorrection({ search: byName }, c)).toBe(true)
+    expect(showsCorrection({ search: byName }, none)).toBe(false)
+    expect(
+      showsCorrection({ search: { ids: [], tags: [{ kind: 'merchant', ids: [diffs] }] } }, c),
+    ).toBe(false)
+    expect(showsCorrection({ tags: { category: [diffs] }, search: byName }, c)).toBe(true)
+    expect(
+      showsCorrection({ tags: { category: [diffs] }, search: { ids: [], tags: [] } }, c),
+    ).toBe(false)
+  })
+
   it('ACCT-09.2 works out the difference from the balance before it', async () => {
     const c = await correct('2026-11-10T12:00:00.000+01:00', 12379)
     expect(correctionDifference(row(c, eur(15000)))).toEqual(eur(-2621))

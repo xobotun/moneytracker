@@ -34,6 +34,7 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 - **A missed reader would miscount it.** A transactions row with one account side reads as an income to everything that reads transactions today. That includes `transactionKind`, the day header's spent and earned, the budgets engine, `budget_counts`, the aggregation rules, and the import's matching of bank lines to rows. Each one would need an explicit exclusion, and a forgotten one would silently count 123.79 € as income or savings. In a table of its own, a reader that does not know about corrections simply does not show them.
 - **The transaction rules would need an exception.** A transaction has at least one category, with parts adding up to both sides. A correction has no category, no merchant, no place and no second side. Exempting it would weaken those rules for every row.
 - **Tag merges and sync repairs stay untouched.** A correction carries no tags, so tag merges, `repairTags` and the tag-reference rewrites never need to know about it.
+  - *Note, 2026-12-15 (MTKR-291 T3):* a correction may now carry a category, a label only. A tag merge moves it and its Undo puts it back, it counts among the category's uses, and a sync restores a category another device put on a correction unseen by the deleting one ([2026-12-15-category-optional-design.md](2026-12-15-category-optional-design.md) §6, §7; TAGS-06.14, SYNC-07.10).
 - **What it costs:** the Transactions list and the balance code must read a second table. Both have to learn the "set" meaning anyway, whichever storage is chosen.
 
 ## 3. Order and balances
@@ -51,6 +52,7 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 ## 4. In the Transactions list
 
 - A correction is a row of the list, in the list's order, among the transactions. It never shows under a category or tag filter, since it carries none. Under a search it shows when its note matches, as a transaction does by its description. An account filter shows the corrections of the accounts picked.
+  - *Note, 2026-12-15 (MTKR-291 T3, TXLIST-13.10):* one with a category shows it as a chip, shows under a filter that picks only categories when its category is among them (with their sub-categories), and under a search that matches its category's name too.
 - **The row.** (Note, 2026-12-11: the correction icon is now `check-circle`, N6 of the stories build part 2, `correctionLook.ts`; the bullseye below is the first design.) Its badge is a bullseye, the icon of every Button that opens the correction dialog too (`correctionLook.ts`; not "=", which looked like the reorder handle), and its title is "Balance correction", followed by the account and the note. The amount column shows the difference, faint and signed, with its source as the title. In a statement the Balance column shows the amount typed, in plain text, because Pavel typed it. In the all-accounts list, line 2 says "set to 123.79 €".
 - **The day header.** Spent and earned never count a correction, since it is neither. The statement's "out" and "in" count only transactions, and its `end` is the true balance, the correction included.
 - **Clicking the row** opens the correction dialog to edit it.
@@ -106,6 +108,7 @@ The import side (offering the conversion, comparing a statement's closing balanc
 
 ### The Transactions list
 - A correction never shows in the Transactions list under a category or tag filter, and shows under a search only when its note matches. An account filter shows the corrections of the accounts picked. **Sensible.**
+  - *Note, 2026-12-15 (MTKR-291 T3):* one with a category shows under a category filter that holds it and under a search for its category's name (TXLIST-13.10).
 - A correction's difference shows faint in the amount column, signed like other rows, and in a statement the Balance column shows the amount typed. **Sensible.**
 - A day header's "spent" and "earned" never count a correction. A statement's "out" and "in" count only transactions, while its "end" balance includes the correction. **May be controversial** (out and in no longer explain the change of "end" on a day with a correction).
 

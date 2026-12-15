@@ -39,7 +39,7 @@ import { useTagsStore } from '@/stores/tags'
 import { installSelectEscape } from '@/composables/selectEscape'
 import TagEditDialog from '../TagEditDialog.vue'
 import { button, choose, input, optionsOf, pageText, settle, stubBrowser, type } from './dom'
-import { addAccount, spend } from './records'
+import { addAccount, correct, spend, transfer } from './records'
 
 // Real store and repositories over an in-memory database; only the
 // module-level repository registry is replaced.
@@ -1388,19 +1388,54 @@ describe('TagEditDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
-  it('offers a merge instead of deleting a category in use', async () => {
+  it('TAGS-07.4 offers only a merge for a category a live expense or income uses, beside a transfer, naming those uses', async () => {
     const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
-    await spend(db, await addAccount(db), food.id)
+    const cash = await addAccount(db)
+    await spend(db, cash, food.id)
+    await transfer(db, cash, await addAccount(db), food.id)
     const w = await open('category', food)
     button('Delete Food').click()
     await settle()
-    expect(text()).toContain('a category in use can only be merged into another one')
+    expect(text()).toContain(
+      'An expense or an income needs a category, so a category one uses can only be merged into another one. “Food” is used by 1 expense or income.',
+    )
     expect(() => button('Delete category')).toThrow()
     ;[...document.querySelectorAll('[role=alert] button')]
       .find((b) => b.textContent?.trim() === 'Merge into…')!
       .dispatchEvent(new Event('click'))
     await settle()
     expect(w.emitted('merge')![0]).toEqual([food])
+  })
+
+  it('TAGS-07.4 TAGS-07.1 deletes a category only transfers and corrections use after the confirmation, counting them', async () => {
+    const savings = await tagsRepo.create({ kind: 'category', name: 'Savings' })
+    const cash = await addAccount(db)
+    await transfer(db, cash, await addAccount(db), savings.id)
+    await correct(db, cash, savings.id)
+    await open('category', savings)
+    button('Delete Savings').click()
+    await settle()
+    expect(text()).toContain(
+      'Delete “Savings”? Used by 2 transactions or accounts: they keep it, hidden, and get it back if you restore it.',
+    )
+    expect(text()).not.toContain('needs a category')
+    await save('Delete category')
+    expect(await tagsRepo.findById(savings.id)).toBeNull()
+  })
+
+  it('TAGS-07.4 says a category must be merged when an expense took it after the confirmation was asked', async () => {
+    const savings = await tagsRepo.create({ kind: 'category', name: 'Savings' })
+    const cash = await addAccount(db)
+    await transfer(db, cash, await addAccount(db), savings.id)
+    await open('category', savings)
+    button('Delete Savings').click()
+    await settle()
+    await spend(db, cash, savings.id)
+    await save('Delete category')
+    expect(text()).toContain(
+      'An expense or an income needs a category, so a category one uses can only be merged into another one.',
+    )
+    expect(await tagsRepo.findById(savings.id)).not.toBeNull()
   })
 
   describe("budgets' past (design §7.2)", () => {

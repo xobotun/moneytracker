@@ -63,20 +63,22 @@ export interface SyncConflict {
 /**
  * The live rows that use something deleted, on one database: the deleted
  * row's id → its users, each as `<table>:<id>` (a transaction's merchant,
- * place, journey or account; a balance correction's account).
+ * place, journey or account, a transfer's category; a balance correction's
+ * account or category).
  */
 export type Uses = ReadonlyMap<string, ReadonlySet<string>>
 
 /**
  * What one side of a merge had before it, for the repairs after it: its
  * `tags` and `accounts` rows by id, and the live uses it had of the ones it
- * held deleted. A deleted account, merchant, place or journey comes back only
- * for a use the side holding its tombstone did not have.
+ * held deleted. A deleted account, merchant, place or journey, or a category
+ * only transfers or corrections use, comes back only for a use the side
+ * holding its tombstone did not have.
  */
 export interface MergeSide {
   tags: ReadonlyMap<string, SyncRow>
   accounts: ReadonlyMap<string, SyncRow>
-  /** Of its deleted merchants, places and journeys. */
+  /** Of its deleted merchants, places and journeys, and of its deleted categories on transfers and corrections. */
   tagUses: Uses
   /** Of its deleted accounts. */
   accountUses: Uses
