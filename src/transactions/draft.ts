@@ -132,6 +132,12 @@ export interface TransactionDraft {
    * when another zone is picked (`setZone`, ruling C4).
    */
   savedAt: { at: LocalMoment; source: TimeSource | null } | null
+  /**
+   * The kind an edit draft opened with (`draftFromInput`); absent in a new draft. A deleted
+   * category an expense or an income already held stays on it; one a transfer held counts as none
+   * once the draft is switched to an expense or an income (`deletedIsNone`, TXN-03.19).
+   */
+  savedKind?: TransactionKind
   overrideDay: string | null
   position: { lat: number; lon: number } | null
   newTags: NewTag[]
@@ -330,6 +336,7 @@ export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
     dateOnly: t.transaction_at_source === 'date',
     zone: t.transaction_at.zone,
     savedAt: { at: t.transaction_at, source: t.transaction_at_source ?? null },
+    savedKind: kind,
     overrideDay: t.date_override === null ? null : wallOf(t.date_override).day,
     position:
       t.location_lat !== null && t.location_lon !== null
@@ -684,14 +691,23 @@ function tagOffer(
 }
 
 /**
- * Whether `id` is a deleted category, which counts as none on an expense or an income (TXN-03.19):
- * only a transfer switched to one could hold it there (category-optional design §7). A merged one
- * is not: it stands for the live tag it went into (`liveTag`), as a sync landing while the dialog
- * is open leaves it (TXN-11.x keeps the row's category then).
+ * Whether `id` is a deleted category. A merged one is not: it stands for the live tag it went into
+ * (`liveTag`), as a sync landing while the dialog is open leaves it (TXN-11.x keeps the row's
+ * category then).
  */
 function deletedCategory(id: ShortId | null, ctx: DraftContext): boolean {
   const tag = id === null ? undefined : ctx.tagsById.get(id)
   return tag !== undefined && tag.kind === 'category' && liveTag(id, ctx.tagsById) === undefined
+}
+
+/**
+ * Whether a deleted category counts as none in `d` (TXN-03.19), as the repository refuses it there:
+ * on an expense or an income that did not hold it as one, a transfer switched to one (or a new
+ * draft). One an expense or an income already held stays: an Undo of a delete can bring a row back
+ * after its category was deleted (category-optional design §2, §7).
+ */
+function deletedIsNone(d: TransactionDraft): boolean {
+  return d.kind !== 'transfer' && (d.savedKind === undefined || d.savedKind === 'transfer')
 }
 
 /** The list's one category as a new draft's offer: live, and on the kind's side (income or not); none on a transfer. */
@@ -812,10 +828,11 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   const merchantDefault = merchantTag
     ? tagOffer(defaultCategory, 'category', ctx, `${merchantTag.name}'s default`)
     : null
-  // A transfer may have no category (TXN-03.18). On an expense or an income a deleted one counts
-  // as none and is asked for again; switched back to a transfer, it shows again (TXN-03.19).
+  // A transfer may have no category (TXN-03.18). A transfer's deleted category switched to an
+  // expense or an income counts as none and is asked for again; switched back to a transfer, it
+  // shows again (TXN-03.19).
   const typedCategory =
-    kind !== 'transfer' && deletedCategory(d.category?.value ?? null, ctx) ? null : d.category
+    deletedIsNone(d) && deletedCategory(d.category?.value ?? null, ctx) ? null : d.category
   const category = shown(
     derive,
     typedCategory,
@@ -993,8 +1010,9 @@ function blockedBy(
     }
   }
   // A transfer may have no category (TXN-03.18); an expense or an income may not, nor a split
-  // part of one: no category, or a deleted one (TXN-03.19, TXN-06.16).
-  const none = (id: ShortId | null) => id === null || deletedCategory(id, ctx)
+  // part of one: no category, or a deleted one it did not hold as one (TXN-03.19, TXN-06.16).
+  const none = (id: ShortId | null) =>
+    id === null || (deletedIsNone(d) && deletedCategory(id, ctx))
   const noCategory =
     split === null
       ? category === null

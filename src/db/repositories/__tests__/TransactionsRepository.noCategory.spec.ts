@@ -196,6 +196,31 @@ describe('TransactionsRepository: a transfer with no category', () => {
     expect([after.account_id__to, after.categories]).toEqual([null, [part]])
   })
 
+  it('TXN-03.19 an expense brought back by Undo in a category deleted meanwhile keeps it: a note-only edit and an import batch update go through', async () => {
+    // Undo of a delete revives without the rules; while the expense was deleted nothing live used
+    // Hobby, so Hobby could be deleted (another tab).
+    const hobby = (await tags.create({ kind: 'category', name: 'Hobby' })).id
+    const part = { category_id: hobby, amount__from: eur(20000), amount__to: eur(20000) }
+    const e = await repo.create(move([part], card, null))
+    await repo.softDelete(e.id)
+    await tags.softDelete(hobby)
+    await repo.restore(e.id)
+
+    await repo.update(e.id, { description__user: 'a note' })
+    await repo.writeBatch(
+      [{ op: 'update', id: e.id, patch: { description__user: 'from the statement' } }],
+      [],
+      STAMP,
+    )
+    expect(await repo.findById(e.id)).toMatchObject({
+      description__user: 'from the statement',
+      categories: [part],
+    })
+    // An income it becomes keeps it too; no other row may take it.
+    await repo.update(e.id, { account_id__from: null, account_id__to: savings })
+    await expect(repo.create(move([part], card, null))).rejects.toThrow(DeletedTagError)
+  })
+
   it('TXN-03.19 a transfer keeps a category deleted since, but switched to an expense it is refused', async () => {
     const part = { ...nonePart(eur(20000)), category_id: savingsCategory }
     const t = await repo.create(move([part]))

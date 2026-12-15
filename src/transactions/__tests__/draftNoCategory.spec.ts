@@ -170,6 +170,45 @@ describe('a kind switch invents no category', () => {
   })
 })
 
+describe('a deleted category on an expense', () => {
+  /** A saved expense from Revolut of 200.00 € with `categories`. */
+  const savedExpense = (categories: CategoryPart[]) =>
+    txn({
+      id: asUuid('spent'),
+      account_id__from: id('Revolut'),
+      account_id__to: null,
+      amount__from: eur(20000),
+      amount__to: eur(20000),
+      categories,
+    })
+
+  it('TXN-03.19 an expense that already held a category deleted since keeps it (an Undo brought it back), and an income it becomes too', () => {
+    const stored = savedExpense([inCategory(oldSavings.id, eur(20000))])
+    const d = draftFromInput(stored)
+    expect([resolve(d).category.value, resolve(d).blocked]).toEqual([oldSavings.id, null])
+    expect(toPatch(d, resolve(d), stored).patch).toEqual({})
+    const income = switchKind(d, 'income', ctx)
+    expect(resolve(income).category.value).toBe(oldSavings.id)
+    // Its split part in that category is no missing category either.
+    const split = savedExpense([
+      inCategory(savings.id, eur(15000)),
+      inCategory(oldSavings.id, eur(5000)),
+    ])
+    expect(resolve(draftFromInput(split)).blocked).toBeNull()
+  })
+
+  it('TXN-03.19 a split transfer whose part\'s category was deleted, switched to an expense, asks for a category', () => {
+    const stored = savedTransfer([
+      inCategory(savings.id, eur(15000)),
+      inCategory(oldSavings.id, eur(5000)),
+    ])
+    const d = draftFromInput(stored)
+    expect(resolve(d).blocked).toBeNull()
+    const expense = switchKind(d, 'expense', ctx)
+    expect(resolve(expense).blocked).toEqual(PICK)
+  })
+})
+
 describe('a merged category is no deleted one', () => {
   it('TXN-03.19 an expense whose category was merged into a live one (a sync while the dialog is open) still saves', () => {
     const food = tag('Food')

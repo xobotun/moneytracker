@@ -1387,6 +1387,11 @@ describe('TransactionDialog on the PC', () => {
     dialogEl().querySelector<HTMLButtonElement>('[aria-label="No category for Savings"]')!.click()
     await settle()
     expect(pageText()).toContain('No category')
+    // On a transfer it is the chosen value, not a derived one: its name is drawn in normal text.
+    const name = [...dialogEl().querySelectorAll('span.truncate')].find(
+      (s) => s.textContent?.trim() === 'No category',
+    )!
+    expect(name.closest(`.${DERIVED_CLASS}`)).toBeNull()
     expect(dialogEl().querySelector('[aria-label="No category for Bank fees"]')).not.toBeNull()
 
     button('Save').click()

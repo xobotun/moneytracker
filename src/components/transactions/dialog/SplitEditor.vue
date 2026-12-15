@@ -40,7 +40,7 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
  * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
  * the draft is split: "Split into 2 categories", a row per part — its category's icon and name
  * (a part held under a stand-in, `PartStandIn`, is named by it and drawn as no answer; a transfer's
- * part with no category is "No category", drawn so too), its amount (both sides when the second amount shows: two currencies, or a fee), faint while
+ * part with no category is "No category", in normal text: there it is the value chosen), its amount (both sides when the second amount shows: two currencies, or a fee), faint while
  * derived, on a transfer a "No category" Button for a part with one (TXN-06.16), and Remove — then "Add a category" (a category picker, Create included, which takes the category's input
  * id), the totals row (the transaction's own amounts), and one box with every split note, one
  * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
@@ -87,7 +87,7 @@ const standsIn = (id: ShortId | null) =>
   id !== null && (props.standIn === id || (props.draft.standIns ?? []).some((s) => s.id === id))
 /**
  * The parts as rows: each with its category's name and look (its icon, a new one's too). The "No
- * category" part (a transfer's, TXN-06.16) has no look and is drawn as no answer.
+ * category" part (a transfer's, TXN-06.16) has no look; its name is in normal text, the value chosen.
  */
 const rows = computed(() =>
   (split.value?.parts ?? []).map((part) => ({
@@ -345,10 +345,7 @@ const MESSAGE_PT = {
           :class="[
             'truncate pt-2',
             stacked && NAME_SPAN,
-            (row.categoryId === null ||
-              guessed?.categoryId === row.categoryId ||
-              row.toSort ||
-              row.waits !== null) &&
+            (guessed?.categoryId === row.categoryId || row.toSort || row.waits !== null) &&
               DERIVED_CLASS,
           ]"
           :data-part-waits="row.waits === null ? undefined : row.key"

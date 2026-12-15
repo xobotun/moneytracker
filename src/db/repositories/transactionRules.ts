@@ -145,9 +145,12 @@ function referencesOf(
   t: TransactionRuleFields,
   stored: TransactionRuleFields | null,
 ): TagReference[] {
-  // On an expense or an income a deleted category is refused even where the stored row holds it:
-  // only a transfer switched to one could bring it there (category-optional design §2, §7).
-  const held = isTransfer(t) && stored !== null ? categoryIdsOf(stored) : []
+  // A deleted category stays on the row that holds it, unless a transfer becomes an expense or an
+  // income: a transfer may keep one its delete left there, an expense or an income may not take it
+  // (category-optional design §2, §7). An expense that held it before stays held: Undo of a delete
+  // (`restore`) revives a row without the rules, after its category may have been deleted.
+  const held =
+    stored !== null && (isTransfer(t) || !isTransfer(stored)) ? categoryIdsOf(stored) : []
   return [
     ...categoryIdsOf(t).map((id) => ({
       id,
