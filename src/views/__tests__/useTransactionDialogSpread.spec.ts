@@ -96,7 +96,30 @@ describe('a spread purchase edited over a real budget', () => {
     await vi.waitFor(() => expect(dialog.draft.value).not.toBeNull())
     dialog.change((d) => setTag(d, 'category', other))
     expect(dialog.spreadNote.value).toBe(
-      `After this change Furniture (${formatMoney(moneyAmount(30000, 2, 'EUR'))}) no longer counts it, so the spread's moves there still borrow from later periods: remove them on Furniture's page, in the list of moves.`,
+      `After this change the purchase can no longer be spread in Furniture (${formatMoney(moneyAmount(30000, 2, 'EUR'))}), so the spread's moves there still borrow from later periods: remove them on Furniture's page, in the list of moves.`,
+    )
+  })
+
+  it('PILE-08.11 moves in two currencies are written out per currency and never break the note', async () => {
+    // Furniture's currency changed meanwhile and one move was edited in the moves list.
+    await h.repos.moves.create([
+      {
+        made_on: '2026-11-14',
+        from_budget_id: furniture,
+        from_date: '2026-12-16',
+        to_budget_id: furniture,
+        to_date: '2026-11-10',
+        amount: moneyAmount(10000, 2, 'USD'),
+        note: 'Spread: sofa',
+        spread_of: sofa.id,
+      },
+    ])
+    await h.store.load()
+    await openSofa()
+    const other = (await held.tags!.create({ kind: 'category', name: 'Garden' })).id
+    dialog.change((d) => setTag(d, 'category', other))
+    expect(dialog.spreadNote.value).toContain(
+      `Furniture (${formatMoney(moneyAmount(30000, 2, 'EUR'))} and ${formatMoney(moneyAmount(10000, 2, 'USD'))})`,
     )
   })
 })

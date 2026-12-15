@@ -15,6 +15,7 @@ import { newShortId, type ShortId } from '@/db/shortId'
 import type { BudgetCountValues, BudgetCounts, Tag, Transaction } from '@/db/types'
 import { nameBasedId, type UUID } from '@/db/uuid'
 import { countingDate } from '@/aggregation/amounts'
+import { hasLaterPeriod } from '@/components/budgets/spreadForm'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import {
@@ -1191,31 +1192,35 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Which of the budgets `ids`, each holding a spread of the purchase `before`, no longer fit it
-   * as `after` (PILE-08.11), and why. `redo`: the budget still counts it, but another amount
-   * (a re-split, another kind) or in another period, so "Redo the spread" on its row mends the
-   * spread. `dropped`: the budget no longer counts it, so its row is gone from the budget's page
-   * and only its moves are left. A budget that did not count `before` is skipped (the edit did
-   * not make the spread stale). Empty while the budgets are not read.
+   * as `after` (PILE-08.11), and why. `redo`: the budget still counts it as something it can
+   * spread (a positive amount, a later period to borrow from), but another amount, currency or
+   * period, so "Redo the spread" on its row mends the spread. `remove`: the row could not be
+   * spread after the edit (the budget no longer counts it, counts it as a refund or for nothing,
+   * or has no later period), so there is no "Redo the spread" and only its moves are left. A
+   * budget that did not count `before` is skipped (the edit did not make the spread stale).
+   * Empty while the budgets are not read.
    */
   function staleSpreads(
     ids: readonly ShortId[],
     before: Transaction,
     after: Transaction,
-  ): { id: ShortId; why: 'redo' | 'dropped' }[] {
+  ): { id: ShortId; why: 'redo' | 'remove' }[] {
     if (!loaded.value || ids.length === 0) return []
     const s = snapshotNow()
     const was = engine.countedFor(s, before)
     const is = engine.countedFor(s, after)
-    const out: { id: ShortId; why: 'redo' | 'dropped' }[] = []
+    const key = (sums: ReadonlyMap<string, number>) =>
+      [...sums].sort(([a], [b]) => (a < b ? -1 : 1)).map(([c, v]) => `${c}:${v}`).join(',')
+    const out: { id: ShortId; why: 'redo' | 'remove' }[] = []
     for (const id of ids) {
       const countedBefore = was.get(id)
       if (countedBefore === undefined) continue
       const countedAfter = is.get(id)
-      if (countedAfter === undefined) {
-        out.push({ id, why: 'dropped' })
+      if (countedAfter === undefined || ![...countedAfter.values()].some((v) => v > 0)) {
+        out.push({ id, why: 'remove' })
         continue
       }
-      if (countedAfter !== countedBefore) {
+      if (key(countedAfter) !== key(countedBefore)) {
         out.push({ id, why: 'redo' })
         continue
       }
@@ -1226,13 +1231,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
       const dayBefore = dayOf(before)
       const dayAfter = dayOf(after)
       if (dayBefore === null || dayAfter === null) {
-        if (dayBefore !== dayAfter) out.push({ id, why: 'redo' })
+        if (dayBefore !== dayAfter) out.push({ id, why: 'remove' })
         continue
       }
       if (dayBefore === dayAfter) continue
       // One period over both days (a single lookup): the same period, as the moves were made for.
       const [from, to] = dayBefore < dayAfter ? [dayBefore, dayAfter] : [dayAfter, dayBefore]
-      if (enginePeriodsOf(s, id, from, to).length !== 1) out.push({ id, why: 'redo' })
+      if (enginePeriodsOf(s, id, from, to).length === 1) continue
+      const later = hasLaterPeriod((f, t) => enginePeriodsOf(s, id, f, t), dayAfter)
+      out.push({ id, why: later ? 'redo' : 'remove' })
     }
     return out
   }

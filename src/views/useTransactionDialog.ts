@@ -620,7 +620,7 @@ export function useTransactionDialog(
    * Budgets read: each budget by what it counts of the row before and after (`staleSpreads`).
    * Not read: only an amount change is known, and it names every spread budget.
    */
-  const staleSpreadBudgets = computed((): { id: ShortId; name: string; why: 'redo' | 'dropped' }[] => {
+  const staleSpreadBudgets = computed((): { id: ShortId; name: string; why: 'redo' | 'remove' }[] => {
     const row = stored.value
     const r = resolved.value
     const d = draft.value
@@ -662,7 +662,7 @@ export function useTransactionDialog(
     const stale = staleSpreadBudgets.value
     if (stale.length === 0) return null
     const redo = stale.filter((b) => b.why === 'redo').map((b) => b.name)
-    const dropped = stale.filter((b) => b.why === 'dropped')
+    const dropped = stale.filter((b) => b.why === 'remove')
     const parts: string[] = []
     if (redo.length > 0) {
       const names = redo.join(' and ')
@@ -674,20 +674,25 @@ export function useTransactionDialog(
       const named = dropped.map((b) => `${b.name} (${borrowedBy(b.id)})`).join(' and ')
       const where = dropped.length === 1 ? `${dropped[0]!.name}'s page` : 'their pages'
       parts.push(
-        `After this change ${named} no longer counts it, so the spread's moves there still borrow from later periods: remove them on ${where}, in the list of moves.`,
+        `After this change the purchase can no longer be spread in ${named}, so the spread's moves there still borrow from later periods: remove them on ${where}, in the list of moves.`,
       )
     }
     return parts.join(' ')
   })
 
-  /** What the purchase's live spread in budget `id` borrows, written out. */
+  /** What the purchase's live spread in budget `id` borrows, written out: one sum per currency, never throwing. */
   function borrowedBy(id: ShortId): string {
     const row = stored.value
     if (row === null) return ''
     const moves = budgets.spreadMovesOf(id, row.id)
     if (moves.length === 0) return 'nothing'
-    const currency = moves[0]!.amount.currency
-    return formatMoney(sumMoney(moves.map((m) => m.amount), currency))
+    const byCurrency = new Map<string, MoneyAmount[]>()
+    for (const m of moves) {
+      byCurrency.set(m.amount.currency, [...(byCurrency.get(m.amount.currency) ?? []), m.amount])
+    }
+    return [...byCurrency]
+      .map(([currency, amounts]) => formatMoney(sumMoney(amounts, currency)))
+      .join(' and ')
   }
 
   // --- editing -------------------------------------------------------------------------------

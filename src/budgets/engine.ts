@@ -231,10 +231,10 @@ export interface BudgetEngine {
   /**
    * What `t` counts for each budget that counts it (PILE-08.11): the signed sum of the parts
    * the budget counts, each on the side its settings count, unconverted (the one snapshot's
-   * rates are the same for two versions of a row, so two versions compare). A budget that
+   * rates are the same for two versions of a row, so two versions compare), per currency of the side counted. A budget that
    * counts nothing of `t` is absent. Synchronous, reads nothing.
    */
-  countedFor(s: EngineSnapshot, t: Transaction): Map<ShortId, number>
+  countedFor(s: EngineSnapshot, t: Transaction): Map<ShortId, Map<string, number>>
 }
 
 // ---- Memoizing --------------------------------------------------------------
@@ -1650,7 +1650,7 @@ export function createBudgetEngine(): BudgetEngine {
         index,
       )
       const amounts = amountContexts(index, () => RateTable.empty)
-      const out = new Map<ShortId, number>()
+      const out = new Map<ShortId, Map<string, number>>()
       for (const [id, seeds] of placed) {
         for (const seed of seeds) {
           if (!seed.placement.counted) continue
@@ -1665,7 +1665,10 @@ export function createBudgetEngine(): BudgetEngine {
           )
           if (part === null) continue
           const value = (part.amount.value / 10 ** part.amount.scale) * sign
-          out.set(id, Math.round(((out.get(id) ?? 0) + value) * 1e6) / 1e6)
+          const sums = out.get(id) ?? new Map<string, number>()
+          const currency = part.amount.currency
+          sums.set(currency, Math.round(((sums.get(currency) ?? 0) + value) * 1e6) / 1e6)
+          out.set(id, sums)
         }
       }
       return out
