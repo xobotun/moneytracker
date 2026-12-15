@@ -30,6 +30,7 @@ import {
   type SyncError,
 } from '@/sync/localState'
 import { seedHomeZone } from '@/sync/seedSettings'
+import { githubBranchProblem } from '@/sync/githubBranchName'
 import { runSync } from '@/sync/syncOrchestrator'
 import { announceMerge, listenForMerges } from '@/syncRefresh'
 import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
@@ -122,6 +123,8 @@ export interface SyncSettings {
   saveProviderConfig: () => void
   /** `STORAGE_REFUSED` after a provider-config save the browser refused, else null. */
   providerConfigError: Ref<string | null>
+  /** Why the GitHub Branch field is not saved (SYNC-01.18: git's branch-name rules), else null. */
+  githubBranchError: Ref<string | null>
 
   // Sync-now flow.
   /** True while a backend is registered (follows provider switches). */
@@ -143,6 +146,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   const lastFetchedRemoteSnapshot = ref(loadLastFetchedRemoteSnapshot())
   const providerConfig = ref<ProviderConfig>(loadProviderConfig())
   const providerConfigError = ref<string | null>(null)
+  const githubBranchError = ref<string | null>(null)
 
   const localHash = ref<string | null>(null)
   const localHashComputedAt = ref<Date | null>(null)
@@ -192,9 +196,20 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     // left empty, as the README link and the sync read it (SYNC-01.17).
     const github = providerConfig.value.github
     const branch = githubBranch(github.branch)
-    if (github.branch !== branch) github.branch = branch
+    // A name git would refuse is not saved (SYNC-01.18): the field keeps what was typed, so
+    // it can be corrected, the other fields are saved, and the sync keeps the branch stored.
+    const problem = githubBranchProblem(branch)
+    githubBranchError.value = problem
+    if (!problem && github.branch !== branch) github.branch = branch
     try {
-      saveProviderConfig(providerConfig.value)
+      saveProviderConfig(
+        problem
+          ? {
+              ...providerConfig.value,
+              github: { ...github, branch: loadProviderConfig().github.branch },
+            }
+          : providerConfig.value,
+      )
     } catch {
       // The browser refused to store it (SYNC-01.11): the form shows what is
       // stored again, and the provider in use stays as it is. Put back after
@@ -399,6 +414,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     providerConfig,
     saveProviderConfig: saveProviderConfigNow,
     providerConfigError,
+    githubBranchError,
     backendAvailable,
     syncing,
     lastSyncError,

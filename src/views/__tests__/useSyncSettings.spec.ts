@@ -291,6 +291,34 @@ describe('useSyncSettings', () => {
         )
       }
     })
+
+    it('SYNC-01.18 a Branch git would refuse is not saved, says why, and leaves the other settings and the stored branch alone', () => {
+      const saved = vi.fn()
+      const s = useSyncSettings({ db: NO_DB, backend: null, onProviderConfigSaved: saved })
+      s.providerConfig.value.github.branch = 'money'
+      s.saveProviderConfig()
+      expect(s.githubBranchError.value).toBeNull()
+
+      s.providerConfig.value.github.branch = 'my data'
+      s.providerConfig.value.github.repo = 'acme-co/budget-data'
+      s.saveProviderConfig()
+
+      expect(s.githubBranchError.value).toBe(
+        '"my data" is not a valid branch name: it cannot hold a space.',
+      )
+      // The field keeps what was typed, so it can be corrected; the store keeps the last good branch.
+      expect(s.providerConfig.value.github.branch).toBe('my data')
+      expect(loadProviderConfig().github.branch).toBe('money')
+      expect(loadProviderConfig().github.repo).toBe('acme-co/budget-data')
+      expect(saved).toHaveBeenLastCalledWith(
+        expect.objectContaining({ github: expect.objectContaining({ branch: 'money' }) }),
+      )
+
+      s.providerConfig.value.github.branch = ' feature/data '
+      s.saveProviderConfig()
+      expect(s.githubBranchError.value).toBeNull()
+      expect(loadProviderConfig().github.branch).toBe('feature/data')
+    })
   })
 })
 

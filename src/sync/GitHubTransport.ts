@@ -4,6 +4,22 @@ import { withSyncFetchPolicy } from './fetchPolicy'
 /** Injectable fetch — defaults to global fetch, overrideable for tests. */
 export type GitHubFetch = (url: string, init?: RequestInit) => Promise<Response>
 
+/**
+ * GitHub refused the branch's name ("Validation failed" on a ref write). Retrying cannot help, so the
+ * sync fails at once with this message, which is what Settings shows (SYNC-01.18).
+ */
+export class GitHubInvalidBranchError extends Error {
+  constructor(
+    readonly branch: string,
+    readonly detail: string,
+  ) {
+    super(
+      `GitHub refused the branch name "${branch}". Change the Branch field in Settings → GitHub to a valid git branch name, then sync again.`,
+    )
+    this.name = 'GitHubInvalidBranchError'
+  }
+}
+
 export interface TreeEntry {
   path: string
   sha: string
@@ -174,7 +190,7 @@ export class GitHubTransport {
       { method: 'PATCH', body: JSON.stringify({ sha: newSha, force: false }) },
     )
     if (res.ok) return true
-    if (res.status === 422) return false
+    if (res.status === 422) return await lostOrInvalid(res, this.cfg.branch, 'updateRef')
     throw await asError(res, 'updateRef')
   }
 
@@ -185,7 +201,7 @@ export class GitHubTransport {
       body: JSON.stringify({ ref: `refs/heads/${this.cfg.branch}`, sha: newSha }),
     })
     if (res.ok) return true
-    if (res.status === 422) return false
+    if (res.status === 422) return await lostOrInvalid(res, this.cfg.branch, 'createRef')
     throw await asError(res, 'createRef')
   }
 
@@ -201,6 +217,20 @@ export class GitHubTransport {
       },
     })
   }
+}
+
+/**
+ * GitHub's 422 on a branch write means two things: the race was lost ("Update is not a fast
+ * forward", "Reference already exists": false, the sync starts over) or the name was refused
+ * ("Validation failed": it is no use trying again, SYNC-01.18). Any other 422 is taken as a lost race.
+ */
+async function lostOrInvalid(res: Response, branch: string, op: string): Promise<false> {
+  const body = await res.text().catch(() => '')
+  const lost = /fast.?forward|already exists|reference update failed/i.test(body)
+  if (!lost && /validation failed/i.test(body)) {
+    throw new GitHubInvalidBranchError(branch, `GitHubTransport.${op}: 422 — ${body}`)
+  }
+  return false
 }
 
 async function asError(res: Response, op: string): Promise<Error> {

@@ -252,6 +252,13 @@ export class FakeGitHubRemote {
         return jsonRes(200, {})
       }
       if (method === 'POST' && u.pathname.endsWith('/git/refs')) {
+        // GitHub's answer to a ref name git would refuse, as the docs' 422 describes it.
+        if (/[\s~^:?*[\\]|\.\./.test(String(body!.ref).replace(/^refs\/heads\//, ''))) {
+          return jsonRes(422, {
+            message: 'Validation failed',
+            errors: [{ resource: 'Reference', field: 'ref', code: 'invalid' }],
+          })
+        }
         if (this.branchHead) return jsonRes(422, { message: 'Reference already exists' })
         this.branchHead = body!.sha as string
         return jsonRes(201, {})

@@ -14,7 +14,11 @@ import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRe
 import { HOME_ZONE } from '../../db/SyncedSettingKey'
 import { EPOCH_UTC } from '../types'
 import type { RemoteState, SyncMetadata } from '../types'
-import { GitHubEmptyRepositoryError, GitHubTransport } from '../GitHubTransport'
+import {
+  GitHubEmptyRepositoryError,
+  GitHubInvalidBranchError,
+  GitHubTransport,
+} from '../GitHubTransport'
 import { runSync, type SyncDeps } from '../syncOrchestrator'
 import { readSyncBaseInfo, readSyncedRows } from '../syncBase'
 
@@ -190,6 +194,99 @@ describe('GitHubCsvBackend', () => {
       const downloaded = await other.downloadDatabase()
       dbs.push(downloaded)
       expect(await other.hashDatabase(downloaded)).toBe(await backend.hashDatabase(local))
+    })
+  })
+
+  describe('two devices create the same missing branch, and GitHub refuses a branch name', () => {
+    const cfg = { repo: 'acme-co/budget-data', branch: 'money', token: 't', path: '' }
+
+    function device(local: Database, backend: GitHubCsvBackend, name: string) {
+      const saved: RemoteState[] = []
+      return () =>
+        runSync(local, {
+          backend,
+          deviceName: name,
+          now: () => new Date(LATER),
+          migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+          loadLastKnown: () => saved[saved.length - 1] ?? null,
+          saveLastKnown: (state) => {
+            saved.push(state)
+          },
+          sleep: async () => {},
+        })
+    }
+
+    async function localWithPlace(name: string): Promise<Database> {
+      const local = await migratedDb()
+      dbs.push(local)
+      await local.run(
+        `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+         VALUES (?, 'location', ?, '[]', ?, ?, ?)`,
+        [newId(), name, CUTOFF, CUTOFF, CUTOFF],
+      )
+      return local
+    }
+
+    it('SYNC-12.8 the device that loses the race to create the branch downloads the winner, merges and uploads, losing no row', async () => {
+      const remote = new FakeGitHubRemote()
+      const winnerDb = await localWithPlace('Home')
+      const loserDb = await localWithPlace('Gym')
+      const winner = device(winnerDb, new GitHubCsvBackend(remote.transport(cfg)), 'Office laptop')
+      const loserBackend = new GitHubCsvBackend(remote.transport(cfg))
+      const loser = device(loserDb, loserBackend, 'Phone')
+
+      // The loser read "no branch yet" before the winner's upload lands, then tries to create it.
+      const realUpload = loserBackend.tryUpload.bind(loserBackend)
+      const uploads: boolean[] = []
+      let raced = false
+      loserBackend.tryUpload = async (...args) => {
+        if (!raced) {
+          raced = true
+          await winner()
+        }
+        const ok = await realUpload(...args)
+        uploads.push(ok)
+        return ok
+      }
+
+      const outcome = await loser()
+
+      expect(uploads).toEqual([false, true])
+      expect(outcome).toMatchObject({ uploaded: true })
+      expect(outcome).not.toMatchObject({ decision: 'first-sync-upload' })
+      // The branch holds the winner's commit under the loser's merge commit: nothing overwritten.
+      expect(remote.parentsOf(remote.headSha()!)).toHaveLength(1)
+      const tags = remote.blobAt('data/tags-0001.csv')!
+      expect(tags).toContain('Home')
+      expect(tags).toContain('Gym')
+      // The loser's own database has the winner's row too, and the two end up identical.
+      const names = (await loserDb.exec(`SELECT name FROM tags ORDER BY name`)).map((r) => r.name)
+      expect(names).toEqual(['Gym', 'Home'])
+      const check = new GitHubCsvBackend(remote.transport(cfg))
+      await check.getMetadata()
+      const downloaded = await check.downloadDatabase()
+      dbs.push(downloaded)
+      expect(await check.hashDatabase(downloaded)).toBe(await check.hashDatabase(loserDb))
+    })
+
+    it('SYNC-01.18 a branch name GitHub refuses fails the sync at once with a plain message, not after five retries', async () => {
+      const remote = new FakeGitHubRemote()
+      const local = await localWithPlace('Home')
+      const sync = device(
+        local,
+        new GitHubCsvBackend(remote.transport({ ...cfg, branch: 'my data' })),
+        'Office laptop',
+      )
+
+      const err: unknown = await sync().catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(GitHubInvalidBranchError)
+      expect((err as Error).message).toBe(
+        'GitHub refused the branch name "my data". Change the Branch field in Settings → GitHub to a valid git branch name, then sync again.',
+      )
+      expect(
+        remote.requests.filter((r) => r === 'POST /repos/acme-co/budget-data/git/refs'),
+      ).toHaveLength(1)
     })
   })
 

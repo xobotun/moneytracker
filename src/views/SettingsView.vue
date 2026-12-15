@@ -884,7 +884,10 @@ async function onValidateS3(): Promise<void> {
               @blur="saveProvider('gh-branch')"
             />
           </div>
-          <p v-if="refusedAt('gh-branch')" class="text-sm text-red-600" role="alert">
+          <p v-if="sync.githubBranchError.value" class="text-sm text-red-600" role="alert">
+            {{ sync.githubBranchError.value }}
+          </p>
+          <p v-else-if="refusedAt('gh-branch')" class="text-sm text-red-600" role="alert">
             {{ sync.providerConfigError.value }}
           </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
