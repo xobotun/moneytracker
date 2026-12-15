@@ -294,6 +294,43 @@ describe('SettingsView', () => {
     )
   })
 
+  it('SYNC-01.18 a Branch git would refuse shows its reason under the field, with no sync started, and the field keeps the typed text', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    wrapper = mountSettings()
+    const branch = wrapper.find<HTMLInputElement>('#gh-branch')
+
+    await branch.setValue('my data')
+    await branch.trigger('blur')
+
+    expect(wrapper.text()).toContain(
+      '"my data" is not a valid branch name: it cannot hold a space.',
+    )
+    expect(branch.element.value).toBe('my data')
+    expect(loadProviderConfig().github.branch).toBe('main')
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    await branch.setValue('money')
+    await branch.trigger('blur')
+    expect(wrapper.text()).not.toContain('is not a valid branch name')
+    expect(loadProviderConfig().github.branch).toBe('money')
+  })
+
+  it('SYNC-01.18 "Create a README" keeps opening the stored branch while the Branch field holds a refused name', async () => {
+    wrapper = mountSettings()
+    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
+    const branch = wrapper.find<HTMLInputElement>('#gh-branch')
+    await branch.setValue('money')
+    await branch.trigger('blur')
+
+    await branch.setValue('my data')
+    await branch.trigger('blur')
+
+    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
+      '/acme-co/budget-data/new/money',
+    )
+  })
+
   it('SYNC-01.17 a Branch left empty shows main again once it loses focus, as the README link and the stored setting do', async () => {
     wrapper = mountSettings()
     await wrapper.find('#gh-repo').setValue('acme-co/budget-data')

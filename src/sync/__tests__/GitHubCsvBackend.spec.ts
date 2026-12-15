@@ -14,7 +14,12 @@ import { SyncedSettingsRepository } from '../../db/repositories/SyncedSettingsRe
 import { HOME_ZONE } from '../../db/SyncedSettingKey'
 import { EPOCH_UTC } from '../types'
 import type { RemoteState, SyncMetadata } from '../types'
-import { GitHubEmptyRepositoryError, GitHubTransport } from '../GitHubTransport'
+import {
+  GitHubEmptyRepositoryError,
+  GitHubBranchBlockedError,
+  GitHubInvalidBranchError,
+  GitHubTransport,
+} from '../GitHubTransport'
 import { runSync, type SyncDeps } from '../syncOrchestrator'
 import { readSyncBaseInfo, readSyncedRows } from '../syncBase'
 
@@ -193,6 +198,198 @@ describe('GitHubCsvBackend', () => {
     })
   })
 
+  describe('two devices create the same missing branch, and GitHub refuses a branch name', () => {
+    const cfg = { repo: 'acme-co/budget-data', branch: 'money', token: 't', path: '' }
+
+    function device(local: Database, backend: GitHubCsvBackend, name: string) {
+      const saved: RemoteState[] = []
+      return () =>
+        runSync(local, {
+          backend,
+          deviceName: name,
+          now: () => new Date(LATER),
+          migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+          loadLastKnown: () => saved[saved.length - 1] ?? null,
+          saveLastKnown: (state) => {
+            saved.push(state)
+          },
+          sleep: async () => {},
+        })
+    }
+
+    async function localWithPlace(name: string): Promise<Database> {
+      const local = await migratedDb()
+      dbs.push(local)
+      await local.run(
+        `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+         VALUES (?, 'location', ?, '[]', ?, ?, ?)`,
+        [newId(), name, CUTOFF, CUTOFF, CUTOFF],
+      )
+      return local
+    }
+
+    it('SYNC-12.8 the device that loses the race to create the branch downloads the winner, merges and uploads, losing no row', async () => {
+      const remote = new FakeGitHubRemote()
+      const winnerDb = await localWithPlace('Home')
+      const loserDb = await localWithPlace('Gym')
+      const winner = device(winnerDb, new GitHubCsvBackend(remote.transport(cfg)), 'Office laptop')
+      const loserBackend = new GitHubCsvBackend(remote.transport(cfg))
+      const loser = device(loserDb, loserBackend, 'Phone')
+
+      // The loser read "no branch yet" before the winner's upload lands, then tries to create it.
+      const realUpload = loserBackend.tryUpload.bind(loserBackend)
+      const uploads: boolean[] = []
+      let raced = false
+      loserBackend.tryUpload = async (...args) => {
+        if (!raced) {
+          raced = true
+          await winner()
+        }
+        const ok = await realUpload(...args)
+        uploads.push(ok)
+        return ok
+      }
+
+      const outcome = await loser()
+
+      expect(uploads).toEqual([false, true])
+      expect(outcome).toMatchObject({ uploaded: true })
+      expect(outcome).not.toMatchObject({ decision: 'first-sync-upload' })
+      // The branch holds the winner's commit under the loser's merge commit: nothing overwritten.
+      expect(remote.parentsOf(remote.headSha()!)).toHaveLength(1)
+      const tags = remote.blobAt('data/tags-0001.csv')!
+      expect(tags).toContain('Home')
+      expect(tags).toContain('Gym')
+      // The loser's own database has the winner's row too, and the two end up identical.
+      const names = (await loserDb.exec(`SELECT name FROM tags ORDER BY name`)).map((r) => r.name)
+      expect(names).toEqual(['Gym', 'Home'])
+      const check = new GitHubCsvBackend(remote.transport(cfg))
+      await check.getMetadata()
+      const downloaded = await check.downloadDatabase()
+      dbs.push(downloaded)
+      expect(await check.hashDatabase(downloaded)).toBe(await check.hashDatabase(loserDb))
+    })
+
+    it('SYNC-01.18 a branch name GitHub refuses fails the sync at once with a plain message, not after five retries', async () => {
+      const remote = new FakeGitHubRemote()
+      const local = await localWithPlace('Home')
+      const sync = device(
+        local,
+        new GitHubCsvBackend(remote.transport({ ...cfg, branch: 'my data' })),
+        'Office laptop',
+      )
+
+      const err: unknown = await sync().catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(GitHubInvalidBranchError)
+      expect((err as Error).message).toBe(
+        'GitHub refused the branch name "my data". Change the Branch field in Settings → GitHub to a valid git branch name, then sync again.',
+      )
+      expect(
+        remote.requests.filter((r) => r === 'POST /repos/acme-co/budget-data/git/refs'),
+      ).toHaveLength(1)
+    })
+  })
+
+  describe('SYNC-01.18 what GitHub answers 422 to on a branch write', () => {
+    const answering = (message: string) =>
+      new GitHubTransport(
+        { repo: 'me/mt', branch: 'money', token: 't' },
+        async () => new Response(JSON.stringify({ message }), { status: 422 }),
+      )
+
+    it('SYNC-01.18 SYNC-12.8 "Reference already exists" on a valid name is a lost race, never an invalid name', async () => {
+      expect(await answering('Reference already exists').createRef('c1')).toBe(false)
+      expect(await answering('Update is not a fast forward').updateRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 GitHub\'s reported answer to a refused name, "is not a valid ref name", fails at once, on any name', async () => {
+      await expect(
+        answering('refs/heads/money is not a valid ref name.').createRef('c1'),
+      ).rejects.toBeInstanceOf(GitHubInvalidBranchError)
+    })
+
+    it('SYNC-01.18 a name git refuses is invalid whatever the body says, so it is never read as a lost race', async () => {
+      const bad = new GitHubTransport(
+        { repo: 'me/mt', branch: 'my data', token: 't' },
+        async () => new Response('{"message":"Reference already exists"}', { status: 422 }),
+      )
+      await expect(bad.createRef('c1')).rejects.toBeInstanceOf(GitHubInvalidBranchError)
+    })
+
+    /** A transport whose branch writes are answered one by one from `script`: [status, message] or 'ok'. */
+    function scripted(script: Array<'ok' | string>, branch = 'money') {
+      const queue = [...script]
+      return new GitHubTransport({ repo: 'me/mt', branch, token: 't' }, async () => {
+        const next = queue.shift()
+        if (next === undefined) throw new Error('script ran out')
+        return next === 'ok'
+          ? new Response('{}', { status: 201 })
+          : new Response(JSON.stringify({ message: next }), { status: 422 })
+      })
+    }
+    const FAILED = 'Reference update failed'
+
+    it('SYNC-01.18 a lost race between "Reference update failed" answers restarts the count of tries', async () => {
+      const t = scripted([
+        ...Array(4).fill(FAILED),
+        'Reference already exists',
+        ...Array(4).fill(FAILED),
+      ])
+      for (let i = 0; i < 9; i++) expect(await t.createRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 the count of tries starts again after the failure is reported', async () => {
+      const t = scripted(Array(9).fill(FAILED))
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+      await expect(t.createRef('c1')).rejects.toBeInstanceOf(GitHubBranchBlockedError)
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 a successful update of the branch restarts the count of tries', async () => {
+      const t = scripted([...Array(4).fill(FAILED), 'ok', ...Array(4).fill(FAILED)])
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+      expect(await t.updateRef('c2')).toBe(true)
+      for (let i = 0; i < 4; i++) expect(await t.createRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 an update of a branch GitHub holds is a lost race on any 422, whatever the name reads', async () => {
+      const t = scripted(['refs/heads/my data is not a valid ref name.'], 'my data')
+      expect(await t.updateRef('c1')).toBe(false)
+    })
+
+    it('SYNC-01.18 a branch whose path runs through another branch fails after the retries with GitHub unable to create it, without guessing which branch blocks it', async () => {
+      const remote = new FakeGitHubRemote({ collidingBranch: 'money/2026' })
+      const local = await migratedDb()
+      dbs.push(local)
+      const saved: RemoteState[] = []
+      const run = () =>
+        runSync(local, {
+          backend: new GitHubCsvBackend(
+            remote.transport({ repo: 'me/mt', branch: 'money/2026', token: 't', path: '' }),
+          ),
+          deviceName: 'Office laptop',
+          now: () => new Date(LATER),
+          migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+          loadLastKnown: () => saved[saved.length - 1] ?? null,
+          saveLastKnown: (state) => {
+            saved.push(state)
+          },
+          sleep: async () => {},
+        })
+
+      const err: unknown = await run().catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(GitHubBranchBlockedError)
+      expect((err as Error).message).toBe(
+        'GitHub could not create the branch "money/2026": another branch\'s name runs through it (for example "money" and "money/2026" cannot both exist). Choose another Branch name in Settings → GitHub, or delete or rename that branch on GitHub.',
+      )
+      expect(
+        remote.requests.filter((r) => r.endsWith('/git/refs') && r.startsWith('POST')),
+      ).toHaveLength(5)
+    })
+  })
+
   describe('what the first upload writes besides the data, and on which branch', () => {
     const cfg = { repo: 'acme-co/budget-data', branch: 'money', token: 't', path: '' }
 
@@ -247,7 +444,7 @@ describe('GitHubCsvBackend', () => {
       )
     })
 
-    it("SYNC-12.7 the first upload keeps a README of another name and a .gitattributes the repository already has", async () => {
+    it('SYNC-12.7 the first upload keeps a README of another name and a .gitattributes the repository already has', async () => {
       const remote = new FakeGitHubRemote({ empty: true })
       remote.injectForeignCommit([
         { path: 'readme.markdown', content: 'Our notes.\n' },
