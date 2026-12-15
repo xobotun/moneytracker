@@ -391,7 +391,11 @@ describe('a fee part waiting on its question is never dropped nor put into To so
 
   it('STAGE-08.17 a line with no category and a price typed in another currency waits: its fee part does not fit, and Save now says to open it again', async () => {
     const [ref] = await dropAnswered('a.csv', pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'))
-    const edit = dialogEdit(ref!, [], [], { amount__to: moneyAmount(2600, 2, 'USD') })
+    // Kept from a dialog that showed no fee part (no fee slots): the fee was never shown to him.
+    const edit = {
+      ...dialogEdit(ref!, [], [], { amount__to: moneyAmount(2600, 2, 'USD') }),
+      fee_slots: [],
+    }
     await store.answerPrompt({ kind: 'fee' }, FEES)
     await expect(store.saveNow(ref!, edit, NO_ALSO)).rejects.toThrow(
       /open this line again and make its parts add up: its fee part does not fit the amounts you typed/i,

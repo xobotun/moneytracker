@@ -561,7 +561,7 @@ describe('ImportActionBar', () => {
 })
 
 describe('ImportActionBar: ticked lines that lack a category (MTKR-291)', () => {
-  it('STAGE-08.19 Import selected waits, saying what they lack, while every ticked line lacks something', async () => {
+  it('STAGE-08.20 STAGE-08.19 Import selected waits, saying what they lack, while every ticked line lacks something', async () => {
     const m = await h.month()
     h.tick()
     await h.store.setTicked(
@@ -586,5 +586,16 @@ describe('ImportActionBar: ticked lines that lack a category (MTKR-291)', () => 
     await settle()
     expect(importSelected().disabled).toBe(false)
     expect(bar().querySelector('[data-blocked]')).toBeNull()
+  })
+
+  it('STAGE-08.20 the phone’s Import <n> waits the same way, its title saying what the ticked line lacks', async () => {
+    phone.value = true
+    await monthWith((m) => [m.refs.nahkauf])
+    await h.mount(Page)
+    const importN = buttonNamed('Import 1', bar())
+    expect(importN.disabled).toBe(true)
+    expect(importN.closest('[title]')!.getAttribute('title')).toBe(
+      'The ticked line still lacks a category',
+    )
   })
 })

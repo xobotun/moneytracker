@@ -17,6 +17,8 @@ import { getTagDetailsRepository } from '@/db/init'
 import { momentAt, type LocalMoment } from '@/db/LocalMoment'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { FeePart, FeeSlot, KeptEdit } from '@/import/types'
+import { inProportion } from '@/import/reviewPatch'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { MadeOn } from '@/stores/importReview'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, Tag, TagKind, Transaction } from '@/db/types'
@@ -54,6 +56,7 @@ import {
   toKeptEdit,
   toPatch,
   type DraftContext,
+  type DraftPart,
   type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
@@ -107,6 +110,19 @@ export interface ImportDialogLine {
    * gives it a category of his own. Absent: none.
    */
   waiting?: { id: ShortId; slot: FeeSlot; name: string; hint: string }[]
+  /**
+   * A transfer between currencies whose far side the review has no rate for (`rate` missing): the
+   * side Pavel types (`side`), the fee part's id among the parts (`feeId`, null with no fee) and,
+   * on money coming in, which pays its fee on that side, the fee's share of what was paid, both in
+   * the line's currency (`share`). Once he types that side's total while every part still holds 0
+   * there, the fee part takes its share and the one other part the rest (MATCH-07.10); a fee part
+   * on the side money arrives at keeps 0. Absent: nothing to fill.
+   */
+  noRate?: {
+    side: Side
+    feeId: ShortId | null
+    share: { fee: MoneyAmount; of: MoneyAmount } | null
+  }
   /**
    * The line's fee slots the dialog shows as parts of their own (the import store's `feeSlotsOf`):
    * Keep for import records them (`KeptEdit.fee_slots`). Absent: none.
@@ -603,7 +619,10 @@ export function useTransactionDialog(
   // --- editing -------------------------------------------------------------------------------
 
   function change(edit: (d: TransactionDraft, ctx: DraftContext) => TransactionDraft): void {
-    if (draft.value !== null) draft.value = edit(draft.value, context.value)
+    if (draft.value === null) return
+    const next = edit(draft.value, context.value)
+    const far = importLine.value?.noRate
+    draft.value = far === undefined ? next : withFarTotal(next, far)
   }
 
   function createTag(kind: TagKind, name: string): ShortId {
@@ -705,10 +724,16 @@ export function useTransactionDialog(
 
   async function keep(): Promise<KeptEdit> {
     const line = importLine.value
-    const d = draft.value
-    const r = resolved.value
+    let d = draft.value
+    let r = resolved.value
     if (line === null || d === null || r === null) throw new Error('No imported line is open.')
     if (r.blocked !== null) throw new Error(r.blocked.reason)
+    // A fee part left at 0 on the side typed with no rate takes its share now (MATCH-07.10).
+    const filled = line.noRate === undefined ? d : withFarTotal(d, line.noRate, true)
+    if (filled !== d) {
+      d = filled
+      r = withGuesses(resolveDraft(d, context.value), line)
+    }
     /** What the edit makes by name: never a tag the import staged (the commit holds those). */
     const own = (made: KeptEdit): KeptEdit => ({
       ...made,
@@ -842,6 +867,57 @@ export function useTransactionDialog(
  * digits only) nor a part's key, and never kept.
  */
 const KEPT_NONE = 'none-kept' as ShortId
+
+/**
+ * An imported line's split once its far total is typed while every part still holds 0 there (the
+ * review had no rate, `ImportDialogLine.noRate`): the fee part takes its share of the total, the
+ * one other part the rest, so the fee keeps its paying side (MATCH-07.10); on the side money
+ * arrives at the fee part keeps 0. Else `d` as it is: a part already typed there is Pavel's.
+ */
+function withFarTotal(
+  d: TransactionDraft,
+  far: NonNullable<ImportDialogLine['noRate']>,
+  atKeep = false,
+): TransactionDraft {
+  const total = d.amount[far.side]
+  if (!d.split || total === null || total.value === 0) return d
+  const fee = far.feeId === null ? undefined : d.parts.find((p) => p.categoryId === far.feeId)
+  const others = d.parts.filter((p) => p !== fee)
+  if (others.length !== 1) return d
+  const zero = (p: DraftPart | undefined) => (p?.amount[far.side]?.value ?? 0) === 0
+  // At Keep, also a fee part still at 0 beside a part typed as the whole total: no fee is 0 → 0.
+  const whole = others[0]!.amount[far.side]
+  const fill =
+    d.parts.every(zero) ||
+    (atKeep &&
+      far.share !== null &&
+      fee !== undefined &&
+      zero(fee) &&
+      whole !== null &&
+      sameAmount(whole, total))
+  if (!fill) return d
+  const { share } = far
+  const [feePart, moved] =
+    share === null || fee === undefined
+      ? [moneyAmount(0, total.scale, total.currency), total]
+      : inProportion(
+          [
+            share.fee,
+            sumMoney(
+              [share.of, moneyAmount(-share.fee.value, share.fee.scale, share.fee.currency)],
+              share.of.currency,
+            ),
+          ],
+          total,
+        )
+  return {
+    ...d,
+    parts: d.parts.map((p) => ({
+      ...p,
+      amount: { ...p.amount, [far.side]: p === fee ? feePart! : moved! },
+    })),
+  }
+}
 
 /** The far side of a transfer between currencies the line left at 0 for Pavel to type (`rate` missing). */
 const NO_FAR_AMOUNT = (currency: string) => `Type the amount in ${currency} that arrived`

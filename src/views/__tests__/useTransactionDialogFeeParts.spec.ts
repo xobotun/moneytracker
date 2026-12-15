@@ -245,7 +245,7 @@ describe('a waiting part in a split', () => {
     expect(edit.waiting).toEqual([{ slot: 'fee', from: eur(50), to: eur(50) }])
   })
 
-  it('STAGE-04.16 STAGE-08.17 removing the waiting part beside the "No category" part leaves the line with no category of its own: kept, its tax part waits again', async () => {
+  it('STAGE-04.16 STAGE-08.17 removing the waiting part beside the "No category" part takes the tax into the main part: kept, nothing waits on the tax question', async () => {
     const [ref] = await dropAnswered(interest(2, '0.31'))
     await openLine(ref!)
     expect(dialog.draft.value!.parts.map((p) => p.categoryId)).toEqual([null, FEE_STAND_IN.tax])
@@ -254,17 +254,16 @@ describe('a waiting part in a split', () => {
     expect(dialog.draft.value!.split).toBe(false)
     expect(dialog.resolved.value!.category.value).toBeNull()
     const edit = await dialog.keep()
-    expect(edit.input.categories.map((c) => c.category_id)).toEqual([null])
+    expect(edit.input.categories.map((c) => [c.category_id, c.amount__to.value])).toEqual([
+      [null, 30],
+    ])
     expect(edit.waiting).toBeUndefined()
-    // An edit with no category of its own: the plan's tax part waits beside its main part.
+    // The tax part his dialog showed is in the main part now: the line waits only for a category.
     await h.store.keep(ref!, edit, NO_ALSO)
-    expect(h.lineOf(ref!).missing).toEqual(['category', 'tax_category'])
+    expect(h.lineOf(ref!).missing).toEqual(['category'])
     expect(
       h.store.draftInputOf(ref!)!.categories.map((c) => [c.category_id, c.amount__to.value]),
-    ).toEqual([
-      [null, 31],
-      [FEE_STAND_IN.tax, -1],
-    ])
+    ).toEqual([[null, 30]])
   })
 
   it("STAGE-04.16 a waiting part is never a new merchant's default category", async () => {

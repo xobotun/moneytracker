@@ -13,7 +13,8 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { FEE_STAND_IN } from '@/import/keptEdit'
-import { setTag } from '@/transactions/draft'
+import { setTag, typeAmount } from '@/transactions/draft'
+import { NO_CATEGORY_KEY, removePart, typePartAmount } from '@/transactions/draftSplit'
 import { useTransactionDialog, type DialogTarget } from '../useTransactionDialog'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -208,5 +209,127 @@ describe('Import with lines that lack a category', () => {
     expect(made!.categories).toEqual([
       { category_id: null, amount__from: eur(4000), amount__to: eur(4000) },
     ])
+  })
+})
+
+describe('the fee part of a transfer in the dialog (MTKR-291)', () => {
+  const amdOf = (cents: number) => moneyAmount(cents, 2, 'AMD')
+  const rowsOf = () =>
+    held.transactions!.listForImport([h.ids.revolut, h.ids.idbank, h.ids.cash], '2000-01-01')
+  const parts = (t: {
+    categories: { category_id: string | null; amount__from: unknown; amount__to: unknown }[]
+  }) => t.categories.map((c) => [c.category_id, c.amount__from, c.amount__to])
+  /** A live text rule: lines reading `text` are a transfer with idbank AMD. */
+  async function namesIdbank(text: string) {
+    const rule = {
+      source: null,
+      account_id: null,
+      pattern: { type: 'text' as const, text, prefix: false, kind: null, sign: null },
+      outcome: { other_account_id: h.ids.idbank },
+    }
+    await held.db!.transaction((tx) =>
+      held.importRules!.saveIn(tx, [rule], new Date().toISOString()),
+    )
+    await h.store.load()
+  }
+
+  it('MATCH-07.10 money in from an account in another currency with no rate: what was paid, typed, gives the fee part its share and the moved part the rest', async () => {
+    await namesIdbank('Payment from Own Idbank')
+    // +100.00 € paid from idbank AMD, 1.20 € of it the fee: 98.80 € arrives; no EUR/AMD rate known.
+    const [ref] = await dropAnswered(
+      row({
+        Type: 'Topup',
+        Description: 'Payment from Own Idbank',
+        'Started Date': at(5),
+        'Completed Date': at(5),
+        Amount: '100.00',
+        Fee: '1.20',
+      }),
+    )
+    expect(h.lineOf(ref!).missing).toEqual(['rate'])
+    await openLine(ref!)
+    // 40,000.00 ֏ paid: 400 ֏ to the euro, so the fee of 1.20 € is 480.00 ֏.
+    dialog.change((d) => typeAmount(d, 'from', amdOf(4000000)))
+    expect(dialog.resolved.value!.blocked).toBeNull()
+    expect(dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.from])).toEqual([
+      [null, amdOf(3952000)],
+      [h.ids.fees, amdOf(48000)],
+    ])
+    await h.store.keep(ref!, await dialog.keep(), NO_ALSO)
+    expect(h.lineOf(ref!).missing).toEqual([])
+    await h.store.importAllAsIs()
+    const [made] = await rowsOf()
+    expect([made!.amount__from, made!.amount__to]).toEqual([amdOf(4000000), eur(9880)])
+    expect(parts(made!)).toEqual([
+      [null, amdOf(3952000), eur(9880)],
+      [h.ids.fees, amdOf(48000), eur(0)],
+    ])
+  })
+
+  it('MATCH-07.10 money in with no rate, the moved part typed as all that was paid: Keep still gives the fee part its share, never 0 → 0', async () => {
+    await namesIdbank('Payment from Own Idbank')
+    const [ref] = await dropAnswered(
+      row({
+        Type: 'Topup',
+        Description: 'Payment from Own Idbank',
+        'Started Date': at(5),
+        'Completed Date': at(5),
+        Amount: '100.00',
+        Fee: '1.20',
+      }),
+    )
+    await openLine(ref!)
+    // The moved part typed first, then the total: the fee part is left at 0 ֏ → 0 €.
+    dialog.change((d) => typePartAmount(d, NO_CATEGORY_KEY, 'from', amdOf(4000000)))
+    dialog.change((d) => typeAmount(d, 'from', amdOf(4000000)))
+    expect(dialog.resolved.value!.blocked).toBeNull()
+    const edit = await dialog.keep()
+    expect(edit.input.categories.map((c) => [c.category_id, c.amount__from, c.amount__to])).toEqual(
+      [
+        [null, amdOf(3952000), eur(9880)],
+        [h.ids.fees, amdOf(48000), eur(0)],
+      ],
+    )
+  })
+
+  it('MATCH-07.10 money out to an account in another currency with no rate: what arrived, typed, goes to the moved part, the fee part keeping 0', async () => {
+    await namesIdbank('To Own Idbank')
+    const [ref] = await dropAnswered(
+      row({
+        Type: 'Transfer',
+        Description: 'To Own Idbank',
+        'Started Date': at(5),
+        'Completed Date': at(5),
+        Amount: '-100.00',
+        Fee: '1.20',
+      }),
+    )
+    expect(h.lineOf(ref!).missing).toEqual(['rate'])
+    await openLine(ref!)
+    dialog.change((d) => typeAmount(d, 'to', amdOf(4000000)))
+    expect(dialog.resolved.value!.blocked).toBeNull()
+    expect(dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.to])).toEqual([
+      [null, amdOf(4000000)],
+      [h.ids.fees, amdOf(0)],
+    ])
+  })
+
+  it('STAGE-08.17 MATCH-07.10 the answered fee part removed from a withdrawal stays removed: the fee goes in inside the moved part, as kept', async () => {
+    const [ref] = await dropAnswered(atm(6, '-100.00', '2.00'))
+    await openLine(ref!)
+    expect(dialog.draft.value!.parts.map((p) => p.categoryId)).toEqual([null, h.ids.fees])
+    dialog.change((d) => removePart(d, h.ids.fees))
+    expect(dialog.draft.value!.split).toBe(false)
+    const edit = await dialog.keep()
+    expect(edit.input.categories).toEqual([
+      { category_id: null, amount__from: eur(10200), amount__to: eur(10000) },
+    ])
+    await h.store.keep(ref!, edit, NO_ALSO)
+    expect(h.lineOf(ref!).missing).toEqual([])
+    const p = h.lineOf(ref!).proposal
+    expect(p && 'input' in p ? p.input.categories : null).toEqual(edit.input.categories)
+    await h.store.importAllAsIs()
+    const [made] = await rowsOf()
+    expect(made!.categories).toEqual(edit.input.categories)
   })
 })

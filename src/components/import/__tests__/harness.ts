@@ -132,9 +132,8 @@ export interface ImportHarness {
   drop(text: string, name?: string): Promise<StagedFileView>
   /**
    * Stages the made-up month of the recipe, its parts answered (Current → Revolut EUR, Rainy day
-   * → Rainy day) and the category for moves between your own accounts answered (Savings, staged
-   * as the question would), after recording, first, the earlier lines that make Lidl and Yerevan
-   * City known and typing Pavel's rows. See `ImportHarnessMonth` for what each line becomes.
+   * → Rainy day), after recording, first, the earlier lines that make Lidl and Yerevan City known
+   * and typing Pavel's rows; its move between own accounts has no category (MTKR-291). See `ImportHarnessMonth` for what each line becomes.
    */
   month(): Promise<ImportHarnessMonth>
   /** Pavel's expense from `account` (Revolut EUR) at a Berlin wall clock, typed by him. */

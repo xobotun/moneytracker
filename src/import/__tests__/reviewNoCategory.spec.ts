@@ -90,6 +90,9 @@ describe('a line with no category (MTKR-291)', () => {
       locked: false,
     })
     expect(importable(line)).toBe(false)
+    // Import takes it only once it has a category: there is no default for it.
+    expect(line.why).toContain('No category yet.')
+    expect(line.default_text).toBeNull()
     expect(inputOf(line).categories).toEqual([part(null, 1199, 1199)])
     expect(tickedRefs(review)).toEqual([ref(lidl)])
     expect(allAsIsRefs(review)).toEqual([ref(lidl)])
@@ -178,43 +181,68 @@ describe('a line with no category (MTKR-291)', () => {
 })
 
 describe('a kept edit with no category of its own (MTKR-291)', () => {
-  /** The withdrawal's own plan, kept with a note and one part with no category over its totals. */
-  function keptWhole(): LineChoice {
+  /** The withdrawal's own plan, kept with a note and `categories`, the fee slots its dialog showed. */
+  function kept(
+    categories: CategoryPart[],
+    o: { waiting?: KeptEdit['waiting']; fee_slots: KeptEdit['fee_slots'] },
+  ): LineChoice {
     const plan = inputOf(
       lineOf(build({ lines: [staged(CSV_FILE, withdrawal())] }), ref(withdrawal())),
     )
     const edit: KeptEdit = {
-      input: {
-        ...plan,
-        description__user: 'market money',
-        categories: [part(null, 10200, 10000)],
-      },
+      input: { ...plan, description__user: 'market money', categories },
       newTags: [],
-      fee_slots: ['fee'],
+      ...(o.waiting ? { waiting: o.waiting } : {}),
+      ...(o.fee_slots ? { fee_slots: o.fee_slots } : {}),
     }
     return { edit, ticked: true }
   }
+  /** As the dialog keeps a note alone while the fee question is open: the "No category" part and the fee part waiting. */
+  const noteAlone = () =>
+    kept([part(null, 10000, 10000)], {
+      waiting: [{ slot: 'fee', from: eur(200), to: eur(0) }],
+      fee_slots: ['fee'],
+    })
+  /** As planCommit and the review see the line under `fee`. */
+  const seen = (choice: LineChoice, fee: ShortId | null) => {
+    const s = snapshot({ lines: [staged(CSV_FILE, withdrawal(), choice)], answers: answers(fee) })
+    return { s, line: lineOf(buildReview(s), ref(withdrawal())) }
+  }
 
-  it("STAGE-08.17 keeps the plan's fee part waiting beside a main part with no category, shrunk by the fee; answered, the line goes in", () => {
-    const atm = withdrawal()
-    const choice = keptWhole()
-    const open = lineOf(
-      build({ lines: [staged(CSV_FILE, atm, choice)], answers: answers(null) }),
-      ref(atm),
-    )
+  it('STAGE-08.17 a note kept alone keeps the fee part waiting beside the main part with no category; answered, the line goes in', () => {
+    const open = seen(noteAlone(), null).line
     expect(open.missing).toEqual(['fee_category'])
     expect(inputOf(open).categories).toEqual([part(null, 10000, 10000)])
     expect(open.proposal).toMatchObject({ waiting: [{ slot: 'fee', from: eur(200), to: eur(0) }] })
 
-    const s = snapshot({ lines: [staged(CSV_FILE, atm, choice)], answers: answers(FEES) })
-    const done = lineOf(buildReview(s), ref(atm))
+    const { s, line: done } = seen(noteAlone(), FEES)
     expect(done.missing).toEqual([])
     expect(inputOf(done).categories).toEqual([part(null, 10000, 10000), part(FEES, 200, 0)])
     expect(inputOf(done).description__user).toBe('market money')
-    const [unit] = planCommit(buildReview(s), [ref(atm)], 'import', s, 'stamp')
+    const [unit] = planCommit(buildReview(s), [ref(withdrawal())], 'import', s, 'stamp')
     expect(unit!.writes).toMatchObject([
       { op: 'create', input: { categories: inputOf(done).categories } },
     ])
+  })
+
+  it("STAGE-08.17 an edit whose dialog showed no fee part keeps the plan's fee part waiting beside one part with no category, shrunk by the fee", () => {
+    const old = kept([part(null, 10200, 10000)], { fee_slots: [] })
+    const open = seen(old, null).line
+    expect(open.missing).toEqual(['fee_category'])
+    expect(inputOf(open).categories).toEqual([part(null, 10000, 10000)])
+    expect(inputOf(seen(old, FEES).line).categories).toEqual([
+      part(null, 10000, 10000),
+      part(FEES, 200, 0),
+    ])
+  })
+
+  it('STAGE-08.17 a transfer kept with the fee part its dialog showed taken into the moved part goes in as kept, the question open or answered', () => {
+    const taken = kept([part(null, 10200, 10000)], { fee_slots: ['fee'] })
+    for (const fee of [null, FEES]) {
+      const line = seen(taken, fee).line
+      expect(line.missing).toEqual([])
+      expect(inputOf(line).categories).toEqual([part(null, 10200, 10000)])
+    }
   })
 })
 
@@ -408,5 +436,57 @@ describe('a line on a transfer of the user’s whose moved part has no category 
     expect(l.proposal).toMatchObject({ action: 'add', transaction_id: typed.id })
     expect(l.missing).toEqual([])
     expect(l.preview?.categories).toEqual([part(null, 10000, 10000)])
+  })
+})
+
+describe('moves whose earlier lines voted for no category, and a choice in this review (MTKR-291)', () => {
+  /** Five earlier "To EUR Trip fund" moves to Rainy day, each imported with no category. */
+  const earlier = () =>
+    [1, 2, 3, 4, 5].map((d) => {
+      const at = `2026-10-0${d} 09:00:00`
+      const before = csv(d, at, -2000, 'To EUR Trip fund', { kind: 'transfer', type: 'Transfer' })
+      const [line] = recorded([{ line: before, account: REVOLUT }])
+      const t = expense(-2000, at, {
+        id: line!.transaction_id!,
+        account_id__to: RAINY,
+        categories: [part(null, 2000, 2000)],
+      })
+      return { line: line!, transaction: t }
+    })
+  /** Four more of them in the review, one a day. */
+  const moves = [11, 12, 13, 14].map((d, i) =>
+    csv(i, `2026-11-${d} 09:00:00`, -2000, 'To EUR Trip fund', {
+      kind: 'transfer',
+      type: 'Transfer',
+    }),
+  )
+  const categoriesOf = (r: { lines: ReviewLine[] }) =>
+    moves.map((m) => inputOf(lineOf(r, ref(m))).categories.map((c) => c.category_id))
+
+  it('MATCH-08.5 MATCH-14.12 with nothing picked in this review, the vote for none stands: each goes in with no category', () => {
+    const review = build({ lines: moves.map((m) => staged(CSV_FILE, m)), examples: earlier() })
+    expect(categoriesOf(review)).toEqual([[null], [null], [null], [null]])
+    expect(lineOf(review, ref(moves[1]!)).guess?.category).toMatchObject({
+      value: null,
+      source: { kind: 'examples' },
+    })
+    expect(review.lines.every((l) => l.missing.length === 0)).toBe(true)
+  })
+
+  it('MATCH-08.5 MATCH-14.12 a category picked for one of them is followed by the others, over the vote for none', () => {
+    const plan = inputOf(
+      lineOf(build({ lines: [staged(CSV_FILE, moves[0]!)], examples: earlier() }), ref(moves[0]!)),
+    )
+    const edit: KeptEdit = {
+      input: { ...plan, categories: [part(HOUSEHOLD, 2000, 2000)] },
+      newTags: [],
+      fee_slots: [],
+    }
+    const review = build({
+      lines: moves.map((m, i) => staged(CSV_FILE, m, i === 0 ? { edit, ticked: true } : null)),
+      examples: earlier(),
+    })
+    expect(categoriesOf(review)).toEqual([[HOUSEHOLD], [HOUSEHOLD], [HOUSEHOLD], [HOUSEHOLD]])
+    expect(lineOf(review, ref(moves[2]!)).guess?.category?.source.kind).toBe('staged_choice')
   })
 })

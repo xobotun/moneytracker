@@ -675,7 +675,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * nothing (MATCH-14.12, MATCH-14.13): never over a guess of its own (a rule, the examples, the
    * payment it refunds, a merchant's default category, a rule giving no merchant), no merchant
    * where he ticked "Create merchant", and on a line with a kept edit of its own only the fields
-   * the edit kept as followed (`KeptEdit.follows`, MATCH-14.17).
+   * the edit kept as followed (`KeptEdit.follows`, MATCH-14.17). A vote for none (earlier lines
+   * that went in with no category, MATCH-08.5) counts as nothing found here: a choice in this
+   * review is followed over it, and with none to follow the vote stands (the coordinator's call of
+   * 2026-12-15 on MTKR-291).
    */
   const withStagedChoice = (ref: string, k: KeyedLine, line: ParsedLine, g: Guess): Guess => {
     const own = choiceOf(ref)
@@ -683,9 +686,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const follows = edit?.follows
     if (edit !== undefined && follows === undefined) return g
     let out = g
-    if (edit === undefined ? g.category === null : follows!.category !== undefined) {
+    const noneFound = g.category === null || g.category.value === null
+    if (edit === undefined ? noneFound : follows!.category !== undefined) {
       const c = followedChoice(ref, k, line, 'category')
-      out = { ...out, category: c === null ? null : { value: c.category!, source: c.source } }
+      if (c !== null) out = { ...out, category: { value: c.category!, source: c.source } }
+      else if (edit !== undefined) out = { ...out, category: null }
     }
     const mayFollow =
       edit === undefined
@@ -795,12 +800,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   /**
    * The parts and the fee and interest-fee parts a kept edit leaves waiting on their question
    * (MTKR-312, STAGE-08.17), or why the line must be opened again. An edit with no category of its
-   * own (its parts all have none, a note kept alone, say) made no choice of a category: the plan's
-   * fee parts wait as planned beside one part with no category of what they leave of the edit's
-   * totals, unless they do not fit the edit's currencies (`fee_fit`; `fee_part` for an edit kept
-   * before); a line that is all fee (a Charge) has its one fee part take the edit's amounts,
-   * whatever their currencies. Otherwise the edit's own waiting parts wait, and its other parts
-   * are Pavel's, never changed. A fee part of the plan whose slot the dialog did not show
+   * own (its parts all have none) whose dialog did not show a fee part the plan has
+   * (`KeptEdit.fee_slots`) made no choice about it: such fee parts wait as planned beside one part
+   * with no category of what they leave of the edit's totals, unless they do not fit the edit's
+   * currencies (`fee_fit`; `fee_part` for an edit kept before); a line that is all fee (a Charge)
+   * has its one fee part take the edit's amounts, whatever their currencies. A fee part the dialog
+   * showed and Pavel took into another part stays there: the line goes in as he kept it.
+   * Otherwise the edit's own waiting parts wait, and its other parts are Pavel's, never changed. A fee part of the plan whose slot the dialog did not show
    * (`KeptEdit.fee_slots`; none for an edit kept before) must be among the edit's parts, in a
    * category, with its amounts, as an older edit kept it once its question was answered; else the
    * line waits to be opened again (`fee_part`).
@@ -817,6 +823,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const own: WaitingPart[] = [...(edit.waiting ?? []), ...kept.waiting]
     const input = kept.input
     const parts = input.categories
+    const shown = new Set<FeeSlot>(edit.fee_slots ?? [])
     if (own.length === 0 && edit.input.categories.every((c) => c.category_id === null)) {
       if (planned.fees.length === 0) return { categories: parts, waiting: [], reopen: null }
       // A line that is all fee (a Charge): its one fee part takes the amounts the edit kept.
@@ -833,7 +840,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           waiting: [{ slot: only.slot, from: input.amount__from, to: input.amount__to }],
           reopen: null,
         }
-      const fits = planned.fees.every(
+      // A fee part the dialog showed and Pavel removed is in his part now (STAGE-08.17).
+      const unshown = planned.fees.filter((p) => !shown.has(p.slot))
+      if (unshown.length === 0) return { categories: parts, waiting: [], reopen: null }
+      const fits = unshown.every(
         (p) =>
           p.from.currency === input.amount__from.currency &&
           p.to.currency === input.amount__to.currency,
@@ -846,7 +856,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         }
       const rest = (side: 'from' | 'to'): MoneyAmount => {
         const total = side === 'from' ? input.amount__from : input.amount__to
-        return minus(total, sumMoney(planned.fees.map((p) => p[side]), total.currency))
+        return minus(total, sumMoney(unshown.map((p) => p[side]), total.currency))
       }
       const main: CategoryPart = {
         category_id: null,
@@ -854,9 +864,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         amount__to: rest('to'),
       }
       const none = main.amount__from.value === 0 && main.amount__to.value === 0
-      return { categories: none ? [] : [main], waiting: planned.fees, reopen: null }
+      return { categories: none ? [] : [main], waiting: unshown, reopen: null }
     }
-    const shown = new Set<FeeSlot>(edit.fee_slots ?? [])
     for (const p of planned.fees) {
       if (shown.has(p.slot) || own.some((o) => o.slot === p.slot)) continue
       const held = parts.some(

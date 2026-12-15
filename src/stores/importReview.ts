@@ -1860,9 +1860,10 @@ export const useImportStore = defineStore('import', () => {
       const g = l.guess
       if (g === null) continue
       const now = field === 'category' ? g.category : g.merchant
+      // A vote for none from the memory is no guess of its own here (MATCH-14.12).
       const free =
         field === 'category'
-          ? g.category === null
+          ? g.category === null || g.category.value === null
           : g.merchant.value === null &&
             g.merchant.source.kind !== 'rule' &&
             choiceOf(l.ref)?.create_merchant !== true

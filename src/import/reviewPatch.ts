@@ -665,7 +665,8 @@ export function editedSince(
   }
   if (written.fee_part) {
     const id = resolve(written.fee_part.category_id)
-    // A fee category deleted since resolves to none: never the moved part with no category (MTKR-291).
+    // Defensive: a fee category deleted since resolves to none, which must never find the moved
+    // part with no category (MTKR-291); no route is known where it changes the outcome.
     const now = id === null ? undefined : t.categories.find((c) => c.category_id === id)
     if (
       !now ||

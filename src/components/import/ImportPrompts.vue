@@ -10,8 +10,8 @@ import { useImportStore } from '@/stores/importReview'
 import { promptId } from './selection'
 
 /**
- * The first-time questions above the review (import design §11.1): the cash account, the fee, tax
- * and own-moves categories, as `prompts` asks them. Reads from the store: `answers` (what is
+ * The first-time questions above the review (import design §11.1): the cash account, and the fee's
+ * and the tax's categories, as `prompts` asks them. Reads from the store: `answers` (what is
  * answered), `answerPrompt`. An answered question leaves `prompts`, and the lines that needed it
  * unlock.
  */
