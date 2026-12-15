@@ -230,7 +230,7 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.14** (data) A correction may carry one category, as a label only: it syncs with the correction, and nothing counts it (budgets, their counts, the aggregation and the day header's spent and earned never see a correction, ACCT-07.11). The category must be live when it is set; one deleted since stays on the correction, hidden (TAGS-07.2).
   Example: Wallet is corrected to 123.79 € with the category Cash differences: the stored correction holds that category, and the day's spent and every budget stay as they were.
   Source: MTKR-291 call 3 B (Pavel, 2026-12-15: "Right now with no meaningful category. Make a ticket for `v1.1` to add categories logic for them. Change the migration in-place."); category-optional-design §6.
-- **ACCT-07.15** (screen) The correction dialog has an optional Category field: one category, never split, picked from the live, unarchived categories (income ones included); a category it already holds shows "(deleted)" or "(archived)" when it is. Picking one counts as typing for "Discard your changes?" (ACCT-07.13).
+- **ACCT-07.15** (screen) The correction dialog has an optional Category field: one category, never split, picked from the live, unarchived categories (income ones included), or an archived one when its exact name is typed (TAGS-08.2); a category it already holds shows "(deleted)" or "(archived)" when it is. Picking one counts as typing for "Discard your changes?" (ACCT-07.13).
   Example: the user opens Correct on Wallet, types 123.79 and picks Cash differences: Save stores both. Pressing Escape instead asks "Discard your changes?".
   Source: MTKR-291 call 3 B (the calls page: "a field in the correction form"); category-optional-design §6.
 
@@ -389,7 +389,6 @@ Where: the Accounts page, the account dialog (phone and PC)
 - A report line for a period's corrections outside spending and income: named as not built, no decision either way. Source: balance-corrections-design §7, "Calls made" (Not built); TASKS Done "Balance corrections" (Not built).
 
 ## Gaps and conflicts
-
 
 ## Boundary notes
 

@@ -506,7 +506,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 ## Gaps and conflicts
 
-
 ## Boundary notes
 
 - The row's action menu (`•••`) is mentioned in the records only in passing, with no list of items, so no rule is written; TXN or a later pass should own it.
