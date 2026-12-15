@@ -1,1 +1,38 @@
-[]
+[
+  {
+    "id": "call-1-savings-category-rule",
+    "data": {
+      "at": "2026-12-15T12:52:29.235Z",
+      "note": "We will later add more budget rules",
+      "pick": "A"
+    },
+    "updatedAt": "2026-12-15T12:52:29.452873Z"
+  },
+  {
+    "id": "call-2-fee-inside-transfer",
+    "data": {
+      "at": "2026-12-15T13:00:25.600Z",
+      "note": "Yes, thanks for noticing that.\n\nMaybe we can make it link somehow? Let's create a ticket for it for `v1.1`. But since that isn't going to be right away, let's somehow make it now easily linkable in the future update. ",
+      "pick": "A"
+    },
+    "updatedAt": "2026-12-15T13:00:25.821266Z"
+  },
+  {
+    "id": "call-3-category-on-correction",
+    "data": {
+      "at": "2026-12-15T13:03:29.526Z",
+      "note": "Right now with no meaningful category. Make a ticket for `v1.1` to add categories logic for them. Change the migration in-place.",
+      "pick": "B"
+    },
+    "updatedAt": "2026-12-15T13:03:29.677744Z"
+  },
+  {
+    "id": "call-4-rows-in-to-sort",
+    "data": {
+      "at": "2026-12-15T13:03:15.851Z",
+      "note": "There is no real database anywhere yet. Just remove \"To Sort\" creation from the code, no need for migrations.",
+      "pick": "C"
+    },
+    "updatedAt": "2026-12-15T13:03:16.048888Z"
+  }
+]
