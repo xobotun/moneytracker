@@ -266,7 +266,8 @@ describe('the fee part of a transfer in the dialog (MTKR-291)', () => {
     ])
   })
 
-  it('MATCH-07.10 money in with no rate, the moved part typed as all that was paid: Keep still gives the fee part its share, never 0 → 0', async () => {
+  /** +100.00 € paid from idbank AMD, 1.20 € of it the fee, no EUR/AMD rate: the line's ref. */
+  async function moneyIn(): Promise<string> {
     await namesIdbank('Payment from Own Idbank')
     const [ref] = await dropAnswered(
       row({
@@ -278,18 +279,75 @@ describe('the fee part of a transfer in the dialog (MTKR-291)', () => {
         Fee: '1.20',
       }),
     )
-    await openLine(ref!)
-    // The moved part typed first, then the total: the fee part is left at 0 ֏ → 0 €.
+    return ref!
+  }
+  const farParts = () =>
+    dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.from?.value ?? null])
+
+  it('MATCH-07.10 money in with no rate, the moved part typed as all that was paid: the fee part shows 0, and Keep drops it, as removing it does', async () => {
+    const ref = await moneyIn()
+    await openLine(ref)
+    // The moved part typed first, then the total: typed amounts stay as typed, the fee part 0.
     dialog.change((d) => typePartAmount(d, NO_CATEGORY_KEY, 'from', amdOf(4000000)))
     dialog.change((d) => typeAmount(d, 'from', amdOf(4000000)))
+    expect(farParts()).toEqual([
+      [null, 4000000],
+      [h.ids.fees, 0],
+    ])
     expect(dialog.resolved.value!.blocked).toBeNull()
     const edit = await dialog.keep()
+    // As the screen shows it: the fee taken into the moved part, never a 0 → 0 fee part.
     expect(edit.input.categories.map((c) => [c.category_id, c.amount__from, c.amount__to])).toEqual(
-      [
-        [null, amdOf(3952000), eur(9880)],
-        [h.ids.fees, amdOf(48000), eur(0)],
-      ],
+      [[null, amdOf(4000000), eur(9880)]],
     )
+    await h.store.keep(ref, edit, NO_ALSO)
+    expect(h.lineOf(ref).missing).toEqual([])
+    await h.store.importAllAsIs()
+    const [made] = await rowsOf()
+    expect(parts(made!)).toEqual([[null, amdOf(4000000), eur(9880)]])
+  })
+
+  it('MATCH-07.10 money in with no rate, 0 typed into the fee part: it stays 0, the moved part takes what was paid', async () => {
+    const ref = await moneyIn()
+    await openLine(ref)
+    // The total first: the parts not typed share it.
+    dialog.change((d) => typeAmount(d, 'from', amdOf(4000000)))
+    expect(farParts()).toEqual([
+      [null, 3952000],
+      [h.ids.fees, 48000],
+    ])
+    // 0 typed into the fee part: it stays 0, and the moved part, not typed, takes the rest.
+    dialog.change((d) => typePartAmount(d, h.ids.fees, 'from', amdOf(0)))
+    expect(farParts()).toEqual([
+      [null, 4000000],
+      [h.ids.fees, 0],
+    ])
+    // 0 typed into the moved part too: both typed, nothing is filled again; the parts must add up.
+    dialog.change((d) => typePartAmount(d, NO_CATEGORY_KEY, 'from', amdOf(0)))
+    expect(farParts()).toEqual([
+      [null, 0],
+      [h.ids.fees, 0],
+    ])
+    expect(dialog.resolved.value!.blocked).toMatchObject({ field: 'parts', side: 'from' })
+    // Typed back as all that was paid: kept with the fee taken into the moved part.
+    dialog.change((d) => typePartAmount(d, NO_CATEGORY_KEY, 'from', amdOf(4000000)))
+    const edit = await dialog.keep()
+    expect(edit.input.categories.map((c) => [c.category_id, c.amount__from])).toEqual([
+      [null, amdOf(4000000)],
+    ])
+  })
+
+  it('MATCH-07.10 money in with no rate: the parts not typed follow a total typed again', async () => {
+    const ref = await moneyIn()
+    await openLine(ref)
+    dialog.change((d) => typeAmount(d, 'from', amdOf(4000000)))
+    dialog.change((d) => typeAmount(d, 'from', amdOf(5000000)))
+    // 500 ֏ to the euro now: the fee of 1.20 € is 600.00 ֏.
+    expect(farParts()).toEqual([
+      [null, 4940000],
+      [h.ids.fees, 60000],
+    ])
+    expect(dialog.resolved.value!.blocked).toBeNull()
   })
 
   it('MATCH-07.10 money out to an account in another currency with no rate: what arrived, typed, goes to the moved part, the fee part keeping 0', async () => {
@@ -314,6 +372,36 @@ describe('the fee part of a transfer in the dialog (MTKR-291)', () => {
     ])
   })
 
+  it('MATCH-07.10 money out with no rate, the moved part typed below what arrived: the fee part keeps 0 on the receiving side, and the parts must add up', async () => {
+    await namesIdbank('To Own Idbank')
+    const [ref] = await dropAnswered(
+      row({
+        Type: 'Transfer',
+        Description: 'To Own Idbank',
+        'Started Date': at(5),
+        'Completed Date': at(5),
+        Amount: '-200.00',
+        Fee: '0.50',
+      }),
+    )
+    await openLine(ref!)
+    dialog.change((d) => typeAmount(d, 'to', amdOf(7900000)))
+    expect(
+      dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.from, p.amount.to]),
+    ).toEqual([
+      [null, eur(20000), amdOf(7900000)],
+      [h.ids.fees, eur(50), amdOf(0)],
+    ])
+    // The moved part's arrival typed as 78,000.00 ֏: the fee part takes none of the rest.
+    dialog.change((d) => typePartAmount(d, NO_CATEGORY_KEY, 'to', amdOf(7800000)))
+    expect(dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.to])).toEqual([
+      [null, amdOf(7800000)],
+      [h.ids.fees, amdOf(0)],
+    ])
+    expect(dialog.resolved.value!.blocked).toMatchObject({ field: 'parts', side: 'to' })
+    await expect(dialog.keep()).rejects.toThrow(/Parts must add up/)
+  })
+
   it('STAGE-08.17 MATCH-07.10 the answered fee part removed from a withdrawal stays removed: the fee goes in inside the moved part, as kept', async () => {
     const [ref] = await dropAnswered(atm(6, '-100.00', '2.00'))
     await openLine(ref!)
@@ -331,5 +419,22 @@ describe('the fee part of a transfer in the dialog (MTKR-291)', () => {
     await h.store.importAllAsIs()
     const [made] = await rowsOf()
     expect(made!.categories).toEqual(edit.input.categories)
+  })
+})
+
+describe('the follower count and a vote for none (MTKR-291)', () => {
+  it('MATCH-14.18 MATCH-14.12 counts the lines of the text whose earlier moves voted for none', async () => {
+    // A move to Rainy day imported first, with no category: a vote for none for its text.
+    await dropAnswered(pocketMove('Current', 7, '-40.00'), pocketMove('Deposit', 7, '40.00'))
+    await h.store.importAllAsIs()
+    // Three more moves of that text later, each a line of its own on Current.
+    const refs = await dropAnswered(
+      pocketMove('Current', 20, '-10.00'),
+      pocketMove('Current', 21, '-12.00'),
+      pocketMove('Current', 22, '-14.00'),
+    )
+    expect(h.lineOf(refs[1]!).guess?.category).toMatchObject({ value: null })
+    const edit = h.editOf(h.lineOf(refs[0]!), h.ids.savings)
+    expect(h.store.followersOf(refs[0]!, edit)).toBe(2)
   })
 })

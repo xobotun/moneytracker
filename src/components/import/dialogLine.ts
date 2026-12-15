@@ -112,6 +112,10 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   const text = own?.line.text ?? ''
   const guess = line.guess
   const noRate = noRateOf(line, input, own?.line ?? null, store.answers.fee)
+  // The line's fee and interest-fee parts: in the answers' categories, or under their stand-ins.
+  const feeIds = [store.answers.fee, store.answers.tax, FEE_STAND_IN.fee, FEE_STAND_IN.tax].filter(
+    (id): id is ShortId => id !== null && input.categories.some((c) => c.category_id === id),
+  )
 
   // A fee part waiting on its question is a part of its own under its stand-in (MTKR-312): named,
   // drawn as no answer, its hint naming the question.
@@ -235,6 +239,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     stagedTags,
     ...(waiting.length > 0 ? { waiting } : {}),
     ...(noRate === undefined ? {} : { noRate }),
+    ...(feeIds.length > 0 ? { feeIds } : {}),
     feeSlots: store.feeSlotsOf(line.ref),
     hints,
     raw,
