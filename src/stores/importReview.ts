@@ -64,7 +64,9 @@ import {
   type ReviewHolds,
   type ReviewSnapshot,
 } from '@/import/review'
-import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
+import { identitiesOf, resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
+import { sameIdentity, type FileIdentity } from '@/import/identity'
+import { ruleKeyOf } from '@/import/parts'
 import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
@@ -175,7 +177,35 @@ export interface StagedFileView extends StagedFile {
    * reload only the file's note ("Not readable") is left.
    */
   error: string | null
+  /** Whose statement it is (`fileIdentities`, MTKR-324): a CSV's is its account PDF's; null when unknown. */
+  identity: FileIdentity | null
+  /** The files of the review that show the same account's lines (`fileIdentities`), in file order. */
+  tied: UUID[]
+  /**
+   * Its holders' names as the statement writes them, joined by " & " (a CSV: its account PDF's),
+   * for telling two people's files apart on screen (`fileLabels`); null when unknown.
+   */
+  holder: string | null
 }
+
+/**
+ * One answer to the account question and the parts it answers: one part of one file, or the
+ * parts of several files that the question asks about together.
+ */
+export interface PartAnswerGroup {
+  parts: readonly { fileId: UUID; part: PartKey }[]
+  answer: PartAnswer
+}
+
+/**
+ * A rule as staging keeps it until the next Import saves it: a part rule also names the file
+ * parts it answers (`stagedFrom`), so answering one of them again replaces only its own rule.
+ * Staging only: saving keeps the rule's own fields (`ImportRulesRepository.saveIn`).
+ */
+export type StagedPartRule = ImportRuleInput & { from?: string[] }
+
+/** A file's part as a staged rule names it (`StagedPartRule.from`). */
+export const stagedFrom = (fileId: UUID, part: PartKey): string => `${fileId}\n${part}`
 
 /** A file kept on the device (design §12.1); `waiting`: its lines still staged. */
 export interface DeviceFileView {
@@ -355,13 +385,15 @@ const rowDay = (t: Transaction) => wallOf(t.transaction_at).day
 
 /**
  * The live rules overlaid by the staged ones (staged on this device, saved with the next Import):
- * a staged rule replaces the live rule of the same question (`ruleId`) and is the newest.
+ * a staged rule replaces the live rule of the same question (`ruleId`) and is the newest, and the
+ * live rules it `replaces` (an answer changed in the account question) no longer count.
  */
 function rulesWithStaged(
   live: readonly ImportRule[],
   staged: readonly ImportRuleInput[],
 ): ImportRule[] {
   const byId = new Map<string, ImportRule>(live.map((r) => [r.id, r]))
+  for (const s of staged) for (const id of s.replaces ?? []) byId.delete(id)
   const now = new Date()
   for (const s of staged) {
     const id = ruleId(s)
@@ -996,6 +1028,23 @@ export const useImportStore = defineStore('import', () => {
   /** Each file in review as the file list shows it. */
   function fileViews(s: ReviewSnapshot): StagedFileView[] {
     const parts = partViews(s, s.rules)
+    const { identity, tied } = identitiesOf(s)
+    const holdersOf = (f: StagedFile): string[] => f.hints.holders ?? []
+    const holderOf = (f: StagedFile): string | null => {
+      const own = holdersOf(f)
+      if (own.length > 0) return own.join(' & ')
+      if (f.format !== 'revolut-csv') return null
+      // A CSV names no one: its account PDF's holders, when its PDFs agree.
+      const named = [
+        ...new Set(
+          (tied.get(f.id) ?? [])
+            .map((id) => s.files.find((x) => x.id === id))
+            .filter((x) => x?.format === 'revolut-pdf' && holdersOf(x).length > 0)
+            .map((x) => holdersOf(x!).join(' & ')),
+        ),
+      ]
+      return named.length === 1 ? named[0]! : null
+    }
     const formatOf = new Map(s.files.map((f) => [f.id as string, f.format]))
     const savingsLines = s.lines.filter((l) => formatOf.get(l.file_id) === 'revolut-savings-pdf')
     const linesOf = new Map<string, StagedLine[]>()
@@ -1023,6 +1072,9 @@ export const useImportStore = defineStore('import', () => {
           ? missingPocketStatements(s.files, [...own, ...savingsLines])
           : [],
         error: readErrors.get(f.id) ?? null,
+        identity: identity.get(f.id) ?? null,
+        tied: tied.get(f.id) ?? [],
+        holder: holderOf(f),
       }
     })
   }
@@ -2057,26 +2109,115 @@ export const useImportStore = defineStore('import', () => {
 
   /** Answers the account question for a part of a file, staged as a part rule saved with the Import. */
   function answerPart(fileId: UUID, part: PartKey, answer: PartAnswer): Promise<void> {
+    return answerParts([{ parts: [{ fileId, part }], answer }])
+  }
+
+  /**
+   * Answers the account question for many parts at once ("Review <n> lines"), each staged as its
+   * part rule saved with the Import: every file's answers and the rules in one staging
+   * transaction, then one build of the review (STMT-03.14).
+   *
+   * Each part's rule is one per question (`ruleKeyOf`: a Revolut CSV's and PDF's part is one) and
+   * is kept for its own file's statement (`StagedFileView.identity`, MTKR-324), never another
+   * file's of its group: a savings statement's holder never goes on a CSV's or PDF's rule. A staged
+   * rule records the file parts it answers (`StagedPartRule.from`): answering a part again takes it
+   * off the rule staged for it before, which goes once it answers no part, so two different answers
+   * for one statement's parts both stay and the next import asks (STMT-03.20).
+   *
+   * An answer that differs from a saved rule of its question and statement (the rule that answered
+   * or suggested the part) replaces it: the staged rule `replaces` it, and the Import that saves
+   * the new rule removes the old one in the same transaction (`saveIn`), so a part changed to
+   * "Ignore these lines" stays ignored (STMT-03.6). For a file that does not say whose it is (a CSV
+   * alone), only a change between an account and ignoring replaces: another account answered there
+   * is kept beside the first, so the personal and the joint account can both have a Current.
+   */
+  function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
-      const file = files.value.find((f) => f.id === fileId)
-      if (file === undefined) throw new Error('This file is not in the review.')
-      const source = part.slice(0, part.indexOf('|')) || null
-      const others = (x: ImportRuleInput) => !(x.pattern.type === 'part' && x.pattern.part === part)
-      const rule: ImportRuleInput | null =
-        'account_id' in answer || 'ignore' in answer
-          ? {
-              source,
-              account_id: null,
-              pattern: { type: 'part', part },
-              outcome:
-                'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
+      const live = await getImportRulesRepository().list()
+      const ignores = (o: ImportRuleInput['outcome']) => o.ignore === true
+      const replacedBy = (rule: StagedPartRule): UUID[] => {
+        const p = rule.pattern
+        if (p.type !== 'part') return []
+        const identity = p.identity ?? null
+        return live
+          .filter(
+            (r) =>
+              r.pattern.type === 'part' &&
+              ruleKeyOf(r.pattern.part) === p.part &&
+              sameIdentity(r.pattern.identity ?? null, identity) &&
+              r.id !== ruleId(rule) &&
+              (identity !== null || ignores(r.outcome) !== ignores(rule.outcome)),
+          )
+          .map((r) => r.id)
+      }
+      const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
+      const answered = new Set<string>()
+      const rules: StagedPartRule[] = []
+      for (const { parts, answer } of groups) {
+        for (const { fileId, part } of parts) {
+          const file = files.value.find((f) => f.id === fileId)
+          if (file === undefined) throw new Error('This file is not in the review.')
+          answersOf.set(fileId, { ...(answersOf.get(fileId) ?? file.answers), [part]: answer })
+          const from = stagedFrom(fileId, part)
+          answered.add(from)
+          if (!('account_id' in answer) && !('ignore' in answer)) continue
+          const key = ruleKeyOf(part)
+          const source = key.slice(0, key.indexOf('|'))
+          const identity = file.identity
+          const rule: StagedPartRule = {
+            // A family's rule (`revolut|…`) is for any of its sources.
+            source: (STATEMENT_SOURCES as readonly string[]).includes(source) ? source : null,
+            account_id: null,
+            pattern: { type: 'part', part: key, ...(identity === null ? {} : { identity }) },
+            outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
+            from: [from],
+          }
+          const same = rules.find((r) => ruleId(r) === ruleId(rule))
+          if (same) same.from = [...(same.from ?? []), from]
+          else {
+            const replaces = replacedBy(rule)
+            rules.push(replaces.length > 0 ? { ...rule, replaces } : rule)
+          }
+        }
+      }
+      const restaged = (current: StagedPartRule[]): StagedPartRule[] => {
+        const kept = current.flatMap((x): StagedPartRule[] => {
+          const old = x.pattern
+          if (old.type !== 'part') return [x]
+          // Staged before rules named their parts: replaced by a rule of its question and statement.
+          if (x.from === undefined)
+            return rules.some(
+              (r) =>
+                r.pattern.type === 'part' &&
+                ruleKeyOf(old.part) === r.pattern.part &&
+                sameIdentity(old.identity ?? null, r.pattern.identity ?? null),
+            )
+              ? []
+              : [x]
+          const left = x.from.filter((f) => !answered.has(f))
+          if (left.length === x.from.length) return [x]
+          return left.length > 0 ? [{ ...x, from: left }] : []
+        })
+        for (const r of rules) {
+          const i = kept.findIndex((k) => ruleId(k) === ruleId(r))
+          const was = kept[i]
+          if (was === undefined) kept.push(r)
+          else {
+            const replaces = [...new Set([...(was.replaces ?? []), ...(r.replaces ?? [])])]
+            kept[i] = {
+              ...was,
+              from: [...new Set([...(was.from ?? []), ...(r.from ?? [])])],
+              ...(replaces.length > 0 ? { replaces } : {}),
             }
-          : null
-      // The file's answer and its rule in one transaction: a reload never finds one without the other.
+          }
+        }
+        return kept
+      }
+      // The files' answers and their rules in one transaction: a reload never finds one without the other.
       const repo = staging()
       await repo.transaction(async (tx) => {
-        await repo.updateFileIn(tx, fileId, { answers: { ...file.answers, [part]: answer } })
-        await stageRulesIn(tx, (current) => [...current.filter(others), ...(rule ? [rule] : [])])
+        for (const [fileId, answers] of answersOf) await repo.updateFileIn(tx, fileId, { answers })
+        await stageRulesIn(tx, restaged)
       })
       received.value = null
       await rebuild()
@@ -2955,6 +3096,7 @@ export const useImportStore = defineStore('import', () => {
     removeFile,
     downloadFile,
     answerPart,
+    answerParts,
     setZone,
     answerPrompt,
     setTicked,

@@ -3,7 +3,8 @@ import type { FormatReader } from './detect'
 import { inferDateStyle, parseDate } from './parse/dates'
 import { MONTH_NAMES, foldMonth } from './parse/months'
 import { readAmount, type NumberStyle } from './parse/numbers'
-import type { BalanceModel, LineKind, ParsedFile, ParsedLine, TextRun } from './types'
+import { isHeaderFurniture, isNameLike } from './revolutPdf'
+import type { BalanceModel, LineKind, ParsedFile, ParsedLine, PdfExtras, TextRun } from './types'
 import { RowUnreadable, inferStyleLeavingUnreadable, unreadNote } from './unreadRows'
 
 // The Revolut savings statement: one pocket's deposits, withdrawals and daily net interest
@@ -30,6 +31,8 @@ const MIN_SIZE = 8
 const SAME_LINE = 2
 /** How far a value may stick out of its header's span and still belong to the column. */
 const SPAN_SLACK = 6
+/** Runs starting left of this x are on the left half of the page, where the holder's name is. */
+const LEFT_HALF = 300
 
 interface Header {
   columns: { name: ColumnName; from: number; to: number }[]
@@ -108,10 +111,27 @@ function emptyCells(): Cells {
   }
 }
 
+/** A row of the table: its cells' texts and where it sits, for the dialog's crop. */
+interface TableRow {
+  cells: Cells
+  /** The row on the page it starts on: a part carried over to the next page is left out. */
+  area: NonNullable<PdfExtras['area']>
+}
+
+/** Where `runs` sit on their page, as the account PDF's reader records a row (`PdfExtras.area`). */
+function areaOf(runs: readonly TextRun[]): TableRow['area'] {
+  return {
+    page: runs[0]!.page,
+    top: Math.max(...runs.map((r) => r.y + r.size)),
+    bottom: Math.min(...runs.map((r) => r.y)),
+  }
+}
+
 /** The table's rows as their cells' texts: wrapped cells and rows split by a page break are joined. */
-function tableRows(runs: readonly TextRun[]): Cells[] {
-  const rows: Cells[] = []
-  let current: Cells | null = null
+function tableRows(runs: readonly TextRun[]): TableRow[] {
+  const rows: TableRow[] = []
+  let current: TableRow | null = null
+  let currentRuns: TextRun[] = []
   let header: Header | null = null
   let ended = false
   let page = 0
@@ -143,15 +163,36 @@ function tableRows(runs: readonly TextRun[]): Cells[] {
       if (!current) continue
       for (const name of COLUMN_NAMES) {
         if (cells[name] !== '') {
-          current[name] = current[name] === '' ? cells[name] : `${current[name]} ${cells[name]}`
+          const was = current.cells[name]
+          current.cells[name] = was === '' ? cells[name] : `${was} ${cells[name]}`
         }
       }
+      if (line[0]!.page === current.area.page) {
+        currentRuns.push(...line)
+        current.area = areaOf(currentRuns)
+      }
     } else {
-      current = cells
+      currentRuns = [...line]
+      current = { cells, area: areaOf(currentRuns) }
       rows.push(current)
     }
   }
   return rows
+}
+
+/**
+ * The holder's name on page 1 (MTKR-324): the first line on the left half of the page once the
+ * furniture (the title, when it was made, the period, the bank) is passed, above the balance
+ * summary and the table. A line there that is no name gives none rather than a guess.
+ */
+function holderOf(runs: readonly TextRun[]): string | null {
+  for (const line of sameLine(runs.filter((r) => r.page === 1))) {
+    if (headerOf(line) || /^balance summary$/i.test(line[0]!.text.trim())) return null
+    const left = line.filter((r) => r.x < LEFT_HALF && r.text.trim() !== '')
+    if (left.length === 0 || isHeaderFurniture(left.map((r) => r.text).join(' '))) continue
+    return left.length === 1 && isNameLike(left[0]!.text) ? left[0]!.text.trim() : null
+  }
+  return null
 }
 
 interface Described {
@@ -208,7 +249,7 @@ export const revolutSavings: FormatReader = {
     if (rows.length === 0) throw new Error('Revolut savings statement: the table has no rows')
 
     const dateStyle = inferDateStyle(
-      rows.map((r) => r['Date']),
+      rows.map((r) => r.cells['Date']),
       'MDY',
     )
     if ('error' in dateStyle) throw new Error(`Revolut savings statement: ${dateStyle.error}`)
@@ -216,8 +257,8 @@ export const revolutSavings: FormatReader = {
     // The amounts decide the style; a Balance that is no number at all leaves its row out and
     // does not decide (STMT-05.8).
     const numberStyle: NumberStyle | { error: string } = inferStyleLeavingUnreadable(
-      rows.flatMap((r) => [r['Money in'], r['Money out']].filter((t) => t !== '')),
-      rows.map((r) => r['Balance']).filter((t) => t !== ''),
+      rows.flatMap((r) => [r.cells['Money in'], r.cells['Money out']].filter((t) => t !== '')),
+      rows.map((r) => r.cells['Balance']).filter((t) => t !== ''),
     )
     if ('error' in numberStyle) throw new Error(`Revolut savings statement: ${numberStyle.error}`)
 
@@ -251,9 +292,9 @@ export const revolutSavings: FormatReader = {
 
     const unread: { row: number; reason: string }[] = []
     const lines: ParsedLine[] = []
-    rows.forEach((cells, position) => {
+    rows.forEach(({ cells, area }, position) => {
       try {
-        lines.push(lineOf(cells, position))
+        lines.push(lineOf(cells, area, position))
       } catch (e) {
         if (!(e instanceof RowUnreadable)) throw e
         unread.push({ row: position + 1, reason: e.message })
@@ -265,7 +306,7 @@ export const revolutSavings: FormatReader = {
       )
     }
 
-    function lineOf(cells: Cells, position: number): ParsedLine {
+    function lineOf(cells: Cells, area: TableRow['area'], position: number): ParsedLine {
       const number = position + 1
       const date = parseDate(cells['Date'], dates)
       if (date === null) return fail(number, `the date "${cells['Date']}" is not readable`)
@@ -297,7 +338,19 @@ export const revolutSavings: FormatReader = {
         type,
         state: 'completed',
         text,
-        pdf: null,
+        // Only where the row sits, for the dialog's crop (MTKR-321): a savings line has no
+        // purchase side, card or fee, and never gives the line it bridges to any (`mergedLine`).
+        pdf: {
+          purchase: null,
+          rate: null,
+          to: null,
+          city: null,
+          card: null,
+          reference: null,
+          iban: null,
+          fee: null,
+          area,
+        },
         raw,
       }
     }
@@ -314,6 +367,7 @@ export const revolutSavings: FormatReader = {
       )
     }
     const days = lines.map((l) => l.date!).sort()
+    const holder = holderOf(runs)
     return {
       format: 'revolut-savings-pdf',
       lines,
@@ -326,6 +380,7 @@ export const revolutSavings: FormatReader = {
         file_name: file.name,
         pockets,
         first_balance: null,
+        ...(holder === null ? {} : { holders: [holder] }),
       },
       balance_models: SAVINGS_BALANCE_MODELS,
     }

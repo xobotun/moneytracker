@@ -359,17 +359,68 @@ function isIban(text: string): boolean {
   return /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(text.replace(/\s+/g, ''))
 }
 
-/** What a statement's header says: its IBAN, its account's name and its currency (from the title). */
+/**
+ * A run that can be a holder's name: letters, with spaces, dots, hyphens and apostrophes between
+ * them; no digit, no `@`, no comma. The furniture words of a statement's header never are.
+ */
+export function isNameLike(text: string): boolean {
+  const t = text.trim()
+  return (
+    /^\p{L}[\p{L}\s.'’-]*$/u.test(t) &&
+    !/\b(statement|generated|revolut|bank|uab|iban|bic|period|account|balance|summary)\b/i.test(t)
+  )
+}
+
+/** The furniture lines at the top of a Revolut page: its title, when it was made, the bank. */
+export function isHeaderFurniture(text: string): boolean {
+  return /statement|generated on|period:|revolut|\buab\b/i.test(text)
+}
+
+/**
+ * The holders' names on page 1 (MTKR-324): the "Account name" value when the header labels one
+ * (a joint account's lists every holder, joined by "&"), else the name line that opens the
+ * address block, each of its runs left of the IBAN's label one holder: the first line above that
+ * label with runs left of it, once the page's furniture is passed. A line there that is no name
+ * (digits, furniture words) gives none rather than a guess, and so does a header with no IBAN
+ * label: a wrong holder would keep a file's part from its own rules.
+ */
+function holdersOf(
+  lines: readonly TextRun[][],
+  accountName: string | null,
+  ibanLabel: TextRun | null,
+): string[] {
+  if (accountName !== null) {
+    const names = accountName.split(/\s*&\s*/).map((n) => n.trim())
+    return names.every(isNameLike) ? names : []
+  }
+  if (ibanLabel === null) return []
+  for (const line of lines) {
+    if (line[0]!.y <= ibanLabel.y + 0.3 * ibanLabel.size) break
+    const left = line.filter((r) => r.x < ibanLabel.x && r.text.trim() !== '')
+    if (left.length === 0 || isHeaderFurniture(join(left))) continue
+    return left.every((r) => isNameLike(r.text)) ? left.map((r) => r.text.trim()) : []
+  }
+  return []
+}
+
+/** What a statement's header says: its IBAN, its account's name, its holders and its currency (from the title). */
 export function readRevolutPdfHeader(runs: readonly TextRun[]): {
   iban: string | null
   account_name: string | null
+  holders: string[]
   currency: string | null
 } {
   let iban: string | null = null
   let account_name: string | null = null
   let currency: string | null = null
+  let ibanLabel: TextRun | null = null
+  const header: TextRun[][] = []
+  let summary = false
   for (const line of linesOf(runs.filter((r) => r.page === 1))) {
     if (HEADING.test(join(line))) break
+    // The holders' block is above the balance summary.
+    summary ||= /^balance summary$/i.test(line[0]!.text.trim())
+    if (!summary) header.push(line)
     // A label and its value may be one run or two.
     line.forEach((run, i) => {
       const text = run.text.trim()
@@ -385,9 +436,11 @@ export function readRevolutPdfHeader(runs: readonly TextRun[]): {
       if (ibanText && iban === null && isIban(ibanText)) iban = ibanText.replace(/\s+/g, '')
       const name = value('Account name')
       if (name && account_name === null) account_name = name
+      if (ibanLabel === null && !summary && (text === 'IBAN' || text.startsWith('IBAN ')))
+        ibanLabel = run
     })
   }
-  return { iban, account_name, currency }
+  return { iban, account_name, holders: holdersOf(header, account_name, ibanLabel), currency }
 }
 
 /** A `To:` or `From:` sub-line: `<name>, <city>[, <region or country>]`, or `<name>, <IBAN>`. */
@@ -653,6 +706,7 @@ export const revolutPdf: FormatReader = {
         currency,
         file_name: file.name,
         pockets,
+        ...(header.holders.length > 0 ? { holders: header.holders } : {}),
         // The balance after the first Current line that has one, as for the CSV:
         // a pending line, first in the file, has none.
         first_balance:

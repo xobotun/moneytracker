@@ -537,7 +537,7 @@ The user looks over the rules the import keeps (which account a file part is, fi
 Where: the Import page's start screen, the folded "Rules" section under "Imported so far" (phone and PC)
 
 - **STAGE-17.1** (screen) The Rules section lists each live rule in words: a file part's account, a part left out, a text's merchant and category, a card or IBAN as one of the user's accounts, the cash account per currency, the fee and tax categories, an external card's account. Each has Edit and Delete.
-  Example: "Revolut CSV · Current · EUR → Revolut EUR", ""REWE.de" on Revolut EUR → Rewe · Food › Groceries", "Card ****5678 → idbank AMD", "ATM withdrawals in EUR → Cash EUR", "Fees → Bank fees".
+  Example: "Revolut · Current · EUR → Revolut EUR", ""REWE.de" on Revolut EUR → Rewe · Food › Groceries", "Card ****5678 → idbank AMD", "ATM withdrawals in EUR → Cash EUR", "Fees → Bank fees".
   Source: decisions 4.2 (Pavel: "I suppose we should store and sync import-related mappings (from text+context to our own entities) separately."); design §6.2 ("editing and deleting them needs a small list on the Import page"); page plan Task P8. See also MATCH-18.1 and MATCH-18.3 for how a rule ranks.
 - **STAGE-17.2** (data) Editing a rule changes only its outcome, never what it matches; a part rule's changed answer saves the new rule and removes the old one; a text rule's other account cannot be cleared in the dialog once set.
   Example: editing ""REWE.de" on Revolut EUR → Rewe · Food › Groceries" can change Groceries to Household, but not the text "REWE.de".

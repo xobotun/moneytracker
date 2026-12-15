@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as vh } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { useImportStore } from '@/stores/importReview'
 import { button, choose, pageText, settle } from '@/components/tags/__tests__/dom'
 import PartQuestions from '../PartQuestions.vue'
@@ -194,11 +195,15 @@ describe('PartQuestions', () => {
     ]
     const w = await h.mount(PartQuestions, { props: { files } })
     const text = pageText()
-    expect(text).toContain('march-statement.csv (CSV) names this account')
-    expect(text).toContain('the first balance in march-statement.csv (CSV) continues')
+    expect(text).toContain('Revolut EUR (CSV) names this account')
+    expect(text).toContain('the first balance in Revolut EUR (CSV) continues')
     expect(text).not.toMatch(/the file (names|continues)|the file's first/)
     const titles = w.findAll('[data-answer] span[title]').map((e) => e.attributes('title'))
-    expect(titles).toContain('Taken because march-statement.csv (CSV) names this account.')
+    expect(titles).toContain('Taken because Revolut EUR (CSV) names this account.')
+    // The heading names the file by its short name, the full one on hover.
+    const heading = w.find('h3 span')
+    expect(heading.text()).toBe('Revolut EUR (CSV)')
+    expect(heading.attributes('title')).toBe('march-statement.csv')
   })
 
   it('"Review" refuses while a part has no account, naming it', async () => {
@@ -227,6 +232,33 @@ describe('PartQuestions', () => {
     expect(h.store.phase).toBe('review')
   })
 
+  it('STMT-03.14 "Review" answers every part of every file in one step: the review is built once', async () => {
+    await h.drop(csv(kiosk(), pocketLine('Rainy day')), 'one.csv')
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'two.csv')
+    const w = await mountQuestions()
+    const pickers = selects()
+    expect(pickers).toHaveLength(3)
+    await choose(pickers[0]!.id, 'Revolut EUR')
+    await choose(pickers[2]!.id, 'Joint EUR')
+    // Each build of the review reads the staged lines once.
+    const reads = vi.spyOn(held.staging!, 'lines')
+    await buttonLabel(w, 'Review 3 lines').trigger('click')
+    await settle()
+    expect(w.emitted('done')).toHaveLength(1)
+    expect(reads).toHaveBeenCalledTimes(1)
+    const [one, two] = h.store.files
+    expect(one!.parts.find((p) => p.key === CURRENT_PART)!.answer).toEqual({
+      account_id: h.ids.revolut,
+    })
+    expect(one!.parts.find((p) => p.key === RAINY_PART)!.answer).toEqual({
+      account_id: h.ids.rainy,
+    })
+    expect(two!.parts.find((p) => p.key === CURRENT_PART)!.answer).toEqual({
+      account_id: h.ids.joint,
+    })
+    expect(h.store.phase).toBe('review')
+  })
+
   it('Cancel removes the files still unanswered', async () => {
     await h.drop(csv(pocketLine('Savings pot')), 'one.csv')
     const answered = await h.drop(
@@ -238,7 +270,7 @@ describe('PartQuestions', () => {
     await buttonLabel(w, 'Cancel').trigger('click')
     await settle()
     // Asks first: the kept copy may be the only one.
-    expect(pageText()).toContain('Remove one.csv from this device?')
+    expect(pageText()).toContain('Remove Revolut EUR (CSV), 6 Nov 2026 from this device?')
     expect(w.emitted('cancel')).toBeUndefined()
     expect(h.store.files).toHaveLength(2)
     button('Remove').click()

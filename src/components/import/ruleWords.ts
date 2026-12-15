@@ -26,13 +26,15 @@ export function namingFrom(
 }
 
 const SOURCES: Record<string, string> = {
+  // A part rule kept for Revolut's CSV and account PDF together (`ruleKeyOf`, MTKR-324).
+  revolut: 'Revolut',
   'revolut-csv': 'Revolut CSV',
   'revolut-pdf': 'Revolut PDF',
   'revolut-savings-pdf': 'Revolut savings PDF',
 }
 export const sourceName = (source: string): string => SOURCES[source] ?? source
 
-/** `Revolut CSV · Current · EUR` or, with a pocket, `Revolut CSV · Savings · "Rainy day"`. */
+/** `Revolut · Current · EUR` (a rule for the CSV and the PDF), `Revolut CSV · Current · EUR` (one kept for the CSV before), or, with a pocket, `Revolut · Savings · "Rainy day"`. */
 function partWords(part: string): string {
   const [source = '', product = '', currency = '', pocket = ''] = part.split('|')
   const last = pocket !== '' ? `"${pocket}"` : currency
