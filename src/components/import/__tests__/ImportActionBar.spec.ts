@@ -559,3 +559,32 @@ describe('ImportActionBar', () => {
     )
   })
 })
+
+describe('ImportActionBar: ticked lines that lack a category (MTKR-291)', () => {
+  it('STAGE-08.19 Import selected waits, saying what they lack, while every ticked line lacks something', async () => {
+    const m = await h.month()
+    h.tick()
+    await h.store.setTicked(
+      h.store.review!.lines.map((l) => l.ref),
+      false,
+    )
+    h.tick()
+    await h.store.setTicked([m.refs.nahkauf], true)
+    await h.mount(Page)
+    const importSelected = () => buttonNamed('Import selected', bar())
+    expect(bar().querySelector('[data-selected-count]')!.textContent).toBe('1 selected')
+    expect(importSelected().disabled).toBe(true)
+    expect(importSelected().closest('[title]')!.getAttribute('title')).toBe(
+      'The ticked line still lacks a category',
+    )
+    expect(bar().querySelector('[data-blocked]')!.textContent).toContain(
+      'The ticked line still lacks a category',
+    )
+    // With a line that lacks nothing ticked too, Import goes ahead: that line goes in.
+    h.tick()
+    await h.store.setTicked([m.refs.lidl], true)
+    await settle()
+    expect(importSelected().disabled).toBe(false)
+    expect(bar().querySelector('[data-blocked]')).toBeNull()
+  })
+})

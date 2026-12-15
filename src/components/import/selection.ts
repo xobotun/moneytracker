@@ -296,6 +296,21 @@ export function confirmText(counts: AllAsIsCounts, left: readonly ReviewLine[]):
   return `${ask} ${waits}; ${lacking} until it is given.`
 }
 
+/**
+ * What Import selected says while each of the ticked lines `ticked` lacks something (STAGE-08.19):
+ * none of them can go in until it is given, "The ticked lines still lack a category or an account".
+ * Null when none is ticked, or a ticked line lacks nothing.
+ */
+export function tickedLackWords(ticked: readonly ReviewLine[]): string | null {
+  if (ticked.length === 0 || ticked.some((l) => l.missing.length === 0)) return null
+  const kinds: string[] = []
+  for (const l of ticked)
+    for (const m of l.missing) if (!kinds.includes(LACKS[m])) kinds.push(LACKS[m])
+  return ticked.length === 1
+    ? `The ticked line still lacks ${either(kinds)}`
+    : `The ticked lines still lack ${either(kinds)}`
+}
+
 /** What each first-time question answers: the `missing` it fills. */
 const ANSWERS: Record<PromptKey['kind'], Missing> = {
   cash: 'cash_account',
