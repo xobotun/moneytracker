@@ -2263,7 +2263,7 @@ describe('TransactionDialog on the PC', () => {
     expect(spreadNote()).toBeNull()
   })
 
-  it('PILE-08.9 a change of note or category of a spread purchase gives no note', async () => {
+  it('PILE-08.9 with the budgets not read, a change of note or category of a spread purchase gives no note', async () => {
     await spreadPurchase()
     await typeInto('transaction-note', 'a sofa')
     expect(spreadNote()).toBeNull()
@@ -2287,6 +2287,14 @@ describe('TransactionDialog on the PC', () => {
     })
     await open({ mode: 'edit', id: saved.id })
     await typeInto('transaction-amount', '120')
+    await focus('transaction-note')
+    expect(spreadNote()).toBeNull()
+  })
+
+  it('PILE-08.11 while the budgets are not read, a changed day of a spread purchase gives no note (only the amount is known)', async () => {
+    await spreadPurchase()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-12-03')
     await focus('transaction-note')
     expect(spreadNote()).toBeNull()
   })

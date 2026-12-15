@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
@@ -78,6 +79,26 @@ describe('SpreadDialog', () => {
     expect(document.querySelector('.p-dialog-title')!.textContent).toBe('Redo the spread')
     // The room the old spread made (300) is not the budget's own: this period's share is the limit.
     expect([0, 1, 2].map((i) => input(`spread-${i}`).value)).toEqual(['200.00', '200.00', '200.00'])
+  })
+
+  it("PILE-08.11 a purchase moved into another period: the redo's offer counts only the old moves that touch the shown period", async () => {
+    // Counting all of them (300) as borrowed here gave [0, 166.66, 166.66, 166.68].
+    // 500 on 10 Oct, spread 200 + 150 + 150: its two moves borrow from Nov and Dec into Oct.
+    const t = await h.expense(500, category, '2026-10-10', { description__user: 'sofa' })
+    await vi.waitFor(() => expect(h.store.transactions.some((x) => x.id === t.id)).toBe(true))
+    await h.store.spread(furniture, t, [200, 150, 150])
+    // Moved to 3 Nov: the shown period (Nov) now holds it, and one old move took 150 out of Nov.
+    await useTransactionsStore().update(t.id, {
+      transaction_at: localMoment('2026-11-03T09:00:00.000+01:00', 'Europe/Berlin'),
+    })
+    await vi.waitFor(() => expect(rowOf(t.id).converted).toBe(500))
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    expect(document.querySelector('.p-dialog-title')!.textContent).toBe('Redo the spread')
+    expect(
+      [...document.querySelectorAll<HTMLInputElement>('input[id^=spread-]')].map((i) => i.value),
+    ).toEqual(['200.00', '150.00', '150.00'])
   })
 
   it('PILE-08.9 saving a redo replaces the old moves with the new ones', async () => {
