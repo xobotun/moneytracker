@@ -23,6 +23,8 @@ import {
   loadProviderConfig,
   saveProviderConfig,
   loadSyncError,
+  SYNC_ERROR_STORAGE_KEY,
+  type SyncErrorKind,
   saveSyncError,
   clearSyncError,
   githubBranch,
@@ -31,6 +33,7 @@ import {
 } from '@/sync/localState'
 import { seedHomeZone } from '@/sync/seedSettings'
 import { githubBranchProblem } from '@/sync/githubBranchName'
+import { GitHubEmptyRepositoryError } from '@/sync/GitHubTransport'
 import { runSync } from '@/sync/syncOrchestrator'
 import { announceMerge, listenForMerges } from '@/syncRefresh'
 import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
@@ -174,7 +177,16 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       lastSyncError.value = loadSyncError()
       if (!syncing.value) lastSyncOutcome.value = null
     })
-    onScopeDispose(stop)
+    // A sync that merged nothing (an empty repository, a failure, a no-op) announces nothing, but
+    // writes or clears the stored error: the browser tells every other tab of that write.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SYNC_ERROR_STORAGE_KEY || e.key === null) lastSyncError.value = loadSyncError()
+    }
+    window.addEventListener('storage', onStorage)
+    onScopeDispose(() => {
+      stop()
+      window.removeEventListener('storage', onStorage)
+    })
   }
 
   function saveDeviceNameNow(): void {
@@ -239,8 +251,17 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     deps.onProviderConfigSaved?.(loadProviderConfig())
   }
 
-  function recordSyncError(message: string): void {
+  function recordSyncError(
+    message: string,
+    kind?: SyncErrorKind,
+    target?: { repo: string; branch: string },
+  ): void {
     const err: SyncError = { atUtc: new Date().toISOString(), message }
+    if (kind && target) {
+      err.kind = kind
+      err.repo = target.repo
+      err.branch = target.branch
+    }
     lastSyncError.value = err
     try {
       saveSyncError(err)
@@ -319,6 +340,10 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
 
   /** One sync of `db` through `backend`, with its outcome or error recorded for display. */
   async function syncWith(db: Database, backend: SyncBackend): Promise<void> {
+    // The repository and branch this sync runs against: the stored ones, taken now, since the
+    // fields stay editable while it runs.
+    const github = loadProviderConfig().github
+    const target = { repo: github.repo.trim(), branch: githubBranch(github.branch) }
     // Set when a merge is in the database, cleared once afterSync has run.
     let merged = false
     const readAgain = async () => {
@@ -405,7 +430,11 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       await readAgain()
       await recomputeLocalHash()
     } catch (e) {
-      recordSyncError(e instanceof Error ? e.message : String(e))
+      recordSyncError(
+        e instanceof Error ? e.message : String(e),
+        e instanceof GitHubEmptyRepositoryError ? 'github-empty-repository' : undefined,
+        target,
+      )
     } finally {
       // A sync that stopped after its merge (the upload failed, or an upload
       // by a newer app came in between) has still changed the database.
