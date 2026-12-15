@@ -11,7 +11,7 @@ Moneytracker is a PWA (progressive web app): the same site, installed so it open
 
 - **PC (Chrome or Edge):** click the install icon at the right end of the address bar, or open the browser menu and choose "Install Moneytracker" (Chrome: under "Cast, save and share"; Edge: under "Apps").
 - **Android (Chrome):** open the ⋮ menu and choose "Install app" (or "Add to Home screen").
-- **iPhone and iPad (Safari):** tap Share, then "Add to Home Screen". Other iOS browsers do not offer it.
+- **iPhone and iPad (Safari):** tap Share, then "Add to Home Screen".
 
 The installed app is named "Moneytracker".
 
