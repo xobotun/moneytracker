@@ -23,6 +23,7 @@ import {
   loadProviderConfig,
   saveProviderConfig,
   loadSyncError,
+  type SyncErrorKind,
   saveSyncError,
   clearSyncError,
   githubBranch,
@@ -31,6 +32,7 @@ import {
 } from '@/sync/localState'
 import { seedHomeZone } from '@/sync/seedSettings'
 import { githubBranchProblem } from '@/sync/githubBranchName'
+import { GitHubEmptyRepositoryError } from '@/sync/GitHubTransport'
 import { runSync } from '@/sync/syncOrchestrator'
 import { announceMerge, listenForMerges } from '@/syncRefresh'
 import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
@@ -239,8 +241,15 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     deps.onProviderConfigSaved?.(loadProviderConfig())
   }
 
-  function recordSyncError(message: string): void {
+  function recordSyncError(message: string, kind?: SyncErrorKind): void {
     const err: SyncError = { atUtc: new Date().toISOString(), message }
+    if (kind) {
+      // The repository and branch the sync ran against: the stored ones, never half-typed text.
+      const github = loadProviderConfig().github
+      err.kind = kind
+      err.repo = github.repo.trim()
+      err.branch = githubBranch(github.branch)
+    }
     lastSyncError.value = err
     try {
       saveSyncError(err)
@@ -405,7 +414,10 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       await readAgain()
       await recomputeLocalHash()
     } catch (e) {
-      recordSyncError(e instanceof Error ? e.message : String(e))
+      recordSyncError(
+        e instanceof Error ? e.message : String(e),
+        e instanceof GitHubEmptyRepositoryError ? 'github-empty-repository' : undefined,
+      )
     } finally {
       // A sync that stopped after its merge (the upload failed, or an upload
       // by a newer app came in between) has still changed the database.

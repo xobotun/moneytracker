@@ -27,6 +27,7 @@ import { GitHubTransport } from '@/sync/GitHubTransport'
 import { githubReadmeUrl, githubTokenUrl, parseGitHubRepo } from '@/sync/githubTokenUrl'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
+import { githubBranch } from '@/sync/localState'
 
 // Dev builds only: a production bundle carries neither the component nor the generator.
 const DemoDataSetting = import.meta.env.DEV
@@ -194,6 +195,17 @@ const gitHubReadmeUrl = computed(() =>
       : sync.providerConfig.value.github.branch,
   ),
 )
+// The faint line and "Create a README" show only while the last sync found the repository empty,
+// for the repository and branch the fields hold now (SYNC-01.19, MTKR-320).
+const showReadmeHelp = computed(() => {
+  const err = sync.lastSyncError.value
+  if (err?.kind !== 'github-empty-repository') return false
+  const github = sync.providerConfig.value.github
+  const branch = sync.githubBranchError.value
+    ? sync.githubBranchInUse.value
+    : githubBranch(github.branch)
+  return err.repo === github.repo.trim() && err.branch === branch
+})
 const gitHubRepoToPick = computed(
   () => parseGitHubRepo(sync.providerConfig.value.github.repo)?.repo ?? null,
 )
@@ -845,7 +857,10 @@ async function onValidateS3(): Promise<void> {
           <!-- A sync cannot write into a repository with no commit (MTKR-284). The disabled
                button's label leaves out "repository": Playwright's getByLabel('Repository')
                matches any aria-label holding the word. -->
-          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <div
+            v-if="showReadmeHelp"
+            class="flex flex-col md:flex-row md:items-center md:justify-between gap-1"
+          >
             <p class="text-sm text-gray-500 dark:text-gray-400">
               The repository needs at least one commit: create it on GitHub with "Add a README file"
               ticked.

@@ -14,6 +14,8 @@ import { useLayoutStore } from '@/stores/layout'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import {
   loadProviderConfig,
+  loadSyncError,
+  saveProviderConfig,
   saveLastKnownRemoteState,
   saveSyncError,
   setDeviceName,
@@ -243,7 +245,20 @@ describe('SettingsView', () => {
   const FIRST_COMMIT_HINT =
     'The repository needs at least one commit: create it on GitHub with "Add a README file" ticked.'
 
-  it('SYNC-01.16 the GitHub block always says, in faint text, that the repository needs at least one commit', async () => {
+  /** The failure Sync now leaves on an empty repository, stored as the sync stores it. */
+  function storeEmptyRepoFailure(repo: string, branch = 'main') {
+    saveSyncError({
+      atUtc: '2026-12-15T10:00:00.000Z',
+      message: 'The GitHub repository is empty.',
+      kind: 'github-empty-repository',
+      repo,
+      branch,
+    })
+  }
+
+  it('SYNC-01.16 once a sync found the repository empty, the GitHub block says, in faint text, that it needs at least one commit', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), github: { repo: '', branch: 'main', token: '' } })
+    storeEmptyRepoFailure('')
     wrapper = mountSettings()
     const hint = () => wrapper!.findAll('p').filter((p) => p.text() === FIRST_COMMIT_HINT)
     expect(hint()).toHaveLength(1)
@@ -252,7 +267,6 @@ describe('SettingsView', () => {
       expect.arrayContaining(['text-sm', 'text-gray-500', 'dark:text-gray-400']),
     )
     expect(blockOf(wrapper, '#sb-bucket').textContent).not.toContain('commit')
-    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
     expect(hint()).toHaveLength(1)
   })
 
@@ -260,6 +274,11 @@ describe('SettingsView', () => {
     w.findAll('a, button').find((b) => b.text().includes('Create a README'))
 
   it('SYNC-01.16 keeps "Create a README" disabled, with its reason, until the repository reads owner/repo', async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      github: { repo: 'not a repo', branch: 'main', token: '' },
+    })
+    storeEmptyRepoFailure('not a repo')
     wrapper = mountSettings()
     const button = readmeButton(wrapper)!
     expect(button.element.tagName).toBe('BUTTON')
@@ -267,13 +286,15 @@ describe('SettingsView', () => {
     const reason = wrapper.find(`#${button.attributes('aria-describedby')}`)
     expect(reason.text()).toBe('Enter the repository first')
     expect(wrapper.find('a[href*="/new/"]').exists()).toBe(false)
-    await wrapper.find('#gh-repo').setValue('not a repo')
-    expect(readmeButton(wrapper)!.attributes('disabled')).toBeDefined()
   })
 
   it("SYNC-01.16 opens GitHub's new-file page for a README in a new tab once the repository reads owner/repo", async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      github: { repo: 'acme-co/budget-data', branch: 'main', token: '' },
+    })
+    storeEmptyRepoFailure('acme-co/budget-data')
     wrapper = mountSettings()
-    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
     const link = readmeButton(wrapper)!
     expect(link.element.tagName).toBe('A')
     const url = new URL(link.attributes('href')!)
@@ -288,10 +309,6 @@ describe('SettingsView', () => {
     // The label shows from md: up; below it the icon alone.
     expect(link.find('.hidden.md\\:inline').text()).toBe('Create a README')
 
-    await wrapper.find('#gh-branch').setValue('data')
-    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
-      '/acme-co/budget-data/new/data',
-    )
   })
 
   it('SYNC-01.18 a Branch git would refuse shows its reason under the field, with no sync started, and the field keeps the typed text', async () => {
@@ -317,11 +334,13 @@ describe('SettingsView', () => {
   })
 
   it('SYNC-01.18 "Create a README" keeps opening the stored branch while the Branch field holds a refused name', async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      github: { repo: 'acme-co/budget-data', branch: 'money', token: '' },
+    })
+    storeEmptyRepoFailure('acme-co/budget-data', 'money')
     wrapper = mountSettings()
-    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
     const branch = wrapper.find<HTMLInputElement>('#gh-branch')
-    await branch.setValue('money')
-    await branch.trigger('blur')
 
     await branch.setValue('my data')
     await branch.trigger('blur')
@@ -332,8 +351,12 @@ describe('SettingsView', () => {
   })
 
   it('SYNC-01.17 a Branch left empty shows main again once it loses focus, as the README link and the stored setting do', async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      github: { repo: 'acme-co/budget-data', branch: 'main', token: '' },
+    })
+    storeEmptyRepoFailure('acme-co/budget-data')
     wrapper = mountSettings()
-    await wrapper.find('#gh-repo').setValue('acme-co/budget-data')
     const branch = wrapper.find<HTMLInputElement>('#gh-branch')
 
     await branch.setValue('  ')
@@ -350,9 +373,6 @@ describe('SettingsView', () => {
 
     expect(branch.element.value).toBe('money')
     expect(loadProviderConfig().github.branch).toBe('money')
-    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe(
-      '/acme-co/budget-data/new/money',
-    )
   })
 
   const REFUSED = 'Could not save: this browser does not let the app store settings.'
@@ -591,6 +611,46 @@ describe('SettingsView', () => {
     }
   })
 
+  it("SYNC-01.19 another tab's sync that found the repository empty shows \"Create a README\" here", async () => {
+    const channels: { onmessage: ((e: MessageEvent) => void) | null }[] = []
+    class Loop {
+      onmessage: ((e: MessageEvent) => void) | null = null
+      constructor() {
+        channels.push(this)
+      }
+      addEventListener(_t: string, fn: (e: MessageEvent) => void) {
+        this.onmessage = fn
+      }
+      removeEventListener() {
+        this.onmessage = null
+      }
+      postMessage(data: unknown) {
+        for (const c of channels) if (c !== this) c.onmessage?.({ data } as MessageEvent)
+      }
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', Loop)
+    try {
+      saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: { repo: 'me/data', branch: 'main', token: 't' } })
+      wrapper = mountSettings()
+      await flushPromises()
+      expect(readmeButton(wrapper)).toBeUndefined()
+
+      storeEmptyRepoFailure('me/data')
+      new Loop().postMessage({ merged: true })
+      await flushPromises()
+
+      expect(readmeButton(wrapper)).toBeDefined()
+    } finally {
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        matches: false,
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+    }
+  })
+
   it('SYNC-02.4 the name field says each device needs its own name', () => {
     wrapper = mountSettings()
     const help = wrapper.find('#device-name').element.parentElement!.parentElement!.textContent
@@ -650,6 +710,118 @@ describe('SettingsView', () => {
     )
     expect(wrapper.text()).not.toContain('409')
     expect(remote.requests.filter((r) => !r.startsWith('GET '))).toEqual([])
+  })
+
+  const GITHUB_FORM = { repo: 'me/data', branch: 'main', token: 't' }
+  const fakeGitHub = (remote: FakeGitHubRemote) =>
+    new GitHubCsvBackend(remote.transport({ ...GITHUB_FORM, path: '' }))
+
+  it('SYNC-01.19 a new user sees no "Create a README" before any sync has failed', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    wrapper = mountSettings()
+    expect(readmeButton(wrapper)).toBeUndefined()
+    expect(wrapper.text()).not.toContain(FIRST_COMMIT_HINT)
+  })
+
+  it('SYNC-01.19 Sync now to an empty repository shows the line and "Create a README", stores the failure with its repository and branch, and a changed Repository or Branch hides them', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    githubBackend = fakeGitHub(new FakeGitHubRemote({ empty: true }))
+    wrapper = mountSettings()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toContain(FIRST_COMMIT_HINT)
+    expect(new URL(readmeButton(wrapper)!.attributes('href')!).pathname).toBe('/me/data/new/main')
+    expect(loadSyncError()).toMatchObject({
+      kind: 'github-empty-repository',
+      repo: 'me/data',
+      branch: 'main',
+    })
+
+    await wrapper.find('#gh-branch').setValue('data')
+    expect(readmeButton(wrapper)).toBeUndefined()
+    await wrapper.find('#gh-branch').setValue('main')
+    expect(readmeButton(wrapper)).toBeDefined()
+    await wrapper.find('#gh-repo').setValue('me/other')
+    expect(readmeButton(wrapper)).toBeUndefined()
+    expect(wrapper.text()).not.toContain(FIRST_COMMIT_HINT)
+  })
+
+  it('SYNC-01.19 a successful sync hides "Create a README" again', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    storeEmptyRepoFailure('me/data')
+    githubBackend = fakeGitHub(new FakeGitHubRemote())
+    wrapper = mountSettings()
+    expect(readmeButton(wrapper)).toBeDefined()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).not.toContain('Sync failed')
+    expect(readmeButton(wrapper)).toBeUndefined()
+    expect(loadSyncError()).toBeNull()
+  })
+
+  it('SYNC-01.19 a sync that fails for another reason shows no "Create a README"', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    const remote = new FakeGitHubRemote({ empty: true })
+    remote.injectForeignCommit([{ path: 'data/tags-0001.csv', content: 'id,kind,name\n' }])
+    githubBackend = fakeGitHub(remote)
+    wrapper = mountSettings()
+
+    await syncOnce(wrapper)
+
+    expect(wrapper.text()).toContain('no metadata.json')
+    expect(readmeButton(wrapper)).toBeUndefined()
+    expect(loadSyncError()?.kind).toBeUndefined()
+  })
+
+  it('SYNC-01.19 a later failure of another kind replaces the empty-repository one and hides the button', async () => {
+    vi.spyOn(useCurrencyFormatsStore(), 'load').mockResolvedValue()
+    vi.spyOn(useBudgetsStore(), 'loadIfAny').mockResolvedValue()
+    saveProviderConfig({ ...loadProviderConfig(), active: 'github', github: GITHUB_FORM })
+    storeEmptyRepoFailure('me/data')
+    const remote = new FakeGitHubRemote({ empty: true })
+    remote.injectForeignCommit([{ path: 'data/tags-0001.csv', content: 'id,kind,name\n' }])
+    githubBackend = fakeGitHub(remote)
+    wrapper = mountSettings()
+    expect(readmeButton(wrapper)).toBeDefined()
+
+    await syncOnce(wrapper)
+
+    expect(readmeButton(wrapper)).toBeUndefined()
+  })
+
+  it('SYNC-01.19 a stored failure that is malformed, of an unknown kind or without its repository shows no "Create a README"', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), github: GITHUB_FORM })
+    const key = 'moneytracker.sync.lastSyncError'
+    const base = { atUtc: '2026-12-15T10:00:00.000Z', message: 'x' }
+    const stored = [
+      '{not json',
+      '"github-empty-repository"',
+      JSON.stringify({ ...base, kind: 'github-empty-repository' }),
+      JSON.stringify({ ...base, kind: 'github-empty-repository', repo: 7, branch: 'main' }),
+      JSON.stringify({ ...base, kind: 'something-new', repo: 'me/data', branch: 'main' }),
+    ]
+    for (const raw of stored) {
+      localStorage.setItem(key, raw)
+      const w = mountSettings()
+      expect(readmeButton(w), raw).toBeUndefined()
+      w.unmount()
+    }
+  })
+
+  it('SYNC-01.19 Settings renders with no "Create a README" when reading localStorage throws', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    wrapper = mountSettings()
+    expect(readmeButton(wrapper)).toBeUndefined()
   })
 
   it('SYNC-03.10 Sync now to a GitHub repository with data files but no metadata.json names the missing file and the way out, and writes nothing', async () => {
