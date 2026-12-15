@@ -909,8 +909,9 @@ const KEPT_NONE = 'none-kept' as ShortId
  * `ImportDialogLine.noRate`): the parts Pavel has not typed there (`typed`, by key) take what the
  * typed ones leave of the total. The fee part and the one other part, both not typed, share it as
  * the fee's share says, so the fee keeps its paying side (MATCH-07.10), the fee part keeping 0 on
- * the side money arrives at; one part not typed takes it all. A typed amount, a typed 0 included,
- * never changes. Else `d` as it is: more than one other part, or typed parts over the total.
+ * the side money arrives at; one part not typed takes it all, unless it is that fee part. A typed
+ * amount, a typed 0 included, never changes. Else `d` as it is, a gap to show: more than one other
+ * part, typed parts over the total, or only the fee part left where money arrives.
  */
 function withFarTotal(
   d: TransactionDraft,
@@ -933,8 +934,11 @@ function withFarTotal(
   if (rest.length > 1) return d
   const filled = new Map<DraftPart, MoneyAmount>()
   const { share } = far
-  if (rest.length === 0) filled.set(fee!, left)
-  else if (fee === undefined || share === null) {
+  if (rest.length === 0) {
+    // Money going out: the fee part keeps 0 where money arrives; what is left is a gap to show.
+    if (share === null) return d
+    filled.set(fee!, left)
+  } else if (fee === undefined || share === null) {
     if (fee !== undefined) filled.set(fee, moneyAmount(0, left.scale, left.currency))
     filled.set(rest[0]!, left)
   } else {

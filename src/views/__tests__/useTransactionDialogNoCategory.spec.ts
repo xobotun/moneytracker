@@ -372,6 +372,36 @@ describe('the fee part of a transfer in the dialog (MTKR-291)', () => {
     ])
   })
 
+  it('MATCH-07.10 money out with no rate, the moved part typed below what arrived: the fee part keeps 0 on the receiving side, and the parts must add up', async () => {
+    await namesIdbank('To Own Idbank')
+    const [ref] = await dropAnswered(
+      row({
+        Type: 'Transfer',
+        Description: 'To Own Idbank',
+        'Started Date': at(5),
+        'Completed Date': at(5),
+        Amount: '-200.00',
+        Fee: '0.50',
+      }),
+    )
+    await openLine(ref!)
+    dialog.change((d) => typeAmount(d, 'to', amdOf(7900000)))
+    expect(
+      dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.from, p.amount.to]),
+    ).toEqual([
+      [null, eur(20000), amdOf(7900000)],
+      [h.ids.fees, eur(50), amdOf(0)],
+    ])
+    // The moved part's arrival typed as 78,000.00 ֏: the fee part takes none of the rest.
+    dialog.change((d) => typePartAmount(d, NO_CATEGORY_KEY, 'to', amdOf(7800000)))
+    expect(dialog.draft.value!.parts.map((p) => [p.categoryId, p.amount.to])).toEqual([
+      [null, amdOf(7800000)],
+      [h.ids.fees, amdOf(0)],
+    ])
+    expect(dialog.resolved.value!.blocked).toMatchObject({ field: 'parts', side: 'to' })
+    await expect(dialog.keep()).rejects.toThrow(/Parts must add up/)
+  })
+
   it('STAGE-08.17 MATCH-07.10 the answered fee part removed from a withdrawal stays removed: the fee goes in inside the moved part, as kept', async () => {
     const [ref] = await dropAnswered(atm(6, '-100.00', '2.00'))
     await openLine(ref!)
