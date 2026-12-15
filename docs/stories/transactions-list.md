@@ -55,10 +55,9 @@ Where: the Transactions page, full rows (phone and PC)
 - **TXLIST-02.4** (screen) The time shown is the time of day at the place, in the device's time format. On the phone it starts line 2; on the PC it has its own column left of the badge. When the place's zone differs from the device's, hover or focus names the zone.
   Example: a coffee at 17:10 Tbilisi time viewed on a Berlin device shows 17:10 and, on hover, the zone Asia/Tbilisi; on the phone the line reads "17:10 · flat white · Kaspi KZT". Which zone and day a moment has is TZ's.
   Source: transactions-list-design §4 (Time, "my call"), §14 (CP 4); the CP 4 placement overrides design §4 "Time under the icon".
-- **TXLIST-02.5** (screen) [known defect] Line 3 shows the categories as chips (a split shows the category of its largest part that has one, plus "+N" for the other parts that have one; a part with no category, which only a transfer has, shows no chip), then the journey, then the plain tags, as tag chips; a nested tag leads with its leaf: the parent path lighter on the PC, the leaf alone on the phone, the full path on hover and for screen readers.
+- **TXLIST-02.5** (screen) Line 3 shows the categories as chips (a split shows the category of its largest part that has one, plus "+N" for the other parts that have one; a part with no category, which only a transfer has, shows no chip), then the journey, then the plain tags, as tag chips; a nested tag leads with its leaf: the parent path lighter on the PC, the leaf alone on the phone, the full path on hover and for screen readers.
   Example: a split Groceries 18.00 €, Household 4.00 €, Pharmacy 2.00 € shows "Groceries +2"; the nested category Food › Groceries reads "Groceries" on the phone and "Food › Groceries" with the parent lighter on the PC. An ATM withdrawal of no category 100.00 € and Bank fees 2.00 € shows "Bank fees"; a transfer with no category shows no category chip.
   Source: transactions-list-design §4 (Line 3), §14 (CP 4: "Category chips lead with the leaf"); MTKR-291 (a part with no category, category-optional-design §9).
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 - **TXLIST-02.6** (screen) The automatic note an import wrote (`description__auto`) is not shown in a row; the search finds the bank's own text in it (TXLIST-10.1).
   Example: a row an import created with an automatic summary shows only its own description on line 2; searching a word of the bank's text in the summary finds the row.
   Source: import-design §6.4 (`description__auto` is written "for the dialog's Auto note and for search"); import-engine-plan Task 18 (`descriptions()` returns the summary's `text`, "so search finds the bank's text"; spec "search finds the bank's text of an imported row"); transactions-list-design §4 (Line 2: "neither shown nor searched in this slice"). Overrides the "not searched" half of transactions-list-design §4 (a first-slice call, written before the import).
@@ -508,7 +507,6 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 
 ## Gaps and conflicts
 
-- TXLIST-02.5 [known defect] A split's chip skips a part with no category: MTKR-291, not built yet (T1).
 - TXLIST-13.10 [known defect] A correction's category in its row, the category filter and the search: MTKR-291, not built yet (T3).
 
 ## Boundary notes

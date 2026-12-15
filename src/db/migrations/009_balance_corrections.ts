@@ -9,6 +9,9 @@ import type { Migration } from './index'
 //
 // The amount is in the account's currency (repository-checked); a correction in
 // another currency is left out of the balance, like a leg in another currency.
+// A correction may carry a category, a label only: nothing counts it
+// (MTKR-291, category-optional design §6; edited in place before any real data).
+// The repository checks it is a live category when set; one deleted since stays.
 // The index serves the balance rebuild's search for an account's last
 // correction, in the statement's order: the day at the place, the instant, the
 // id (src/db/balances.ts). Synced, after `accounts` (SYNC_TABLES).
@@ -24,6 +27,7 @@ export const migration: Migration = {
       corrected_at_local  TEXT NOT NULL,                                       -- civil moment: offset-bearing ISO 8601
       corrected_at_zone   TEXT NOT NULL,                                       -- civil moment: IANA zone name
       note                TEXT,                                                -- the user's note; NULL = none
+      category_id         TEXT REFERENCES tags(id) ON DELETE RESTRICT,         -- short id of a category; NULL = none (a label only)
       created_at_utc      TEXT NOT NULL,                                       -- ISO 8601 UTC instant
       updated_at_utc      TEXT NOT NULL,                                       -- ISO 8601 UTC instant
       deleted_at_utc      TEXT                                                 -- ISO 8601 UTC instant; NULL = live

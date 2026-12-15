@@ -63,8 +63,11 @@ export async function record(device: Device, input: MoveInput): Promise<UUID> {
   return created.id
 }
 
-/** The live transaction's category parts as [category, value from, scale from]. */
-export async function partsOf(device: Device, id: UUID): Promise<[string, number, number][]> {
+/** The live transaction's category parts as [category (null: none), value from, scale from]. */
+export async function partsOf(
+  device: Device,
+  id: UUID,
+): Promise<[string | null, number, number][]> {
   const t = await device.transactions.findById(id)
   return t!.categories.map((p) => [p.category_id, p.amount__from.value, p.amount__from.scale])
 }
@@ -143,8 +146,8 @@ async function tagReferences(device: Device): Promise<[string, string][]> {
       if (id !== null) refs.push([`transaction ${t.id}`, id])
     }
     for (const id of JSON.parse(t.tags) as string[]) refs.push([`transaction ${t.id}`, id])
-    for (const p of JSON.parse(t.categories) as { category_id: string }[]) {
-      refs.push([`transaction ${t.id}`, p.category_id])
+    for (const p of JSON.parse(t.categories) as { category_id: string | null }[]) {
+      if (p.category_id !== null) refs.push([`transaction ${t.id}`, p.category_id])
     }
   }
   const accounts = await device.db.exec<{ id: string; tags: string }>(
@@ -165,7 +168,8 @@ async function tagReferences(device: Device): Promise<[string, string][]> {
 /**
  * The rules of a live transaction's category parts (decisions §2.2, §2.4):
  * at least one, each category once and a category tag, each side adding up
- * exactly to the transaction's amount.
+ * exactly to the transaction's amount. A part with no category only on a
+ * transfer, once at most (MTKR-291).
  */
 export async function expectTransactionInvariants(device: Device): Promise<void> {
   const kinds = new Map(
@@ -179,8 +183,11 @@ export async function expectTransactionInvariants(device: Device): Promise<void>
     const ids = t.categories.map((p) => p.category_id)
     if (ids.length === 0) problems.push(`${t.id} has no category part`)
     if (new Set(ids).size !== ids.length) problems.push(`${t.id} has a category twice`)
+    const transfer = t.account_id__from !== null && t.account_id__to !== null
     for (const id of ids) {
-      if (kinds.get(id) !== 'category') problems.push(`${t.id}: ${id} is not a category`)
+      if (id === null) {
+        if (!transfer) problems.push(`${t.id} is no transfer and has a part with no category`)
+      } else if (kinds.get(id) !== 'category') problems.push(`${t.id}: ${id} is not a category`)
     }
     for (const side of ['from', 'to'] as const) {
       const total = side === 'from' ? t.amount__from : t.amount__to

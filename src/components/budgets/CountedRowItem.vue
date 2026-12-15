@@ -70,7 +70,8 @@ const spreadable = computed(
 const focus = computed<ReadonlySet<ShortId> | null>(() => {
   if (props.transaction.categories.length < 2) return null
   const id = props.transaction.categories[props.row.part]?.category_id
-  return id === undefined ? null : new Set([id])
+  // A part with no category (a transfer's, MTKR-291) leads no chip: the largest part with one does.
+  return id === undefined || id === null ? null : new Set([id])
 })
 
 /** What the budget counts, when the row's own amounts do not say it: null when they do. */

@@ -32,7 +32,7 @@ import {
 } from '../columnMappers'
 import { newId, type UUID } from '../uuid'
 import type { ShortId } from '../shortId'
-import { assertTransactionRules } from './transactionRules'
+import { assertTransactionRules, normalisedParts } from './transactionRules'
 import { insertTag, type TagCreateInput } from './TagsRepository'
 import { arrayHas, PART_CATEGORY_ID } from '../tagReferences'
 import { EMPTY_COUNTS, writeCountsIn } from './budgets/counts'
@@ -352,6 +352,12 @@ function tagMatchSql(match: TagMatch, params: unknown[]): string {
   }
 }
 
+/** A create input with its parts as stored (`normalisedParts`: no parts is one part with no category). */
+function normalisedInput(input: TransactionCreateInput): TransactionCreateInput {
+  const categories = normalisedParts(input)
+  return categories === input.categories ? input : { ...input, categories }
+}
+
 /** The rules a new row (a create or a revive) must meet; the omitted merchant and journey are none. */
 function assertCreateRules(tx: SqlExecutor, input: TransactionCreateInput): Promise<void> {
   return assertTransactionRules(
@@ -407,13 +413,14 @@ async function accountsOfRow(tx: SqlExecutor, id: UUID): Promise<ShortId[]> {
   )
 }
 
-/** Inserts the transaction `id` as `input` says, rules checked; `now` stamps both timestamps. */
+/** Inserts the transaction `id` as `given` says, parts normalised, rules checked; `now` stamps both timestamps. */
 async function insertTransaction(
   tx: SqlExecutor,
   id: UUID,
-  input: TransactionCreateInput,
+  given: TransactionCreateInput,
   now: string,
 ): Promise<void> {
+  const input = normalisedInput(given)
   await assertCreateRules(tx, input)
   await tx.run(
     `INSERT INTO transactions (${TRANSACTION_COLUMNS.join(', ')}, created_at_utc, updated_at_utc)
@@ -598,13 +605,14 @@ function updateColumns(patch: TransactionUpdateInput): { sets: string[]; params:
   return { sets, params }
 }
 
-/** Brings the deleted transaction `id` back with every field from `input`; `now` is its `updated_at_utc`. */
+/** Brings the deleted transaction `id` back with every field from `given` (parts normalised); `now` is its `updated_at_utc`. */
 async function reviveTransaction(
   tx: SqlExecutor,
   id: UUID,
-  input: TransactionCreateInput,
+  given: TransactionCreateInput,
   now: string,
 ): Promise<void> {
+  const input = normalisedInput(given)
   await assertCreateRules(tx, input)
   await tx.run(
     `UPDATE transactions SET ${TRANSACTION_COLUMNS.slice(1)
@@ -614,17 +622,25 @@ async function reviveTransaction(
   )
 }
 
-/** Applies `patch` to the live or deleted transaction `id`, rules checked on the row as it will be; `now` is its `updated_at_utc`. */
+/**
+ * Applies `given` to the live or deleted transaction `id`, rules checked on the row as it will be;
+ * `now` is its `updated_at_utc`. Parts the patch sets are normalised over the totals after it (no
+ * parts: one part with no category, `normalisedParts`).
+ */
 async function updateTransaction(
   tx: SqlExecutor,
   id: UUID,
-  patch: TransactionUpdateInput,
-  { sets, params }: { sets: string[]; params: unknown[] },
+  given: TransactionUpdateInput,
   now: string,
 ): Promise<void> {
   const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
   if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
   const stored = rowToTransaction(rows[0]!)
+  const patch =
+    given.categories === undefined
+      ? given
+      : { ...given, categories: normalisedParts(withPatch(stored, given)) }
+  const { sets, params } = updateColumns(patch)
   const after = withPatch(stored, patch)
   await assertTransactionRules(tx, after, stored)
   // A row that is no income (an income turned into a transfer) keeps no refund switch.
@@ -787,7 +803,7 @@ export class TransactionsRepository {
             break
           }
           case 'update':
-            await updateTransaction(tx, write.id, write.patch, updateColumns(write.patch), stamp)
+            await updateTransaction(tx, write.id, write.patch, stamp)
             break
           case 'delete': {
             const stored = await tx.exec<{ deleted_at_utc: string | null }>(
@@ -1060,13 +1076,12 @@ export class TransactionsRepository {
     patch: TransactionUpdateInput,
     newTags: readonly NewTagInput[] = [],
   ): Promise<void> {
-    const columns = updateColumns(patch)
-    if (columns.sets.length === 0) return
+    if (updateColumns(patch).sets.length === 0) return
 
     const now = instantToColumn(new Date())
     await this.writeRefreshingCaches(id, now, async (tx) => {
       await insertNewTags(tx, newTags, now)
-      await updateTransaction(tx, id, patch, columns, now)
+      await updateTransaction(tx, id, patch, now)
     })
   }
 

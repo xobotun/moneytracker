@@ -151,7 +151,11 @@ export function redirectParts(
 ): CategoryPart[] {
   const result: CategoryPart[] = []
   for (const part of parts) {
-    const category_id = redirects.get(part.category_id) ?? part.category_id
+    // A part with no category (a transfer's, MTKR-291) stays as it is: no redirect makes one.
+    const category_id =
+      part.category_id === null
+        ? null
+        : (redirects.get(part.category_id) ?? part.category_id)
     const i = result.findIndex((p) => p.category_id === category_id)
     if (i === -1) {
       result.push({ ...part, category_id })

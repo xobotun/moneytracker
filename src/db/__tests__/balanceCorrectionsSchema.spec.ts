@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { Database } from '../Database'
 import { ALL_MIGRATIONS, runMigrations } from '../migrations'
-import { seedAccount } from '@/sync/__tests__/helpers'
+import { seedAccount, seedTag } from '@/sync/__tests__/helpers'
 
 const AT = '2026-11-29T10:00:00.000Z'
 
@@ -41,6 +41,7 @@ describe('migration 009: balance corrections', () => {
       ['corrected_at_local', 'TEXT', 1],
       ['corrected_at_zone', 'TEXT', 1],
       ['note', 'TEXT', 0],
+      ['category_id', 'TEXT', 0],
       ['created_at_utc', 'TEXT', 1],
       ['updated_at_utc', 'TEXT', 1],
       ['deleted_at_utc', 'TEXT', 0],
@@ -52,6 +53,27 @@ describe('migration 009: balance corrections', () => {
     await seedAccount(db, { id: 'cash', name: 'Cash', created: AT, updated: AT })
     await insert('c-1', 'cash')
     await expect(db.run(`DELETE FROM accounts WHERE id = 'cash'`)).rejects.toThrow(/FOREIGN KEY/)
+  })
+
+  it('ACCT-07.14 refuses a category that is no tag, and a hard delete of a tag a correction names', async () => {
+    await seedAccount(db, { id: 'cash', name: 'Cash', created: AT, updated: AT })
+    await insert('c-1', 'cash')
+    const label = (id: string | null) =>
+      db.run(`UPDATE balance_corrections SET category_id = ? WHERE id = 'c-1'`, [id])
+    await expect(label('nothing')).rejects.toThrow(/FOREIGN KEY/)
+    await seedTag(db, {
+      id: 'diffs',
+      name: 'Cash differences',
+      kind: 'category',
+      created: AT,
+      updated: AT,
+    })
+    await label('diffs')
+    await expect(db.run(`DELETE FROM tags WHERE id = 'diffs'`)).rejects.toThrow(/FOREIGN KEY/)
+    await label(null)
+    expect(await db.exec('SELECT category_id FROM balance_corrections')).toEqual([
+      { category_id: null },
+    ])
   })
 
   it("finds an account's live corrections by its index", async () => {

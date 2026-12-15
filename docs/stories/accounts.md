@@ -227,10 +227,9 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.13** (screen) The correction dialog asks "Discard your changes?" when closed (Escape, the close button or Cancel) after something was typed, like the other dialogs.
   Example: The user types 123.79 in "I have" and presses Escape: the dialog asks "Discard your changes?" before closing.
   Source: budgets-ux-fixes §1.6 and budgets-ux-fixes-plan Task F1 (the tag, account, account-group and transaction dialogs); balance-corrections-design §5 (silent). app (2026-12-10): `src/components/transactions/CorrectionDialog.vue:92-96,336-343`.
-- **ACCT-07.14** (data) [known defect] A correction may carry one category, as a label only: it syncs with the correction, and nothing counts it (budgets, their counts, the aggregation and the day header's spent and earned never see a correction, ACCT-07.11). The category must be live when it is set; one deleted since stays on the correction, hidden (TAGS-07.2).
+- **ACCT-07.14** (data) A correction may carry one category, as a label only: it syncs with the correction, and nothing counts it (budgets, their counts, the aggregation and the day header's spent and earned never see a correction, ACCT-07.11). The category must be live when it is set; one deleted since stays on the correction, hidden (TAGS-07.2).
   Example: Wallet is corrected to 123.79 € with the category Cash differences: the stored correction holds that category, and the day's spent and every budget stay as they were.
   Source: MTKR-291 call 3 B (Pavel, 2026-12-15: "Right now with no meaningful category. Make a ticket for `v1.1` to add categories logic for them. Change the migration in-place."); category-optional-design §6.
-  Defect: MTKR-291, designed in docs/plans/2026-12-15-category-optional-design.md, not built yet (task T1).
 - **ACCT-07.15** (screen) [known defect] The correction dialog has an optional Category field: one category, never split, picked from the live, unarchived categories (income ones included); a category it already holds shows "(deleted)" or "(archived)" when it is. Picking one counts as typing for "Discard your changes?" (ACCT-07.13).
   Example: the user opens Correct on Wallet, types 123.79 and picks Cash differences: Save stores both. Pressing Escape instead asks "Discard your changes?".
   Source: MTKR-291 call 3 B (the calls page: "a field in the correction form"); category-optional-design §6.
@@ -392,7 +391,6 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 ## Gaps and conflicts
 
-- ACCT-07.14 [known defect] A correction's category, a label only: MTKR-291, not built yet (T1).
 - ACCT-07.15 [known defect] The correction dialog's Category field: MTKR-291, not built yet (T3).
 
 ## Boundary notes

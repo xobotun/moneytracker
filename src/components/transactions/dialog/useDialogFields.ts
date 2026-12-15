@@ -186,8 +186,8 @@ export function useDialogFields(
   const guessedPart = computed(() => {
     const hint = props.hints?.category
     if (!hint?.guessed || !props.draft.split) return null
-    const part = props.draft.parts.find((p) => p.categoryId === hint.value)
-    return part ? { categoryId: part.categoryId, source: hint.text } : null
+    const part = props.draft.parts.find((p) => p.categoryId !== null && p.categoryId === hint.value)
+    return part?.categoryId ? { categoryId: part.categoryId, source: hint.text } : null
   })
 
   /**

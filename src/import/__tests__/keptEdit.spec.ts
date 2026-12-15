@@ -48,6 +48,14 @@ describe('mainCategoryOf', () => {
     expect(mainCategoryOf(edit(2350, [[FEES, 50]]), skip, toSort)).toBeNull()
   })
 
+  it('gives none when the largest part has no category, never the fee beside it (MTKR-291)', () => {
+    // An ATM withdrawal kept as no category 100.00 € moved and Bank fees 2.00 € on the paying side.
+    const atm = edit(10200, [[FEES, 200]])
+    atm.categories.unshift({ category_id: null, amount__from: eur(10000), amount__to: eur(10000) })
+    expect(mainCategoryOf(atm, skip, toSort)).toBeNull()
+    expect(mainCategoryOf(atm, new Set<string>(), toSort)).toBeNull()
+  })
+
   it('MATCH-14.12 a line that is all fee gives its fee category', () => {
     expect(mainCategoryOf(edit(799, [[FEES, 799]]), skip, toSort)).toBe(FEES)
   })

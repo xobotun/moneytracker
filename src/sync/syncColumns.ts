@@ -277,6 +277,7 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'corrected_at_local', sqlType: 'TEXT', nullable: false },
     { name: 'corrected_at_zone', sqlType: 'TEXT', nullable: false },
     { name: 'note', sqlType: 'TEXT', nullable: true },
+    { name: 'category_id', sqlType: 'TEXT', nullable: true },
     { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },

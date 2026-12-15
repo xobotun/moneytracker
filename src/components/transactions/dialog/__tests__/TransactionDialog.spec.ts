@@ -1342,6 +1342,66 @@ describe('TransactionDialog on the PC', () => {
     expect(await rows()).toEqual([])
   })
 
+  it('TXN-03.18 a new transfer with the category left empty saves with no category', async () => {
+    await openNew('transfer')
+    await choose('transaction-account-from', 'Revolut')
+    await choose('transaction-account-to', 'Cash')
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '200')
+    await focus('transaction-note')
+    expect(input('transaction-category').value).toBe('')
+
+    button('Save').click()
+    await settle()
+
+    expect(reasonLine()).toBeNull()
+    const [saved] = await rows()
+    expect(saved!.categories).toEqual([
+      { category_id: null, amount__from: saved!.amount__from, amount__to: saved!.amount__to },
+    ])
+  })
+
+  it('TXN-06.16 on a transfer\'s split, "No category" clears a part\'s category and Save writes it so', async () => {
+    const fees = await tag('category', 'Bank fees')
+    const savings = await tag('category', 'Savings')
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: cash,
+      amount__from: eur(20000),
+      amount__to: eur(20000),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [
+        { category_id: savings, amount__from: eur(15000), amount__to: eur(15000) },
+        { category_id: fees, amount__from: eur(5000), amount__to: eur(5000) },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    // Each part of a transfer's split with a category offers it.
+    expect(dialogEl().querySelector('[aria-label="No category for Savings"]')).not.toBeNull()
+
+    dialogEl().querySelector<HTMLButtonElement>('[aria-label="No category for Savings"]')!.click()
+    await settle()
+    expect(pageText()).toContain('No category')
+    // On a transfer it is the chosen value, not a derived one: its name is drawn in normal text.
+    const name = [...dialogEl().querySelectorAll('span.truncate')].find(
+      (s) => s.textContent?.trim() === 'No category',
+    )!
+    expect(name.closest(`.${DERIVED_CLASS}`)).toBeNull()
+    expect(dialogEl().querySelector('[aria-label="No category for Bank fees"]')).not.toBeNull()
+
+    button('Save').click()
+    await settle()
+    expect((await transactionsRepo.findById(saved.id))!.categories).toEqual([
+      { category_id: null, amount__from: eur(15000), amount__to: eur(15000) },
+      { category_id: fees, amount__from: eur(5000), amount__to: eur(5000) },
+    ])
+  })
+
   it('the reason line follows what is still missing and goes once nothing is', async () => {
     await openNew()
     button('Save').click()

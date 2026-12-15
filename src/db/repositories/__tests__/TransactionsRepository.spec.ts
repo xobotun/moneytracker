@@ -860,13 +860,18 @@ describe('TransactionsRepository', () => {
       }
     }
 
-    it('requires at least one category', async () => {
+    it('requires a category on an expense', async () => {
+      // No parts are stored as one part with no category, which only a transfer may have (MTKR-291).
       await expect(repo.create(shop([]))).rejects.toThrow(NoCategoryError)
-      await expect(repo.create(shop([]))).rejects.toThrow(/at least one category/)
+      await expect(repo.create(shop([]))).rejects.toThrow(
+        /An expense or an income needs a category/,
+      )
       expect(await repo.list()).toEqual([])
 
       const t = await repo.create(shop(split()))
-      await expect(repo.update(t.id, { categories: [] })).rejects.toThrow(/at least one category/)
+      await expect(repo.update(t.id, { categories: [] })).rejects.toThrow(
+        /An expense or an income needs a category/,
+      )
       expect((await repo.findById(t.id))!.categories).toEqual(split())
     })
 

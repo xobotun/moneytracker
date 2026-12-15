@@ -400,7 +400,7 @@ describe('what the other lines of a text follow', () => {
     const [a, b] = await dropAnswered('mar.csv', interest(2, '0.31'), interest(3, '0.41'))
     const sort = store
       .draftInputOf(a!)!
-      .categories.find((c) => store.toSortIds.has(c.category_id))!.category_id
+      .categories.find((c) => store.toSortIds.has(c.category_id!))!.category_id!
     // A note kept alone in the dialog: its parts as shown, the main one in "To sort".
     const note = { description__user: 'a note' }
     await store.keep(a!, dialogEdit(a!, [[sort, 31], [TAXES, -1]], [], note), NO_ALSO)
@@ -431,8 +431,8 @@ describe('an edit kept before the dialog showed fee parts', () => {
   it('STAGE-08.18 one with the fee in a "To sort" part waits to be opened again', async () => {
     const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
     const sort = store.draftInputOf(ref!)!.categories.find((c) =>
-      store.toSortIds.has(c.category_id),
-    )!.category_id
+      store.toSortIds.has(c.category_id!),
+    )!.category_id!
     await store.keep(ref!, oldEdit(ref!, [[INTEREST, 31], [sort, -1]]), NO_ALSO)
     expect(lineOf(ref!).missing).toContain('fee_part')
     await store.answerPrompt({ kind: 'tax' }, TAXES)

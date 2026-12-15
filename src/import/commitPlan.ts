@@ -247,7 +247,11 @@ function feePartPut(
 ): FeePart | undefined {
   const fee = feeOf(line)
   if (fee.value === 0 || sideOf(line) !== 'from') return undefined
-  const part = after.find((c) => ids.has(c.category_id) && sameMoney(c.amount__from, fee))
+  // A part with no category (a transfer's, MTKR-291) is never a fee part.
+  const part = after.find(
+    (c): c is FeePart =>
+      c.category_id !== null && ids.has(c.category_id) && sameMoney(c.amount__from, fee),
+  )
   if (part === undefined) return undefined
   const had = before.find((c) => c.category_id === part.category_id)
   if (
@@ -322,13 +326,15 @@ function writtenOver(
   let fee = patch.categories ? feePartPut(after, before, line, feeIds) : undefined
   if (fee === undefined && priorFee !== undefined) {
     const id = resolve(priorFee.category_id)
-    const now = after.find((c) => c.category_id === id)
+    // A fee category deleted since matches no part, not one with no category (MTKR-291).
+    const now = id === null ? undefined : after.find((c) => c.category_id === id)
     if (
+      id !== null &&
       now &&
       sameMoney(now.amount__from, priorFee.amount__from) &&
       sameMoney(now.amount__to, priorFee.amount__to)
     ) {
-      fee = { ...priorFee, category_id: now.category_id }
+      fee = { ...priorFee, category_id: id }
     }
   }
   if (fee) w.fee_part = fee
@@ -599,7 +605,9 @@ export function planCommit(
         // line is not importable, so this never happens.
         if (
           (p.waiting ?? []).length > 0 ||
-          p.input.categories.some((c) => feeSlotOf(c.category_id) !== null)
+          p.input.categories.some(
+            (c) => c.category_id !== null && feeSlotOf(c.category_id) !== null,
+          )
         )
           throw new Error(`A fee part of ${l.ref} still waits on its question: nothing is written.`)
         const ids = feeIds(toSortIds)

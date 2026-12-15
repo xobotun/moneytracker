@@ -168,6 +168,30 @@ describe('categoryPartsToColumn / categoryPartsFromColumn', () => {
     expect(categoryPartsToColumn([])).toBe('[]')
     expect(categoryPartsFromColumn('[]', 'EUR', 'EUR')).toEqual([])
   })
+
+  it('TXN-03.18 TXN-06.16 writes a part with no category with its key, as null, in its place, and reads it back as null', () => {
+    // An ATM withdrawal: 100.00 € moved with no category, 2.00 € of fees on the paying side.
+    const parts = [
+      {
+        category_id: null,
+        amount__from: moneyAmount(10000, 2, 'EUR'),
+        amount__to: moneyAmount(10000, 2, 'EUR'),
+      },
+      {
+        category_id: gifts,
+        amount__from: moneyAmount(200, 2, 'EUR'),
+        amount__to: moneyAmount(0, 2, 'EUR'),
+      },
+    ]
+    const text = categoryPartsToColumn(parts)
+    expect(text).toBe(
+      '[{"category_id":null,"amount_value__from":10000,"amount_scale__from":2,' +
+        '"amount_value__to":10000,"amount_scale__to":2},' +
+        '{"category_id":"Gifts1234567","amount_value__from":200,"amount_scale__from":2,' +
+        '"amount_value__to":0,"amount_scale__to":2}]',
+    )
+    expect(categoryPartsFromColumn(text, 'EUR', 'EUR')).toEqual(parts)
+  })
 })
 
 describe('booleanToColumn / booleanFromColumn', () => {

@@ -154,7 +154,6 @@ async function ensureDemo(db: Database): Promise<Demo> {
     'Demo Home': ['Demo Rent', 'Demo Utilities'],
     'Demo Fun': ['Demo Cinema', 'Demo Books'],
     'Demo Earnings': ['Demo Salary'],
-    'Demo Money moves': ['Demo Transfers'],
   }
   for (const [group, leaves] of Object.entries(groups)) {
     // The earnings group is an income category; its leaves inherit that.
@@ -647,7 +646,8 @@ export async function addDemoTransactions(
     // Runs of the same category: mostly the previous row's, sometimes a new one.
     if (!chance(0.6)) spendingCategory = pick(SPENDING)
     const eur = isRent ? 850 : kind === 'split' ? int(30, 140) : int(3, 90) + random()
-    let category = isRent ? 'Demo Rent' : spendingCategory
+    // A transfer has no category (MTKR-291: transfers normally have none).
+    let category: string | null = isRent ? 'Demo Rent' : spendingCategory
 
     let accountFrom: ShortId | null = null
     let accountTo: ShortId | null = null
@@ -665,7 +665,7 @@ export async function addDemoTransactions(
         break
       }
       case 'transfer': {
-        category = 'Demo Transfers'
+        category = null
         from = amountIn(int(2, 20) * 10, 'EUR')
         to = from
         accountFrom = demo.eurCard
@@ -673,7 +673,7 @@ export async function addDemoTransactions(
         break
       }
       case 'transferFx': {
-        category = 'Demo Transfers'
+        category = null
         const target = pick(['GEL', 'KZT'])
         from = amountIn(int(5, 30) * 10, 'EUR')
         to = convert(from, target)
@@ -708,7 +708,9 @@ export async function addDemoTransactions(
     }
 
     let categories: CategoryPart[]
-    if (kind === 'split') {
+    if (category === null) {
+      categories = [{ category_id: null, amount__from: from, amount__to: to }]
+    } else if (kind === 'split') {
       const leaves = [category, ...SPENDING.filter((c) => c !== category)].slice(0, int(2, 3))
       const shares = leaves.length === 2 ? [0.6] : [0.5, 0.3]
       const parts = splitAmounts(from, to, [...shares, 0])
@@ -766,7 +768,7 @@ export async function addDemoTransactions(
                 : kind === 'split'
                   ? 'Mixed basket'
                   : chance(0.5)
-                    ? pick(NOTES[category] ?? ['Purchase'])
+                    ? pick(NOTES[category ?? ''] ?? ['Purchase'])
                     : null,
     }
     await transactions.create(input)

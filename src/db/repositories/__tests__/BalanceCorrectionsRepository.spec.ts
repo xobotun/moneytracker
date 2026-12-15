@@ -218,4 +218,59 @@ describe('BalanceCorrectionsRepository', () => {
     await repo.softDelete(gone.id)
     expect(await repo.notes()).toEqual([{ id: noted.id, description: 'Counted my pockets' }])
   })
+
+  describe("a correction's category, a label only (MTKR-291)", () => {
+    const AT_NOON = '2026-12-14T12:00:00.000+01:00'
+
+    it('ACCT-07.14 stores a category with the correction, and none when left out', async () => {
+      const diffs = (await new TagsRepository(db).create({ kind: 'category', name: 'Diffs' })).id
+      const labelled = await repo.create({
+        account_id: cash,
+        balance: eur(12379),
+        corrected_at: at(AT_NOON),
+        category_id: diffs,
+      })
+      expect(labelled.category_id).toBe(diffs)
+      expect((await repo.findById(labelled.id))!.category_id).toBe(diffs)
+      const plain = await repo.create({
+        account_id: cash,
+        balance: eur(1),
+        corrected_at: at(AT_NOON),
+      })
+      expect(plain.category_id).toBeNull()
+      // An edit sets it, clears it, and leaves it when it does not name it.
+      await repo.update(plain.id, { category_id: diffs })
+      await repo.update(plain.id, { note: 'Recounted' })
+      expect((await repo.findById(plain.id))!.category_id).toBe(diffs)
+      await repo.update(plain.id, { category_id: null })
+      expect((await repo.findById(plain.id))!.category_id).toBeNull()
+    })
+
+    it('ACCT-07.14 refuses a tag that is no category, an unknown one and a deleted one; a held deleted one stays', async () => {
+      const tags = new TagsRepository(db)
+      const input = { account_id: cash, balance: eur(100), corrected_at: at(AT_NOON) }
+      const shop = (await tags.create({ kind: 'merchant', name: 'Shop' })).id
+      await expect(repo.create({ ...input, category_id: shop })).rejects.toThrow(
+        /expected a category/,
+      )
+      await expect(
+        repo.create({ ...input, category_id: 'nothing00000' as ShortId }),
+      ).rejects.toThrow(/not found/)
+      const old = (await tags.create({ kind: 'category', name: 'Old' })).id
+      const held = await repo.create({ ...input, category_id: old })
+      await tags.softDelete(old)
+      await expect(repo.create({ ...input, category_id: old })).rejects.toThrow(/"Old" is deleted/)
+      const other = await repo.create(input)
+      await expect(repo.update(other.id, { category_id: old })).rejects.toThrow(/deleted/)
+      // The correction that holds it keeps it through an edit of anything else, and of it.
+      await repo.update(held.id, { balance: eur(200), category_id: old })
+      expect(await repo.findById(held.id)).toMatchObject({ balance: eur(200), category_id: old })
+    })
+
+    it('ACCT-07.14 turning an income into a correction carries no category (STAGE-15.3)', async () => {
+      const opening = await income(cash, 15000, '2026-12-14T09:00:00.000+01:00')
+      const c = await transactions.convertIncomeToCorrection(opening.id)
+      expect(c.category_id).toBeNull()
+    })
+  })
 })

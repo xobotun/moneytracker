@@ -19,13 +19,26 @@ import {
 import type { DraftPart, ResolvedDraft, Shown, TransactionDraft } from './draft'
 import { amountEdit, mainSide, other, savedSides, SIDES, zeroIn } from './draftAmounts'
 
+/**
+ * The key of a split's "No category" part (`DraftPart.categoryId` null): a transfer's split may
+ * hold one (TXN-06.16). Never a category's key, which is its short id (letters and digits only).
+ */
+export const NO_CATEGORY_KEY = 'no-category'
+
+/** What the "No category" part is called in the split. */
+export const NO_CATEGORY_NAME = 'No category'
+
 export interface SplitView {
   /**
    * Each part on both sides: typed, or in a new draft derived (what is left, or its other side
    * at the transaction's rate). Exact: a derived amount keeps its extra decimals; rounding is
    * display's. An edit derives nothing: a side not typed is empty (null) and counts as 0.
    */
-  parts: { key: string; categoryId: ShortId; amount: Record<Side, Shown<MoneyAmount | null>> }[]
+  parts: {
+    key: string
+    categoryId: ShortId | null
+    amount: Record<Side, Shown<MoneyAmount | null>>
+  }[]
   /** The transaction's own amounts (zero where a total is still empty). */
   total: Record<Side, MoneyAmount>
   /** One line each: the gaps, the negative parts, then the rates. */
@@ -98,20 +111,23 @@ export function applyGapFix(d: TransactionDraft, r: ResolvedDraft, fix: GapFix):
 
 // --- parts ---------------------------------------------------------------------------------
 
-/** A part's key is its category: a category takes one part. */
-function newPart(categoryId: ShortId): DraftPart {
-  return { key: categoryId, categoryId, amount: { from: null, to: null } }
+/** A part's key is its category (a category takes one part); the "No category" part's is `NO_CATEGORY_KEY`. */
+function newPart(categoryId: ShortId | null): DraftPart {
+  return { key: categoryId ?? NO_CATEGORY_KEY, categoryId, amount: { from: null, to: null } }
 }
 
 /**
- * Turns the category into a split: the category shown, a derived one too, is the first part.
- * New: its amount is derived (all of it, until other parts take some). Edit: it keeps the amount
- * it holds, the whole one, typed, since an edit derives nothing (§5).
+ * Turns the category into a split: the category shown, a derived one too, is the first part; a
+ * transfer with none starts with the "No category" part (TXN-06.16), an expense or an income with
+ * no part. New: its amount is derived (all of it, until other parts take some). Edit: it keeps the
+ * amount it holds, the whole one, typed, since an edit derives nothing (§5).
  */
 export function startSplit(d: TransactionDraft, r: ResolvedDraft): TransactionDraft {
   if (d.split) return d
   const shown = r.category.value
-  if (shown === null) return { ...d, split: true, category: null, parts: [] }
+  if (shown === null && d.kind !== 'transfer') {
+    return { ...d, split: true, category: null, parts: [] }
+  }
   const amount =
     d.mode === 'edit'
       ? savedSides(r.amount.from.value, r.amount.to.value, mainSide(d.kind))
@@ -126,9 +142,40 @@ export function addPart(d: TransactionDraft, categoryId: ShortId): TransactionDr
 }
 
 /**
- * Down to one part the split ends, its category typed as the single one (§6.5); removing the
- * only part leaves an empty split. A part held under a stand-in (`PartStandIn`) has no category
- * to type: left alone, it stays a part of the split (MTKR-312).
+ * Clears the category of the part `key` on a transfer: it becomes the "No category" part, or, when
+ * the split has one already, is added to it, side by side (a transfer holds one at most,
+ * TXN-06.16). A side typed on both adds up; in a new draft a side derived on either stays derived
+ * (it takes what is left); in an edit an empty side counts as 0. Nothing on an expense or an
+ * income, whose parts each need a category. The last amount edit can no longer be undone: its
+ * parts are gone.
+ */
+export function clearPartCategory(d: TransactionDraft, key: string): TransactionDraft {
+  const part = d.parts.find((p) => p.key === key)
+  if (d.kind !== 'transfer' || part === undefined || part.categoryId === null) return d
+  const none = d.parts.find((p) => p.categoryId === null)
+  const noUndo = { lastEdit: null, undo: null }
+  if (none === undefined) {
+    const cleared: DraftPart = { ...part, key: NO_CATEGORY_KEY, categoryId: null }
+    return { ...d, ...noUndo, parts: d.parts.map((p) => (p === part ? cleared : p)) }
+  }
+  const amount = {} as Record<Side, MoneyAmount | null>
+  for (const side of SIDES) {
+    const a = none.amount[side]
+    const b = part.amount[side]
+    amount[side] =
+      a !== null && b !== null ? sumMoney([a, b], a.currency) : d.mode === 'edit' ? (a ?? b) : null
+  }
+  return {
+    ...d,
+    ...noUndo,
+    parts: d.parts.filter((p) => p !== part).map((p) => (p === none ? { ...p, amount } : p)),
+  }
+}
+
+/**
+ * Down to one part the split ends, its category typed as the single one (§6.5): the "No category"
+ * part leaves none. Removing the only part leaves an empty split. A part held under a stand-in
+ * (`PartStandIn`) has no category to type: left alone, it stays a part of the split (MTKR-312).
  */
 export function removePart(d: TransactionDraft, key: string): TransactionDraft {
   const parts = d.parts.filter((p) => p.key !== key)
@@ -146,7 +193,7 @@ export function removePart(d: TransactionDraft, key: string): TransactionDraft {
 /** What `splitView` needs from the resolved draft. */
 export interface SplitInput {
   /** Each part's typed amounts as they stand on their sides (one currency: one amount on both). */
-  parts: { key: string; categoryId: ShortId; typed: Record<Side, MoneyAmount | null> }[]
+  parts: { key: string; categoryId: ShortId | null; typed: Record<Side, MoneyAmount | null> }[]
   /** The totals as the dialog shows them; null where empty. */
   totals: Record<Side, MoneyAmount | null>
   currency: Record<Side, string>
@@ -161,7 +208,7 @@ export interface SplitInput {
   lastEditKey: string | null
   /** The parts held under a stand-in (`PartStandIn`): no fix puts what is left into them. */
   standIns?: ReadonlySet<string>
-  nameOf: (categoryId: ShortId) => string
+  nameOf: (categoryId: ShortId | null) => string
 }
 
 const RATES_NOTE = 'Parts no longer share one rate'
@@ -243,7 +290,9 @@ export function splitView(input: SplitInput): SplitView {
       difference,
       text: `Parts are ${magnitude(difference)} ${short ? 'short of' : 'over'} ${formatMoney(total)}`,
     })
-    const fixable = parts.filter((p) => !(input.standIns?.has(p.categoryId) ?? false))
+    const fixable = parts.filter(
+      (p) => p.categoryId === null || !(input.standIns?.has(p.categoryId) ?? false),
+    )
     const last = fixable.find((p) => p.key === input.lastEditKey)
     const order = last ? [last, ...fixable.filter((p) => p !== last)] : fixable
     order.forEach((part, n) => {

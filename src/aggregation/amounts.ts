@@ -8,7 +8,11 @@ import type { AmountRole, CountedAmount, CountedFlow, CountingOptions } from './
 // How one split part a rule matched counts (budgets design §4.2, §4.4, §4.5):
 // its role and sign, the side of it that counts, and that side converted.
 
-/** What counting needs beyond the transaction: the target currency, the income categories, the rates. */
+/**
+ * What counting needs beyond the transaction: the target currency, the income categories, the
+ * rates. A part with no category (a transfer's, MTKR-291) is in no income category: the callers
+ * here never ask `isIncomeCategory` about it.
+ */
 export interface AmountContext {
   currency: string
   isIncomeCategory(id: ShortId): boolean
@@ -38,7 +42,7 @@ function roleOf(
   ctx: AmountContext,
 ): Role | null {
   const kind = transactionKind(t)
-  const inIncomeCategory = ctx.isIncomeCategory(p.category_id)
+  const inIncomeCategory = p.category_id !== null && ctx.isIncomeCategory(p.category_id)
   // An income's own refund switch wins over its category (§4.2); it means nothing elsewhere.
   const earnings = kind === 'income' && t.is_refund != null ? !t.is_refund : inIncomeCategory
   switch (flow) {
@@ -82,7 +86,10 @@ function roleOf(
  */
 function withheldFromEarnings(t: Transaction, p: CategoryPart, ctx: AmountContext): boolean {
   if (t.is_refund != null || p.amount__to.value >= 0) return false
-  return t.categories.some((q) => q.amount__to.value >= 0 && ctx.isIncomeCategory(q.category_id))
+  return t.categories.some(
+    (q) =>
+      q.amount__to.value >= 0 && q.category_id !== null && ctx.isIncomeCategory(q.category_id),
+  )
 }
 
 /** Roles whose account side is the paying leg (`amount__from`); the rest are on the receiving one. */

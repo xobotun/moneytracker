@@ -109,9 +109,11 @@ export function jsonObjectFromNullableColumn<V>(text: string | null): Record<str
 // keeps its two amounts as value + scale; the currencies are the
 // transaction's own and are not repeated. The key order is fixed, so the same
 // parts are always the same text (the database hash and the CSV compare it).
+// A part with no category (a transfer's, MTKR-291) writes the key as
+// `"category_id":null`, never leaves it out: one meaning, one text.
 
 type CategoryPartJson = {
-  category_id: string
+  category_id: string | null
   amount_value__from: number
   amount_scale__from: number
   amount_value__to: number
@@ -139,7 +141,7 @@ export function categoryPartsFromColumn(
   currencyTo: string,
 ): CategoryPart[] {
   return jsonArrayFromColumn<CategoryPartJson>(text).map((p) => ({
-    category_id: asShortId(p.category_id),
+    category_id: p.category_id === null ? null : asShortId(p.category_id),
     amount__from: moneyAmount(p.amount_value__from, p.amount_scale__from, currencyFrom),
     amount__to: moneyAmount(p.amount_value__to, p.amount_scale__to, currencyTo),
   }))

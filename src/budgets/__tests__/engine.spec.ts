@@ -336,6 +336,36 @@ describe('the budget engine', () => {
     expect(shownOf(r, 'pay').spent.value).toBe(30)
   })
 
+  it('GAUGE-03.1 GAUGE-03.5 a transfer with no category counts under "Any transaction", and not under a rule that names a category', () => {
+    // MTKR-291 call 1 A: 300 moved into Savings with no category, 100 in the category Savings.
+    const intoSavings = { account_id__to: id('savings') }
+    const plain = spend('2026-11-05', 300, 'Savings', {
+      ...intoSavings,
+      categories: [{ ...part('Savings', 30000), category_id: null }],
+    })
+    const named = spend('2026-11-06', 100, 'Savings', intoSavings)
+    const savingsBudget = (rule?: ReturnType<typeof tagRule>) =>
+      settings({
+        flow: 'transfers_in',
+        into_accounts: [id('savings')],
+        limit_kind: 'at_least',
+        ...(rule ? { rule } : {}),
+      })
+    const r = compute({
+      tags: [...TAGS, tag('Savings')],
+      budgets: ['any', 'by_category'].map((b) => budget(b)),
+      budgetVersions: [
+        version('any', '2026-10-01', savingsBudget()),
+        version('by_category', '2026-10-01', savingsBudget(tagRule('Savings'))),
+      ],
+      transactions: [plain, named],
+    })
+    expect(shownOf(r, 'any').spent.value).toBe(400)
+    expect(placementOf(view(r, 'any'), plain)).toMatchObject({ counted: true })
+    expect(shownOf(r, 'by_category').spent.value).toBe(100)
+    expect(placementOf(view(r, 'by_category'), plain)).toBeUndefined()
+  })
+
   it("GAUGE-03.7 a refund into a savings budget's account counts back in the period it arrives", () => {
     // Trip fund saves into Savings: 200 moved in on 5 Oct, a 50 flight paid from Savings on 10 Oct.
     const intoSavings = { account_id__to: id('savings') }

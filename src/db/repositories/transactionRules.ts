@@ -1,5 +1,5 @@
 import type { SqlExecutor } from '../Database'
-import type { TagKind, Transaction } from '../types'
+import type { CategoryPart, TagKind, Transaction } from '../types'
 import type { ShortId } from '../shortId'
 import { sumMoney, type MoneyAmount } from '../MoneyAmount'
 import { shortIdFromColumn } from '../columnMappers'
@@ -17,6 +17,8 @@ import {
 /** What the rules look at: a transaction's amounts and its tag references. */
 export type TransactionRuleFields = Pick<
   Transaction,
+  | 'account_id__from'
+  | 'account_id__to'
   | 'amount__from'
   | 'amount__to'
   | 'categories'
@@ -49,15 +51,41 @@ function exactText(m: MoneyAmount): string {
   return `${m.value < 0 ? '-' : ''}${whole}${decimals} ${m.currency}`
 }
 
+/** Whether the row is a transfer: an account on both sides (the one kind that may have no category). */
+function isTransfer(t: Pick<Transaction, 'account_id__from' | 'account_id__to'>): boolean {
+  return t.account_id__from !== null && t.account_id__to !== null
+}
+
 /**
- * The rules on the category parts' amounts (decisions §2.2, §2.4): at least
- * one part, in the transaction's currencies, each side's parts adding up
- * exactly to that side's amount. (Each category once is checked with the
- * references, to name the category.)
+ * The parts as they are stored (category-optional design §2, MTKR-291): an empty list becomes one
+ * part with no category covering both totals, so "no category" has one shape, whatever wrote it.
+ * Any other list is returned as it is. The repository applies it on every write, before the rules.
+ */
+export function normalisedParts(
+  t: Pick<Transaction, 'amount__from' | 'amount__to' | 'categories'>,
+): CategoryPart[] {
+  if (t.categories.length > 0) return t.categories
+  return [{ category_id: null, amount__from: t.amount__from, amount__to: t.amount__to }]
+}
+
+/**
+ * The rules on the category parts (decisions §2.2, §2.4; category-optional design §2): at least
+ * one part; a part with no category only on a transfer, and one at most; in the transaction's
+ * currencies, each side's parts adding up exactly to that side's amount. (Each category once is
+ * checked with the references, to name the category.)
  */
 function assertParts(t: TransactionRuleFields): void {
   if (t.categories.length === 0) {
-    throw new NoCategoryError('A transaction needs at least one category')
+    throw new NoCategoryError('A transaction needs at least one part')
+  }
+  const none = t.categories.filter((part) => part.category_id === null).length
+  if (none > 0 && !isTransfer(t)) {
+    throw new NoCategoryError('An expense or an income needs a category')
+  }
+  if (none > 1) {
+    throw new DuplicateReferenceError(
+      'Category: no category is there twice; a category takes one part',
+    )
   }
   for (const side of SIDES) {
     const total = amountOn(t, side)
@@ -108,16 +136,27 @@ export function plainTagReferences(
   }))
 }
 
+/** The categories of the parts that have one. */
+function categoryIdsOf(t: Pick<Transaction, 'categories'>): ShortId[] {
+  return t.categories.flatMap((part) => (part.category_id === null ? [] : [part.category_id]))
+}
+
 function referencesOf(
   t: TransactionRuleFields,
   stored: TransactionRuleFields | null,
 ): TagReference[] {
+  // A deleted category stays on the row that holds it, unless a transfer becomes an expense or an
+  // income: a transfer may keep one its delete left there, an expense or an income may not take it
+  // (category-optional design §2, §7). An expense that held it before stays held: Undo of a delete
+  // (`restore`) revives a row without the rules, after its category may have been deleted.
+  const held =
+    stored !== null && (isTransfer(t) || !isTransfer(stored)) ? categoryIdsOf(stored) : []
   return [
-    ...t.categories.map((part) => ({
-      id: part.category_id,
+    ...categoryIdsOf(t).map((id) => ({
+      id,
       kind: 'category' as const,
       role: 'Category',
-      stored: stored?.categories.some((s) => s.category_id === part.category_id) ?? false,
+      stored: held.includes(id),
     })),
     ...singleReference(t.merchant_id, 'merchant', 'Merchant', stored?.merchant_id ?? null),
     ...singleReference(t.location_id, 'location', 'Location', stored?.location_id ?? null),
@@ -189,7 +228,7 @@ async function assertReferences(
 ): Promise<void> {
   const names = await assertTagReferences(ex, referencesOf(t, stored))
   assertListedOnce(
-    t.categories.map((part) => part.category_id),
+    categoryIdsOf(t),
     names,
     'Category',
     'a category takes one part',

@@ -27,7 +27,7 @@
 - every part's category is set on an expense or an income: a null part there throws `NoCategoryError` ("An expense or an income needs a category");
 - at most one null part: a second one throws `DuplicateReferenceError` ("no category is there twice"). The import's own helpers (`eachOnce`, `mergeParts`) sum two null parts into one, which is intended; `redirectParts` never makes a null part;
 - the sums, the currencies and "each category once" as today, null parts skipped by `referencesOf`;
-- new: on an expense or an income, a deleted category is refused even when the stored row holds it. Only a transfer switched to an expense could otherwise bring one there (§7).
+- new: a transfer switched to an expense or an income may not keep a deleted category it held: there the category is refused even though the stored row holds it (§7). An expense or an income that already held a deleted category keeps it on any edit, as every row keeps its deleted tags: Undo of a delete (`TransactionsRepository.restore`) revives a row without the rules, and the category may have been deleted meanwhile, since a deleted row's uses do not count (`countTagUsage`). (Corrected 2026-12-15 by the T1 review: the first version refused it on any expense or income, on the premise that only a transfer switched to one could bring it there.)
 
 **Type and mappers.** `CategoryPart.category_id: ShortId | null` (`src/db/types.ts`). The type change is what finds every reader. `categoryPartsToColumn` writes the key always, as `"category_id":null`, in the fixed key order, so one meaning is one text for `rowHash`. `categoryPartsFromColumn` reads `null` as null. Two devices that import the same line write the same text: `planTransaction` puts the main part first, then the fee parts.
 
@@ -119,7 +119,7 @@
 **Deleting a category.**
 - **Used by any live expense or income** (any part): it can still only be merged. The dialog says "An expense or an income needs a category, so a category one uses can only be merged into another one." `softDelete` throws `CategoryInUseError` only for such uses. The dialog's `mustMerge` asks a new count of those uses; the confirmation's number stays `countTagUsage`.
 - **Used only by transfers or corrections, or by nothing:** it is deleted after TAGS-07.1's confirmation, like any tag. Those rows keep it, hidden, and get it back when it is restored (TAGS-07.2). The confirmation's count includes corrections; its words ("Used by N transactions or accounts") stay.
-- **This departs from the brief and the ticket**, which say the delete clears the category from those transfers. It is open call 1 (§12), built as recommended until Pavel answers. TAGS-07.4, SYNC-07.10, TXN-03.19's deleted case and §2's refusal of a deleted category on an expense hang on it. The reference is kept, as for every other tag kind, for three reasons:
+- **This departs from the brief and the ticket**, which say the delete clears the category from those transfers. It is open call 1 (§12), built as recommended until Pavel answers. TAGS-07.4, SYNC-07.10, TXN-03.19's deleted case and §2's refusal of a deleted category on a transfer switched to an expense hang on it. The reference is kept, as for every other tag kind, for three reasons:
   - Restore still brings it back everywhere.
   - A savings budget whose rule names the category keeps counting those transfers in closed periods, because a rule still matches a deleted tag: "deleting a tag without sub-tags changes no budget's past" ([budgets design §7.2](2026-11-10-budgets-design.md#72-tag-changes-and-history)). Clearing the references would silently rewrite that history; GAUGE-02.7's "Rewrite history" shows the app asks before it does that.
   - No synced rows are rewritten.
@@ -298,7 +298,7 @@ Both are built as recommended until Pavel answers. Each is cheap to change befor
 - **B:** the delete clears it from those transfers and corrections: they become rows with no category, and a restore does not give it back.
 - **Example:** Savings is used by 12 transfers, and the budget "Vacation fund" has the rule category Savings. With A the 12 transfers show no category, the budget's closed months keep counting them, and Restore brings Savings back on all 12. With B the 12 transfers have no category for good, and the budget's closed months lose those 12 transfers without asking.
 - **Why A:** every other tag kind is deleted this way. It changes no budget's past (budgets design §7.2), and GAUGE-02.7 shows the app asks before it rewrites history. A rewrites no synced rows.
-- **If the guess is wrong:** going from A to B means a rewrite of those rows on delete, and a question for budgets whose rules name the category (T3, about a day). TAGS-07.4, SYNC-07.10, TXN-03.19's deleted case and §2's refusal of a deleted category on an expense are written for A. Under B a transfer never holds a deleted category, so the last two become moot but harmless.
+- **If the guess is wrong:** going from A to B means a rewrite of those rows on delete, and a question for budgets whose rules name the category (T3, about a day). TAGS-07.4, SYNC-07.10, TXN-03.19's deleted case and §2's refusal of a deleted category on a transfer switched to an expense are written for A. Under B a transfer never holds a deleted category, so the last two become moot but harmless.
 
 **Call 2. Does the import's memory still give a move between the user's own accounts a category?**
 - **Now:** the memory (a rule, or the category earlier lines of the same text got) beats the one-time answer (MATCH-08.4).
@@ -312,7 +312,7 @@ Both are built as recommended until Pavel answers. Each is cheap to change befor
 
 - "No category" is one part with a null category, never an empty list; the repository makes `[]` canonical and refuses a second null part. **Sensible.**
 - The import's helpers sum two null parts into one; the repository refuses them. **Sensible.**
-- On an expense or an income, a deleted category is refused even when the stored row holds it. **Sensible.**
+- A transfer switched to an expense or an income may not keep a deleted category; an expense or an income that already held one keeps it (an Undo of its delete can bring it back after the category was deleted). **Sensible.**
 - A transfer's fee part is told by its shape: receiving side 0, paying side the fee. No flag is added. The import's one exception, an incoming fee between two currencies, gets the converted fee on its paying side, and `applyEdit`'s spread of a typed far amount leaves the fee's receiving side at 0. **Sensible.**
 - `mainCategory` and `mainCategoryOf` let the biggest part decide, so a transfer whose biggest part has no category teaches no category, never its fee's. **Sensible.**
 - The budget note reads "no category, not counted". It shows only on a "transfers into accounts" budget whose rule names a category, and is never stored in `budget_counts`. A compound rule shows it whenever the rule names a category and fails. **May be controversial** (the compound case).

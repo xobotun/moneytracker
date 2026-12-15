@@ -112,7 +112,9 @@ const pocket = (name: string, day: number, amount: string) =>
     Fee: '0.01',
   })
 /** The row's parts as [category, account-side cents]. */
-const partsOf = (t: { categories: { category_id: string; amount__to: { value: number } }[] }) =>
+const partsOf = (t: {
+  categories: { category_id: string | null; amount__to: { value: number } }[]
+}) =>
   t.categories.map((c) => [c.category_id, c.amount__to.value])
 
 describe('a fee part waiting on its question in the dialog', () => {

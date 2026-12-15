@@ -209,10 +209,12 @@ export interface AccountGrouping {
 /**
  * One category's share of a transaction: its part of each side's amount, in
  * the transaction's currencies. Parts may carry more decimals than the
- * currency shows (1.005000 €); rounding is display-only.
+ * currency shows (1.005000 €); rounding is display-only. A part whose
+ * `category_id` is null has no category: only a transfer may hold one, and
+ * at most one (category-optional design §2, MTKR-291).
  */
 export interface CategoryPart {
-  category_id: ShortId // a `category` tag
+  category_id: ShortId | null // a `category` tag; null = no category (a transfer only)
   amount__from: MoneyAmount
   amount__to: MoneyAmount
 }
@@ -235,7 +237,7 @@ export interface Transaction {
   transaction_at_source: TimeSource | null // where `transaction_at` came from; null = unknown (rows saved before it)
   date_override: LocalMoment | null
   tags: ShortId[] // plain tags (kind `tag`)
-  categories: CategoryPart[] // at least one, each category once; each side adds up exactly to the transaction's amount
+  categories: CategoryPart[] // at least one (a transfer with no category: one part with a null category), each category once; each side adds up exactly to the transaction's amount
   merchant_id: ShortId | null // a `merchant` tag
   location_lat: number | null
   location_lon: number | null
@@ -262,6 +264,7 @@ export interface BalanceCorrection {
   balance: MoneyAmount
   corrected_at: LocalMoment
   note: string | null // the user's note
+  category_id: ShortId | null // a `category` tag, a label only: nothing counts it (MTKR-291); null = none
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
