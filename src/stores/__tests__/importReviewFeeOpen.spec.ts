@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
+import { momentFromWallSeconds } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
@@ -496,5 +497,102 @@ describe('an edit kept before the dialog showed fee parts', () => {
     await store.answerPrompt({ kind: 'fee' }, FEES)
     await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(REOPEN)
     expect(await written()).toBe(0)
+  })
+})
+
+describe('a fee adding to a row the user already has waits on its question (MTKR-317)', () => {
+  /** A row the user typed by hand on Revolut EUR at the Berlin wall clock `at`, all in `category`. */
+  function typedRow(
+    direction: 'in' | 'out',
+    cents: number,
+    category: ShortId,
+    at: [string, string],
+  ): Promise<Transaction> {
+    const amount = moneyAmount(cents, 2, 'EUR')
+    return w.transactions.create({
+      account_id__from: direction === 'out' ? REVOLUT : null,
+      account_id__to: direction === 'in' ? REVOLUT : null,
+      amount__from: amount,
+      amount__to: amount,
+      transaction_at: momentFromWallSeconds(at[0], at[1], BERLIN),
+      transaction_at_source: 'typed',
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+      merchant_id: null,
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      journey_id: null,
+      description__user: null,
+      description__auto: null,
+    })
+  }
+  /** The user's income of 0.30 € on 2 Mar at 03:10, in Interest: the net of `interest(2, '0.31')`. */
+  const typedNetInterest = () => typedRow('in', 30, INTEREST, ['2026-03-02', '03:10:00'])
+
+  it('STAGE-08.17 an interest line adding to a net income row waits on the tax question: Save now, Import selected and Import all as is leave it, and the row stays as typed', async () => {
+    const typed = await typedNetInterest()
+    const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
+    expect(lineOf(ref!)).toMatchObject({
+      group: 'waits',
+      missing: ['tax_category'],
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(TAX_REASON)
+    await store.setTicked([ref!], true)
+    await store.importSelected()
+    await store.importAllAsIs()
+    expect(store.review!.lines.map((l) => l.ref)).toContain(ref)
+    const [row] = await rows()
+    expect(await written()).toBe(1)
+    expect(row!.updated_at_utc).toEqual(typed.updated_at_utc)
+    expect(partsOf(row!)).toEqual([[INTEREST, 30, 30]])
+  })
+
+  it('STAGE-08.17 MATCH-06.8 once the tax question is answered, the interest line adds its tax to the row the user typed: Interest takes the gross, the tax a part of its own, the total stays the net', async () => {
+    const typed = await typedNetInterest()
+    const [ref] = await dropAnswered('mar.csv', interest(2, '0.31'))
+    await store.answerPrompt({ kind: 'tax' }, TAXES)
+    expect(lineOf(ref!)).toMatchObject({ group: 'adds', missing: [], ticked: true })
+    await store.importSelected()
+    const [row] = await rows()
+    expect(await written()).toBe(1)
+    expect(row!.id).toBe(typed.id)
+    expect([row!.amount__from.value, row!.amount__to.value]).toEqual([30, 30])
+    expect(partsOf(row!)).toEqual([
+      [INTEREST, 31, 31],
+      [TAXES, -1, -1],
+    ])
+  })
+
+  it('STAGE-08.17 MATCH-06.3 a payment adding to the expense the user typed, fee included, waits on the fee question the same way, then splits the fee off', async () => {
+    // Money out already did so before MTKR-317; Save now now names the question it waits for.
+    const typed = await typedRow('out', 2350, GROCERIES, ['2026-03-05', '12:00:00'])
+    const [ref] = await dropAnswered(
+      'mar.csv',
+      pay('Corner Shop', '2026-03-05 12:00:00', '-23.00', '0.50'),
+    )
+    expect(lineOf(ref!)).toMatchObject({
+      group: 'waits',
+      missing: ['fee_category'],
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    await expect(store.saveNow(ref!, null, NO_ALSO)).rejects.toThrow(
+      /^Not saved: answer which category fees go to first\.$/,
+    )
+    await store.setTicked([ref!], true)
+    await store.importSelected()
+    await store.importAllAsIs()
+    expect(partsOf((await rows())[0]!)).toEqual([[GROCERIES, 2350, 2350]])
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    await store.saveNow(ref!, null, NO_ALSO)
+    const [row] = await rows()
+    expect(await written()).toBe(1)
+    expect([row!.id, row!.amount__from.value]).toEqual([typed.id, 2350])
+    expect(partsOf(row!)).toEqual([
+      [GROCERIES, 2300, 2300],
+      [FEES, 50, 50],
+    ])
   })
 })
