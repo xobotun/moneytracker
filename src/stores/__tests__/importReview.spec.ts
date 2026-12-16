@@ -310,14 +310,14 @@ describe('useImportStore', () => {
         added: [],
         already: ['a.csv'],
       })
-      expect(store.sameAs).toEqual({ 'a.csv': { as: 'a.csv', by: 'bytes' } })
+      expect(store.sameAs).toEqual([{ name: 'a.csv', as: 'a.csv', by: 'bytes' }])
       expect(store.files).toHaveLength(1)
     })
 
     it('STMT-01.6 STMT-01.14 the same bytes under another name are not staged, and name the staged file', async () => {
       await store.addFiles([fileOf('a.csv', text)])
       await store.addFiles([fileOf('copy.csv', text)])
-      expect(store.sameAs).toEqual({ 'copy.csv': { as: 'a.csv', by: 'bytes' } })
+      expect(store.sameAs).toEqual([{ name: 'copy.csv', as: 'a.csv', by: 'bytes' }])
       expect(store.files.map((f) => f.name)).toEqual(['a.csv'])
     })
 
@@ -328,7 +328,7 @@ describe('useImportStore', () => {
         added: ['a.csv'],
         already: [],
       })
-      expect(store.sameAs).toEqual({})
+      expect(store.sameAs).toEqual([])
       expect(store.files).toHaveLength(2)
     })
 
@@ -337,7 +337,7 @@ describe('useImportStore', () => {
         added: ['x.csv'],
         already: ['y.csv'],
       })
-      expect(store.sameAs).toEqual({ 'y.csv': { as: 'x.csv', by: 'bytes' } })
+      expect(store.sameAs).toEqual([{ name: 'y.csv', as: 'x.csv', by: 'bytes' }])
       expect(store.files).toHaveLength(1)
     })
 
@@ -355,7 +355,7 @@ describe('useImportStore', () => {
           added: [],
           already: ['b.csv'],
         })
-        expect(store.sameAs).toEqual({ 'b.csv': { as: 'a.csv', by: 'data' } })
+        expect(store.sameAs).toEqual([{ name: 'b.csv', as: 'a.csv', by: 'data' }])
         expect(store.files).toHaveLength(1)
         expect(store.staged).toHaveLength(2)
       })
@@ -365,7 +365,7 @@ describe('useImportStore', () => {
           added: ['x.csv'],
           already: ['y.csv'],
         })
-        expect(store.sameAs).toEqual({ 'y.csv': { as: 'x.csv', by: 'data' } })
+        expect(store.sameAs).toEqual([{ name: 'y.csv', as: 'x.csv', by: 'data' }])
       })
 
       it('STMT-01.15 a statement with more lines or a longer period is another file and is staged', async () => {
@@ -388,10 +388,30 @@ describe('useImportStore', () => {
       })
     })
 
+    it('STMT-01.15 a staged file is read again at most once, and only when its period agrees', async () => {
+      const jan = csv(pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+      const feb = csv(pay('Lidl', '2026-02-02 18:41:07', '-12.34'))
+      await store.addFiles([fileOf('jan.csv', jan)])
+      await store.addFiles([fileOf('feb.csv', feb)])
+      // A reload: the fingerprints worked out while staging are gone.
+      const fresh = await reloaded()
+      const read = vi.spyOn(w.staging, 'content')
+      // Another period: neither staged file is read again.
+      await fresh.addFiles([fileOf('mar.csv', csv(pay('Lidl', '2026-03-02 18:41:07', '-1.00')))])
+      expect(read).toHaveBeenCalledTimes(0)
+      // The same January data with other bytes: only the January file is read, once.
+      const again = jan.replace(/\n/g, '\r\n')
+      await fresh.addFiles([fileOf('jan2.csv', again)])
+      expect(read).toHaveBeenCalledTimes(1)
+      await fresh.addFiles([fileOf('jan3.csv', again + '\r\n')])
+      expect(read).toHaveBeenCalledTimes(1)
+      expect(fresh.sameAs.map((e) => e.as)).toEqual(['jan.csv'])
+    })
+
     it('STMT-01.14 a shared file matching a staged one names it too', async () => {
       await store.addFiles([fileOf('a.csv', text)])
       await store.receiveShared([fileOf('shared.csv', text)])
-      expect(store.sameAs).toEqual({ 'shared.csv': { as: 'a.csv', by: 'bytes' } })
+      expect(store.sameAs).toEqual([{ name: 'shared.csv', as: 'a.csv', by: 'bytes' }])
       expect(store.files).toHaveLength(1)
     })
   })
@@ -826,9 +846,11 @@ describe('useImportStore', () => {
     await store.importSelected()
     expect(await allTransactions()).toEqual([])
     expect(lineOf(ref)).toMatchObject({ group: 'waits', missing: ['category'], ticked: true })
-    expect(useTagsStore().tags.filter((t) => t.kind === 'category').map((t) => t.name)).not.toContain(
-      'To sort',
-    )
+    expect(
+      useTagsStore()
+        .tags.filter((t) => t.kind === 'category')
+        .map((t) => t.name),
+    ).not.toContain('To sort')
   })
 
   it('a new merchant is made with the Import when Pavel asks for it', async () => {
@@ -2076,9 +2098,9 @@ describe('useImportStore', () => {
     const ref = refOf(file, 0)
     const before = await w.staging.value<ImportRuleInput[]>('rules')
     vi.spyOn(w.staging, 'valueIn').mockRejectedValueOnce(new Error('disk full'))
-    await expect(
-      store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { always: true }),
-    ).rejects.toThrow('disk full')
+    await expect(store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { always: true })).rejects.toThrow(
+      'disk full',
+    )
     expect((await reloaded()).staged[0]!.choice).toBeNull()
     expect(await w.staging.value('rules')).toEqual(before)
   })

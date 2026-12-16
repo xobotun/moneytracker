@@ -25,7 +25,7 @@ import { ignoredRefsOf, resumeOf } from '@/components/import/resume'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
-import { alreadyNote } from '@/import/alreadyNote'
+import { notesOf } from '@/import/alreadyNote'
 import { readSharedInbox, type SharedInbox } from '@/pwa/shareInbox'
 import {
   NOT_KEPT_REGROUPED,
@@ -423,10 +423,12 @@ async function undoSaved(): Promise<void> {
         <Message v-if="sharedError" severity="error">{{ sharedError }}</Message>
         <Message v-if="actionError" severity="error">{{ actionError }}</Message>
         <FormRefusal :text="storeNote" own-row />
-        <p v-if="store.refreshing" class="text-gray-500 dark:text-gray-400 text-sm" data-refreshing>Updating…</p>
+        <p v-if="store.refreshing" class="text-gray-500 dark:text-gray-400 text-sm" data-refreshing>
+          Updating…
+        </p>
         <div v-if="receivedLine || alreadyHere.length > 0" class="flex flex-col gap-1">
           <p v-if="receivedLine">{{ receivedLine }}</p>
-          <p v-for="name in alreadyHere" :key="name">{{ alreadyNote(name, store.sameAs[name]) }}</p>
+          <p v-for="(note, i) in notesOf(alreadyHere, store.sameAs)" :key="i">{{ note }}</p>
         </div>
 
         <template v-if="ready && !readFailed">
@@ -443,7 +445,12 @@ async function undoSaved(): Promise<void> {
           </template>
           <template v-else-if="section === 'accounts'">
             <ImportFileList :files="store.files" @add-files="chooseFiles" />
-            <ImportDropZone compact :already="alreadyDropped" :staged-as="store.sameAs" @dropped="stage" />
+            <ImportDropZone
+              compact
+              :already="alreadyDropped"
+              :staged-as="store.sameAs"
+              @dropped="stage"
+            />
             <PartQuestions :files="store.files" />
           </template>
           <template v-else-if="section === 'review' && store.review !== null">

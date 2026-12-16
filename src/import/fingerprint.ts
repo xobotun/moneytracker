@@ -28,6 +28,8 @@ export function dataFingerprint(file: ParsedFile): string | null {
       l.kind,
       l.type,
       l.text,
+      l.pdf?.purchase ?? null,
+      l.pdf?.fee ?? null,
     ])
   const h = file.hints
   return JSON.stringify([
@@ -35,6 +37,7 @@ export function dataFingerprint(file: ParsedFile): string | null {
     h.iban,
     h.card,
     h.currency,
+    h.first_balance,
     [...(h.holders ?? [])].sort(),
     file.period,
     file.lines.map(lineOf).sort(),

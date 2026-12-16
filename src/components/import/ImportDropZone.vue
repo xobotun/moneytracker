@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from 'vue'
 import Button from 'primevue/button'
-import { alreadyNote, type SameAs } from '@/import/alreadyNote'
+import { notesOf, type SameEntry } from '@/import/alreadyNote'
 
 /**
  * The drop zone (import design §12; board 1): takes one file or many by drag and drop, and on a
@@ -15,7 +15,7 @@ defineProps<{
   compact?: boolean
   already?: readonly string[]
   /** The staged file each of `already` has the same bytes as (`useImportStore().sameAs`). */
-  stagedAs?: Readonly<Record<string, SameAs>>
+  stagedAs?: readonly SameEntry[]
 }>()
 const emit = defineEmits<{ dropped: [files: File[]] }>()
 
@@ -107,12 +107,12 @@ function picked(): void {
       </template>
     </div>
     <p
-      v-for="name in already ?? []"
-      :key="name"
+      v-for="(note, i) in notesOf(already ?? [], stagedAs ?? [])"
+      :key="i"
       class="text-gray-500 dark:text-gray-400 text-sm"
       role="status"
     >
-      {{ alreadyNote(name, stagedAs?.[name]) }}
+      {{ note }}
     </p>
   </div>
 </template>
