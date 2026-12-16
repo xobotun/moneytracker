@@ -40,7 +40,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
 
 <template>
   <div
-    class="flex items-center gap-2 rounded-md py-1 pr-1"
+    class="row-hover flex items-center gap-2 rounded-md py-1 pr-1"
     :class="duplicate ? 'outline-2 outline-amber-400 dark:outline-amber-500' : undefined"
     :style="{ paddingLeft: `${Math.min(row.depth, 6) * 1.25}rem` }"
   >

@@ -554,7 +554,7 @@ function tintStyle(grouping: AccountGrouping) {
               >
                 <div
                   data-drag-item
-                  class="flex items-center gap-3 rounded-lg border bg-(--p-card-background)"
+                  class="row-hover flex items-center gap-3 rounded-lg border bg-(--p-card-background)"
                   :class="[
                     reordering ? 'p-2 pl-3' : 'p-3',
                     reordering
@@ -687,7 +687,7 @@ function tintStyle(grouping: AccountGrouping) {
           <ul v-if="showArchived" id="archived-accounts" class="flex flex-col gap-2">
             <li v-for="account in store.archived" :key="account.id">
               <div
-                class="flex items-center gap-3 rounded-lg border border-gray-200 bg-(--p-card-background) p-3 dark:border-gray-700"
+                class="row-hover flex items-center gap-3 rounded-lg border border-gray-200 bg-(--p-card-background) p-3 dark:border-gray-700"
               >
                 <IconBadge :icon="account.icon" :colour="account.colour" :fallback="ACCOUNT_ICON" />
                 <span class="flex min-w-0 flex-1 flex-col gap-1">

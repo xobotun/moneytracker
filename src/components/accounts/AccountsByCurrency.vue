@@ -110,7 +110,7 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
           <ul class="flex flex-col gap-2">
             <li v-for="{ account, grouping } in group.rows" :key="account.id">
               <div
-                class="flex items-center gap-3 rounded-lg border border-gray-200 bg-(--p-card-background) p-3 dark:border-gray-700"
+                class="row-hover flex items-center gap-3 rounded-lg border border-gray-200 bg-(--p-card-background) p-3 dark:border-gray-700"
               >
                 <IconBadge :icon="account.icon" :colour="account.colour" :fallback="ACCOUNT_ICON" />
                 <span class="flex min-w-0 flex-1 flex-col gap-1">

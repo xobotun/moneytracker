@@ -30,7 +30,7 @@ const name = computed(() => `${direction.value} ${props.row.other}`)
 
 <template>
   <li
-    class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
+    class="row-hover flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
     :data-move="row.move.id"
     :data-direction="row.direction"
   >
