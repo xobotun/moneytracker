@@ -138,6 +138,8 @@ export interface ImportDialogLine {
    */
   feeSlots?: FeeSlot[]
   hints: ImportHints
+  /** The line's kept edit holds the "Never learn from this" mark (STAGE-04.18); absent: not marked. */
+  exception?: boolean
   raw: string
   /** The staged PDF and the band of its page the bank's line sits in; null when no line has one. */
   crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null

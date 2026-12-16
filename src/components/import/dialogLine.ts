@@ -265,6 +265,7 @@ export function dialogLineOf(
     ...(feeIds.length > 0 ? { feeIds } : {}),
     feeSlots: store.feeSlotsOf(line.ref),
     hints,
+    ...(edit?.exception === true ? { exception: true } : {}),
     raw,
     crop,
     followers: (kept) => store.followersOf(line.ref, kept),

@@ -639,6 +639,17 @@ const followWords = computed(
 
 /** "Always use this for ...": a text rule, unticked. */
 const always = ref(false)
+/** "Never learn from this": an exception the guesses never learn from (STAGE-04.18), unticked. */
+const exception = ref(false)
+/** The mark the line already holds (a kept edit's), which the box opens on. */
+const exceptionStored = computed(() => importLine.value?.exception === true)
+// A rule and an exception contradict: ticking one unticks the other.
+watch(always, (on) => {
+  if (on) exception.value = false
+})
+watch(exception, (on) => {
+  if (on) always.value = false
+})
 /** A Keep for import or Save now is with the page; it answers by closing the dialog or by `refusal`. */
 const sending = ref<'kept' | 'savedNow' | null>(null)
 
@@ -737,16 +748,19 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
   }
   // Nothing changed and no rule asked for: nothing to keep (and Enter on an untouched line must not
   // turn its review line into something else).
-  if (action === 'kept' && !hasChanges.value && !always.value) {
+  const exceptionAsked = exception.value || exception.value !== exceptionStored.value
+  if (action === 'kept' && !hasChanges.value && !always.value && !exceptionAsked) {
     close()
     return
   }
   // An untouched Save now goes in as the line's own proposal: no edit is kept (the review would
   // show the line as its own transaction, whatever it was proposed as). A rule asked for needs one.
   let edit: KeptEdit | null = null
-  if (action === 'kept' || hasChanges.value || always.value) {
+  if (action === 'kept' || hasChanges.value || always.value || exceptionAsked) {
     try {
       edit = await dialog.keep()
+      // The mark is written only when ticked, or to clear one the line held.
+      if (exceptionAsked) edit = { ...edit, exception: exception.value }
     } catch (e) {
       saveError.value = e instanceof Error ? e.message : String(e)
       return
@@ -925,6 +939,7 @@ watch(draft, (next, previous) => {
   offerDismissed.value = null
   joinError.value = null
   always.value = false
+  exception.value = exceptionStored.value
   sending.value = null
   unparsed.clear()
   typedHere.clear()
@@ -1168,6 +1183,12 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         >
           Pick a merchant or a category to make a rule
         </p>
+      </div>
+      <div class="flex items-start gap-2">
+        <Checkbox v-model="exception" input-id="import-exception" binary />
+        <label for="import-exception" class="min-w-0 text-sm break-words"
+          >Never learn from this: it is an exception (it stays out of future guesses)</label
+        >
       </div>
       <div class="flex flex-col gap-1">
         <span class="text-sm text-gray-600 dark:text-gray-300">The bank's line</span>

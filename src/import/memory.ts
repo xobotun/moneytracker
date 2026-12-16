@@ -3,6 +3,7 @@ import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type {
   Account,
+  ImportLine,
   ImportRule,
   ImportRulePattern,
   Tag,
@@ -326,12 +327,19 @@ function sampleOf(
     .map((s) => s.example)
 }
 
+/** Whether the line was kept as an exception the guesses never learn from (STAGE-04.18). */
+export function isException(line: Pick<ImportLine, 'decision'>): boolean {
+  return line.decision?.exception === true
+}
+
 /** The live examples (line and transaction both live), by text and by merchant, with their place in the list. */
 interface ExampleIndex {
   byText: Map<string, { example: ImportExample; i: number }[]>
   byMerchant: Map<ShortId, { example: ImportExample; i: number }[]>
   /** By text, deleted ones included (the refund's same-text check never skipped them). */
   everyByText: Map<string, ImportExample[]>
+  /** The transactions of exception lines (STAGE-04.18): never the payment a refund gives back. */
+  excluded: Set<UUID>
 }
 // Once per examples list (one review pass): a list is never changed after it is made.
 const exampleIndexes = new WeakMap<readonly ImportExample[], ExampleIndex>()
@@ -341,7 +349,13 @@ function exampleIndexOf(examples: readonly ImportExample[]): ExampleIndex {
   const byText: ExampleIndex['byText'] = new Map()
   const byMerchant: ExampleIndex['byMerchant'] = new Map()
   const everyByText: ExampleIndex['everyByText'] = new Map()
+  const excluded: ExampleIndex['excluded'] = new Set()
   examples.forEach((example, i) => {
+    // A line kept as an exception teaches nothing: not by text, not by merchant, not to a refund.
+    if (isException(example.line)) {
+      excluded.add(example.transaction.id)
+      return
+    }
     const every = everyByText.get(example.line.text_match)
     if (every) every.push(example)
     else everyByText.set(example.line.text_match, [example])
@@ -358,7 +372,7 @@ function exampleIndexOf(examples: readonly ImportExample[]): ExampleIndex {
       else byMerchant.set(merchant, [entry])
     }
   })
-  const index = { byText, byMerchant, everyByText }
+  const index = { byText, byMerchant, everyByText, excluded }
   exampleIndexes.set(examples, index)
   return index
 }
@@ -472,10 +486,12 @@ function refundedCategory(
       (e) => e.transaction.id,
     ),
   )
+  const excluded = exampleIndexOf(ctx.examples).excluded
   const earlier = ctx.refundable
     .filter(
       (t) =>
         t.deleted_at_utc === null &&
+        !excluded.has(t.id) &&
         t.account_id__from === line.account_id &&
         new Date(t.transaction_at.local).getTime() < at,
     )

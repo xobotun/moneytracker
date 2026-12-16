@@ -42,12 +42,13 @@ type ImportLineRow = {
 
 /**
  * A line to record: every field of its row, and the new decision records only.
- * `recordIn` appends them to the stored log.
+ * `recordIn` appends them to the stored log. `exception` sets (true) or clears (false) the line's
+ * mark in the log (STAGE-04.18); absent, the stored mark stays.
  */
 export type ImportLineWrite = Omit<
   ImportLine,
   'created_at_utc' | 'updated_at_utc' | 'deleted_at_utc' | 'decision'
-> & { decision: DecisionRecord[] }
+> & { decision: DecisionRecord[]; exception?: boolean }
 
 /** An earlier line the memory learns from, and its transaction as it is now. */
 export interface ImportExample {
@@ -245,6 +246,8 @@ export class ImportLinesRepository {
       // A line written twice in one call gathers both writes' records.
       const earlier = logs.get(row.id) ?? { records: [] }
       const log: DecisionLog = { ...earlier, records: [...earlier.records, ...row.decision] }
+      if (row.exception === true) log.exception = true
+      else if (row.exception === false) delete log.exception
       logs.set(row.id, log)
       return {
         id: row.id,
@@ -260,7 +263,8 @@ export class ImportLinesRepository {
         kind: row.kind,
         raw: JSON.stringify(row.raw),
         written: row.written === null ? null : JSON.stringify(row.written),
-        decision: log.records.length === 0 ? null : JSON.stringify(log),
+        decision:
+          log.records.length === 0 && log.exception !== true ? null : JSON.stringify(log),
       }
     })
     // One statement: a replaced pending line may come before the line that

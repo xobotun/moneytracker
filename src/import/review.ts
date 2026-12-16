@@ -47,6 +47,7 @@ import {
 import {
   alikeness,
   guessLine,
+  isException,
   legOf,
   mainCategory,
   type AlikeLine,
@@ -608,6 +609,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const edit = keptEditFor(x.choice, x.ref, [x.ref]) ?? inherited(x.ref)
       if (k === undefined || edit === undefined || shownAs.has(x.ref) || k.text_match === '')
         continue
+      // An exception teaches no other line (STAGE-04.18).
+      if (edit.exception === true) continue
       if (x.choice?.combine !== undefined || x.choice?.decision?.kind === 'ignore') continue
       add(k.text_match, {
         ref: x.ref,
@@ -635,6 +638,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     for (const kept of s.kept ?? []) {
       const e = exampleOf.get(kept.line_id)
       if (e === undefined || stagedIds.has(kept.line_id) || e.line.text_match === '') continue
+      if (isException(e.line)) continue
       if (e.line.deleted_at_utc !== null || e.transaction.deleted_at_utc !== null) continue
       const main = kept.category ? live(mainCategory(e.transaction)) : null
       add(e.line.text_match, {

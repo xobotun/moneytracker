@@ -2036,6 +2036,36 @@ describe('planCommit: new tags', () => {
   })
 })
 
+describe('planCommit: exception lines', () => {
+  const setup = (exception: boolean | undefined) => {
+    const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
+    const plan = buildReview(
+      snapshot({
+        lines: [staged(CSV_FILE, line)],
+        rules: [textRule('1', 'Corner Shop', GROCERIES)],
+      }),
+    )
+    const input = (lineOf(plan, refOf(CSV_FILE, line)).proposal as { input: TransactionCreateInput })
+      .input
+    const edit = {
+      input: { ...input, description__user: 'a one-off' },
+      newTags: [],
+      ...(exception === undefined ? {} : { exception }),
+    }
+    return commit({
+      lines: [staged(CSV_FILE, line, { edit })],
+      rules: [textRule('1', 'Corner Shop', GROCERIES)],
+    })
+  }
+  it('STAGE-04.18 a kept edit marked as an exception records its line as one', () => {
+    expect(only(setup(true).units).records[0]).toMatchObject({ exception: true })
+  })
+  it('STAGE-04.18 an edit that is not marked says nothing, and an unticked box clears the mark', () => {
+    expect(only(setup(undefined).units).records[0]!.exception).toBeUndefined()
+    expect(only(setup(false).units).records[0]!.exception).toBe(false)
+  })
+})
+
 describe('leavingRefs', () => {
   it('leavingRefs takes the unticked seen lines but never a bridged one', () => {
     const seenLine = csv(0, '2026-11-07 10:00:00', -1000, 'Bakery')

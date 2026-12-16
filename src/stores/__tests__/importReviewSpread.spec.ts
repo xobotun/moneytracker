@@ -601,6 +601,47 @@ describe('the dialog says how many lines will follow', () => {
   })
 })
 
+describe('a line kept as an exception', () => {
+  it('STAGE-04.18 gives the other lines of its text nothing to follow, and counts no follower', async () => {
+    const [first, second, third] = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-03 12:00:00', '-4.00'),
+      pay('Kiosk', '2026-03-04 12:00:00', '-5.00'),
+    )
+    const odd = { ...editOf(first!, HOUSEHOLD), exception: true }
+    expect(store.followersOf(first!, odd)).toBe(0)
+    expect(store.followersOf(first!, editOf(first!, HOUSEHOLD))).toBe(2)
+    await store.keep(first!, odd, NO_ALSO)
+    expect(lineOf(second!).guess?.category?.value ?? null).toBeNull()
+    expect(lineOf(third!).guess?.category?.value ?? null).toBeNull()
+    expect(categoriesOf(first!)).toEqual([HOUSEHOLD])
+    // The same edit without the mark is followed.
+    await store.keep(first!, editOf(first!, HOUSEHOLD), NO_ALSO)
+    expect(categoriesOf(second!)).toEqual([HOUSEHOLD])
+  })
+
+  it('STAGE-04.18 is recorded with the line at Import, kept through a re-edit, and later lines do not learn from it', async () => {
+    const [first, later] = await dropAnswered(
+      'mar.csv',
+      pay('Kiosk', '2026-03-02 12:00:00', '-3.00'),
+      pay('Kiosk', '2026-03-09 12:00:00', '-3.00'),
+    )
+    await store.keep(first!, { ...editOf(first!, HOUSEHOLD), exception: true }, NO_ALSO)
+    // The mark is in the kept edit, so the dialog opened again shows it.
+    expect(choiceOf(first!)?.edit?.exception).toBe(true)
+    await store.setTicked([later!], false)
+    await store.importSelected()
+    store.dismissResult()
+    const [stored] = await w.db.exec<{ decision: string }>(
+      'SELECT decision FROM import_lines ORDER BY line_at_utc',
+    )
+    expect(JSON.parse(stored!.decision).exception).toBe(true)
+    // The memory never learns from it: the later line has nothing to go by.
+    expect(lineOf(later!).guess?.category ?? null).toBeNull()
+  })
+})
+
 // ---------- what is stored ----------
 
 describe('a choice is no rule', () => {
