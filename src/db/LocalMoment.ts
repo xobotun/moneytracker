@@ -47,10 +47,36 @@ function written(wallMs: number, offset: number, zone: string): LocalMoment {
   return localMoment(`${new Date(wallMs).toISOString().slice(0, -1)}${offsetText(offset)}`, zone)
 }
 
+/**
+ * The moments `fromWallMs` worked out, by zone and wall clock. A conversion is two
+ * `Intl.DateTimeFormat#formatToParts` calls, and an import's review turns each line's wall clock
+ * into an instant several times per rebuild (MTKR-331). The result of a wall clock in a zone
+ * never changes while the app runs, and a `LocalMoment` is frozen, so sharing it is safe. The
+ * cache is bounded: past `WALL_CACHE_LIMIT` entries it starts empty again.
+ */
+const wallCache = new Map<string, Map<number, LocalMoment>>()
+let wallCached = 0
+export const WALL_CACHE_LIMIT = 50_000
+
 /** The wall clock `wallMs` (as if UTC) in `zone`, as an offset-bearing moment. */
 function fromWallMs(wallMs: number, zone: string): LocalMoment {
+  let ofZone = wallCache.get(zone)
+  const known = ofZone?.get(wallMs)
+  if (known !== undefined) return known
   const instant = wallMs - offsetMinutes(zone, wallMs) * 60_000
-  return written(wallMs, offsetMinutes(zone, instant), zone)
+  const moment = written(wallMs, offsetMinutes(zone, instant), zone)
+  if (wallCached >= WALL_CACHE_LIMIT) {
+    wallCache.clear()
+    wallCached = 0
+    ofZone = undefined
+  }
+  if (ofZone === undefined) {
+    ofZone = new Map()
+    wallCache.set(zone, ofZone)
+  }
+  ofZone.set(wallMs, moment)
+  wallCached += 1
+  return moment
 }
 
 /**
