@@ -261,13 +261,54 @@ describe('PartQuestions', () => {
     expect(joint.textContent).toContain("The file's opening balance continues its balance")
     joint.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await settle()
-    await choose(selects()[1]!.id, 'Holiday')
+    // The Current's pick says whose the file is: answered at once, and the pocket alone is open.
+    expect(h.store.files[0]!.parts[0]!.answer).toEqual({ account_id: h.ids.joint })
+    expect(pageText().split(why)).toHaveLength(1)
+    expect(selects()).toHaveLength(1)
+    await choose(selects()[0]!.id, 'Holiday')
     await buttonLabel(w, 'Review 2 lines').trigger('click')
     await settle()
     expect(h.store.files[0]!.parts.map((p) => p.answer)).toEqual([
       { account_id: h.ids.joint },
       { account_id: h.ids.holiday },
     ])
+  })
+
+  it("STMT-03.22 a CSV alone whose balance cannot tell is settled by one pick: its Current is answered at once, and its pockets follow that account's rules", async () => {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via: h.ids.revolut },
+      outcome: { account_id: h.ids.rainy },
+    })
+    // Emptied at the end of last month: a 0.00 opening cannot tell whose the file is.
+    await h.holds(h.ids.revolut, '0.00', '2026-10-31 12:00:00')
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '-12.34' }),
+        pocketLine('Rainy day'),
+      ),
+    )
+    expect(h.store.files[0]!.parts.map((p) => p.cannot_tell)).toEqual([true, true])
+    const w = await mountQuestions()
+    const revolut = (await optionsOf(selects()[0]!.id)).find((o) =>
+      o.textContent!.trim().startsWith('Revolut EUR'),
+    )!
+    revolut.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+    const parts = h.store.files[0]!.parts
+    expect(parts.find((p) => p.key === CURRENT_PART)).toMatchObject({
+      answer: { account_id: h.ids.revolut },
+      answer_source: 'asked',
+    })
+    expect(parts.find((p) => p.key === RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    expect(pageText()).not.toContain('its opening balance cannot tell which account it is')
+    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await settle()
+    expect(w.emitted('done')).toHaveLength(1)
   })
 
   it('"Review" answers the picked parts, the derived guess too, and says done', async () => {

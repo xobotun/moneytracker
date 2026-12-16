@@ -593,6 +593,24 @@ describe('a CSV alone, told by its balance', () => {
     expect(byHand({ ignore: true }, ['main'])).toEqual({ kind: 'not_vouched' })
   })
 
+  it("STMT-03.23 STMT-03.16 a pocket rule kept from a CSV alone in place of her PDF's suggests its account to her next PDF, and answers it not", () => {
+    // She changed "Rainy day" to Holiday in her CSV alone: her PDF's pocket rule was replaced.
+    const rules = [current('main', mine), anchored('holiday', 'main')]
+    const part = {
+      key: 'revolut-pdf|Deposit|EUR|Rainy day',
+      product: 'Deposit',
+      currency: 'EUR',
+      pocket: 'Rainy day',
+    }
+    const accounts = [account('Rainy day', 'rainy'), account('Holiday', 'holiday')]
+    const ranked = rankAccounts(input({ rules, part, accounts, identity: mine }))
+    expect(ranked[0]).toMatchObject({ account_id: id('holiday'), reasons: ['Your rule'] })
+    expect(answerFromRanking(ranked, rules, part.key, mine)).toEqual({
+      answer: null,
+      answer_source: null,
+    })
+  })
+
   it("STMT-03.22 STMT-03.16 a vouched CSV alone's pocket is not even suggested the account of another Current account's pocket rule", () => {
     const rules = [current('main'), anchored('holiday', 'joint')]
     const part = { key: POCKET, product: 'Deposit', currency: 'EUR', pocket: 'Rainy day' }

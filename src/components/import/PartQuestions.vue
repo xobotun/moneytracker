@@ -10,6 +10,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Account } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { foldPartRows, isLineByLine, memberKey, type PartRow } from '@/import/parts'
+import { currentPartKey } from '@/import/reviewSetup'
 import type { PartAnswer, PartView } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
@@ -195,10 +196,22 @@ function whyOf(row: PartRow): string {
 const likelyOf = (row: PartRow) =>
   leadOf(row).part.ranked.filter((r) => r.score > 0 && accounts.byId.has(r.account_id))
 
+/**
+ * Whether the row is the Current of a CSV alone whose balance cannot tell its account: its pick
+ * says whose the file is, so it is answered at once and the file's other parts follow that
+ * account's rules (STMT-03.22), not held for "Review".
+ */
+const settlesFile = (row: PartRow) =>
+  row.members.some(
+    (m) =>
+      m.part.cannot_tell === true &&
+      currentPartKey(fileOf(m.file_id).format, [m.part.key]) !== null,
+  )
+
 async function pick(row: PartRow, id: ShortId | null): Promise<void> {
   if (id === null) return
   refusal.value = null
-  if (answerOf(row) === null) {
+  if (answerOf(row) === null && !settlesFile(row)) {
     picked.value = new Map(picked.value).set(row.key, id)
     return
   }
