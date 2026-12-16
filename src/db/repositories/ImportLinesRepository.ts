@@ -42,12 +42,13 @@ type ImportLineRow = {
 
 /**
  * A line to record: every field of its row, and the new decision records only.
- * `recordIn` appends them to the stored log.
+ * `recordIn` appends them to the stored log. `exception` sets (true) or clears (false) the line's
+ * mark in the log (STAGE-04.18); absent, the stored mark stays.
  */
 export type ImportLineWrite = Omit<
   ImportLine,
   'created_at_utc' | 'updated_at_utc' | 'deleted_at_utc' | 'decision'
-> & { decision: DecisionRecord[] }
+> & { decision: DecisionRecord[]; exception?: boolean }
 
 /** An earlier line the memory learns from, and its transaction as it is now. */
 export interface ImportExample {
@@ -187,6 +188,16 @@ export class ImportLinesRepository {
     })
   }
 
+  /** The transactions of the live lines kept as an exception (STAGE-04.18), live or not. */
+  async exceptionTransactionIds(): Promise<Set<UUID>> {
+    const rows = await this.db.exec<{ transaction_id: string }>(
+      `SELECT DISTINCT transaction_id FROM import_lines
+       WHERE deleted_at_utc IS NULL AND transaction_id IS NOT NULL
+         AND json_extract(decision, '$.exception') = 1`,
+    )
+    return new Set(rows.map((r) => uuidFromColumn(r.transaction_id)))
+  }
+
   /** The live lines that wrote to these transactions. */
   async forTransactions(ids: readonly UUID[]): Promise<ImportLine[]> {
     if (ids.length === 0) return []
@@ -245,6 +256,8 @@ export class ImportLinesRepository {
       // A line written twice in one call gathers both writes' records.
       const earlier = logs.get(row.id) ?? { records: [] }
       const log: DecisionLog = { ...earlier, records: [...earlier.records, ...row.decision] }
+      if (row.exception === true) log.exception = true
+      else if (row.exception === false) delete log.exception
       logs.set(row.id, log)
       return {
         id: row.id,
@@ -260,7 +273,8 @@ export class ImportLinesRepository {
         kind: row.kind,
         raw: JSON.stringify(row.raw),
         written: row.written === null ? null : JSON.stringify(row.written),
-        decision: log.records.length === 0 ? null : JSON.stringify(log),
+        decision:
+          log.records.length === 0 && log.exception !== true ? null : JSON.stringify(log),
       }
     })
     // One statement: a replaced pending line may come before the line that

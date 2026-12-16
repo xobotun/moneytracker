@@ -559,6 +559,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     details: s.details,
     accounts: s.accounts,
     refundable: s.refundable,
+    excepted: s.excepted,
     tolerances: DEFAULT_TOLERANCES,
   }
   const lineOf = (ref: string): ParsedLine => lines.get(ref)!
@@ -608,6 +609,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const edit = keptEditFor(x.choice, x.ref, [x.ref]) ?? inherited(x.ref)
       if (k === undefined || edit === undefined || shownAs.has(x.ref) || k.text_match === '')
         continue
+      // An exception teaches no other line (STAGE-04.18).
+      if (edit.exception === true) continue
       if (x.choice?.combine !== undefined || x.choice?.decision?.kind === 'ignore') continue
       add(k.text_match, {
         ref: x.ref,

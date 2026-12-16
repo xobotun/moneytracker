@@ -531,6 +531,9 @@ export function planCommit(
     },
   ): ImportLineWrite => {
     const line = parsedOf(l, ref)
+    // Pavel's "Never learn from this" box on the kept edit (STAGE-04.18): the line is written as
+    // the review holds it, so a line with no mark clears one a revived row still carries.
+    const exception = keptEditFor(choiceOf(l.ref), l.ref, l.refs)?.exception === true
     return {
       id: k.id,
       source: k.source,
@@ -546,6 +549,7 @@ export function planCommit(
       raw: rawOf(line),
       written: o.written,
       decision: [decisionFor(proposedFor(l, ref), o.chosen, stamp)],
+      exception,
     }
   }
   /** The pending rows of `pending`'s hold, ended by the line `by` (design §9.4). */

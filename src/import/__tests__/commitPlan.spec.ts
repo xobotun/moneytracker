@@ -218,6 +218,7 @@ describe('planCommit: what each line writes', () => {
             chosen: { outcome: 'create', transaction_id: id, by: 'app' },
           }),
         ],
+        exception: false,
       },
     ])
   })
@@ -2033,6 +2034,36 @@ describe('planCommit: new tags', () => {
     expect([...order].sort()).toEqual([parent.id, child.id, shop.id].sort())
     expect(order.indexOf(parent.id)).toBeLessThan(order.indexOf(child.id))
     expect(order.indexOf(child.id)).toBeLessThan(order.indexOf(shop.id))
+  })
+})
+
+describe('planCommit: exception lines', () => {
+  const setup = (exception: boolean | undefined) => {
+    const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
+    const plan = buildReview(
+      snapshot({
+        lines: [staged(CSV_FILE, line)],
+        rules: [textRule('1', 'Corner Shop', GROCERIES)],
+      }),
+    )
+    const input = (lineOf(plan, refOf(CSV_FILE, line)).proposal as { input: TransactionCreateInput })
+      .input
+    const edit = {
+      input: { ...input, description__user: 'a one-off' },
+      newTags: [],
+      ...(exception === undefined ? {} : { exception }),
+    }
+    return commit({
+      lines: [staged(CSV_FILE, line, { edit })],
+      rules: [textRule('1', 'Corner Shop', GROCERIES)],
+    })
+  }
+  it('STAGE-04.18 a kept edit marked as an exception records its line as one', () => {
+    expect(only(setup(true).units).records[0]).toMatchObject({ exception: true })
+  })
+  it('STAGE-04.18 a line with no mark in its edit, or no edit, is written unmarked, so a re-import clears an old mark', () => {
+    expect(only(setup(undefined).units).records[0]!.exception).toBe(false)
+    expect(only(setup(false).units).records[0]!.exception).toBe(false)
   })
 })
 

@@ -215,6 +215,12 @@ export interface KeptEdit {
    * category, the line waits until it is opened again (`fee_part`).
    */
   fee_slots?: FeeSlot[]
+  /**
+   * "Never learn from this" (STAGE-04.18): the line is recorded as an exception the guesses never
+   * learn from, and the review's other lines of its text do not follow this edit. `false` clears a
+   * mark; absent: the edit says nothing about it.
+   */
+  exception?: boolean
 }
 /**
  * A line an Import of this review took with a kept edit of its own (`kept_lines`, MATCH-14.12):
@@ -414,6 +420,12 @@ export interface DecisionRecord {
 }
 export interface DecisionLog {
   records: DecisionRecord[] // every record kept, newest last
+  /**
+   * Set when Pavel kept the line as an exception (STAGE-04.18): the memory never uses it as an
+   * example, nor its transaction as the payment a refund gives back. Absent: an ordinary line.
+   * Written with the line, so it syncs with the `decision` column.
+   */
+  exception?: true
 }
 
 /** A line as the review shows it (§9, §12). */

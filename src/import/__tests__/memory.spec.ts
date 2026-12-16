@@ -113,6 +113,8 @@ interface Ex {
   merchant?: ShortId | null
   to?: ShortId
   deletedTx?: boolean
+  /** The line was kept as an exception (STAGE-04.18): the decision log says so. */
+  exception?: boolean
 }
 function example(e: Ex): ImportExample {
   n += 1
@@ -164,7 +166,7 @@ function example(e: Ex): ImportExample {
     kind: e.kind ?? 'card_payment',
     raw: {},
     written: null,
-    decision: null,
+    decision: e.exception ? { records: [], exception: true } : null,
     created_at_utc: D,
     updated_at_utc: D,
     deleted_at_utc: null,
@@ -702,5 +704,83 @@ describe('guessLine: a move with no category (MTKR-291)', () => {
     const g = guessLine(MOVE, ctx({ tags, examples, details: byMerchant }))
     expect(g.merchant.value).toBe(REWE)
     expect(g.category).toMatchObject({ value: null, source: { kind: 'examples' } })
+  })
+})
+
+describe('guessLine: lines kept as an exception', () => {
+  it('STAGE-04.18 an exception line is no example by text, an ordinary one still is', () => {
+    const examples = [
+      example({ day: '2026-02-01', category: FOOD }),
+      ...days(3, 2).map((d) => example({ day: d, category: HOUSEHOLD, exception: true })),
+    ]
+    const g = guessLine(LINE, ctx({ examples }))
+    expect(g.category?.value).toBe(FOOD)
+    expect(g.category?.source).toMatchObject({ kind: 'examples', count: 1, agreeing: 1 })
+    const only = guessLine(
+      LINE,
+      ctx({ examples: days(3).map((d) => example({ day: d, category: FOOD, exception: true })) }),
+    )
+    expect(only.category).toBeNull()
+  })
+  it('STAGE-04.18 an exception line is no example by merchant, an ordinary one still is', () => {
+    const tags = [...TAGS, tag(REWE, 'merchant', 'Rewe')]
+    const l = { ...LINE, text: 'Rewe', text_match: 'rewe' }
+    const make = (exception: boolean) =>
+      days(3).map((d) =>
+        example({ day: d, text: 'REWE Markt 42', category: FOOD, merchant: REWE, exception }),
+      )
+    expect(guessLine(l, ctx({ tags, examples: make(false) })).merchant.value).toBe(REWE)
+    const g = guessLine(l, ctx({ tags, examples: make(true) }))
+    expect(g.category).toBeNull()
+    expect(g.merchant.source).not.toMatchObject({ kind: 'examples' })
+  })
+  it('STAGE-04.18 an exception payment is not the payment a refund gives back', () => {
+    const tags = [...TAGS, tag(AMAZON, 'merchant', 'Amazon')]
+    const refund: MemoryLine = {
+      ...LINE,
+      kind: 'card_refund',
+      amount: eur(20),
+      text: 'Amazon',
+      text_match: 'amazon',
+      at: new Date('2026-11-30T10:00:00.000Z'),
+    }
+    const paid = (exception: boolean) =>
+      example({
+        day: '2026-11-07',
+        text: 'Amazon',
+        amount: -20,
+        category: ELECTRONICS,
+        merchant: AMAZON,
+        exception,
+      })
+    const normal = paid(false)
+    expect(
+      guessLine(
+        refund,
+        ctx({ tags, examples: [normal], refundable: [normal.transaction] }),
+      ).category,
+    ).toMatchObject({ value: ELECTRONICS, source: { kind: 'refunded' } })
+    const odd = paid(true)
+    expect(
+      guessLine(refund, ctx({ tags, examples: [odd], refundable: [odd.transaction] })).category,
+    ).toBeNull()
+  })
+  it('STAGE-04.18 an exception payment tied to a refund by its reference is no match, whatever its text', () => {
+    const refund: MemoryLine = {
+      ...LINE,
+      kind: 'card_refund',
+      amount: eur(20),
+      text: 'Refund Zalando',
+      text_match: 'refund zalando',
+      at: new Date('2026-11-30T10:00:00.000Z'),
+      reference: 'REF1',
+    }
+    const paid = example({ day: '2026-11-07', text: 'Zalando Berlin', amount: -20, category: BOOKS })
+    const tied = { ...paid.transaction, description__auto: { reference: 'REF1' } }
+    // Its text and merchant are in no example of the review: only the exception ids say so.
+    expect(guessLine(refund, ctx({ refundable: [tied] })).category?.value).toBe(BOOKS)
+    expect(
+      guessLine(refund, ctx({ refundable: [tied], excepted: new Set([tied.id]) })).category,
+    ).toBeNull()
   })
 })

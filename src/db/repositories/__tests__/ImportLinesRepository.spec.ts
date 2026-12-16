@@ -111,6 +111,34 @@ describe('ImportLinesRepository', () => {
     ])
   })
 
+  it('STAGE-04.18 an exception mark is stored in the decision log, kept and cleared by later writes', async () => {
+    await record([write({ exception: true })])
+    expect((await repo.forKeys('revolut-csv', [KEY]))[0]!.decision).toEqual({
+      records: [decided(STAMP)],
+      exception: true,
+    })
+    // A later write that says nothing about the mark keeps it.
+    await record([write({ decision: [decided(LATER, 'record')] })], LATER)
+    expect((await repo.forKeys('revolut-csv', [KEY]))[0]!.decision).toMatchObject({
+      exception: true,
+    })
+    // An explicit false clears it.
+    await record([write({ exception: false, decision: [decided(LATEST)] })], LATEST)
+    const [line] = await repo.forKeys('revolut-csv', [KEY])
+    expect(line!.decision).not.toHaveProperty('exception')
+    expect(line!.decision!.records).toHaveLength(3)
+  })
+
+  it('STAGE-04.18 names the transactions of the live exception lines', async () => {
+    await record([
+      write({ exception: true }),
+      write({ id: asUuid('line-2'), line_key: 'k2', transaction_id: TX2 }),
+    ])
+    expect([...(await repo.exceptionTransactionIds())]).toEqual([TX1])
+    await forget([asUuid('line-1')], LATER)
+    expect((await repo.exceptionTransactionIds()).size).toBe(0)
+  })
+
   it('records an ignored line without a transaction, what it wrote or a log', async () => {
     await record([write({ state: 'skipped', transaction_id: null, written: null, decision: [] })])
     expect(await repo.forKeys('revolut-csv', [KEY])).toMatchObject([

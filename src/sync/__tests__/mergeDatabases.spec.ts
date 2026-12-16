@@ -113,6 +113,32 @@ describe('mergeDatabases', () => {
     )
   })
 
+  it('STAGE-04.18 an exception mark on an import line travels with the line', async () => {
+    local = await newMigratedDb()
+    remote = await newMigratedDb()
+    await seedAccount(remote, { id: 'acc-1', name: 'Revolut', created: CUTOFF, updated: CUTOFF })
+    await seedTransaction(remote, {
+      id: 'txn-1',
+      accountFrom: 'acc-1',
+      created: CUTOFF,
+      updated: CUTOFF,
+    })
+    await remote.run(
+      `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
+         state, transaction_id, text_match, kind, raw, decision, created_at_utc, updated_at_utc)
+       VALUES ('odd', 'revolut-csv', 'acc-1', 'key-odd', 1, ?, 'imported', 'txn-1', 'lidl',
+         'card_payment', '{}', '{"records":[],"exception":true}', ?, ?)`,
+      [CUTOFF, CUTOFF, CUTOFF],
+    )
+
+    await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+    const [row] = await local.exec<{ decision: string }>(
+      "SELECT decision FROM import_lines WHERE id = 'odd'",
+    )
+    expect(JSON.parse(row!.decision)).toEqual({ records: [], exception: true })
+  })
+
   it('aggregates conflicts across multiple tables', async () => {
     local = await newMigratedDb()
     remote = await newMigratedDb()

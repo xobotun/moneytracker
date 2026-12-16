@@ -935,6 +935,7 @@ export const useImportStore = defineStore('import', () => {
       kept: st.kept ?? [],
       transactions: periodRows,
       refundable,
+      excepted: await importLines.exceptionTransactionIds(),
       around,
       loneLegs: [],
       linked: new Map(),
@@ -1886,7 +1887,7 @@ export const useImportStore = defineStore('import', () => {
       if (u.outcome !== 'created' || u.records.length !== 1 || record === undefined) continue
       const ref = u.refs[0]!
       const edit = keptEditFor(s.lines.find((l) => l.ref === ref)?.choice ?? null, ref, [ref])
-      if (edit === undefined) continue
+      if (edit === undefined || edit.exception === true) continue
       const category =
         edit.follows?.category === undefined && mainCategoryOf(edit.input, skip) !== null
       const merchant =
@@ -1972,6 +1973,8 @@ export const useImportStore = defineStore('import', () => {
     const mine = choiceAtOf(lineRef(ref))
     if (s === null || r === null || own === undefined || mine === null || own.refs.length !== 1)
       return 0
+    // An exception is followed by no line (STAGE-04.18).
+    if (edit.exception === true) return 0
     const field: 'category' | 'merchant' | null =
       mainCategoryOf(edit.input, feeAndTax()) !== null
         ? 'category'
