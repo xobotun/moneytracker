@@ -416,12 +416,19 @@ const hasDuplicates = computed(() =>
   store.tags.some((t) => t.kind === kind.value && store.duplicateIds.has(t.id)),
 )
 
-// --- Deleted tags (merged ones are never listed: they cannot come back) ---
+// --- Deleted tags (merged ones are never listed: they cannot come back; nor are
+// deleted ones nothing uses, which stay in the data only for sync, TAGS-07.8) ---
 
 const showDeleted = ref(false)
 const deletedTags = computed(() =>
   store.tags
-    .filter((t) => t.kind === kind.value && t.deleted_at_utc !== null && t.merged_into_id === null)
+    .filter(
+      (t) =>
+        t.kind === kind.value &&
+        t.deleted_at_utc !== null &&
+        t.merged_into_id === null &&
+        store.usedDeletedIds.has(t.id),
+    )
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
 )
 /** "was under Food" while that parent is still there. */
