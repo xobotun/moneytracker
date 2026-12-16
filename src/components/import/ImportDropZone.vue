@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from 'vue'
 import Button from 'primevue/button'
-import { alreadyNote } from '@/import/alreadyNote'
+import { alreadyNote, type SameAs } from '@/import/alreadyNote'
 
 /**
  * The drop zone (import design §12; board 1): takes one file or many by drag and drop, and on a
@@ -15,7 +15,7 @@ defineProps<{
   compact?: boolean
   already?: readonly string[]
   /** The staged file each of `already` has the same bytes as (`useImportStore().sameAs`). */
-  stagedAs?: Readonly<Record<string, string>>
+  stagedAs?: Readonly<Record<string, SameAs>>
 }>()
 const emit = defineEmits<{ dropped: [files: File[]] }>()
 

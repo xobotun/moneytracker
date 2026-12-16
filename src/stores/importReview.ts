@@ -34,7 +34,9 @@ import {
   RowTakenTwiceError,
   type CommitUnit,
 } from '@/import/commitPlan'
+import { type SameAs } from '@/import/alreadyNote'
 import { readStatement, type ReadResult } from '@/import/detect'
+import { dataFingerprint } from '@/import/fingerprint'
 import { FEE_STAND_IN, keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
@@ -678,7 +680,7 @@ export const useImportStore = defineStore('import', () => {
   const deviceFiles = shallowRef<readonly DeviceFileView[]>([])
   /** The names `receiveShared` last staged and those already kept; cleared by the next drop or answer. */
   /** For each file of the last drop found already in review, the name of the staged file with its bytes. */
-  const sameAs = shallowRef<Record<string, string>>({})
+  const sameAs = shallowRef<Record<string, SameAs>>({})
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
   /**
    * The lines a commit refused because the row they write was deleted while it wrote: they stay
@@ -1366,16 +1368,47 @@ export const useImportStore = defineStore('import', () => {
     const already: string[] = []
     const fresh: typeof read = []
     const hashes = new Map<string, string>()
-    const same: Record<string, string> = {}
+    const prints = new Map<string, string>()
+    const same: Record<string, SameAs> = {}
+    // Files in review that a drop's file may equal by data: read again only when its format and
+    // account hints agree (STMT-01.15); the bytes are in staging, so this needs no migration.
+    let candidates: StagedFile[] | null = null
     for (const r of read) {
       const hash = r.result.content_hash
-      const stagedName = hashes.get(hash) ?? (await repo.nameOfContent(hash))
-      if (stagedName !== null) {
+      const byBytes = hashes.get(hash) ?? (await repo.nameOfContent(hash))
+      if (byBytes !== null) {
         already.push(r.file.name)
-        same[r.file.name] = stagedName
+        same[r.file.name] = { as: byBytes, by: 'bytes' }
+        continue
+      }
+      const print = dataFingerprint(r.result)
+      let byData: string | null = null
+      if (print !== null) {
+        byData = prints.get(print) ?? null
+        if (byData === null) {
+          candidates ??= await repo.inReview()
+          for (const c of candidates) {
+            if (c.format !== r.result.format) continue
+            if (c.hints.iban !== r.result.hints.iban || c.hints.currency !== r.result.hints.currency)
+              continue
+            const bytes = await repo.content(c.id)
+            if (bytes === null) continue
+            const again = await readStatement({ name: c.name, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+            })
+            if (dataFingerprint(again) === print) {
+              byData = c.name
+              break
+            }
+          }
+        }
+      }
+      if (byData !== null) {
+        already.push(r.file.name)
+        same[r.file.name] = { as: byData, by: 'data' }
         continue
       }
       hashes.set(hash, r.file.name)
+      if (print !== null) prints.set(print, r.file.name)
       fresh.push(r)
     }
     sameAs.value = same

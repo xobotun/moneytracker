@@ -634,6 +634,18 @@ export class ImportStagingRepository {
     return rows.length > 0
   }
 
+  /** The files in the review: those with a line staged, or never imported. */
+  async inReview(): Promise<StagedFile[]> {
+    const ids = new Set(
+      (
+        await this.db.exec<{ id: string }>(
+          `SELECT f.id FROM import_staged_files f WHERE ${IN_REVIEW}`,
+        )
+      ).map((r) => r.id),
+    )
+    return (await this.files()).filter((f) => ids.has(f.id))
+  }
+
   /** The name of the file in the review with these bytes (`content_hash`), or null. */
   async nameOfContent(hash: string): Promise<string | null> {
     const rows = await this.db.exec<{ name: string }>(

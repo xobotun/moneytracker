@@ -184,6 +184,25 @@ describe('ImportView', () => {
     )
   })
 
+  it('STMT-01.15 the notice says "same data" for a statement exported again with other bytes', async () => {
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
+    await vi.waitFor(() => expect(h.store.files).toHaveLength(1))
+    await settle()
+    const first = h.store.files[0]!.name
+    const bytes = await keptBytes(h.store.files[0]!.id)
+    const again = new TextDecoder().decode(bytes).replace(/\n/g, '\r\n') + '\r\n'
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [
+      new File([again], 'export (2).csv', { type: 'text/csv' }),
+    ])
+    await vi.waitFor(() =>
+      expect(pageText()).toContain(
+        `export (2).csv is already in this review (same data as ${first})`,
+      ),
+    )
+    expect(h.store.files).toHaveLength(1)
+  })
+
   it('names a file dropped again under the drop zone', async () => {
     const w = await h.mount(ImportView, { stubs: STUBS })
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])

@@ -310,14 +310,14 @@ describe('useImportStore', () => {
         added: [],
         already: ['a.csv'],
       })
-      expect(store.sameAs).toEqual({ 'a.csv': 'a.csv' })
+      expect(store.sameAs).toEqual({ 'a.csv': { as: 'a.csv', by: 'bytes' } })
       expect(store.files).toHaveLength(1)
     })
 
     it('STMT-01.6 STMT-01.14 the same bytes under another name are not staged, and name the staged file', async () => {
       await store.addFiles([fileOf('a.csv', text)])
       await store.addFiles([fileOf('copy.csv', text)])
-      expect(store.sameAs).toEqual({ 'copy.csv': 'a.csv' })
+      expect(store.sameAs).toEqual({ 'copy.csv': { as: 'a.csv', by: 'bytes' } })
       expect(store.files.map((f) => f.name)).toEqual(['a.csv'])
     })
 
@@ -337,14 +337,61 @@ describe('useImportStore', () => {
         added: ['x.csv'],
         already: ['y.csv'],
       })
-      expect(store.sameAs).toEqual({ 'y.csv': 'x.csv' })
+      expect(store.sameAs).toEqual({ 'y.csv': { as: 'x.csv', by: 'bytes' } })
       expect(store.files).toHaveLength(1)
+    })
+
+    describe('the same data in other bytes (STMT-01.15)', () => {
+      const two = csv(
+        pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+        pay('Aldi', '2026-01-03 10:00:00', '-5.00'),
+      )
+      // Another export of the same statement: other line endings and a trailing blank line.
+      const regenerated = two.replace(/\n/g, '\r\n') + '\r\n'
+
+      it('STMT-01.15 a file with other bytes and the same statement is not staged, and names its match', async () => {
+        await store.addFiles([fileOf('a.csv', two)])
+        expect(await store.addFiles([fileOf('b.csv', regenerated)])).toEqual({
+          added: [],
+          already: ['b.csv'],
+        })
+        expect(store.sameAs).toEqual({ 'b.csv': { as: 'a.csv', by: 'data' } })
+        expect(store.files).toHaveLength(1)
+        expect(store.staged).toHaveLength(2)
+      })
+
+      it('STMT-01.15 two files of the same data in one drop stage the first', async () => {
+        expect(await store.addFiles([fileOf('x.csv', two), fileOf('y.csv', regenerated)])).toEqual({
+          added: ['x.csv'],
+          already: ['y.csv'],
+        })
+        expect(store.sameAs).toEqual({ 'y.csv': { as: 'x.csv', by: 'data' } })
+      })
+
+      it('STMT-01.15 a statement with more lines or a longer period is another file and is staged', async () => {
+        await store.addFiles([fileOf('a.csv', two)])
+        const longer = csv(
+          pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+          pay('Aldi', '2026-01-03 10:00:00', '-5.00'),
+          pay('Rewe', '2026-01-09 10:00:00', '-3.00'),
+        )
+        expect(await store.addFiles([fileOf('b.csv', longer)])).toEqual({
+          added: ['b.csv'],
+          already: [],
+        })
+        const sameLinesOtherAmount = csv(
+          pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+          pay('Aldi', '2026-01-03 10:00:00', '-5.01'),
+        )
+        await store.addFiles([fileOf('c.csv', sameLinesOtherAmount)])
+        expect(store.files).toHaveLength(3)
+      })
     })
 
     it('STMT-01.14 a shared file matching a staged one names it too', async () => {
       await store.addFiles([fileOf('a.csv', text)])
       await store.receiveShared([fileOf('shared.csv', text)])
-      expect(store.sameAs).toEqual({ 'shared.csv': 'a.csv' })
+      expect(store.sameAs).toEqual({ 'shared.csv': { as: 'a.csv', by: 'bytes' } })
       expect(store.files).toHaveLength(1)
     })
   })
