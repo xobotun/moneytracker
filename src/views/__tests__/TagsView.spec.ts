@@ -8,6 +8,11 @@ import Aura from '@primevue/themes/aura'
 import { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
+import { primeIcon } from '@/icons/sets'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import { LooksRepository } from '@/db/repositories/LooksRepository'
@@ -694,9 +699,37 @@ describe('TagsView', () => {
     expect(pageText()).toContain('Some merchants share a name with another one at the same level')
   })
 
-  it('lists deleted tags and restores one', async () => {
+  /** A correction on a new account that names the category: the live use that keeps it listed once deleted. */
+  async function useByCorrection(categoryId: ShortId): Promise<void> {
+    const wallet = await new AccountsRepository(db).create({
+      name: 'Wallet',
+      balance: zeroMoney('EUR'),
+      tags: [],
+      grouping_id: null,
+      colour: '#000000',
+      icon: primeIcon('wallet'),
+    })
+    await new BalanceCorrectionsRepository(db).create({
+      account_id: wallet.id,
+      balance: moneyAmount(100, 2, 'EUR'),
+      corrected_at: localMoment('2026-10-01T12:00:00.000+02:00', 'Europe/Berlin'),
+      category_id: categoryId,
+    })
+  }
+
+  it('TAGS-07.8 does not list a deleted category nothing uses, and shows no toggle for it', async () => {
+    const food = await foodTree()
+    const fresh = await tagsRepo.create({ kind: 'category', name: 'Fresh', parent_id: food.id })
+    await tagsRepo.softDelete(fresh.id)
+    await mountView()
+    expect(pageText()).not.toContain('Show deleted')
+    expect(pageText()).not.toContain('Fresh')
+  })
+
+  it('TAGS-07.8 lists deleted tags something uses and restores one', async () => {
     const food = await foodTree()
     const old = await tagsRepo.create({ kind: 'category', name: 'Old', parent_id: food.id })
+    await useByCorrection(old.id)
     await tagsRepo.softDelete(old.id)
     await mountView()
     expect(pageText()).not.toContain('was under Food')

@@ -24,7 +24,12 @@ import {
   readJourneyDates,
   writeDetailValues,
 } from './TagDetailsRepository'
-import { countCategoryNeeds, countTagUsage, redirectTagReferences } from '../tagReferences'
+import {
+  countCategoryNeeds,
+  countTagUsage,
+  redirectTagReferences,
+  usedDeletedTagIds,
+} from '../tagReferences'
 import { applyUndo, recordMerge, type MergeUndo } from '../tagMergeUndo'
 import { reviveIconPicture, reviveImagesInUse } from '../lookOwners'
 import {
@@ -915,6 +920,11 @@ export class TagsRepository {
         id,
       ])
     })
+  }
+
+  /** The deleted, unmerged tags something live still uses: the ones the Tags page lists as deleted (TAGS-07.8). */
+  async usedDeletedIds(): Promise<Set<ShortId>> {
+    return usedDeletedTagIds(this.db)
   }
 
   /** How many live transactions, accounts and balance corrections use the tag (each counted once). */

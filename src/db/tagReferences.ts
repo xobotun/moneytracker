@@ -462,3 +462,101 @@ export async function deletedTagsInUse(db: SqlExecutor): Promise<Map<ShortId, Se
   }
   return uses
 }
+
+/**
+ * The deleted, unmerged tags that something live still uses, by id: the tags
+ * the Tags page's list of deleted tags offers to restore (TAGS-07.8). A tag
+ * is used when a live transaction names it (merchant, place, journey, plain
+ * tag, category part), a live account has it as a plain tag, a live balance
+ * correction has it as its category, a live merchant has it as its default
+ * category, a live place has it as its merchant, a live budget, budget group,
+ * named period or import rule names it anywhere in its history or outcome, or
+ * a deleted tag under it (a deleted tag keeps its parent) is used. One query
+ * per place, however many tags are deleted; with none deleted, nothing else
+ * is read. A malformed list does not count.
+ */
+export async function usedDeletedTagIds(db: SqlExecutor): Promise<Set<ShortId>> {
+  const deleted = await db.exec<{ id: ShortId; parent_id: ShortId | null }>(
+    `SELECT id, parent_id FROM tags WHERE deleted_at_utc IS NOT NULL AND merged_into_id IS NULL`,
+  )
+  const used = new Set<ShortId>()
+  if (deleted.length === 0) return used
+  const isDeleted = `(SELECT id FROM tags WHERE deleted_at_utc IS NOT NULL AND merged_into_id IS NULL)`
+  const add = (rows: { id: ShortId }[]) => rows.forEach((row) => used.add(row.id))
+
+  for (const [column] of KIND_COLUMNS) {
+    add(
+      await db.exec<{ id: ShortId }>(
+        `SELECT DISTINCT t.${column} AS id FROM transactions t
+         WHERE t.deleted_at_utc IS NULL AND t.${column} IN ${isDeleted}`,
+      ),
+    )
+  }
+  add(
+    await db.exec<{ id: ShortId }>(
+      `SELECT DISTINCT g.id FROM tags g CROSS JOIN transactions t
+       WHERE g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL AND t.deleted_at_utc IS NULL
+         AND (${arrayHas('t.tags', 'element.value = g.id')}
+              OR ${arrayHas('t.categories', `${PART_CATEGORY_ID} = g.id`)})`,
+    ),
+  )
+  add(
+    await db.exec<{ id: ShortId }>(
+      `SELECT DISTINCT g.id FROM tags g CROSS JOIN accounts a
+       WHERE g.deleted_at_utc IS NOT NULL AND g.merged_into_id IS NULL AND a.deleted_at_utc IS NULL
+         AND ${arrayHas('a.tags', 'element.value = g.id')}`,
+    ),
+  )
+  add(
+    await db.exec<{ id: ShortId }>(
+      `SELECT DISTINCT c.category_id AS id FROM balance_corrections c
+       WHERE c.deleted_at_utc IS NULL AND c.category_id IN ${isDeleted}`,
+    ),
+  )
+  add(
+    await db.exec<{ id: ShortId }>(
+      `SELECT DISTINCT d.default_category_id AS id FROM merchant_details d
+       JOIN tags m ON m.id = d.tag_id
+       WHERE d.deleted_at_utc IS NULL AND m.deleted_at_utc IS NULL
+         AND d.default_category_id IN ${isDeleted}`,
+    ),
+  )
+  add(
+    await db.exec<{ id: ShortId }>(
+      `SELECT DISTINCT d.merchant_id AS id FROM location_details d
+       JOIN tags l ON l.id = d.tag_id
+       WHERE d.deleted_at_utc IS NULL AND l.deleted_at_utc IS NULL
+         AND d.merchant_id IN ${isDeleted}`,
+    ),
+  )
+
+  // Budgets, groups, named periods and import rules keep tag ids deep in JSON
+  // (rule trees, histories, an outcome): a deleted tag's quoted id appearing
+  // in a live row's text is a use. Those tables are small.
+  for (const [table, column] of [
+    ['budgets', 'history'],
+    ['budget_groups', 'history'],
+    ['budget_periods', 'history'],
+    ['import_rules', 'outcome'],
+  ] as const) {
+    const texts = await db.exec<{ text: string }>(
+      `SELECT ${column} AS text FROM ${table} WHERE deleted_at_utc IS NULL`,
+    )
+    for (const { id } of deleted) {
+      if (texts.some((row) => row.text.includes(`"${id}"`))) used.add(id)
+    }
+  }
+
+  // A deleted tag keeps its parent: the deleted ones above a used one stay too.
+  const parentOf = new Map(deleted.map((tag) => [tag.id, tag.parent_id]))
+  for (const id of used) {
+    for (
+      let parent = parentOf.get(id) ?? null, steps = 0;
+      parent !== null && parentOf.has(parent) && !used.has(parent) && steps < 1000;
+      parent = parentOf.get(parent) ?? null, steps++
+    ) {
+      used.add(parent)
+    }
+  }
+  return used
+}
