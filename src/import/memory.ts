@@ -1,7 +1,14 @@
 import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
-import type { Account, ImportRule, Tag, TagDetailValues, Transaction } from '../db/types'
+import type {
+  Account,
+  ImportRule,
+  ImportRulePattern,
+  Tag,
+  TagDetailValues,
+  Transaction,
+} from '../db/types'
 import type { ImportExample } from '../db/repositories/ImportLinesRepository'
 import { mergedNamesByTag } from '../tags/otherNames'
 import { merchantText, textMatch } from './textMatch'
@@ -37,8 +44,30 @@ const DAY_MS = 86_400_000
 
 // ---- shared helpers ----
 
+/** The first tag of each id (what `find` gives), once per tags list: a list is never changed after it is made. */
+const tagMaps = new WeakMap<readonly Tag[], Map<ShortId, Tag>>()
+function tagById(tags: readonly Tag[], id: ShortId): Tag | undefined {
+  let map = tagMaps.get(tags)
+  if (!map) {
+    map = new Map()
+    for (const t of tags) if (!map.has(t.id)) map.set(t.id, t)
+    tagMaps.set(tags, map)
+  }
+  return map.get(id)
+}
+const accountMaps = new WeakMap<readonly Account[], Map<ShortId, Account>>()
+function accountById(accounts: readonly Account[], id: ShortId): Account | undefined {
+  let map = accountMaps.get(accounts)
+  if (!map) {
+    map = new Map()
+    for (const a of accounts) if (!map.has(a.id)) map.set(a.id, a)
+    accountMaps.set(accounts, map)
+  }
+  return map.get(id)
+}
+
 function liveTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean {
-  const tag = tags.find((t) => t.id === id)
+  const tag = tagById(tags, id)
   return !!tag && tag.kind === kind && tag.deleted_at_utc === null
 }
 /**
@@ -46,11 +75,11 @@ function liveTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean 
  * category keep using `liveTag`, which accepts an archived tag (a rule names it on purpose).
  */
 function votableTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean {
-  const tag = tags.find((t) => t.id === id)
+  const tag = tagById(tags, id)
   return !!tag && tag.kind === kind && tag.deleted_at_utc === null && tag.archived_at_utc === null
 }
 function liveAccount(accounts: readonly Account[], id: ShortId): boolean {
-  const account = accounts.find((a) => a.id === id)
+  const account = accountById(accounts, id)
   return !!account && account.deleted_at_utc === null
 }
 function sign(amount: MoneyAmount): number {
@@ -74,18 +103,36 @@ interface TextRule {
   key: number[]
 }
 
-/** The live text rules that match the line and whose accounts and tags are live, most specific first. */
-function matchingRules(line: MemoryLine, ctx: StepContext): ImportRule[] {
-  const found: TextRule[] = []
+interface TextRuleEntry {
+  rule: ImportRule
+  pattern: Extract<ImportRulePattern, { type: 'text' }>
+  text: string
+}
+// The live text rules with their normalised text, once per context object (one review pass).
+const ruleIndexes = new WeakMap<StepContext, TextRuleEntry[]>()
+function textRules(ctx: StepContext): TextRuleEntry[] {
+  const known = ruleIndexes.get(ctx)
+  if (known) return known
+  const entries: TextRuleEntry[] = []
   for (const rule of ctx.rules) {
     const pattern = rule.pattern
     if (rule.deleted_at_utc !== null || pattern.type !== 'text') continue
+    const text = textMatch(pattern.text)
+    if (!text) continue
+    entries.push({ rule, pattern, text })
+  }
+  ruleIndexes.set(ctx, entries)
+  return entries
+}
+
+/** The live text rules that match the line and whose accounts and tags are live, most specific first. */
+function matchingRules(line: MemoryLine, ctx: StepContext): ImportRule[] {
+  const found: TextRule[] = []
+  for (const { rule, pattern, text } of textRules(ctx)) {
     if (rule.source !== null && rule.source !== line.source) continue
     if (rule.account_id !== null && rule.account_id !== line.account_id) continue
     if (pattern.kind !== null && pattern.kind !== line.kind) continue
     if (pattern.sign !== null && pattern.sign !== sign(line.amount)) continue
-    const text = textMatch(pattern.text)
-    if (!text) continue
     const equal = line.text_match === text
     if (!equal && !(pattern.prefix && line.text_match.startsWith(text))) continue
     const out = rule.outcome
@@ -168,8 +215,12 @@ interface MerchantStep {
 }
 
 /** The merchant step: a rule, then a merchant's name. A rule can also say "no merchant" (null). */
-function merchantStep(line: MemoryLine, ctx: StepContext): MerchantStep | null {
-  for (const rule of matchingRules(line, ctx)) {
+function merchantStep(
+  line: MemoryLine,
+  ctx: StepContext,
+  rules: readonly ImportRule[] = matchingRules(line, ctx),
+): MerchantStep | null {
+  for (const rule of rules) {
     if (rule.outcome.merchant_id !== undefined) {
       return { value: rule.outcome.merchant_id, source: { kind: 'rule', rule_id: rule.id } }
     }
@@ -254,9 +305,7 @@ function sampleOf(
   t: Tolerances['memory'],
 ): ImportExample[] {
   const byTransaction = new Map<UUID, Scored>()
-  for (const example of examples) {
-    if (example.line.deleted_at_utc !== null || example.transaction.deleted_at_utc !== null)
-      continue
+  for (const example of candidatesOf(examples, line.text_match, merchant)) {
     const at = example.line.line_at_utc.getTime()
     if (at >= line.at.getTime()) continue
     const same = example.line.text_match === line.text_match
@@ -275,6 +324,63 @@ function sampleOf(
     .sort((a, b) => a.at - b.at || (a.example.line.id < b.example.line.id ? -1 : 1))
     .slice(-t.sample)
     .map((s) => s.example)
+}
+
+/** The live examples (line and transaction both live), by text and by merchant, with their place in the list. */
+interface ExampleIndex {
+  byText: Map<string, { example: ImportExample; i: number }[]>
+  byMerchant: Map<ShortId, { example: ImportExample; i: number }[]>
+  /** By text, deleted ones included (the refund's same-text check never skipped them). */
+  everyByText: Map<string, ImportExample[]>
+}
+// Once per examples list (one review pass): a list is never changed after it is made.
+const exampleIndexes = new WeakMap<readonly ImportExample[], ExampleIndex>()
+function exampleIndexOf(examples: readonly ImportExample[]): ExampleIndex {
+  const known = exampleIndexes.get(examples)
+  if (known) return known
+  const byText: ExampleIndex['byText'] = new Map()
+  const byMerchant: ExampleIndex['byMerchant'] = new Map()
+  const everyByText: ExampleIndex['everyByText'] = new Map()
+  examples.forEach((example, i) => {
+    const every = everyByText.get(example.line.text_match)
+    if (every) every.push(example)
+    else everyByText.set(example.line.text_match, [example])
+    if (example.line.deleted_at_utc !== null || example.transaction.deleted_at_utc !== null) return
+    const text = example.line.text_match
+    const entry = { example, i }
+    const same = byText.get(text)
+    if (same) same.push(entry)
+    else byText.set(text, [entry])
+    const merchant = example.transaction.merchant_id
+    if (merchant) {
+      const of = byMerchant.get(merchant)
+      if (of) of.push(entry)
+      else byMerchant.set(merchant, [entry])
+    }
+  })
+  const index = { byText, byMerchant, everyByText }
+  exampleIndexes.set(examples, index)
+  return index
+}
+/** The live examples with this text or of this merchant, each once, in the list's order. */
+function candidatesOf(
+  examples: readonly ImportExample[],
+  text: string,
+  merchant: ShortId | null,
+): ImportExample[] {
+  const index = exampleIndexOf(examples)
+  const a = index.byText.get(text) ?? []
+  const b = merchant !== null ? (index.byMerchant.get(merchant) ?? []) : []
+  const out: ImportExample[] = []
+  let x = 0
+  let y = 0
+  while (x < a.length || y < b.length) {
+    const from = y >= b.length || (x < a.length && a[x]!.i <= b[y]!.i) ? a[x++]! : b[y++]!
+    // An example in both lists comes twice, one after the other.
+    if (out.length > 0 && out[out.length - 1] === from.example) continue
+    out.push(from.example)
+  }
+  return out
 }
 
 interface Decided<T> {
@@ -362,7 +468,9 @@ function refundedCategory(
 ): { category: ShortId; transaction_id: UUID } | null {
   const at = line.at.getTime()
   const sameTextTransactions = new Set(
-    ctx.examples.filter((e) => e.line.text_match === line.text_match).map((e) => e.transaction.id),
+    (exampleIndexOf(ctx.examples).everyByText.get(line.text_match) ?? []).map(
+      (e) => e.transaction.id,
+    ),
   )
   const earlier = ctx.refundable
     .filter(
@@ -412,7 +520,7 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
   const rules = matchingRules(line, ctx)
   const ruleFor = <K extends 'merchant_id' | 'category_id' | 'other_account_id'>(key: K) =>
     rules.find((r) => r.outcome[key] !== undefined)
-  const step = merchantStep(line, ctx)
+  const step = merchantStep(line, ctx, rules)
 
   // Examples: the same text, and the lines of the merchant a rule or a name gives.
   const sample = sampleOf(line, ctx.examples, step ? step.value : null, ctx.tolerances.memory)

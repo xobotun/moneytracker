@@ -39,16 +39,83 @@ function instantOf(row: Transaction): number {
   return new Date(row.transaction_at.local).getTime()
 }
 
-/** The nearest row to `at` among `rows`, or null. */
-function nearest(rows: readonly Transaction[], at: number): Transaction | null {
-  let best: Transaction | null = null
-  let bestGap = Infinity
-  for (const row of rows) {
-    const gap = Math.abs(instantOf(row) - at)
-    if (gap < bestGap) {
-      best = row
-      bestGap = gap
+/** A live row with its instant and its place in the rows list (the tie-break of the nearest). */
+interface Stamped {
+  row: Transaction
+  at: number
+  i: number
+}
+
+/** The live rows a zone may come from, sorted by instant (then by place in the list), once per rows list. */
+interface ZoneIndex {
+  /** Rows of a journey that were not imported (`bank`) and carry a time (not `date`), by journey. */
+  byJourney: Map<ShortId, Stamped[]>
+  /** Rows typed or stamped `now`. */
+  typed: Stamped[]
+}
+// Built once per rows list (one review pass), not per line: a list is never changed after it is made.
+const zoneIndexes = new WeakMap<readonly Transaction[], ZoneIndex>()
+function zoneIndexOf(rows: readonly Transaction[]): ZoneIndex {
+  const known = zoneIndexes.get(rows)
+  if (known) return known
+  const byJourney = new Map<ShortId, Stamped[]>()
+  const typed: Stamped[] = []
+  rows.forEach((row, i) => {
+    if (row.deleted_at_utc !== null) return
+    const at = instantOf(row)
+    if (Number.isNaN(at)) return // never the nearest: its gap is NaN
+    const stamped = { row, at, i }
+    if (
+      row.journey_id !== null &&
+      row.transaction_at_source !== 'bank' &&
+      row.transaction_at_source !== 'date'
+    ) {
+      const list = byJourney.get(row.journey_id)
+      if (list) list.push(stamped)
+      else byJourney.set(row.journey_id, [stamped])
     }
+    if (row.transaction_at_source === 'typed' || row.transaction_at_source === 'now')
+      typed.push(stamped)
+  })
+  const order = (a: Stamped, b: Stamped) => a.at - b.at || a.i - b.i
+  for (const list of byJourney.values()) list.sort(order)
+  typed.sort(order)
+  const index = { byJourney, typed }
+  zoneIndexes.set(rows, index)
+  return index
+}
+
+/** The first position in `list` (sorted by instant) whose instant is `>= at`. */
+function firstFrom(list: readonly Stamped[], at: number): number {
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (list[mid]!.at < at) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** True when `a` is nearer to `at` than `b`, or as near and earlier in the rows list. */
+function nearer(a: Stamped, b: Stamped | null, at: number): boolean {
+  if (!b) return true
+  const gapA = Math.abs(a.at - at)
+  const gapB = Math.abs(b.at - at)
+  return gapA < gapB || (gapA === gapB && a.i < b.i)
+}
+
+/** The nearest row to `at` in a sorted list, the earliest in the rows list among equals, or null. */
+function nearest(list: readonly Stamped[] | undefined, at: number): Stamped | null {
+  if (!list || list.length === 0 || Number.isNaN(at)) return null
+  const lo = firstFrom(list, at)
+  let best: Stamped | null = null
+  // At or after `at`: the first of the rows at that instant has the lowest place in the list.
+  if (lo < list.length) best = list[lo]!
+  // Before `at`: the first of the rows at the latest earlier instant.
+  if (lo > 0) {
+    const before = list[firstFrom(list, list[lo - 1]!.at)]!
+    if (nearer(before, best, at)) best = before
   }
   return best
 }
@@ -60,41 +127,32 @@ function nearest(rows: readonly Transaction[], at: number): Transaction | null {
  * `typedZoneHours` (`transaction_at_source` `typed` or `now`: an imported row's is `bank`, and a
  * row with none is neither typed nor imported); else the statement's zone. When the chosen row
  * has coordinates and `zoneAt` is given, the zone comes from them instead of the one the row was
- * saved with, which is never rewritten.
+ * saved with, which is never rewritten. A tie in distance goes to the row earlier in `ctx.rows`.
+ * The rows are sorted once per `ctx.rows` list, which must not change afterwards.
  */
 export function zoneFor(at: Date, ctx: ZoneContext): Guessed<string> {
   const when = at.getTime()
-  const live = ctx.rows.filter((row) => row.deleted_at_utc === null)
+  const index = zoneIndexOf(ctx.rows)
 
   const day = wallOf(momentAt(at, ctx.statementZone)).day
-  const covering = new Set<ShortId>()
+  let journeyRow: Stamped | null = null
   for (const [id, dates] of ctx.journeys) {
     if (dates.start === null || dates.start > day) continue
     if (dates.end !== null && dates.end < day) continue
-    covering.add(id)
+    const found = nearest(index.byJourney.get(id), when)
+    if (found && nearer(found, journeyRow, when)) journeyRow = found
   }
-  const inJourney = live.filter(
-    (row) =>
-      row.journey_id !== null &&
-      covering.has(row.journey_id) &&
-      row.transaction_at_source !== 'bank' &&
-      row.transaction_at_source !== 'date',
-  )
-  const journeyRow = nearest(inJourney, when)
   if (journeyRow) {
-    return fromRow(journeyRow, ctx, { kind: 'journey', journey_id: journeyRow.journey_id! })
+    return fromRow(journeyRow.row, ctx, {
+      kind: 'journey',
+      journey_id: journeyRow.row.journey_id!,
+    })
   }
 
   const limit = ctx.tolerances.typedZoneHours * HOUR_MS
-  const typed = nearest(
-    live.filter(
-      (row) =>
-        (row.transaction_at_source === 'typed' || row.transaction_at_source === 'now') &&
-        Math.abs(instantOf(row) - when) <= limit,
-    ),
-    when,
-  )
-  if (typed) return fromRow(typed, ctx, { kind: 'typed_row', transaction_id: typed.id })
+  const typed = nearest(index.typed, when)
+  if (typed && Math.abs(typed.at - when) <= limit)
+    return fromRow(typed.row, ctx, { kind: 'typed_row', transaction_id: typed.row.id })
 
   return { value: ctx.statementZone, source: { kind: 'statement' } }
 }
