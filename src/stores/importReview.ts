@@ -677,6 +677,8 @@ export const useImportStore = defineStore('import', () => {
   /** Every file kept on this device, newest first. */
   const deviceFiles = shallowRef<readonly DeviceFileView[]>([])
   /** The names `receiveShared` last staged and those already kept; cleared by the next drop or answer. */
+  /** For each file of the last drop found already in review, the name of the staged file with its bytes. */
+  const sameAs = shallowRef<Record<string, string>>({})
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
   /**
    * The lines a commit refused because the row they write was deleted while it wrote: they stay
@@ -1363,15 +1365,20 @@ export const useImportStore = defineStore('import', () => {
     const repo = staging()
     const already: string[] = []
     const fresh: typeof read = []
-    const hashes = new Set<string>()
+    const hashes = new Map<string, string>()
+    const same: Record<string, string> = {}
     for (const r of read) {
-      if (hashes.has(r.result.content_hash) || (await repo.hasContent(r.result.content_hash))) {
+      const hash = r.result.content_hash
+      const stagedName = hashes.get(hash) ?? (await repo.nameOfContent(hash))
+      if (stagedName !== null) {
         already.push(r.file.name)
+        same[r.file.name] = stagedName
         continue
       }
-      hashes.add(r.result.content_hash)
+      hashes.set(hash, r.file.name)
       fresh.push(r)
     }
+    sameAs.value = same
     if (fresh.length === 0) return { added: [], already }
 
     const zones: { zone: string; source: 'default' | 'overlap' }[] = []
@@ -3259,6 +3266,7 @@ export const useImportStore = defineStore('import', () => {
     rules,
     deviceFiles,
     received,
+    sameAs,
     refused,
     changedSince,
     takenTwice,

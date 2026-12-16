@@ -172,6 +172,18 @@ describe('ImportView', () => {
     expect(w.findComponent(ImportFileList).props('files')).toEqual(files)
   })
 
+  it('STMT-01.14 the notice names the staged file when its name differs', async () => {
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
+    await vi.waitFor(() => expect(h.store.files).toHaveLength(1))
+    await settle()
+    const first = h.store.files[0]!.name
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv('again.csv')])
+    await vi.waitFor(() =>
+      expect(pageText()).toContain(`again.csv is already in this review (same content as ${first})`),
+    )
+  })
+
   it('names a file dropped again under the drop zone', async () => {
     const w = await h.mount(ImportView, { stubs: STUBS })
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])

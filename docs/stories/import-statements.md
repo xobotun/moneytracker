@@ -44,6 +44,10 @@ Where: the Import page (phone and PC); Android's "Send to" (installed app)
   Example: The user drops 60 PDFs of 5 MB each at once: all are taken, with no limit.
   Source: design §14 (history years of lines, measured for 1,600 and 5,000 lines only); page plan P14 (limits apply to shares). app (2026-12-10): `src/components/import/ImportDropZone.vue:53`.
 
+- **STMT-01.14** (screen) The files of the review are a set by content (STMT-01.6): the notice for a file not added names the file already there when that has another name, the same way on every way in (drop, picked file, Add files, share): "<name> is already in this review (same content as <staged name>)"; a file with the staged file's own name says only "<name> is already in this review". Two identical files in one drop stage the first and name it for the second. The same name with other bytes is another file and is staged. A file an earlier Import took in full and kept on the device is not in the review (STMT-01.7) and is read in again as before, its lines seen before (STMT-06.2).
+  Example: `march.csv` is in the review; the user drops `march (1).csv` with the same bytes: the page says "march (1).csv is already in this review (same content as march.csv)" and the review still holds one file.
+  Source: MTKR-340 (Pavel, 2026-12-16, in chat: two identical files could be uploaded; he asked for the staged files to behave as a set by content). App found 2026-12-16: the content hash already refused the file (STMT-01.6, `stageFiles` in `src/stores/importReview.ts`); only the notice lacked the staged name (`alreadyNote`, `src/import/alreadyNote.ts`; `useImportStore().sameAs`).
+
 ## STMT-02 See what each file is and what it brought
 After dropping, the user checks that the app understood each file before going on.
 Where: the Import page, the file list (phone and PC)

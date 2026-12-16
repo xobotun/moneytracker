@@ -634,6 +634,15 @@ export class ImportStagingRepository {
     return rows.length > 0
   }
 
+  /** The name of the file in the review with these bytes (`content_hash`), or null. */
+  async nameOfContent(hash: string): Promise<string | null> {
+    const rows = await this.db.exec<{ name: string }>(
+      `SELECT f.name FROM import_staged_files f WHERE f.content_hash = ? AND ${IN_REVIEW}`,
+      [hash],
+    )
+    return rows[0]?.name ?? null
+  }
+
   /** Writes the fields `patch` names; the others stay. */
   updateFile(id: UUID, patch: StagedFilePatch): Promise<void> {
     return this.updateFileIn(this.db, id, patch)

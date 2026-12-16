@@ -301,6 +301,54 @@ describe('useImportStore', () => {
     expect(store.deviceFiles).toHaveLength(1)
   })
 
+  describe('files staged as a set by content (MTKR-340)', () => {
+    const text = csv(pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+
+    it('STMT-01.6 STMT-01.14 the same file twice is staged once, and the drop names the file it matches', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      expect(await store.addFiles([fileOf('a.csv', text)])).toEqual({
+        added: [],
+        already: ['a.csv'],
+      })
+      expect(store.sameAs).toEqual({ 'a.csv': 'a.csv' })
+      expect(store.files).toHaveLength(1)
+    })
+
+    it('STMT-01.6 STMT-01.14 the same bytes under another name are not staged, and name the staged file', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      await store.addFiles([fileOf('copy.csv', text)])
+      expect(store.sameAs).toEqual({ 'copy.csv': 'a.csv' })
+      expect(store.files.map((f) => f.name)).toEqual(['a.csv'])
+    })
+
+    it('STMT-01.6 the same name with other bytes is a different file and is staged', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      const other = csv(pay('Lidl', '2026-01-03 18:41:07', '-7.00'))
+      expect(await store.addFiles([fileOf('a.csv', other)])).toEqual({
+        added: ['a.csv'],
+        already: [],
+      })
+      expect(store.sameAs).toEqual({})
+      expect(store.files).toHaveLength(2)
+    })
+
+    it('STMT-01.6 STMT-01.14 two identical files in one drop stage one, the first named', async () => {
+      expect(await store.addFiles([fileOf('x.csv', text), fileOf('y.csv', text)])).toEqual({
+        added: ['x.csv'],
+        already: ['y.csv'],
+      })
+      expect(store.sameAs).toEqual({ 'y.csv': 'x.csv' })
+      expect(store.files).toHaveLength(1)
+    })
+
+    it('STMT-01.14 a shared file matching a staged one names it too', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      await store.receiveShared([fileOf('shared.csv', text)])
+      expect(store.sameAs).toEqual({ 'shared.csv': 'a.csv' })
+      expect(store.files).toHaveLength(1)
+    })
+  })
+
   it('answers move to the review', async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
