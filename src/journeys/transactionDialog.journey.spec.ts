@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { startJourney, type Journey } from '@/test-utils/journey'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
-import { input } from '@/components/tags/__tests__/dom'
+import { input, optionsOf, settle } from '@/components/tags/__tests__/dom'
+import { zoneName } from '@/format/zoneName'
 import { INPUT_IDS } from '@/components/transactions/dialog/inputIds'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -50,5 +51,121 @@ describe('the transaction dialog journeys', { timeout: 20_000 }, () => {
     await j.click('Add a merchant')
     j.see('Refund')
     expect(input(INPUT_IDS.refund)).not.toBeNull()
+  })
+  describe('ACCT-07.13 a correction typed in the new-transaction dialog is guarded like the other kinds', () => {
+    const closers: Record<string, (j: Journey) => Promise<void>> = {
+      Cancel: (j) => j.click('Cancel'),
+      '✕': (j) => j.click('Close the dialog'),
+      Escape: async () => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
+        )
+      },
+      Back: (j) => j.back(),
+    }
+    for (const [name, close] of Object.entries(closers)) {
+      it(`ACCT-07.13 Add, Correction, 80, Expense, Correction, then ${name} asks "Discard your changes?"`, async () => {
+        j = await startJourney({ path: '/transactions' })
+        await j.seed.account({ name: 'Card', currency: 'EUR' })
+        await j.goTo('/accounts')
+        await j.goTo('/transactions')
+        await j.click('New expense')
+        await j.waitForField('Amount')
+        await j.click('Correction')
+        await j.fill('I have', '80')
+        await j.click('Expense')
+        await j.click('Correction')
+        await close(j)
+        await j.waitForText('Discard your changes?')
+      })
+    }
+
+    it('ACCT-07.13 a correction opened and left untouched closes without asking', async () => {
+      j = await startJourney({ path: '/transactions' })
+      await j.seed.account({ name: 'Card', currency: 'EUR' })
+      await j.goTo('/accounts')
+      await j.goTo('/transactions')
+      await j.click('New expense')
+      await j.waitForField('Amount')
+      await j.click('Correction')
+      await j.click('Expense')
+      await j.click('Correction')
+      await j.click('Cancel')
+      await vi.waitFor(() => expect(document.querySelectorAll('[role=dialog]').length).toBe(0))
+      j.notSee('Discard your changes?')
+    })
+  })
+  it('TXN-03.21 ACCT-07.17 one Enter in Correction\'s Note confirms the text; the next Enter saves', async () => {
+    j = await startJourney({ path: '/transactions' })
+    const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+    await j.goTo('/accounts')
+    await j.goTo('/transactions')
+    await j.click('New expense')
+    await j.waitForField('Amount')
+    await j.click('Correction')
+    await j.fill('I have', '42')
+    const note = document.getElementById('correction-note') as HTMLInputElement
+    note.focus()
+    await j.fill('Note', 'counted')
+    const enter = () =>
+      note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    enter()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await held.balanceCorrections!.list([wallet.id])).toHaveLength(0)
+    enter()
+    await vi.waitFor(async () =>
+      expect(await held.balanceCorrections!.list([wallet.id])).toHaveLength(1),
+    )
+  })
+  describe('the zone follows the kind switch (TXN-03.2)', () => {
+    const shownZone = () =>
+      (document.querySelector('[data-zone-shown]')?.textContent ?? '').replace(/\s+/g, ' ')
+    /** Picks the zone whose name starts the option, whatever its offset. */
+    async function pickZone(id: string, zone: string): Promise<void> {
+      const option = (await optionsOf(id)).find((o) => (o.textContent ?? '').startsWith(zoneName(zone)))
+      if (!option) throw new Error(`no option for ${zone}`)
+      option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      await settle()
+    }
+    async function openExpense(): Promise<Journey> {
+      const started = await startJourney({ path: '/transactions' })
+      await started.seed.account({ name: 'Card', currency: 'EUR' })
+      await started.goTo('/accounts')
+      await started.goTo('/transactions')
+      await started.click('New expense')
+      await started.waitForField('Amount')
+      return started
+    }
+
+    it('TXN-03.2 ACCT-07.17 a zone picked on the expense is the correction\'s when Correction is chosen', async () => {
+      j = await openExpense()
+      await pickZone('transaction-date-zone', 'Asia/Tbilisi')
+      await j.click('Correction')
+      expect(shownZone()).toContain(zoneName('Asia/Tbilisi'))
+    })
+
+    it('TXN-03.2 ACCT-07.17 a zone picked on the correction goes back to the expense when it is chosen again', async () => {
+      j = await openExpense()
+      await j.click('Correction')
+      await pickZone('correction-zone', 'America/New_York')
+      expect(shownZone()).toContain(zoneName('America/New_York'))
+      await j.click('Expense')
+      expect(shownZone()).toContain(zoneName('America/New_York'))
+    })
+  })
+
+  it('TXN-02.14 ACCT-07.17 an address with ?new=correction opened cold shows the correction with its account and Save writes it', async () => {
+    j = await startJourney({ path: '/accounts' })
+    const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+    await j.goTo('/accounts') // reads the account seeded after the start
+    await j.goTo('/transactions?new=correction')
+    await j.waitForField('I have')
+    j.see('your only account')
+    expect(input('correction-amount')).not.toBeNull()
+    expect(input('transaction-amount')).toBeNull()
+    await j.fill('I have', '12')
+    await j.click('Save')
+    expect(await held.balanceCorrections!.list([wallet.id])).toHaveLength(1)
+    expect(j.address()).not.toContain('new=')
   })
 })

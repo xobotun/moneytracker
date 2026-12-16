@@ -85,9 +85,13 @@ export function useCorrectionEntry(
   const unparsed = ref(new Map<string, string>())
   const submitted = ref(false)
   const saving = ref(false)
-  const snapshot = () => JSON.stringify({ form: form.value, picked: picked.value })
-  /** The form and account as Correction was chosen (or the dialog opened): what "changed" compares with. */
-  const baseline = ref(snapshot())
+  const snapshotOf = (f: CorrectionForm, pickedId: ShortId | null) =>
+    JSON.stringify({ form: f, picked: pickedId })
+  /**
+   * The form and account as a blank correction with what was carried in from the draft: what
+   * "changed" compares with. An amount or a category typed before a switch back is a change.
+   */
+  const baseline = ref(snapshotOf(form.value, null))
 
   /** The draft's account side a correction stands for: an expense's, an income's, a transfer's From. */
   const side = () => ACCOUNT_SIDES[draft.value?.kind ?? 'expense'][0]!
@@ -122,15 +126,16 @@ export function useCorrectionEntry(
     const d = draft.value
     const r = resolved.value
     if (d === null || r === null) return
-    form.value = {
-      ...form.value,
+    const carried = {
       when: d.when?.value ?? null,
       zone: r.zone.typed && r.zone.value !== openedAt.value.zone ? r.zone.value : null,
       note: d.description,
     }
+    form.value = { ...form.value, ...carried }
     picked.value = null
     unparsed.value = new Map()
-    baseline.value = snapshot()
+    // Blank amount and category plus what came in: an amount typed before stays, and counts.
+    baseline.value = snapshotOf({ ...newCorrectionForm(), ...carried }, null)
   }
 
   /** Another kind chosen: the draft takes back what was typed here that still fits. */
@@ -162,7 +167,7 @@ export function useCorrectionEntry(
     unparsed.value = new Map()
     submitted.value = false
     saving.value = false
-    baseline.value = snapshot()
+    baseline.value = snapshotOf(form.value, null)
     if (correcting.value) enter()
   })
 
@@ -184,7 +189,9 @@ export function useCorrectionEntry(
     return first === undefined ? null : { inputId: first, reason: reasons.get(first)! }
   })
 
-  const changed = computed(() => unparsed.value.size > 0 || snapshot() !== baseline.value)
+  const changed = computed(
+    () => unparsed.value.size > 0 || snapshotOf(form.value, picked.value) !== baseline.value,
+  )
 
   async function save(): Promise<void> {
     const id = account.value.value

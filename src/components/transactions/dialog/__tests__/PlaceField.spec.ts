@@ -31,6 +31,7 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
+import type { UrlDialogTarget } from '@/transactions/dialogUrl'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import { ACCOUNTS, seedStores } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
@@ -476,7 +477,7 @@ describe('PlaceField in the dialog', () => {
   let db: Database
   let pinia: Pinia
   let wrapper: VueWrapper | null = null
-  const target = shallowRef<DialogTarget | null>(null)
+  const target = shallowRef<DialogTarget | UrlDialogTarget | null>(null)
   /** Every position request, answered only when a test gives a fix. */
   const positionCalls: { ok: Ok; fail: () => void }[] = []
   let revolut: ShortId
@@ -558,7 +559,7 @@ describe('PlaceField in the dialog', () => {
       global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
     })
   }
-  async function open(next: DialogTarget) {
+  async function open(next: DialogTarget | UrlDialogTarget) {
     target.value = next
     await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
     await settle()
@@ -616,22 +617,70 @@ describe('PlaceField in the dialog', () => {
     expect([row!.location_lat, row!.location_lon, row!.location_id]).toEqual([null, null, null])
   })
 
-  it('TXN-08.12 a new transfer asks for the position when it opens and only offers the nearby places', async () => {
+  it('TXN-08.13 a new transfer asks for the position only when More fields opens, and only offers the nearby places', async () => {
     stubWidth(true)
     mountDialog()
     await open({ mode: 'new', kind: 'transfer' })
-    expect(positionCalls).toHaveLength(1)
+    expect(positionCalls).toHaveLength(0)
 
-    // Inside Rewe Alexanderplatz: offered as a chip, nothing filled in, no new place. A
-    // transfer's Place waits under "More fields" (MTKR-314).
-    await fixAt(AT_REWE)
+    // Pressed: the position is asked for, once.
     button('More fields: merchant, category and place').click()
     await settle()
+    expect(positionCalls).toHaveLength(1)
+
+    // Inside Rewe Alexanderplatz: offered as a chip, nothing filled in, no new place.
+    await fixAt(AT_REWE)
     expect(button('Rewe Alexanderplatz here')).toBeTruthy()
     expect(input('transaction-place').value).toBe('')
     expect(() => button('New place here')).toThrow()
 
     // Switching to an expense in the same dialog does not ask a second time.
+    target.value = { mode: 'new', kind: 'expense' }
+    await settle()
+    expect(positionCalls).toHaveLength(1)
+  })
+
+  it("TXN-08.13 an expense's request for the position is not repeated by a switch to a transfer", async () => {
+    stubWidth(true)
+    mountDialog()
+    await open({ mode: 'new', kind: 'expense' })
+    expect(positionCalls).toHaveLength(1)
+    target.value = { mode: 'new', kind: 'transfer' }
+    await settle()
+    // Asked once for the expense; the transfer's closed fields ask for nothing more.
+    expect(positionCalls).toHaveLength(1)
+    expect(() => button('Rewe Alexanderplatz here')).toThrow()
+  })
+
+  it('TXN-08.14 an expense with a place from the position, switched to a transfer, leaves More fields closed and saves no place', async () => {
+    stubWidth(false)
+    mountDialog()
+    await open({ mode: 'new', kind: 'expense' })
+    await fixAt(AT_REWE)
+    expect(input('transaction-place').value).toBe('Rewe Alexanderplatz')
+
+    target.value = { mode: 'new', kind: 'transfer' }
+    await settle()
+    expect(input('transaction-place')).toBeNull()
+    expect(button('More fields: merchant, category and place')).toBeTruthy()
+
+    await typeInto('transaction-amount', '50')
+    await settle()
+    button('Save').click()
+    await settle()
+    const rows = await transactionsRepo.list()
+    expect(rows.length === 0 || rows[0]!.location_id === null).toBe(true)
+    expect(rows.every((r) => r.location_lat === null && r.location_lon === null)).toBe(true)
+  })
+
+  it('ACCT-07.17 a dialog opened on Correction asks for no position until Expense is chosen', async () => {
+    stubWidth(true)
+    mountDialog()
+    target.value = { mode: 'new', kind: 'correction' }
+    await vi.waitFor(() => expect(input('correction-amount')).not.toBeNull())
+    await settle()
+    expect(positionCalls).toHaveLength(0)
+
     target.value = { mode: 'new', kind: 'expense' }
     await settle()
     expect(positionCalls).toHaveLength(1)

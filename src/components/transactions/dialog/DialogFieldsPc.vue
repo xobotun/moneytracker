@@ -186,7 +186,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
 
     <!-- A transfer's Merchant, Category and Place, behind "More fields" until it opens. -->
     <div v-if="!moreShown" class="col-start-2">
-      <Button v-bind="MORE_FIELDS_BUTTON" @click="openMore" />
+      <Button v-bind="MORE_FIELDS_BUTTON" @click="openMore()" />
     </div>
 
     <template v-if="merchantShown">

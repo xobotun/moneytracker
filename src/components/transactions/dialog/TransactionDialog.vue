@@ -345,6 +345,7 @@ const refundShown = computed(
     draft.value?.kind === 'income' &&
     !correcting.value &&
     (openedFields.merchant ||
+      openedFields.refund ||
       resolved.value?.merchant.value != null ||
       draft.value.refund !== null),
 )
@@ -930,7 +931,26 @@ watch(draft, (next, previous) => {
   pendingInputs.clear()
   openedFields.merchant = false
   openedFields.more = false
+  openedFields.refund = false
   focusOnShow = true
+})
+// A new transfer asks for the position only once "More fields" are open, by the Button or by
+// themselves (MTKR-314, TXN-08.13); asked once, so a kind switch never asks again.
+watch(
+  () =>
+    openedFields.more &&
+    !correcting.value &&
+    draft.value?.mode === 'new' &&
+    draft.value.kind === 'transfer',
+  (askNow) => {
+    if (askNow && dialog.position.status.value === 'idle') dialog.position.request()
+  },
+  { immediate: true },
+)
+// Once shown it stays for the opening: unticking Refund on a row whose switch matches its
+// category's answer stores null again, and the checkbox must not vanish under the click.
+watch(refundShown, (shown) => {
+  if (shown) openedFields.refund = true
 })
 
 // The amount has the focus on open (the fields come once the draft is there); not after a layout

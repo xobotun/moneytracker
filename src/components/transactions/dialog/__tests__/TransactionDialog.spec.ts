@@ -2240,6 +2240,30 @@ describe('TransactionDialog on the PC', () => {
       expect(refundBox()).toBeNull()
     })
 
+    it('TXN-03.24 unticking a stored switch that now matches its category leaves the checkbox shown', async () => {
+      await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+      await useTagsStore().load()
+      await fillIncome('sal')
+      button('Add a merchant').click()
+      await settle()
+      refundBox().click()
+      await settle()
+      await focus('transaction-amount')
+      await press('Enter')
+      const marked = (await rows())[0]!
+      expect(marked.is_refund).toBe(true)
+
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: marked.id })
+      expect(refundBox().checked).toBe(true)
+      refundBox().click()
+      await settle()
+      // The pick equals Salary's answer, so the draft stores null again: the box stays for the opening.
+      expect(refundBox()).not.toBeNull()
+      expect(refundBox().checked).toBe(false)
+    })
+
     it('TXN-03.12 saves nothing for an income left to its category, and a ticked switch against it', async () => {
       await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
       await useTagsStore().load()
@@ -3071,6 +3095,34 @@ describe('TransactionDialog on the PC', () => {
       await vi.waitFor(async () =>
         expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon]),
       )
+    })
+
+    it('ACCT-07.17 a dialog opened on Correction offers no journey until a transaction kind is chosen', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      target.value = { mode: 'new', kind: 'correction' }
+      await vi.waitFor(() => expect(input('correction-amount')).not.toBeNull())
+      await settle()
+      expect(offer()).toBeNull()
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toBeNull()
+
+      button('Expense').click()
+      await settle()
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+    })
+
+    it('ACCT-07.17 a dialog opened on Correction asks for no day rate until a transaction kind is chosen', async () => {
+      await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
+      useLayoutStore().onJourney = true
+      rateService.ensure.mockClear()
+      target.value = { mode: 'new', kind: 'correction' }
+      await vi.waitFor(() => expect(input('correction-amount')).not.toBeNull())
+      await settle()
+      expect(rateService.ensure).not.toHaveBeenCalled()
+
+      button('Expense').click()
+      await settle()
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(rateService.ensure).toHaveBeenCalled()
     })
 
     it('Join fills in the journey; a price already typed keeps the currency it was typed in', async () => {

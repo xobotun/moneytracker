@@ -85,12 +85,14 @@ type Edit = (d: TransactionDraft) => TransactionDraft
 export interface OpenedFields {
   merchant: boolean
   more: boolean
+  /** The refund switch showed in this opening: it stays, though unticking may store null again. */
+  refund: boolean
 }
 const OPENED_FIELDS: InjectionKey<OpenedFields> = Symbol('openedFields')
 
 /** The dialog's record of what was opened, for its fields; it clears it for each opening. */
 export function provideOpenedFields(): OpenedFields {
-  const opened = reactive<OpenedFields>({ merchant: false, more: false })
+  const opened = reactive<OpenedFields>({ merchant: false, more: false, refund: false })
   provide(OPENED_FIELDS, opened)
   return opened
 }
@@ -299,7 +301,7 @@ export function useDialogFields(
     change((d) => setTag(d, field, id as ShortId | null))
 
   /** What a Button opened in this opening (the dialog's, kept across a layout swap). */
-  const opened = inject(OPENED_FIELDS, null) ?? reactive<OpenedFields>({ merchant: false, more: false })
+  const opened = inject(OPENED_FIELDS, null) ?? reactive<OpenedFields>({ merchant: false, more: false, refund: false })
 
   /**
    * A transfer's Merchant, Category and Place wait under "More fields" (MTKR-314, TXN-03.23):
@@ -328,8 +330,10 @@ export function useDialogFields(
     { immediate: true },
   )
   const moreShown = computed(() => kind.value !== 'transfer' || opened.more)
-  async function openMore(): Promise<void> {
+  /** Shows the three fields; the PC's focus goes to Merchant, the phone's stays (no list, no keyboard). */
+  async function openMore(focusMerchant = true): Promise<void> {
     opened.more = true
+    if (!focusMerchant) return
     await nextTick()
     document.getElementById(INPUT_IDS.merchant)?.focus()
   }

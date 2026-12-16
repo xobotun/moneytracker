@@ -129,7 +129,7 @@ const { opened, openChip, closeOverride, reveal: revealChip } = usePhoneChips(se
  */
 async function reveal(inputId: string): Promise<void> {
   if (kind.value === 'transfer' && inMoreFields(inputId)) {
-    if (!moreShown.value) await openMore()
+    if (!moreShown.value) await openMore(false)
     return
   }
   await revealChip(inputId)
@@ -210,7 +210,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
 
       <!-- A transfer's Merchant, Category and Place, behind "More fields" until it opens. -->
       <div v-if="!moreShown" class="col-start-2">
-        <Button v-bind="MORE_FIELDS_BUTTON" @click="openMore" />
+        <Button v-bind="MORE_FIELDS_BUTTON" @click="openMore(false)" />
       </div>
       <template v-else-if="merchantShown">
         <PhoneRowLabel :for="INPUT_IDS.merchant" :icon="kindIcon('merchant')" name="Merchant" />

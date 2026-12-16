@@ -380,17 +380,18 @@ export function useTransactionDialog(
   }
 
   /**
-   * A new expense or transfer asks for the position at once (on every device); an income only
-   * when its Place field gets the focus (TXN-08.11). Only an expense is filled in (TXN-08.12).
+   * A new expense asks for the position at once (on every device). An income asks only when its
+   * Place field gets the focus (TXN-08.11), a transfer only when its "More fields" open
+   * (TXN-08.13: the dialog asks, `position.request`). Only an expense is filled in.
    */
   function askForPositionIfNotIncome(): void {
     const d = draft.value
     if (correcting.value) return
-    if (d?.mode === 'new' && d.kind !== 'income' && position.status.value === 'idle') {
+    if (d?.mode === 'new' && d.kind === 'expense' && position.status.value === 'idle') {
       position.request()
     }
   }
-  // Back from a correction to an expense or a transfer: the position is asked for then.
+  // Back from a correction to an expense: the position is asked for then.
   watch(correcting, (now) => {
     if (!now) askForPositionIfNotIncome()
   })

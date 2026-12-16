@@ -506,7 +506,7 @@ describe('TransactionDialog on the phone', () => {
     expect(chips).toContain('Tags')
   })
 
-  it('TXN-03.23 on the phone a transfer\'s Merchant, Category and Place wait under "More fields" under To, and its chips have no Place', async () => {
+  it('TXN-03.23 TXN-14.15 on the phone a transfer\'s Merchant, Category and Place wait under "More fields" under To, and its chips have no Place', async () => {
     await openNew('transfer')
     const chips = () =>
       [...dialogEl().querySelectorAll('[data-chips] button')].map((b) => b.textContent?.trim())
@@ -521,14 +521,16 @@ describe('TransactionDialog on the phone', () => {
     await settle()
     expect(() => button('More fields: merchant, category and place')).toThrow()
     const at = (id: string) => [...dialogEl().querySelectorAll('*')].indexOf(input(id))
-    // Under To, together, before the chip row; the focus on the first of them.
+    // Under To, together, before the chip row; no focus goes in (a phone's list and keyboard stay shut).
     expect(at('transaction-account-to')).toBeLessThan(at('transaction-merchant'))
     expect(at('transaction-merchant')).toBeLessThan(at('transaction-category'))
     expect(at('transaction-category')).toBeLessThan(at('transaction-place'))
     expect(at('transaction-place')).toBeLessThan(
       [...dialogEl().querySelectorAll('*')].indexOf(dialogEl().querySelector('[data-chips]')!),
     )
-    expect(document.activeElement?.id).toBe('transaction-merchant')
+    expect(document.activeElement?.id).not.toBe('transaction-merchant')
+    expect(input('transaction-merchant').getAttribute('aria-expanded')).not.toBe('true')
+    expect(document.querySelectorAll('.p-autocomplete-overlay')).toHaveLength(0)
     expect(document.getElementById(chipId('place'))).toBeNull()
 
     // An expense keeps its Category and Merchant in view, and its Place chip.

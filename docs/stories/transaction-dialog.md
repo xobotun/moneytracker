@@ -373,9 +373,15 @@ Where: the transaction dialog's Place field (phone and PC)
 - **TXN-08.11** (data) A new income asks for the position only when its Place field gets the focus and only offers the nearby places: nothing is filled in; a place typed there by name still gets the position for the new place.
   Example: for a refund the user opens Place and sees the nearby chips; picking the place stores the place and no coordinates in the row.
   Source: MTKR-223 (Pavel 2026-12-13: an income rarely has a place, any behaviour is fine).
-- **TXN-08.12** (data) A new transfer asks for the position when it opens, as an expense does, but only offers the nearby places as chips: nothing is filled in on its own, so no field changes by itself while the user edits; switching a new draft between kinds asks at most once.
+- **TXN-08.12** (data) [retired 2026-12-16: replaced by TXN-08.13 and TXN-08.14; a transfer asks for the position only when More fields opens (MTKR-314, coordinator's call)] A new transfer asks for the position when it opens, as an expense does, but only offers the nearby places as chips: nothing is filled in on its own, so no field changes by itself while the user edits; switching a new draft between kinds asks at most once.
   Example: opening a new ATM withdrawal as a transfer asks at once; inside the ATM's circle the chip "ATM here" shows and Place stays empty until it is tapped.
   Source: MTKR-223 (Pavel 2026-12-13: ask when the new-transaction dialog opens, except for incomes; MTKR-279: no derived values changing mid-edit).
+- **TXN-08.13** (data) A new transfer asks for the position only when its "More fields" open, by the Button or by themselves (a category, a merchant or a place held), and then only offers the nearby places as chips under Place: nothing is filled in on its own. A new expense still asks when it opens (TXN-08.1) and an income when Place gets the focus (TXN-08.11); switching a new draft between kinds asks at most once.
+  Example: a new ATM withdrawal opened as a transfer does not ask; pressing "More fields" asks, and inside the ATM's circle the chip "ATM here" shows and Place stays empty until it is tapped.
+  Source: MTKR-314 (Pavel 2026-12-16: a transfer normally has no place; the coordinator's call that the prompt waits until the user opens the fields, replacing TXN-08.12).
+- **TXN-08.14** (data) A place derived from the position never opens "More fields" by itself on a transfer and is not saved on one: only an expense is given a place from the position, so an expense switched to a transfer shows "More fields" closed, and a transfer saves no place unless one was typed or picked (kept as typed).
+  Example: a new expense at Rewe shows "Rewe" faint; switched to Transfer, "More fields" is closed and Save writes no place.
+  Source: MTKR-314 (coordinator's call, with TXN-08.13).
 
 ## TXN-09 Tag a transaction with a journey
 The user is on a trip and wants new transactions to join it, or gives one transaction a journey by hand.

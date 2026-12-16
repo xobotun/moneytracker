@@ -324,6 +324,7 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
         :model-value="form.note"
         maxlength="200"
         autocomplete="off"
+        data-plain-enter
         @update:model-value="(note) => change((f) => ({ ...f, note: note ?? '' }))"
       />
     </div>

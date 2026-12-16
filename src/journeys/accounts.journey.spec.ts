@@ -159,7 +159,7 @@ describe('the accounts journeys', { timeout: 20_000 }, () => {
     )
   })
 
-  it('ACCT-07.19 a new correction is in the address and Back closes it; the dialog that edits one is not in the address', async () => {
+  it('ACCT-07.19 TXN-02.14 a new correction is in the address and Back closes it; the dialog that edits one is not in the address', async () => {
     j = await startJourney()
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     await j.seed.correction({
