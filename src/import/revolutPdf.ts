@@ -471,6 +471,9 @@ function kindOf(
   // charge in Fee (design §11.1).
   if (charge) return 'charge'
   if (card) return out ? 'card_payment' : 'card_refund'
+  // No card: a transfer or a top-up. A Rev payment or its refund looks like one here, its To: or
+  // From: line `<acceptor>, <town>` like a person's `<surname>, <name>` (MTKR-342): it is read as
+  // one only through its CSV line, which leads the review line they make (`mergedLine`).
   // A pocket product's lines are interest or moves, all `Transfer` in the CSV [checked].
   if (POCKET_PRODUCTS.includes(product)) return 'transfer'
   return out ? 'transfer' : 'top_up'

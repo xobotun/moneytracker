@@ -1,5 +1,6 @@
 import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { FormatReader, ReadFile } from './detect'
+import { isWallClock } from './keys'
 import type { BalanceModel, BankState, LineKind, ParsedFile, ParsedLine } from './types'
 import { RowUnreadable, unreadNote } from './unreadRows'
 
@@ -8,9 +9,16 @@ async function loadPapa() {
   return (await import('papaparse')).default
 }
 
+/** The export's header as Revolut writes it: the columns the reader needs, in their usual order. */
 export const REVOLUT_CSV_HEADER =
   'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance'
 const COLUMNS = REVOLUT_CSV_HEADER.split(',')
+/**
+ * The names that make a header Revolut's (STMT-04.11): together they are found in no other
+ * bank's export the app knows. A header holding them is read by column name, in any order, with
+ * columns it does not know ignored; one of `COLUMNS` missing from it makes the file Not readable.
+ */
+const SIGNATURE = ['Product', 'Started Date', 'Completed Date', 'State']
 
 /**
  * How each Revolut product's balance works (design §11.2). The rule that pockets
@@ -43,6 +51,8 @@ export function kindOf(type: string, text: string): LineKind {
     case 'Card Payment':
       return 'card_payment'
     case 'Card Refund':
+    // A refund through Revolut's own payment service is a card refund (Pavel, MTKR-342).
+    case 'Rev Payment Refund':
       return 'card_refund'
     case 'Rev Payment':
       return 'rev_payment'
@@ -82,6 +92,15 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
   const f = (name: string) => (row[name] ?? '').trim()
   const state = STATES[f('State')]
   if (!state) throw new RowUnreadable(`unknown state "${f('State')}"`)
+  // The line's key needs its moments as wall-clock times (`instantOfWall`, keys.ts): a Started
+  // Date, and a completed line's Completed Date, in another form leaves the row out (STMT-04.13).
+  for (const name of ['Started Date', 'Completed Date']) {
+    const at = f(name)
+    const needed = name === 'Started Date' || state === 'completed'
+    if ((at !== '' || needed) && !isWallClock(at)) {
+      throw new RowUnreadable(`${name} "${at}" is not a date and time`)
+    }
+  }
   const type = f('Type')
   const product = f('Product')
   const currency = f('Currency')
@@ -109,9 +128,47 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
   }
 }
 
-function headerOf(text: string): string {
-  const first = text.replace(/^﻿/, '').split(/\r?\n/, 1)[0] ?? ''
-  return first.trim()
+/** A column name as compared: its letters' case and its spaces do not count. */
+export const columnKey = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/**
+ * The names in a CSV's first line (a BOM before it and quotes around a name taken off), or null
+ * for no text. Enough for a header row; the rows are read by Papa.
+ */
+export function headerNames(text: string | null): string[] | null {
+  if (text === null) return null
+  const first = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? ''
+  const names: string[] = []
+  let name = ''
+  let quoted = false
+  for (let i = 0; i < first.length; i++) {
+    const c = first[i]!
+    if (quoted && c === '"' && first[i + 1] === '"') {
+      name += '"'
+      i++
+    } else if (c === '"') quoted = !quoted
+    else if (c === ',' && !quoted) {
+      names.push(name.trim())
+      name = ''
+    } else name += c
+  }
+  names.push(name.trim())
+  return names
+}
+
+/** Whether `names` holds every one of `wanted`, whatever their case and spaces. */
+export function hasColumns(names: readonly string[], wanted: readonly string[]): boolean {
+  const keys = new Set(names.map(columnKey))
+  return wanted.every((w) => keys.has(columnKey(w)))
+}
+
+/**
+ * Papa's `transformHeader` for `wanted`: a name that is one of them, whatever its case and
+ * spaces, becomes it, so a row is read by the names the reader knows.
+ */
+export function canonicalHeader(wanted: readonly string[]): (name: string) => string {
+  const byKey = new Map(wanted.map((w) => [columnKey(w), w]))
+  return (name) => byKey.get(columnKey(name)) ?? name
 }
 
 export const revolutCsv: FormatReader = {
@@ -120,15 +177,21 @@ export const revolutCsv: FormatReader = {
   // Revolut charges the fee on top of Amount: the balance moves by Amount − Fee (design §11.1).
   fee_on_top: true,
   recognises(_file, text) {
-    return text !== null && headerOf(text) === REVOLUT_CSV_HEADER
+    const names = headerNames(text)
+    return names !== null && hasColumns(names, SIGNATURE)
   },
   async read(file: ReadFile, text): Promise<ParsedFile> {
-    if (text === null || headerOf(text) !== REVOLUT_CSV_HEADER) {
+    const names = headerNames(text)
+    if (text === null || names === null || !hasColumns(names, SIGNATURE)) {
       throw new Error('Revolut CSV: the header is not the expected one')
     }
+    const missing = COLUMNS.find((c) => !hasColumns(names, [c]))
+    if (missing !== undefined) throw new Error(`Revolut CSV: the header has no column "${missing}"`)
     const Papa = await loadPapa()
-    const parsed = Papa.parse<Record<string, string>>(text.replace(/^﻿/, ''), {
+    const parsed = Papa.parse<Record<string, string>>(text.replace(/^\uFEFF/, ''), {
       header: true,
+      // Columns by name, whatever their order and case; one the reader does not know is ignored.
+      transformHeader: canonicalHeader(COLUMNS),
       skipEmptyLines: true,
       // Pinned to ',' like src/sync/csvCodec.ts: without it Papa auto-detects the
       // delimiter and can report a spurious "Unable to auto-detect delimiting

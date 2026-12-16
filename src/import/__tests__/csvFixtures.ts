@@ -15,12 +15,19 @@ const DEFAULTS: Record<string, string> = {
   Balance: '456.78',
 }
 
-/** One CSV row: the completed card payment, with `over` replacing columns. Quotes a field that needs it. */
-export function row(over: Record<string, string> = {}): string {
-  const all = { ...DEFAULTS, ...over }
-  return REVOLUT_CSV_HEADER.split(',')
+/**
+ * One CSV row: the completed card payment, with `over` replacing columns, in the order of
+ * `columns` (the export's by default; a column it does not know is empty unless `over` gives it).
+ * Quotes a field that needs it.
+ */
+export function row(
+  over: Record<string, string> = {},
+  columns: readonly string[] = REVOLUT_CSV_HEADER.split(','),
+): string {
+  const all: Record<string, string> = { ...DEFAULTS, ...over }
+  return columns
     .map((c) => {
-      const v = all[c]!
+      const v = all[c] ?? ''
       return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
     })
     .join(',')

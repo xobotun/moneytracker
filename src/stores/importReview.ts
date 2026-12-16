@@ -76,6 +76,7 @@ import { sameIdentity, type FileIdentity } from '@/import/identity'
 import { ruleKeyOf } from '@/import/parts'
 import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
+import { fileTypeOf } from '@/import/fileType'
 import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
 import { DEFAULT_TOLERANCES } from '@/import/tolerances'
@@ -450,16 +451,6 @@ function promptRule(prompt: PromptKey, id: ShortId): ImportRuleInput {
     case 'tax':
       return { ...base, pattern: { type: 'tax' }, outcome: { category_id: id } }
   }
-}
-
-/** The type a downloaded file is given: by its format, else by its name's extension. */
-function mimeTypeOf(format: FileFormat | null, name: string): string {
-  if (format === 'revolut-csv') return 'text/csv'
-  if (format === 'revolut-pdf' || format === 'revolut-savings-pdf') return 'application/pdf'
-  const lower = name.toLowerCase()
-  if (lower.endsWith('.csv')) return 'text/csv'
-  if (lower.endsWith('.pdf')) return 'application/pdf'
-  return 'application/octet-stream'
 }
 
 /** A choice with `patch` applied, `undefined` values taking keys out; null when nothing is left. */
@@ -2147,7 +2138,7 @@ export const useImportStore = defineStore('import', () => {
       (await repo.keptFiles()).find((f) => f.id === id)?.format ??
       null
     const file = new File([kept.bytes as Uint8Array<ArrayBuffer>], kept.name, {
-      type: mimeTypeOf(format, kept.name),
+      type: fileTypeOf(format, kept.name),
     })
     saveFile(file)
     return file

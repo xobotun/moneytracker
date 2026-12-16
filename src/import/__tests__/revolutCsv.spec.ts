@@ -8,9 +8,11 @@ import {
   revolutCsv,
 } from '../revolutCsv'
 import { eur } from './fixtures'
+import { readStatement } from '../detect'
 
 const file = { name: 'statement.csv', bytes: new ArrayBuffer(0) }
 const read = (text: string) => revolutCsv.read(file, text, null)
+const bytesOf = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer
 
 describe('revolutCsv', () => {
   it('reads every field of a completed card payment', async () => {
@@ -140,11 +142,55 @@ describe('revolutCsv', () => {
     expect(revolutCsv.balance_models).toBe(REVOLUT_BALANCE_MODELS)
   })
 
-  it('refuses another header', async () => {
-    const other = REVOLUT_CSV_HEADER.replace('Fee', 'Costs') + '\n'
+  it('refuses a header without its column names, and text that is no CSV', async () => {
+    const other = 'Date,Details,Debit,Credit\n'
     expect(revolutCsv.recognises(file, other, null)).toBe(false)
     expect(revolutCsv.recognises(file, null, null)).toBe(false)
     await expect(read(other)).rejects.toThrow()
+  })
+
+  it('STMT-04.11 finds the columns by name: another order and an extra column read the same lines', async () => {
+    const order = REVOLUT_CSV_HEADER.split(',').reverse().concat('Category')
+    const overs: Record<string, string>[] = [{}, { Description: 'Say "hi", Uber', Fee: '0.15' }]
+    const plain = await read(csv(...overs.map((o) => row(o))))
+    const text =
+      [order.join(','), ...overs.map((o) => row({ ...o, Category: 'Groceries' }, order))].join(
+        '\n',
+      ) + '\n'
+    expect(revolutCsv.recognises(file, text, null)).toBe(true)
+    const moved = await read(text)
+    expect(moved.note).toBeNull()
+    expect(moved.lines).toEqual(plain.lines)
+  })
+
+  it('STMT-04.11 a Revolut header that lacks one of its columns is Not readable and names it', async () => {
+    const text = csv(row()).replace(REVOLUT_CSV_HEADER, REVOLUT_CSV_HEADER.replace(',Balance', ''))
+    expect(revolutCsv.recognises(file, text, null)).toBe(true)
+    const result = await readStatement({ name: 'a.csv', bytes: bytesOf(text) })
+    expect(result.note).toBe('Not readable')
+    expect(result.error).toMatch(/Revolut CSV: the header has no column "Balance"/)
+  })
+
+  it('STMT-04.12 a header without Revolut\'s English column names, a translated one included, is Not recognised', async () => {
+    const german = 'Typ,Produkt,Startdatum,Abschlussdatum,Beschreibung,Betrag,Gebühr,Währung,Status,Saldo\n'
+    expect(revolutCsv.recognises(file, german, null)).toBe(false)
+    const result = await readStatement({ name: 'a.csv', bytes: bytesOf(german) })
+    expect(result.note).toBe('Not recognised')
+  })
+
+  it('STMT-04.13 a row whose Started or Completed Date is not a date and time is named in the note', async () => {
+    const r = await read(
+      csv(
+        row({ Description: 'Lidl' }),
+        row({ 'Started Date': '02/01/2026 18:41' }),
+        row({ 'Completed Date': '2026-01-03' }),
+        row({ Description: 'Aldi', State: 'PENDING', 'Completed Date': '', Balance: '' }),
+      ),
+    )
+    expect(r.lines.map((l) => l.text)).toEqual(['Lidl', 'Aldi'])
+    expect(r.note).toBe(
+      '2 rows not read: row 3 (Started Date "02/01/2026 18:41" is not a date and time); row 4 (Completed Date "2026-01-03" is not a date and time)',
+    )
   })
 
   it('takes the first balance from the first Current line that has one', async () => {
@@ -235,6 +281,24 @@ describe('revolutCsv', () => {
       'atm',
       'charge',
       'card_payment',
+    ])
+  })
+
+  it('keeps a row of a product or a Type it does not know, with no balance model and no pocket', async () => {
+    const { lines, note } = await read(csv(row({ Product: 'Crypto', Type: 'Exchange' })))
+    expect(note).toBeNull()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ product: 'Crypto', type: 'Exchange', kind: 'other', pocket: null })
+    expect(REVOLUT_BALANCE_MODELS['Crypto']).toBeUndefined()
+  })
+
+  it('STMT-04.14 reads a Rev Payment Refund as a Card Refund, and a Rev Payment as a payment to a merchant', async () => {
+    const types = ['Rev Payment', 'Rev Payment Refund', 'Card Refund']
+    const { lines } = await read(csv(...types.map((Type) => row({ Type }))))
+    expect(lines.map((l) => [l.type, l.kind])).toEqual([
+      ['Rev Payment', 'rev_payment'],
+      ['Rev Payment Refund', 'card_refund'],
+      ['Card Refund', 'card_refund'],
     ])
   })
 

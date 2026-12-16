@@ -85,6 +85,15 @@ describe('ImportRulesList', () => {
     expect(words(w)).toHaveLength(8)
   })
 
+  it('STMT-05.14 a rule kept for a savings statement names the statement, which may be a PDF or a CSV', async () => {
+    h.tick()
+    await h.store.saveRule(
+      rule({ type: 'part', part: 'revolut-savings-pdf|Deposit|EUR|Holiday' }, { ignore: true }),
+    )
+    const w = await mountOpen()
+    expect(words(w)).toContain('Revolut savings statement · Deposit · "Holiday" → ignored')
+  })
+
   it("STMT-03.22 a pocket rule kept from a CSV alone names its Current account's statement, so two holders' rules read apart", async () => {
     const { ids } = h
     const pocket = (via: typeof ids.revolut, account: typeof ids.revolut) =>
