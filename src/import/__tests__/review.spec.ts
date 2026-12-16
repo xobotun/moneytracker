@@ -14,6 +14,7 @@ import type { Decision, KeptEdit, LineChoice, ParsedLine, ReviewLine, StagedLine
 import {
   amd,
   ANSWERED,
+  BERLIN,
   CASH,
   CSV_FILE,
   CSV_FILE_2,
@@ -245,6 +246,100 @@ describe('buildReview: pockets', () => {
       ],
     })
     expect(lineOf(named2, ref).account_id).toBe(HOLIDAY)
+  })
+
+  it("MATCH-08.6 MATCH-08.8 a savings statement's move and the Current line of its day naming the pocket are one transfer, at the Current line's time", () => {
+    // The account's CSV lists no Deposit lines: the pocket's moves are Current transfers only.
+    const from = csv(0, '2026-11-07 16:40:12', 5000, 'From Holiday', {
+      kind: 'transfer',
+      type: 'Transfer',
+      completed: '2026-11-07 16:40:12',
+    })
+    const to = csv(1, '2026-11-09 08:01:30', -12000, 'To Holiday', {
+      kind: 'transfer',
+      type: 'Transfer',
+      completed: '2026-11-09 08:01:30',
+    })
+    const withdrawal = saving(0, '2026-11-07', -5000, "Withdrawal from 'Holiday'", 30000)
+    const deposit = saving(1, '2026-11-09', 12000, "Deposit to 'Holiday'", 42000)
+    const interest = saving(2, '2026-11-09', 3, "Net interest paid to 'Holiday' for 8 Nov", 42003)
+    const review = build({
+      files: [csvFile(), savingsFile()],
+      lines: [
+        staged(CSV_FILE, from),
+        staged(CSV_FILE, to),
+        staged(SAVINGS_FILE, withdrawal),
+        staged(SAVINGS_FILE, deposit),
+        staged(SAVINGS_FILE, interest),
+      ],
+      answers: ANSWERED,
+      rules: [textRule('1', 'Net interest', INTEREST)],
+    })
+    // Three review lines: two transfers and the interest, never five.
+    expect(review.lines.length).toBe(3)
+    const out = lineOf(review, refOf(SAVINGS_FILE, withdrawal))
+    expect(out).toMatchObject({ group: 'pair', missing: [] })
+    expect([...out.refs].sort()).toEqual(
+      [refOf(CSV_FILE, from), refOf(SAVINGS_FILE, withdrawal)].sort(),
+    )
+    expect(out.proposal && 'input' in out.proposal && out.proposal.input).toMatchObject({
+      account_id__from: HOLIDAY,
+      account_id__to: REVOLUT,
+      amount__from: eur(5000),
+      amount__to: eur(5000),
+      // The savings statement gives a date only; the Current line knows the time.
+      transaction_at: momentFromWallSeconds('2026-11-07', '16:40:12', BERLIN),
+      transaction_at_source: 'bank',
+    })
+    const into = lineOf(review, refOf(SAVINGS_FILE, deposit))
+    expect(into).toMatchObject({ group: 'pair', missing: [] })
+    expect(into.proposal && 'input' in into.proposal && into.proposal.input).toMatchObject({
+      account_id__from: REVOLUT,
+      account_id__to: HOLIDAY,
+      amount__from: eur(12000),
+      transaction_at: momentFromWallSeconds('2026-11-09', '08:01:30', BERLIN),
+      transaction_at_source: 'bank',
+    })
+    expect(allAsIsRefs(review)).toEqual(
+      expect.arrayContaining([refOf(CSV_FILE, from), refOf(SAVINGS_FILE, withdrawal)]),
+    )
+  })
+
+  it('MATCH-08.6 a move the export lists as a Deposit line and a Current line too, with its savings statement, is one transfer', () => {
+    const at = '2026-11-07 16:40:12'
+    const current = csv(0, at, 5000, 'From EUR Holiday', {
+      kind: 'transfer',
+      type: 'Transfer',
+      completed: at,
+    })
+    const pocket = csv(1, at, -5000, 'From EUR Holiday', {
+      kind: 'transfer',
+      type: 'Transfer',
+      product: 'Deposit',
+      pocket: 'Holiday',
+      completed: at,
+    })
+    const withdrawal = saving(0, '2026-11-07', -5000, "Withdrawal from 'Holiday'", 30000)
+    const review = build({
+      files: [
+        csvFile({
+          answers: {
+            'revolut-csv|Current|EUR|': { account_id: REVOLUT },
+            'revolut-csv|Deposit|EUR|Holiday': { account_id: HOLIDAY },
+          },
+        }),
+        savingsFile(),
+      ],
+      lines: [staged(CSV_FILE, current), staged(CSV_FILE, pocket), staged(SAVINGS_FILE, withdrawal)],
+      answers: ANSWERED,
+    })
+    expect(review.lines.length).toBe(1)
+    const pair = lineOf(review, refOf(CSV_FILE, pocket))
+    expect(pair).toMatchObject({ group: 'pair', missing: [] })
+    expect(pair.proposal && 'input' in pair.proposal && pair.proposal.input).toMatchObject({
+      account_id__from: HOLIDAY,
+      account_id__to: REVOLUT,
+    })
   })
 
   it('a line naming no pocket offers Ignore only when its file answered a pocket', () => {

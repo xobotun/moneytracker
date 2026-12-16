@@ -3,6 +3,7 @@ import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
 import type { ImportLine, ImportRule, Transaction } from '@/db/types'
+import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
 import { DEFAULT_TOLERANCES, tolerancesFor } from '../tolerances'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from '../pairs'
 
@@ -31,8 +32,27 @@ function pl(over: Partial<PairLine> & { ref: string }): PairLine {
     kind: 'transfer',
     text: 'Transfer',
     iban: null,
+    id: `line-${over.ref}`,
+    pocket: null,
     ...over,
   }
+}
+
+/** A move in Holiday's savings statement: a date only, the pocket's own account. */
+function savingsMove(over: Partial<PairLine> & { ref: string }): PairLine {
+  return pl({
+    file_id: FILE_B,
+    source: 'revolut-savings-pdf',
+    account_id: POCKET,
+    product: 'Deposit',
+    at: new Date('2026-01-02T00:00:00Z'),
+    day: '2026-01-02',
+    timed: false,
+    amount: money(-5000),
+    text: "Withdrawal from 'Holiday'",
+    pocket: 'Holiday',
+    ...over,
+  })
 }
 
 function rule(identifier: string, accountId: typeof IDBANK): ImportRule {
@@ -365,6 +385,111 @@ function leg(over: {
   } as unknown as ImportLine
   return { transaction, line }
 }
+
+describe('pairTransfers: a pocket whose moves the account statement lists only as Current transfers', () => {
+  it('MATCH-08.6 pairs a savings statement move with the Current transfer line of its day and opposite amount that names the pocket', () => {
+    const lines = [
+      savingsMove({ ref: 's-out' }),
+      pl({ ref: 'c-in', amount: money(5000), text: 'From Holiday', at: new Date('2026-01-02T16:40:12Z') }),
+      savingsMove({ ref: 's-in', amount: money(12000), text: "Deposit to 'Holiday'", day: '2026-01-05', at: new Date('2026-01-05T00:00:00Z') }),
+      // An older export writes the currency before the pocket's name.
+      pl({ ref: 'c-out', amount: money(-12000), text: 'To EUR Holiday', at: new Date('2026-01-05T08:01:00Z') }),
+    ]
+    expect(pairTransfers(lines, [], noRate, tols)).toEqual([
+      { out: 'c-out', in: 's-in', evidence: 'pocket_name' },
+      { out: 's-out', in: 'c-in', evidence: 'pocket_name' },
+    ])
+  })
+
+  it('MATCH-08.6 pairs an account PDF row read as a top-up, and a pocket whose name starts like a currency code', () => {
+    const lines = [
+      savingsMove({ ref: 's', pocket: 'New car', text: "Withdrawal from 'New car'" }),
+      pl({
+        ref: 'p',
+        source: 'revolut-pdf',
+        kind: 'top_up',
+        timed: false,
+        at: new Date('2026-01-02T00:00:00Z'),
+        amount: money(5000),
+        text: 'From New car',
+      }),
+    ]
+    expect(pairTransfers(lines, [], noRate, tols)).toEqual([
+      { out: 's', in: 'p', evidence: 'pocket_name' },
+    ])
+  })
+
+  it("MATCH-08.6 never pairs by day and amount without the pocket's name, on another day, against the direction word, or an interest line", () => {
+    const current = (over: Partial<PairLine>) =>
+      pl({ ref: 'c', amount: money(5000), text: 'From Holiday', at: new Date('2026-01-02T16:40:12Z'), ...over })
+    const none = (lines: PairLine[]) => expect(pairTransfers(lines, [], noRate, tols)).toEqual([])
+    none([savingsMove({ ref: 's' }), current({ text: 'From Anna Example' })])
+    none([savingsMove({ ref: 's' }), current({ text: 'From Holiday fund' })])
+    none([savingsMove({ ref: 's' }), current({ text: 'From USD Holiday' })])
+    none([savingsMove({ ref: 's' }), current({ at: new Date('2026-01-03T09:00:00Z') })])
+    none([savingsMove({ ref: 's' }), current({ text: 'To Holiday' })])
+    none([savingsMove({ ref: 's' }), current({ amount: money(5001) })])
+    none([savingsMove({ ref: 's' }), current({ amount: money(-5000), text: 'To Holiday' })])
+    none([savingsMove({ ref: 's' }), current({ product: 'Deposit' })])
+    none([savingsMove({ ref: 's' }), current({ kind: 'card_refund' })])
+    none([savingsMove({ ref: 's' }), current({ account_id: POCKET })])
+    none([savingsMove({ ref: 's', kind: 'interest', amount: money(-5000) }), current({})])
+    // A CSV's own Deposit line is no savings statement line: only the same second pairs it.
+    none([savingsMove({ ref: 's', source: 'revolut-csv' }), current({})])
+  })
+
+  it('MATCH-08.6 an export that lists the move as a Deposit line and a Current line too still gives one transfer', () => {
+    const at = new Date('2026-01-02T16:40:12Z')
+    const lines = [
+      pl({ ref: 'deposit', account_id: POCKET, product: 'Deposit', amount: money(-5000), text: 'To EUR Holiday', at, pocket: 'Holiday' }),
+      pl({ ref: 'current', amount: money(5000), text: 'From EUR Holiday', at }),
+      // The savings statement's line of the same move, were it not shown as the Deposit line's.
+      savingsMove({ ref: 'savings' }),
+    ]
+    expect(pairTransfers(lines, [], noRate, tols)).toEqual([
+      { out: 'deposit', in: 'current', evidence: 'same_second' },
+    ])
+  })
+
+  it('MATCH-08.7 two moves of one day and amount pair the same way whatever the order of the lines and the ids of their files', () => {
+    // The line ids are what every device computes alike; the refs carry the staged file's id.
+    const build = (savingsFile: string, currentFile: string): PairLine[] => [
+      savingsMove({ ref: `${savingsFile}:0`, id: 'line-s2' }),
+      savingsMove({ ref: `${savingsFile}:1`, id: 'line-s1' }),
+      pl({ ref: `${currentFile}:7`, id: 'line-c-late', amount: money(5000), text: 'From Holiday', at: new Date('2026-01-02T18:00:00Z') }),
+      pl({ ref: `${currentFile}:3`, id: 'line-c-early', amount: money(5000), text: 'From Holiday', at: new Date('2026-01-02T09:00:00Z') }),
+    ]
+    const byId = (lines: PairLine[]) => {
+      const idOf = new Map(lines.map((l) => [l.ref, l.id]))
+      return pairTransfers(lines, [], noRate, tols)
+        .map((p) => `${idOf.get(p.out)}>${idOf.get(p.in)}`)
+        .sort()
+    }
+    const want = ['line-s1>line-c-early', 'line-s2>line-c-late']
+    const rand = seededRandom(344)
+    const cases = distinctCases()
+    for (const [a, b] of [
+      ['aaa', 'zzz'],
+      ['zzz', 'aaa'],
+    ] as const) {
+      for (let i = 0; i < 12; i++) {
+        const lines = rand.shuffle(build(a, b))
+        cases.add(lines.map((l) => l.ref).join(','))
+        expect(byId(lines)).toEqual(want)
+      }
+    }
+    expect(cases.count).toBeGreaterThan(8)
+  })
+
+  it("MATCH-08.7 leaves a move unpaired when Current lines of two accounts name its pocket that day, and a Current line that two pockets' statements fit", () => {
+    const mine = pl({ ref: 'mine', amount: money(5000), text: 'From Holiday' })
+    const hers = pl({ ref: 'hers', account_id: JOINT, amount: money(5000), text: 'From Holiday' })
+    expect(pairTransfers([savingsMove({ ref: 's' }), mine, hers], [], noRate, tols)).toEqual([])
+    expect(pairTransfers([hers, mine, savingsMove({ ref: 's' })], [], noRate, tols)).toEqual([])
+    const other = savingsMove({ ref: 's2', account_id: POCKET2 })
+    expect(pairTransfers([savingsMove({ ref: 's' }), other, mine], [], noRate, tols)).toEqual([])
+  })
+})
 
 describe('loneLegFor', () => {
   const joint = pl({ ref: 'j', account_id: JOINT, amount: money(5000), text: 'From Pavel' })

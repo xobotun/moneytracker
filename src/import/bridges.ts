@@ -132,6 +132,41 @@ export function netOf(source: string, f: LineFields): Decimal | null {
   return fee === null ? null : minus(amount, fee)
 }
 
+/**
+ * Whether a Current line's text names `pocket` as the other side of a move, and which way
+ * (MATCH-08.6): "To <pocket>" for money going into the pocket, "From <pocket>" for money coming
+ * out of it; the pocket's name alone, as an export that lists no Deposit lines writes it, or after
+ * the line's currency code ("To EUR Holiday"), as the older exports do. The name is compared
+ * whole, as the savings statement writes it: a pocket's own name may start with three letters.
+ */
+export function pocketMoveNamed(
+  text: string,
+  pocket: string,
+  currency: string,
+): 'to' | 'from' | null {
+  const m = /^(To|From) (.+)$/.exec(text.trim())
+  if (!m) return null
+  const rest = m[2]!.trim()
+  const coded =
+    rest.slice(0, currency.length + 1).toLowerCase() === `${currency.toLowerCase()} ` &&
+    rest.slice(currency.length + 1).trim() === pocket
+  if (rest !== pocket && !coded) return null
+  return m[1] === 'To' ? 'to' : 'from'
+}
+
+/**
+ * Whether a line may be the Current side of a pocket's move (MATCH-08.6): a Current transfer
+ * line of an account statement. The account PDF has no Type column and reads money coming in
+ * with no card as a top-up (STMT-05.16), so its top-ups count too.
+ */
+export function isCurrentMove(line: { source: string; product: string; kind: string }): boolean {
+  return (
+    line.source !== 'revolut-savings-pdf' &&
+    line.product === 'Current' &&
+    (line.kind === 'transfer' || (line.kind === 'top_up' && line.source === 'revolut-pdf'))
+  )
+}
+
 /** The bridge keys of a line's parsed fields, from the source that gave them. */
 function bridgesFrom(source: string, f: LineFields): string[] {
   if (f.state === 'reverted') return [] // a reverted line never matches anything (§7.1)

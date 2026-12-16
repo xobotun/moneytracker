@@ -2143,6 +2143,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       kind: l.kind,
       text: l.text,
       iban: l.pdf?.iban ?? null,
+      id: k.id,
+      pocket: l.pocket,
     }
   }
   // What matching (Task 14) reads of a line, and the rows it may not give: those decisions took.
@@ -2741,6 +2743,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       continue
     }
     // A transfer of its own: no transfer of Pavel's fits, or he chose "A new transfer, not my row".
+    // A savings statement's move gives a date only: paired with the Current line that names its
+    // pocket, the transfer takes that line's time, whichever way the money went (MATCH-08.8), as a
+    // savings line shown as its CSV line does.
+    const timedLeg = (ref: string) => hasTimeOfDay(lineOf(ref), keyOf(ref).line_at)
+    const clock = pair.evidence === 'pocket_name' && !timedLeg(out) && timedLeg(into) ? into : out
     const planned = planTransaction(
       {
         kind: 'pair',
@@ -2748,8 +2755,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         in: lineOf(into),
         from,
         to,
-        at: keyOf(out).line_at,
-        timed: hasTimeOfDay(lineOf(out), keyOf(out).line_at),
+        at: keyOf(clock).line_at,
+        timed: timedLeg(clock),
       },
       guess,
       planContext(guess),

@@ -9,6 +9,7 @@ import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { ImportLine, ImportRule, Transaction } from '../db/types'
 import { wallOf } from '../db/LocalMoment'
+import { compareText, isCurrentMove, pocketMoveNamed } from './bridges'
 import type { LineKind } from './types'
 import type { Tolerances } from './tolerances'
 
@@ -25,12 +26,16 @@ export interface PairLine {
   kind: LineKind
   text: string
   iban: string | null
+  /** The import line's id (`KeyedLine.id`): the same on every device, unlike `ref`, which holds the staged file's id. */
+  id: string
+  pocket: string | null // the pocket the line names; a savings statement line: its pocket
 }
 
 export interface Pair {
   out: string // the ref of the line that leaves its account
   in: string // the ref of the line that arrives
-  evidence: 'same_second' | 'identifier'
+  /** `pocket_name`: a savings statement's move and the Current line of its day that names the pocket (MATCH-08.6). */
+  evidence: 'same_second' | 'identifier' | 'pocket_name'
 }
 
 /** A one-leg row of another of Pavel's accounts, made by a statement line. */
@@ -139,6 +144,48 @@ function pairSameSecond(
   }
 }
 
+/**
+ * A pocket's moves that the account statement lists only as Current transfers (MATCH-08.6,
+ * MTKR-344): a move of a savings statement, which gives a date only, with the Current line of
+ * another account on the same written day (the day rule of the `pocket` bridge), of exactly the
+ * opposite amount, whose text names that pocket the right way round ("To <pocket>" for money
+ * going in, "From <pocket>" for money coming out). Never by day and amount alone.
+ *
+ * Two moves of one day and amount pair in an order every device works out alike (MATCH-08.7):
+ * the savings lines by their line ids, each with the earliest Current line left, then by line id;
+ * never by `ref` or by the order of the input. A move that Current lines of two accounts fit, and
+ * a Current line that the statements of two pockets' accounts fit, pair with none.
+ */
+function pairPocketMoves(lines: readonly PairLine[], used: Set<string>, pairs: Pair[]): void {
+  const open = lines.filter((l) => !used.has(l.ref))
+  const moves = open.filter(
+    (l) => l.source === 'revolut-savings-pdf' && l.kind === 'transfer' && l.pocket !== null,
+  )
+  if (moves.length === 0) return
+  const currents = open.filter(isCurrentMove)
+  const fits = (move: PairLine, current: PairLine): boolean =>
+    current.account_id !== move.account_id &&
+    bankOf(current.source) === bankOf(move.source) &&
+    current.day === move.day &&
+    sameAmountOpposite(move.amount, current.amount) &&
+    pocketMoveNamed(current.text, move.pocket!, current.amount.currency) ===
+      (current.amount.value < 0 ? 'to' : 'from')
+  const oneAccount = (list: readonly PairLine[]) => new Set(list.map((l) => l.account_id)).size === 1
+  const currentsOf = new Map(moves.map((m) => [m.ref, currents.filter((c) => fits(m, c))]))
+  const movesOf = new Map(currents.map((c) => [c.ref, moves.filter((m) => fits(m, c))]))
+  for (const move of [...moves].sort((a, b) => compareText(a.id, b.id))) {
+    const fitting = currentsOf.get(move.ref)!
+    if (!oneAccount(fitting)) continue
+    const current = fitting
+      .filter((c) => !used.has(c.ref) && oneAccount(movesOf.get(c.ref)!))
+      .sort((a, b) => a.at.getTime() - b.at.getTime() || compareText(a.id, b.id))[0]
+    if (!current) continue
+    used.add(move.ref)
+    used.add(current.ref)
+    pairs.push({ ...pairKey(move, current), evidence: 'pocket_name' })
+  }
+}
+
 function digitsOfMasked(value: string): string | null {
   const m = /\*+\s*(\d{2,})\s*$/.exec(value.trim())
   return m ? m[1]! : null
@@ -193,7 +240,8 @@ export function identifierIn(
  * Own transfers made of statement lines. Within one bank, automatic: legs within one file first,
  * then across files among the lines left (both of kind transfer, the same second, opposite
  * amounts), preferring Current legs and the same description shape; a payment from a pocket gives
- * one pair and leaves the payment (it is not a transfer line). Between banks, only on evidence: a
+ * one pair and leaves the payment (it is not a transfer line); then a savings statement's move
+ * with the Current line of its day that names its pocket (`pairPocketMoves`). Between banks, only on evidence: a
  * line naming an identifier a rule maps to one of Pavel's accounts pairs with that account's leg of
  * the opposite sign within `transferDays` and `nearPercent` at the day's rate; several equally good
  * legs mean no pair.
@@ -208,6 +256,7 @@ export function pairTransfers(
   const pairs: Pair[] = []
   pairSameSecond(lines, used, pairs, (a, b) => a.file_id === b.file_id)
   pairSameSecond(lines, used, pairs, () => true)
+  pairPocketMoves(lines, used, pairs)
 
   for (const line of lines) {
     if (used.has(line.ref)) continue

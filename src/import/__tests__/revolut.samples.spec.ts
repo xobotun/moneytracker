@@ -540,6 +540,8 @@ describe.skipIf(!present)('the real statements', () => {
             kind: l.kind,
             text: l.text,
             iban: null,
+            id: k.id,
+            pocket: l.pocket,
           })
         }
       }
