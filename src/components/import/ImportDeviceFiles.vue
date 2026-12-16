@@ -73,7 +73,7 @@ function stateOf(file: DeviceFileView): string {
         <li
           v-for="file in store.deviceFiles"
           :key="file.id"
-          class="flex flex-wrap items-center gap-3 py-3"
+          class="row-hover flex flex-wrap items-center gap-3 py-3"
           data-testid="device-file"
         >
           <div class="min-w-0 grow">

@@ -765,7 +765,11 @@ onBeforeUnmount(() => store.dropMergeUndo())
               Show deleted {{ nouns }} ({{ deletedTags.length }})
             </label>
             <ul v-if="showDeleted" class="flex flex-col" :aria-label="`Deleted ${nouns}`">
-              <li v-for="tag in deletedTags" :key="tag.id" class="flex items-center gap-2 py-1">
+              <li
+                v-for="tag in deletedTags"
+                :key="tag.id"
+                class="row-hover flex items-center gap-2 rounded-md py-1"
+              >
                 <span class="w-8 shrink-0" aria-hidden="true" />
                 <IconBadge v-bind="effectiveLook(tag, store.byId)" small class="opacity-60" />
                 <div class="flex min-w-0 flex-1 items-baseline gap-2">

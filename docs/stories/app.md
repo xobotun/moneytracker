@@ -227,6 +227,14 @@ Where: every list of a Select, MultiSelect, Listbox or AutoComplete with option 
   Example: in the transaction dialog's From picker, "IDBank" and "Other accounts" are darker, slimmer bands between the account rows; the rows under them are as tall as before.
   Source: MTKR-332; `src/assets/main.css` (the option-group rule).
 
+## APP-11 A wide row shows which buttons are its own
+A row that runs wide with buttons at its right end lights up as one, so the eye can follow it from its icon to its buttons.
+Where: the Tags page (every kind, Slim and Detailed, and its deleted tags), the Accounts page (cards, by currency, archived), a budget's moves, the import's rules and device files; PC only, light and dark
+
+- **APP-11.1** (screen) On a PC, a row of those lists takes a faint band over its whole width while the pointer is over it or focus is inside it (Tab to a button), in the light and in the dark scheme. The band is fainter than a secondary text button's own hover, and a hovered button still stands out from it; the row's size and place do not change. A phone, which has no hover, looks as before.
+  Example: on Tags, Categories, Detailed, hovering "Fees" lights the whole line from its icon to "Add" and "Edit"; pointing at "Edit" darkens only that button on top of the band.
+  Source: MTKR-335; `src/assets/main.css` (the `row-hover` rule).
+
 ## Decided, not built yet
 
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").

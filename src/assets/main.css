@@ -81,3 +81,25 @@
   background: var(--p-surface-950);
   color: var(--p-surface-300);
 }
+
+/* A wide list row with buttons at its right end (`row-hover`: a Tags row, an account, a move, an
+   import rule, a file): on a PC the whole row takes a faint band while the pointer is over it or
+   focus is inside it, so the eye can follow it from the icon at the left to its buttons (APP-11.1).
+   The band is lighter than a secondary text button's own hover (surface-50, surface-800 in the
+   dark scheme): in the light scheme it is surface-100 at 45 %, and the buttons in a lit row hover
+   one step stronger (surface-200), so a hovered button still stands out from the band; in the
+   dark scheme it is white at 3 % under the button's surface-800. Colours only: no padding or
+   border changes, so the row never shifts. Phones have no hover: the rule starts at `md`'s 768px
+   and needs a pointer that hovers. */
+@media (min-width: 768px) and (hover: hover) {
+  .row-hover:hover,
+  .row-hover:focus-within {
+    background: color-mix(in srgb, var(--p-surface-100) 45%, transparent);
+    --p-button-text-secondary-hover-background: var(--p-surface-200);
+  }
+  .dark .row-hover:hover,
+  .dark .row-hover:focus-within {
+    background: rgba(255, 255, 255, 0.03);
+    --p-button-text-secondary-hover-background: var(--p-surface-800);
+  }
+}
