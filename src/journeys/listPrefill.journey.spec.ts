@@ -9,7 +9,7 @@ import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
-// A new transaction from a Transactions list filtered to one merchant or one category (TXN-03.16,
+// A new transaction from a Transactions list filtered to one merchant or one category (TXN-03.25,
 // TXN-03.17), as a person gets it: the whole app over an in-memory database.
 
 async function tag(
@@ -42,7 +42,7 @@ describe('a new transaction from a filtered list', { timeout: 20_000 }, () => {
     await j!.waitFor('#transaction-amount')
   }
 
-  it('TXN-03.16 a list filtered to one merchant opens a new expense with that merchant and its category', async () => {
+  it('TXN-03.25 a list filtered to one merchant opens a new expense with that merchant and its category', async () => {
     j = await startJourney()
     await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     const groceries = await tag('category', 'Groceries')
@@ -52,7 +52,7 @@ describe('a new transaction from a filtered list', { timeout: 20_000 }, () => {
     expect(fieldValue('transaction-category')).toBe('Groceries')
   })
 
-  it('TXN-03.16 a list with two merchants picked fills none', async () => {
+  it('TXN-03.25 a list with two merchants picked fills none', async () => {
     j = await startJourney()
     await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     const rewe = await tag('merchant', 'Rewe')

@@ -27,8 +27,9 @@ import { timeInputText } from '@/transactions/entryInput'
 
 /**
  * The phone's row of chips (2a, UX5–6) for the fields that do not fit above the keyboard, in the
- * PC's field order: When, Place, Journey (not on a transfer: it takes none; Rulings on UX round 1,
- * UX6), Tags, Note, Accounted for. A chip shows its field's value, faint while derived, with the
+ * PC's field order: When, Place (not on a transfer: its Place waits under "More fields",
+ * MTKR-314), Journey (not on a transfer: it takes none; Rulings on UX round 1, UX6), Tags, Note,
+ * Accounted for. A chip shows its field's value, faint while derived, with the
  * source as its title ("Now, 14:32"); an empty one is outlined with a + ("Tags"). Tapping one asks
  * for its field (`open`); a field in `open` is shown above the row, so its chip leaves the row.
  * While the place is empty the Place chip says what the position does (UX10): "Locating…", and
@@ -96,8 +97,7 @@ const chips = computed<Chip[]>(() => {
   const d = props.draft
   const all: Chip[] = [
     { field: 'when', value: whenText(), source: r.when.source },
-    placeChip(),
-    ...(d.kind === 'transfer' ? [] : [tagChip('journey', r.journey)]),
+    ...(d.kind === 'transfer' ? [] : [placeChip(), tagChip('journey', r.journey)]),
     optional('tags', d.tags.length === 0 ? null : d.tags.map((id) => `#${nameOf(id)}`).join(' ')),
     optional('note', d.description.trim() === '' ? null : d.description),
     optional(

@@ -24,7 +24,9 @@ import { usePhoneChips } from './usePhoneChips'
 import {
   ACCOUNT_LABELS,
   AUTO_NOTE_FIELD,
+  MORE_FIELDS_BUTTON,
   SPLIT_BUTTON,
+  inMoreFields,
   useDialogFields,
   type DialogFieldsProps,
 } from './useDialogFields'
@@ -48,6 +50,10 @@ import {
  * by itself when nothing matched the position and places are nearby (UX9). In edit mode the Auto
  * note (what an import read, read-only) follows the chips when the row has one; an edit is not the
  * till, so it may scroll.
+ *
+ * On a transfer Merchant, Category and Place wait behind "More fields" under the accounts, and
+ * show there together once it is pressed or one of them holds something (MTKR-314,
+ * `useDialogFields`); the chip row then has no Place chip. `reveal` opens them for a refused Save.
  *
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed
  * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; a chip whose
@@ -90,6 +96,8 @@ const {
   showSecond,
   merchantShown,
   openMerchant,
+  moreShown,
+  openMore,
   autoNote,
   splitField,
   split,
@@ -113,7 +121,19 @@ const sourceId = (inputId: string, source: string | null) =>
 const describedBy = (inputId: string, source: string | null) =>
   [reasonId(inputId), sourceId(inputId, source)].filter(Boolean).join(' ') || undefined
 
-const { opened, openChip, closeOverride, reveal } = usePhoneChips(secondField)
+const { opened, openChip, closeOverride, reveal: revealChip } = usePhoneChips(secondField)
+
+/**
+ * Shows the input a refused Save is about to focus: a transfer's Merchant, Category or Place
+ * opens "More fields"; the rest as the chips do.
+ */
+async function reveal(inputId: string): Promise<void> {
+  if (kind.value === 'transfer' && inMoreFields(inputId)) {
+    if (!moreShown.value) await openMore()
+    return
+  }
+  await revealChip(inputId)
+}
 
 // UX9: at a place the app does not know, with places nearby, the Place field opens by itself —
 // below Category, so nothing the user types in moves, and without the focus (the amount keeps it).
@@ -188,7 +208,11 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         </div>
       </template>
 
-      <template v-if="merchantShown">
+      <!-- A transfer's Merchant, Category and Place, behind "More fields" until it opens. -->
+      <div v-if="!moreShown" class="col-start-2">
+        <Button v-bind="MORE_FIELDS_BUTTON" @click="openMore" />
+      </div>
+      <template v-else-if="merchantShown">
         <PhoneRowLabel :for="INPUT_IDS.merchant" :icon="kindIcon('merchant')" name="Merchant" />
         <div class="flex min-w-0 flex-col gap-0.5">
           <TagPicker
@@ -229,51 +253,59 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         />
       </div>
 
-      <PhoneRowLabel :for="INPUT_IDS.category" :icon="kindIcon('category')" name="Category" />
-      <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
-      <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
-        <SplitEditor ref="splitField" variant="line" v-bind="splitBind()" />
-        <small v-if="hintAt('category')" data-hint="category" :class="SOURCE">{{
-          hintAt('category')
-        }}</small>
-      </div>
-      <div v-else class="flex min-w-0 flex-col gap-0.5">
-        <div class="flex min-w-0 items-start gap-1">
-          <TagPicker
-            class="flex-1"
-            leaf-only
-            v-bind="tagBind('category', 'Category')"
-            :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
-            :invalid="marked(INPUT_IDS.category)"
-          />
-          <Button v-bind="SPLIT_BUTTON" @click="split" />
+      <template v-if="moreShown">
+        <PhoneRowLabel :for="INPUT_IDS.category" :icon="kindIcon('category')" name="Category" />
+        <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
+        <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
+          <SplitEditor ref="splitField" variant="line" v-bind="splitBind()" />
+          <small v-if="hintAt('category')" data-hint="category" :class="SOURCE">{{
+            hintAt('category')
+          }}</small>
         </div>
-        <small
-          v-if="resolved.category.source"
-          :id="sourceId(INPUT_IDS.category, resolved.category.source)"
-          :class="SOURCE"
-          >{{ resolved.category.source }}</small
-        >
-        <small
-          v-if="hintAt('category', resolved.category.source)"
-          data-hint="category"
-          :class="SOURCE"
-          >{{ hintAt('category', resolved.category.source) }}</small
-        >
-        <small
-          v-if="reasonAt(INPUT_IDS.category)"
-          :id="`${INPUT_IDS.category}-error`"
-          :class="REASON"
-          >{{ reasonAt(INPUT_IDS.category) }}</small
-        >
-      </div>
+        <div v-else class="flex min-w-0 flex-col gap-0.5">
+          <div class="flex min-w-0 items-start gap-1">
+            <TagPicker
+              class="flex-1"
+              leaf-only
+              v-bind="tagBind('category', 'Category')"
+              :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
+              :invalid="marked(INPUT_IDS.category)"
+            />
+            <Button v-bind="SPLIT_BUTTON" @click="split" />
+          </div>
+          <small
+            v-if="resolved.category.source"
+            :id="sourceId(INPUT_IDS.category, resolved.category.source)"
+            :class="SOURCE"
+            >{{ resolved.category.source }}</small
+          >
+          <small
+            v-if="hintAt('category', resolved.category.source)"
+            data-hint="category"
+            :class="SOURCE"
+            >{{ hintAt('category', resolved.category.source) }}</small
+          >
+          <small
+            v-if="reasonAt(INPUT_IDS.category)"
+            :id="`${INPUT_IDS.category}-error`"
+            :class="REASON"
+            >{{ reasonAt(INPUT_IDS.category) }}</small
+          >
+        </div>
+      </template>
+
+      <!-- A transfer's Place stands with its other rarely used fields, not behind a chip. -->
+      <template v-if="kind === 'transfer' && moreShown">
+        <PhoneRowLabel :for="INPUT_IDS.place" :icon="kindIcon('location')" name="Place" />
+        <PlaceField variant="line" leaf-only v-bind="placeBind()" />
+      </template>
 
       <!-- The fields opened from their chips, in the chips' order. -->
       <template v-if="opened.has('when')">
         <PhoneRowLabel :for="INPUT_IDS.date" icon="pi pi-clock" name="When" />
         <WhenField ref="whenField" variant="line" v-bind="whenBind('when')" />
       </template>
-      <template v-if="opened.has('place')">
+      <template v-if="opened.has('place') && kind !== 'transfer'">
         <PhoneRowLabel :for="INPUT_IDS.place" :icon="kindIcon('location')" name="Place" />
         <PlaceField variant="line" leaf-only v-bind="placeBind()" />
       </template>

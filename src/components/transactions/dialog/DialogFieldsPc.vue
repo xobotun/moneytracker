@@ -19,7 +19,9 @@ import { INPUT_IDS, accountInputId } from './inputIds'
 import {
   ACCOUNT_LABELS,
   AUTO_NOTE_FIELD,
+  MORE_FIELDS_BUTTON,
   SPLIT_BUTTON,
+  inMoreFields,
   useDialogFields,
   type DialogFieldsProps,
 } from './useDialogFields'
@@ -31,8 +33,10 @@ import {
  * date and time, and a Button "Accounted for another day" that opens a row for that day, shown
  * too while the draft has one; Remove closes it), Place, Journey (not on a transfer), Tags,
  * Note, and in edit mode the Auto note (what an import read, read-only) when the row has one. On
- * an income or transfer Merchant waits behind a Button at the end while empty (§6.4).
- * The Place field (`PlaceField`) asks for the position through `locate`.
+ * an income Merchant waits behind a Button at the end while empty (§6.4). On a transfer Merchant,
+ * Category and Place wait behind "More fields" after To, and show there together once it is
+ * pressed or one of them holds something (MTKR-314, `useDialogFields`); `reveal` shows them for a
+ * refused Save that points at one. The Place field (`PlaceField`) asks for the position through `locate`.
  *
  * Edits go up as draft changes (`change`); a field whose text is not committed says so
  * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; the
@@ -74,6 +78,8 @@ const {
   showSecond,
   merchantShown,
   openMerchant,
+  moreShown,
+  openMore,
   autoNote,
   splitField,
   split,
@@ -119,7 +125,13 @@ async function closeOverride(): Promise<void> {
   document.getElementById(OVERRIDE_BUTTON_ID)?.focus()
 }
 
-defineExpose({ commit })
+/** A refused Save pointing at a transfer's Merchant, Category or Place: "More fields" opens first. */
+async function reveal(inputId: string): Promise<void> {
+  if (kind.value !== 'transfer' || moreShown.value || !inMoreFields(inputId)) return
+  await openMore()
+}
+
+defineExpose({ commit, reveal })
 
 const LABEL = 'pt-2.5 text-sm text-gray-600 dark:text-gray-300'
 const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
@@ -172,6 +184,11 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       </div>
     </template>
 
+    <!-- A transfer's Merchant, Category and Place, behind "More fields" until it opens. -->
+    <div v-if="!moreShown" class="col-start-2">
+      <Button v-bind="MORE_FIELDS_BUTTON" @click="openMore" />
+    </div>
+
     <template v-if="merchantShown">
       <label :for="INPUT_IDS.merchant" :class="LABEL">Merchant</label>
       <div class="flex min-w-0 flex-col gap-1">
@@ -189,33 +206,41 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
     </template>
 
     <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
-    <label :for="INPUT_IDS.category" :class="LABEL">Category</label>
-    <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
-      <SplitEditor ref="splitField" variant="field" v-bind="splitBind()" />
-      <small v-if="hintAt('category')" data-hint="category" :class="NOTE">{{
-        hintAt('category')
-      }}</small>
-    </div>
-    <div v-else class="flex min-w-0 flex-col gap-1">
-      <div class="flex min-w-0 items-start gap-2">
-        <TagPicker
-          class="flex-1"
-          v-bind="tagBind('category', 'Category')"
-          :describedby="reasonId(INPUT_IDS.category)"
-          :invalid="marked(INPUT_IDS.category)"
-        />
-        <Button v-bind="SPLIT_BUTTON" @click="split" />
+    <template v-if="moreShown">
+      <label :for="INPUT_IDS.category" :class="LABEL">Category</label>
+      <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
+        <SplitEditor ref="splitField" variant="field" v-bind="splitBind()" />
+        <small v-if="hintAt('category')" data-hint="category" :class="NOTE">{{
+          hintAt('category')
+        }}</small>
       </div>
-      <small v-if="hintAt('category')" data-hint="category" :class="NOTE">{{
-        hintAt('category')
-      }}</small>
-      <small
-        v-if="reasonAt(INPUT_IDS.category)"
-        :id="`${INPUT_IDS.category}-error`"
-        :class="REASON"
-        >{{ reasonAt(INPUT_IDS.category) }}</small
-      >
-    </div>
+      <div v-else class="flex min-w-0 flex-col gap-1">
+        <div class="flex min-w-0 items-start gap-2">
+          <TagPicker
+            class="flex-1"
+            v-bind="tagBind('category', 'Category')"
+            :describedby="reasonId(INPUT_IDS.category)"
+            :invalid="marked(INPUT_IDS.category)"
+          />
+          <Button v-bind="SPLIT_BUTTON" @click="split" />
+        </div>
+        <small v-if="hintAt('category')" data-hint="category" :class="NOTE">{{
+          hintAt('category')
+        }}</small>
+        <small
+          v-if="reasonAt(INPUT_IDS.category)"
+          :id="`${INPUT_IDS.category}-error`"
+          :class="REASON"
+          >{{ reasonAt(INPUT_IDS.category) }}</small
+        >
+      </div>
+    </template>
+
+    <!-- A transfer's Place stands with its other rarely used fields. -->
+    <template v-if="kind === 'transfer' && moreShown">
+      <label :for="INPUT_IDS.place" :class="LABEL">Place</label>
+      <PlaceField variant="field" v-bind="placeBind()" />
+    </template>
 
     <label :for="INPUT_IDS.date" :class="LABEL">When</label>
     <div class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
@@ -241,8 +266,10 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       />
     </template>
 
-    <label :for="INPUT_IDS.place" :class="LABEL">Place</label>
-    <PlaceField variant="field" v-bind="placeBind()" />
+    <template v-if="kind !== 'transfer'">
+      <label :for="INPUT_IDS.place" :class="LABEL">Place</label>
+      <PlaceField variant="field" v-bind="placeBind()" />
+    </template>
 
     <!-- A transfer takes no journey. -->
     <template v-if="kind !== 'transfer'">
@@ -262,7 +289,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       <Textarea v-bind="AUTO_NOTE_FIELD" :model-value="autoNote" />
     </template>
 
-    <div v-if="!merchantShown" class="col-start-2">
+    <div v-if="!merchantShown && kind !== 'transfer'" class="col-start-2">
       <Button
         type="button"
         icon="pi pi-plus"

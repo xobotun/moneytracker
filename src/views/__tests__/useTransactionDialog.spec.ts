@@ -398,7 +398,7 @@ describe('useTransactionDialog', () => {
     expect(await count('transactions')).toBe(0)
   })
 
-  it("TXN-03.16 TXN-03.17 a list filtered to one merchant or one category offers it in a new expense, derived", async () => {
+  it("TXN-03.25 TXN-03.17 a list filtered to one merchant or one category offers it in a new expense, derived", async () => {
     const listTags = ref<{ merchant: ShortId | null; category: ShortId | null }>({
       merchant: dm,
       category: null,

@@ -2,7 +2,7 @@
 // field reads the draft and the refused Save, and the edits it sends up. Each helper lives here
 // once, so a field added to both layouts (Tasks 13–17) cannot drift between them; what differs
 // (labels, chips, the order on screen) stays in the layout.
-import { computed, nextTick, ref } from 'vue'
+import { computed, inject, nextTick, provide, reactive, ref, watch, type InjectionKey } from 'vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { PositionStatus } from '@/composables/useGeolocation'
 import type { MoneyAmount } from '@/db/MoneyAmount'
@@ -27,6 +27,7 @@ import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import { startSplit } from '@/transactions/draftSplit'
 import type { Nearby } from '@/transactions/placeMatch'
 import type { ImportHints } from '@/views/useTransactionDialog'
+import { unparsedTextsAround } from '@/components/unparsedTexts'
 import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
 
 /** This opening's position as the fields show it: `useTransactionDialog`'s `position`, read. */
@@ -75,6 +76,35 @@ export interface DialogFields {
 
 type Edit = (d: TransactionDraft) => TransactionDraft
 
+/**
+ * What a Button opened in this opening of the dialog, whichever layout shows it (a phone turned
+ * wide keeps it): "+ Merchant" (an income's merchant field), and a transfer's "More fields"
+ * (Merchant, Category and Place, MTKR-314). The dialog provides one per opening
+ * (`provideOpenedFields`) and reads `merchant` for the refund switch (TXN-03.24).
+ */
+export interface OpenedFields {
+  merchant: boolean
+  more: boolean
+}
+const OPENED_FIELDS: InjectionKey<OpenedFields> = Symbol('openedFields')
+
+/** The dialog's record of what was opened, for its fields; it clears it for each opening. */
+export function provideOpenedFields(): OpenedFields {
+  const opened = reactive<OpenedFields>({ merchant: false, more: false })
+  provide(OPENED_FIELDS, opened)
+  return opened
+}
+
+/** The inputs a transfer keeps under "More fields": Merchant, Category (or its split's parts) and Place. */
+export function inMoreFields(inputId: string): boolean {
+  return (
+    inputId === INPUT_IDS.merchant ||
+    inputId === INPUT_IDS.category ||
+    inputId === INPUT_IDS.place ||
+    inputId.startsWith(`${INPUT_IDS.parts}-`)
+  )
+}
+
 /** A faint − or + before the amount, from the kind (UX3); none for a transfer. */
 export const SIGNS = { expense: '−', income: '+', transfer: '' } as const
 export const ACCOUNT_LABELS: Record<Side, string> = { from: 'From', to: 'To' }
@@ -92,6 +122,21 @@ export const SPLIT_BUTTON = {
   severity: 'secondary',
   'aria-label': 'Split the category',
   pt: { label: { class: 'hidden md:inline' } },
+} as const
+
+/**
+ * A transfer's "More fields" (MTKR-314, TXN-03.23): opens Merchant, Category and Place, which its
+ * accessible name lists; it goes once they show. Its label shows on every width, as "+ Merchant"'s.
+ */
+export const MORE_FIELDS_BUTTON = {
+  id: 'transaction-more-fields',
+  type: 'button',
+  icon: 'pi pi-chevron-down',
+  label: 'More fields',
+  text: true,
+  size: 'small',
+  severity: 'secondary',
+  'aria-label': 'More fields: merchant, category and place',
 } as const
 
 /**
@@ -253,14 +298,54 @@ export function useDialogFields(
   const pickTag = (field: DraftTagField) => (id: ShortId | null | ShortId[]) =>
     change((d) => setTag(d, field, id as ShortId | null))
 
-  /** On an income or transfer, Merchant shows once it has a value or the Button opened it. */
-  const merchantOpened = ref(false)
+  /** What a Button opened in this opening (the dialog's, kept across a layout swap). */
+  const opened = inject(OPENED_FIELDS, null) ?? reactive<OpenedFields>({ merchant: false, more: false })
+
+  /**
+   * A transfer's Merchant, Category and Place wait under "More fields" (MTKR-314, TXN-03.23):
+   * shown once its Button is pressed, and by themselves once one of them holds a value (a
+   * category, a split, a merchant, a place, an imported line's hint, text kept from a layout
+   * swap) or a refused Save points at one of them. Once shown they stay for this opening: a value
+   * cleared never hides them under the user. Every other kind shows them as before.
+   */
+  const unparsed = unparsedTextsAround()
+  const moreHolds = computed(
+    () =>
+      props.draft.split ||
+      props.resolved.merchant.value !== null ||
+      props.resolved.category.value !== null ||
+      props.resolved.place.value !== null ||
+      hintAt('merchant') !== null ||
+      hintAt('category') !== null ||
+      [...unparsed.keys()].some(inMoreFields) ||
+      (props.block?.inputId != null && inMoreFields(props.block.inputId)),
+  )
+  watch(
+    () => kind.value === 'transfer' && moreHolds.value,
+    (holds) => {
+      if (holds) opened.more = true
+    },
+    { immediate: true },
+  )
+  const moreShown = computed(() => kind.value !== 'transfer' || opened.more)
+  async function openMore(): Promise<void> {
+    opened.more = true
+    await nextTick()
+    document.getElementById(INPUT_IDS.merchant)?.focus()
+  }
+
+  /**
+   * Merchant shows on an expense, once it has a value, on an income once "+ Merchant" opened it,
+   * and on a transfer with "More fields".
+   */
   const merchantShown = computed(
     () =>
-      kind.value === 'expense' || merchantOpened.value || props.resolved.merchant.value !== null,
+      kind.value === 'expense' ||
+      props.resolved.merchant.value !== null ||
+      (kind.value === 'transfer' ? opened.more : opened.merchant),
   )
   async function openMerchant(): Promise<void> {
-    merchantOpened.value = true
+    opened.merchant = true
     await nextTick()
     document.getElementById(INPUT_IDS.merchant)?.focus()
   }
@@ -475,6 +560,8 @@ export function useDialogFields(
     pickTag,
     merchantShown,
     openMerchant,
+    moreShown,
+    openMore,
     autoNote,
     splitField,
     split,

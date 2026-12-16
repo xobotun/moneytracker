@@ -47,7 +47,7 @@ import JourneyOffer from './JourneyOffer.vue'
 import RefundSwitch from './RefundSwitch.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
 import { CORRECTION_IDS, PICK_ACCOUNT, useCorrectionEntry } from './useCorrectionEntry'
-import type { DialogFields, FieldsPosition } from './useDialogFields'
+import { provideOpenedFields, type DialogFields, type FieldsPosition } from './useDialogFields'
 
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
@@ -333,6 +333,21 @@ watch(phone, () => fields.value?.commit(), { flush: 'sync' })
 const unparsed = provideUnparsedTexts()
 /** Part amounts typed in this opening, which the split editor shows as typed, across layout swaps. */
 const typedHere = provideTypedHere()
+/** What "+ Merchant" and a transfer's "More fields" opened in this opening, across layout swaps. */
+const openedFields = provideOpenedFields()
+/**
+ * An income's refund switch shows once a merchant is in the form ("+ Merchant" pressed, or one
+ * held), or when the row holds the switch already (stored, or typed before a kind switch):
+ * MTKR-314, TXN-03.24.
+ */
+const refundShown = computed(
+  () =>
+    draft.value?.kind === 'income' &&
+    !correcting.value &&
+    (openedFields.merchant ||
+      resolved.value?.merchant.value != null ||
+      draft.value.refund !== null),
+)
 /** Fields holding typed text not committed yet. */
 const pendingInputs = reactive(new Set<string>())
 
@@ -913,6 +928,8 @@ watch(draft, (next, previous) => {
   unparsed.clear()
   typedHere.clear()
   pendingInputs.clear()
+  openedFields.merchant = false
+  openedFields.more = false
   focusOnShow = true
 })
 
@@ -1073,7 +1090,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       />
       <!-- On the PC it stands in the field column (the 6rem label column and its 1rem gap). -->
       <RefundSwitch
-        v-if="draft.kind === 'income' && !correcting"
+        v-if="refundShown"
         :class="phone ? '' : 'ml-28'"
         :refund="resolved.refund"
         @toggle="(on) => dialog.change((d) => setRefund(d, on, resolved!.refund.byCategory))"

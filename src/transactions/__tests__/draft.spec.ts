@@ -884,7 +884,7 @@ describe('the transaction draft', () => {
     expect(resolveDraft(kioskDraft, ctx()).category.value).toBeNull()
   })
 
-  it("TXN-03.16 a new expense takes the list's one merchant, and the merchant's default category", () => {
+  it("TXN-03.25 a new expense takes the list's one merchant, and the merchant's default category", () => {
     const d = newDraft('expense', OPENED)
     const r = resolveDraft(d, ctx({ listMerchantId: rewe.id }))
     expect(r.merchant).toEqual({ value: rewe.id, typed: false, source: "the list's merchant" })
@@ -1760,7 +1760,7 @@ describe('the refund switch of an income', () => {
     return setTag(d, 'category', category)
   }
 
-  it('TXN-03.11 shows what the category says until it is typed: earnings in an income category, a refund elsewhere', () => {
+  it('TXN-03.24 shows what the category says until it is typed: earnings in an income category, a refund elsewhere', () => {
     const earnings = resolveDraft(incomeIn(salary.id), withSalary()).refund
     expect(earnings).toMatchObject({ value: false, typed: false, byCategory: false })
     expect(earnings.source).toBe('Salary is an income category')
@@ -1782,7 +1782,7 @@ describe('the refund switch of an income', () => {
     expect(toCreate(gift, resolveDraft(gift, withSalary())).input.is_refund).toBe(false)
   })
 
-  it('TXN-03.11 picking what the category already says puts the switch back to derived', () => {
+  it('TXN-03.24 picking what the category already says puts the switch back to derived', () => {
     const typed = setRefund(incomeIn(salary.id), true, false)
     const back = setRefund(typed, false, false)
     expect(back.refund).toBeNull()
@@ -1796,7 +1796,7 @@ describe('the refund switch of an income', () => {
     expect(switchKind(expense, 'income').refund).toBe(true)
   })
 
-  it('TXN-03.11 TXN-03.12 a split whose parts disagree is mixed: neither pick is derived, so either one is stored', () => {
+  it('TXN-03.24 TXN-03.12 a split whose parts disagree is mixed: neither pick is derived, so either one is stored', () => {
     const stored = txn({
       account_id__from: null,
       account_id__to: id('Revolut'),

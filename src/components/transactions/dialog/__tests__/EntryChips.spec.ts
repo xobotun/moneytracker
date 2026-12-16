@@ -114,7 +114,7 @@ describe('EntryChips', () => {
     expect(wrapper!.findAll('.p-button-outlined .pi-plus')).toHaveLength(4)
   })
 
-  it('a journey under way shows faint; a transfer has no journey chip', () => {
+  it('a journey under way shows faint; a transfer has no journey chip, nor a place chip (its Place waits under "More fields")', () => {
     mountChips(newDraft('expense', OPENED), { journey: lisbon.id })
     expect(chips()[2]).toEqual({ text: 'Lisbon', outlined: false, faint: true, title: 'under way' })
     wrapper!.unmount()
@@ -122,7 +122,6 @@ describe('EntryChips', () => {
     mountChips(newDraft('transfer', OPENED), { journey: lisbon.id })
     expect(chips().map((c) => c.text)).toEqual([
       'Now, 14:32',
-      'Place',
       'Tags',
       'Note',
       'Accounted for…',

@@ -39,6 +39,7 @@ import { ACCOUNTS, mountWith, seedStores } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
+import { chipId } from '../EntryChips.vue'
 
 // The phone layout (2a, UX1–6) over real stores and repositories, as the PC spec has them.
 let transactionsRepo: TransactionsRepository
@@ -503,6 +504,38 @@ describe('TransactionDialog on the phone', () => {
     )
     expect(chips).not.toContain('Journey')
     expect(chips).toContain('Tags')
+  })
+
+  it('TXN-03.23 on the phone a transfer\'s Merchant, Category and Place wait under "More fields" under To, and its chips have no Place', async () => {
+    await openNew('transfer')
+    const chips = () =>
+      [...dialogEl().querySelectorAll('[data-chips] button')].map((b) => b.textContent?.trim())
+    expect(input('transaction-merchant')).toBeNull()
+    expect(input('transaction-category')).toBeNull()
+    expect(input('transaction-place')).toBeNull()
+    expect(() => button('Add a merchant')).toThrow()
+    expect(document.getElementById(chipId('place'))).toBeNull()
+    expect(chips()).toEqual(expect.arrayContaining(['Tags', 'Note']))
+
+    button('More fields: merchant, category and place').click()
+    await settle()
+    expect(() => button('More fields: merchant, category and place')).toThrow()
+    const at = (id: string) => [...dialogEl().querySelectorAll('*')].indexOf(input(id))
+    // Under To, together, before the chip row; the focus on the first of them.
+    expect(at('transaction-account-to')).toBeLessThan(at('transaction-merchant'))
+    expect(at('transaction-merchant')).toBeLessThan(at('transaction-category'))
+    expect(at('transaction-category')).toBeLessThan(at('transaction-place'))
+    expect(at('transaction-place')).toBeLessThan(
+      [...dialogEl().querySelectorAll('*')].indexOf(dialogEl().querySelector('[data-chips]')!),
+    )
+    expect(document.activeElement?.id).toBe('transaction-merchant')
+    expect(document.getElementById(chipId('place'))).toBeNull()
+
+    // An expense keeps its Category and Merchant in view, and its Place chip.
+    button('Expense').click()
+    await settle()
+    expect(input('transaction-category')).not.toBeNull()
+    expect(document.getElementById(chipId('place'))).not.toBeNull()
   })
 
   it('TXN-11.9 a refused save opens and focuses the second amount', async () => {

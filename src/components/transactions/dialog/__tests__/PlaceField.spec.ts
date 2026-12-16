@@ -622,9 +622,10 @@ describe('PlaceField in the dialog', () => {
     await open({ mode: 'new', kind: 'transfer' })
     expect(positionCalls).toHaveLength(1)
 
-    // Inside Rewe Alexanderplatz: offered as a chip, nothing filled in, no new place.
+    // Inside Rewe Alexanderplatz: offered as a chip, nothing filled in, no new place. A
+    // transfer's Place waits under "More fields" (MTKR-314).
     await fixAt(AT_REWE)
-    button('Add a place').click()
+    button('More fields: merchant, category and place').click()
     await settle()
     expect(button('Rewe Alexanderplatz here')).toBeTruthy()
     expect(input('transaction-place').value).toBe('')
