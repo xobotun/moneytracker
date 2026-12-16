@@ -95,8 +95,8 @@ const TWO_LIDL = [
 ]
 
 /**
- * `holder`'s account PDF of `csvWithPocket(pocket)`: its Lidl and its Current move into the pocket,
- * two lines in common with the CSV, which tie the two files (STMT-03.24).
+ * `holder`'s account PDF of `csvWithPocket(pocket)`: its Lidl and its two Current moves into the
+ * pocket, the lines in common with the CSV that tie the two files (STMT-03.25).
  */
 async function dropPdfOfPocketCsv(
   name: string,
@@ -110,6 +110,7 @@ async function dropPdfOfPocketCsv(
     [
       row('Jan 5, 2026', 'Lidl', { out: '€12.34', balance: '€456.78', sub: ['Card: ******1234'] }),
       row('Jan 6, 2026', `To EUR ${pocket}`, { out: '€200.00', balance: '€256.78' }),
+      row('Jan 8, 2026', `To EUR ${pocket}`, { out: '€150.00', balance: '€106.78' }),
     ],
     extra,
   )
@@ -148,19 +149,19 @@ const SAVINGS_COLUMNS: readonly Column[] = [
   { name: 'Balance', x: 520 },
 ]
 
-/** A savings statement of `holder` for `pocket`: one deposit of `amount` on `date`. */
-async function dropSavings(
-  name: string,
-  holder: string,
-  pocket: string,
-  date: string,
-  amount: string,
-) {
+/**
+ * A savings statement of `holder` for `pocket`: the two deposits of `csvWithPocket(pocket)`, 200.00
+ * on 6 Jan and 150.00 on 8 Jan, the lines in common that tie it to that account (STMT-03.26).
+ */
+async function dropSavings(name: string, holder: string, pocket: string) {
   pagesOf.set(name, [
     [
       ...page(
         1,
-        [row(date, `Deposit to "${pocket}"`, { in: amount, balance: amount })],
+        [
+          row('Jan 6, 2026', `Deposit to "${pocket}"`, { in: '€200.00', balance: '€200.00' }),
+          row('Jan 8, 2026', `Deposit to "${pocket}"`, { in: '€150.00', balance: '€350.00' }),
+        ],
         SAVINGS_COLUMNS,
       ),
       at('Savings Statement', 360, 759, 22),
@@ -174,15 +175,18 @@ async function dropSavings(
   return h.store.files.find((f) => f.name === name)!
 }
 
-/** A CSV with Lidl −12.34 booked 5 Jan (456.78 after it) and 200.00 moved into "<pocket>" on 6 Jan. */
+/**
+ * A CSV with Lidl −12.34 booked 5 Jan (456.78 after it), 200.00 moved into "<pocket>" on 6 Jan and
+ * 150.00 more on 8 Jan.
+ */
 function csvWithPocket(pocket: string): string {
-  const move = (product: string, amount: string, balance: string) =>
+  const move = (product: string, amount: string, balance: string, day = '2026-01-06') =>
     csvRow({
       Type: 'Transfer',
       Product: product,
       Description: `To EUR ${pocket}`,
-      'Started Date': '2026-01-06 09:00:00',
-      'Completed Date': '2026-01-06 09:00:00',
+      'Started Date': `${day} 09:00:00`,
+      'Completed Date': `${day} 09:00:00`,
       Amount: amount,
       Balance: balance,
     })
@@ -193,6 +197,8 @@ function csvWithPocket(pocket: string): string {
     }),
     move('Current', '-200.00', '256.78'),
     move('Deposit', '200.00', '200.00'),
+    move('Current', '-150.00', '106.78', '2026-01-08'),
+    move('Deposit', '150.00', '350.00', '2026-01-08'),
   )
 }
 
@@ -370,7 +376,7 @@ describe("a part's answer and whose statement it is", () => {
     ])
   })
 
-  it('STMT-03.15 STMT-03.24 a CSV and its PDF are asked once; the rule then answers either format of that statement', async () => {
+  it('STMT-03.15 STMT-03.25 a CSV and its PDF are asked once; the rule then answers either format of that statement', async () => {
     await h.drop(
       csv(
         cardPayment('Lidl', '2026-01-04 18:41:07', '-12.34', {
@@ -415,11 +421,11 @@ describe("a part's answer and whose statement it is", () => {
     expect(partOf('feb.csv', CSV_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
   })
 
-  it("STMT-03.24 STMT-03.16 a CSV alone never folds with another holder's savings statement, and its rule never takes her name", async () => {
+  it("STMT-03.26 STMT-03.16 a CSV alone never folds with another holder's savings statement, and its rule never takes her name", async () => {
     await h.drop(csvWithPocket('Rainy day'), 'anna.csv')
-    const bea = await dropSavings('bea-rainy.pdf', BEA.name, 'Rainy day', 'Jan 6, 2026', '€200.00')
+    const bea = await dropSavings('bea-rainy.pdf', BEA.name, 'Rainy day')
     const annaCsv = h.store.files.find((f) => f.name === 'anna.csv')!
-    // The CSV says not whose it is; the savings statement does: one line in common ties nothing.
+    // The CSV says not whose it is; the savings statement does: their lines in common tie nothing.
     expect(annaCsv.tied).toEqual([])
     const rows = foldPartRows(h.store.files).flatMap((s) => s.rows)
     const rainy = rows.find((r) =>
@@ -447,7 +453,7 @@ describe("a part's answer and whose statement it is", () => {
     await dropPdfOfPocketCsv('joint.pdf', { name: ANNA.name, iban: BEA.iban }, 'Holiday', [
       at(`Account name ${ANNA.name} & ${BEA.name}`, 353, 756, 8),
     ])
-    await dropSavings('holiday.pdf', ANNA.name, 'Holiday', 'Jan 6, 2026', '€200.00')
+    await dropSavings('holiday.pdf', ANNA.name, 'Holiday')
     const holiday = foldPartRows(h.store.files)
       .flatMap((s) => s.rows)
       .find((r) => r.members.some((m) => m.part.pocket === 'Holiday'))!
