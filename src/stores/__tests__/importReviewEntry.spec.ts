@@ -32,7 +32,9 @@ function holdStagingReads() {
   const state = { reads: 0, release }
   vi.spyOn(held.staging!, 'lines').mockImplementation(async () => {
     state.reads += 1
-    await gate
+    // Only the refresh's read waits; any other read goes through, so an answer that did not
+    // queue behind the refresh would be written at once.
+    if (state.reads === 1) await gate
     return real()
   })
   return state
@@ -60,6 +62,7 @@ describe('a return visit to the Import page', () => {
 
   it('STAGE-11.9 an answer given during the refresh is written after it, on the refreshed review', async () => {
     const before = await stagedTick(m.refs.lidl)
+    const shown = h.lineOf(m.refs.lidl).ticked
     const gate = holdStagingReads()
     const refresh = h.store.load()
     expect(h.store.refreshing).toBe(true)
@@ -68,7 +71,8 @@ describe('a return visit to the Import page', () => {
     // The refresh still waits for its read, so the answer has not been written.
     expect(gate.reads).toBe(1)
     expect(h.store.refreshing).toBe(true)
-    vi.mocked(held.staging!.lines).mockRestore()
+    expect(await stagedTick(m.refs.lidl)).toBe(before)
+    expect(h.lineOf(m.refs.lidl).ticked).toBe(shown)
     gate.release()
     await Promise.all([refresh, answer])
     expect(h.store.refreshing).toBe(false)
