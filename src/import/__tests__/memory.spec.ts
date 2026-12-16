@@ -765,4 +765,22 @@ describe('guessLine: lines kept as an exception', () => {
       guessLine(refund, ctx({ tags, examples: [odd], refundable: [odd.transaction] })).category,
     ).toBeNull()
   })
+  it('STAGE-04.18 an exception payment tied to a refund by its reference is no match, whatever its text', () => {
+    const refund: MemoryLine = {
+      ...LINE,
+      kind: 'card_refund',
+      amount: eur(20),
+      text: 'Refund Zalando',
+      text_match: 'refund zalando',
+      at: new Date('2026-11-30T10:00:00.000Z'),
+      reference: 'REF1',
+    }
+    const paid = example({ day: '2026-11-07', text: 'Zalando Berlin', amount: -20, category: BOOKS })
+    const tied = { ...paid.transaction, description__auto: { reference: 'REF1' } }
+    // Its text and merchant are in no example of the review: only the exception ids say so.
+    expect(guessLine(refund, ctx({ refundable: [tied] })).category?.value).toBe(BOOKS)
+    expect(
+      guessLine(refund, ctx({ refundable: [tied], excepted: new Set([tied.id]) })).category,
+    ).toBeNull()
+  })
 })

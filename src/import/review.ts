@@ -47,7 +47,6 @@ import {
 import {
   alikeness,
   guessLine,
-  isException,
   legOf,
   mainCategory,
   type AlikeLine,
@@ -560,6 +559,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     details: s.details,
     accounts: s.accounts,
     refundable: s.refundable,
+    excepted: s.excepted,
     tolerances: DEFAULT_TOLERANCES,
   }
   const lineOf = (ref: string): ParsedLine => lines.get(ref)!
@@ -638,7 +638,6 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     for (const kept of s.kept ?? []) {
       const e = exampleOf.get(kept.line_id)
       if (e === undefined || stagedIds.has(kept.line_id) || e.line.text_match === '') continue
-      if (isException(e.line)) continue
       if (e.line.deleted_at_utc !== null || e.transaction.deleted_at_utc !== null) continue
       const main = kept.category ? live(mainCategory(e.transaction)) : null
       add(e.line.text_match, {

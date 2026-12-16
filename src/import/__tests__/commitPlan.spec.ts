@@ -218,6 +218,7 @@ describe('planCommit: what each line writes', () => {
             chosen: { outcome: 'create', transaction_id: id, by: 'app' },
           }),
         ],
+        exception: false,
       },
     ])
   })
@@ -2060,8 +2061,8 @@ describe('planCommit: exception lines', () => {
   it('STAGE-04.18 a kept edit marked as an exception records its line as one', () => {
     expect(only(setup(true).units).records[0]).toMatchObject({ exception: true })
   })
-  it('STAGE-04.18 an edit that is not marked says nothing, and an unticked box clears the mark', () => {
-    expect(only(setup(undefined).units).records[0]!.exception).toBeUndefined()
+  it('STAGE-04.18 a line with no mark in its edit, or no edit, is written unmarked, so a re-import clears an old mark', () => {
+    expect(only(setup(undefined).units).records[0]!.exception).toBe(false)
     expect(only(setup(false).units).records[0]!.exception).toBe(false)
   })
 })

@@ -574,7 +574,44 @@ describe('TransactionDialog on the PC', () => {
     expect(events.savedNow[0]![2]).toEqual({ always: true })
   })
 
-  it('STAGE-04.18 the exception box is unticked, excludes Always, and keeps the edit with the mark', async () => {
+  /** A phone-wide window: the dialog reads it as it is set up, so it is mounted again. */
+  const onPhone = () => {
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 767.98px)',
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    )
+    target.value = null
+    wrapper = mount(
+      defineComponent({
+        setup: () => () =>
+          h(TransactionDialog, {
+            target: target.value,
+            listAccountId: null,
+            refusal: refusal.value,
+            onClose: () => events.close++,
+            onKept: (r: string, e: KeptEdit, a: KeepAlso) => {
+              refusal.value = null
+              events.kept.push([r, e, a])
+            },
+          }),
+      }),
+      {
+        attachTo: document.body,
+        global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+      },
+    )
+  }
+
+  it.each(['PC', 'phone'])('STAGE-04.18 on the %s the exception box is unticked, excludes Always, and keeps the edit with the mark', async (size) => {
+    if (size === 'phone') onPhone()
     await openImport(importLine({ ruleNames: () => ({ merchant: null, category: 'Groceries' }) }))
     const box = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!
     expect(document.querySelector('label[for="import-exception"]')?.textContent).toBe(
@@ -601,7 +638,8 @@ describe('TransactionDialog on the PC', () => {
     expect(events.kept[0]![2]).toEqual({ always: false })
   })
 
-  it('STAGE-04.18 opens on the mark the line holds, and can clear it', async () => {
+  it.each(['PC', 'phone'])('STAGE-04.18 on the %s it opens on the mark the line holds, and can clear it', async (size) => {
+    if (size === 'phone') onPhone()
     await openImport(importLine({ exception: true }))
     const box = () => document.querySelector<HTMLInputElement>('#import-exception')!
     expect(box().checked).toBe(true)

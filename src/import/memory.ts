@@ -36,10 +36,15 @@ export interface MemoryContext {
   details: ReadonlyMap<ShortId, TagDetailValues>
   accounts: readonly Account[]
   refundable: readonly Transaction[]
+  /**
+   * The transactions of every live exception line (STAGE-04.18), whatever the examples hold: none
+   * of them is the payment a refund gives back. Absent: none known beyond the examples.
+   */
+  excepted?: ReadonlySet<UUID>
   tolerances: Tolerances
 }
 
-type StepContext = Omit<MemoryContext, 'examples' | 'refundable'>
+type StepContext = Omit<MemoryContext, 'examples' | 'refundable' | 'excepted'>
 
 const DAY_MS = 86_400_000
 
@@ -486,7 +491,8 @@ function refundedCategory(
       (e) => e.transaction.id,
     ),
   )
-  const excluded = exampleIndexOf(ctx.examples).excluded
+  const fromExamples = exampleIndexOf(ctx.examples).excluded
+  const excluded = { has: (id: UUID) => fromExamples.has(id) || ctx.excepted?.has(id) === true }
   const earlier = ctx.refundable
     .filter(
       (t) =>

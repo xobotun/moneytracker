@@ -935,6 +935,7 @@ export const useImportStore = defineStore('import', () => {
       kept: st.kept ?? [],
       transactions: periodRows,
       refundable,
+      excepted: await importLines.exceptionTransactionIds(),
       around,
       loneLegs: [],
       linked: new Map(),

@@ -77,6 +77,8 @@ export interface ReviewSnapshot {
   transactions: readonly Transaction[]
   /** `listForImport` from the files' first day − `refundDays`: the payments a refund may name. */
   refundable: readonly Transaction[]
+  /** `exceptionTransactionIds`: the transactions of every live exception line (STAGE-04.18). Absent: none. */
+  excepted?: ReadonlySet<UUID>
   /** `rowsAround` the files' period ± `typedZoneHours`. */
   around: readonly Transaction[]
   loneLegs: readonly LoneLeg[]

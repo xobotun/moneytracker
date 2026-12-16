@@ -188,6 +188,16 @@ export class ImportLinesRepository {
     })
   }
 
+  /** The transactions of the live lines kept as an exception (STAGE-04.18), live or not. */
+  async exceptionTransactionIds(): Promise<Set<UUID>> {
+    const rows = await this.db.exec<{ transaction_id: string }>(
+      `SELECT DISTINCT transaction_id FROM import_lines
+       WHERE deleted_at_utc IS NULL AND transaction_id IS NOT NULL
+         AND json_extract(decision, '$.exception') = 1`,
+    )
+    return new Set(rows.map((r) => uuidFromColumn(r.transaction_id)))
+  }
+
   /** The live lines that wrote to these transactions. */
   async forTransactions(ids: readonly UUID[]): Promise<ImportLine[]> {
     if (ids.length === 0) return []
