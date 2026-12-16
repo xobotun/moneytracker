@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from 'vue'
 import Button from 'primevue/button'
+import { notesOf, type SameEntry } from '@/import/alreadyNote'
 
 /**
  * The drop zone (import design §12; board 1): takes one file or many by drag and drop, and on a
@@ -10,7 +11,12 @@ import Button from 'primevue/button'
  * already in this review, which the zone names under itself ("<name> is already in this review").
  * The border turns green with the pointer over the zone or a drag above it.
  */
-defineProps<{ compact?: boolean; already?: readonly string[] }>()
+defineProps<{
+  compact?: boolean
+  already?: readonly string[]
+  /** The staged file each of `already` has the same bytes as (`useImportStore().sameAs`). */
+  stagedAs?: readonly SameEntry[]
+}>()
 const emit = defineEmits<{ dropped: [files: File[]] }>()
 
 const picker = useTemplateRef<HTMLInputElement>('picker')
@@ -101,12 +107,12 @@ function picked(): void {
       </template>
     </div>
     <p
-      v-for="name in already ?? []"
-      :key="name"
+      v-for="(note, i) in notesOf(already ?? [], stagedAs ?? [])"
+      :key="i"
       class="text-gray-500 dark:text-gray-400 text-sm"
       role="status"
     >
-      {{ name }} is already in this review
+      {{ note }}
     </p>
   </div>
 </template>

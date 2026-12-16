@@ -634,6 +634,34 @@ export class ImportStagingRepository {
     return rows.length > 0
   }
 
+  /** The files in the review (a line staged, or never imported) with the period their lines cover. */
+  async inReview(): Promise<{ file: StagedFile; period: ParsedFile['period'] }[]> {
+    const rows = await this.db.exec<{
+      id: string
+      period_from: string | null
+      period_to: string | null
+    }>(`SELECT f.id, f.period_from, f.period_to FROM import_staged_files f WHERE ${IN_REVIEW}`)
+    const periods = new Map(rows.map((r) => [r.id, r] as const))
+    return (await this.files()).flatMap((file) => {
+      const row = periods.get(file.id)
+      if (row === undefined) return []
+      const period =
+        row.period_from === null || row.period_to === null
+          ? null
+          : { from: row.period_from, to: row.period_to }
+      return [{ file, period }]
+    })
+  }
+
+  /** The name of the file in the review with these bytes (`content_hash`), or null. */
+  async nameOfContent(hash: string): Promise<string | null> {
+    const rows = await this.db.exec<{ name: string }>(
+      `SELECT f.name FROM import_staged_files f WHERE f.content_hash = ? AND ${IN_REVIEW}`,
+      [hash],
+    )
+    return rows[0]?.name ?? null
+  }
+
   /** Writes the fields `patch` names; the others stay. */
   updateFile(id: UUID, patch: StagedFilePatch): Promise<void> {
     return this.updateFileIn(this.db, id, patch)

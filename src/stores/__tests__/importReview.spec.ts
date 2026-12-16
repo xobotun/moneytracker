@@ -301,6 +301,141 @@ describe('useImportStore', () => {
     expect(store.deviceFiles).toHaveLength(1)
   })
 
+  describe('files staged as a set by content (MTKR-340)', () => {
+    const text = csv(pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+
+    it('STMT-01.6 STMT-01.14 the same file twice is staged once, and the drop names the file it matches', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      expect(await store.addFiles([fileOf('a.csv', text)])).toEqual({
+        added: [],
+        already: ['a.csv'],
+      })
+      expect(store.sameAs).toEqual([{ name: 'a.csv', as: 'a.csv', by: 'bytes' }])
+      expect(store.files).toHaveLength(1)
+    })
+
+    it('STMT-01.6 STMT-01.14 the same bytes under another name are not staged, and name the staged file', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      await store.addFiles([fileOf('copy.csv', text)])
+      expect(store.sameAs).toEqual([{ name: 'copy.csv', as: 'a.csv', by: 'bytes' }])
+      expect(store.files.map((f) => f.name)).toEqual(['a.csv'])
+    })
+
+    it('STMT-01.6 the same name with other bytes is a different file and is staged', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      const other = csv(pay('Lidl', '2026-01-03 18:41:07', '-7.00'))
+      expect(await store.addFiles([fileOf('a.csv', other)])).toEqual({
+        added: ['a.csv'],
+        already: [],
+      })
+      expect(store.sameAs).toEqual([])
+      expect(store.files).toHaveLength(2)
+    })
+
+    it('STMT-01.6 STMT-01.14 two identical files in one drop stage one, the first named', async () => {
+      expect(await store.addFiles([fileOf('x.csv', text), fileOf('y.csv', text)])).toEqual({
+        added: ['x.csv'],
+        already: ['y.csv'],
+      })
+      expect(store.sameAs).toEqual([{ name: 'y.csv', as: 'x.csv', by: 'bytes' }])
+      expect(store.files).toHaveLength(1)
+    })
+
+    describe('the same data in other bytes (STMT-01.15)', () => {
+      const two = csv(
+        pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+        pay('Aldi', '2026-01-03 10:00:00', '-5.00'),
+      )
+      // Another export of the same statement: other line endings and a trailing blank line.
+      const regenerated = two.replace(/\n/g, '\r\n') + '\r\n'
+
+      it('STMT-01.15 a file with other bytes and the same statement is not staged, and names its match', async () => {
+        await store.addFiles([fileOf('a.csv', two)])
+        expect(await store.addFiles([fileOf('b.csv', regenerated)])).toEqual({
+          added: [],
+          already: ['b.csv'],
+        })
+        expect(store.sameAs).toEqual([{ name: 'b.csv', as: 'a.csv', by: 'data' }])
+        expect(store.files).toHaveLength(1)
+        expect(store.staged).toHaveLength(2)
+      })
+
+      it('STMT-01.15 two files of the same data in one drop stage the first', async () => {
+        expect(await store.addFiles([fileOf('x.csv', two), fileOf('y.csv', regenerated)])).toEqual({
+          added: ['x.csv'],
+          already: ['y.csv'],
+        })
+        expect(store.sameAs).toEqual([{ name: 'y.csv', as: 'x.csv', by: 'data' }])
+      })
+
+      it('STMT-01.15 a statement with more lines or a longer period is another file and is staged', async () => {
+        await store.addFiles([fileOf('a.csv', two)])
+        const longer = csv(
+          pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+          pay('Aldi', '2026-01-03 10:00:00', '-5.00'),
+          pay('Rewe', '2026-01-09 10:00:00', '-3.00'),
+        )
+        expect(await store.addFiles([fileOf('b.csv', longer)])).toEqual({
+          added: ['b.csv'],
+          already: [],
+        })
+        const sameLinesOtherAmount = csv(
+          pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+          pay('Aldi', '2026-01-03 10:00:00', '-5.01'),
+        )
+        await store.addFiles([fileOf('c.csv', sameLinesOtherAmount)])
+        expect(store.files).toHaveLength(3)
+      })
+    })
+
+    it('STMT-01.15 a staged file is read again at most once, and only when its period agrees', async () => {
+      const jan = csv(pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+      const feb = csv(pay('Lidl', '2026-02-02 18:41:07', '-12.34'))
+      await store.addFiles([fileOf('jan.csv', jan)])
+      await store.addFiles([fileOf('feb.csv', feb)])
+      // A reload: the fingerprints worked out while staging are gone.
+      const fresh = await reloaded()
+      const read = vi.spyOn(w.staging, 'content')
+      // Another period: neither staged file is read again.
+      await fresh.addFiles([fileOf('mar.csv', csv(pay('Lidl', '2026-03-02 18:41:07', '-1.00')))])
+      expect(read).toHaveBeenCalledTimes(0)
+      // The same January data with other bytes: only the January file is read, once.
+      const again = jan.replace(/\n/g, '\r\n')
+      await fresh.addFiles([fileOf('jan2.csv', again)])
+      expect(read).toHaveBeenCalledTimes(1)
+      await fresh.addFiles([fileOf('jan3.csv', again + '\r\n')])
+      expect(read).toHaveBeenCalledTimes(1)
+      expect(fresh.sameAs.map((e) => e.as)).toEqual(['jan.csv'])
+    })
+
+    it('STMT-01.15 a failed read of a staged file is not remembered and is tried again on the next drop', async () => {
+      await store.addFiles([pdfOf('a.pdf', 'Jan 5, 2026')])
+      const fresh = await reloaded()
+      const good = mocks.pdfjs
+      const content = w.staging.content.bind(w.staging)
+      const read = vi.spyOn(w.staging, 'content').mockImplementationOnce(async (id) => {
+        const bytes = await content(id)
+        mocks.pdfjs = null // pdf.js fails to load for the read of the staged file
+        return bytes
+      })
+      const b = pdfOf('b.pdf', 'Jan 5, 2026')
+      mocks.pdfjs = good
+      await fresh.addFiles([b])
+      expect(fresh.sameAs).toEqual([])
+      mocks.pdfjs = good
+      await fresh.addFiles([pdfOf('c.pdf', 'Jan 5, 2026')])
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(fresh.sameAs).toEqual([{ name: 'c.pdf', as: 'a.pdf', by: 'data' }])
+    })
+
+    it('STMT-01.14 a shared file matching a staged one names it too', async () => {
+      await store.addFiles([fileOf('a.csv', text)])
+      await store.receiveShared([fileOf('shared.csv', text)])
+      expect(store.sameAs).toEqual([{ name: 'shared.csv', as: 'a.csv', by: 'bytes' }])
+      expect(store.files).toHaveLength(1)
+    })
+  })
+
   it('answers move to the review', async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
@@ -731,9 +866,11 @@ describe('useImportStore', () => {
     await store.importSelected()
     expect(await allTransactions()).toEqual([])
     expect(lineOf(ref)).toMatchObject({ group: 'waits', missing: ['category'], ticked: true })
-    expect(useTagsStore().tags.filter((t) => t.kind === 'category').map((t) => t.name)).not.toContain(
-      'To sort',
-    )
+    expect(
+      useTagsStore()
+        .tags.filter((t) => t.kind === 'category')
+        .map((t) => t.name),
+    ).not.toContain('To sort')
   })
 
   it('a new merchant is made with the Import when Pavel asks for it', async () => {
@@ -1981,9 +2118,9 @@ describe('useImportStore', () => {
     const ref = refOf(file, 0)
     const before = await w.staging.value<ImportRuleInput[]>('rules')
     vi.spyOn(w.staging, 'valueIn').mockRejectedValueOnce(new Error('disk full'))
-    await expect(
-      store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { always: true }),
-    ).rejects.toThrow('disk full')
+    await expect(store.keep(ref, editOf(lineOf(ref), HOUSEHOLD), { always: true })).rejects.toThrow(
+      'disk full',
+    )
     expect((await reloaded()).staged[0]!.choice).toBeNull()
     expect(await w.staging.value('rules')).toEqual(before)
   })

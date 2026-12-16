@@ -19,7 +19,12 @@ import { newId, type UUID } from '@/db/uuid'
 import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
 import type { ImportedSoFar } from '@/db/repositories/ImportLinesRepository'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
-import type { ChoiceUpdate, KeptFile, StagedGroup } from '@/db/repositories/ImportStagingRepository'
+import type {
+  ChoiceUpdate,
+  ImportStagingRepository,
+  KeptFile,
+  StagedGroup,
+} from '@/db/repositories/ImportStagingRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
@@ -34,7 +39,9 @@ import {
   RowTakenTwiceError,
   type CommitUnit,
 } from '@/import/commitPlan'
+import { type SameEntry } from '@/import/alreadyNote'
 import { readStatement, type ReadResult } from '@/import/detect'
+import { dataFingerprint } from '@/import/fingerprint'
 import { FEE_STAND_IN, keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
@@ -677,6 +684,8 @@ export const useImportStore = defineStore('import', () => {
   /** Every file kept on this device, newest first. */
   const deviceFiles = shallowRef<readonly DeviceFileView[]>([])
   /** The names `receiveShared` last staged and those already kept; cleared by the next drop or answer. */
+  /** For each file of the last drop found already in review, the name of the staged file with its bytes. */
+  const sameAs = shallowRef<SameEntry[]>([])
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
   /**
    * The lines a commit refused because the row they write was deleted while it wrote: they stay
@@ -1345,6 +1354,35 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * The data fingerprints of files by content hash (`dataFingerprint`; the bytes never change, so a
+   * fingerprint is a pure function of the hash). Bounded; emptied when the staging is.
+   */
+  const printOfContent = new Map<string, string | null>()
+  const PRINTS_KEPT = 200
+
+  function rememberPrint(hash: string, print: string | null): void {
+    printOfContent.set(hash, print)
+    if (printOfContent.size > PRINTS_KEPT)
+      printOfContent.delete(printOfContent.keys().next().value!)
+  }
+
+  /** A staged file's fingerprint: the cache's, else its kept bytes read again. */
+  async function fingerprintOfStaged(
+    repo: ImportStagingRepository,
+    file: StagedFile,
+  ): Promise<string | null> {
+    if (printOfContent.has(file.content_hash)) return printOfContent.get(file.content_hash) ?? null
+    const bytes = await repo.content(file.id)
+    if (bytes === null) return null
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    const again = await readStatement({ name: file.name, bytes: buffer as ArrayBuffer })
+    const print = dataFingerprint(again)
+    // A read that failed (pdf.js not loading) says nothing about the file: tried again next time.
+    if (again.error === null) rememberPrint(file.content_hash, print)
+    return print
+  }
+
+  /**
    * Reads each file (`readStatement`, outside any transaction), names in `already` a file whose
    * bytes are in review (or come twice in this drop), and stages the rest with their bytes, the
    * period of their lines and their zone, every file of the drop in one transaction of the
@@ -1363,15 +1401,54 @@ export const useImportStore = defineStore('import', () => {
     const repo = staging()
     const already: string[] = []
     const fresh: typeof read = []
-    const hashes = new Set<string>()
+    const hashes = new Map<string, string>()
+    const prints = new Map<string, string>()
+    const same: SameEntry[] = []
+    // Files in review that a drop's file may equal by data (STMT-01.15): only those of its format,
+    // account hints and period are looked at, and each one's fingerprint is worked out once per
+    // content (`printOfContent`), so a drop reads a staged file again only the first time.
+    let candidates: Awaited<ReturnType<typeof repo.inReview>> | null = null
     for (const r of read) {
-      if (hashes.has(r.result.content_hash) || (await repo.hasContent(r.result.content_hash))) {
+      const hash = r.result.content_hash
+      const byBytes = hashes.get(hash) ?? (await repo.nameOfContent(hash))
+      if (byBytes !== null) {
         already.push(r.file.name)
+        same.push({ name: r.file.name, as: byBytes, by: 'bytes' })
         continue
       }
-      hashes.add(r.result.content_hash)
+      const print = dataFingerprint(r.result)
+      if (r.result.error === null) rememberPrint(hash, print)
+      let byData: string | null = null
+      if (print !== null) {
+        byData = prints.get(print) ?? null
+        if (byData === null) {
+          candidates ??= await repo.inReview()
+          for (const { file: c, period } of candidates) {
+            if (c.format !== r.result.format) continue
+            if (
+              c.hints.iban !== r.result.hints.iban ||
+              c.hints.currency !== r.result.hints.currency
+            )
+              continue
+            if (period?.from !== r.result.period?.from || period?.to !== r.result.period?.to)
+              continue
+            if ((await fingerprintOfStaged(repo, c)) === print) {
+              byData = c.name
+              break
+            }
+          }
+        }
+      }
+      if (byData !== null) {
+        already.push(r.file.name)
+        same.push({ name: r.file.name, as: byData, by: 'data' })
+        continue
+      }
+      hashes.set(hash, r.file.name)
+      if (print !== null) prints.set(print, r.file.name)
       fresh.push(r)
     }
+    sameAs.value = same
     if (fresh.length === 0) return { added: [], already }
 
     const zones: { zone: string; source: 'default' | 'overlap' }[] = []
@@ -3113,6 +3190,7 @@ export const useImportStore = defineStore('import', () => {
   function discard(): Promise<void> {
     return exclusive(async () => {
       await staging().clear()
+      printOfContent.clear()
       readErrors.clear()
       result.value = null
       undoError.value = null // what an Undo said is about a review that is gone
@@ -3259,6 +3337,7 @@ export const useImportStore = defineStore('import', () => {
     rules,
     deviceFiles,
     received,
+    sameAs,
     refused,
     changedSince,
     takenTwice,
