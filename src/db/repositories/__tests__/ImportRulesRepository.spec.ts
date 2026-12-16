@@ -86,6 +86,37 @@ describe('ImportRulesRepository', () => {
     )
   })
 
+  it('STMT-03.22 a rule kept from a CSV alone keeps its Current account as its statement: in its id, which a rule with none keeps unchanged', async () => {
+    const pocket = (via?: typeof PERSONAL): ImportRuleInput => ({
+      source: null,
+      account_id: null,
+      pattern: {
+        type: 'part',
+        part: 'revolut|Deposit|EUR|Rainy day',
+        ...(via === undefined ? {} : { via }),
+      },
+      outcome: { account_id: OTHER_BANK },
+    })
+    expect(ruleId(pocket())).toBe(
+      nameBasedId('import_rule', '', 'part', 'revolut|Deposit|EUR|Rainy day', OTHER_BANK),
+    )
+    expect(ruleId(pocket(PERSONAL))).not.toBe(ruleId(pocket()))
+    expect(ruleId(pocket(PERSONAL))).not.toBe(ruleId(pocket(JOINT)))
+    await save([pocket(PERSONAL), pocket(JOINT)])
+    expect((await repo.list()).map((r) => r.pattern)).toEqual(
+      expect.arrayContaining([pocket(PERSONAL).pattern, pocket(JOINT).pattern]),
+    )
+  })
+
+  it('STMT-03.22 tells which rules were deleted', async () => {
+    await save([part(PERSONAL), part(JOINT)])
+    await repo.remove(ruleId(part(JOINT)))
+    expect(await repo.deletedAmong([ruleId(part(PERSONAL)), ruleId(part(JOINT))])).toEqual(
+      new Set([ruleId(part(JOINT))]),
+    )
+    expect(await repo.deletedAmong([])).toEqual(new Set())
+  })
+
   it('STMT-03.16 a part rule per statement: its identity is in its id and its pattern, a rule with none keeps its id', async () => {
     const family = (identity?: { iban: string | null; holders: string[] }): ImportRuleInput => ({
       source: null,

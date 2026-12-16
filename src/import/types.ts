@@ -475,9 +475,9 @@ export interface PartView {
   answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | 'kept' | null
   ranked: RankedAccount[]
   /**
-   * The part of a CSV alone whose opening balance cannot tell its account (it continues two, or a
-   * rule's account has no rows yet; `LoneCsv`, MTKR-330): the question pre-picks no account.
-   * Absent otherwise.
+   * A part of a CSV alone whose opening balance cannot tell its Current account (it opens at
+   * 0.00, continues two accounts, or a rule's account has no rows yet; `LoneCsv`, MTKR-330): the
+   * question pre-picks no account for any part of the file. Absent otherwise.
    */
   cannot_tell?: true
 }

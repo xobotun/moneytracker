@@ -76,19 +76,27 @@ function twoStatements(identities: readonly FileIdentity[]): boolean {
  * (MTKR-330, STMT-03.22). Its opening is the balance before its first line that carries one, a
  * Current line (`firstBalanceLine`); the pockets and Savings share one balance and have none of
  * their own, and a CSV is one holder's, so the Current's opening speaks for every part.
- * - `vouched`: it continues exactly one account, and a rule of the Current's question names that
- *   account: the CSV is that rule's statement, `identity` (null when the rules naming the account
- *   keep none, or keep two that differ). `others` are the statements the question's other rules
- *   were kept for, naming another account: never the CSV's.
- * - `cannot_tell`: the balance cannot tell its account: it continues two accounts or more, or
- *   continues none while an account a rule names has no rows before it yet (no balance to
- *   compare). The part is asked with no account pre-picked (Pavel: "In the odd case it is the
- *   same, ask the user to manually provide the account we're importing").
+ * - `vouched`: it continues exactly one account, `account_id`, and a rule of the Current's
+ *   question (`anchor`) names it: the CSV is that account's statement. `identity` is the one the
+ *   rules naming the account were kept for (null when they keep none, or two that differ);
+ *   `others` are the statements the question's other rules were kept for, naming another account:
+ *   never the CSV's.
+ * - `cannot_tell`: the balance cannot tell its account: it opens at exactly 0.00 (a first
+ *   statement, or an account emptied: a 0.00 continues any account at 0.00), continues two
+ *   accounts or more, or continues none while an account a rule names has no rows before it yet
+ *   (no balance to compare). Every part of the CSV is asked with no account pre-picked (Pavel: "In
+ *   the odd case it is the same, ask the user to manually provide the account we're importing").
  * - `not_vouched`: anything else (it continues no rule's account, or the file has no balance):
  *   the parts are asked, their rules' accounts suggested.
  */
 export type LoneCsv =
-  | { kind: 'vouched'; identity: FileIdentity | null; others: FileIdentity[] }
+  | {
+      kind: 'vouched'
+      anchor: PartKey
+      account_id: ShortId
+      identity: FileIdentity | null
+      others: FileIdentity[]
+    }
   | { kind: 'cannot_tell' }
   | { kind: 'not_vouched' }
 
@@ -100,10 +108,12 @@ export function loneCsvVerdict(input: {
   continues: readonly ShortId[]
   /** The live accounts of its currency with no row (transaction or correction) before that line. */
   empty: readonly ShortId[]
+  /** Whether the opening is exactly 0.00. */
+  zero?: boolean
 }): LoneCsv {
-  const { rules, anchor, continues, empty } = input
+  const { rules, anchor, continues, empty, zero = false } = input
   if (anchor === null) return { kind: 'not_vouched' }
-  if (continues.length > 1) return { kind: 'cannot_tell' }
+  if (zero || continues.length > 1) return { kind: 'cannot_tell' }
   const named = rulesOfQuestion(rules, anchor).filter((r) => r.outcome.account_id)
   const [account] = continues
   if (account === undefined) {
@@ -122,7 +132,7 @@ export function loneCsvVerdict(input: {
     if (identity !== null && !identitiesDiffer(other, identity)) continue
     if (!others.some((o) => sameIdentity(o, other))) others.push(other)
   }
-  return { kind: 'vouched', identity, others }
+  return { kind: 'vouched', anchor, account_id: account, identity, others }
 }
 
 /**
@@ -133,8 +143,9 @@ export function loneCsvVerdict(input: {
  *   - for a file that says whose it is, those kept for an identity that does not differ from it
  *     (a rule that keeps none, answered before identities were kept or for a CSV alone, never does);
  *   - for a CSV that does not say (`lone`, STMT-03.22), none unless its balance vouched for it;
- *     then those not kept for another statement than the one it showed (`LoneCsv`), while they
- *     keep no two identities that differ;
+ *     then, for its Current, the rules naming the account it continues, and for its other parts
+ *     only the rules of that account's statement (`ofStatement`), while they keep no two
+ *     identities that differ;
  *   - for another file that does not say (a PDF whose header gave no IBAN and no holder), every
  *     one while the rules keep no two identities that differ, none once they do (two people's
  *     statements have the same parts).
@@ -156,15 +167,29 @@ export function partRulesFor(
   const candidates =
     lone === undefined
       ? all
-      : all.filter((r) => {
-          const own = identityOfRule(r)
-          return (
-            !identitiesDiffer(own, lone.identity) &&
-            (own === null || !lone.others.some((o) => !identitiesDiffer(o, own)))
-          )
-        })
+      : ruleKeyOf(key) === ruleKeyOf(lone.anchor)
+        ? all.filter((r) => r.outcome.account_id === lone.account_id)
+        : all.filter((r) => ofStatement(r, lone))
   const two = twoStatements(candidates.flatMap((r) => identityOfRule(r) ?? []))
   return { answering: two ? [] : candidates, ranking }
+}
+
+/**
+ * Whether a rule of another part than the Current is of the statement a CSV alone's balance
+ * vouched for (MTKR-330, STMT-03.22): one kept from a CSV alone with that Current account
+ * (`via`), or one kept for the identity the Current rules naming that account were kept for (and
+ * none other's). A rule kept with neither, before statements were kept, cannot tell whose it is.
+ */
+function ofStatement(rule: ImportRule, lone: Extract<LoneCsv, { kind: 'vouched' }>): boolean {
+  const via = rule.pattern.type === 'part' ? rule.pattern.via : undefined
+  if (via !== undefined) return via === lone.account_id
+  const own = identityOfRule(rule)
+  return (
+    own !== null &&
+    lone.identity !== null &&
+    !identitiesDiffer(own, lone.identity) &&
+    !lone.others.some((o) => !identitiesDiffer(o, own))
+  )
 }
 
 const compact = (s: string) => s.replace(/\s+/g, '').toUpperCase()

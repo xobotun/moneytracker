@@ -46,13 +46,14 @@ function canonicalJson(value: ImportRulePattern | ImportRuleOutcome | ImportRule
  * answer (several accounts may claim one part: a personal and a joint
  * account can both have a `Current`, design §6.2) and per statement it was
  * answered for (`identity`, MTKR-324: two people's statements have the same
- * parts; a rule with none keeps the id it had before); any other rule is one
- * per source, account and pattern, so stating it again replaces its outcome.
+ * parts; `via`, a CSV alone's Current account, MTKR-330; a rule with neither
+ * keeps the id it had before); any other rule is one per source, account and
+ * pattern, so stating it again replaces its outcome.
  */
 export function ruleId(rule: ImportRuleInput): UUID {
   const source = rule.source ?? ''
   if (rule.pattern.type === 'part') {
-    const identity = rule.pattern.identity
+    const { identity, via } = rule.pattern
     return nameBasedId(
       'import_rule',
       source,
@@ -60,6 +61,7 @@ export function ruleId(rule: ImportRuleInput): UUID {
       rule.pattern.part,
       rule.outcome.account_id ?? 'ignore',
       ...(identity === undefined ? [] : [canonicalJson(identity)]),
+      ...(via === undefined ? [] : ['via', via]),
     )
   }
   return nameBasedId('import_rule', source, rule.account_id ?? '', canonicalJson(rule.pattern))
@@ -129,6 +131,17 @@ export class ImportRulesRepository {
          updated_at_utc = excluded.updated_at_utc, deleted_at_utc = NULL`,
       [stamp, JSON.stringify(written)],
     )
+  }
+
+  /** Of `ids`, those of rules deleted (forgotten in the rules list, or replaced). */
+  async deletedAmong(ids: readonly UUID[]): Promise<Set<UUID>> {
+    if (ids.length === 0) return new Set()
+    const rows = await this.db.exec<{ id: string }>(
+      `SELECT id FROM import_rules
+       WHERE deleted_at_utc IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    )
+    return new Set(rows.map((r) => uuidFromColumn(r.id)))
   }
 
   /** Forgets the rule (a soft delete); saving it again brings it back. */

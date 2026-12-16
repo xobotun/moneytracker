@@ -92,15 +92,36 @@ const partOf = (key: string): PartView => h.store.files[0]!.parts.find((p) => p.
 /** The rules staged so far, to be saved with the next Import. */
 const stagedRules = async () => (await held.staging!.value<ImportRuleInput[]>('rules')) ?? []
 
-/** The part rules among `rules`, by question: their question, account and statement. */
+/**
+ * The part rules among `rules`, by question: their question, account (null: ignore), statement
+ * and the Current account of a CSV alone they were kept with (`via`).
+ */
 const partRules = (rules: readonly ImportRuleInput[]) =>
   rules
     .flatMap((r) =>
       r.pattern.type === 'part'
-        ? [[r.pattern.part, r.outcome.account_id ?? null, r.pattern.identity ?? null] as const]
+        ? [
+            [
+              r.pattern.part,
+              r.outcome.account_id ?? null,
+              r.pattern.identity ?? null,
+              r.pattern.via ?? null,
+            ] as const,
+          ]
         : [],
     )
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => a[0].localeCompare(b[0]) || String(a[3]).localeCompare(String(b[3])))
+
+/** A part rule kept with no statement: before statements were kept, or for a CSV alone. */
+const bareRule = (part: string, outcome: ImportRuleOutcome) =>
+  h.store.saveRule({ source: null, account_id: null, pattern: { type: 'part', part }, outcome })
+
+/** Every part rule row, deleted ones too: id, question, when it was written, deleted when. */
+const ruleRows = () =>
+  held.db!.exec<{ id: string; updated_at_utc: string; deleted_at_utc: string | null }>(
+    `SELECT id, updated_at_utc, deleted_at_utc FROM import_rules
+     WHERE json_extract(pattern, '$.type') = 'part' ORDER BY id`,
+  )
 
 describe('a CSV staged alone: a rule answers it only when its balance continues the rule’s account', () => {
   it("STMT-03.22 Anna's own monthly CSV, continuing her Current's balance, goes in unasked, its pocket too", async () => {
@@ -157,6 +178,8 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     expect(h.store.phase).toBe('accounts')
     const current = partOf(CURRENT_PART)
     expect(current).toMatchObject({ answer: null, cannot_tell: true })
+    // Nor is any other part of the file pre-picked: its rule may be another holder's.
+    expect(partOf(RAINY_PART)).toMatchObject({ answer: null, cannot_tell: true })
     // Both stay suggested, each with the balance among its reasons.
     expect(
       current.ranked
@@ -209,15 +232,15 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     ])
     // Reviewing the question stages the Current's rule beside the pocket's, for no statement.
     expect(partRules(await stagedRules())).toEqual([
-      ['revolut|Current|EUR|', h.ids.revolut, null],
-      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, null],
+      ['revolut|Current|EUR|', h.ids.revolut, null, null],
+      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, null, h.ids.revolut],
     ])
     expect(partOf(CURRENT_PART)).toMatchObject({ answer_source: 'balance' })
     await h.store.importSelected()
     h.store.dismissResult()
     expect(partRules(h.store.rules)).toEqual([
-      ['revolut|Current|EUR|', h.ids.revolut, null],
-      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, null],
+      ['revolut|Current|EUR|', h.ids.revolut, null, null],
+      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, null, h.ids.revolut],
     ])
     await h.drop(monthCsv(787.66, '2026-12'), 'december.csv')
     expect(h.store.phase).toBe('review')
@@ -239,7 +262,7 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     expect(await stagedRules()).toEqual([])
     await h.store.importSelected()
     h.store.dismissResult()
-    expect(partRules(h.store.rules)).toEqual([['revolut|Current|EUR|', h.ids.revolut, null]])
+    expect(partRules(h.store.rules)).toEqual([['revolut|Current|EUR|', h.ids.revolut, null, null]])
   })
 
   it('STMT-03.22 STMT-03.20 a Current whose balance continues the account its rule names keeps no second rule', async () => {
@@ -251,8 +274,8 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     h.store.dismissResult()
     // Anna's own rules stay the only ones: nothing is written again each month.
     expect(partRules(h.store.rules)).toEqual([
-      ['revolut|Current|EUR|', h.ids.revolut, ANNA],
-      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, ANNA],
+      ['revolut|Current|EUR|', h.ids.revolut, ANNA, null],
+      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, ANNA, null],
     ])
   })
 
@@ -282,6 +305,211 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     expect(partOf(RAINY_PART)).toMatchObject({
       answer: { account_id: h.ids.rainy },
       answer_source: 'rule',
+    })
+  })
+})
+
+describe('a CSV alone: whose its other parts are, by the Current account its balance shows (MTKR-330 review)', () => {
+  it("STMT-03.22 a pocket rule kept with no statement never answers a CSV alone: another holder's pocket of the same name is asked", async () => {
+    // Bea's Current rule and Anna's pocket rule were both kept for a CSV alone, before anchors.
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.joint })
+    await bareRule('revolut|Deposit|EUR|Rainy day', { account_id: h.ids.rainy })
+    await holds(h.ids.joint, 1000)
+    await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partOf(CURRENT_PART)).toMatchObject({ answer: { account_id: h.ids.joint } })
+    expect(partOf(RAINY_PART).answer).toBeNull()
+    expect(partOf(RAINY_PART).ranked[0]).toMatchObject({ account_id: h.ids.rainy })
+  })
+
+  it("STMT-03.22 STMT-03.16 a statement's pocket rule answers a CSV alone only when that statement's Current rule names the account it continues", async () => {
+    // Bea's and Anna's Current rules keep no statement; Anna's pocket rule keeps hers (her PDF).
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.joint })
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await partRule('revolut|Deposit|EUR|Rainy day', { account_id: h.ids.rainy })
+    await holds(h.ids.joint, 1000)
+    await holds(h.ids.revolut, 2000)
+    await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partOf(CURRENT_PART)).toMatchObject({ answer: { account_id: h.ids.joint } })
+    expect(partOf(RAINY_PART).answer).toBeNull()
+    await h.store.removeFile(h.store.files[0]!.id)
+    // Anna's own rules keep her statement: Bea's CSV, vouched by her Current, is not hers.
+    await partRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partOf(RAINY_PART).answer).toBeNull()
+  })
+
+  it("STMT-03.22 Pavel's rules as they are: his CSV alone asks once for its pocket, pre-picked, and the month after goes in unasked", async () => {
+    // A Current and a pocket rule kept for the CSV's own source before statements were kept, and
+    // the pocket's rule kept for his PDF.
+    for (const part of ['revolut-csv|Current|EUR|', 'revolut-csv|Deposit|EUR|Rainy day'])
+      await h.store.saveRule({
+        source: 'revolut-csv',
+        account_id: null,
+        pattern: { type: 'part', part },
+        outcome: { account_id: part.includes('Current') ? h.ids.revolut : h.ids.rainy },
+      })
+    await partRule('revolut|Deposit|EUR|Rainy day', { account_id: h.ids.rainy })
+    await knownLidl()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    expect(partOf(CURRENT_PART)).toMatchObject({ answer: { account_id: h.ids.revolut } })
+    expect(partOf(RAINY_PART).answer).toBeNull()
+    expect(partOf(RAINY_PART).ranked[0]).toMatchObject({ account_id: h.ids.rainy })
+    // Review: the pocket's rule is kept with the CSV's Current account as its statement.
+    await h.store.answerParts([
+      { parts: [{ fileId: november.id, part: RAINY_PART }], answer: { account_id: h.ids.rainy } },
+    ])
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(partRules(h.store.rules)).toContainEqual([
+      'revolut|Deposit|EUR|Rainy day',
+      h.ids.rainy,
+      null,
+      h.ids.revolut,
+    ])
+    await h.drop(monthCsv(787.66, '2026-12'), 'december.csv')
+    expect(h.store.phase).toBe('review')
+    expect(partOf(RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+  })
+
+  it("STMT-03.22 a rule anchored to one Current account never answers another's CSV alone", async () => {
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.joint })
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via: h.ids.revolut },
+      outcome: { account_id: h.ids.rainy },
+    })
+    await holds(h.ids.joint, 1000)
+    await holds(h.ids.revolut, 2000)
+    await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partOf(RAINY_PART).answer).toBeNull()
+    await h.store.removeFile(h.store.files[0]!.id)
+    await h.drop(monthCsv(2000), 'anna.csv')
+    expect(partOf(RAINY_PART)).toMatchObject({ answer: { account_id: h.ids.rainy } })
+  })
+
+  it('STMT-03.22 the pocket answered with the Current in one step keeps that Current as its statement; answered before it, it follows it', async () => {
+    await holds(h.ids.revolut, 300)
+    const file = await h.drop(monthCsv(1000), 'november.csv')
+    expect(partOf(CURRENT_PART).answer).toBeNull()
+    // The pocket first, alone: no Current yet, no statement.
+    await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
+    expect(partRules(await stagedRules())).toEqual([
+      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, null, null],
+    ])
+    // The Current answered after it: the pocket's staged rule follows it.
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(partRules(await stagedRules())).toEqual([
+      ['revolut|Current|EUR|', h.ids.joint, null, null],
+      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy, null, h.ids.joint],
+    ])
+    // Changed in one step, the pocket listed first: the Current given in that step.
+    await h.store.answerParts([
+      { parts: [{ fileId: file.id, part: RAINY_PART }], answer: { account_id: h.ids.holiday } },
+      { parts: [{ fileId: file.id, part: CURRENT_PART }], answer: { account_id: h.ids.revolut } },
+    ])
+    expect(partRules(await stagedRules())).toEqual([
+      ['revolut|Current|EUR|', h.ids.revolut, null, null],
+      ['revolut|Deposit|EUR|Rainy day', h.ids.holiday, null, h.ids.revolut],
+    ])
+  })
+
+  it("STMT-03.20 STMT-03.22 an answer replaces the saved rule of its own CSV's statement, never another's", async () => {
+    const anchored = (via: ShortId, outcome: ImportRuleOutcome) =>
+      h.store.saveRule({
+        source: null,
+        account_id: null,
+        pattern: { type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via },
+        outcome,
+      })
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.joint })
+    await anchored(h.ids.revolut, { account_id: h.ids.rainy })
+    await anchored(h.ids.joint, { account_id: h.ids.holiday })
+    await holds(h.ids.joint, 1000)
+    const bea = await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partOf(RAINY_PART)).toMatchObject({ answer: { account_id: h.ids.holiday } })
+    // Bea leaves her pocket out: her rule goes with the Import, Anna's stays.
+    await h.store.answerPart(bea.id, RAINY_PART, { ignore: true })
+    const [staged] = (await stagedRules()).filter((r) => r.pattern.type === 'part')
+    const ids = Object.fromEntries(
+      h.store.rules.flatMap((r) =>
+        r.pattern.type === 'part' && r.pattern.via ? [[r.pattern.via, r.id]] : [],
+      ),
+    )
+    expect(staged!.replaces).toEqual([ids[h.ids.joint]])
+  })
+
+  it("STMT-03.22 an opening of exactly 0.00 never vouches: another holder's first CSV is asked, nothing pre-picked", async () => {
+    // Anna's account was emptied: it holds 0.00, with rows.
+    await annasRules()
+    await holds(h.ids.revolut, 0)
+    await h.drop(monthCsv(0), 'bea-first.csv')
+    expect(h.store.phase).toBe('accounts')
+    expect(partOf(CURRENT_PART)).toMatchObject({ answer: null, cannot_tell: true })
+    expect(partOf(RAINY_PART)).toMatchObject({ answer: null, cannot_tell: true })
+  })
+
+  it('STMT-03.22 a line of last month left waiting: the next CSV alone opens elsewhere and is asked, pre-picked', async () => {
+    await knownLidl()
+    await annasRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    await h.store.setTicked([`${november.id}:1`, `${november.id}:2`], false)
+    await h.store.importSelected()
+    h.store.dismissResult()
+    await h.drop(monthCsv(787.66, '2026-12'), 'december.csv')
+    const december = h.store.files.find((f) => f.name === 'december.csv')!
+    const current = december.parts.find((p) => p.key === CURRENT_PART)!
+    expect(h.store.phase).toBe('accounts')
+    expect(current.answer).toBeNull()
+    expect(current.cannot_tell).toBeUndefined()
+    expect(current.ranked[0]).toMatchObject({ account_id: h.ids.revolut })
+  })
+
+  it('STMT-03.20 STMT-03.22 a rule of a Current its balance answered, deleted in the rules list, is not brought back; an answer is', async () => {
+    await knownLidl()
+    await holds(h.ids.revolut, 1000)
+    const lidl = (month: string, balance: string) =>
+      csv(cardPayment('Lidl', `${month}-03 18:41:07`, '-12.34', { Balance: balance }))
+    await h.drop(lidl('2026-11', '987.66'), 'nov.csv')
+    await h.store.importSelected()
+    h.store.dismissResult()
+    const [kept] = await ruleRows()
+    expect(kept).toMatchObject({ deleted_at_utc: null })
+    // December writes nothing again.
+    h.tick()
+    await h.drop(lidl('2026-12', '975.32'), 'dec.csv')
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(await ruleRows()).toEqual([kept])
+    // Deleted by Pavel: January's Current, answered by its balance again, keeps none.
+    await h.store.removeRule(kept!.id as never)
+    const [deleted] = await ruleRows()
+    h.tick()
+    await h.drop(monthCsv(975.32, '2027-01'), 'jan.csv')
+    const january = h.store.files[0]!
+    expect(partOf(CURRENT_PART)).toMatchObject({ answer_source: 'balance' })
+    await h.store.answerPart(january.id, RAINY_PART, { account_id: h.ids.rainy })
+    expect(partRules(await stagedRules()).map((r) => r[0])).toEqual([
+      'revolut|Deposit|EUR|Rainy day',
+    ])
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect((await ruleRows()).find((r) => r.id === kept!.id)).toEqual(deleted)
+    // His own answer in the question brings it back.
+    h.tick()
+    const february = await h.drop(lidl('2027-02', '450.00'), 'feb.csv')
+    await h.store.answerPart(february.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect((await ruleRows()).find((r) => r.id === kept!.id)).toMatchObject({
+      deleted_at_utc: null,
     })
   })
 })

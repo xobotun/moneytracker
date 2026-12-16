@@ -278,8 +278,10 @@ export function fileParts(
     const anchor = first && reader ? partKeyOf(first) : null
     const continuing: ShortId[] = []
     const empty: ShortId[] = []
+    let zero = false
     if (first && reader) {
       const opening = openingBalance(file.hints, [first], { feeOnTop: reader.fee_on_top })
+      zero = opening !== null && opening.value === 0
       const at = atOrNull(first, file.zone)
       if (opening && at) {
         for (const a of liveAccountsIn(s, first.currency)) {
@@ -299,7 +301,9 @@ export function fileParts(
         }
       }
     }
-    const lone = alone ? loneCsvVerdict({ rules, anchor, continues: continuing, empty }) : undefined
+    const lone = alone
+      ? loneCsvVerdict({ rules, anchor, continues: continuing, empty, zero })
+      : undefined
     const views: PartView[] = []
     const answers: Record<PartKey, PartAnswer> = {}
     for (const part of shapes) {
@@ -338,7 +342,8 @@ export function fileParts(
           ? { answer: kept.answer, answer_source: 'kept' }
           : own
       if (answered.answer) answers[part.key] = answered.answer
-      const cannot_tell = lone?.kind === 'cannot_tell' && part.key === anchor
+      // Its balance cannot tell whose the CSV is: no part of it is pre-picked (STMT-03.22).
+      const cannot_tell = lone?.kind === 'cannot_tell'
       views.push({ ...part, ...answered, ranked, ...(cannot_tell ? { cannot_tell } : {}) })
     }
     // A part whose lines all left staging keeps the answer the file holds for it, Pavel's, else the

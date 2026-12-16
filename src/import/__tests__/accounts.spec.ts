@@ -379,17 +379,16 @@ describe('a CSV alone, told by its balance', () => {
     holders: [holderKey('Bea Sample')],
   }
   const current = (account: string, identity?: FileIdentity) =>
-    rule({ type: 'part', part: FAMILY, ...(identity ? { identity } : {}) }, { account_id: id(account) })
+    rule(
+      { type: 'part', part: FAMILY, ...(identity ? { identity } : {}) },
+      { account_id: id(account) },
+    )
   const pocket = (account: string, identity?: FileIdentity) =>
     rule(
       { type: 'part', part: POCKET_FAMILY, ...(identity ? { identity } : {}) },
       { account_id: id(account) },
     )
-  const verdict = (
-    rules: ImportRule[],
-    continues: string[],
-    empty: string[] = [],
-  ): LoneCsv =>
+  const verdict = (rules: ImportRule[], continues: string[], empty: string[] = []): LoneCsv =>
     loneCsvVerdict({
       rules,
       anchor: KEY,
@@ -397,12 +396,7 @@ describe('a CSV alone, told by its balance', () => {
       empty: empty.map(id),
     })
   /** A part of the CSV answered as the review does it, with the CSV's verdict. */
-  const answered = (
-    rules: ImportRule[],
-    key: string,
-    lone: LoneCsv,
-    continues: string[] = [],
-  ) => {
+  const answered = (rules: ImportRule[], key: string, lone: LoneCsv, continues: string[] = []) => {
     const part = { key, product: 'Current', currency: 'EUR', pocket: null }
     const accounts = [account('Main', 'main'), account('Joint', 'joint'), account('Rainy', 'rainy')]
     const ranked = rankAccounts(input({ rules, part, accounts, continues: continues.map(id) }))
@@ -412,7 +406,13 @@ describe('a CSV alone, told by its balance', () => {
   it('STMT-03.22 the opening continuing the one account a Current rule names vouches for the whole CSV', () => {
     const rules = [current('main', mine), pocket('rainy', mine)]
     const lone = verdict(rules, ['main'])
-    expect(lone).toEqual({ kind: 'vouched', identity: mine, others: [] })
+    expect(lone).toEqual({
+      kind: 'vouched',
+      anchor: KEY,
+      account_id: id('main'),
+      identity: mine,
+      others: [],
+    })
     expect(answered(rules, KEY, lone, ['main']).answer).toEqual({ account_id: id('main') })
     // The pocket has no opening of its own: the rule answers it because the Current vouched.
     expect(answered(rules, POCKET, lone)).toEqual({
@@ -455,7 +455,7 @@ describe('a CSV alone, told by its balance', () => {
   it("STMT-03.22 STMT-03.16 a CSV its balance shows is Anna's is never answered by Bea's pocket rule", () => {
     const rules = [current('main', mine), current('joint', hers), pocket('rainy', hers)]
     const lone = verdict(rules, ['main'])
-    expect(lone).toEqual({ kind: 'vouched', identity: mine, others: [hers] })
+    expect(lone).toMatchObject({ kind: 'vouched', identity: mine, others: [hers] })
     expect(answered(rules, POCKET, lone).answer).toBeNull()
     // Her pocket rule alone, with no Current rule of hers: kept for another holder than the one
     // whose Current rule vouched, it does not answer either.
@@ -470,20 +470,43 @@ describe('a CSV alone, told by its balance', () => {
     // Anna's Current rule was kept for a CSV alone (no identity); Bea's from her PDF.
     const rules = [current('main'), current('joint', hers), pocket('rainy', hers)]
     const lone = verdict(rules, ['main'])
-    expect(lone).toEqual({ kind: 'vouched', identity: null, others: [hers] })
+    expect(lone).toMatchObject({ kind: 'vouched', identity: null, others: [hers] })
     expect(answered(rules, POCKET, lone).answer).toBeNull()
-    // A pocket rule kept with no statement answers, while no two statements' rules disagree.
+    // A pocket rule kept with no statement cannot tell whose it is: it never answers.
     const kept = [current('main'), pocket('rainy')]
-    expect(answered(kept, POCKET, verdict(kept, ['main'])).answer).toEqual({
+    expect(answered(kept, POCKET, verdict(kept, ['main'])).answer).toBeNull()
+    // Nor does one kept for a statement while the Current rule naming the account keeps none.
+    const ofHers = [current('main'), pocket('rainy', mine)]
+    expect(answered(ofHers, POCKET, verdict(ofHers, ['main'])).answer).toBeNull()
+  })
+
+  it('STMT-03.22 a pocket rule kept from a CSV alone answers the CSV whose Current is the account it was kept with', () => {
+    const anchored = (account: string, via: string) =>
+      rule({ type: 'part', part: POCKET_FAMILY, via: id(via) }, { account_id: id(account) })
+    const rules = [current('main'), current('joint'), anchored('rainy', 'main')]
+    expect(answered(rules, POCKET, verdict(rules, ['main'])).answer).toEqual({
       account_id: id('rainy'),
     })
+    expect(answered(rules, POCKET, verdict(rules, ['joint'])).answer).toBeNull()
+    // Each Current account's own pocket of one name.
+    const two = [...rules, anchored('joint', 'joint')]
+    expect(answered(two, POCKET, verdict(two, ['joint'])).answer).toEqual({
+      account_id: id('joint'),
+    })
+  })
+
+  it('STMT-03.22 an opening of exactly 0.00 cannot tell, whatever it continues', () => {
+    const rules = [current('main', mine)]
+    expect(
+      loneCsvVerdict({ rules, anchor: KEY, continues: [id('main')], empty: [], zero: true }),
+    ).toEqual({ kind: 'cannot_tell' })
   })
 
   it('STMT-03.22 a CSV with no line carrying a balance is not vouched for', () => {
     const rules = [current('main', mine)]
-    expect(
-      loneCsvVerdict({ rules, anchor: null, continues: [], empty: [] }),
-    ).toEqual({ kind: 'not_vouched' })
+    expect(loneCsvVerdict({ rules, anchor: null, continues: [], empty: [] })).toEqual({
+      kind: 'not_vouched',
+    })
   })
 })
 

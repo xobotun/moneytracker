@@ -129,9 +129,13 @@ const lineByLine = (row: PartRow) => {
 /** Whether the row's picker shows: no answer yet, or "Change" was pressed. */
 const editable = (row: PartRow) => answerOf(row) === null || changing.value.has(row.key)
 
-/** Why a part of a CSV alone has no account pre-picked (STMT-03.22). */
+/** Why no part of a CSV alone has an account pre-picked, said once above its parts (STMT-03.22). */
 const CANNOT_TELL =
-  'The file does not say whose it is, and its opening balance cannot tell which account it is'
+  'This file does not say whose it is, and its opening balance cannot tell which account it is: pick each account yourself.'
+
+/** Whether a section shows a file whose opening balance cannot tell its account. */
+const cannotTell = (section: { rows: PartRow[] }) =>
+  section.rows.some((row) => row.members.some((m) => m.part.cannot_tell))
 
 /**
  * The account the picker holds: Pavel's pick, else the row's answer (Change), else the account a
@@ -179,7 +183,6 @@ function whyOf(row: PartRow): string {
     return source ? (sourceWords(lead.file_id)[source] ?? '') : ''
   }
   const id = pickOf(row).id
-  if (id === null && row.members.some((m) => m.part.cannot_tell)) return CANNOT_TELL
   const given = row.members.find(
     (m) =>
       m.part.answer !== null && 'account_id' in m.part.answer && m.part.answer.account_id === id,
@@ -337,6 +340,13 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
           >{{ i > 0 ? ', ' : '' }}<span :title="fullOf(id)">{{ shortOf(id) }}</span></template
         >
       </h3>
+      <p
+        v-if="cannotTell(section)"
+        class="text-sm text-gray-600 dark:text-gray-400"
+        data-cannot-tell
+      >
+        {{ CANNOT_TELL }}
+      </p>
       <div
         class="hidden gap-3 text-sm text-gray-600 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.2fr)] dark:text-gray-400"
       >

@@ -405,8 +405,10 @@ export interface ImportRuleIdentity {
 /** What a rule matches (§6.2). */
 export type ImportRulePattern =
   // A part of a file (`PartKey`; for Revolut's CSV and account PDF the family's key, `revolut|…`,
-  // `ruleKeyOf`) → an account, or ignore; with `identity`, only for the statement it names.
-  | { type: 'part'; part: string; identity?: ImportRuleIdentity }
+  // `ruleKeyOf`) → an account, or ignore; with `identity`, only for the statement it names; with
+  // `via`, kept from a CSV alone, the Current account of the statement it was answered for (a CSV
+  // alone names no holder: its Current account, which its balance shows, is its statement, MTKR-330).
+  | { type: 'part'; part: string; identity?: ImportRuleIdentity; via?: ShortId }
   | { type: 'text'; text: string; prefix: boolean; kind: string | null; sign: 1 | -1 | null }
   | { type: 'identifier'; identifier: string } // a masked card (`****1234`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
   | { type: 'cash'; currency: string }
