@@ -305,6 +305,52 @@ describe('buildReview: pockets', () => {
     )
   })
 
+  it("MATCH-08.8 MATCH-10.1 such a pair adds to the transfer the user typed, which takes the Current line's time whichever way the money went", () => {
+    // `cents` as the pocket saw the move: a withdrawal leaves the pocket, so its savings line heads the pair.
+    const pairWith = (cents: number, typed: Transaction) => {
+      const current = csv(0, '2026-11-07 16:40:12', -cents, cents < 0 ? 'From Holiday' : 'To Holiday', {
+        kind: 'transfer',
+        type: 'Transfer',
+        completed: '2026-11-07 16:40:12',
+      })
+      const move = saving(0, '2026-11-07', cents, 'A move of Holiday', 30000)
+      const review = build({
+        files: [csvFile(), savingsFile()],
+        lines: [staged(CSV_FILE, current), staged(SAVINGS_FILE, move)],
+        transactions: [typed],
+        answers: ANSWERED,
+      })
+      expect(review.lines.length).toBe(1)
+      return lineOf(review, refOf(SAVINGS_FILE, move))
+    }
+    const mine = (cents: number, at: string, over: Partial<Transaction> = {}) =>
+      expense(-Math.abs(cents), at, {
+        account_id__from: cents < 0 ? HOLIDAY : REVOLUT,
+        account_id__to: cents < 0 ? REVOLUT : HOLIDAY,
+        categories: [
+          { category_id: null, amount__from: eur(Math.abs(cents)), amount__to: eur(Math.abs(cents)) },
+        ],
+        ...over,
+      })
+    for (const cents of [-5000, 5000]) {
+      // Typed to the minute: the row gains the bank's seconds, from the Current line.
+      const minute = mine(cents, '2026-11-07 16:40:00')
+      const added = pairWith(cents, minute)
+      expect(added).toMatchObject({ group: 'adds', proposal: { action: 'add', transaction_id: minute.id } })
+      expect(added.proposal && 'patch' in added.proposal && added.proposal.patch).toMatchObject({
+        transaction_at: momentFromWallSeconds('2026-11-07', '16:40:12', BERLIN),
+      })
+      // Typed with a date only: the row takes the Current line's time, and the bank as its source.
+      const dated = mine(cents, '2026-11-07 12:00:00', { transaction_at_source: 'date' })
+      const onDate = pairWith(cents, dated)
+      expect(onDate.proposal).toMatchObject({ action: 'add', transaction_id: dated.id })
+      expect(onDate.proposal && 'patch' in onDate.proposal && onDate.proposal.patch).toMatchObject({
+        transaction_at: momentFromWallSeconds('2026-11-07', '16:40:12', BERLIN),
+        transaction_at_source: 'bank',
+      })
+    }
+  })
+
   it('MATCH-08.6 a move the export lists as a Deposit line and a Current line too, with its savings statement, is one transfer', () => {
     const at = '2026-11-07 16:40:12'
     const current = csv(0, at, 5000, 'From EUR Holiday', {
