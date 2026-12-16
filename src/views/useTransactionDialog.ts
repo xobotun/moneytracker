@@ -192,6 +192,8 @@ export interface TransactionDialog {
   /** The note about a changed amount of a spread purchase (PILE-08.9); null when there is none to give. */
   spreadNote: ComputedRef<string | null>
   loadError: Ref<string | null>
+  /** The moment the dialog opened: a new draft's "now", and a new correction's (ACCT-07.7). */
+  openedAt: Readonly<Ref<LocalMoment>>
   saving: Ref<boolean>
   /** Why the last Save (or Delete) was refused; cleared by the next one and by a kind switch. */
   saveError: Ref<string | null>
@@ -278,6 +280,8 @@ function inTurn(): <T>(run: () => Promise<T>) => Promise<T> {
  * (§6.1); any other target opens afresh, once the accounts and tags are loaded, so nothing derived
  * arrives after the user started typing. `listAccountId`: the list's one account, offered first;
  * `listTags`: the list's one merchant and one category, offered in a new transaction.
+ * `correcting`: the dialog shows a new balance correction (MTKR-313) over the draft, which waits
+ * for a switch back: meanwhile it asks for no position, offers no journey and needs no rate.
  */
 export function useTransactionDialog(
   target: Readonly<Ref<DialogTarget | null>>,
@@ -286,6 +290,7 @@ export function useTransactionDialog(
     merchant: null,
     category: null,
   }),
+  correcting: Readonly<Ref<boolean>> = ref(false),
 ): TransactionDialog {
   const transactions = useTransactionsStore()
   const accounts = useAccountsStore()
@@ -375,15 +380,21 @@ export function useTransactionDialog(
   }
 
   /**
-   * A new expense or transfer asks for the position at once (on every device); an income only
-   * when its Place field gets the focus (TXN-08.11). Only an expense is filled in (TXN-08.12).
+   * A new expense asks for the position at once (on every device). An income asks only when its
+   * Place field gets the focus (TXN-08.11), a transfer only when its "More fields" open
+   * (TXN-08.13: the dialog asks, `position.request`). Only an expense is filled in.
    */
   function askForPositionIfNotIncome(): void {
     const d = draft.value
-    if (d?.mode === 'new' && d.kind !== 'income' && position.status.value === 'idle') {
+    if (correcting.value) return
+    if (d?.mode === 'new' && d.kind === 'expense' && position.status.value === 'idle') {
       position.request()
     }
   }
+  // Back from a correction to an expense: the position is asked for then.
+  watch(correcting, (now) => {
+    if (!now) askForPositionIfNotIncome()
+  })
 
   /**
    * A fix: a new draft stores it (§6.7; an edit keeps the saved one), and the places around it
@@ -577,7 +588,7 @@ export function useTransactionDialog(
   // stored table shows at once; what the service writes later fills in what is still derived.
   const neededRate = computed(() => {
     const r = resolved.value
-    if (draft.value?.mode !== 'new' || r === null || !r.twoCurrencies) return null
+    if (draft.value?.mode !== 'new' || r === null || !r.twoCurrencies || correcting.value) return null
     return [rateDayOf(r.when.value.day, today.value), r.currency.from, r.currency.to].join('|')
   })
   // Watching the rates too: a new opening asks again even for the same day and pair.
@@ -594,8 +605,9 @@ export function useTransactionDialog(
   const journeyOffer = computed(() => {
     const d = draft.value
     const journey = journeyUnderWay.value
-    // A transfer takes no journey, so Join would fill nothing (Plan's call).
+    // A transfer takes no journey, so Join would fill nothing (Plan's call); nor does a correction.
     if (d === null || d.mode !== 'new' || d.kind === 'transfer' || journey === null) return null
+    if (correcting.value) return null
     if (layout.onJourney || offeredAtOpen.value.has(journey.id)) return null
     return journey
   })
@@ -965,6 +977,7 @@ export function useTransactionDialog(
     stored,
     elsewhere,
     loadError,
+    openedAt,
     saving,
     saveError,
     position,

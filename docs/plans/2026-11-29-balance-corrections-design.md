@@ -62,6 +62,7 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 - **Accounts page:** each account row has a "Correct" button next to Edit, which opens the correction dialog for that account. Archived accounts have it too; the temporary "Show by currency" view does not.
 - **Transactions page, one account's statement:** a "Correct balance" button next to "balance now". On the PC it sits in the statement header; on a phone an outlined "Correct" sits beside the account chip's balance.
 - **Not in the transaction dialog.** The transaction dialog's kinds stay expense, income and transfer. A correction has no categories, sides or currencies to pick, so it gets a small dialog of its own.
+  - *Note, 2026-12-16 (MTKR-313):* reversed. A new correction is the new-transaction dialog's fourth kind, Correction (`?new=correction`): its fields are this dialog's (`CorrectionFields.vue`), the account picked first and pre-filled like a transaction's (the statement's own, archived too), and Save writes a correction, never a transaction. Switching to Correction and back keeps the account, the moment and the note. The Accounts page's "Correct" buttons are gone (Pavel, 2026-12-16: "I expect a fourth switch to be added, and the button on the accounts row to be removed."); the statement's "Correct balance" and the phone's "Correct" open the new dialog on Correction. Editing a correction keeps this small dialog, still not in the address (ACCT-07.16 to ACCT-07.19, TXN-03.20, TXN-03.21).
 - **The dialog** names the account and has these fields:
   - **I have:** the amount, in the account's currency. It must be typed; Save is refused while it is empty. It may be zero or below zero (Pavel, 2026-11-29: "there are cases when I may have an overdraft"): typed with a minus, or turned round by a "±" button beside the field, since a phone's number pad has no minus.
   - **Date and time:** "now" by default, shown faint as derived. Typing either one makes the moment typed.
@@ -114,13 +115,16 @@ The import side (offering the conversion, comparing a statement's closing balanc
 
 ### Entering and editing
 - A correction is entered in a small dialog of its own, not as a fourth kind in the transaction dialog. **May be controversial.**
+  - *Note, 2026-12-16 (MTKR-313):* Pavel chose the fourth kind: "I expect a fourth switch to be added, and the button on the accounts row to be removed." Only an edit keeps the small dialog.
 - The correction dialog opens from a "Correct" button on each account row of the Accounts page, and from a "Correct balance" button beside "balance now" in one account's statement on the Transactions page. **Sensible.**
+  - *Note, 2026-12-16 (MTKR-313):* the account rows' button is gone; the statement's buttons open the new-transaction dialog on Correction.
 - The amount must be typed; the dialog does not save the app's own balance as a correction by itself. **Sensible.**
 - The amount may be zero or below zero, and a "±" button beside it changes its sign, for a phone's number pad that has no minus key. **Sensible.**
 - The moment defaults to now, and the dialog shows the app's balance at that moment and the difference before Save. **Sensible.**
 - A saved correction's account cannot be changed; delete it and add another. **Sensible.**
 - An archived account can be corrected; a deleted one cannot. An account with live corrections cannot be deleted. **Sensible.**
 - The correction dialog is not kept in the page's address, unlike the transaction dialog: the phone's Back does not close it, and a reload does not reopen it. **May be controversial.**
+  - *Note, 2026-12-16 (MTKR-313):* still so for an edit; a new correction, in the transaction dialog, is in the address (`?new=correction`, ACCT-07.19).
 
 ### For the import
 - Turning an income into a correction sets the balance to the income's own amount, unless the caller gives another amount, rather than to the running balance after the income. **May be controversial.**

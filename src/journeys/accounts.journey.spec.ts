@@ -97,39 +97,56 @@ describe('the accounts journeys', { timeout: 20_000 }, () => {
     expect((await held.accounts!.list()).find((a) => a.id === spare.id)?.balance.currency).toBe('USD')
   })
 
-  it('ACCT-07.1 ACCT-07.3 corrects a balance from the Accounts page and from the statement', async () => {
+  it('ACCT-07.1 ACCT-07.16 TXLIST-08.12 corrects a balance from the statement, in the new-transaction dialog; the Accounts page offers no Correct', async () => {
     j = await startJourney()
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     const food = (await held.tags!.create({ kind: 'category', name: 'Food' })).id
     await j.seed.transaction(entry(wallet.id, food, '2026-11-13', '09:00', 15000, true))
     await j.goTo('/accounts')
     j.see(shown(15000))
+    // The row's "Correct" between the balance and Edit is gone (Pavel, 2026-12-16).
+    expect(document.querySelector('button[aria-label="Correct the balance of Wallet"]')).toBeNull()
+    expect(document.querySelector('button[aria-label="Edit Wallet"]')).not.toBeNull()
 
-    // From the Accounts page: the account holds 150.00 and 123.79 is typed.
-    await j.click('Correct the balance of Wallet')
-    j.see('Correct the balance')
+    // From the statement: the new-transaction dialog on Correction, Wallet's 150.00 in the app.
+    await j.goTo(`/transactions?account=${wallet.id}`)
+    await j.click('Correct balance')
+    expect(j.address()).toContain('new=correction')
     j.see(`The app has ${shown(15000)} then`)
     await j.fill('I have', '123.79')
     j.see(`difference −${shown(2621)}`)
-    await j.click('Correct')
-    j.notSee('Correct the balance')
+    await j.click('Save')
+    expect(j.address()).not.toContain('new=')
+    j.see('Balance correction')
     j.see(shown(12379))
 
     // An expense of 10.00 an hour before the correction changes its difference only.
     await j.seed.transaction(entry(wallet.id, food, '2026-11-14', '11:00', 1000))
     await useAccountsStore().load()
-    await j.goTo(`/transactions?account=${wallet.id}`)
-    j.see('Balance correction')
+    await j.goTo(`/transactions?account=${wallet.id}`, { remount: true })
     j.see(`−${shown(1621)}`)
     j.notSee(`−${shown(2621)}`)
+    await j.goTo('/accounts')
     j.see(shown(12379))
+  })
 
-    // From the statement: the same dialog, on the same account.
-    await j.click('Correct balance')
-    const dialog = document.querySelector('[role=dialog]')?.textContent ?? ''
-    expect(dialog).toContain('Correct the balance')
-    expect(dialog).toContain('Wallet')
-    expect(dialog).toContain(`The app has ${shown(12379)} then`)
+  it('ACCT-07.17 TXN-03.21 Add, then Correction: Save writes a correction with the note typed before the switch, and no transaction', async () => {
+    j = await startJourney()
+    const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+    await j.goTo('/transactions')
+    await j.click('New expense')
+    await j.fill('Note', 'counted the wallet')
+    await j.click('Correction')
+    expect(j.address()).toContain('new=correction')
+    j.see('your only account')
+    await j.fill('I have', '42')
+    await j.click('Save')
+    j.see('Balance correction')
+    j.see('counted the wallet')
+    const [saved] = await held.balanceCorrections!.list([wallet.id])
+    expect(saved).toMatchObject({ balance: moneyAmount(42, 0, 'EUR'), note: 'counted the wallet' })
+    const [count] = await held.db!.exec<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')
+    expect(count!.n).toBe(0)
   })
 
   it('ACCT-01.9 shows an error message box when the accounts cannot be loaded', async () => {
@@ -142,21 +159,29 @@ describe('the accounts journeys', { timeout: 20_000 }, () => {
     )
   })
 
-  it('ACCT-07.9 the correction dialog is not in the address: Back does not close it', async () => {
+  it('ACCT-07.19 TXN-02.14 a new correction is in the address and Back closes it; the dialog that edits one is not in the address', async () => {
     j = await startJourney()
-    await j.seed.account({ name: 'Wallet', currency: 'EUR' })
-    await j.goTo('/transactions')
-    await j.goTo('/accounts')
-    await j.click('Correct the balance of Wallet')
-    j.see('Correct the balance')
-    // A reload opens the address again: it holds no dialog.
-    expect(j.address()).toBe('/accounts')
-
-    // Back leaves the page for the one before: opening the dialog added no history entry that
-    // Back would have taken off first (it would have stayed on /accounts).
+    const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
+    await j.seed.correction({
+      account_id: wallet.id,
+      balance: eur(5000),
+      corrected_at: localMoment('2026-11-13T09:00:00.000+01:00', 'Europe/Berlin'),
+    })
+    await j.goTo('/accounts') // reads the accounts seeded after the start
+    await j.goTo(`/transactions?account=${wallet.id}`)
+    await j.click('Correct balance')
+    j.see('I have')
+    // A reload opens the address again: it holds the new correction.
+    expect(j.address()).toBe(`/transactions?account=${wallet.id}&new=correction`)
+    // Back closes the dialog and stays on the statement.
     await j.back()
-    expect(j.address()).toBe('/transactions')
-    j.notSee('Correct the balance')
+    expect(j.address()).toBe(`/transactions?account=${wallet.id}`)
+    j.notSee('I have')
+
+    // A saved correction, opened from its row: its own dialog, with nothing in the address.
+    document.querySelector<HTMLButtonElement>('li[data-correction] [data-row-button]')!.click()
+    await j.waitForText('Edit balance correction')
+    expect(j.address()).toBe(`/transactions?account=${wallet.id}`)
   })
 
   it('ACCT-11.5 a deleted account is gone: no list of deleted accounts, no Restore', async () => {

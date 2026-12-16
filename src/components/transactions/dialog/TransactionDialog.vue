@@ -8,6 +8,7 @@ import PdfCrop from '@/components/import/PdfCrop.vue'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import FormRefusal from '@/components/FormRefusal.vue'
+import CorrectionFields from '@/components/transactions/CorrectionFields.vue'
 import { revealRefusal } from '@/components/refusedSave'
 import { provideUnparsedTexts } from '@/components/unparsedTexts'
 import { provideTypedHere } from './typedHere'
@@ -33,9 +34,11 @@ import {
 } from '@/transactions/draft'
 import type { Side } from '@/money/split'
 import { DELETED_ELSEWHERE } from '@/transactions/changedElsewhere'
+import type { DialogKind, UrlDialogTarget } from '@/transactions/dialogUrl'
 import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
+import AccountPicker from './AccountPicker.vue'
 import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from '@/components/FooterQuestion.vue'
@@ -43,7 +46,8 @@ import { countAsUnsavedWork } from '@/components/useDiscardGuard'
 import JourneyOffer from './JourneyOffer.vue'
 import RefundSwitch from './RefundSwitch.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
-import type { DialogFields, FieldsPosition } from './useDialogFields'
+import { CORRECTION_IDS, PICK_ACCOUNT, useCorrectionEntry } from './useCorrectionEntry'
+import { provideOpenedFields, type DialogFields, type FieldsPosition } from './useDialogFields'
 
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
@@ -66,6 +70,14 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  *
  * Exposes `hasChanges` (false once closing: saved, deleted or discarded; true while a field
  * holds text not committed or not parsing) and `askDiscard()`, for the page's route guard.
+ *
+ * A new transaction's switch has a fourth kind, Correction (MTKR-313, ACCT-07.17; `?new=correction`):
+ * the body is a balance correction's fields (`CorrectionFields`, the account picked first, as a
+ * transaction's is pre-filled, or the statement's own, archived too) and Save writes a correction
+ * through the corrections store, never a transaction (`useCorrectionEntry`). The transaction
+ * draft waits underneath: switching back gives it the account, the moment and the note typed
+ * there, and switching to Correction takes them from it. An edit and an imported line have three
+ * kinds.
  *
  * Edit mode (§5, §9, UX18–19): titled "Edit transfer", the stored date and time under it, the kind
  * switch beside it; every value as saved (nothing derives in an edit draft). Delete, at the
@@ -98,7 +110,8 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * it before it checks the line can be imported), so then closing loses nothing and asks nothing.
  */
 const props = defineProps<{
-  target: DialogTarget | null
+  /** A draft's target, or a new correction (`{ mode: 'new', kind: 'correction' }`). */
+  target: DialogTarget | UrlDialogTarget | null
   listAccountId: ShortId | null
   /** The one merchant and the one category the list is filtered to, offered in a new transaction (TXN-03.16, TXN-03.17). */
   listMerchantId?: ShortId | null
@@ -109,20 +122,51 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   deleted: [id: UUID]
-  kind: [kind: TransactionKind]
+  kind: [kind: DialogKind]
   kept: [ref: string, edit: KeptEdit, also: KeepAlso]
   savedNow: [ref: string, edit: KeptEdit | null, also: KeepAlso]
 }>()
 
+/** A new balance correction is shown (MTKR-313): the draft waits underneath for a switch back. */
+const correcting = computed(
+  () => props.target?.mode === 'new' && props.target.kind === 'correction',
+)
+/**
+ * The draft's target: a correction's is a new draft of the transaction kind last chosen (an
+ * expense when the dialog opened on Correction), so switching to Correction and back keeps it.
+ */
+let lastKind: TransactionKind = 'expense'
+const draftTarget = computed<DialogTarget | null>(() => {
+  const t = props.target
+  if (t === null) {
+    lastKind = 'expense'
+    return null
+  }
+  if (t.mode !== 'new') return t
+  if (t.kind !== 'correction') {
+    lastKind = t.kind
+    return { mode: 'new', kind: t.kind }
+  }
+  return { mode: 'new', kind: lastKind }
+})
 const dialog = useTransactionDialog(
-  toRef(props, 'target'),
+  draftTarget,
   toRef(props, 'listAccountId'),
   computed(() => ({
     merchant: props.listMerchantId ?? null,
     category: props.listCategoryId ?? null,
   })),
+  correcting,
 )
 const { draft, resolved, stored, elsewhere, loadError, saving, saveError, spreadNote } = dialog
+const correction = useCorrectionEntry(dialog, correcting, toRef(props, 'listAccountId'))
+const {
+  form: correctionForm,
+  account: correctionAccount,
+  unparsed: correctionUnparsed,
+  submitted: correctionSubmitted,
+  saving: correctionSaving,
+} = correction
 
 /** What the dialog says of a sync that changed or deleted the open row (TXN-12.8, TXN-12.10). */
 const elsewhereText = computed(() => {
@@ -177,11 +221,35 @@ const PHONE_PADDING = {
   footer: 'max-md:px-4! max-md:pb-3!',
 }
 
-const KINDS: { label: string; value: TransactionKind }[] = [
+const KINDS: { label: string; value: DialogKind }[] = [
   { label: 'Expense', value: 'expense' },
   { label: 'Income', value: 'income' },
   { label: 'Transfer', value: 'transfer' },
+  { label: 'Correction', value: 'correction' },
 ]
+/**
+ * The phone's switch: each kind its label's width and a share of the rest (never cut: a toggle
+ * hides what overflows it), in a smaller type with less padding, so the four kinds of a new
+ * transaction share the ✕'s row at 390 px; narrower, the switch takes a row of its own, whole
+ * (MTKR-313).
+ */
+const PHONE_KINDS_PT = {
+  pcToggleButton: {
+    root: { class: 'flex-auto' },
+    content: { class: 'px-1!' },
+    label: { class: 'text-sm' },
+  },
+}
+/** A new transaction offers all four; an edit and an imported line a transaction's three. */
+const kindOptions = computed(() =>
+  draft.value?.mode === 'new' && importLine.value === null
+    ? KINDS
+    : KINDS.filter((k) => k.value !== 'correction'),
+)
+/** The kind the switch shows: Correction while a correction is shown, else the draft's. */
+const shownKind = computed<DialogKind | null>(() =>
+  correcting.value ? 'correction' : (draft.value?.kind ?? null),
+)
 const TITLE_ID = 'transaction-dialog-title'
 /** ✕: at the top right on the PC, the top left on the phone (UX1). */
 const CLOSE_BUTTON = {
@@ -197,6 +265,7 @@ const title = computed(() => {
   const d = draft.value
   if (d === null) return 'Transaction'
   if (importLine.value !== null) return 'Edit imported line'
+  if (correcting.value) return 'New balance correction'
   return `${d.mode === 'new' ? 'New' : 'Edit'} ${d.kind}`
 })
 const { today } = useToday()
@@ -227,12 +296,14 @@ const importedAt = computed(() => {
   return `${line.accountLabel} · ${when}`
 })
 
-function pickKind(kind: TransactionKind): void {
-  if (draft.value === null || kind === draft.value.kind) return
+function pickKind(kind: DialogKind): void {
+  if (draft.value === null || kind === shownKind.value) return
   // A field may move to another row (the account amount), or go: its typed text is committed
   // first, as for a layout swap.
-  fields.value?.commit()
-  dialog.change((d, ctx) => switchKind(d, kind, ctx))
+  if (correcting.value) correctionFields.value?.commit()
+  else fields.value?.commit()
+  // Correction leaves the draft as it is, for a switch back (`useCorrectionEntry`).
+  if (kind !== 'correction') dialog.change((d, ctx) => switchKind(d, kind, ctx))
   // The reason was about the other kind.
   saveError.value = null
   emit('kind', kind)
@@ -249,6 +320,8 @@ const position = computed<FieldsPosition>(() => ({
 }))
 
 const fields = ref<DialogFields | null>(null)
+/** The correction's fields, while Correction is chosen. */
+const correctionFields = ref<{ commit(): void } | null>(null)
 // A phone turned wide (or a window narrowed) swaps the layouts, and the inputs going away get no
 // blur: the outgoing layout commits its typed text first, while its refs are still there.
 watch(phone, () => fields.value?.commit(), { flush: 'sync' })
@@ -260,6 +333,22 @@ watch(phone, () => fields.value?.commit(), { flush: 'sync' })
 const unparsed = provideUnparsedTexts()
 /** Part amounts typed in this opening, which the split editor shows as typed, across layout swaps. */
 const typedHere = provideTypedHere()
+/** What "+ Merchant" and a transfer's "More fields" opened in this opening, across layout swaps. */
+const openedFields = provideOpenedFields()
+/**
+ * An income's refund switch shows once a merchant is in the form ("+ Merchant" pressed, or one
+ * held), or when the row holds the switch already (stored, or typed before a kind switch):
+ * MTKR-314, TXN-03.24.
+ */
+const refundShown = computed(
+  () =>
+    draft.value?.kind === 'income' &&
+    !correcting.value &&
+    (openedFields.merchant ||
+      openedFields.refund ||
+      resolved.value?.merchant.value != null ||
+      draft.value.refund !== null),
+)
 /** Fields holding typed text not committed yet. */
 const pendingInputs = reactive(new Set<string>())
 
@@ -288,6 +377,14 @@ const block = computed<SaveBlock | null>(() => {
 /** Shown from the first press of Save on, and live: it names what is still missing. */
 const submitted = ref(false)
 const shownBlock = computed(() => (submitted.value ? block.value : null))
+/** The footer's reason line: the correction's while it is shown, else the transaction's. */
+const footerReason = computed(() =>
+  correcting.value
+    ? correctionSubmitted.value
+      ? (correction.block.value?.reason ?? null)
+      : null
+    : (shownBlock.value?.reason ?? null),
+)
 
 // --- closing ----------------------------------------------------------------------------------
 
@@ -295,7 +392,11 @@ const shownBlock = computed(() => (submitted.value ? block.value : null))
 const closing = ref(false)
 const hasChanges = computed(
   () =>
-    !closing.value && (dialog.hasChanges.value || unparsed.byId.size > 0 || pendingInputs.size > 0),
+    !closing.value &&
+    (dialog.hasChanges.value ||
+      unparsed.byId.size > 0 ||
+      pendingInputs.size > 0 ||
+      correction.changed.value),
 )
 // What the new version's Reload, here or in another tab, must not throw away (APP-05.7, APP-05.8).
 countAsUnsavedWork(() => hasChanges.value)
@@ -340,7 +441,13 @@ function keepEditing(): void {
     const back =
       before !== null && before !== document.body && before.isConnected
         ? before
-        : document.getElementById(asked === 'delete' ? DELETE_ID : INPUT_IDS.amount)
+        : document.getElementById(
+            asked === 'delete'
+              ? DELETE_ID
+              : correcting.value
+                ? CORRECTION_IDS.amount
+                : INPUT_IDS.amount,
+          )
     back?.focus()
   })
 }
@@ -424,9 +531,36 @@ function dismissOffer(journey: Tag): void {
 
 // --- saving -----------------------------------------------------------------------------------
 
+/**
+ * Save while Correction is chosen: what is typed is committed, then the first refusal (the
+ * account, the amount, a date or time that does not parse) is focused and said; else the
+ * correction is written and the dialog closes.
+ */
+async function submitCorrection(): Promise<void> {
+  if (closing.value || question.value !== null || correctionSaving.value) return
+  correctionFields.value?.commit()
+  correctionSubmitted.value = true
+  const refused = correction.block.value
+  if (refused !== null) {
+    saveError.value = null
+    await revealRefusal(refused.inputId)
+    return
+  }
+  saveError.value = null
+  try {
+    await correction.save()
+  } catch (e) {
+    saveError.value = `Could not save the correction. ${e instanceof Error ? e.message : String(e)}`
+    return
+  }
+  closing.value = true
+  emit('close')
+}
+
 async function submit(): Promise<void> {
   // Enter, Ctrl/⌘ + Enter and the form's submit keep an imported line: nothing is written.
   if (importLine.value !== null) return sendImport('kept')
+  if (correcting.value) return submitCorrection()
   if (closing.value || question.value !== null || draft.value === null || saving.value) return
   fields.value?.commit()
   submitted.value = true
@@ -670,21 +804,22 @@ watch(
 
 // --- an account made from the list (TXN-03.14) -------------------------------------------------
 
-/** The side whose empty list asked for a new account while the account dialog is open; null when it is shut. */
-const addingAccountFor = ref<Side | null>(null)
+/** The side (or the correction) whose empty list asked for a new account while the account dialog is open; null when it is shut. */
+const addingAccountFor = ref<Side | 'correction' | null>(null)
 const addingAccount = computed({
   get: () => addingAccountFor.value !== null,
   set: (open: boolean) => {
     if (!open) addingAccountFor.value = null
   },
 })
-function startAddingAccount(side: Side): void {
+function startAddingAccount(side: Side | 'correction'): void {
   addingAccountFor.value = side
 }
 /** The account just saved goes in as the pick; the rest of the draft is as it was. */
 function onAccountAdded(account: Account): void {
   const side = addingAccountFor.value
-  if (side !== null) dialog.change((d) => setAccount(d, side, account.id))
+  if (side === 'correction') correction.pickAccount(account.id)
+  else if (side !== null) dialog.change((d) => setAccount(d, side, account.id))
 }
 
 // --- keys -------------------------------------------------------------------------------------
@@ -794,17 +929,39 @@ watch(draft, (next, previous) => {
   unparsed.clear()
   typedHere.clear()
   pendingInputs.clear()
+  openedFields.merchant = false
+  openedFields.more = false
+  openedFields.refund = false
   focusOnShow = true
+})
+// A new transfer asks for the position only once "More fields" are open, by the Button or by
+// themselves (MTKR-314, TXN-08.13); asked once, so a kind switch never asks again.
+watch(
+  () =>
+    openedFields.more &&
+    !correcting.value &&
+    draft.value?.mode === 'new' &&
+    draft.value.kind === 'transfer',
+  (askNow) => {
+    if (askNow && dialog.position.status.value === 'idle') dialog.position.request()
+  },
+  { immediate: true },
+)
+// Once shown it stays for the opening: unticking Refund on a row whose switch matches its
+// category's answer stores null again, and the checkbox must not vanish under the click.
+watch(refundShown, (shown) => {
+  if (shown) openedFields.refund = true
 })
 
 // The amount has the focus on open (the fields come once the draft is there); not after a layout
-// swap, where a focused field on the phone would raise the keyboard uninvited.
+// swap, where a focused field on the phone would raise the keyboard uninvited. A dialog opened on
+// Correction focuses its amount, "I have".
 watch(
-  fields,
-  (shown) => {
-    if (shown === null || !focusOnShow) return
+  [fields, correctionFields],
+  ([shown, correctionShown]) => {
+    if ((shown === null && correctionShown === null) || !focusOnShow) return
     focusOnShow = false
-    document.getElementById(INPUT_IDS.amount)?.focus()
+    document.getElementById(shown !== null ? INPUT_IDS.amount : CORRECTION_IDS.amount)?.focus()
   },
   { flush: 'post' },
 )
@@ -855,13 +1012,13 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         <SelectButton
           v-if="draft"
           :class="{ 'flex-1': phone }"
-          :model-value="draft.kind"
-          :options="KINDS"
+          :model-value="shownKind"
+          :options="kindOptions"
           option-label="label"
           option-value="value"
           :allow-empty="false"
           aria-label="Kind"
-          :pt="phone ? { pcToggleButton: { root: { class: 'flex-1' } } } : undefined"
+          :pt="phone ? PHONE_KINDS_PT : undefined"
           @update:model-value="pickKind"
         />
         <Button v-if="!phone" v-bind="CLOSE_BUTTON" class="ml-auto" @click="requestClose" />
@@ -870,8 +1027,57 @@ defineExpose({ hasChanges, askDiscard: requestClose })
 
     <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
     <form v-else-if="draft && resolved" novalidate @submit.prevent="submit">
+      <!-- Correction: a balance correction's fields, its account picked first (MTKR-313). -->
+      <CorrectionFields
+        v-if="correcting"
+        ref="correctionFields"
+        :form="correctionForm"
+        :account-id="correctionAccount.value"
+        :correction="null"
+        :now="dialog.openedAt.value"
+        :submitted="correctionSubmitted"
+        :unparsed="correctionUnparsed"
+        @change="correction.change"
+        @unparsed="correction.onUnparsed"
+      >
+        <template #account>
+          <div class="flex flex-col gap-1" data-correction-account>
+            <label
+              :id="`${CORRECTION_IDS.account}-label`"
+              :for="CORRECTION_IDS.account"
+              class="text-sm font-medium"
+              >Account</label
+            >
+            <AccountPicker
+              variant="field"
+              :model-value="correctionAccount.value"
+              :input-id="CORRECTION_IDS.account"
+              :labelledby="`${CORRECTION_IDS.account}-label`"
+              :describedby="
+                correctionSubmitted && correctionAccount.value === null
+                  ? `${CORRECTION_IDS.account}-error`
+                  : undefined
+              "
+              :source="correctionAccount.source"
+              :invalid="correctionSubmitted && correctionAccount.value === null"
+              can-add
+              @add="startAddingAccount('correction')"
+              @update:model-value="correction.pickAccount"
+            />
+            <small
+              v-if="correctionSubmitted && correctionAccount.value === null"
+              :id="`${CORRECTION_IDS.account}-error`"
+              class="text-sm text-red-600 dark:text-red-400"
+              >{{ PICK_ACCOUNT }}</small
+            >
+            <small class="text-sm text-gray-500 dark:text-gray-400"
+              >Type what it holds; the app works out the difference.</small
+            >
+          </div>
+        </template>
+      </CorrectionFields>
       <DialogFieldsPhone
-        v-if="phone"
+        v-else-if="phone"
         ref="fields"
         :draft="draft"
         :resolved="resolved"
@@ -904,7 +1110,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       />
       <!-- On the PC it stands in the field column (the 6rem label column and its 1rem gap). -->
       <RefundSwitch
-        v-if="draft.kind === 'income'"
+        v-if="refundShown"
         :class="phone ? '' : 'ml-28'"
         :refund="resolved.refund"
         @toggle="(on) => dialog.change((d) => setRefund(d, on, resolved!.refund.byCategory))"
@@ -1054,11 +1260,11 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         </div>
         <div aria-live="polite">
           <p
-            v-if="shownBlock"
+            v-if="footerReason"
             id="transaction-save-reason"
             class="mb-2 text-center text-sm text-red-600 md:text-right dark:text-red-400"
           >
-            {{ shownBlock.reason }}
+            {{ footerReason }}
           </p>
         </div>
         <Message v-if="saveError" class="mb-2" severity="error" :closable="false">{{
@@ -1144,8 +1350,8 @@ defineExpose({ hasChanges, askDiscard: requestClose })
             label="Save"
             size="large"
             class="w-full"
-            :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
-            :aria-busy="saving"
+            :icon="saving || correctionSaving ? 'pi pi-spinner pi-spin' : undefined"
+            :aria-busy="saving || correctionSaving"
             @click="submit"
           />
           <template v-else>
@@ -1163,8 +1369,8 @@ defineExpose({ hasChanges, askDiscard: requestClose })
               <Button
                 type="button"
                 label="Save"
-                :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
-                :aria-busy="saving"
+                :icon="saving || correctionSaving ? 'pi pi-spinner pi-spin' : undefined"
+                :aria-busy="saving || correctionSaving"
                 @click="submit"
               />
             </div>

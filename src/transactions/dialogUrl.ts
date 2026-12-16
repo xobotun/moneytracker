@@ -1,18 +1,23 @@
 // The transaction dialog's place in the Transactions page's URL (design §4): `?new=expense`
-// (or `income`, `transfer`) for a new transaction, `?edit=<id>` for a saved one.
+// (or `income`, `transfer`, `correction`) for a new entry, `?edit=<id>` for a saved transaction.
 import type { LocationQuery } from 'vue-router'
 import { validate } from 'uuid'
-import { asUuid } from '@/db/uuid'
+import { asUuid, type UUID } from '@/db/uuid'
 import type { TransactionKind } from '@/transactions/rowModel'
-import type { DialogTarget } from '@/views/useTransactionDialog'
 
-/** A dialog the URL can name: a new transaction or a saved one (a line of the import's review never is). */
-export type UrlDialogTarget = Exclude<DialogTarget, { mode: 'import' }>
+/**
+ * The kinds the new-transaction dialog's switch offers: a transaction's, or a balance correction
+ * (MTKR-313, ACCT-07.17), which Save writes as a correction, never as a transaction.
+ */
+export type DialogKind = TransactionKind | 'correction'
+
+/** A dialog the URL can name: a new transaction or correction, or a saved transaction (a line of the import's review never is). */
+export type UrlDialogTarget = { mode: 'new'; kind: DialogKind } | { mode: 'edit'; id: UUID }
 
 /** The query parameters the dialog owns; the list's own parameters are left alone. */
 export const DIALOG_PARAMS = ['new', 'edit'] as const
 
-const KINDS: readonly TransactionKind[] = ['expense', 'income', 'transfer']
+const KINDS: readonly DialogKind[] = ['expense', 'income', 'transfer', 'correction']
 
 function first(value: LocationQuery[string] | undefined): string {
   const one = Array.isArray(value) ? value[0] : value

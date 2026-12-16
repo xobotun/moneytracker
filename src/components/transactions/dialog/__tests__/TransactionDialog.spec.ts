@@ -27,7 +27,10 @@ import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
-import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import {
+  TransactionsRepository,
+  type TransactionCreateInput,
+} from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
 import { newId, type UUID } from '@/db/uuid'
@@ -41,7 +44,8 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { otherZone } from '@/test-utils/zones'
 import { timeInputText } from '@/transactions/entryInput'
-import type { TransactionKind } from '@/transactions/rowModel'
+// The kind the dialog reports: a transaction's, or Correction (MTKR-313).
+import type { DialogKind as TransactionKind, UrlDialogTarget } from '@/transactions/dialogUrl'
 import type { KeptEdit } from '@/import/types'
 import type { KeepAlso } from '@/stores/importReview'
 import type { ImportDialogLine, DialogTarget } from '@/views/useTransactionDialog'
@@ -99,7 +103,7 @@ describe('TransactionDialog on the PC', () => {
   let db: Database
   let pinia: Pinia
   let wrapper: VueWrapper | null = null
-  const target = ref<DialogTarget | null>(null)
+  const target = ref<DialogTarget | UrlDialogTarget | null>(null)
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
   const refusal = ref<string | null>(null)
   const events = {
@@ -197,7 +201,7 @@ describe('TransactionDialog on the PC', () => {
     await db.close()
   })
 
-  async function open(next: DialogTarget) {
+  async function open(next: DialogTarget | UrlDialogTarget) {
     target.value = next
     await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
     await settle()
@@ -1400,7 +1404,9 @@ describe('TransactionDialog on the PC', () => {
   it('a missing To account gets the focus', async () => {
     await openNew('transfer')
     expect(pageText()).toContain('From')
-    await fillExpense()
+    // A transfer's category waits under "More fields" (MTKR-314): the amount is all it needs.
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
 
     button('Save').click()
     await settle()
@@ -1422,6 +1428,10 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-amount')
     await typeInto('transaction-amount', '200')
     await focus('transaction-note')
+    // The empty category waits under "More fields" (MTKR-314), never marked missing.
+    expect(input('transaction-category')).toBeNull()
+    button('More fields: merchant, category and place').click()
+    await settle()
     expect(input('transaction-category').value).toBe('')
 
     button('Save').click()
@@ -2011,7 +2021,7 @@ describe('TransactionDialog on the PC', () => {
     )
   })
 
-  it('TXN-14.3 from the amount, Tab reaches the currency and then the account: no dropdown Button between', async () => {
+  it('TXN-14.16 from the amount, Tab reaches the currency and then the account: no dropdown Button between', async () => {
     await openNew()
     const stops = [
       ...dialogEl().querySelectorAll<HTMLElement>('input, button, [role=combobox], textarea'),
@@ -2050,7 +2060,8 @@ describe('TransactionDialog on the PC', () => {
       'transaction-note',
     ])
 
-    // A transfer: no currency (each amount is its account's), From then To; no journey.
+    // A transfer: no currency (each amount is its account's), From then To; no journey; its
+    // merchant, category and place under "More fields" (MTKR-314), which opens them under To.
     button('Transfer').click()
     await settle()
     expect(events.kind).toEqual(['transfer'])
@@ -2058,16 +2069,103 @@ describe('TransactionDialog on the PC', () => {
       'transaction-amount',
       'transaction-account-from',
       'transaction-account-to',
-      'transaction-category',
       'transaction-date',
       'transaction-time',
       // "No exact time", beside the time, then the zone.
       'transaction-date-only',
       'transaction-date-zone',
-      'transaction-place',
       'transaction-tags',
       'transaction-note',
     ])
+    button('More fields: merchant, category and place').click()
+    await settle()
+    expect(order()).toEqual([
+      'transaction-amount',
+      'transaction-account-from',
+      'transaction-account-to',
+      'transaction-merchant',
+      'transaction-category',
+      'transaction-place',
+      'transaction-date',
+      'transaction-time',
+      'transaction-date-only',
+      'transaction-date-zone',
+      'transaction-tags',
+      'transaction-note',
+    ])
+  })
+
+  describe('a transfer\'s "More fields" (MTKR-314)', () => {
+    const MORE = 'More fields: merchant, category and place'
+    const shownIds = () =>
+      ['transaction-merchant', 'transaction-category', 'transaction-place'].filter(
+        (id) => input(id) !== null,
+      )
+
+    it('TXN-03.23 TXN-03.22 a new transfer keeps Merchant, Category and Place under "More fields" after To; pressed, they show there, and stay', async () => {
+      await openNew('transfer')
+      expect(shownIds()).toEqual([])
+      // No "+ Merchant" on a transfer: "More fields" holds it.
+      expect(() => button('Add a merchant')).toThrow()
+      const more = button(MORE)
+      expect(more.textContent?.trim()).toBe('More fields')
+      const at = (el: Element) => [...dialogEl().querySelectorAll('*')].indexOf(el)
+      expect(at(input('transaction-account-to'))).toBeLessThan(at(more))
+      expect(at(more)).toBeLessThan(at(input('transaction-date')))
+
+      more.click()
+      await settle()
+      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(() => button(MORE)).toThrow()
+      expect(activeId()).toBe('transaction-merchant')
+
+      // A category picked and cleared again: the fields stay where the user is.
+      await pick('transaction-category', 'gro')
+      expect(input('transaction-category').value).toBe('Groceries')
+      await focus('transaction-category')
+      await typeInto('transaction-category', '')
+      await focus('transaction-note')
+      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+
+      // An income and an expense show theirs as before: an income's Merchant behind "+ Merchant".
+      button('Income').click()
+      await settle()
+      expect(shownIds()).toEqual(['transaction-category', 'transaction-place'])
+      expect(button('Add a merchant')).toBeTruthy()
+      expect(() => button(MORE)).toThrow()
+    })
+
+    it('TXN-03.23 a transfer holding a category, or a merchant, shows them at once: switched from an expense, or saved', async () => {
+      await openNew()
+      await pick('transaction-category', 'gro')
+      button('Transfer').click()
+      await settle()
+      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(input('transaction-category').value).toBe('Groceries')
+      expect(() => button(MORE)).toThrow()
+
+      // A saved transfer with a merchant opens with them in view.
+      const rewe = [...useTagsStore().tags].find((t) => t.name === 'Rewe')!.id
+      const saved = await transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: cash,
+        amount__from: eur(5000),
+        amount__to: eur(5000),
+        transaction_at: localMoment('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: null, amount__from: eur(5000), amount__to: eur(5000) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        merchant_id: rewe,
+      })
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: saved.id })
+      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(input('transaction-merchant').value).toBe('Rewe')
+    })
   })
 
   describe('the refund switch', () => {
@@ -2082,13 +2180,17 @@ describe('TransactionDialog on the PC', () => {
       await pick('transaction-category', category)
     }
 
-    it('TXN-03.11 shows on an income only, and follows the category until it is ticked', async () => {
+    it('TXN-03.24 shows on an income once a merchant is in the form, and follows the category until it is ticked', async () => {
       await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
       await useTagsStore().load()
       await openNew()
       expect(refundBox()).toBeNull()
 
       button('Income').click()
+      await settle()
+      // Only once "+ Merchant" put the merchant into the form (MTKR-314).
+      expect(refundBox()).toBeNull()
+      button('Add a merchant').click()
       await settle()
       expect(refundBox()).not.toBeNull()
       await pick('transaction-category', 'sal')
@@ -2104,6 +2206,64 @@ describe('TransactionDialog on the PC', () => {
       expect(refundBox()).toBeNull()
     })
 
+    it('TXN-03.24 an income with a merchant, or with its switch stored, shows the switch when it opens', async () => {
+      const rewe = (await tagsRepo.list('merchant')).find((t) => t.name === 'Rewe')!.id
+      const income = (over: Partial<TransactionCreateInput>) =>
+        transactionsRepo.create({
+          account_id__from: null,
+          account_id__to: revolut,
+          amount__from: eur(3000),
+          amount__to: eur(3000),
+          transaction_at: localMoment('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin'),
+          date_override: null,
+          tags: [],
+          categories: [{ category_id: groceries, amount__from: eur(3000), amount__to: eur(3000) }],
+          location_lat: null,
+          location_lon: null,
+          location_id: null,
+          ...over,
+        })
+      const withMerchant = await income({ merchant_id: rewe })
+      const stored = await income({ is_refund: false })
+      const plain = await income({})
+
+      await open({ mode: 'edit', id: withMerchant.id })
+      expect(refundBox()).not.toBeNull()
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: stored.id })
+      expect(refundBox()).not.toBeNull()
+      expect(refundBox().checked).toBe(false)
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: plain.id })
+      expect(refundBox()).toBeNull()
+    })
+
+    it('TXN-03.24 unticking a stored switch that now matches its category leaves the checkbox shown', async () => {
+      await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+      await useTagsStore().load()
+      await fillIncome('sal')
+      button('Add a merchant').click()
+      await settle()
+      refundBox().click()
+      await settle()
+      await focus('transaction-amount')
+      await press('Enter')
+      const marked = (await rows())[0]!
+      expect(marked.is_refund).toBe(true)
+
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: marked.id })
+      expect(refundBox().checked).toBe(true)
+      refundBox().click()
+      await settle()
+      // The pick equals Salary's answer, so the draft stores null again: the box stays for the opening.
+      expect(refundBox()).not.toBeNull()
+      expect(refundBox().checked).toBe(false)
+    })
+
     it('TXN-03.12 saves nothing for an income left to its category, and a ticked switch against it', async () => {
       await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
       await useTagsStore().load()
@@ -2115,6 +2275,9 @@ describe('TransactionDialog on the PC', () => {
       target.value = null
       await settle()
       await fillIncome('sal')
+      // The switch shows once a merchant is in the form (MTKR-314, TXN-03.24).
+      button('Add a merchant').click()
+      await settle()
       refundBox().click()
       await settle()
       expect(refundBox().checked).toBe(true)
@@ -2932,6 +3095,34 @@ describe('TransactionDialog on the PC', () => {
       await vi.waitFor(async () =>
         expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon]),
       )
+    })
+
+    it('ACCT-07.17 a dialog opened on Correction offers no journey until a transaction kind is chosen', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      target.value = { mode: 'new', kind: 'correction' }
+      await vi.waitFor(() => expect(input('correction-amount')).not.toBeNull())
+      await settle()
+      expect(offer()).toBeNull()
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toBeNull()
+
+      button('Expense').click()
+      await settle()
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+    })
+
+    it('ACCT-07.17 a dialog opened on Correction asks for no day rate until a transaction kind is chosen', async () => {
+      await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
+      useLayoutStore().onJourney = true
+      rateService.ensure.mockClear()
+      target.value = { mode: 'new', kind: 'correction' }
+      await vi.waitFor(() => expect(input('correction-amount')).not.toBeNull())
+      await settle()
+      expect(rateService.ensure).not.toHaveBeenCalled()
+
+      button('Expense').click()
+      await settle()
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(rateService.ensure).toHaveBeenCalled()
     })
 
     it('Join fills in the journey; a price already typed keeps the currency it was typed in', async () => {

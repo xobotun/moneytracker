@@ -32,12 +32,14 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
-import type { TransactionKind } from '@/transactions/rowModel'
+// The kind the dialog reports: a transaction's, or Correction (MTKR-313).
+import type { DialogKind as TransactionKind, UrlDialogTarget } from '@/transactions/dialogUrl'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import { ACCOUNTS, mountWith, seedStores } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
+import { chipId } from '../EntryChips.vue'
 
 // The phone layout (2a, UX1–6) over real stores and repositories, as the PC spec has them.
 let transactionsRepo: TransactionsRepository
@@ -114,7 +116,7 @@ describe('TransactionDialog on the phone', () => {
   let db: Database
   let pinia: Pinia
   let wrapper: VueWrapper | null = null
-  const target = ref<DialogTarget | null>(null)
+  const target = ref<DialogTarget | UrlDialogTarget | null>(null)
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
   const events = { close: 0 }
   let revolut: ShortId
@@ -187,7 +189,7 @@ describe('TransactionDialog on the phone', () => {
     await db.close()
   })
 
-  async function open(next: DialogTarget) {
+  async function open(next: DialogTarget | UrlDialogTarget) {
     target.value = next
     await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
     await settle()
@@ -395,13 +397,14 @@ describe('TransactionDialog on the phone', () => {
     expect(title.textContent?.trim()).toBe('New expense')
     expect(title.classList).toContain('sr-only')
     expect(dialogEl().getAttribute('aria-labelledby')).toBe(title.id)
-    // ✕ at the top left, then the switch.
+    // ✕ at the top left, then the switch (a new one's fourth kind: a balance correction, MTKR-313).
     const header = dialogEl().querySelector('.p-dialog-header')!
     expect([...header.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
       'Close',
       'Expense',
       'Income',
       'Transfer',
+      'Correction',
     ])
   })
 
@@ -501,6 +504,40 @@ describe('TransactionDialog on the phone', () => {
     )
     expect(chips).not.toContain('Journey')
     expect(chips).toContain('Tags')
+  })
+
+  it('TXN-03.23 TXN-14.15 on the phone a transfer\'s Merchant, Category and Place wait under "More fields" under To, and its chips have no Place', async () => {
+    await openNew('transfer')
+    const chips = () =>
+      [...dialogEl().querySelectorAll('[data-chips] button')].map((b) => b.textContent?.trim())
+    expect(input('transaction-merchant')).toBeNull()
+    expect(input('transaction-category')).toBeNull()
+    expect(input('transaction-place')).toBeNull()
+    expect(() => button('Add a merchant')).toThrow()
+    expect(document.getElementById(chipId('place'))).toBeNull()
+    expect(chips()).toEqual(expect.arrayContaining(['Tags', 'Note']))
+
+    button('More fields: merchant, category and place').click()
+    await settle()
+    expect(() => button('More fields: merchant, category and place')).toThrow()
+    const at = (id: string) => [...dialogEl().querySelectorAll('*')].indexOf(input(id))
+    // Under To, together, before the chip row; no focus goes in (a phone's list and keyboard stay shut).
+    expect(at('transaction-account-to')).toBeLessThan(at('transaction-merchant'))
+    expect(at('transaction-merchant')).toBeLessThan(at('transaction-category'))
+    expect(at('transaction-category')).toBeLessThan(at('transaction-place'))
+    expect(at('transaction-place')).toBeLessThan(
+      [...dialogEl().querySelectorAll('*')].indexOf(dialogEl().querySelector('[data-chips]')!),
+    )
+    expect(document.activeElement?.id).not.toBe('transaction-merchant')
+    expect(input('transaction-merchant').getAttribute('aria-expanded')).not.toBe('true')
+    expect(document.querySelectorAll('.p-autocomplete-overlay')).toHaveLength(0)
+    expect(document.getElementById(chipId('place'))).toBeNull()
+
+    // An expense keeps its Category and Merchant in view, and its Place chip.
+    button('Expense').click()
+    await settle()
+    expect(input('transaction-category')).not.toBeNull()
+    expect(document.getElementById(chipId('place'))).not.toBeNull()
   })
 
   it('TXN-11.9 a refused save opens and focuses the second amount', async () => {

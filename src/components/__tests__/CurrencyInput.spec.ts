@@ -43,7 +43,7 @@ describe('CurrencyInput', () => {
     expect(button.getAttribute('aria-label')).toBe('Show currencies')
   })
 
-  it('TXN-14.3 with browse-on-focus the focus lists the codes, none highlighted, and the dropdown Button leaves the tab order', async () => {
+  it('TXN-14.16 with browse-on-focus the focus lists the codes, none highlighted, and the dropdown Button leaves the tab order', async () => {
     wrapper = mount(CurrencyInput, {
       attachTo: document.body,
       props: { modelValue: 'EUR', inputId: 'c', ariaLabel: 'Currency', browseOnFocus: true },

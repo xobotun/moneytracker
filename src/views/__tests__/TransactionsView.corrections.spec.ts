@@ -169,7 +169,7 @@ describe('TransactionsView: balance corrections', () => {
     await settle()
   }
 
-  it('ACCT-07.3 ACCT-07.5 ACCT-07.8 corrects Cash from the statement: 150 € in the app, 123.79 € found', async () => {
+  it('ACCT-07.16 ACCT-07.5 ACCT-07.8 corrects Cash from the statement: 150 € in the app, 123.79 € found', async () => {
     await add(yesterday, '09:00', 15000, true)
     await mountView(`?account=${cash}`)
 
@@ -182,10 +182,15 @@ describe('TransactionsView: balance corrections', () => {
     ).not.toBeNull()
     correct.click()
     await settle()
-    expect(dialog()?.textContent).toContain('Correct the balance')
+    // The new-transaction dialog, Correction chosen, on the statement's account (MTKR-313).
+    expect(router.currentRoute.value.query.new).toBe('correction')
+    expect(button('Correction').getAttribute('aria-pressed')).toBe('true')
+    expect(input('correction-account').closest('[data-correction-account]')?.textContent).toContain(
+      'Cash',
+    )
     // What the app has now, before anything is typed; Save is refused until an amount is.
     expect(document.querySelector('[data-before]')?.textContent).toContain(formatMoney(eur(15000)))
-    button('Correct').click()
+    button('Save').click()
     await settle()
     expect(dialog()?.textContent).toContain('Type how much the account holds.')
 
@@ -195,7 +200,7 @@ describe('TransactionsView: balance corrections', () => {
     expect(document.querySelector('[data-before] [data-difference]')?.textContent).toContain(
       formatMoney(eur(2621)),
     )
-    button('Correct').click()
+    button('Save').click()
     await settle()
     await settle()
 
@@ -228,7 +233,7 @@ describe('TransactionsView: balance corrections', () => {
 
     await open()
     await typeInto('correction-amount', '-250')
-    button('Correct').click()
+    button('Save').click()
     await settle()
     await settle()
     expect(dialog()).toBeNull()
@@ -246,7 +251,7 @@ describe('TransactionsView: balance corrections', () => {
     button('Change the sign').click()
     await settle()
     expect(input('correction-amount').value).toBe('-80')
-    button('Correct').click()
+    button('Save').click()
     await settle()
     await settle()
     expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(moneyAmount(-80, 0, 'EUR'))
@@ -345,7 +350,7 @@ describe('TransactionsView: balance corrections', () => {
       await typeInto('correction-amount', '123.79')
       input('correction-amount').dispatchEvent(new Event('blur'))
       await settle()
-      button('Correct').click()
+      button('Save').click()
       await settle()
       await settle()
       expect(dialog()).toBeNull()
@@ -441,6 +446,178 @@ describe('TransactionsView: balance corrections', () => {
     })
   })
 
+  describe('a new correction in the new-transaction dialog (MTKR-313)', () => {
+    /** The kinds the open dialog's switch offers, in order. */
+    const kinds = () =>
+      [...document.querySelectorAll('[role=dialog] .p-dialog-header .p-togglebutton')].map((b) =>
+        b.textContent?.trim(),
+      )
+    /** The correction's account field, with its source when derived. */
+    const accountField = () => document.querySelector<HTMLElement>('[data-correction-account]')!
+    const addNew = async () => {
+      button('New expense').click()
+      await settle()
+    }
+    const pickKind = async (label: string) => {
+      button(label).click()
+      await settle()
+      await settle()
+    }
+    const card = () =>
+      accountsRepo.create({
+        name: 'Card',
+        balance: eur(0),
+        tags: [],
+        colour: '#663399',
+        icon: primeIcon('credit-card'),
+        grouping_id: null,
+      })
+    const transactionCount = async () =>
+      (
+        await db.exec<{ n: number }>(
+          'SELECT COUNT(*) AS n FROM transactions WHERE deleted_at_utc IS NULL',
+        )
+      )[0]!.n
+
+    it('ACCT-07.17 TXN-03.20 Add offers Correction as the fourth kind; Save writes a correction, never a transaction; an edit offers three kinds', async () => {
+      await add(yesterday, '09:00', 15000, true)
+      await mountView()
+      await addNew()
+      expect(kinds()).toEqual(['Expense', 'Income', 'Transfer', 'Correction'])
+
+      await pickKind('Correction')
+      expect(router.currentRoute.value.query.new).toBe('correction')
+      expect(button('Correction').getAttribute('aria-pressed')).toBe('true')
+      // Cash, the only account, filled in as a new transaction's would be: faint, its source named.
+      expect(accountField().textContent).toContain('Cash')
+      expect(accountField().textContent).toContain('your only account')
+      expect(document.querySelector('[data-before]')?.textContent).toContain(formatMoney(eur(15000)))
+      await typeInto('correction-amount', '80')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await settle()
+      button('Save').click()
+      await settle()
+      await settle()
+
+      expect(dialog()).toBeNull()
+      expect(router.currentRoute.value.query.new).toBeUndefined()
+      expect((await correctionsRepo.list([cash])).map((c) => c.balance)).toEqual([
+        moneyAmount(80, 0, 'EUR'),
+      ])
+      expect(await transactionCount()).toBe(1) // the income only
+      expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(moneyAmount(80, 0, 'EUR'))
+
+      // An edit of a transaction has a transaction's three kinds.
+      const [income] = await db.exec<{ id: string }>('SELECT id FROM transactions')
+      wrapper?.unmount()
+      wrapper = null
+      await mountView(`?edit=${income!.id}`)
+      await vi.waitFor(() => expect(kinds()).toEqual(['Expense', 'Income', 'Transfer']))
+    })
+
+    it("ACCT-07.18 the statement's archived account is the correction's, faint; with no account picked, Save is refused", async () => {
+      await add(yesterday, '09:00', 15000, true)
+      await card()
+      await accountsRepo.archive(cash)
+      await mountView(`?account=${cash}`)
+      document
+        .querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!
+        .click()
+      await settle()
+      await settle()
+      expect(accountField().textContent).toContain('Cash (archived)')
+      expect(accountField().textContent).toContain('from the statement')
+      expect(document.querySelector('[data-before]')?.textContent).toContain(formatMoney(eur(15000)))
+
+      // All accounts, two to pick from and none used yet on this device: no account is filled in.
+      wrapper?.unmount()
+      wrapper = null
+      await accountsRepo.unarchive(cash)
+      await mountView()
+      await addNew()
+      await pickKind('Correction')
+      await typeInto('correction-amount', '80')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await settle()
+      button('Save').click()
+      await settle()
+      expect(document.getElementById('correction-account-error')?.textContent).toBe(
+        'Pick the account to correct.',
+      )
+      expect(document.getElementById('transaction-save-reason')?.textContent?.trim()).toBe(
+        'Pick the account to correct.',
+      )
+      expect(dialog()).not.toBeNull()
+      expect(await correctionsRepo.list([cash])).toEqual([])
+    })
+
+    it('TXN-03.21 switching between an expense and Correction keeps the account, the time typed and the note; the amount and "I have" each wait for their own kind', async () => {
+      await card()
+      await mountView()
+      await addNew()
+      await choose('transaction-account', 'Card')
+      await typeInto('transaction-amount', '12.50')
+      input('transaction-amount').dispatchEvent(new Event('blur'))
+      await typeInto('transaction-time', timeInputText('13:30'))
+      input('transaction-time').dispatchEvent(new Event('blur'))
+      await typeInto('transaction-note', 'wallet count')
+      await settle()
+
+      await pickKind('Correction')
+      expect(accountField().textContent).toContain('Card')
+      expect(accountField().textContent).not.toContain('last used')
+      expect(input('correction-time').value).toBe(timeInputText('13:30'))
+      expect(input('correction-note').value).toBe('wallet count')
+      expect(input('correction-amount').value).toBe('')
+      await typeInto('correction-amount', '80')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await choose('correction-account', 'Cash')
+
+      await pickKind('Expense')
+      expect(input('transaction-amount').value).toContain('12')
+      expect(input('transaction-time').value).toBe(timeInputText('13:30'))
+      expect(input('transaction-note').value).toBe('wallet count')
+      expect(
+        document.getElementById('transaction-account')?.closest('.p-select')?.textContent,
+      ).toContain('Cash')
+
+      await pickKind('Correction')
+      expect(input('correction-amount').value).toBe('80')
+      expect(accountField().textContent).toContain('Cash')
+    })
+
+    it('TXN-03.21 "I have" typed for a EUR account and kept through an expense on a USD account is saved in USD, the account it lands on', async () => {
+      const dollar = await accountsRepo.create({
+        name: 'Dollar',
+        balance: moneyAmount(0, 2, 'USD'),
+        tags: [],
+        colour: '#226644',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+      await mountView()
+      await addNew()
+      await pickKind('Correction')
+      await choose('correction-account', 'Cash')
+      await typeInto('correction-amount', '80')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await settle()
+
+      await pickKind('Expense')
+      await choose('transaction-account', 'Dollar')
+      await pickKind('Correction')
+      expect(accountField().textContent).toContain('Dollar')
+      button('Save').click()
+      await settle()
+      await settle()
+
+      expect(dialog()).toBeNull()
+      expect((await correctionsRepo.list([dollar.id])).map((c) => c.balance)).toEqual([
+        moneyAmount(80, 0, 'USD'),
+      ])
+    })
+  })
+
   describe('with real transitions (a Dialog listens for Escape once it has entered)', () => {
     const stubs = config.global.stubs
     beforeEach(() => {
@@ -461,21 +638,22 @@ describe('TransactionsView: balance corrections', () => {
       pick.click()
       await settle()
       expect(pick.getAttribute('aria-expanded')).toBe('true')
-      // As a browser sends it: the popover's own handler first, then every listener on the document.
-      const key = { code: 'Escape', key: 'Escape' }
-      document.querySelector('.p-popover-content')!.dispatchEvent(new KeyboardEvent('keydown', key))
-      for (let i = 0; i < 5; i++) await Promise.resolve()
-      document.dispatchEvent(new KeyboardEvent('keydown', key))
+      // As a browser sends it: one event, from a key on the day shown inside the calendar (drawn
+      // outside the dialog), heard on its way by the popover and by every listener on the document.
+      const key = { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }
+      document
+        .querySelector<HTMLElement>('.p-popover [aria-selected=true]')!
+        .dispatchEvent(new KeyboardEvent('keydown', key))
       await settle()
       expect(pick.getAttribute('aria-expanded')).toBe('false')
-      // With real transitions a closed Dialog stays in the page, leaving (jsdom ends no transition).
-      const leaving = () => dialog()?.classList.contains('p-dialog-leave-active') ?? true
-      expect(dialog()?.textContent).toContain('Correct the balance')
-      expect(leaving()).toBe(false)
+      // The new-transaction dialog, Correction chosen, is still open (MTKR-313): in the address.
+      expect(router.currentRoute.value.query.new).toBe('correction')
+      expect(dialog()?.textContent).toContain('I have')
       // With the calendar closed, Escape closes the dialog (nothing was typed).
-      document.dispatchEvent(new KeyboardEvent('keydown', key))
+      document.body.dispatchEvent(new KeyboardEvent('keydown', key))
       await settle()
-      expect(leaving()).toBe(true)
+      await settle()
+      expect(router.currentRoute.value.query.new).toBeUndefined()
     })
   })
 
@@ -503,15 +681,14 @@ describe('TransactionsView: balance corrections', () => {
       field.focus()
       await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('true'))
       expect(document.activeElement).toBe(field)
-      // As a browser sends it: the input's own handler first, then every listener on the document.
-      const key = { code: 'Escape', key: 'Escape', bubbles: true }
+      // As a browser sends it: one event, heard by the input's own handler and on its way by
+      // every listener on the document.
+      const key = { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }
       field.dispatchEvent(new KeyboardEvent('keydown', key))
-      for (let i = 0; i < 5; i++) await Promise.resolve()
-      document.dispatchEvent(new KeyboardEvent('keydown', key))
       await settle()
-      // With real transitions a closed Dialog stays in the page, leaving (jsdom ends no transition).
-      const leaving = () => dialog()?.classList.contains('p-dialog-leave-active') ?? true
-      expect(leaving()).toBe(false)
+      // The new-transaction dialog, Correction chosen, stays open (MTKR-313): in the address.
+      expect(router.currentRoute.value.query.new).toBe('correction')
+      expect(dialog()?.textContent).toContain('I have')
       await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('false'))
     })
   })
@@ -587,7 +764,7 @@ describe('TransactionsView: balance corrections', () => {
     await typeInto('correction-amount', '120')
     input('correction-amount').dispatchEvent(new Event('blur'))
     await settle()
-    button('Correct').click()
+    button('Save').click()
     await settle()
     await settle()
 

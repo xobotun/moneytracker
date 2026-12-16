@@ -38,9 +38,12 @@ Where: the Accounts page (phone and PC)
 - **ACCT-01.10** (screen) An account row's Edit button shows its label "Edit" beside its icon from `md` (768 px) up, and the icon alone below.
   Example: at 700 px wide the button is the icon alone; at 768 px and at 1280 px it is the icon and "Edit"; at 390 px the icon alone.
   Source: transactions-list-design §14 "Refresh (round 2)", "Other rulings" (One phone width, Pavel: every `sm:` in the app became `md:`); CLAUDE.md "UI rules"; TASKS Done "Navigation & layout" (no `sm:` classes). Overrides TASKS Done "Accounts UI" (label "from `sm` up"), written before Pavel's ruling.
-- **ACCT-01.11** (screen) Below `md` (768 px), an account row's Correct and Edit buttons are at least 44 px high (`min-h-11`, like the Transactions list's phone rows), so a finger hits them; from `md` up they keep the button's normal height.
+- **ACCT-01.11** (screen) [retired 2026-12-16: replaced by ACCT-01.12; MTKR-313 took "Correct" off the account rows] Below `md` (768 px), an account row's Correct and Edit buttons are at least 44 px high (`min-h-11`, like the Transactions list's phone rows), so a finger hits them; from `md` up they keep the button's normal height.
   Example: at 390 px Wallet's Correct and Edit buttons are each 44 px high or more; at 1280 px they are the normal height.
   Source: MTKR-111 (the phone buttons were 34 px high).
+- **ACCT-01.12** (screen) Below `md` (768 px), an account row's Edit button is at least 44 px high (`min-h-11`, like the Transactions list's phone rows), so a finger hits it; from `md` up it keeps the button's normal height. The row has no "Correct" button (ACCT-07.16).
+  Example: at 390 px Wallet's Edit button is 44 px high or more, at the row's right edge; at 1280 px it is the normal height; no row offers "Correct".
+  Source: MTKR-111 (the phone buttons were 34 px high); MTKR-313 (Pavel, 2026-12-16: "the button we've put on the acount row in the accounts page, between the balance and "edit" button – I want it gone.").
 
 ## ACCT-02 See today's balance, or peek at where it is heading
 The user wants the balances to show what an account holds today, not count rows dated later, and sometimes to peek at the balance with those rows counted.
@@ -189,7 +192,7 @@ Where: the account dialog; the Accounts page's archived section (phone and PC)
 
 ## ACCT-07 Correct a balance to what the wallet holds
 The user counts the cash in his wallet, or reads the bank's figure, and types what is there instead of working out the difference ("I want to type in how much I have", Pavel, 2026-11-29).
-Where: the correction dialog, opened from the Accounts page or from one account's statement on the Transactions page (phone and PC)
+Where: the new-transaction dialog with Correction chosen, opened from Add or from one account's statement on the Transactions page; the correction's own dialog for an edit (ACCT-08) (phone and PC)
 
 - **ACCT-07.1** (calc) The difference a correction makes is the typed amount minus the account's balance just before it. Rows added, changed or deleted before it change only its difference; the balance after it stays the typed amount.
   Example: the account holds 150.00 € just before; the user types 123.79 €; the difference is −26.21 € and the balance after is 123.79 €. An expense of 10.00 € added an hour before makes the difference −16.21 €, and the balance after stays 123.79 €.
@@ -197,10 +200,10 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.2** (data) A correction stores the amount typed, never the difference. It belongs to one account and holds a moment with its zone, the amount in the account's currency, and an optional note; it has no merchant, place, journey or tags, and it is not a transaction. (Its optional category: ACCT-07.14.)
   Example: the user saves 123.79 € with the note "counted the wallet": the stored correction holds 123.79 €, the moment, the zone and the note; the −26.21 € difference is never stored.
   Source: balance-corrections-design §1, §2, "Calls made" (What a correction is; "may be controversial", Pavel having spoken of "a new type of transaction"); Pavel accepted the built branch: "looked at the new branch, it looks great! Please commit it." (import-decisions R2.18). "No category" left this list with MTKR-291 call 3 B (ACCT-07.14).
-- **ACCT-07.3** (screen) The correction dialog opens from "Correct", next to Edit on each account row of the Accounts page (archived accounts included, the "Show by currency" view excepted), and from one account's statement on the Transactions page: "Correct balance" beside "balance now" in the PC statement header, an outlined "Correct" beside the account chip's balance on a phone. Every button that opens it carries the check-circle icon (a check in a circle, the correction's icon everywhere). On a phone the row's Correct and Edit buttons sit close together at the right edge, so the balance stays beside the name.
+- **ACCT-07.3** (screen) [retired 2026-12-16: replaced by ACCT-07.16; MTKR-313 moved a new correction into the new-transaction dialog and took "Correct" off the account rows] The correction dialog opens from "Correct", next to Edit on each account row of the Accounts page (archived accounts included, the "Show by currency" view excepted), and from one account's statement on the Transactions page: "Correct balance" beside "balance now" in the PC statement header, an outlined "Correct" beside the account chip's balance on a phone. Every button that opens it carries the check-circle icon (a check in a circle, the correction's icon everywhere). On a phone the row's Correct and Edit buttons sit close together at the right edge, so the balance stays beside the name.
   Example: on the PC, with only Wallet picked in the Transactions filter, the statement header shows "Correct balance" with the check-circle icon beside "balance now"; at 390 px the outlined "Correct" sits beside Wallet's chip balance. On the Accounts page, the archived "Old card" has "Correct" too.
   Source: balance-corrections-design §4, §5, "Calls made" (Entering and editing); TASKS Done "Balance corrections" (Entering); Pavel, 2026-12-10 (answers.md, look-e2e-baselines): the icon and the phone row.
-- **ACCT-07.4** (screen) A correction is not entered in the transaction dialog: its kinds stay expense, income and transfer.
+- **ACCT-07.4** (screen) [retired 2026-12-16: replaced by ACCT-07.17; MTKR-313 made Correction the dialog's fourth kind] A correction is not entered in the transaction dialog: its kinds stay expense, income and transfer.
   Example: the transaction dialog offers Expense, Income and Transfer, and no "Correction".
   Source: balance-corrections-design §5, "Calls made" (Entering and editing; "may be controversial"); Pavel accepted the built branch (import-decisions R2.18).
 - **ACCT-07.5** (screen) The dialog names the account. "I have", in the account's currency, must be typed: Save is refused while it is empty, and the dialog never saves the app's own balance as a correction by itself.
@@ -215,7 +218,7 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.8** (screen) Before Save, under the amount, the dialog shows the app's balance at that moment, faint ("The app has <amount> then"), followed by the difference once an amount is typed; both follow the date and time.
   Example: at now the dialog reads "The app has 150.00 € then"; typing 123.79 adds the difference −26.21 €. Changing the date to yesterday, when the app had 162.00 €, shows "The app has 162.00 € then" and −38.21 €.
   Source: balance-corrections-design §3 (the balance just before a moment), §5, "Calls made" (Entering and editing).
-- **ACCT-07.9** (screen) The correction dialog is not kept in the page's address: the phone's Back does not close it, and a reload does not reopen it.
+- **ACCT-07.9** (screen) [retired 2026-12-16: replaced by ACCT-07.19; MTKR-313 made a new correction a kind of the transaction dialog, which has an address] The correction dialog is not kept in the page's address: the phone's Back does not close it, and a reload does not reopen it.
   Example: with the correction dialog open on a phone, Back does not close the dialog; after a reload the page shows no dialog.
   Source: balance-corrections-design "Calls made" (Entering and editing; "may be controversial").
 - **ACCT-07.10** (data) An archived account can be corrected; a deleted one cannot.
@@ -226,13 +229,25 @@ Where: the correction dialog, opened from the Accounts page or from one account'
   Source: balance-corrections-design §7; REQUIREMENTS "Transactions" (balance correction); TASKS Done "Balance corrections" (Not spending, income or savings). See also TXLIST-13.5.
 - **ACCT-07.13** (screen) The correction dialog asks "Discard your changes?" when closed (Escape, the close button or Cancel) after something was typed, like the other dialogs.
   Example: The user types 123.79 in "I have" and presses Escape: the dialog asks "Discard your changes?" before closing.
-  Source: budgets-ux-fixes §1.6 and budgets-ux-fixes-plan Task F1 (the tag, account, account-group and transaction dialogs); balance-corrections-design §5 (silent). app (2026-12-10): `src/components/transactions/CorrectionDialog.vue:92-96,336-343`.
+  Source: budgets-ux-fixes §1.6 and budgets-ux-fixes-plan Task F1 (the tag, account, account-group and transaction dialogs); balance-corrections-design §5 (silent). app (2026-12-10): `src/components/transactions/CorrectionDialog.vue:92-96,336-343`; since MTKR-313 (2026-12-16) the edit's own dialog asks in `CorrectionDialog.vue:59,157`, and a new correction in the transaction dialog asks as that dialog does (TXN-02.4).
 - **ACCT-07.14** (data) A correction may carry one category, as a label only: it syncs with the correction, and nothing counts it (budgets, their counts, the aggregation and the day header's spent and earned never see a correction, ACCT-07.11). The category must be live when it is set; one deleted since stays on the correction, hidden (TAGS-07.2).
   Example: Wallet is corrected to 123.79 € with the category Cash differences: the stored correction holds that category, and the day's spent and every budget stay as they were.
   Source: MTKR-291 call 3 B (Pavel, 2026-12-15: "Right now with no meaningful category. Make a ticket for `v1.1` to add categories logic for them. Change the migration in-place."); category-optional-design §6.
 - **ACCT-07.15** (screen) The correction dialog has an optional Category field: one category, never split, picked from the live, unarchived categories (income ones included), or an archived one when its exact name is typed (TAGS-08.2); a category it already holds shows "(deleted)" or "(archived)" when it is. Picking one counts as typing for "Discard your changes?" (ACCT-07.13).
   Example: the user opens Correct on Wallet, types 123.79 and picks Cash differences: Save stores both. Pressing Escape instead asks "Discard your changes?".
   Source: MTKR-291 call 3 B (the calls page: "a field in the correction form"); category-optional-design §6.
+- **ACCT-07.16** (screen) A new correction is entered in the new-transaction dialog with Correction chosen (ACCT-07.17): picked in the kind switch after Add, N or the phone's round button, or opened on Correction by one account's statement on the Transactions page, "Correct balance" beside "balance now" in the PC statement header and an outlined "Correct" beside the account chip's balance on a phone, each with the check-circle icon and with the statement's account set (ACCT-07.18). The Accounts page's rows have no "Correct" button, archived ones included.
+  Example: on the PC, with only Wallet picked in the Transactions filter, "Correct balance" opens the dialog on Correction with Wallet as the account; on the Accounts page Wallet's row offers only Edit.
+  Source: MTKR-313 (Pavel, 2026-12-16: "I expect a fourth switch to be added, and the button on the accounts row to be removed."; and: "the button we've put on the acount row in the accounts page, between the balance and "edit" button – I want it gone."); the coordinator's call, 2026-12-16 (the statement's two buttons stay, opening the dialog on Correction).
+- **ACCT-07.17** (screen) A new transaction's kind switch has a fourth choice, Correction, after Expense, Income and Transfer. Chosen, the dialog shows a correction's fields (the account, "I have" with "±", the app's balance then and the difference, When with its zone, the optional Category and the Note), and Save writes a balance correction, never a transaction. An edit of a transaction, and an imported line, offer only the three transaction kinds; a saved correction is edited in its own dialog (ACCT-08).
+  Example: the user presses Add, picks Correction, types 123.79 with Wallet as the account and presses Save: a correction of Wallet to 123.79 € is stored, and no transaction is. Opening a saved expense shows Expense, Income and Transfer only.
+  Source: MTKR-313 (Pavel, 2026-12-16: "I expect a fourth switch to be added"); the coordinator's call, 2026-12-16 (editing a correction keeps its own dialog). Overrides balance-corrections-design §5 ("Not in the transaction dialog").
+- **ACCT-07.18** (screen) With Correction chosen, the account comes first, a picker. It starts as the statement's account when the list shows exactly one, an archived one too (ACCT-07.10), else as a new transaction's does (the last used on this device, else the only active account: TXN-03.6, TXN-03.15), faint with its source; an account typed in another kind before the switch stays typed. Save is refused while no account is picked ("Pick the account to correct."). Another account picked reads that account's balance then, and an amount typed takes its currency.
+  Example: the list is filtered to the archived "Old card": "Correct balance" opens Correction on Old card, faint, "from the statement". With no statement, nothing used yet on this device and two accounts, the account is empty, and Save says "Pick the account to correct.".
+  Source: MTKR-313; the coordinator's call, 2026-12-16 ("the account set"); balance-corrections-design §6 (an archived account can be corrected).
+- **ACCT-07.19** (screen) A new correction is in the page's address, like a new transaction (`?new=correction`, TXN-02.14): the phone's Back closes it, and a reload opens it again on Correction. The dialog that edits a saved correction is not in the address: Back does not close it, and a reload does not reopen it.
+  Example: with a new correction open, the address ends with `?new=correction`, and Back closes the dialog and stays on the list. With a saved correction open for editing, the address has no `new=` or `edit=`.
+  Source: MTKR-313 (a correction became a kind of the transaction dialog, whose address is TXN-02.14); balance-corrections-design "Calls made" (Entering and editing: the correction dialog not in the address, "may be controversial").
 
 ## ACCT-08 Fix or remove a correction
 The user changes a correction he typed wrong, or removes one, and can take the removal back.
@@ -336,7 +351,7 @@ Where: the Accounts page, "Show by currency" (phone and PC)
 - **ACCT-12.4** (calc) The view's totals follow the Balances setting, like every balance on the page (ACCT-02.1).
   Example: Wallet shows 500.00 € today with a −40.00 € row dated next week: the EUR cash total is 500.00 € under "Up to today" and 460.00 € under "Including later rows".
   Source: transactions-list-design §14 "Other rulings taken during the run" (The Balances setting: the "Show by currency" totals).
-- **ACCT-12.5** (screen) The view has no "Correct" button.
+- **ACCT-12.5** (screen) [retired 2026-12-16: no account row has "Correct" any more (ACCT-07.16, MTKR-313)] The view has no "Correct" button.
   Example: with "Show by currency" on, no account row offers "Correct"; turned off, each row has it again.
   Source: balance-corrections-design §5 (Accounts page: "the temporary 'Show by currency' view does not").
 - **ACCT-12.6** (screen) Archived accounts are left out of "Show by currency" and of its totals.
@@ -380,7 +395,6 @@ Where: the Accounts page, the account dialog (phone and PC)
 - From an account's row, "show its transactions": the Transactions list filtered to that account. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 2: "with the transactions UI, which gets a separate filtering UI"); TASKS To Do "CRUD UI".
 - The account dialog's currency picker shows an edited currency format's symbol, not Intl's. Source: TASKS To Do "Currency formats".
 - An Undo after discarding a dialog's changes, like the app's other undoable actions; app-wide, the account and account-group dialogs included. Source: TASKS To Do "Budgets (next)", "UX review fixes (18 Nov)" ("Later"); budgets-ux-fixes §1.6.
-- "Correct balance" in the new-transaction dialog, instead of on the account row and page. Source: MTKR-313 (Pavel, 2026-12-14).
 - What a correction's category means beyond a label (what may count it). Source: MTKR-319 (Pavel, 2026-12-15, call 3 B on MTKR-291).
 
 ## Declined or undecided

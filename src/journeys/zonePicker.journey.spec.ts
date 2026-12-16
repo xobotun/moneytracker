@@ -166,9 +166,9 @@ describe('the zone picker, through the pages', () => {
       await j.waitFor('#transaction-date-zone')
       expect(await frequentOf('transaction-date-zone')).toEqual(expected)
 
-      await j.goTo('/accounts', { remount: true })
-      await j.click('Correct the balance of Wallet')
-      j.see('Correct the balance')
+      // The correction's form: the same dialog with Correction chosen (MTKR-313).
+      await j.click('Correction')
+      j.see('I have')
       expect(await frequentOf('correction-zone')).toEqual(expected)
     },
     JOURNEY_TIMEOUT,
