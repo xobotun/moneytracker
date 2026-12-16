@@ -1089,7 +1089,12 @@ describe('ImportView', () => {
   it('STAGE-04.17 the bank line of a dialog names its file once a second file is staged', async () => {
     const m = await h.month()
     const w = await withDialog()
-    await h.drop(csv(cardPayment('Aldi', '2026-11-04 18:41:07', '-5.00')), 'second-invented.csv')
+    const second = await h.drop(
+      csv(cardPayment('Aldi', '2026-11-04 18:41:07', '-5.00')),
+      'second-invented.csv',
+    )
+    // A CSV alone whose opening continues no account is asked (STMT-03.22): its Current is answered.
+    await h.store.answerPart(second.id, CURRENT_PART, { account_id: h.ids.revolut })
     await openRef(w, m.refs.lidl)
     const source = document.querySelector('[data-raw-source]')
     expect(source?.textContent).toMatch(/\(CSV\)/)
@@ -1274,7 +1279,12 @@ describe('ImportView', () => {
 
   it('STAGE-08.19 a kept income line with no category stays, and no category is made for it', async () => {
     await h.month()
-    await h.drop(csv(cardPayment('Shop refund', '2026-11-12 10:00:00', '25.00')), 'refund.csv')
+    const file = await h.drop(
+      csv(cardPayment('Shop refund', '2026-11-12 10:00:00', '25.00')),
+      'refund.csv',
+    )
+    // A CSV alone whose opening continues no account is asked (STMT-03.22): its Current is answered.
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
     await settle()
     const refund = h.store.staged.find((l) => l.line.text === 'Shop refund')!.ref
     const w = await withDialog()
@@ -1296,13 +1306,15 @@ describe('ImportView', () => {
 
   it('MATCH-14.13 a merchant made by Create merchant on one line is followed by the other line of its text, and made once', async () => {
     await h.month()
-    await h.drop(
+    const more = await h.drop(
       csv(
         cardPayment('nahkauf', '2026-11-12 10:00:00', '-3.00'),
         cardPayment('nahkauf', '2026-11-13 10:00:00', '-4.00'),
       ),
       'more.csv',
     )
+    // A CSV alone whose opening continues no account is asked (STMT-03.22): its Current is answered.
+    await h.store.answerPart(more.id, CURRENT_PART, { account_id: h.ids.revolut })
     await settle()
     const refs = h.store.staged
       .filter((l) => l.line.text === 'nahkauf' && l.line.started?.startsWith('2026-11-1'))
@@ -1385,10 +1397,12 @@ describe('ImportView', () => {
 
   it('a fee line with no known category stays waiting after a note-only Keep', async () => {
     await h.month()
-    await h.drop(
+    const fee = await h.drop(
       csv(cardPayment('Obscura Bar', '2026-11-15 20:00:00', '-10.00', { Fee: '0.20' })),
       'fee.csv',
     )
+    // A CSV alone whose opening continues no account is asked (STMT-03.22): its Current is answered.
+    await h.store.answerPart(fee.id, CURRENT_PART, { account_id: h.ids.revolut })
     await settle()
     const ref = h.store.staged.find((l) => l.line.text === 'Obscura Bar')!.ref
     expect(h.lineOf(ref).missing).toEqual(['category'])
@@ -1412,13 +1426,15 @@ describe('ImportView', () => {
 
   it('MATCH-14.12 a category picked in the dialog is followed by the other lines of its text, none of them written', async () => {
     await h.month()
-    await h.drop(
+    const more = await h.drop(
       csv(
         cardPayment('nahkauf', '2026-11-12 10:00:00', '-3.00'),
         cardPayment('nahkauf', '2026-11-13 10:00:00', '-4.00'),
       ),
       'more.csv',
     )
+    // A CSV alone whose opening continues no account is asked (STMT-03.22): its Current is answered.
+    await h.store.answerPart(more.id, CURRENT_PART, { account_id: h.ids.revolut })
     await settle()
     const refs = h.store.staged.filter((l) => l.line.text === 'nahkauf').map((l) => l.ref)
     expect(refs).toHaveLength(3)

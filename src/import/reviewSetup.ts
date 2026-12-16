@@ -16,7 +16,7 @@ import type {
 } from '../db/types'
 import type { ImportExample } from '../db/repositories/ImportLinesRepository'
 import type { JourneyDates } from '../db/repositories/TagDetailsRepository'
-import { answerPart, openingBalance, rankAccounts } from './accounts'
+import { answerPart, loneCsvVerdict, openingBalance, rankAccounts } from './accounts'
 import { bridgeInReview, bridgesOf, compareText } from './bridges'
 import { readerOf } from './detect'
 import { fileIdentities, type FileIdentities } from './identity'
@@ -96,6 +96,11 @@ export interface ReviewSnapshot {
   rateOn(day: string, from: string, to: string): number | null
   /** `${account_id}|${ISO}` → `balanceBefore`, for the instants `balanceInstants` names (`balanceKey`). */
   balances: ReadonlyMap<string, MoneyAmount>
+  /**
+   * The keys of `balances` whose account has no row (transaction or correction) before the
+   * instant: its 0.00 there is no balance a CSV alone's opening continues (MTKR-330). Absent: none.
+   */
+  unrecorded?: ReadonlySet<string>
   /** ref → Pavel's rows of its account within `PICK_DAYS` of its day, for "Pick one of my rows…". */
   pickable: ReadonlyMap<string, readonly Transaction[]>
 }
@@ -232,6 +237,16 @@ export function firstBalanceLine(
   )
 }
 
+/**
+ * The key of a file's Current part among `keys`: the first whose product's balance is read per line
+ * (STMT-03.22), null when none is. The review reads a CSV alone's Current answer under it and the
+ * store keeps the CSV's other rules with that answer's account (`via`), so both take this one.
+ */
+export function currentPartKey(format: string, keys: readonly PartKey[]): PartKey | null {
+  const models = readerOf(format)?.balance_models ?? {}
+  return keys.find((k) => models[k.split('|')[1] ?? ''] === 'per_line') ?? null
+}
+
 /** The accounts the per-line part's opening may continue: those of its currency whose balance is known then. */
 function liveAccountsIn(s: ReviewSnapshot, currency: string): Account[] {
   return s.accounts.filter(
@@ -244,7 +259,9 @@ function liveAccountsIn(s: ReviewSnapshot, currency: string): Account[] {
  * Each file's parts and their answers (design §11.2): Pavel's answer in the file when he gave
  * one ("asked"), else `answerPart`, which answers a pocket product's lines naming no pocket
  * `line_by_line` and the rest from the ranking (lines recorded under an account, an identifier,
- * a balance that continues, a part rule); when that gives none, the answer kept on the file when
+ * a balance that continues, a part rule; a CSV alone's part rules only once its opening balance,
+ * or the answer Pavel gave its Current, vouched for it, `loneCsvVerdict`, STMT-03.22); when that
+ * gives none, the answer kept on the file when
  * an Import took some of its lines ("kept", `StagedFile.kept_answers`): once those lines left
  * staging, a line naming no pocket may have no pocket line left beside it to be read line by line.
  */
@@ -260,7 +277,58 @@ export function fileParts(
     const shapes = partsOf(file.id, lines)
     const first = firstBalanceLine(file, lines)
     const reader = readerOf(file.format)
+    const own_identity = identity.get(file.id) ?? null
     const kept_answers = file.kept_answers ?? {}
+    // A CSV that does not say whose it is (no PDF of it in the review) is told by its balance;
+    // one some of whose lines an Import already took was settled then, and its parts keep the
+    // answering they had (their kept answers, STMT-03.11).
+    const alone =
+      file.format === 'revolut-csv' &&
+      own_identity === null &&
+      Object.keys(kept_answers).length === 0
+    const anchor = first && reader ? partKeyOf(first) : null
+    const continuing: ShortId[] = []
+    const empty: ShortId[] = []
+    let zero = false
+    if (first && reader) {
+      const opening = openingBalance(file.hints, [first], { feeOnTop: reader.fee_on_top })
+      zero = opening !== null && opening.value === 0
+      const at = atOrNull(first, file.zone)
+      if (opening && at) {
+        for (const a of liveAccountsIn(s, first.currency)) {
+          const key = balanceKey(a.id, at)
+          if (alone && s.unrecorded?.has(key)) {
+            empty.push(a.id)
+            continue
+          }
+          const b = s.balances.get(key)
+          if (
+            b &&
+            b.currency === opening.currency &&
+            b.value * 10 ** opening.scale === opening.value * 10 ** b.scale
+          ) {
+            continuing.push(a.id)
+          }
+        }
+      }
+    }
+    // A Current the user answered says whose the CSV is, whatever its balance.
+    const current = alone
+      ? currentPartKey(file.format, [...shapes.map((p) => p.key), ...Object.keys(file.answers)])
+      : null
+    const givenAnswer = current === null ? undefined : file.answers[current]
+    const given =
+      current !== null && givenAnswer !== undefined ? { key: current, answer: givenAnswer } : null
+    const lone = alone
+      ? loneCsvVerdict({
+          rules,
+          anchor,
+          continues: continuing,
+          empty,
+          zero,
+          ...(given === null ? {} : { given }),
+        })
+      : undefined
     const views: PartView[] = []
     const answers: Record<PartKey, PartAnswer> = {}
     for (const part of shapes) {
@@ -280,43 +348,36 @@ export function fileParts(
             .map((r) => r.account_id),
         ),
       ]
-      const continues: ShortId[] = []
-      if (first && partLines.includes(first) && reader) {
-        const opening = openingBalance(file.hints, [first], { feeOnTop: reader.fee_on_top })
-        const at = atOrNull(first, file.zone)
-        if (opening && at) {
-          for (const a of liveAccountsIn(s, part.currency)) {
-            const b = s.balances.get(balanceKey(a.id, at))
-            if (
-              b &&
-              b.currency === opening.currency &&
-              b.value * 10 ** opening.scale === opening.value * 10 ** b.scale
-            ) {
-              continues.push(a.id)
-            }
-          }
-        }
-      }
       const ranked = rankAccounts({
         hints: file.hints,
         part,
         recorded,
-        continues,
+        continues: part.key === anchor ? continuing : [],
         rules,
         accounts: s.accounts,
-        identity: identity.get(file.id) ?? null,
+        identity: own_identity,
+        lone,
       })
       const given = file.answers[part.key]
       const own: Pick<PartView, 'answer' | 'answer_source'> = given
         ? { answer: given, answer_source: 'asked' }
-        : answerPart(part, shapes, ranked, rules, identity.get(file.id) ?? null)
+        : answerPart(part, shapes, ranked, rules, own_identity, lone)
       const kept = kept_answers[part.key]
       const answered: Pick<PartView, 'answer' | 'answer_source'> =
         own.answer === null && kept !== undefined
           ? { answer: kept.answer, answer_source: 'kept' }
           : own
       if (answered.answer) answers[part.key] = answered.answer
-      views.push({ ...part, ...answered, ranked })
+      // Its balance cannot tell whose the CSV is: no part of it is pre-picked (STMT-03.22).
+      const cannot_tell = lone?.kind === 'cannot_tell'
+      const zero_opening = zero && part.key === anchor
+      views.push({
+        ...part,
+        ...answered,
+        ranked,
+        ...(cannot_tell ? { cannot_tell } : {}),
+        ...(zero_opening ? { zero_opening } : {}),
+      })
     }
     // A part whose lines all left staging keeps the answer the file holds for it, Pavel's, else the
     // one kept when an Import took its lines: a line of the file naming no pocket is still looked

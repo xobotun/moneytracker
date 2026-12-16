@@ -474,6 +474,18 @@ export interface PartView {
   // given only when the part's own answering gives none
   answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | 'kept' | null
   ranked: RankedAccount[]
+  /**
+   * A part of a CSV alone whose opening balance cannot tell its Current account (it opens at
+   * 0.00, continues two accounts, or a rule's account has no rows yet; `LoneCsv`, MTKR-330): the
+   * question pre-picks no account for any part of the file. Absent otherwise.
+   */
+  cannot_tell?: true
+  /**
+   * The part whose opening the file's balance is read from opens at exactly 0.00, which any
+   * emptied account continues: a balance that answers it keeps no rule (MTKR-330, STMT-03.23).
+   * Absent otherwise.
+   */
+  zero_opening?: true
 }
 export interface RankedAccount {
   account_id: ShortId

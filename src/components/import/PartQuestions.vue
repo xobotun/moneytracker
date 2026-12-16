@@ -10,6 +10,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Account } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { foldPartRows, isLineByLine, memberKey, type PartRow } from '@/import/parts'
+import { currentPartKey } from '@/import/reviewSetup'
 import type { PartAnswer, PartView } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
@@ -129,9 +130,18 @@ const lineByLine = (row: PartRow) => {
 /** Whether the row's picker shows: no answer yet, or "Change" was pressed. */
 const editable = (row: PartRow) => answerOf(row) === null || changing.value.has(row.key)
 
+/** Why no part of a CSV alone has an account pre-picked, said once above its parts (STMT-03.22). */
+const CANNOT_TELL =
+  'This file does not say whose it is, and its opening balance cannot tell which account it is: pick each account yourself.'
+
+/** Whether a section shows a file whose opening balance cannot tell its account. */
+const cannotTell = (section: { rows: PartRow[] }) =>
+  section.rows.some((row) => row.members.some((m) => m.part.cannot_tell))
+
 /**
  * The account the picker holds: Pavel's pick, else the row's answer (Change), else the account a
- * part of the row was given already, else the top ranked one.
+ * part of the row was given already, else the top ranked one (none for a part whose opening
+ * balance cannot tell its account).
  */
 function pickOf(row: PartRow): { id: ShortId | null; derived: boolean } {
   const own = picked.value.get(row.key)
@@ -145,6 +155,8 @@ function pickOf(row: PartRow): { id: ShortId | null; derived: boolean } {
   const given = row.members.find((m) => m.part.answer !== null && 'account_id' in m.part.answer)
   if (given && given.part.answer && 'account_id' in given.part.answer)
     return { id: given.part.answer.account_id, derived: given.part.answer_source !== 'asked' }
+  // A CSV alone whose balance cannot tell its account (STMT-03.22): Pavel picks it himself.
+  if (row.members.some((m) => m.part.cannot_tell)) return { id: null, derived: false }
   const top = leadOf(row).part.ranked[0]
   return top && top.score > 0 ? { id: top.account_id, derived: true } : { id: null, derived: false }
 }
@@ -184,10 +196,22 @@ function whyOf(row: PartRow): string {
 const likelyOf = (row: PartRow) =>
   leadOf(row).part.ranked.filter((r) => r.score > 0 && accounts.byId.has(r.account_id))
 
+/**
+ * Whether the row is the Current of a CSV alone whose balance cannot tell its account: its pick
+ * says whose the file is, so it is answered at once and the file's other parts follow that
+ * account's rules (STMT-03.22), not held for "Review".
+ */
+const settlesFile = (row: PartRow) =>
+  row.members.some(
+    (m) =>
+      m.part.cannot_tell === true &&
+      currentPartKey(fileOf(m.file_id).format, [m.part.key]) !== null,
+  )
+
 async function pick(row: PartRow, id: ShortId | null): Promise<void> {
   if (id === null) return
   refusal.value = null
-  if (answerOf(row) === null) {
+  if (answerOf(row) === null && !settlesFile(row)) {
     picked.value = new Map(picked.value).set(row.key, id)
     return
   }
@@ -197,19 +221,39 @@ async function pick(row: PartRow, id: ShortId | null): Promise<void> {
 /** The row's parts, as the store answers them. */
 const partsOf = (row: PartRow) => row.members.map((m) => ({ fileId: m.file_id, part: m.part.key }))
 
+/**
+ * The rows of `row`'s files, other than it, that have no answer yet and hold Pavel's pick. They go
+ * with an answer given at once: a Current's answer may make a rule answer them (STMT-03.22), and a
+ * pick he made always wins over a rule.
+ */
+const heldBeside = (row: PartRow): PartRow[] => {
+  const files = new Set(row.members.map((m) => m.file_id))
+  return rows.value.filter(
+    (r) =>
+      r.key !== row.key &&
+      answerOf(r) === null &&
+      picked.value.has(r.key) &&
+      r.members.some((m) => files.has(m.file_id)),
+  )
+}
+
 async function answer(
   row: PartRow,
   value: { account_id: ShortId } | { ignore: true },
 ): Promise<void> {
   refusal.value = null
+  const held = heldBeside(row)
   try {
-    await store.answerParts([{ parts: partsOf(row), answer: value }])
+    await store.answerParts([
+      { parts: partsOf(row), answer: value },
+      ...held.map((r) => ({ parts: partsOf(r), answer: { account_id: picked.value.get(r.key)! } })),
+    ])
   } catch (e) {
     refusal.value = `Could not save the answer (${e instanceof Error ? e.message : String(e)}).`
     return
   }
   const next = new Map(picked.value)
-  next.delete(row.key)
+  for (const r of [row, ...held]) next.delete(r.key)
   picked.value = next
   const open = new Set(changing.value)
   open.delete(row.key)
@@ -329,6 +373,13 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
           >{{ i > 0 ? ', ' : '' }}<span :title="fullOf(id)">{{ shortOf(id) }}</span></template
         >
       </h3>
+      <p
+        v-if="cannotTell(section)"
+        class="text-sm text-gray-600 dark:text-gray-400"
+        data-cannot-tell
+      >
+        {{ CANNOT_TELL }}
+      </p>
       <div
         class="hidden gap-3 text-sm text-gray-600 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.2fr)] dark:text-gray-400"
       >

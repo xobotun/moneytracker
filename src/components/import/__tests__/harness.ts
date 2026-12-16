@@ -152,6 +152,11 @@ export interface ImportHarness {
    * rows written at one instant sort by their random ids.
    */
   tick(): void
+  /**
+   * A balance correction: `account` holds `balance` ('503.00', in its currency) at the Berlin wall
+   * clock `wall` ('YYYY-MM-DD HH:MM:SS'). A CSV alone whose opening continues it is told by it (STMT-03.22).
+   */
+  holds(account: ShortId, balance: string, wall: string): Promise<void>
 }
 
 const NO_DETAILS: TagDetailValues = {
@@ -360,6 +365,16 @@ export async function setupImportHarness(): Promise<ImportHarness> {
     return file
   }
 
+  async function holds(account: ShortId, balance: string, wall: string): Promise<void> {
+    tick()
+    const currency = (await held.accounts!.findById(account))!.balance.currency
+    await held.balanceCorrections!.create({
+      account_id: account,
+      balance: moneyAmount(Math.round(Number(balance) * 100), 2, currency),
+      corrected_at: momentFromWallSeconds(wall.slice(0, 10), wall.slice(11), BERLIN),
+    })
+  }
+
   async function typed(
     cents: number,
     wall: string,
@@ -507,6 +522,7 @@ export async function setupImportHarness(): Promise<ImportHarness> {
     lineOf,
     editOf,
     tick,
+    holds,
   }
   return h
 }

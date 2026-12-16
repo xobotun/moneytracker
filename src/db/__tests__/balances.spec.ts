@@ -6,7 +6,7 @@ import { AccountsRepository } from '../repositories/AccountsRepository'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '../MoneyAmount'
 import { newId } from '../uuid'
 import type { ShortId } from '../shortId'
-import { balanceBefore, recalculateBalances, sumsAfter } from '../balances'
+import { balanceAndRowsBefore, balanceBefore, recalculateBalances, sumsAfter } from '../balances'
 
 describe('recalculateBalances', () => {
   let db: Database
@@ -424,5 +424,22 @@ describe('balanceBefore', () => {
     const cached = (await accounts.findById(id))!.balance
     expect(cached).toEqual(eur(4700))
     expect(await balanceBefore(db, id, new Date('2100-01-01T00:00:00.000Z'))).toEqual(cached)
+  })
+
+  it('STMT-03.22 tells an account with no row before the instant from one whose rows come to 0.00', async () => {
+    const id = await cash()
+    const before = (iso: string) => balanceAndRowsBefore(db, id, new Date(iso))
+    expect(await before('2026-11-01T00:00:00.000Z')).toEqual({ balance: eur(0), rows: false })
+    await leg(id, 2500, '2026-11-01T09:00:00.000+01:00')
+    await leg(id, -2500, '2026-11-02T09:00:00.000+01:00')
+    expect(await before('2026-11-01T00:00:00.000Z')).toEqual({ balance: eur(0), rows: false })
+    expect(await before('2026-11-03T00:00:00.000Z')).toEqual({ balance: eur(0), rows: true })
+    // A correction alone is a row too.
+    const other = await cash()
+    await correction(other, 0, '2026-11-01T09:00:00.000+01:00')
+    expect(await balanceAndRowsBefore(db, other, new Date('2026-11-03T00:00:00.000Z'))).toEqual({
+      balance: eur(0),
+      rows: true,
+    })
   })
 })

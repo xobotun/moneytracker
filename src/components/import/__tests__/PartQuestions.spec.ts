@@ -4,7 +4,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { useImportStore } from '@/stores/importReview'
-import { button, choose, pageText, settle } from '@/components/tags/__tests__/dom'
+import { button, choose, optionsOf, pageText, settle } from '@/components/tags/__tests__/dom'
 import PartQuestions from '../PartQuestions.vue'
 import {
   cardPayment,
@@ -219,6 +219,129 @@ describe('PartQuestions', () => {
     expect(h.store.phase).toBe('accounts')
   })
 
+  it('STMT-03.22 a CSV alone whose opening balance continues two accounts pre-picks no part and says why once; Review refuses until each is picked', async () => {
+    for (const [part, account] of [
+      ['revolut|Current|EUR|', h.ids.revolut],
+      ['revolut|Deposit|EUR|Rainy day', h.ids.rainy],
+    ] as const)
+      await h.store.saveRule({
+        source: null,
+        account_id: null,
+        pattern: { type: 'part', part },
+        outcome: { account_id: account },
+      })
+    for (const account of [h.ids.revolut, h.ids.joint])
+      await h.holds(account, '1000.00', '2026-10-31 12:00:00')
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '987.66' }),
+        pocketLine('Rainy day'),
+      ),
+    )
+    expect(h.store.files[0]!.parts.map((p) => [p.answer, p.cannot_tell])).toEqual([
+      [null, true],
+      [null, true],
+    ])
+    const w = await mountQuestions()
+    // No picker holds an account: the Current's, nor the pocket's that its rule would suggest.
+    for (const select of selects()) {
+      const shown = select.closest('.p-select') as HTMLElement
+      for (const name of ['Revolut EUR', 'Joint EUR', 'Rainy day'])
+        expect(shown.textContent).not.toContain(name)
+    }
+    const why =
+      'This file does not say whose it is, and its opening balance cannot tell which account it is: pick each account yourself.'
+    expect(pageText().split(why)).toHaveLength(2)
+    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await settle()
+    expect(w.find('[data-refusal]').text()).toContain('still needs an account')
+    // Both continuing accounts are offered first, each with its reasons.
+    const options = await optionsOf(selects()[0]!.id)
+    const joint = options.find((o) => o.textContent!.trim().startsWith('Joint EUR'))!
+    expect(joint.textContent).toContain("The file's opening balance continues its balance")
+    joint.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+    // The Current's pick says whose the file is: answered at once, and the pocket alone is open.
+    expect(h.store.files[0]!.parts[0]!.answer).toEqual({ account_id: h.ids.joint })
+    expect(pageText().split(why)).toHaveLength(1)
+    expect(selects()).toHaveLength(1)
+    await choose(selects()[0]!.id, 'Holiday')
+    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await settle()
+    expect(h.store.files[0]!.parts.map((p) => p.answer)).toEqual([
+      { account_id: h.ids.joint },
+      { account_id: h.ids.holiday },
+    ])
+  })
+
+  it("STMT-03.22 a CSV alone whose balance cannot tell is settled by one pick: its Current is answered at once, and its pockets follow that account's rules", async () => {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via: h.ids.revolut },
+      outcome: { account_id: h.ids.rainy },
+    })
+    // Emptied at the end of last month: a 0.00 opening cannot tell whose the file is.
+    await h.holds(h.ids.revolut, '0.00', '2026-10-31 12:00:00')
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '-12.34' }),
+        pocketLine('Rainy day'),
+      ),
+    )
+    expect(h.store.files[0]!.parts.map((p) => p.cannot_tell)).toEqual([true, true])
+    const w = await mountQuestions()
+    const revolut = (await optionsOf(selects()[0]!.id)).find((o) =>
+      o.textContent!.trim().startsWith('Revolut EUR'),
+    )!
+    revolut.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+    const parts = h.store.files[0]!.parts
+    expect(parts.find((p) => p.key === CURRENT_PART)).toMatchObject({
+      answer: { account_id: h.ids.revolut },
+      answer_source: 'asked',
+    })
+    expect(parts.find((p) => p.key === RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    expect(pageText()).not.toContain('its opening balance cannot tell which account it is')
+    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await settle()
+    expect(w.emitted('done')).toHaveLength(1)
+  })
+
+  it('STMT-03.22 a pocket picked before the Current of a CSV alone that cannot tell keeps its pick when the Current settles the file', async () => {
+    // Revolut EUR's statement keeps "Rainy day" → Rainy day; this month the user puts it in Holiday.
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via: h.ids.revolut },
+      outcome: { account_id: h.ids.rainy },
+    })
+    await h.holds(h.ids.revolut, '0.00', '2026-10-31 12:00:00')
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '-12.34' }),
+        pocketLine('Rainy day'),
+      ),
+    )
+    await mountQuestions()
+    const keys = h.store.files[0]!.parts.map((p) => p.key)
+    await choose(selects()[keys.indexOf(RAINY_PART)]!.id, 'Holiday')
+    expect(h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)!.answer).toBeNull()
+    const revolut = (await optionsOf(selects()[keys.indexOf(CURRENT_PART)]!.id)).find((o) =>
+      o.textContent!.trim().startsWith('Revolut EUR'),
+    )!
+    revolut.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+    // His pick wins over the rule of the account the Current settled.
+    expect(h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.holiday },
+      answer_source: 'asked',
+    })
+  })
+
   it('"Review" answers the picked parts, the derived guess too, and says done', async () => {
     await h.drop(csv(kiosk(), pocketLine('Rainy day')))
     const w = await mountQuestions()
@@ -282,12 +405,21 @@ describe('PartQuestions', () => {
   })
 
   it('a part the evidence answered shows its source and can be changed', async () => {
+    // The CSV alone opens at 461.78, which Revolut EUR holds: its Current is the rule's account,
+    // so the pocket's rule may answer it (STMT-03.22).
+    await h.holds(h.ids.revolut, '461.78', '2026-10-31 12:00:00')
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Current|EUR|' },
+      outcome: { account_id: h.ids.revolut },
+    })
     const file = await h.drop(csv(kiosk(), pocketLine('Rainy day')))
-    // The pocket is answered by a rule; the Current part is open.
+    // The pocket is answered by a rule kept from a CSV alone of Revolut EUR.
     await h.store.saveRule({
       source: 'revolut-csv',
       account_id: null,
-      pattern: { type: 'part', part: RAINY_PART },
+      pattern: { type: 'part', part: RAINY_PART, via: h.ids.revolut },
       outcome: { account_id: h.ids.rainy },
     })
     expect(h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)).toMatchObject({
@@ -295,7 +427,7 @@ describe('PartQuestions', () => {
       answer_source: 'rule',
     })
     const w = await mountQuestions()
-    const answer = w.find('[data-answer]')
+    const answer = w.findAll('[data-answer]').find((a) => a.text().includes('Rainy day'))!
     expect(answer.text()).toContain('Rainy day')
     expect(answer.find('.opacity-80').exists()).toBe(true)
     expect(answer.find('span').attributes('title')).toContain('your rule')
