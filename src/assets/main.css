@@ -58,3 +58,26 @@
     font-size: 0.875rem;
   }
 }
+
+/* A list's group header ("IDBank", "Other accounts", "Frequent"): one look for every PrimeVue list
+   that groups its options (Select, MultiSelect, Listbox, AutoComplete), whatever the theme preset.
+   The header sits on a darker band than the rows (the row hover is surface-100, the band
+   surface-200; in the dark scheme surface-950 under the rows' surface-900 overlay) and its
+   vertical padding hugs the text, while the rows keep their own padding and gaps (APP-10.1).
+   The ancestor in front outranks PrimeVue's own rule, whichever style sheet loads last, and
+   `display` is left alone so a header hidden for its empty label stays hidden (STMT-03.21). */
+.p-select-overlay .p-select-option-group,
+.p-multiselect-overlay .p-multiselect-option-group,
+.p-autocomplete-overlay .p-autocomplete-option-group,
+.p-listbox .p-listbox-option-group {
+  background: var(--p-surface-200);
+  color: var(--p-surface-700);
+  padding-block: 0.125rem;
+}
+.dark .p-select-overlay .p-select-option-group,
+.dark .p-multiselect-overlay .p-multiselect-option-group,
+.dark .p-autocomplete-overlay .p-autocomplete-option-group,
+.dark .p-listbox .p-listbox-option-group {
+  background: var(--p-surface-950);
+  color: var(--p-surface-300);
+}
