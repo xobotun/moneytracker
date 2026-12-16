@@ -474,6 +474,12 @@ export interface PartView {
   // given only when the part's own answering gives none
   answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | 'kept' | null
   ranked: RankedAccount[]
+  /**
+   * The part of a CSV alone whose opening balance cannot tell its account (it continues two, or a
+   * rule's account has no rows yet; `LoneCsv`, MTKR-330): the question pre-picks no account.
+   * Absent otherwise.
+   */
+  cannot_tell?: true
 }
 export interface RankedAccount {
   account_id: ShortId

@@ -10,7 +10,7 @@ import {
   getTransactionsRepository,
   initStagingDatabase,
 } from '@/db/init'
-import { balanceBefore } from '@/db/balances'
+import { balanceAndRowsBefore } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
 import { momentAt, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
@@ -938,15 +938,16 @@ export const useImportStore = defineStore('import', () => {
       pickable: new Map(),
     }
     const db = getDatabase()
-    const balances = new Map(
-      await Promise.all(
-        balanceInstants(base).map(
-          async ({ account_id, at }) =>
-            [balanceKey(account_id, at), await balanceBefore(db, account_id, at)] as const,
-        ),
+    const read = await Promise.all(
+      balanceInstants(base).map(
+        async ({ account_id, at }) =>
+          [balanceKey(account_id, at), await balanceAndRowsBefore(db, account_id, at)] as const,
       ),
     )
-    const partial: ReviewSnapshot = { ...base, balances }
+    const balances = new Map(read.map(([key, b]) => [key, b.balance]))
+    // The accounts with no row before an instant: a CSV alone's opening continues none (MTKR-330).
+    const unrecorded = new Set(read.flatMap(([key, b]) => (b.rows ? [] : [key])))
+    const partial: ReviewSnapshot = { ...base, balances, unrecorded }
 
     // What needs each line's account and key: the memory's examples, the rows to pick from.
     const { keys, rules: resolved } = setupOf(partial)

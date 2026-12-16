@@ -129,9 +129,14 @@ const lineByLine = (row: PartRow) => {
 /** Whether the row's picker shows: no answer yet, or "Change" was pressed. */
 const editable = (row: PartRow) => answerOf(row) === null || changing.value.has(row.key)
 
+/** Why a part of a CSV alone has no account pre-picked (STMT-03.22). */
+const CANNOT_TELL =
+  'The file does not say whose it is, and its opening balance cannot tell which account it is'
+
 /**
  * The account the picker holds: Pavel's pick, else the row's answer (Change), else the account a
- * part of the row was given already, else the top ranked one.
+ * part of the row was given already, else the top ranked one (none for a part whose opening
+ * balance cannot tell its account).
  */
 function pickOf(row: PartRow): { id: ShortId | null; derived: boolean } {
   const own = picked.value.get(row.key)
@@ -145,6 +150,8 @@ function pickOf(row: PartRow): { id: ShortId | null; derived: boolean } {
   const given = row.members.find((m) => m.part.answer !== null && 'account_id' in m.part.answer)
   if (given && given.part.answer && 'account_id' in given.part.answer)
     return { id: given.part.answer.account_id, derived: given.part.answer_source !== 'asked' }
+  // A CSV alone whose balance cannot tell its account (STMT-03.22): Pavel picks it himself.
+  if (row.members.some((m) => m.part.cannot_tell)) return { id: null, derived: false }
   const top = leadOf(row).part.ranked[0]
   return top && top.score > 0 ? { id: top.account_id, derived: true } : { id: null, derived: false }
 }
@@ -172,6 +179,7 @@ function whyOf(row: PartRow): string {
     return source ? (sourceWords(lead.file_id)[source] ?? '') : ''
   }
   const id = pickOf(row).id
+  if (id === null && row.members.some((m) => m.part.cannot_tell)) return CANNOT_TELL
   const given = row.members.find(
     (m) =>
       m.part.answer !== null && 'account_id' in m.part.answer && m.part.answer.account_id === id,

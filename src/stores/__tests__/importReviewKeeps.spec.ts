@@ -67,11 +67,23 @@ const pocketMove = (product: string, started: string, amount: string, balance: s
     Balance: balance,
   })
 
-/** December's parts as the rules saved with November's Import answer them. */
+/**
+ * December's parts as the rules saved with November's Import answer them, once an Import took some
+ * of its lines (December's accounts were settled then, STMT-03.22).
+ */
 const byRules = () => [
   [CURRENT_PART, { account_id: h.ids.revolut }, 'rule'],
   [RAINY_PART, { account_id: h.ids.rainy }, 'rule'],
   [DEPOSIT_PART, { line_by_line: true }, null],
+]
+
+/**
+ * December's parts as staged, its opening continuing Revolut EUR's balance (STMT-03.22): the
+ * Current by that balance, the rest as the rules answer them.
+ */
+const asStaged = () => [
+  [CURRENT_PART, { account_id: h.ids.revolut }, 'balance'],
+  ...byRules().slice(1),
 ]
 
 /** Each part of each file in review: key, answer and where the answer came from. */
@@ -87,6 +99,8 @@ async function december() {
   await h.store.importSelected()
   h.store.dismissResult()
   await h.store.discard()
+  // The app agrees with the bank at the end of November: December, a CSV alone, continues it.
+  await h.holds(h.ids.revolut, '503.00', '2026-11-30 12:00:00')
   const file = await h.drop(
     csv(
       cardPayment('Lidl', '2026-12-01 18:00:00', '-3.00', { Balance: '500.00' }),
@@ -131,7 +145,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
 
   it('a second statement whose parts the rules answer keeps them too after a partial Import', async () => {
     const d = await december()
-    expect(answersShown()).toEqual(byRules())
+    expect(answersShown()).toEqual(asStaged())
     const ref = d.revPayment
     const before = accountOf(h.lineOf(ref))
     expect(before).toMatchObject({
@@ -154,7 +168,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
     vi.spyOn(held.transactions!, 'writePlannedBatch').mockRejectedValueOnce(new Error('disk full'))
     await expect(h.store.importSelected()).rejects.toThrow('disk full')
     expect(h.store.staged.map((l) => l.ref)).toContain(d.lidl)
-    expect(answersShown()).toEqual(byRules())
+    expect(answersShown()).toEqual(asStaged())
   })
 
   it('after Undo of a partial Import, the parts answer as before it', async () => {
@@ -165,7 +179,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
     expect(h.store.staged.map((l) => l.ref).sort()).toEqual(
       [d.lidl, d.pocketOut, d.pocketIn, d.revPayment].sort(),
     )
-    expect(answersShown()).toEqual(byRules())
+    expect(answersShown()).toEqual(asStaged())
   })
 
   /** The live part rule that answers `part`. */
@@ -177,7 +191,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
     vi.spyOn(held.transactions!, 'writePlannedBatch').mockRejectedValueOnce(new Error('disk full'))
     await expect(h.store.importSelected()).rejects.toThrow('disk full')
     await h.store.removeRule(partRule(RAINY_PART).id)
-    expect(answersShown()).toEqual([byRules()[0], [RAINY_PART, null, null], byRules()[2]])
+    expect(answersShown()).toEqual([asStaged()[0], [RAINY_PART, null, null], asStaged()[2]])
     expect(h.store.phase).toBe('accounts')
   })
 
@@ -186,7 +200,7 @@ describe('a partial Import keeps the answers a file part was given', () => {
     const result = await h.store.importSelected()
     await h.store.undoLast(result.stamp)
     await h.store.removeRule(partRule(RAINY_PART).id)
-    expect(answersShown()).toEqual([byRules()[0], [RAINY_PART, null, null], byRules()[2]])
+    expect(answersShown()).toEqual([asStaged()[0], [RAINY_PART, null, null], asStaged()[2]])
     expect(h.store.phase).toBe('accounts')
   })
 
@@ -244,7 +258,9 @@ describe('a partial Import keeps the answers a file part was given', () => {
     h.store.dismissResult()
     await h.store.discard()
 
-    // The rules November left name the Rainy day part, but this file has no line of it.
+    // The rules November left name the Rainy day part, but this file has no line of it. Its
+    // opening continues Revolut EUR's balance, so the Current rule answers (STMT-03.22).
+    await h.holds(h.ids.revolut, '503.00', '2026-11-30 12:00:00')
     const file = await h.drop(
       csv(
         cardPayment('Lidl', '2026-12-01 18:00:00', '-3.00', { Balance: '500.00' }),

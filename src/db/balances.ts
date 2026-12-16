@@ -344,6 +344,19 @@ export async function balanceBefore(
   accountId: ShortId,
   at: Date,
 ): Promise<MoneyAmount> {
+  return (await balanceAndRowsBefore(db, accountId, at)).balance
+}
+
+/**
+ * `balanceBefore`, and whether any live row (a transaction's leg or a correction) of the account
+ * comes before `at`: with none, its 0.00 there is only for want of rows (the import's "no balance
+ * to compare yet", MTKR-330). One query, as `balanceBefore`.
+ */
+export async function balanceAndRowsBefore(
+  db: SqlExecutor,
+  accountId: ShortId,
+  at: Date,
+): Promise<{ balance: MoneyAmount; rows: boolean }> {
   const accounts = await db.exec<{ currency: string; balance_scale: number }>(
     'SELECT balance_currency AS currency, balance_scale FROM accounts WHERE id = ?',
     [accountId],
@@ -369,6 +382,10 @@ export async function balanceBefore(
      GROUP BY scale`,
     [accountId, instant, accountId, accountId, currency, instant],
   )
+  // No leg and no correction before `at`: the union is empty and so is every group.
   const sum = sumParts(parts) ?? { value: 0n, scale: balance_scale }
-  return moneyAmount(safe(sum.value, `Balance of account ${accountId}`), sum.scale, currency)
+  return {
+    balance: moneyAmount(safe(sum.value, `Balance of account ${accountId}`), sum.scale, currency),
+    rows: parts.length > 0,
+  }
 }

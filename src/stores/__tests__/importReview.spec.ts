@@ -152,6 +152,15 @@ const textRule = (text: string, category: ShortId) =>
     outcome: { category_id: category },
   })
 
+/** A balance correction: `account` holds `cents` at the Berlin wall clock `wall` (STMT-03.22). */
+async function holds(account: ShortId, cents: number, wall: string): Promise<void> {
+  await held.balanceCorrections!.create({
+    account_id: account,
+    balance: moneyAmount(cents, 2, 'EUR'),
+    corrected_at: momentFromWallSeconds(wall.slice(0, 10), wall.slice(11), BERLIN),
+  })
+}
+
 /** The day after `wall`'s, same time. */
 function nextDay(wall: string): string {
   const d = new Date(`${wall.slice(0, 10)}T00:00:00.000Z`)
@@ -595,8 +604,9 @@ describe('useImportStore', () => {
     expect(saved).toMatchObject({ pattern: text, outcome: { category_id: HOUSEHOLD } })
     expect(store.rules.some((r) => r.id === saved!.id)).toBe(true)
     expect(await w.staging.value('rules')).toBeNull()
-    // A later file with the text is guessed by the rule.
-    const later = await drop('feb.csv', pay('nahkauf', '2026-02-02 12:00:00', '-8.00'))
+    // A later file with the text is guessed by the rule (its Current answered: a CSV alone whose
+    // opening continues no account is asked, STMT-03.22).
+    const later = await dropAnswered('feb.csv', pay('nahkauf', '2026-02-02 12:00:00', '-8.00'))
     expect(lineOf(refOf(later, 0)).guess?.category).toEqual({
       value: HOUSEHOLD,
       source: { kind: 'rule', rule_id: saved!.id },
@@ -1120,7 +1130,9 @@ describe('useImportStore', () => {
       category_id: FEES,
     })
 
-    // A later file is answered by the part rule, and its fee needs no question.
+    // A later file, whose opening (456.78 + 7.00 + 0.20) continues the account's balance, is
+    // answered (STMT-03.22), and its fee needs no question.
+    await holds(REVOLUT, 46398, '2026-02-01 12:00:00')
     await drop('feb.csv', pay('Lidl', '2026-02-02 18:41:07', '-7.00', { Fee: '0.20' }))
     expect(store.phase).toBe('review')
     expect(store.prompts).toEqual([])
@@ -1307,7 +1319,7 @@ describe('useImportStore', () => {
       always: false,
     })
     const [recorded] = await allLines()
-    const later = await drop('feb.csv', pay('Rewe', '2026-02-02 10:00:00', '-20.00'))
+    const later = await dropAnswered('feb.csv', pay('Rewe', '2026-02-02 10:00:00', '-20.00'))
     const guess = lineOf(refOf(later, 0)).guess!
     // The name finds the merchant; the merchant's earlier line, of another text, gives the rest.
     expect(guess.merchant.value).toBe(REWE)
@@ -1402,11 +1414,15 @@ describe('useImportStore', () => {
       Array.from({ length: n }, (_, i) =>
         pay('Lidl', wall(start + (from + i) * 7 * 60_000), `-${from + i + 1}.00`),
       )
+    // Each file's opening continues the account's balance (STMT-03.22): 456.78 + 1.00 before
+    // a.csv's first line, 456.78 + 152.00 before b.csv's.
+    await holds(REVOLUT, 45778, '2026-01-01 07:00:00')
+    await holds(REVOLUT, 60878, '2026-01-02 01:33:00')
     const a = await drop('a.csv', ...rows(0, 151))
     const b = await drop('b.csv', ...rows(151, 151))
     expect(store.files.map((f) => f.parts.map((p) => p.answer_source))).toEqual([
-      ['rule'],
-      ['rule'],
+      ['balance'],
+      ['balance'],
     ])
     const real = w.transactions.writePlannedBatch.bind(w.transactions)
     let calls = 0
@@ -1423,7 +1439,9 @@ describe('useImportStore', () => {
       'SELECT id, kept_answers FROM import_staged_files',
     )
     const kept = Object.fromEntries(stored.map((r) => [r.id, JSON.parse(r.kept_answers)]))
-    expect(kept[a.id]).toEqual({ [CURRENT]: { answer: { account_id: REVOLUT }, source: 'rule' } })
+    expect(kept[a.id]).toEqual({
+      [CURRENT]: { answer: { account_id: REVOLUT }, source: 'balance' },
+    })
     expect(kept[b.id]).toEqual({})
   })
 

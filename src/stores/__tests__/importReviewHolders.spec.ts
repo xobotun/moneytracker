@@ -285,7 +285,7 @@ describe("a part's answer and whose statement it is", () => {
     ).toEqual([h.ids.revolut, h.ids.joint])
   })
 
-  it('STMT-03.16 STMT-03.17 STMT-03.20 two holders answered in one review keep a rule each; a CSV alone is asked after', async () => {
+  it('STMT-03.16 STMT-03.22 STMT-03.20 two holders answered in one review keep a rule each; a CSV alone is asked after', async () => {
     const mine = await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
     const hers = await dropPdf('hers.pdf', BEA, 'Jan 6, 2026', '€100.00')
     await h.store.answerParts([
@@ -302,8 +302,8 @@ describe("a part's answer and whose statement it is", () => {
     await dropPdf('hers-feb.pdf', BEA, 'Jan 8, 2026', '€87.66')
     expect(partOf('mine-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
     expect(partOf('hers-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
-    // A CSV with no PDF of it says not whose it is: with rules of two holders, it is asked, though
-    // both name one account.
+    // A CSV with no PDF of it says not whose it is, and its opening (10.00) continues no account:
+    // it is asked, though both rules name one account.
     await h.drop(
       csv(cardPayment('Lidl', '2026-01-09 10:00:00', '-1.00', { Balance: '9.00' })),
       'alone.csv',
@@ -341,11 +341,12 @@ describe("a part's answer and whose statement it is", () => {
     expect(h.store.rules.filter((r) => r.pattern.type === 'part')).toMatchObject([
       { pattern: { type: 'part', part: 'revolut|Current|EUR|', identity: pdfFile!.identity } },
     ])
-    // Next month's PDF alone, and a CSV alone (one holder's rules only), are answered.
+    // Next month's PDF alone is answered, and so is a CSV alone whose opening continues the rule's
+    // account: Revolut EUR holds −12.34 after January's Lidl (STMT-03.22).
     await dropPdf('mine-feb.pdf', ANNA, 'Feb 5, 2026', '€400.00')
     expect(partOf('mine-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
     await h.drop(
-      csv(cardPayment('Lidl', '2026-02-09 10:00:00', '-1.00', { Balance: '399.00' })),
+      csv(cardPayment('Lidl', '2026-02-09 10:00:00', '-1.00', { Balance: '-13.34' })),
       'feb.csv',
     )
     expect(partOf('feb.csv', CSV_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
