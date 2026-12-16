@@ -46,6 +46,23 @@ const pdfLidl = line({
   completed: null,
   date: '2026-01-03',
 })
+/** Aldi −6.78 on 4 Jan with the balance 440.00 after it: a second line both statements share. */
+const csvAldi = line({
+  text: 'Aldi',
+  started: '2026-01-03 18:00:00',
+  completed: '2026-01-04 09:00:00',
+  amount: eur(-678),
+  balance: eur(44000),
+})
+const pdfAldi = line({
+  source: 'revolut-pdf',
+  text: 'Aldi',
+  started: null,
+  completed: null,
+  date: '2026-01-04',
+  amount: eur(-678),
+  balance: eur(44000),
+})
 /** 200.00 into the pocket "Rainy day" on 6 Jan, as each statement gives it. */
 const csvPocket = line({
   product: 'Deposit',
@@ -105,9 +122,9 @@ describe('whose statement a file is', () => {
 })
 
 describe('the files a review ties together', () => {
-  it('STMT-03.24 ties a CSV and its PDF by a shared line, and the CSV takes the PDF identity', () => {
-    const csv = file('revolut-csv', {}, [csvLidl])
-    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl])
+  it('STMT-03.24 ties a CSV and its PDF by the lines they share, and the CSV takes the PDF identity', () => {
+    const csv = file('revolut-csv', {}, [csvLidl, csvAldi])
+    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl, pdfAldi])
     const { tied, identity } = identities(csv, pdf)
     expect(tied.get(csv.file.id)).toEqual([pdf.file.id])
     expect(tied.get(pdf.file.id)).toEqual([csv.file.id])
@@ -119,8 +136,8 @@ describe('the files a review ties together', () => {
   })
 
   it("STMT-03.24 ties a savings statement to the account statement that names its pocket and shares the pocket's line, when both say whose they are", () => {
-    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvPocket])
-    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl])
+    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvAldi, csvPocket])
+    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl, pdfAldi])
     const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
       savingsPocket,
     ])
@@ -152,8 +169,12 @@ describe('the files a review ties together', () => {
     const mine = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl])
     const hers = file('revolut-pdf', { iban: IBAN_B, holders: [BEA] }, [
       { ...pdfLidl, balance: eur(10000) },
+      { ...pdfAldi, balance: eur(9322) },
     ])
-    const herCsv = file('revolut-csv', {}, [{ ...csvLidl, balance: eur(10000) }])
+    const herCsv = file('revolut-csv', {}, [
+      { ...csvLidl, balance: eur(10000) },
+      { ...csvAldi, balance: eur(9322) },
+    ])
     const { tied, identity } = identities(mine, hers, herCsv)
     expect(tied.get(mine.file.id)).toEqual([])
     expect(tied.get(herCsv.file.id)).toEqual([hers.file.id])
@@ -234,12 +255,25 @@ describe('STMT-03.24 a CSV and an account PDF are one statement only when most o
     expect(tied.get(csv.file.id)).toEqual([myPdf.file.id])
     expect(tied.get(herPdf.file.id)).toEqual([])
     expect(identity.get(csv.file.id)).toEqual(identity.get(myPdf.file.id))
-    // My account's PDFs of the first and the last five days: the CSV ties to both.
-    const first = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, mine.pdf.slice(0, 5))
-    const last = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, mine.pdf.slice(5))
+    // My account's PDFs of the first six and the last four days: the CSV ties to both, though the
+    // second shares fewer lines than the first.
+    const first = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, mine.pdf.slice(0, 6))
+    const last = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, mine.pdf.slice(6))
     expect(identities(csv, first, last).tied.get(csv.file.id)).toEqual([
       first.file.id,
       last.file.id,
     ])
+  })
+
+  it('STMT-03.24 a single line in common is too few to tie, even when it is half or all of them', () => {
+    const lines = days(1, 2, 500000)
+    const other = days(1, 2, 900000)
+    // Two lines in the days both cover, one of them shared: half, but one line.
+    const csv = file('revolut-csv', {}, lines.csv)
+    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [lines.pdf[0]!, other.pdf[1]!])
+    expect(identities(csv, pdf).tied.get(csv.file.id)).toEqual([])
+    // Two shared lines tie.
+    const both = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, lines.pdf)
+    expect(identities(csv, both).tied.get(csv.file.id)).toEqual([both.file.id])
   })
 })

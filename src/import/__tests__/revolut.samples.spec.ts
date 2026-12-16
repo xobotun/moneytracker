@@ -103,6 +103,10 @@ describe.skipIf(!present)('the real statements', () => {
   beforeAll(async () => {
     const names = readdirSync(DIR).sort()
     let n = 0
+    // A file whose bytes another file already has (macOS saves a re-export as "… 2.csv") is read
+    // once, as the Import page adds it once (STMT-01.6); only how many were skipped is printed.
+    const seen = new Set<string>()
+    let copies = 0
     for (const kind of Object.keys(PATTERNS) as (keyof typeof PATTERNS)[]) {
       for (const name of names.filter((f) => PATTERNS[kind].test(f))) {
         const bytes = readFileSync(join(DIR, name))
@@ -117,9 +121,15 @@ describe.skipIf(!present)('the real statements', () => {
             `reading ${kind} file number ${n} threw a ${e instanceof Error ? e.constructor.name : typeof e}`,
           )
         }
+        if (seen.has(read.content_hash)) {
+          copies += 1
+          continue
+        }
+        seen.add(read.content_hash)
         samples.push({ kind, file_id: ids(n), read })
       }
     }
+    console.log(`samples: ${copies} byte-identical cop${copies === 1 ? 'y' : 'ies'} skipped`)
 
     // Which files are one account's: CSV exports that share a line key, then every PDF and
     // savings statement with the CSV group whose lines it bridges to the most. A savings
@@ -184,6 +194,11 @@ describe.skipIf(!present)('the real statements', () => {
         })
       }
     }
+  })
+
+  it('reads each file once: a byte-identical copy (a re-export saved as "… 2.csv") is skipped, as the app does', () => {
+    const hashes = new Set(samples.map((s) => s.read.content_hash))
+    expect(hashes.size).toBe(samples.length)
   })
 
   it('finds the statement files by pattern', () => {

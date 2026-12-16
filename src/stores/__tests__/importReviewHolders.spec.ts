@@ -88,6 +88,33 @@ async function dropPdf(
   )
 }
 
+/** Lidl −12.34 on 5 Jan (456.78 after it) and −6.78 on 6 Jan (450.00 after it), as an account PDF books them. */
+const TWO_LIDL = [
+  row('Jan 5, 2026', 'Lidl', { out: '€12.34', balance: '€456.78', sub: ['Card: ******1234'] }),
+  row('Jan 6, 2026', 'Lidl', { out: '€6.78', balance: '€450.00', sub: ['Card: ******1234'] }),
+]
+
+/**
+ * `holder`'s account PDF of `csvWithPocket(pocket)`: its Lidl and its Current move into the pocket,
+ * two lines in common with the CSV, which tie the two files (STMT-03.24).
+ */
+async function dropPdfOfPocketCsv(
+  name: string,
+  holder: { name: string; iban: string },
+  pocket: string,
+  extra: TextRun[] = [],
+) {
+  return dropPdfRows(
+    name,
+    holder,
+    [
+      row('Jan 5, 2026', 'Lidl', { out: '€12.34', balance: '€456.78', sub: ['Card: ******1234'] }),
+      row('Jan 6, 2026', `To EUR ${pocket}`, { out: '€200.00', balance: '€256.78' }),
+    ],
+    extra,
+  )
+}
+
 /** An account PDF of `holder` with the table's `rows`. */
 async function dropPdfRows(
   name: string,
@@ -350,10 +377,14 @@ describe("a part's answer and whose statement it is", () => {
           'Completed Date': '2026-01-05 11:20:45',
           Balance: '456.78',
         }),
+        cardPayment('Lidl', '2026-01-05 18:00:00', '-6.78', {
+          'Completed Date': '2026-01-06 10:00:00',
+          Balance: '450.00',
+        }),
       ),
       'mine.csv',
     )
-    await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
+    await dropPdfRows('mine.pdf', ANNA, TWO_LIDL)
     const [csvFile, pdfFile] = h.store.files
     expect(csvFile!.tied).toEqual([pdfFile!.id])
     expect(csvFile!.identity).toEqual(pdfFile!.identity)
@@ -374,11 +405,11 @@ describe("a part's answer and whose statement it is", () => {
       { pattern: { type: 'part', part: 'revolut|Current|EUR|', identity: pdfFile!.identity } },
     ])
     // Next month's PDF alone is answered, and so is a CSV alone whose opening continues the rule's
-    // account: Revolut EUR holds −12.34 after January's Lidl (STMT-03.22).
+    // account: Revolut EUR holds −19.12 after January's two Lidl payments (STMT-03.22).
     await dropPdf('mine-feb.pdf', ANNA, 'Feb 5, 2026', '€400.00')
     expect(partOf('mine-feb.pdf', PDF_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
     await h.drop(
-      csv(cardPayment('Lidl', '2026-02-09 10:00:00', '-1.00', { Balance: '-13.34' })),
+      csv(cardPayment('Lidl', '2026-02-09 10:00:00', '-1.00', { Balance: '-20.12' })),
       'feb.csv',
     )
     expect(partOf('feb.csv', CSV_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
@@ -413,7 +444,7 @@ describe("a part's answer and whose statement it is", () => {
   it("STMT-03.16 each part's rule keeps its own file's identity: a joint account's never reaches one holder's pocket statement", async () => {
     // A joint account's CSV and PDF (both holders named), and Anna's statement of its pocket.
     await h.drop(csvWithPocket('Holiday'), 'joint.csv')
-    await dropPdf('joint.pdf', { name: ANNA.name, iban: BEA.iban }, 'Jan 5, 2026', '€456.78', [
+    await dropPdfOfPocketCsv('joint.pdf', { name: ANNA.name, iban: BEA.iban }, 'Holiday', [
       at(`Account name ${ANNA.name} & ${BEA.name}`, 353, 756, 8),
     ])
     await dropSavings('holiday.pdf', ANNA.name, 'Holiday', 'Jan 6, 2026', '€200.00')
@@ -452,7 +483,7 @@ describe("a part's answer and whose statement it is", () => {
 
   it('STMT-03.19 STMT-03.23 "Different accounts" with an account on one file and Ignore on the other keeps both rules; the next statement asks', async () => {
     await h.drop(csvWithPocket('Rainy day'), 'mine.csv')
-    const pdf = await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
+    const pdf = await dropPdfOfPocketCsv('mine.pdf', ANNA, 'Rainy day')
     const csvFile = h.store.files.find((f) => f.name === 'mine.csv')!
     await h.store.answerParts([
       { parts: [{ fileId: pdf.id, part: PDF_CURRENT }], answer: { account_id: h.ids.revolut } },
@@ -497,7 +528,7 @@ describe("a part's answer and whose statement it is", () => {
   it('STMT-03.23 a part answered again replaces the rule staged for it, also once its PDF joined the review', async () => {
     const lone = await h.drop(csvWithPocket('Rainy day'), 'mine.csv')
     await h.store.answerPart(lone.id, CSV_CURRENT, { account_id: h.ids.joint })
-    await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
+    await dropPdfOfPocketCsv('mine.pdf', ANNA, 'Rainy day')
     const current = foldPartRows(h.store.files)
       .flatMap((s) => s.rows)
       .find((r) => r.members.some((m) => m.part.key === CSV_CURRENT))!

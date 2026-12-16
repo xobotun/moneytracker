@@ -460,7 +460,6 @@ function kindOf(
   currency: string,
   card: boolean,
   charge: boolean,
-  acceptor: boolean,
 ): LineKind {
   if (/^net interest/i.test(text)) return 'interest'
   // Before the card: an ATM line carries a `Card:` sub-line too [checked].
@@ -472,10 +471,9 @@ function kindOf(
   // charge in Fee (design §11.1).
   if (charge) return 'charge'
   if (card) return out ? 'card_payment' : 'card_refund'
-  // A Revolut Pay payment or its refund, the CSV's `Rev Payment` and `Rev Payment Refund`
-  // (MTKR-342): its To: or From: line names an acceptor and its place, and it has no card. In the
-  // samples every such row is one and no transfer names a place [checked].
-  if (acceptor) return out ? 'rev_payment' : 'card_refund'
+  // No card: a transfer or a top-up. A Rev payment or its refund looks like one here, its To: or
+  // From: line `<acceptor>, <town>` like a person's `<surname>, <name>` (MTKR-342): it is read as
+  // one only through its CSV line, which leads the review line they make (`mergedLine`).
   // A pocket product's lines are interest or moves, all `Transfer` in the CSV [checked].
   if (POCKET_PRODUCTS.includes(product)) return 'transfer'
   return out ? 'transfer' : 'top_up'
@@ -610,7 +608,6 @@ function toLines(
         currency,
         sub('Card') !== undefined,
         out && amount.value !== 0 && pdf.fee !== null && sameSize(pdf.fee, amount),
-        pdf.city !== null,
       ),
       type: '',
       state,

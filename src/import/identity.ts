@@ -98,10 +98,13 @@ const ACCOUNT_STATEMENT: readonly FileFormat[] = ['revolut-csv', 'revolut-pdf']
 /** The day a `stmt` bridge names: `stmt|<product>|<day>|<amount>|<balance>`. */
 const stmtDay = (key: string): string => key.split('|')[2] ?? ''
 
+/** Fewer shared lines than this never tie a CSV to a PDF: one line in common may be chance. */
+const MIN_SHARED = 2
+
 /**
- * How many of a CSV's `stmt` bridges an account PDF shares, when they are at least half of the
- * CSV's bridges in the days both files' bridges span (STMT-03.24); null when fewer, or none, or
- * the two span no common day.
+ * How many of a CSV's `stmt` bridges an account PDF shares, when they are at least two and at
+ * least half of the CSV's bridges in the days both files' bridges span (STMT-03.24); null when
+ * fewer, or the two span no common day. A tie not made only means the file is asked on its own.
  */
 function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
   const span = (keys: Set<string>): [string, string] | null => {
@@ -115,15 +118,15 @@ function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
   const to = a[1] < b[1] ? a[1] : b[1]
   const inCommon = [...csv].filter((k) => stmtDay(k) >= from && stmtDay(k) <= to)
   const shared = inCommon.filter((k) => pdf.has(k)).length
-  return shared > 0 && shared * 2 >= inCommon.length ? shared : null
+  return shared >= MIN_SHARED && shared * 2 >= inCommon.length ? shared : null
 }
 
 /**
  * The files of a review that show one account's lines (MTKR-324), tied by lines that bridge
  * (`bridgesOf`), never by names alone:
  * - a Revolut CSV and an account PDF sharing completed lines (product, day, amount and balance:
- *   `stmt` bridges), when at least half of the CSV's such lines in the days both cover are the
- *   PDF's (STMT-03.24): one statement in two formats shares nearly all of them, two accounts only
+ *   `stmt` bridges), when at least two, and at least half, of the CSV's such lines in the days
+ *   both cover are the PDF's (STMT-03.24): one statement in two formats shares nearly all of them, two accounts only
  *   a few by chance. Of PDFs that qualify and differ in whose they are, the CSV is tied to those
  *   sharing the most; PDFs of one account (two months of it) all stay tied;
  * - a savings statement and an account statement (CSV or PDF) naming its pocket and sharing a

@@ -63,13 +63,20 @@ const at = (text: string, x: number, y: number, size: number): TextRun => ({
   text,
 })
 
-/** Lidl −12.34, booked 5 Jan with 456.78 after it, in a CSV and in its account PDF of Anna Example. */
+/**
+ * Lidl −12.34, booked 5 Jan with 456.78 after it, and Aldi −6.78, booked 6 Jan with 450.00 after
+ * it, in a CSV and in its account PDF of Anna Example: two lines in common tie them (STMT-03.24).
+ */
 async function csvAndPdf() {
   await h.drop(
     csv(
       cardPayment('Lidl', '2026-01-04 18:41:07', '-12.34', {
         'Completed Date': '2026-01-05 11:20:45',
         Balance: '456.78',
+      }),
+      cardPayment('Aldi', '2026-01-05 18:00:00', '-6.78', {
+        'Completed Date': '2026-01-06 10:00:00',
+        Balance: '450.00',
       }),
     ),
     'statement.csv',
@@ -80,6 +87,11 @@ async function csvAndPdf() {
         row('Jan 5, 2026', 'Lidl', {
           out: '€12.34',
           balance: '€456.78',
+          sub: ['Card: ******1234'],
+        }),
+        row('Jan 6, 2026', 'Aldi', {
+          out: '€6.78',
+          balance: '€450.00',
           sub: ['Card: ******1234'],
         }),
       ]),
@@ -113,7 +125,7 @@ describe('the account question over a CSV and its PDF', () => {
     expect(text).toContain('Revolut EUR (CSV), Revolut EUR (PDF)')
     expect(text).toContain('In Revolut EUR (CSV), Revolut EUR (PDF)')
     await choose(pickers()[0]!.id, 'Revolut EUR')
-    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await buttonLabel(w, 'Review 4 lines').trigger('click')
     await settle()
     expect(w.emitted('done')).toHaveLength(1)
     expect(answerOf('statement.csv')).toEqual({ account_id: h.ids.revolut })
@@ -144,7 +156,7 @@ describe('the account question over a CSV and its PDF', () => {
     )
     await choose(pickers()[0]!.id, 'Revolut EUR')
     await choose(pickers()[1]!.id, 'Joint EUR')
-    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await buttonLabel(w, 'Review 4 lines').trigger('click')
     await settle()
     expect(answerOf('statement.csv')).toEqual({ account_id: h.ids.revolut })
     expect(answerOf('statement.pdf')).toEqual({ account_id: h.ids.joint })

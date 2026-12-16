@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { compareRuns } from '../pdfText'
-import { REVOLUT_BALANCE_MODELS } from '../revolutCsv'
+import { bridgesOf } from '../bridges'
+import { mergedLine } from '../reviewSetup'
+import { REVOLUT_BALANCE_MODELS, revolutCsv } from '../revolutCsv'
 import { CURRENCY_SYMBOLS, readRevolutPdfHeader, revolutPdf } from '../revolutPdf'
-import type { TextRun } from '../types'
+import type { ParsedLine, TextRun } from '../types'
+import { csv, row as csvRow } from './csvFixtures'
 import { eur } from './fixtures'
 import {
   ACCOUNT_COLUMNS,
@@ -400,11 +403,12 @@ describe('revolutPdf', () => {
     expect(lines[2]!.pdf).toMatchObject({ to: 'Bookshop', city: 'Springfield' })
   })
 
-  it('STMT-05.16 a row naming an acceptor and its place with no Card: line is a Rev Payment, or its refund; a transfer to a person stays one', async () => {
+  it('STMT-05.16 a row with no Card: line stays a transfer or a top-up, whatever its To: or From: line says', async () => {
     const { lines } = await read(
       revolutPage(
         1,
         [
+          // A Rev payment and its refund: an acceptor and its town, no card.
           row('Jan 3, 2026', 'Coffee Roasters', {
             out: '€4.50',
             balance: '€495.50',
@@ -415,21 +419,82 @@ describe('revolutPdf', () => {
             balance: '€500.00',
             sub: ['From: Coffee Roasters, Springfield'],
           }),
-          row('Jan 5, 2026', 'Transfer to A Person', {
+          // A person written surname first, and a business with its town: transfers.
+          row('Jan 5, 2026', 'Transfer to Example Anna', {
             out: '€5.00',
             balance: '€495.00',
-            sub: ['Reference: Lunch', 'To: A Person'],
+            sub: ['To: Example, Anna'],
           }),
-          row('Jan 6, 2026', 'Transfer to A Person', {
-            out: '€5.00',
-            balance: '€490.00',
-            sub: ['To: A Person, DE00 1111 2222 3333 4444 55'],
+          row('Jan 6, 2026', 'Example Builders', {
+            out: '€50.00',
+            balance: '€445.00',
+            sub: ['To: Example Builders Ltd, Springfield'],
+          }),
+          row('Jan 7, 2026', 'Transfer from Example Anna', {
+            in: '€5.00',
+            balance: '€450.00',
+            sub: ['From: Example, Anna'],
           }),
         ],
         { heading: ACCOUNT },
       ),
     )
-    expect(lines.map((l) => l.kind)).toEqual(['rev_payment', 'card_refund', 'transfer', 'transfer'])
+    expect(lines.map((l) => l.kind)).toEqual(['transfer', 'top_up', 'transfer', 'transfer', 'top_up'])
+  })
+
+  it('STMT-05.16 a Rev Payment and its refund in the PDF are read as one in a review with their CSV lines', async () => {
+    const pdfLines = (
+      await read(
+        revolutPage(
+          1,
+          [
+            row('Jan 3, 2026', 'Coffee Roasters', {
+              out: '€4.50',
+              balance: '€495.50',
+              sub: ['To: Coffee Roasters, Springfield'],
+            }),
+            row('Jan 4, 2026', 'Coffee Roasters', {
+              in: '€4.50',
+              balance: '€500.00',
+              sub: ['From: Coffee Roasters, Springfield'],
+            }),
+          ],
+          { heading: ACCOUNT },
+        ),
+      )
+    ).lines
+    const csvLines = (
+      await revolutCsv.read(
+        { name: 'a.csv', bytes: new ArrayBuffer(0) },
+        csv(
+          csvRow({
+            Type: 'Rev Payment',
+            Description: 'Coffee Roasters',
+            'Started Date': '2026-01-03 09:00:00',
+            'Completed Date': '2026-01-03 09:00:01',
+            Amount: '-4.50',
+            Balance: '495.50',
+          }),
+          csvRow({
+            Type: 'Rev Payment Refund',
+            Description: 'Coffee Roasters',
+            'Started Date': '2026-01-04 09:00:00',
+            'Completed Date': '2026-01-04 09:00:01',
+            Amount: '4.50',
+            Balance: '500.00',
+          }),
+        ),
+        null,
+      )
+    ).lines
+    for (const [i, kind] of (['rev_payment', 'card_refund'] as const).entries()) {
+      const stmt = (l: ParsedLine) => bridgesOf(l, 'Europe/Berlin').find((b) => b.startsWith('stmt|'))
+      // The same bank line: the review shows the CSV's line with the PDF's extras.
+      expect(stmt(pdfLines[i]!)).toBe(stmt(csvLines[i]!))
+      const merged = mergedLine(csvLines[i]!, [pdfLines[i]!])
+      expect(merged.kind).toBe(kind)
+      expect(merged.pdf).toMatchObject({ to: 'Coffee Roasters', city: 'Springfield' })
+    }
   })
 
   it('moves the balance by the amount alone: the fee is already in it', async () => {
