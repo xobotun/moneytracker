@@ -642,6 +642,38 @@ describe('a line kept as an exception', () => {
   })
 })
 
+describe('a refund after an exception payment', () => {
+  /** A card payment on `Mar 2` with a reference, imported with `exception` as ticked; then its refund by that reference. */
+  async function refundOf(exception: boolean) {
+    const card = ['Card: ******1234', 'Reference: REF-1']
+    const [paid] = await dropPdfAnswered('pay.pdf', [
+      pdfRow('Mar 2, 2026', 'Zalando Berlin', { out: '€20.00', balance: '€80.00', sub: card }),
+    ])
+    await store.keep(paid!, { ...editOf(paid!, GROCERIES), exception }, NO_ALSO)
+    await store.importSelected()
+    store.dismissResult()
+    const [back] = await dropPdfAnswered('back.pdf', [
+      pdfRow('Mar 10, 2026', 'Refund Zalando', {
+        in: '€20.00',
+        balance: '€100.00',
+        sub: card,
+      }),
+    ])
+    return lineOf(back!).guess?.category ?? null
+  }
+
+  it('STAGE-04.18 takes the category of the payment it refunds, by reference', async () => {
+    expect(await refundOf(false)).toMatchObject({
+      value: GROCERIES,
+      source: { kind: 'refunded' },
+    })
+  })
+
+  it('STAGE-04.18 takes nothing from an exception payment, though only its reference ties them', async () => {
+    expect(await refundOf(true)).toBeNull()
+  })
+})
+
 // ---------- what is stored ----------
 
 describe('a choice is no rule', () => {
