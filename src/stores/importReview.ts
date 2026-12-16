@@ -23,6 +23,7 @@ import type { ChoiceUpdate, KeptFile, StagedGroup } from '@/db/repositories/Impo
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
+import { ACCOUNT_REASON } from '@/import/accounts'
 import { autoSummary } from '@/import/autoSummary'
 import { netOf, recordedFieldsOf } from '@/import/bridges'
 import { writeCommit, type CommitScope } from '@/import/commit'
@@ -1542,8 +1543,18 @@ export const useImportStore = defineStore('import', () => {
     const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
     const kept = partAnswersKept([...committed, ...leaving])
-    // Every commit saves the staged rules: `writeCommit` clears them in its last step.
-    const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
+    // Every commit saves the staged rules: `writeCommit` clears them in its last step. With them go
+    // the rules of the Currents their balance answered in the files it takes lines from, where
+    // none is staged already (`balanceRules`, MTKR-330): the question may never have been asked.
+    const toSave = (await staging().value<ImportRuleInput[]>('rules')) ?? []
+    const stagedIds = new Set(toSave.map(ruleId))
+    const stagedRules = [
+      ...toSave,
+      ...balanceRules(
+        new Set([...committed, ...leaving].map(fileOf)),
+        await getImportRulesRepository().list(),
+      ).filter((r) => !stagedIds.has(ruleId(r))),
+    ]
     // An Import that writes nothing (every line it picked was held back as changed since Pavel
     // looked) would replace the record of the failed Import with an empty one, and that Import's
     // Undo would go (STAGE-16.10): it writes nothing at all, and the staged rules wait for the
@@ -1860,7 +1871,12 @@ export const useImportStore = defineStore('import', () => {
     if (k === null || line === undefined) return null
     return {
       ref,
-      like: { amount: accountSide(line), account_id: k.account_id, source: line.source, kind: line.kind },
+      like: {
+        amount: accountSide(line),
+        account_id: k.account_id,
+        source: line.source,
+        kind: line.kind,
+      },
       at: k.line_at.getTime(),
     }
   }
@@ -1902,7 +1918,12 @@ export const useImportStore = defineStore('import', () => {
           : t.amount__to
       return {
         ref: `~${id}`,
-        like: { amount: leg, account_id: e.line.account_id, source: e.line.source, kind: e.line.kind },
+        like: {
+          amount: leg,
+          account_id: e.line.account_id,
+          source: e.line.source,
+          kind: e.line.kind,
+        },
         at: e.line.line_at_utc.getTime(),
       }
     }
@@ -2114,6 +2135,70 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * The rule an answer to a file's part keeps (STMT-03.20): for the part's question (`ruleKeyOf`),
+   * the file's own statement (`identity`) and the answer, naming the part it answers (`from`). It
+   * `replaces` the saved rules of its question and statement that answer otherwise; for a file that
+   * does not say whose it is, only those that differ between an account and ignoring.
+   */
+  function partRuleOf(
+    file: StagedFileView,
+    part: PartKey,
+    answer: { account_id: ShortId } | { ignore: true },
+    live: readonly ImportRule[],
+  ): StagedPartRule {
+    const key = ruleKeyOf(part)
+    const source = key.slice(0, key.indexOf('|'))
+    const identity = file.identity
+    const rule: StagedPartRule = {
+      // A family's rule (`revolut|…`) is for any of its sources.
+      source: (STATEMENT_SOURCES as readonly string[]).includes(source) ? source : null,
+      account_id: null,
+      pattern: { type: 'part', part: key, ...(identity === null ? {} : { identity }) },
+      outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
+      from: [stagedFrom(file.id, part)],
+    }
+    const ignores = (o: ImportRuleInput['outcome']) => o.ignore === true
+    const replaces = live
+      .filter(
+        (r) =>
+          r.pattern.type === 'part' &&
+          ruleKeyOf(r.pattern.part) === key &&
+          sameIdentity(r.pattern.identity ?? null, identity) &&
+          r.id !== ruleId(rule) &&
+          (identity !== null || ignores(r.outcome) !== ignores(rule.outcome)),
+      )
+      .map((r) => r.id)
+    return replaces.length > 0 ? { ...rule, replaces } : rule
+  }
+
+  /**
+   * The rules the parts of `fileIds` that their balance answered keep, as an answer's
+   * (`partRuleOf`; MTKR-330, STMT-03.20): a Current answered by its balance is never asked, and
+   * would otherwise keep none, so a CSV alone of that account would never be vouched for by a rule
+   * (STMT-03.22) and its pockets would be asked each month. None where a rule of the part's question
+   * already names the account for the file's statement (the ranking gives it "Your rule"): nothing
+   * is written again month after month.
+   */
+  function balanceRules(
+    fileIds: ReadonlySet<string>,
+    live: readonly ImportRule[],
+  ): StagedPartRule[] {
+    return files.value.flatMap((file) =>
+      !fileIds.has(file.id)
+        ? []
+        : file.parts.flatMap((p) => {
+            if (p.answer_source !== 'balance' || p.answer === null || !('account_id' in p.answer))
+              return []
+            const account = p.answer.account_id
+            const ruled = p.ranked.some(
+              (r) => r.account_id === account && r.reasons.includes(ACCOUNT_REASON.rule),
+            )
+            return ruled ? [] : [partRuleOf(file, p.key, { account_id: account }, live)]
+          }),
+    )
+  }
+
+  /**
    * Answers the account question for many parts at once ("Review <n> lines"), each staged as its
    * part rule saved with the Import: every file's answers and the rules in one staging
    * transaction, then one build of the review (STMT-03.14).
@@ -2131,55 +2216,36 @@ export const useImportStore = defineStore('import', () => {
    * "Ignore these lines" stays ignored (STMT-03.6). For a file that does not say whose it is (a CSV
    * alone), only a change between an account and ignoring replaces: another account answered there
    * is kept beside the first, so the personal and the joint account can both have a Current.
+   *
+   * A Current part of the files answered here that its balance answered keeps its rule too, staged
+   * in the same step (`balanceRules`, MTKR-330, STMT-03.20): a CSV alone is then vouched for by it
+   * the month after (STMT-03.22).
    */
   function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
       const live = await getImportRulesRepository().list()
-      const ignores = (o: ImportRuleInput['outcome']) => o.ignore === true
-      const replacedBy = (rule: StagedPartRule): UUID[] => {
-        const p = rule.pattern
-        if (p.type !== 'part') return []
-        const identity = p.identity ?? null
-        return live
-          .filter(
-            (r) =>
-              r.pattern.type === 'part' &&
-              ruleKeyOf(r.pattern.part) === p.part &&
-              sameIdentity(r.pattern.identity ?? null, identity) &&
-              r.id !== ruleId(rule) &&
-              (identity !== null || ignores(r.outcome) !== ignores(rule.outcome)),
-          )
-          .map((r) => r.id)
-      }
       const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
       const answered = new Set<string>()
       const rules: StagedPartRule[] = []
+      const add = (rule: StagedPartRule) => {
+        const same = rules.find((r) => ruleId(r) === ruleId(rule))
+        if (same) same.from = [...(same.from ?? []), ...(rule.from ?? [])]
+        else rules.push(rule)
+      }
       for (const { parts, answer } of groups) {
         for (const { fileId, part } of parts) {
           const file = files.value.find((f) => f.id === fileId)
           if (file === undefined) throw new Error('This file is not in the review.')
           answersOf.set(fileId, { ...(answersOf.get(fileId) ?? file.answers), [part]: answer })
-          const from = stagedFrom(fileId, part)
-          answered.add(from)
+          answered.add(stagedFrom(fileId, part))
           if (!('account_id' in answer) && !('ignore' in answer)) continue
-          const key = ruleKeyOf(part)
-          const source = key.slice(0, key.indexOf('|'))
-          const identity = file.identity
-          const rule: StagedPartRule = {
-            // A family's rule (`revolut|…`) is for any of its sources.
-            source: (STATEMENT_SOURCES as readonly string[]).includes(source) ? source : null,
-            account_id: null,
-            pattern: { type: 'part', part: key, ...(identity === null ? {} : { identity }) },
-            outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
-            from: [from],
-          }
-          const same = rules.find((r) => ruleId(r) === ruleId(rule))
-          if (same) same.from = [...(same.from ?? []), from]
-          else {
-            const replaces = replacedBy(rule)
-            rules.push(replaces.length > 0 ? { ...rule, replaces } : rule)
-          }
+          add(partRuleOf(file, part, answer, live))
         }
+      }
+      for (const rule of balanceRules(new Set(answersOf.keys()), live)) {
+        if (rule.from!.some((f) => answered.has(f))) continue
+        for (const f of rule.from!) answered.add(f)
+        add(rule)
       }
       const restaged = (current: StagedPartRule[]): StagedPartRule[] => {
         const kept = current.flatMap((x): StagedPartRule[] => {
@@ -2550,7 +2616,8 @@ export const useImportStore = defineStore('import', () => {
       const id = (f.slot === 'fee' ? a.fee : a.tax) ?? FEE_STAND_IN[f.slot]
       const i = parts.findIndex((c) => c.category_id === id)
       const same = parts[i]
-      if (same === undefined) parts.push({ category_id: id, amount__from: f.from, amount__to: f.to })
+      if (same === undefined)
+        parts.push({ category_id: id, amount__from: f.from, amount__to: f.to })
       else
         parts[i] = {
           category_id: id,
@@ -2630,7 +2697,9 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /** What `draftInputOf` gives, with the fee slots it shows as parts of their own (`feeSlotsOf`). */
-  function dialogInputOf(ref: string): { input: TransactionCreateInput; feeSlots: FeeSlot[] } | null {
+  function dialogInputOf(
+    ref: string,
+  ): { input: TransactionCreateInput; feeSlots: FeeSlot[] } | null {
     const s = snapshot.value
     const l = lineOfRef.get(ref)
     if (s === null || l === undefined) return null

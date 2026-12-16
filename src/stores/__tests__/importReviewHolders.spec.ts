@@ -311,6 +311,23 @@ describe("a part's answer and whose statement it is", () => {
     expect(partOf('alone.csv', CSV_CURRENT).answer).toBeNull()
   })
 
+  it('STMT-03.20 STMT-03.22 an account PDF whose Current its balance answered keeps a rule for its own statement', async () => {
+    // Lidl −12.34 leaves 456.78: Revolut EUR holds the 469.12 before it.
+    await h.holds(h.ids.revolut, '469.12', '2026-01-04 12:00:00')
+    const mine = await dropPdf('mine.pdf', ANNA, 'Jan 5, 2026', '€456.78')
+    expect(partOf('mine.pdf', PDF_CURRENT)).toMatchObject({
+      answer: { account_id: h.ids.revolut },
+      answer_source: 'balance',
+    })
+    await importAll()
+    expect(h.store.rules.filter((r) => r.pattern.type === 'part')).toMatchObject([
+      {
+        pattern: { type: 'part', part: 'revolut|Current|EUR|', identity: mine.identity },
+        outcome: { account_id: h.ids.revolut },
+      },
+    ])
+  })
+
   it('STMT-03.15 STMT-03.18 a CSV and its PDF are asked once; the rule then answers either format of that statement', async () => {
     await h.drop(
       csv(
