@@ -219,6 +219,14 @@ Where: every page (phone and PC)
   Example: the user scrolls the Accounts page down 300 px and opens Tags: Tags shows from its first row; on Transactions, choosing an account filter leaves the scroll where it was.
   Source: MTKR-143; `src/components/AppLayout.vue`.
 
+## APP-10 List group headers stand out
+A list that groups its options names each group on a header that is easy to tell from the rows.
+Where: every list of a Select, MultiSelect, Listbox or AutoComplete with option groups (the account pickers, the zone picker, the Transactions filter's accounts), phone and PC, light and dark
+
+- **APP-10.1** (screen) A group header ("IDBank", "Other accounts", "Frequent") sits on a band darker than the rows, in the light and in the dark scheme, with its vertical padding close around the text; the rows keep their own padding and gaps. A header with no label stays hidden (STMT-03.21).
+  Example: in the transaction dialog's From picker, "IDBank" and "Other accounts" are darker, slimmer bands between the account rows; the rows under them are as tall as before.
+  Source: MTKR-332; `src/assets/main.css` (the option-group rule).
+
 ## Decided, not built yet
 
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").
