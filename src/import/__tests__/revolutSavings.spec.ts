@@ -496,4 +496,111 @@ describe('revolutSavings', () => {
     // With the savings line alone, the CSV line keeps no PDF extras, as before.
     expect(mergedLine(csvLine!, [savingsLine!]).pdf).toBeNull()
   })
+
+  describe('STMT-05.15 a header whose cells wrap', () => {
+    /**
+     * The page's header with `wrapped` columns written on two lines, the first word half a line
+     * above the others and the rest half a line below, as a narrow column wraps its name; their
+     * letter case as given.
+     */
+    function wrapHeader(runs: TextRun[], wrapped: Record<string, [string, string]>): TextRun[] {
+      const header = SAVINGS_COLUMNS.find((c) => c.name === 'Date')!
+      const y = runs.find((r) => r.text === header.name && r.x === header.x)!.y
+      return runs
+        .flatMap((r) => {
+          const parts = r.y === y ? wrapped[r.text] : undefined
+          if (!parts) return [r]
+          return [
+            { ...r, y: y + 6, text: parts[0], width: parts[0].length * 4.5 },
+            { ...r, y: y - 6, text: parts[1], width: parts[1].length * 4.5 },
+          ]
+        })
+        .sort(compareRuns)
+    }
+    const WRAPPED: Record<string, [string, string]> = {
+      'Gross interest': ['Gross', 'Interest'],
+      'Money out': ['Money', 'out'],
+    }
+
+    it('STMT-05.15 reads a table whose Gross Interest and Money out headers wrap onto two lines', async () => {
+      const { lines } = await revolutSavings.read(
+        file,
+        null,
+        wrapHeader(
+          savingsPage(1, [
+            row('Jul 3, 2026', `Deposit to '${POCKET}'`, { in: '€500.00', balance: '€500.00' }),
+            row('Jul 4, 2026', `Net Interest Paid to '${POCKET}' for Jul 4, 2026`, {
+              in: '€0.09',
+              balance: '€500.09',
+              more: rate,
+            }),
+            row('Jul 9, 2026', `Withdrawal from '${POCKET}'`, {
+              out: '€200.00',
+              balance: '€300.09',
+            }),
+          ]),
+          WRAPPED,
+        ),
+      )
+      expect(lines.map((l) => [l.date, l.amount, l.balance, l.kind, l.pocket])).toEqual([
+        ['2026-07-03', eur(50000), eur(50000), 'transfer', POCKET],
+        ['2026-07-04', eur(9), eur(50009), 'interest', POCKET],
+        ['2026-07-09', eur(-20000), eur(30009), 'transfer', POCKET],
+      ])
+      // The rate stays out of the amounts, under the canonical column name.
+      expect(lines[1]!.raw['Gross interest']).toBe('2.25%')
+    })
+
+    it("STMT-05.15 the header's second line on the next page is not glued to the row carried over", async () => {
+      const { lines } = await revolutSavings.read(
+        file,
+        null,
+        [
+          ...wrapHeader(
+            savingsPage(1, [
+              row('Aug 9, 2026', `Net interest paid to "${POCKET}" for Aug 9, 2026`, {
+                in: '€0.08',
+                balance: '€500.08',
+                more: rate,
+              }),
+              // The row's date starts here and the rest of it is on the next page.
+              row('Aug 10,', `Net interest paid to "${POCKET}" for Aug 10,`),
+            ]),
+            WRAPPED,
+          ),
+          ...wrapHeader(
+            savingsPage(2, [
+              row('2026', '2026', { in: '€0.09', balance: '€500.17', more: rate }),
+            ]),
+            WRAPPED,
+          ),
+        ].sort(compareRuns),
+      )
+      expect(lines.map((l) => l.date)).toEqual(['2026-08-09', '2026-08-10'])
+      expect(lines[1]).toMatchObject({
+        text: `Net interest paid to "${POCKET}" for Aug 10, 2026`,
+        amount: eur(9),
+        balance: eur(50017),
+      })
+      expect(lines[1]!.raw['Gross interest']).toBe('2.25%')
+      expect(lines[1]!.raw['Money out']).toBe('')
+    })
+
+    it('STMT-05.15 reads the column names in any letter case', async () => {
+      const runs = savingsPage(1, [
+        row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
+      ]).map((r) => (r.text === 'Gross interest' ? { ...r, text: 'Gross Interest' } : r))
+      const { lines } = await revolutSavings.read(file, null, runs)
+      expect(lines).toHaveLength(1)
+    })
+
+    it('STMT-05.15 a statement with no table header is Not readable, naming the columns it looks for', async () => {
+      const runs = savingsPage(1, [
+        row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
+      ]).filter((r) => r.text !== 'Gross interest')
+      await expect(revolutSavings.read(file, null, runs)).rejects.toThrow(
+        /no table header.*Gross interest/,
+      )
+    })
+  })
 })

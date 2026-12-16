@@ -27,11 +27,21 @@ import { NO_POCKETS, recordedAs } from './keyFixtures'
 const DIR = process.env.MT_SAMPLES_DIR ?? join(process.cwd(), 'report-samples')
 const present = existsSync(DIR)
 
+// Revolut has named a savings statement both `savings_statement_…` and `savings-statement_…`.
 const PATTERNS = {
   csv: /^account-statement_.*\.csv$/,
   pdf: /^account-statement_.*\.pdf$/,
-  savings: /^savings_statement_.*\.pdf$/,
+  savings: /^savings[-_]statement_.*\.pdf$/,
+  savingsCsv: /^savings[-_]statement_.*\.csv$/,
 }
+
+/** The format each kind of file must be read as: a savings statement's CSV is a savings statement too. */
+const FORMAT_OF = {
+  csv: 'revolut-csv',
+  pdf: 'revolut-pdf',
+  savings: 'revolut-savings-pdf',
+  savingsCsv: 'revolut-savings-pdf',
+} as const
 
 /** The real pdf.js (its legacy build, as in the app) with its worker from node_modules. */
 async function realPdfjs(): Promise<PdfjsLike> {
@@ -112,7 +122,11 @@ describe.skipIf(!present)('the real statements', () => {
     }
 
     // Which files are one account's: CSV exports that share a line key, then every PDF and
-    // savings statement with the CSV group whose lines it bridges to the most.
+    // savings statement with the CSV group whose lines it bridges to the most. A savings
+    // statement joins only a group whose CSV names its pocket, as the app ties it
+    // (`fileIdentities`): its lines bridge by day and amount alone, so a few meet another
+    // account's by chance. One whose account's CSV lists none of the pocket's lines (an export
+    // that shows a pocket's moves only as Current transfers, MTKR-341) stays in a group of its own.
     const csvs = samples.filter((s) => s.kind === 'csv' && s.read.format === 'revolut-csv')
     const parent = csvs.map((_, i) => i)
     const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)))
@@ -148,7 +162,13 @@ describe.skipIf(!present)('the real statements', () => {
       const mine = bridgeSet(s)
       let best: Group | null = null
       let bestCount = 0
+      const pocket = s.read.format === 'revolut-savings-pdf' ? s.read.hints.pockets[0] : undefined
       for (const g of groups) {
+        if (
+          pocket !== undefined &&
+          !g.samples.some((c) => c.kind === 'csv' && c.read.hints.pockets.includes(pocket))
+        )
+          continue
         const theirs = new Set(g.samples.flatMap((c) => [...bridgeSet(c)]))
         const count = [...mine].filter((b) => theirs.has(b)).length
         if (count > bestCount) {
@@ -177,8 +197,7 @@ describe.skipIf(!present)('the real statements', () => {
       const wrong = samples.filter(
         (s) =>
           s.read.error !== null ||
-          s.read.format !==
-            { csv: 'revolut-csv', pdf: 'revolut-pdf', savings: 'revolut-savings-pdf' }[s.kind],
+          s.read.format !== FORMAT_OF[s.kind],
       )
       expect(wrong.length).toBe(0)
     })
@@ -357,6 +376,35 @@ describe.skipIf(!present)('the real statements', () => {
     })
   })
 
+  describe('savings statements in two formats', () => {
+    // MTKR-341: Revolut exports a pocket's savings statement as a PDF and as a CSV of the same
+    // table. A CSV and a PDF of one pocket over the same days must give the same lines: the same
+    // keys, so the second file adds nothing to the first.
+    it('a savings CSV and a savings PDF of one pocket and period give the same line keys', () => {
+      let pairs = 0
+      let different = 0
+      const keysOf = (s: Sample) => s.read.lines.map((l) => `${l.source}|${lineKeyOf(l, zone)}`)
+      for (const c of samples.filter((s) => s.kind === 'savingsCsv')) {
+        for (const p of samples.filter((s) => s.kind === 'savings')) {
+          if (
+            c.read.lines.length === 0 ||
+            c.read.hints.pockets.length !== 1 ||
+            c.read.hints.pockets[0] !== p.read.hints.pockets[0] ||
+            c.read.period?.from !== p.read.period?.from ||
+            c.read.period?.to !== p.read.period?.to
+          )
+            continue
+          pairs += 1
+          const a = keysOf(c).sort()
+          const b = keysOf(p).sort()
+          if (a.length !== b.length || a.some((k, i) => k !== b[i])) different += 1
+        }
+      }
+      expect(pairs > 0).toBe(true)
+      expect(different).toBe(0)
+    })
+  })
+
   describe('bridges', () => {
     /** The CSV days a group's CSV files cover: lines inside them have a CSV line to bridge to. */
     function csvCoverage(g: Group): { from: string; to: string }[] {
@@ -526,12 +574,13 @@ describe.skipIf(!present)('the real statements', () => {
       }
     }
 
-    it('every account PDF and savings statement names its holders; no CSV does', () => {
+    it('every account PDF and savings statement PDF names its holders; no CSV does', () => {
+      const isCsv = (s: Sample) => s.kind === 'csv' || s.kind === 'savingsCsv'
       const missing = samples.filter(
-        (s) => s.kind !== 'csv' && (s.read.hints.holders ?? []).length === 0,
+        (s) => !isCsv(s) && (s.read.hints.holders ?? []).length === 0,
       ).length
       const csvWithHolders = samples.filter(
-        (s) => s.kind === 'csv' && s.read.hints.holders !== undefined,
+        (s) => isCsv(s) && s.read.hints.holders !== undefined,
       ).length
       expect(missing).toBe(0)
       expect(csvWithHolders).toBe(0)

@@ -30,7 +30,7 @@ const SOURCES: Record<string, string> = {
   revolut: 'Revolut',
   'revolut-csv': 'Revolut CSV',
   'revolut-pdf': 'Revolut PDF',
-  'revolut-savings-pdf': 'Revolut savings PDF',
+  'revolut-savings-pdf': 'Revolut savings statement',
 }
 export const sourceName = (source: string): string => SOURCES[source] ?? source
 

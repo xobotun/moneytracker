@@ -95,11 +95,37 @@ export interface FileIdentities {
 
 const ACCOUNT_STATEMENT: readonly FileFormat[] = ['revolut-csv', 'revolut-pdf']
 
+/** The day a `stmt` bridge names: `stmt|<product>|<day>|<amount>|<balance>`. */
+const stmtDay = (key: string): string => key.split('|')[2] ?? ''
+
+/**
+ * How many of a CSV's `stmt` bridges an account PDF shares, when they are at least half of the
+ * CSV's bridges in the days both files' bridges span (STMT-03.24); null when fewer, or none, or
+ * the two span no common day.
+ */
+function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
+  const span = (keys: Set<string>): [string, string] | null => {
+    const days = [...keys].map(stmtDay).sort()
+    return days.length === 0 ? null : [days[0]!, days[days.length - 1]!]
+  }
+  const a = span(csv)
+  const b = span(pdf)
+  if (a === null || b === null) return null
+  const from = a[0] > b[0] ? a[0] : b[0]
+  const to = a[1] < b[1] ? a[1] : b[1]
+  const inCommon = [...csv].filter((k) => stmtDay(k) >= from && stmtDay(k) <= to)
+  const shared = inCommon.filter((k) => pdf.has(k)).length
+  return shared > 0 && shared * 2 >= inCommon.length ? shared : null
+}
+
 /**
  * The files of a review that show one account's lines (MTKR-324), tied by lines that bridge
  * (`bridgesOf`), never by names alone:
- * - a Revolut CSV and an account PDF sharing a completed line (product, day, amount and balance:
- *   a `stmt` bridge);
+ * - a Revolut CSV and an account PDF sharing completed lines (product, day, amount and balance:
+ *   `stmt` bridges), when at least half of the CSV's such lines in the days both cover are the
+ *   PDF's (STMT-03.24): one statement in two formats shares nearly all of them, two accounts only
+ *   a few by chance. Of PDFs that qualify and differ in whose they are, the CSV is tied to those
+ *   sharing the most; PDFs of one account (two months of it) all stay tied;
  * - a savings statement and an account statement (CSV or PDF) naming its pocket and sharing a
  *   pocket's line (day and amount: a `pocket` bridge), when both say whose they are and do not
  *   differ, or neither says: a CSV alone is never tied to a savings statement naming its holder.
@@ -123,22 +149,25 @@ export function fileIdentities(
   const shares = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x))
   const sameCurrency = (a: IdentityFile, b: IdentityFile) =>
     a.hints.currency === null || b.hints.currency === null || a.hints.currency === b.hints.currency
-  // First a CSV and an account PDF: one statement in two formats, the PDF saying whose it is.
-  const statements = (a: IdentityFile, b: IdentityFile): boolean =>
-    sameCurrency(a, b) &&
-    ACCOUNT_STATEMENT.includes(a.format) &&
-    ACCOUNT_STATEMENT.includes(b.format) &&
-    a.format !== b.format &&
-    shares(keys.get(a.id)!.stmt, keys.get(b.id)!.stmt)
+  const own = new Map(files.map((f) => [f.id, ownIdentity(f)]))
   const tied = new Map<UUID, UUID[]>(files.map((f) => [f.id, []]))
   const tie = (a: IdentityFile, b: IdentityFile) => {
     tied.get(a.id)!.push(b.id)
     tied.get(b.id)!.push(a.id)
   }
-  files.forEach((a, i) => {
-    for (const b of files.slice(i + 1)) if (statements(a, b)) tie(a, b)
-  })
-  const own = new Map(files.map((f) => [f.id, ownIdentity(f)]))
+  // First a CSV and an account PDF: one statement in two formats, the PDF saying whose it is.
+  for (const csv of files.filter((f) => f.format === 'revolut-csv')) {
+    const qualified = files
+      .filter((pdf) => pdf.format === 'revolut-pdf' && sameCurrency(csv, pdf))
+      .map((pdf) => ({ pdf, shared: sharedInCommonDays(keys.get(csv.id)!.stmt, keys.get(pdf.id)!.stmt) }))
+      .filter((m): m is { pdf: IdentityFile; shared: number } => m.shared !== null)
+    const most = Math.max(0, ...qualified.map((m) => m.shared))
+    const best = qualified.filter((m) => m.shared === most).map((m) => own.get(m.pdf.id) ?? null)
+    for (const { pdf, shared } of qualified) {
+      const mine = own.get(pdf.id) ?? null
+      if (shared === most || best.some((b) => !identitiesDiffer(b, mine))) tie(csv, pdf)
+    }
+  }
   const identity = new Map<UUID, FileIdentity | null>()
   for (const f of files) {
     if (f.format !== 'revolut-csv') {

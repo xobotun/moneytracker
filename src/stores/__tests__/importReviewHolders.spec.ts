@@ -343,7 +343,7 @@ describe("a part's answer and whose statement it is", () => {
     ])
   })
 
-  it('STMT-03.15 STMT-03.18 a CSV and its PDF are asked once; the rule then answers either format of that statement', async () => {
+  it('STMT-03.15 STMT-03.24 a CSV and its PDF are asked once; the rule then answers either format of that statement', async () => {
     await h.drop(
       csv(
         cardPayment('Lidl', '2026-01-04 18:41:07', '-12.34', {
@@ -384,7 +384,7 @@ describe("a part's answer and whose statement it is", () => {
     expect(partOf('feb.csv', CSV_CURRENT).answer).toEqual({ account_id: h.ids.revolut })
   })
 
-  it("STMT-03.18 STMT-03.16 a CSV alone never folds with another holder's savings statement, and its rule never takes her name", async () => {
+  it("STMT-03.24 STMT-03.16 a CSV alone never folds with another holder's savings statement, and its rule never takes her name", async () => {
     await h.drop(csvWithPocket('Rainy day'), 'anna.csv')
     const bea = await dropSavings('bea-rainy.pdf', BEA.name, 'Rainy day', 'Jan 6, 2026', '€200.00')
     const annaCsv = h.store.files.find((f) => f.name === 'anna.csv')!

@@ -44,6 +44,10 @@ import {
 // key is frozen once written.
 
 const WALL = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/
+
+/** Whether a text is a wall-clock time `instantOfWall` reads: `YYYY-MM-DD HH:MM:SS`. */
+export const isWallClock = (text: string): boolean => WALL.test(text)
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /**
