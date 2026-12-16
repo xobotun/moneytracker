@@ -408,7 +408,7 @@ describe('useLayoutStore', () => {
   it('lists Import right after Transactions', () => {
     const store = useLayoutStore()
     expect(store.navItems[0]?.route).toBe('/transactions')
-    expect(store.navItems[1]).toEqual({ label: 'Import', icon: 'pi pi-upload', route: '/import' })
+    expect(store.navItems[1]).toEqual({ label: 'Import', icon: 'pi pi-download', route: '/import' })
   })
 
   describe('hydrate', () => {
