@@ -41,7 +41,8 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { otherZone } from '@/test-utils/zones'
 import { timeInputText } from '@/transactions/entryInput'
-import type { TransactionKind } from '@/transactions/rowModel'
+// The kind the dialog reports: a transaction's, or Correction (MTKR-313).
+import type { DialogKind as TransactionKind, UrlDialogTarget } from '@/transactions/dialogUrl'
 import type { KeptEdit } from '@/import/types'
 import type { KeepAlso } from '@/stores/importReview'
 import type { ImportDialogLine, DialogTarget } from '@/views/useTransactionDialog'
@@ -99,7 +100,7 @@ describe('TransactionDialog on the PC', () => {
   let db: Database
   let pinia: Pinia
   let wrapper: VueWrapper | null = null
-  const target = ref<DialogTarget | null>(null)
+  const target = ref<DialogTarget | UrlDialogTarget | null>(null)
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
   const refusal = ref<string | null>(null)
   const events = {
@@ -197,7 +198,7 @@ describe('TransactionDialog on the PC', () => {
     await db.close()
   })
 
-  async function open(next: DialogTarget) {
+  async function open(next: DialogTarget | UrlDialogTarget) {
     target.value = next
     await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
     await settle()

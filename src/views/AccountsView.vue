@@ -7,8 +7,6 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
-import CorrectionDialog from '@/components/transactions/CorrectionDialog.vue'
-import { CORRECTION_ICON_CLASS } from '@/components/transactions/correctionLook'
 import AccountsByCurrency from '@/components/accounts/AccountsByCurrency.vue'
 import AccountTagChips from '@/components/accounts/AccountTagChips.vue'
 import BalanceDisplay from '@/components/accounts/BalanceDisplay.vue'
@@ -137,15 +135,6 @@ const editingGrouping = ref<AccountGrouping | null>(null)
 function openAccount(account: Account | null) {
   editingAccount.value = account
   accountDialogVisible.value = true
-}
-
-// "Correct": type what an account holds; a balance correction sets it (corrections design §5).
-const correctionDialogVisible = ref(false)
-const correctedAccountId = ref<ShortId | null>(null)
-
-function openCorrection(account: Account) {
-  correctedAccountId.value = account.id
-  correctionDialogVisible.value = true
 }
 
 function openGrouping(grouping: AccountGrouping | null) {
@@ -608,17 +597,6 @@ function tintStyle(grouping: AccountGrouping) {
                     class="-mr-2 flex shrink-0 items-center md:mr-0 md:contents"
                   >
                     <Button
-                      label="Correct"
-                      :icon="CORRECTION_ICON_CLASS"
-                      severity="secondary"
-                      text
-                      :aria-label="`Correct the balance of ${account.name}`"
-                      :pt="{ label: { class: 'hidden md:inline' } }"
-                      class="min-h-11 md:min-h-0"
-                      data-correct-balance
-                      @click="openCorrection(account)"
-                    />
-                    <Button
                       label="Edit"
                       icon="pi pi-pencil"
                       severity="secondary"
@@ -722,17 +700,6 @@ function tintStyle(grouping: AccountGrouping) {
                 <BalanceDisplay :view="shown(account)" :base-currency="baseCurrency" />
                 <span data-row-actions class="-mr-2 flex shrink-0 items-center md:mr-0 md:contents">
                   <Button
-                    label="Correct"
-                    :icon="CORRECTION_ICON_CLASS"
-                    severity="secondary"
-                    text
-                    :aria-label="`Correct the balance of ${account.name}`"
-                    :pt="{ label: { class: 'hidden md:inline' } }"
-                    class="min-h-11 md:min-h-0"
-                    data-correct-balance
-                    @click="openCorrection(account)"
-                  />
-                  <Button
                     label="Edit"
                     icon="pi pi-pencil"
                     severity="secondary"
@@ -788,11 +755,6 @@ function tintStyle(grouping: AccountGrouping) {
       </div>
 
       <AccountEditDialog v-model:visible="accountDialogVisible" :account="editingAccount" />
-      <CorrectionDialog
-        v-model:visible="correctionDialogVisible"
-        :account-id="correctedAccountId"
-        :correction="null"
-      />
       <GroupingEditDialog v-model:visible="groupingDialogVisible" :grouping="editingGrouping" />
     </template>
   </Card>

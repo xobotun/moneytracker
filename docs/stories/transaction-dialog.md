@@ -40,7 +40,7 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.1** (screen) The dialog opens from the phone's floating round button (a new expense), from the PC's "Add" button (a new expense, key N shown on it), from a tap or click on a row (an edit), and from the address.
   Example: on a PC, pressing N on the Transactions list opens a new expense and the Add button shows the key; on a phone the round button sits in the bottom corner above the bottom navigation.
   Source: design §4, UX17; plan Task 12; TASKS Done "Transaction dialog" (Opening it).
-- **TXN-02.2** (screen) The dialog has an address: `?new=expense`, `?new=income`, `?new=transfer` or `?edit=<id>` on the Transactions page. The phone's Back closes it, and a reload reopens it.
+- **TXN-02.2** (screen) [retired 2026-12-16: replaced by TXN-02.14; MTKR-313 added `?new=correction`] The dialog has an address: `?new=expense`, `?new=income`, `?new=transfer` or `?edit=<id>` on the Transactions page. The phone's Back closes it, and a reload reopens it.
   Example: with a new expense open on a phone, Back closes the dialog and stays on the list; reloading the page while the dialog is open shows it again.
   Source: design §4; TASKS Done "Transaction dialog" (Opening it: Back closes, a reload reopens).
 - **TXN-02.3** (screen) The web app has an Android shortcut "New expense" that opens a new expense straight away.
@@ -76,12 +76,15 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.13** (screen) While the dialog opens, the page's scroller takes the focus, and once the dialog has closed the focus goes back to what opened it (the Add button, or the row edited), without scrolling the list; with that gone (the row deleted) the scroller keeps it, never the page body.
   Example: the user presses Add, closes the dialog with Escape and the Add button has the focus again; they edit a row, delete it, and the focus stays on the list's scroller so the arrow keys still scroll.
   Source: MTKR-242 (`src/views/useDialogOpeners.ts`, `openDialog`).
+- **TXN-02.14** (screen) The dialog has an address: `?new=expense`, `?new=income`, `?new=transfer`, `?new=correction` (a new balance correction, ACCT-07.17) or `?edit=<id>` on the Transactions page. The phone's Back closes it, and a reload reopens it.
+  Example: with a new expense open on a phone, Back closes the dialog and stays on the list; reloading the page with `?new=correction` open shows the dialog again, on Correction.
+  Source: design §4; TASKS Done "Transaction dialog" (Opening it: Back closes, a reload reopens); MTKR-313 (Correction, the fourth kind).
 
-## TXN-03 Choose the kind: expense, income or transfer
+## TXN-03 Choose the kind: expense, income, transfer or a balance correction
 The user records money going out to the world, coming in from it, or moving between his own accounts.
 Where: the transaction dialog's kind switch (phone and PC)
 
-- **TXN-03.1** (screen) A three-way switch chooses Expense (the default), Income or Transfer; the kind follows from which sides are accounts, so the switch only chooses which account fields show. Amounts are typed without a sign and the kind gives the direction, shown as a faint − or + before the amount (none for a transfer).
+- **TXN-03.1** (screen) [retired 2026-12-16: replaced by TXN-03.20; MTKR-313 gave a new transaction's switch a fourth kind, Correction] A three-way switch chooses Expense (the default), Income or Transfer; the kind follows from which sides are accounts, so the switch only chooses which account fields show. Amounts are typed without a sign and the kind gives the direction, shown as a faint − or + before the amount (none for a transfer).
   Example: Expense with 12.50 typed shows −12.50 faint; switching to Income shows +12.50; a transfer shows no sign.
   Source: design §6.1; UX3; category-vs-tag-decisions §2.8.
 - **TXN-03.2** (data) Switching the kind keeps every value that still fits: expense and income swap their sides (accounts, amounts, parts); moving to or from a transfer keeps the sides, so transfer → expense keeps From and drops To, and transfer → income keeps To and drops From.
@@ -138,6 +141,12 @@ Where: the transaction dialog's kind switch (phone and PC)
 - **TXN-03.19** (data) Switching a transfer with no category to an expense or an income leaves the category empty, and Save asks for one ("Pick a category to save"); no category is invented. A category the transfer had stays, unless it was deleted: a deleted category a transfer held counts as none on the expense or income it becomes. An expense or an income that already held a deleted category keeps it, as every row keeps its deleted tags (an Undo of the row's delete can bring it back after its category was deleted).
   Example: a transfer of 50.00 € from Wallet to Savings with no category, switched to Expense, shows no category, and Save says "Pick a category to save"; the same transfer in Savings switched to Expense keeps Savings. A transfer in "Old savings (deleted)" switched to Income shows no category and asks for one. An expense in Hobby, deleted, then Hobby deleted in another tab, then the expense brought back by Undo: it shows Hobby, and a note added to it saves.
   Source: MTKR-291 (calls made: "switching kinds invents no category"); category-optional-design §2, §7; the T1 review (2026-12-15: Undo revives a row without the rules).
+- **TXN-03.20** (screen) A new transaction's switch chooses Expense (the default), Income, Transfer or Correction (a balance correction, ACCT-07.17); an edit's, and an imported line's, chooses among the first three. For a transaction the kind follows from which sides are accounts, so the switch only chooses which account fields show. Amounts are typed without a sign and the kind gives the direction, shown as a faint − or + before the amount (none for a transfer).
+  Example: Expense with 12.50 typed shows −12.50 faint; switching to Income shows +12.50; a transfer shows no sign. Opening a saved expense shows no Correction in the switch.
+  Source: design §6.1; UX3; category-vs-tag-decisions §2.8; MTKR-313 (Pavel, 2026-12-16: "I expect a fourth switch to be added").
+- **TXN-03.21** (data) Switching a new dialog between Correction and a transaction kind keeps what fits both: the account (an expense's, an income's or a transfer's From), the day and time typed, the zone picked and the note. A transaction's amount never becomes the correction's "I have"; what was typed for one side only (the transaction's amount and category, the correction's "I have" and category) waits there for a switch back.
+  Example: a new expense of 12.50 from Wallet with 13:30 typed and the note "wallet count", switched to Correction, shows Wallet, 13:30 and the note, with "I have" empty; 80 typed there and the switch back to Expense shows 12.50, Wallet, 13:30 and the note; Correction once more shows 80.
+  Source: MTKR-313 (the coordinator's call, 2026-12-16: "keeps what still fits (account, moment, note), like the other switches (TXN-03.2)"); TXN-03.2.
 
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.

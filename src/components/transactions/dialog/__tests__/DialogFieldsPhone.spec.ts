@@ -32,7 +32,8 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
-import type { TransactionKind } from '@/transactions/rowModel'
+// The kind the dialog reports: a transaction's, or Correction (MTKR-313).
+import type { DialogKind as TransactionKind, UrlDialogTarget } from '@/transactions/dialogUrl'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import { ACCOUNTS, mountWith, seedStores } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
@@ -114,7 +115,7 @@ describe('TransactionDialog on the phone', () => {
   let db: Database
   let pinia: Pinia
   let wrapper: VueWrapper | null = null
-  const target = ref<DialogTarget | null>(null)
+  const target = ref<DialogTarget | UrlDialogTarget | null>(null)
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
   const events = { close: 0 }
   let revolut: ShortId
@@ -187,7 +188,7 @@ describe('TransactionDialog on the phone', () => {
     await db.close()
   })
 
-  async function open(next: DialogTarget) {
+  async function open(next: DialogTarget | UrlDialogTarget) {
     target.value = next
     await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
     await settle()
@@ -395,13 +396,14 @@ describe('TransactionDialog on the phone', () => {
     expect(title.textContent?.trim()).toBe('New expense')
     expect(title.classList).toContain('sr-only')
     expect(dialogEl().getAttribute('aria-labelledby')).toBe(title.id)
-    // ✕ at the top left, then the switch.
+    // ✕ at the top left, then the switch (a new one's fourth kind: a balance correction, MTKR-313).
     const header = dialogEl().querySelector('.p-dialog-header')!
     expect([...header.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
       'Close',
       'Expense',
       'Income',
       'Transfer',
+      'Correction',
     ])
   })
 

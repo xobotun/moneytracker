@@ -12,9 +12,9 @@ import {
   DIALOG_PARAMS,
   dialogQuery,
   dialogTargetFromQuery,
+  type DialogKind,
   type UrlDialogTarget,
 } from '@/transactions/dialogUrl'
-import type { TransactionKind } from '@/transactions/rowModel'
 
 /** What the page's dialog component exposes to its route guards. */
 export interface GuardedDialog {
@@ -62,8 +62,8 @@ export function useDialogOpeners(page: {
   openRow(id: UUID): Promise<void>
   /** The dialog is done (✕, Cancel, Save, Delete, Discard): no entry of its own is left behind. */
   closeDialog(): void
-  /** A kind switch in a new dialog rewrites `new=`, with no history entry. In a saved one the kind is only news. */
-  onDialogKind(kind: TransactionKind): void
+  /** A kind switch in a new dialog rewrites `new=` (a correction's too), with no history entry. In a saved one the kind is only news. */
+  onDialogKind(kind: DialogKind): void
 } {
   const route = useRoute()
   const router = useRouter()
@@ -185,7 +185,7 @@ export function useDialogOpeners(page: {
     }
   }
 
-  function onDialogKind(kind: TransactionKind) {
+  function onDialogKind(kind: DialogKind) {
     const target = dialogTarget.value
     if (target?.mode !== 'new' || target.kind === kind) return
     router.replace({ query: { ...listQuery(), ...dialogQuery({ mode: 'new', kind }) } })

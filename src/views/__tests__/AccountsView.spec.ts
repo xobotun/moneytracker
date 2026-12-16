@@ -1052,52 +1052,38 @@ describe('AccountsView', () => {
       )
     })
 
-    it('ACCT-01.11 the row\'s Correct and Edit buttons are 44 px high on a phone, normal from md', async () => {
+    it('ACCT-01.12 the row\'s Edit button is 44 px high on a phone, normal from md', async () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 15000, 'EUR')
       const w = await mountView()
-      for (const label of ['Correct the balance of Cash', 'Edit Cash']) {
-        const button = w.find(`button[aria-label="${label}"]`)
-        expect(button.classes()).toContain('min-h-11')
-        expect(button.classes()).toContain('md:min-h-0')
-      }
-    })
-
-    it('ACCT-07.3 "Correct" sets what an account holds: 150 € in the app, 123.79 € found', async () => {
-      const cash = await accountIn('Cash', 'EUR')
-      await income(cash.id, 15000, 'EUR')
-      const w = await mountView()
-      const correct = w.find('button[aria-label="Correct the balance of Cash"]')
-      // The check in a circle: not the "=" that looked like the reorder handle's bars, nor the
-      // bullseye that read as three circles on a phone.
-      expect(correct.find('.pi-check-circle').exists()).toBe(true)
-      expect(correct.find('.pi-bullseye').exists()).toBe(false)
-      // On a phone the two buttons sit close together at the row's right edge; on PC the wrapper
-      // vanishes (`md:contents`), so the row is unchanged.
-      const actions = correct.element.parentElement!
+      const edit = w.find('button[aria-label="Edit Cash"]')
+      expect(edit.classes()).toContain('min-h-11')
+      expect(edit.classes()).toContain('md:min-h-0')
+      // On a phone it sits at the row's right edge; on PC the wrapper vanishes (`md:contents`).
+      const actions = edit.element.parentElement!
       expect(actions.hasAttribute('data-row-actions')).toBe(true)
       expect(actions.classList.contains('md:contents')).toBe(true)
-      expect(actions.classList.contains('-mr-2')).toBe(true)
-      await correct.trigger('click')
-      await settle()
-      const dialog = document.querySelector('[role=dialog]')!
-      expect(dialog.textContent).toContain('Correct the balance')
-      expect(dialog.textContent).toContain(formatMoney(moneyAmount(15000, 2, 'EUR')))
+      expect([...actions.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(
+        ['Edit Cash'],
+      )
+    })
 
-      const amount = document.getElementById('correction-amount') as HTMLInputElement
-      amount.value = '123.79'
-      amount.dispatchEvent(new Event('input', { bubbles: true }))
+    it('ACCT-07.16 no account row offers "Correct", archived ones included: a correction is entered in the new-transaction dialog', async () => {
+      const cash = await accountIn('Cash', 'EUR')
+      const old = await accountIn('Old card', 'EUR')
+      await income(cash.id, 15000, 'EUR')
+      await accountsRepo.archive(old.id)
+      const w = await mountView()
+      // The archived section, opened, lists Old card with its Edit.
+      const archived = w.findAll('button').find((b) => b.text().includes('Archived'))
+      await archived?.trigger('click')
       await settle()
-      const save = [...dialog.querySelectorAll('button')].find(
-        (b) => b.textContent?.trim() === 'Correct',
-      )!
-      save.click()
-      await settle()
-      await settle()
-
-      expect(document.querySelector('[role=dialog]')).toBeNull()
-      expect((await accountsRepo.findById(cash.id))!.balance).toEqual(moneyAmount(12379, 2, 'EUR'))
-      expect(w.text()).toContain(formatMoney(moneyAmount(12379, 2, 'EUR')))
+      expect(w.find('button[aria-label="Edit Cash"]').exists()).toBe(true)
+      expect(w.find('button[aria-label="Edit Old card"]').exists()).toBe(true)
+      expect(w.findAll('[data-correct-balance]')).toHaveLength(0)
+      expect(w.findAll('button').filter((b) => b.text().trim() === 'Correct')).toHaveLength(0)
+      expect(w.find('button[aria-label^="Correct the balance of"]').exists()).toBe(false)
+      expect(w.find('.pi-check-circle').exists()).toBe(false)
     })
 
     it('offers the currency picker on an account without transactions', async () => {

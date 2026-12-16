@@ -32,7 +32,6 @@ import { getBalanceCorrectionsRepository, getTransactionsRepository } from '@/db
 import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { BalanceCorrection } from '@/db/types'
-import type { ShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import {
   isCorrectionRow,
@@ -930,24 +929,27 @@ watch(
   },
 )
 
-// --- Balance corrections: entered and edited in a dialog of their own ---
+// --- Balance corrections: a new one in the transaction dialog, an edit in a dialog of its own ---
 
-/** The correction dialog: a new correction for an account, or one to edit. */
+/** The correction dialog: a saved correction to edit. */
 const correctionVisible = ref(false)
-const correctionFor = ref<ShortId | null>(null)
 const correctionEdited = ref<BalanceCorrection | null>(null)
 
-/** "Correct balance" by the statement's balance: a new correction of its account, now. */
+/**
+ * "Correct balance" by the statement's balance: the new-transaction dialog with Correction
+ * chosen (MTKR-313), on the statement's account (the list's one account), now.
+ */
 function correctBalance() {
   if (oneAccountId.value === null) return
-  correctionFor.value = oneAccountId.value
-  correctionEdited.value = null
-  correctionVisible.value = true
+  const from = document.activeElement
+  void openDialog(
+    { mode: 'new', kind: 'correction' },
+    from instanceof HTMLElement && from !== document.body ? from : null,
+  )
 }
 
 /** A correction row, clicked or pressed: edit it. */
 function openCorrection(row: CorrectionListRow) {
-  correctionFor.value = null
   correctionEdited.value = row.correction
   correctionVisible.value = true
 }
@@ -1287,7 +1289,6 @@ const showsEmptyState = computed(
       <AccountEditDialog v-model:visible="firstAccountVisible" :account="null" />
       <CorrectionDialog
         v-model:visible="correctionVisible"
-        :account-id="correctionFor"
         :correction="correctionEdited"
         @deleted="onDeleted($event, 'correction')"
       />
