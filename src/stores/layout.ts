@@ -158,7 +158,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
   const navItems = ref([
     { label: 'Transactions', icon: 'pi pi-list', route: '/transactions' },
-    { label: 'Import', icon: 'pi pi-upload', route: '/import' },
+    { label: 'Import', icon: 'pi pi-download', route: '/import' },
     { label: 'Budgets', icon: 'pi pi-chart-pie', route: '/budgets' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },

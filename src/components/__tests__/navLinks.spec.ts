@@ -117,7 +117,7 @@ describe('navigation links and accessible names', () => {
       expect(links[1]?.attributes('aria-current')).toBe('page')
       expect(useLayoutStore().navItems[1]).toEqual({
         label: 'Import',
-        icon: 'pi pi-upload',
+        icon: 'pi pi-download',
         route: '/import',
       })
     })
