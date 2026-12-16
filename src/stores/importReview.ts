@@ -654,6 +654,8 @@ export const useImportStore = defineStore('import', () => {
 
   /** True once `load()` has read the review. */
   const loaded = ref(false)
+  /** True while a `load()` of a store that already holds a review runs: the page shows the held review meanwhile (STAGE-11.9). */
+  const refreshing = ref(false)
   /** Why the last load, commit or Undo failed; null when it did not. Never a file's read error. */
   const error = ref<string | null>(null)
   /**
@@ -2019,12 +2021,23 @@ export const useImportStore = defineStore('import', () => {
 
   // ---------- actions ----------
 
-  /** Opens the staging database, reads the tags and accounts again, and builds the review. */
+  /**
+   * Opens the staging database and builds the review. The tags and accounts are read only when
+   * their app-wide stores have not loaded them yet (they follow their own writes and the sync's
+   * refresh; reading them again would set the budgets' recompute off). A store that already holds
+   * a review is only refreshed: `refreshing` is true until the call has finished, and the actions
+   * queued meanwhile run after it (STAGE-11.9).
+   */
+  let refreshes = 0
   function load(): Promise<void> {
+    const refresh = loaded.value
+    if (refresh) refreshes += 1
+    refreshing.value = refreshes > 0
     return exclusive(async () => {
       try {
         await initStagingDatabase()
-        await Promise.all([tagsStore.load(), accountsStore.load()])
+        if (!tagsStore.loaded || !accountsStore.loaded)
+          await Promise.all([tagsStore.load(), accountsStore.load()])
         rateHistory = null
         // A rate missed while offline is asked again after a load, as the budgets ask theirs.
         askedRates.clear()
@@ -2034,6 +2047,9 @@ export const useImportStore = defineStore('import', () => {
       } catch (e) {
         say(`Could not read the import (${reasonOf(e)}).`)
         throw e
+      } finally {
+        if (refresh) refreshes -= 1
+        refreshing.value = refreshes > 0
       }
     })
   }
@@ -3238,6 +3254,7 @@ export const useImportStore = defineStore('import', () => {
 
   return {
     loaded,
+    refreshing,
     error,
     undoError,
     phase,

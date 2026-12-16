@@ -159,6 +159,9 @@ async function receiveInbox(): Promise<void> {
 
 onMounted(async () => {
   notReceived.value = route.query.shared === 'error'
+  // A return visit: the store holds a review, which shows at once while `load()` refreshes it
+  // (STAGE-11.9); the first visit waits for the read.
+  if (store.loaded) ready.value = true
   try {
     await store.load()
     readFailed.value = false
@@ -166,8 +169,10 @@ onMounted(async () => {
     // The store's error shows on the page.
     readFailed.value = true
   }
-  showStart.value = store.files.length > 0 && store.result === null
-  ready.value = true
+  if (!ready.value) {
+    showStart.value = store.files.length > 0 && store.result === null
+    ready.value = true
+  }
   if (!readFailed.value) await receiveInbox()
   if ('shared' in route.query) {
     const rest = Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'shared'))
@@ -417,6 +422,7 @@ async function undoSaved(): Promise<void> {
         <Message v-if="sharedError" severity="error">{{ sharedError }}</Message>
         <Message v-if="actionError" severity="error">{{ actionError }}</Message>
         <FormRefusal :text="storeNote" own-row />
+        <p v-if="store.refreshing" class="text-gray-500 dark:text-gray-400 text-sm" data-refreshing>Updating…</p>
         <div v-if="receivedLine || alreadyHere.length > 0" class="flex flex-col gap-1">
           <p v-if="receivedLine">{{ receivedLine }}</p>
           <p v-for="name in alreadyHere" :key="name">{{ name }} is already in this review</p>
