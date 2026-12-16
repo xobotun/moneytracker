@@ -23,7 +23,7 @@ import type { ChoiceUpdate, KeptFile, StagedGroup } from '@/db/repositories/Impo
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
-import { ACCOUNT_REASON } from '@/import/accounts'
+import { ACCOUNT_REASON, ofStatement, statementOf } from '@/import/accounts'
 import { autoSummary } from '@/import/autoSummary'
 import { netOf, recordedFieldsOf } from '@/import/bridges'
 import { writeCommit, type CommitScope } from '@/import/commit'
@@ -34,7 +34,7 @@ import {
   RowTakenTwiceError,
   type CommitUnit,
 } from '@/import/commitPlan'
-import { readerOf, readStatement, type ReadResult } from '@/import/detect'
+import { readStatement, type ReadResult } from '@/import/detect'
 import { FEE_STAND_IN, keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
@@ -65,7 +65,13 @@ import {
   type ReviewHolds,
   type ReviewSnapshot,
 } from '@/import/review'
-import { identitiesOf, resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
+import {
+  currentPartKey,
+  identitiesOf,
+  resolvedAnswers,
+  setupOf,
+  tagResolver,
+} from '@/import/reviewSetup'
 import { sameIdentity, type FileIdentity } from '@/import/identity'
 import { ruleKeyOf } from '@/import/parts'
 import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
@@ -2142,13 +2148,11 @@ export const useImportStore = defineStore('import', () => {
    */
   function currentKeyOf(file: StagedFileView): PartKey | null {
     if (file.format !== 'revolut-csv' || file.identity !== null) return null
-    const models = readerOf(file.format)?.balance_models ?? {}
-    const keys = [
+    return currentPartKey(file.format, [
       ...file.parts.map((p) => p.key),
       ...Object.keys(file.answers),
       ...Object.keys(file.kept_answers ?? {}),
-    ]
-    return keys.find((k) => models[k.split('|')[1] ?? ''] === 'per_line') ?? null
+    ])
   }
 
   /**
@@ -2172,12 +2176,15 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * The rule an answer to a file's part keeps (STMT-03.20): for the part's question (`ruleKeyOf`),
+   * The rule an answer to a file's part keeps (STMT-03.23): for the part's question (`ruleKeyOf`),
    * the file's own statement and the answer, naming the part it answers (`from`). The statement is
    * the file's `identity`; for a CSV alone, which has none, its Current account (`via`,
    * `currentAccountOf` over `answers`) on any part but its Current (MTKR-330). It `replaces` the
-   * saved rules of its question and statement that answer otherwise; for a file whose statement is
-   * not known, only those that differ between an account and ignoring.
+   * saved rules of its question and statement that answer otherwise; for a CSV alone's other parts
+   * also the rules of the statement its Current account vouches for (`ofStatement` over
+   * `statementOf`, worked out from the Current given in `answers`, not the review's last build),
+   * so a change holds the month after; for a CSV alone's Current, whose statement is not known, only
+   * those that differ between an account and ignoring.
    */
   function partRuleOf(
     file: StagedFileView,
@@ -2189,7 +2196,8 @@ export const useImportStore = defineStore('import', () => {
     const key = ruleKeyOf(part)
     const source = key.slice(0, key.indexOf('|'))
     const identity = file.identity
-    const via = part === currentKeyOf(file) ? null : currentAccountOf(file, answers)
+    const current = currentKeyOf(file)
+    const via = part === current ? null : currentAccountOf(file, answers)
     const rule: StagedPartRule = {
       // A family's rule (`revolut|…`) is for any of its sources.
       source: (STATEMENT_SOURCES as readonly string[]).includes(source) ? source : null,
@@ -2204,15 +2212,24 @@ export const useImportStore = defineStore('import', () => {
       from: [stagedFrom(file.id, part)],
     }
     const ignores = (o: ImportRuleInput['outcome']) => o.ignore === true
+    const sameAnswer = (o: ImportRuleInput['outcome']) =>
+      ignores(o) === ignores(rule.outcome) && o.account_id === rule.outcome.account_id
+    // The statement a CSV alone of this Current account is (STMT-03.22): its rules kept for the
+    // identity of the Current rules naming the account answer the CSV's parts too.
+    const statement = via === null || current === null ? null : statementOf(live, current, via)
     const replaces = live
       .filter(
         (r) =>
           r.pattern.type === 'part' &&
           ruleKeyOf(r.pattern.part) === key &&
-          sameIdentity(r.pattern.identity ?? null, identity) &&
-          (r.pattern.via ?? null) === via &&
           r.id !== ruleId(rule) &&
-          (identity !== null || via !== null || ignores(r.outcome) !== ignores(rule.outcome)),
+          ((sameIdentity(r.pattern.identity ?? null, identity) &&
+            (r.pattern.via ?? null) === via &&
+            (identity !== null || via !== null || ignores(r.outcome) !== ignores(rule.outcome))) ||
+            (statement !== null &&
+              r.pattern.via === undefined &&
+              ofStatement(r, statement) &&
+              !sameAnswer(r.outcome))),
       )
       .map((r) => r.id)
     return replaces.length > 0 ? { ...rule, replaces } : rule
@@ -2220,11 +2237,13 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * The rules the parts of `fileIds` that their balance answered keep, as an answer's
-   * (`partRuleOf`; MTKR-330, STMT-03.20): a Current answered by its balance is never asked, and
+   * (`partRuleOf`; MTKR-330, STMT-03.23): a Current answered by its balance is never asked, and
    * would otherwise keep none, so a CSV alone of that account would never be vouched for by a rule
    * (STMT-03.22) and its pockets would be asked each month. None where a rule of the part's question
    * already names the account for the file's statement (the ranking gives it "Your rule"): nothing
-   * is written again month after month.
+   * is written again month after month. The balance only fills a gap: none where the rule would
+   * replace a rule the user gave (`replaces`), nor for a part whose opening is exactly 0.00
+   * (`PartView.zero_opening`), which any emptied account continues.
    */
   function balanceRules(
     fileIds: ReadonlySet<string>,
@@ -2236,11 +2255,14 @@ export const useImportStore = defineStore('import', () => {
         : file.parts.flatMap((p) => {
             if (p.answer_source !== 'balance' || p.answer === null || !('account_id' in p.answer))
               return []
+            if (p.zero_opening) return []
             const account = p.answer.account_id
             const ruled = p.ranked.some(
               (r) => r.account_id === account && r.reasons.includes(ACCOUNT_REASON.rule),
             )
-            return ruled ? [] : [partRuleOf(file, p.key, { account_id: account }, live)]
+            if (ruled) return []
+            const rule = partRuleOf(file, p.key, { account_id: account }, live)
+            return rule.replaces === undefined ? [rule] : []
           }),
     )
   }
@@ -2268,20 +2290,21 @@ export const useImportStore = defineStore('import', () => {
    * file's of its group: a savings statement's holder never goes on a CSV's or PDF's rule. A staged
    * rule records the file parts it answers (`StagedPartRule.from`): answering a part again takes it
    * off the rule staged for it before, which goes once it answers no part, so two different answers
-   * for one statement's parts both stay and the next import asks (STMT-03.20).
+   * for one statement's parts both stay and the next import asks (STMT-03.23).
    *
    * An answer that differs from a saved rule of its question and statement (the rule that answered
    * or suggested the part) replaces it: the staged rule `replaces` it, and the Import that saves
    * the new rule removes the old one in the same transaction (`saveIn`), so a part changed to
    * "Ignore these lines" stays ignored (STMT-03.6). A CSV alone's other parts are kept with its
    * Current account as their statement (`via`, MTKR-330): staged again when its Current is
-   * answered, so they follow it. For a rule of no statement (a CSV alone's Current), only a change
-   * between an account and ignoring replaces: another account answered there is kept beside the
-   * first, so the personal and the joint account can both have a Current.
+   * answered, so they follow it, and they replace that statement's rules (`partRuleOf`). For a
+   * rule of no statement (a CSV alone's Current), only a change between an account and ignoring
+   * replaces: another account answered there is kept beside the first, so the personal and the
+   * joint account can both have a Current.
    *
    * A Current part of the files answered here that its balance answered keeps its rule too, staged
-   * in the same step, unless Pavel deleted it (`keptBalanceRules`, MTKR-330, STMT-03.20): a CSV
-   * alone is then vouched for by it the month after (STMT-03.22).
+   * in the same step, where the balance fills a gap (`keptBalanceRules`, MTKR-330, STMT-03.23): a
+   * CSV alone is then vouched for by it the month after (STMT-03.22).
    */
   function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {

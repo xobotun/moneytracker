@@ -116,6 +116,17 @@ const partRules = (rules: readonly ImportRuleInput[]) =>
 const bareRule = (part: string, outcome: ImportRuleOutcome) =>
   h.store.saveRule({ source: null, account_id: null, pattern: { type: 'part', part }, outcome })
 
+/** A part rule kept from a CSV alone whose Current was the account `via`. */
+const viaRule = (part: string, via: ShortId, outcome: ImportRuleOutcome) =>
+  h.store.saveRule({
+    source: null,
+    account_id: null,
+    pattern: { type: 'part', part, via },
+    outcome,
+  })
+
+const RAINY_FAMILY = 'revolut|Deposit|EUR|Rainy day'
+
 /** Every part rule row, deleted ones too: id, question, when it was written, deleted when. */
 const ruleRows = () =>
   held.db!.exec<{ id: string; updated_at_utc: string; deleted_at_utc: string | null }>(
@@ -221,7 +232,7 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     })
   })
 
-  it('STMT-03.22 STMT-03.20 a Current its balance answered keeps a rule as an answer does: the next CSV alone goes in unasked', async () => {
+  it('STMT-03.22 STMT-03.23 a Current its balance answered keeps a rule as an answer does: the next CSV alone goes in unasked', async () => {
     await knownLidl()
     await holds(h.ids.revolut, 1000)
     const november = await h.drop(monthCsv(1000), 'november.csv')
@@ -250,7 +261,7 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     })
   })
 
-  it('STMT-03.22 STMT-03.20 an Import keeps the rule of a Current its balance answered when no question was asked', async () => {
+  it('STMT-03.22 STMT-03.23 an Import keeps the rule of a Current its balance answered when no question was asked', async () => {
     await knownLidl()
     await holds(h.ids.revolut, 1000)
     // Lidl alone: the Current is the only part, answered by its balance, so nothing is asked.
@@ -265,7 +276,7 @@ describe('a CSV staged alone: a rule answers it only when its balance continues 
     expect(partRules(h.store.rules)).toEqual([['revolut|Current|EUR|', h.ids.revolut, null, null]])
   })
 
-  it('STMT-03.22 STMT-03.20 a Current whose balance continues the account its rule names keeps no second rule', async () => {
+  it('STMT-03.22 STMT-03.23 a Current whose balance continues the account its rule names keeps no second rule', async () => {
     await knownLidl()
     await annasRules()
     await holds(h.ids.revolut, 1000)
@@ -419,7 +430,7 @@ describe('a CSV alone: whose its other parts are, by the Current account its bal
     ])
   })
 
-  it("STMT-03.20 STMT-03.22 an answer replaces the saved rule of its own CSV's statement, never another's", async () => {
+  it("STMT-03.23 STMT-03.22 an answer replaces the saved rule of its own CSV's statement, never another's", async () => {
     const anchored = (via: ShortId, outcome: ImportRuleOutcome) =>
       h.store.saveRule({
         source: null,
@@ -472,7 +483,7 @@ describe('a CSV alone: whose its other parts are, by the Current account its bal
     expect(current.ranked[0]).toMatchObject({ account_id: h.ids.revolut })
   })
 
-  it('STMT-03.20 STMT-03.22 a rule of a Current its balance answered, deleted in the rules list, is not brought back; an answer is', async () => {
+  it('STMT-03.23 STMT-03.22 a rule of a Current its balance answered, deleted in the rules list, is not brought back; an answer is', async () => {
     await knownLidl()
     await holds(h.ids.revolut, 1000)
     const lidl = (month: string, balance: string) =>
@@ -511,5 +522,172 @@ describe('a CSV alone: whose its other parts are, by the Current account its bal
     expect((await ruleRows()).find((r) => r.id === kept!.id)).toMatchObject({
       deleted_at_utc: null,
     })
+  })
+})
+
+describe('a CSV alone: its Current account, by the balance or by the answer, says whose its parts are (MTKR-330 re-check)', () => {
+  it("STMT-03.22 a Current changed by hand to another account says whose the CSV is: the old account's pocket rule neither answers nor suggests", async () => {
+    await knownLidl()
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await viaRule(RAINY_FAMILY, h.ids.revolut, { account_id: h.ids.rainy })
+    await holds(h.ids.revolut, 1000)
+    const file = await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partOf(RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    // "Change" on the Current: the file is Bea's, Joint EUR's statement.
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(h.store.phase).toBe('accounts')
+    const rainy = partOf(RAINY_PART)
+    expect(rainy.answer).toBeNull()
+    expect(rainy.ranked.find((r) => r.account_id === h.ids.rainy)!.reasons).not.toContain(
+      'Your rule',
+    )
+  })
+
+  it("STMT-03.22 a CSV whose balance cannot tell: picking its Current brings in that account's pocket rules", async () => {
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await viaRule(RAINY_FAMILY, h.ids.revolut, { account_id: h.ids.rainy })
+    await holds(h.ids.revolut, 1000)
+    await holds(h.ids.joint, 1000)
+    const file = await h.drop(monthCsv(1000), 'anna.csv')
+    expect(partOf(RAINY_PART)).toMatchObject({ answer: null, cannot_tell: true })
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const rainy = partOf(RAINY_PART)
+    expect(rainy).toMatchObject({ answer: { account_id: h.ids.rainy }, answer_source: 'rule' })
+    expect(rainy.cannot_tell).toBeUndefined()
+    expect(h.store.phase).toBe('review')
+  })
+
+  it('STMT-03.22 a month that opens at 0.00 costs one answer: the Current, and its pockets follow', async () => {
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await viaRule(RAINY_FAMILY, h.ids.revolut, { account_id: h.ids.rainy })
+    // Emptied at the end of last month.
+    await holds(h.ids.revolut, 0)
+    const file = await h.drop(monthCsv(0), 'emptied.csv')
+    expect(partOf(CURRENT_PART)).toMatchObject({ answer: null, cannot_tell: true })
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    expect(partOf(RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    expect(h.store.phase).toBe('review')
+  })
+
+  it("STMT-03.22 a pocket rule kept with the account the balance continues vouches on its own, the Current's rule deleted", async () => {
+    await knownLidl()
+    await viaRule(RAINY_FAMILY, h.ids.revolut, { account_id: h.ids.rainy })
+    await holds(h.ids.revolut, 1000)
+    await h.drop(monthCsv(1000), 'november.csv')
+    expect(partOf(CURRENT_PART)).toMatchObject({
+      answer: { account_id: h.ids.revolut },
+      answer_source: 'balance',
+    })
+    expect(partOf(RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    expect(h.store.phase).toBe('review')
+  })
+
+  it("STMT-03.22 STMT-03.16 a vouched CSV alone's pocket is not even suggested the account another Current account's pocket rule names", async () => {
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await viaRule(RAINY_FAMILY, h.ids.joint, { account_id: h.ids.holiday })
+    await holds(h.ids.revolut, 1000)
+    await h.drop(monthCsv(1000), 'anna.csv')
+    const rainy = partOf(RAINY_PART)
+    expect(rainy.answer).toBeNull()
+    expect(rainy.ranked[0]!.account_id).toBe(h.ids.rainy)
+    expect(rainy.ranked.find((r) => r.account_id === h.ids.holiday)!.reasons).toEqual([])
+  })
+})
+
+describe('a CSV alone: what an answer and its balance keep (MTKR-330 re-check)', () => {
+  it("STMT-03.23 STMT-03.22 a pocket changed to Ignore in a CSV alone its statement's rules vouched for holds the month after", async () => {
+    await knownLidl()
+    // With the pocket left out, the move out of the Current is an expense: known, so it goes in.
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'To EUR Rainy day', prefix: false, kind: null, sign: null },
+      outcome: { category_id: h.ids.savings },
+    })
+    await annasRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    expect(partOf(RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    await h.store.answerPart(november.id, RAINY_PART, { ignore: true })
+    await h.store.importSelected()
+    h.store.dismissResult()
+    // Her statement's rule naming Rainy day went with the Import; the Ignore is kept with her
+    // Current account as its statement.
+    expect(partRules(h.store.rules)).toEqual([
+      ['revolut|Current|EUR|', h.ids.revolut, ANNA, null],
+      [RAINY_FAMILY, null, null, h.ids.revolut],
+    ])
+    // The pocket's 200.00 was left out: November closed at 1000.00 − 12.34 − 200.00 = 787.66.
+    await h.drop(monthCsv(787.66, '2026-12'), 'december.csv')
+    expect(h.store.phase).toBe('review')
+    expect(partOf(RAINY_PART)).toMatchObject({ answer: { ignore: true }, answer_source: 'rule' })
+  })
+
+  it("STMT-03.23 STMT-03.22 a pocket changed to another account in a CSV alone its statement's rules vouched for takes it the month after", async () => {
+    await knownLidl()
+    await annasRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    await h.store.answerPart(november.id, RAINY_PART, { account_id: h.ids.holiday })
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(partRules(h.store.rules)).toEqual([
+      ['revolut|Current|EUR|', h.ids.revolut, ANNA, null],
+      [RAINY_FAMILY, h.ids.holiday, null, h.ids.revolut],
+    ])
+    await h.drop(monthCsv(787.66, '2026-12'), 'december.csv')
+    expect(h.store.phase).toBe('review')
+    expect(partOf(RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.holiday },
+      answer_source: 'rule',
+    })
+  })
+
+  it("STMT-03.23 STMT-03.22 a pocket changed with its Current in one step replaces no rule of the statement the balance showed before", async () => {
+    await annasRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    // The file is Bea's after all: her Joint EUR, and her pocket is the account Holiday.
+    await h.store.answerParts([
+      { parts: [{ fileId: november.id, part: CURRENT_PART }], answer: { account_id: h.ids.joint } },
+      { parts: [{ fileId: november.id, part: RAINY_PART }], answer: { account_id: h.ids.holiday } },
+    ])
+    const staged = (await stagedRules()).filter((r) => r.pattern.type === 'part')
+    expect(partRules(staged)).toEqual([
+      ['revolut|Current|EUR|', h.ids.joint, null, null],
+      [RAINY_FAMILY, h.ids.holiday, null, h.ids.joint],
+    ])
+    // Anna's rules stay: they are her statement's, not this one's.
+    expect(staged.flatMap((r) => r.replaces ?? [])).toEqual([])
+  })
+
+  it('STMT-03.23 a Current its balance answered keeps no rule that would replace one the user gave: his Ignore stays', async () => {
+    await knownLidl()
+    await bareRule('revolut|Current|EUR|', { ignore: true })
+    await holds(h.ids.revolut, 1000)
+    await h.drop(
+      csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '987.66' })),
+      'november.csv',
+    )
+    expect(partOf(CURRENT_PART)).toMatchObject({
+      answer: { account_id: h.ids.revolut },
+      answer_source: 'balance',
+    })
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(await ruleRows()).toEqual([expect.objectContaining({ deleted_at_utc: null })])
+    expect(partRules(h.store.rules)).toEqual([['revolut|Current|EUR|', null, null, null]])
   })
 })

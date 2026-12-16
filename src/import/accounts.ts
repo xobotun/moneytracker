@@ -3,7 +3,14 @@ import type { ShortId } from '../db/shortId'
 import type { Account, ImportRule } from '../db/types'
 import { identitiesDiffer, mergeIdentities, sameIdentity, type FileIdentity } from './identity'
 import { isLineByLine, ruleKeyOf, type PartShape } from './parts'
-import type { AccountHints, ParsedLine, PartKey, PartView, RankedAccount } from './types'
+import type {
+  AccountHints,
+  ParsedLine,
+  PartAnswer,
+  PartKey,
+  PartView,
+  RankedAccount,
+} from './types'
 
 /** What each piece of evidence adds to an account's score (design §11.2). */
 export const ACCOUNT_SCORE = {
@@ -48,6 +55,8 @@ export interface RankInput {
   accounts: readonly Account[]
   /** Whose statement the file is (`fileIdentities`); null or absent when it does not say. */
   identity?: FileIdentity | null
+  /** What a CSV alone's balance or its Current's answer says of it (`loneCsvVerdict`); absent for any other file. */
+  lone?: LoneCsv
 }
 
 /** The identity a part rule was answered for; null when it keeps none. */
@@ -76,18 +85,21 @@ function twoStatements(identities: readonly FileIdentity[]): boolean {
  * (MTKR-330, STMT-03.22). Its opening is the balance before its first line that carries one, a
  * Current line (`firstBalanceLine`); the pockets and Savings share one balance and have none of
  * their own, and a CSV is one holder's, so the Current's opening speaks for every part.
- * - `vouched`: it continues exactly one account, `account_id`, and a rule of the Current's
- *   question (`anchor`) names it: the CSV is that account's statement. `identity` is the one the
- *   rules naming the account were kept for (null when they keep none, or two that differ);
- *   `others` are the statements the question's other rules were kept for, naming another account:
- *   never the CSV's.
+ * - `vouched`: the CSV is the statement of `account_id`, its Current account (`statementOf`):
+ *   the user answered its Current with that account (`given`), whatever the balance; or it
+ *   continues exactly that one account and a rule names it, one of the Current's question
+ *   (`anchor`) or a part rule kept from a CSV alone with that Current account (`via`). `identity`
+ *   is the one the Current rules naming the account were kept for (null when they keep none, or
+ *   two that differ); `others` are the statements the question's other rules were kept for, naming
+ *   another account: never the CSV's.
  * - `cannot_tell`: the balance cannot tell its account: it opens at exactly 0.00 (a first
  *   statement, or an account emptied: a 0.00 continues any account at 0.00), continues two
  *   accounts or more, or continues none while an account a rule names has no rows before it yet
  *   (no balance to compare). Every part of the CSV is asked with no account pre-picked (Pavel: "In
  *   the odd case it is the same, ask the user to manually provide the account we're importing").
- * - `not_vouched`: anything else (it continues no rule's account, or the file has no balance):
- *   the parts are asked, their rules' accounts suggested.
+ * - `not_vouched`: anything else (it continues no rule's account, the file has no balance, or the
+ *   user answered its Current with "Ignore these lines"): the parts are asked, their rules'
+ *   accounts suggested.
  */
 export type LoneCsv =
   | {
@@ -110,8 +122,18 @@ export function loneCsvVerdict(input: {
   empty: readonly ShortId[]
   /** Whether the opening is exactly 0.00. */
   zero?: boolean
+  /**
+   * The answer the user gave its Current in the question, and the Current's part (MTKR-330): it
+   * says whose the CSV is, whatever the balance. Absent while he gave none.
+   */
+  given?: { key: PartKey; answer: PartAnswer }
 }): LoneCsv {
-  const { rules, anchor, continues, empty, zero = false } = input
+  const { rules, anchor, continues, empty, zero = false, given } = input
+  if (given !== undefined) {
+    return 'account_id' in given.answer
+      ? statementOf(rules, given.key, given.answer.account_id)
+      : { kind: 'not_vouched' }
+  }
   if (anchor === null) return { kind: 'not_vouched' }
   if (zero || continues.length > 1) return { kind: 'cannot_tell' }
   const named = rulesOfQuestion(rules, anchor).filter((r) => r.outcome.account_id)
@@ -121,9 +143,33 @@ export function loneCsvVerdict(input: {
       ? { kind: 'cannot_tell' }
       : { kind: 'not_vouched' }
   }
-  const vouching = named.filter((r) => r.outcome.account_id === account)
-  if (vouching.length === 0) return { kind: 'not_vouched' }
-  const kept = vouching.flatMap((r) => identityOfRule(r) ?? [])
+  // A part rule kept from a CSV alone whose Current was this account says it had its parts.
+  const vouching =
+    named.some((r) => r.outcome.account_id === account) ||
+    rules.some((r) => r.deleted_at_utc === null && viaOf(r) === account)
+  return vouching ? statementOf(rules, anchor, account) : { kind: 'not_vouched' }
+}
+
+/** The Current account of the CSV alone a part rule was kept from (`pattern.via`); undefined for none. */
+function viaOf(rule: ImportRule): ShortId | undefined {
+  return rule.pattern.type === 'part' ? rule.pattern.via : undefined
+}
+
+/**
+ * The statement of a CSV alone whose Current is `account` (`LoneCsv`, `vouched`): `identity`, the
+ * one the live rules of the Current's question (`anchor`) naming the account were kept for (null
+ * when they keep none, or two that differ), and `others`, those the question's rules naming another
+ * account were kept for.
+ */
+export function statementOf(
+  rules: readonly ImportRule[],
+  anchor: PartKey,
+  account: ShortId,
+): Extract<LoneCsv, { kind: 'vouched' }> {
+  const named = rulesOfQuestion(rules, anchor).filter((r) => r.outcome.account_id)
+  const kept = named
+    .filter((r) => r.outcome.account_id === account)
+    .flatMap((r) => identityOfRule(r) ?? [])
   const identity = twoStatements(kept) ? null : mergeIdentities(kept)
   const others: FileIdentity[] = []
   for (const r of named) {
@@ -142,7 +188,8 @@ export function loneCsvVerdict(input: {
  * - `answering`, the rules that may answer the part without asking:
  *   - for a file that says whose it is, those kept for an identity that does not differ from it
  *     (a rule that keeps none, answered before identities were kept or for a CSV alone, never does);
- *   - for a CSV that does not say (`lone`, STMT-03.22), none unless its balance vouched for it;
+ *   - for a CSV that does not say (`lone`, STMT-03.22), none unless its balance or its Current's
+ *     answer vouched for it;
  *     then, for its Current, the rules naming the account it continues, and for its other parts
  *     only the rules of that account's statement (`ofStatement`), while they keep no two
  *     identities that differ;
@@ -150,7 +197,9 @@ export function loneCsvVerdict(input: {
  *     one while the rules keep no two identities that differ, none once they do (two people's
  *     statements have the same parts).
  * - `ranking`, the rules that add their account's score: all but those kept for an identity
- *   that differs. Another holder's or another IBAN's statement is never helped by them.
+ *   that differs, and, for a CSV alone its balance or its Current's answer vouched for, those kept
+ *   from a CSV alone with another Current account (`via`). Another holder's or another IBAN's
+ *   statement is never helped by them.
  */
 export function partRulesFor(
   rules: readonly ImportRule[],
@@ -159,7 +208,11 @@ export function partRulesFor(
   lone?: LoneCsv,
 ): { answering: ImportRule[]; ranking: ImportRule[] } {
   const all = rulesOfQuestion(rules, key)
-  const ranking = all.filter((r) => !identitiesDiffer(identityOfRule(r), identity))
+  const ranking = all.filter(
+    (r) =>
+      !identitiesDiffer(identityOfRule(r), identity) &&
+      !(lone?.kind === 'vouched' && viaOf(r) !== undefined && viaOf(r) !== lone.account_id),
+  )
   if (identity !== null) {
     return { answering: ranking.filter((r) => identityOfRule(r) !== null), ranking }
   }
@@ -180,8 +233,11 @@ export function partRulesFor(
  * (`via`), or one kept for the identity the Current rules naming that account were kept for (and
  * none other's). A rule kept with neither, before statements were kept, cannot tell whose it is.
  */
-function ofStatement(rule: ImportRule, lone: Extract<LoneCsv, { kind: 'vouched' }>): boolean {
-  const via = rule.pattern.type === 'part' ? rule.pattern.via : undefined
+export function ofStatement(
+  rule: ImportRule,
+  lone: Extract<LoneCsv, { kind: 'vouched' }>,
+): boolean {
+  const via = viaOf(rule)
   if (via !== undefined) return via === lone.account_id
   const own = identityOfRule(rule)
   return (
@@ -203,7 +259,7 @@ const lower = (s: string) => s.trim().toLowerCase()
  * A scored list; nothing is learned. Equal scores keep the order of `accounts`.
  */
 export function rankAccounts(input: RankInput): ScoredAccount[] {
-  const { hints, part, recorded, continues, rules, accounts, identity = null } = input
+  const { hints, part, recorded, continues, rules, accounts, identity = null, lone } = input
   const identifiers = [hints.iban, hints.card].filter((x): x is string => !!x).map(compact)
   const live = rules.filter((r) => r.deleted_at_utc === null)
   const identifierAccounts = new Set(
@@ -216,7 +272,7 @@ export function rankAccounts(input: RankInput): ScoredAccount[] {
     ),
   )
   const ruleAccounts = new Set(
-    partRulesFor(rules, part.key, identity).ranking.flatMap((r) =>
+    partRulesFor(rules, part.key, identity, lone).ranking.flatMap((r) =>
       r.outcome.account_id ? [r.outcome.account_id] : [],
     ),
   )

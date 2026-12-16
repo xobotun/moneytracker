@@ -44,12 +44,18 @@ function partWords(part: string): string {
 /** Whether an identifier is a masked card (`****5678`) rather than an IBAN. */
 export const isMaskedCard = (identifier: string): boolean => identifier.includes('*')
 
-/** What the rule matches, in words. */
+/**
+ * What the rule matches, in words. A part rule kept from a CSV alone names the Current account it
+ * was kept with as its statement (`pattern.via`, MTKR-330, STMT-03.22), so two holders' rules for
+ * one pocket read apart: `Revolut · Deposit · "Rainy day" · Revolut EUR's statement`.
+ */
 export function matchWords(rule: ImportRuleInput, names: RuleNaming): string {
   const p = rule.pattern
   switch (p.type) {
     case 'part':
-      return partWords(p.part)
+      return p.via === undefined
+        ? partWords(p.part)
+        : `${partWords(p.part)} · ${names.account(p.via)}'s statement`
     case 'text': {
       const text = p.prefix ? `Starting with "${p.text}"` : `"${p.text}"`
       const sign = p.sign === 1 ? ' (income)' : p.sign === -1 ? ' (expense)' : ''

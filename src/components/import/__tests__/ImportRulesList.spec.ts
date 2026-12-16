@@ -85,6 +85,28 @@ describe('ImportRulesList', () => {
     expect(words(w)).toHaveLength(8)
   })
 
+  it("STMT-03.22 a pocket rule kept from a CSV alone names its Current account's statement, so two holders' rules read apart", async () => {
+    const { ids } = h
+    const pocket = (via: typeof ids.revolut, account: typeof ids.revolut) =>
+      h.store.saveRule(
+        rule({ type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via }, { account_id: account }),
+      )
+    await pocket(ids.revolut, ids.rainy)
+    await pocket(ids.joint, ids.holiday)
+    await h.store.saveRule(
+      rule({ type: 'part', part: 'revolut|Current|EUR|' }, { account_id: ids.revolut }),
+    )
+    const w = await mountOpen()
+    expect(words(w)).toEqual(
+      expect.arrayContaining([
+        'Revolut · Deposit · "Rainy day" · Revolut EUR\'s statement → Rainy day',
+        'Revolut · Deposit · "Rainy day" · Joint EUR\'s statement → Holiday',
+        'Revolut · Current · EUR → Revolut EUR',
+      ]),
+    )
+    expect(words(w)).toHaveLength(6)
+  })
+
   it('stays folded until opened', async () => {
     const w = await h.mount(ImportRulesList)
     expect(w.find('[data-rule]').exists()).toBe(false)
