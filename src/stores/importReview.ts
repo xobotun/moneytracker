@@ -1375,10 +1375,10 @@ export const useImportStore = defineStore('import', () => {
     const bytes = await repo.content(file.id)
     if (bytes === null) return null
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    const print = dataFingerprint(
-      await readStatement({ name: file.name, bytes: buffer as ArrayBuffer }),
-    )
-    rememberPrint(file.content_hash, print)
+    const again = await readStatement({ name: file.name, bytes: buffer as ArrayBuffer })
+    const print = dataFingerprint(again)
+    // A read that failed (pdf.js not loading) says nothing about the file: tried again next time.
+    if (again.error === null) rememberPrint(file.content_hash, print)
     return print
   }
 
@@ -1417,7 +1417,7 @@ export const useImportStore = defineStore('import', () => {
         continue
       }
       const print = dataFingerprint(r.result)
-      rememberPrint(hash, print)
+      if (r.result.error === null) rememberPrint(hash, print)
       let byData: string | null = null
       if (print !== null) {
         byData = prints.get(print) ?? null

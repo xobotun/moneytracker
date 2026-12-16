@@ -408,6 +408,26 @@ describe('useImportStore', () => {
       expect(fresh.sameAs.map((e) => e.as)).toEqual(['jan.csv'])
     })
 
+    it('STMT-01.15 a failed read of a staged file is not remembered and is tried again on the next drop', async () => {
+      await store.addFiles([pdfOf('a.pdf', 'Jan 5, 2026')])
+      const fresh = await reloaded()
+      const good = mocks.pdfjs
+      const content = w.staging.content.bind(w.staging)
+      const read = vi.spyOn(w.staging, 'content').mockImplementationOnce(async (id) => {
+        const bytes = await content(id)
+        mocks.pdfjs = null // pdf.js fails to load for the read of the staged file
+        return bytes
+      })
+      const b = pdfOf('b.pdf', 'Jan 5, 2026')
+      mocks.pdfjs = good
+      await fresh.addFiles([b])
+      expect(fresh.sameAs).toEqual([])
+      mocks.pdfjs = good
+      await fresh.addFiles([pdfOf('c.pdf', 'Jan 5, 2026')])
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(fresh.sameAs).toEqual([{ name: 'c.pdf', as: 'a.pdf', by: 'data' }])
+    })
+
     it('STMT-01.14 a shared file matching a staged one names it too', async () => {
       await store.addFiles([fileOf('a.csv', text)])
       await store.receiveShared([fileOf('shared.csv', text)])
