@@ -65,7 +65,7 @@ const at = (text: string, x: number, y: number, size: number): TextRun => ({
 
 /**
  * Lidl −12.34, booked 5 Jan with 456.78 after it, and Aldi −6.78, booked 6 Jan with 450.00 after
- * it, in a CSV and in its account PDF of Anna Example: two lines in common tie them (STMT-03.24).
+ * it, in a CSV and in its account PDF of Anna Example: two lines in common tie them (STMT-03.25).
  */
 async function csvAndPdf() {
   await h.drop(
@@ -116,7 +116,7 @@ const answerOf = (name: string) =>
   h.store.files.find((f) => f.name === name)!.parts.find((p) => p.product === 'Current')!.answer
 
 describe('the account question over a CSV and its PDF', () => {
-  it('STMT-03.24 asks once for the part both files show, and its answer goes to both, kept for both formats', async () => {
+  it('STMT-03.25 asks once for the part both files show, and its answer goes to both, kept for both formats', async () => {
     await csvAndPdf()
     expect(h.store.files.map((f) => f.format)).toEqual(['revolut-csv', 'revolut-pdf'])
     const w = await h.mount(Host)

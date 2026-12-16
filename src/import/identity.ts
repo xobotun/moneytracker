@@ -1,6 +1,7 @@
 import type { ImportRuleIdentity } from '../db/types'
 import { nameBasedId, type UUID } from '../db/uuid'
-import { bridgesOf } from './bridges'
+import { bridgesOf, dayOf, fieldsOf, isCurrentMove, netOf, pocketMoveNamed } from './bridges'
+import { keyText } from './decimals'
 import type { AccountHints, FileFormat, ParsedLine } from './types'
 
 // Whose statement a file is, and which files of a review show the same account (MTKR-324). Two
@@ -98,12 +99,12 @@ const ACCOUNT_STATEMENT: readonly FileFormat[] = ['revolut-csv', 'revolut-pdf']
 /** The day a `stmt` bridge names: `stmt|<product>|<day>|<amount>|<balance>`. */
 const stmtDay = (key: string): string => key.split('|')[2] ?? ''
 
-/** Fewer shared lines than this never tie a CSV to a PDF: one line in common may be chance. */
+/** Fewer shared lines than this never tie two files: one line in common may be chance. */
 const MIN_SHARED = 2
 
 /**
  * How many of a CSV's `stmt` bridges an account PDF shares, when they are at least two and at
- * least half of the CSV's bridges in the days both files' bridges span (STMT-03.24); null when
+ * least half of the CSV's bridges in the days both files' bridges span (STMT-03.25); null when
  * fewer, or the two span no common day. A tie not made only means the file is asked on its own.
  */
 function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
@@ -121,17 +122,88 @@ function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
   return shared >= MIN_SHARED && shared * 2 >= inCommon.length ? shared : null
 }
 
+/** The day a line was written on: the CSV's Started day, a PDF's or a savings line's date (the `pocket` bridge's day). */
+const writtenDay = (line: ParsedLine): string =>
+  line.started !== null ? dayOf(line.started) : (line.date ?? '')
+
+function take(counts: Map<string, number>, key: string): boolean {
+  const n = counts.get(key) ?? 0
+  if (n === 0) return false
+  counts.set(key, n - 1)
+  return true
+}
+
+/**
+ * How many of a savings statement's lines an account statement meets, when they are at least two
+ * and at least half of those it could list in the days both files cover (STMT-03.26); null when
+ * fewer, or the two cover no common day. A line is met, once, by
+ * - a Deposit line of the same day and amount that names the pocket or none (the `pocket`
+ *   bridge), in a statement that lists the pocket's own Deposit lines (`listsPocket`), or
+ * - for a move, a Current transfer line of the same day and the opposite amount whose text names
+ *   the pocket the right way round (`pocketMoveNamed`, MATCH-08.6).
+ * The lines counted are the pocket's moves and, only against a statement that lists the pocket's
+ * Deposit lines, its interest: an export with no Deposit lines never shows interest, and a
+ * savings statement is mostly interest. Lines are counted, not keys: two moves of one day and
+ * amount need two lines.
+ */
+function pocketLinesMet(
+  savings: readonly ParsedLine[],
+  other: readonly ParsedLine[],
+  pocket: string,
+  listsPocket: boolean,
+): number | null {
+  const span = (lines: readonly ParsedLine[]): [string, string] | null => {
+    const days = lines.map(writtenDay).filter((d) => d !== '').sort()
+    return days.length === 0 ? null : [days[0]!, days[days.length - 1]!]
+  }
+  const a = span(savings)
+  const b = span(other)
+  if (a === null || b === null) return null
+  const from = a[0] > b[0] ? a[0] : b[0]
+  const to = a[1] < b[1] ? a[1] : b[1]
+  const add = (counts: Map<string, number>, key: string) =>
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  const deposits = new Map<string, number>() // `pocket|<day>|<amount>` → its Deposit lines
+  const currents = new Map<string, number>() // the same key, as the pocket saw the move → its Current lines
+  for (const line of other) {
+    if (listsPocket && (line.pocket === null || line.pocket === pocket)) {
+      for (const key of bridgesOf(line, '')) if (key.startsWith('pocket|')) add(deposits, key)
+    }
+    if (!isCurrentMove(line) || line.state === 'reverted') continue
+    const net = netOf(line.source, fieldsOf(line))
+    if (net === null || net.value === 0n) continue
+    const way = pocketMoveNamed(line.text, pocket, line.currency)
+    if (way !== (net.value < 0n ? 'to' : 'from')) continue
+    add(currents, `pocket|${writtenDay(line)}|${keyText({ ...net, value: -net.value })}`)
+  }
+  let counted = 0
+  let met = 0
+  for (const line of savings) {
+    const day = writtenDay(line)
+    const move = line.kind === 'transfer'
+    if (day < from || day > to || !(move || listsPocket)) continue
+    const key = bridgesOf(line, '').find((k) => k.startsWith('pocket|'))
+    if (key === undefined) continue
+    counted += 1
+    if (take(deposits, key) || (move && take(currents, key))) met += 1
+  }
+  return met >= MIN_SHARED && met * 2 >= counted ? met : null
+}
+
 /**
  * The files of a review that show one account's lines (MTKR-324), tied by lines that bridge
  * (`bridgesOf`), never by names alone:
  * - a Revolut CSV and an account PDF sharing completed lines (product, day, amount and balance:
  *   `stmt` bridges), when at least two, and at least half, of the CSV's such lines in the days
- *   both cover are the PDF's (STMT-03.24): one statement in two formats shares nearly all of them, two accounts only
+ *   both cover are the PDF's (STMT-03.25): one statement in two formats shares nearly all of them, two accounts only
  *   a few by chance. Of PDFs that qualify and differ in whose they are, the CSV is tied to those
  *   sharing the most; PDFs of one account (two months of it) all stay tied;
- * - a savings statement and an account statement (CSV or PDF) naming its pocket and sharing a
- *   pocket's line (day and amount: a `pocket` bridge), when both say whose they are and do not
- *   differ, or neither says: a CSV alone is never tied to a savings statement naming its holder.
+ * - a savings statement and an account statement (CSV or PDF), when at least two, and at least
+ *   half, of the pocket's lines in the days both cover meet a line of the account statement
+ *   (`pocketLinesMet`, STMT-03.26: its Deposit lines, or its Current transfer lines naming the
+ *   pocket), and both say whose they are and do not differ, or neither says: a CSV alone is never
+ *   tied to a savings statement naming its holder. Of account statements that qualify and differ
+ *   in whose they are, the one meeting the most; statements of one account all stay tied.
  * Files of two currencies are never tied. And each file's identity: its own (`ownIdentity`), a
  * CSV's the one of the account PDFs it is tied to, when they do not differ.
  */
@@ -139,17 +211,14 @@ export function fileIdentities(
   files: readonly IdentityFile[],
   lines: readonly { file_id: UUID; line: ParsedLine }[],
 ): FileIdentities {
-  const keys = new Map<UUID, { stmt: Set<string>; pocket: Set<string> }>()
-  for (const f of files) keys.set(f.id, { stmt: new Set(), pocket: new Set() })
+  const keys = new Map<UUID, { stmt: Set<string>; lines: ParsedLine[] }>()
+  for (const f of files) keys.set(f.id, { stmt: new Set(), lines: [] })
   for (const { file_id, line } of lines) {
     const k = keys.get(file_id)
     if (k === undefined) continue
-    for (const b of bridgesOf(line, '')) {
-      if (b.startsWith('stmt|')) k.stmt.add(b)
-      else if (b.startsWith('pocket|')) k.pocket.add(b)
-    }
+    k.lines.push(line)
+    for (const b of bridgesOf(line, '')) if (b.startsWith('stmt|')) k.stmt.add(b)
   }
-  const shares = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x))
   const sameCurrency = (a: IdentityFile, b: IdentityFile) =>
     a.hints.currency === null || b.hints.currency === null || a.hints.currency === b.hints.currency
   const own = new Map(files.map((f) => [f.id, ownIdentity(f)]))
@@ -183,34 +252,41 @@ export function fileIdentities(
     const agree = pdfs.every((a, i) => pdfs.slice(i + 1).every((b) => !identitiesDiffer(a, b)))
     identity.set(f.id, agree ? mergeIdentities(pdfs) : null)
   }
-  // Then a savings statement and an account statement of its pocket, when both say whose they are
-  // and agree, or neither does: a file that does not say (a CSV alone) is never tied to one that
-  // names a holder by a line in common, which two people's pockets of one name may well have.
-  const pocketOf = (savings: IdentityFile, other: IdentityFile): boolean => {
-    if (!sameCurrency(savings, other)) return false
+  // Then a savings statement and the account statements that meet most of its pocket's lines, when
+  // both say whose they are and agree, or neither does: a file that does not say (a CSV alone) is
+  // never tied to one that names a holder by lines in common, which two people's pockets of one
+  // name may well have.
+  for (const savings of files.filter((f) => f.format === 'revolut-savings-pdf')) {
     const pocket = savings.hints.pockets[0]
-    const a = identity.get(savings.id) ?? null
-    const b = identity.get(other.id) ?? null
-    return (
-      pocket !== undefined &&
-      other.hints.pockets.includes(pocket) &&
-      (a === null) === (b === null) &&
-      !identitiesDiffer(a, b) &&
-      shares(keys.get(savings.id)!.pocket, keys.get(other.id)!.pocket)
-    )
-  }
-  files.forEach((a, i) => {
-    for (const b of files.slice(i + 1)) {
-      const savings = a.format === 'revolut-savings-pdf' ? a : b
-      const other = savings === a ? b : a
-      if (
-        savings.format === 'revolut-savings-pdf' &&
-        ACCOUNT_STATEMENT.includes(other.format) &&
-        pocketOf(savings, other)
-      )
-        tie(a, b)
+    if (pocket === undefined) continue
+    const whose = identity.get(savings.id) ?? null
+    const qualified = files
+      .filter((other) => {
+        const theirs = identity.get(other.id) ?? null
+        return (
+          ACCOUNT_STATEMENT.includes(other.format) &&
+          sameCurrency(savings, other) &&
+          (whose === null) === (theirs === null) &&
+          !identitiesDiffer(whose, theirs)
+        )
+      })
+      .map((other) => ({
+        other,
+        met: pocketLinesMet(
+          keys.get(savings.id)!.lines,
+          keys.get(other.id)!.lines,
+          pocket,
+          other.hints.pockets.includes(pocket),
+        ),
+      }))
+      .filter((m): m is { other: IdentityFile; met: number } => m.met !== null)
+    const most = Math.max(0, ...qualified.map((m) => m.met))
+    const best = qualified.filter((m) => m.met === most).map((m) => identity.get(m.other.id) ?? null)
+    for (const { other, met } of qualified) {
+      const theirs = identity.get(other.id) ?? null
+      if (met === most || best.some((b) => !identitiesDiffer(b, theirs))) tie(savings, other)
     }
-  })
+  }
   const order = new Map(files.map((f, i) => [f.id as string, i]))
   for (const list of tied.values()) list.sort((x, y) => order.get(x)! - order.get(y)!)
   return { identity, tied }

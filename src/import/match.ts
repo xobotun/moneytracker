@@ -352,7 +352,8 @@ function matchAccount(
  * several wait for Pavel (`ambiguous`, no default). Failing that, rows within `transferDays` wait
  * as a single leg's suggested transfer does (`transfer_suggested`), several with none proposed.
  * The one such row is added to when the pair was made on `identifier` evidence, as a single line
- * whose text names the other account is (MATCH-10.8, R1.23); on `same_second` evidence, or with
+ * whose text names the other account is (MATCH-10.8, R1.23); on `same_second` or `pocket_name`
+ * evidence (two lines of one bank, MATCH-08.6), or with
  * none given (`null`: the review's first look, which settles the pairs within the add window
  * before the others look further), it is proposed. A row `ctx.claimed` holds on either account
  * is left out; nothing is taken here (the review gives each row to one line).

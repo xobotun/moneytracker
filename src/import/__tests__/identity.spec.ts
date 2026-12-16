@@ -87,6 +87,81 @@ const savingsPocket = line({
   balance: eur(20000),
 })
 
+/** 150.00 more into "Rainy day" on 8 Jan: a second line both statements share. */
+const csvPocket2 = line({
+  ...csvPocket,
+  started: '2026-01-08 09:00:00',
+  completed: '2026-01-08 09:00:00',
+  amount: eur(15000),
+  balance: eur(35000),
+})
+const savingsPocket2 = line({
+  ...savingsPocket,
+  date: '2026-01-08',
+  amount: eur(15000),
+  balance: eur(35000),
+})
+
+/** A move of "Rainy day" in its savings statement, `cents` signed as the pocket saw it: a date only. */
+function savingsMove(day: string, cents: number, balance = 50000): ParsedLine {
+  return line({
+    ...savingsPocket,
+    text: cents > 0 ? "Deposit to 'Rainy day'" : "Withdrawal from 'Rainy day'",
+    date: day,
+    amount: eur(cents),
+    balance: eur(balance),
+  })
+}
+/** A day's interest in the savings statement. */
+function savingsInterest(day: string, cents: number, balance = 50000): ParsedLine {
+  return line({
+    ...savingsPocket,
+    kind: 'interest',
+    text: `Net interest paid to 'Rainy day' for ${day}`,
+    date: day,
+    amount: eur(cents),
+    balance: eur(balance),
+  })
+}
+/**
+ * The same move as an account statement lists it when it has no Deposit lines: a Current transfer
+ * line of the opposite amount whose text names the pocket. `cents` as the pocket saw it.
+ */
+function currentMove(day: string, cents: number, over: Partial<ParsedLine> = {}): ParsedLine {
+  return line({
+    kind: 'transfer',
+    type: 'Transfer',
+    text: cents > 0 ? 'To Rainy day' : 'From Rainy day',
+    started: `${day} 10:15:00`,
+    completed: `${day} 10:15:00`,
+    amount: eur(-cents),
+    balance: eur(90000 - cents),
+    ...over,
+  })
+}
+/** The same move as an account PDF row: a date only, money coming in read as a top-up. */
+function pdfMove(day: string, cents: number): ParsedLine {
+  return currentMove(day, cents, {
+    source: 'revolut-pdf',
+    kind: cents > 0 ? 'transfer' : 'top_up',
+    type: '',
+    started: null,
+    completed: null,
+    date: day,
+  })
+}
+/** A line of the pocket as an account CSV's Deposit product gives it, `cents` as the pocket saw it. */
+function depositLine(day: string, cents: number, over: Partial<ParsedLine> = {}): ParsedLine {
+  return line({
+    ...csvPocket,
+    started: `${day} 10:15:00`,
+    completed: `${day} 10:15:00`,
+    amount: eur(cents),
+    ...over,
+  })
+}
+const jan = (d: number) => `2026-01-${String(d).padStart(2, '0')}`
+
 function identities(...files: ReturnType<typeof file>[]) {
   return fileIdentities(
     files.map((f) => f.file),
@@ -122,7 +197,7 @@ describe('whose statement a file is', () => {
 })
 
 describe('the files a review ties together', () => {
-  it('STMT-03.24 ties a CSV and its PDF by the lines they share, and the CSV takes the PDF identity', () => {
+  it('STMT-03.25 ties a CSV and its PDF by the lines they share, and the CSV takes the PDF identity', () => {
     const csv = file('revolut-csv', {}, [csvLidl, csvAldi])
     const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl, pdfAldi])
     const { tied, identity } = identities(csv, pdf)
@@ -135,37 +210,49 @@ describe('the files a review ties together', () => {
     })
   })
 
-  it("STMT-03.24 ties a savings statement to the account statement that names its pocket and shares the pocket's line, when both say whose they are", () => {
-    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvAldi, csvPocket])
+  it("STMT-03.26 ties a savings statement to the account statement that names its pocket and shares the pocket's lines, when both say whose they are", () => {
+    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [
+      csvLidl,
+      csvAldi,
+      csvPocket,
+      csvPocket2,
+    ])
     const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl, pdfAldi])
     const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
       savingsPocket,
+      savingsPocket2,
     ])
     expect(identities(csv, pdf, savings).tied.get(savings.file.id)).toEqual([csv.file.id])
     // The same amounts under another pocket's name: no tie by numbers alone.
     const other = file('revolut-savings-pdf', { pockets: ['Car'], holders: [ANNA] }, [
       { ...savingsPocket, pocket: 'Car' },
+      { ...savingsPocket2, pocket: 'Car' },
     ])
     expect(identities(csv, pdf, other).tied.get(other.file.id)).toEqual([])
     // Another holder's pocket of the same name: no tie.
     const hers = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [BEA] }, [
       savingsPocket,
+      savingsPocket2,
     ])
     expect(identities(csv, pdf, hers).tied.get(hers.file.id)).toEqual([])
   })
 
-  it('STMT-03.24 never ties a CSV alone, which says not whose it is, to a savings statement that names its holder', () => {
-    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvPocket])
+  it('STMT-03.26 never ties a CSV alone, which says not whose it is, to a savings statement that names its holder', () => {
+    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvPocket, csvPocket2])
     const named = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
       savingsPocket,
+      savingsPocket2,
     ])
     expect(identities(csv, named).tied.get(csv.file.id)).toEqual([])
     // A savings statement whose holder could not be read says nothing either: they are tied.
-    const unnamed = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [savingsPocket])
+    const unnamed = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [
+      savingsPocket,
+      savingsPocket2,
+    ])
     expect(identities(csv, unnamed).tied.get(csv.file.id)).toEqual([unnamed.file.id])
   })
 
-  it("STMT-03.24 never ties by part names alone: two people's statements with the same parts and no line in common", () => {
+  it("STMT-03.25 never ties by part names alone: two people's statements with the same parts and no line in common", () => {
     const mine = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl])
     const hers = file('revolut-pdf', { iban: IBAN_B, holders: [BEA] }, [
       { ...pdfLidl, balance: eur(10000) },
@@ -188,7 +275,7 @@ describe('the files a review ties together', () => {
   })
 })
 
-describe('STMT-03.24 a CSV and an account PDF are one statement only when most of their lines meet', () => {
+describe('STMT-03.25 a CSV and an account PDF are one statement only when most of their lines meet', () => {
   /** Completed card payments, one a day from 1 Jan, each with its own balance, as a CSV and as a PDF give them. */
   function days(from: number, count: number, balanceBase: number) {
     const day = (d: number) => `2026-01-${String(d).padStart(2, '0')}`
@@ -210,7 +297,7 @@ describe('STMT-03.24 a CSV and an account PDF are one statement only when most o
     return { csv, pdf }
   }
 
-  it("STMT-03.24 never ties a CSV to another account's PDF that shares a few lines by chance", () => {
+  it("STMT-03.25 never ties a CSV to another account's PDF that shares a few lines by chance", () => {
     const hers = days(1, 10, 500000)
     const mine = days(1, 10, 700000)
     // Two of her lines happen to read exactly like two of mine: same day, amount and balance.
@@ -222,7 +309,7 @@ describe('STMT-03.24 a CSV and an account PDF are one statement only when most o
     expect(identity.get(herCsv.file.id)).toBeNull()
   })
 
-  it('STMT-03.24 ties a CSV to a PDF when at least half of its lines in their common days are in the PDF', () => {
+  it('STMT-03.25 ties a CSV to a PDF when at least half of its lines in their common days are in the PDF', () => {
     const lines = days(1, 20, 500000)
     // The PDF covers only the last ten days: those days decide, and all ten meet.
     const csv = file('revolut-csv', {}, lines.csv)
@@ -242,7 +329,7 @@ describe('STMT-03.24 a CSV and an account PDF are one statement only when most o
     expect(identities(csvTen, fewer).tied.get(csvTen.file.id)).toEqual([])
   })
 
-  it("STMT-03.24 of two people's PDFs that both qualify, the CSV ties to the one it shares most with; two PDFs of one account both stay tied", () => {
+  it("STMT-03.25 of two people's PDFs that both qualify, the CSV ties to the one it shares most with; two PDFs of one account both stay tied", () => {
     const mine = days(1, 10, 700000)
     const csv = file('revolut-csv', {}, mine.csv)
     const myPdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, mine.pdf)
@@ -265,7 +352,7 @@ describe('STMT-03.24 a CSV and an account PDF are one statement only when most o
     ])
   })
 
-  it('STMT-03.24 a single line in common is too few to tie, even when it is half or all of them', () => {
+  it('STMT-03.25 a single line in common is too few to tie, even when it is half or all of them', () => {
     const lines = days(1, 2, 500000)
     const other = days(1, 2, 900000)
     // Two lines in the days both cover, one of them shared: half, but one line.
@@ -275,5 +362,148 @@ describe('STMT-03.24 a CSV and an account PDF are one statement only when most o
     // Two shared lines tie.
     const both = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, lines.pdf)
     expect(identities(csv, both).tied.get(csv.file.id)).toEqual([both.file.id])
+  })
+})
+
+describe('STMT-03.26 a savings statement and an account statement are one account only when most of the pocket\'s lines meet', () => {
+  it('STMT-03.26 ties a savings statement to an account statement that lists its moves only as Current transfers naming the pocket', () => {
+    // Three moves and a month of interest, which a statement with no Deposit lines never shows.
+    const moves = [savingsMove(jan(5), 20000), savingsMove(jan(12), -5000), savingsMove(jan(20), 7500)]
+    const interest = Array.from({ length: 25 }, (_, i) => savingsInterest(jan(i + 3), 3 + i))
+    const csv = file('revolut-csv', {}, [
+      csvLidl,
+      currentMove(jan(5), 20000),
+      currentMove(jan(12), -5000),
+      currentMove(jan(20), 7500),
+      line({ started: `${jan(28)} 12:00:00`, completed: `${jan(29)} 08:00:00` }),
+    ])
+    const savingsCsv = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [...moves, ...interest])
+    expect(identities(csv, savingsCsv).tied.get(savingsCsv.file.id)).toEqual([csv.file.id])
+    // The account PDF reads the same rows with a date only, money coming in as a top-up.
+    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [
+      pdfLidl,
+      pdfMove(jan(5), 20000),
+      pdfMove(jan(12), -5000),
+      pdfMove(jan(20), 7500),
+      { ...pdfLidl, date: jan(28) },
+    ])
+    const savingsPdf = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
+      ...moves,
+      ...interest,
+    ])
+    expect(identities(pdf, savingsPdf).tied.get(savingsPdf.file.id)).toEqual([pdf.file.id])
+  })
+
+  it("STMT-03.26 counts the pocket's interest only against a statement that lists the pocket's own Deposit lines", () => {
+    const moves = [savingsMove(jan(5), 20000), savingsMove(jan(12), -5000)]
+    const interest = Array.from({ length: 10 }, (_, i) => savingsInterest(jan(i + 6), 3 + i))
+    const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [...moves, ...interest])
+    const deposits = [depositLine(jan(5), 20000), depositLine(jan(12), -5000, { text: 'From EUR Rainy day' })]
+    const edge = line({ started: `${jan(20)} 12:00:00`, completed: `${jan(21)} 08:00:00` })
+    // It lists the pocket's Deposit lines, yet none of the ten days of interest: 2 of 12 meet.
+    const without = file('revolut-csv', { pockets: ['Rainy day'] }, [...deposits, edge])
+    expect(identities(without, savings).tied.get(savings.file.id)).toEqual([])
+    // With the interest as its Deposit lines, every line meets.
+    const withInterest = file('revolut-csv', { pockets: ['Rainy day'] }, [
+      ...deposits,
+      ...interest.map((l) =>
+        depositLine(l.date!, l.amount.value, { kind: 'interest', type: 'Interest', text: l.text }),
+      ),
+      edge,
+    ])
+    expect(identities(withInterest, savings).tied.get(savings.file.id)).toEqual([
+      withInterest.file.id,
+    ])
+    // A quiet month, interest only: the Deposit lines still tie it.
+    const quiet = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, interest)
+    expect(identities(withInterest, quiet).tied.get(quiet.file.id)).toEqual([withInterest.file.id])
+  })
+
+  it('STMT-03.26 a single line in common, or fewer than half of them, never ties a savings statement', () => {
+    const one = file('revolut-csv', { pockets: ['Rainy day'] }, [csvLidl, csvPocket])
+    const savingsOne = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [savingsPocket])
+    expect(identities(one, savingsOne).tied.get(savingsOne.file.id)).toEqual([])
+    // Five moves in the days both cover, two of them named by the account statement.
+    const moves = [5, 8, 11, 14, 17].map((d) => savingsMove(jan(d), 1000 * d))
+    const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, moves)
+    const edges = [
+      line({ started: `${jan(2)} 12:00:00`, completed: `${jan(3)} 08:00:00` }),
+      line({ started: `${jan(28)} 12:00:00`, completed: `${jan(29)} 08:00:00` }),
+    ]
+    const two = file('revolut-csv', {}, [...edges, currentMove(jan(5), 5000), currentMove(jan(8), 8000)])
+    expect(identities(two, savings).tied.get(savings.file.id)).toEqual([])
+    const three = file('revolut-csv', {}, [
+      ...edges,
+      currentMove(jan(5), 5000),
+      currentMove(jan(8), 8000),
+      currentMove(jan(11), 11000),
+    ])
+    expect(identities(three, savings).tied.get(savings.file.id)).toEqual([three.file.id])
+    // The day and the amount without the pocket's name, or with the direction word the wrong way
+    // round, meet nothing.
+    const unnamed = file('revolut-csv', {}, [
+      ...edges,
+      ...[5, 8, 11].map((d) => currentMove(jan(d), 1000 * d, { text: 'To Anna Example' })),
+      ...[14, 17].map((d) => currentMove(jan(d), 1000 * d, { text: 'From Rainy day' })),
+    ])
+    expect(identities(unnamed, savings).tied.get(savings.file.id)).toEqual([])
+  })
+
+  it("STMT-03.26 another account's statement that names a pocket of the same name ties to nothing; of two that qualify and differ in whose they are, the one meeting the most", () => {
+    const moves = [5, 8, 11, 14].map((d) => savingsMove(jan(d), 1000 * d))
+    const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, moves)
+    const edges = [{ ...pdfLidl, date: jan(2) }, { ...pdfLidl, date: jan(28) }]
+    const mine = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [
+      ...edges,
+      ...[5, 8, 11, 14].map((d) => pdfMove(jan(d), 1000 * d)),
+    ])
+    // The joint account has a pocket of that name too, and moves on other days and of other amounts.
+    const joint = file('revolut-pdf', { iban: IBAN_B, holders: [ANNA, BEA], pockets: ['Rainy day'] }, [
+      ...edges,
+      pdfMove(jan(6), 4200),
+      pdfMove(jan(9), -1300),
+    ])
+    const ties = identities(joint, mine, savings).tied
+    expect(ties.get(savings.file.id)).toEqual([mine.file.id])
+    expect(ties.get(joint.file.id)).toEqual([])
+    // Were two of its moves to read like two of mine, it would qualify (half), and mine still wins.
+    const alike = file('revolut-pdf', { iban: IBAN_B, holders: [ANNA, BEA] }, [
+      ...edges,
+      pdfMove(jan(5), 5000),
+      pdfMove(jan(8), 8000),
+    ])
+    expect(identities(alike, savings).tied.get(savings.file.id)).toEqual([alike.file.id])
+    expect(identities(alike, mine, savings).tied.get(savings.file.id)).toEqual([mine.file.id])
+  })
+
+  it('STMT-03.26 counts a move listed as a Deposit line and as a Current line once, and two moves of one day and amount each on its own', () => {
+    const edges = [
+      line({ started: `${jan(2)} 12:00:00`, completed: `${jan(3)} 08:00:00` }),
+      line({ started: `${jan(28)} 12:00:00`, completed: `${jan(29)} 08:00:00` }),
+    ]
+    // Five moves; the export lists two of them, each as a Deposit line and as a Current line.
+    const moves = [5, 8, 11, 14, 17].map((d) => savingsMove(jan(d), 1000 * d))
+    const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, moves)
+    const both = file('revolut-csv', { pockets: ['Rainy day'] }, [
+      ...edges,
+      ...[5, 8].flatMap((d) => [
+        depositLine(jan(d), 1000 * d),
+        currentMove(jan(d), 1000 * d, { text: 'To EUR Rainy day' }),
+      ]),
+    ])
+    expect(identities(both, savings).tied.get(savings.file.id)).toEqual([])
+    // Two withdrawals of 50.00 on one day, of which the account statement lists one.
+    const twins = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [
+      savingsMove(jan(5), -5000, 30000),
+      savingsMove(jan(5), -5000, 25000),
+    ])
+    const single = file('revolut-csv', {}, [...edges, currentMove(jan(5), -5000)])
+    expect(identities(single, twins).tied.get(twins.file.id)).toEqual([])
+    const pair = file('revolut-csv', {}, [
+      ...edges,
+      currentMove(jan(5), -5000),
+      currentMove(jan(5), -5000, { started: `${jan(5)} 18:30:00`, completed: `${jan(5)} 18:30:00` }),
+    ])
+    expect(identities(pair, twins).tied.get(twins.file.id)).toEqual([pair.file.id])
   })
 })

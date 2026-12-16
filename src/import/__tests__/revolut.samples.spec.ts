@@ -136,7 +136,9 @@ describe.skipIf(!present)('the real statements', () => {
     // statement joins only a group whose CSV names its pocket, as the app ties it
     // (`fileIdentities`): its lines bridge by day and amount alone, so a few meet another
     // account's by chance. One whose account's CSV lists none of the pocket's lines (an export
-    // that shows a pocket's moves only as Current transfers, MTKR-341) stays in a group of its own.
+    // that shows a pocket's moves only as Current transfers, MTKR-344) joins the group whose CSVs'
+    // Current lines name its pocket on the day and for the opposite amount of the most of its
+    // moves, when they are at least two (`namedMoves`, counted here apart from the app's own rule).
     const csvs = samples.filter((s) => s.kind === 'csv' && s.read.format === 'revolut-csv')
     const parent = csvs.map((_, i) => i)
     const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)))
@@ -168,19 +170,32 @@ describe.skipIf(!present)('the real statements', () => {
           })),
         ).keyed.flatMap((k) => k.bridges.filter((b) => !b.startsWith('stmt-pending'))),
       )
+    /** A savings statement's moves that a CSV of the group shows as a Current line naming its pocket. */
+    const namedMoves = (s: Sample, g: Group, pocket: string): number => {
+      const current = g.samples
+        .filter((c) => c.kind === 'csv')
+        .flatMap((c) => c.read.lines)
+        .filter((l) => l.product === 'Current' && /^(To|From) /.test(l.text) && l.text.endsWith(pocket))
+        .map((l) => `${dayOf(l.started ?? '')}|${l.amount.value}|${l.amount.scale}`)
+      return s.read.lines.filter(
+        (l) =>
+          l.kind === 'transfer' &&
+          current.includes(`${l.date ?? ''}|${-l.amount.value}|${l.amount.scale}`),
+      ).length
+    }
     for (const s of samples.filter((x) => x.kind !== 'csv' && x.read.format !== 'unknown')) {
       const mine = bridgeSet(s)
       let best: Group | null = null
       let bestCount = 0
       const pocket = s.read.format === 'revolut-savings-pdf' ? s.read.hints.pockets[0] : undefined
       for (const g of groups) {
-        if (
-          pocket !== undefined &&
-          !g.samples.some((c) => c.kind === 'csv' && c.read.hints.pockets.includes(pocket))
-        )
-          continue
+        const lists =
+          pocket === undefined ||
+          g.samples.some((c) => c.kind === 'csv' && c.read.hints.pockets.includes(pocket))
+        const named = pocket === undefined || lists ? 0 : namedMoves(s, g, pocket)
+        if (!lists && named < 2) continue
         const theirs = new Set(g.samples.flatMap((c) => [...bridgeSet(c)]))
-        const count = [...mine].filter((b) => theirs.has(b)).length
+        const count = lists ? [...mine].filter((b) => theirs.has(b)).length : named
         if (count > bestCount) {
           best = g
           bestCount = count
@@ -422,9 +437,12 @@ describe.skipIf(!present)('the real statements', () => {
 
   describe('bridges', () => {
     /** The CSV days a group's CSV files cover: lines inside them have a CSV line to bridge to. */
-    function csvCoverage(g: Group): { from: string; to: string }[] {
+    function csvCoverage(
+      g: Group,
+      only: (s: Sample) => boolean = () => true,
+    ): { from: string; to: string }[] {
       return g.samples
-        .filter((s) => s.read.format === 'revolut-csv')
+        .filter((s) => s.read.format === 'revolut-csv' && only(s))
         .map((s) => {
           const days = s.read.lines.map((l) => dayOf(l.completed ?? l.started ?? '')).sort()
           return { from: days[0]!, to: days[days.length - 1]! }
@@ -471,13 +489,15 @@ describe.skipIf(!present)('the real statements', () => {
       expect(claimedTwice).toBe(0)
     })
 
-    it('every savings line inside the CSV period bridges to one CSV Deposit line', () => {
+    it('every savings line inside the period of a CSV that lists Deposit lines bridges to one CSV Deposit line', () => {
       let checked = 0
       let unbridged = 0
       let notDeposit = 0
       let claimedTwice = 0
       for (const g of groups) {
-        const cov = csvCoverage(g)
+        // An export with no Deposit lines has nothing to bridge to: its pocket's moves pair with
+        // its Current lines instead (MATCH-08.6, below).
+        const cov = csvCoverage(g, (s) => s.read.lines.some((l) => l.product === 'Deposit'))
         if (cov.length === 0) continue
         const { keyed, lineOf, same } = bridged(g)
         const claimed = new Set<string>()
@@ -540,6 +560,8 @@ describe.skipIf(!present)('the real statements', () => {
             kind: l.kind,
             text: l.text,
             iban: null,
+            id: k.id,
+            pocket: l.pocket,
           })
         }
       }
@@ -571,6 +593,85 @@ describe.skipIf(!present)('the real statements', () => {
       expect(unknown).toBe(0)
       expect(notOpposite).toBe(0)
       expect(reused).toBe(0)
+    })
+  })
+
+  describe('a pocket whose moves the export lists only as Current transfers', () => {
+    // MTKR-344: an account CSV with no Deposit lines shows a pocket's moves as Current transfers
+    // naming the pocket. Each move of the pocket's savings statement must pair with such a line,
+    // so the two files give one transfer per move, not two rows.
+    it('MATCH-08.6 nearly every move of the savings statement pairs with a Current line of that CSV', () => {
+      let statements = 0
+      let moves = 0
+      let unpaired = 0
+      let wrong = 0
+      for (const g of groups) {
+        const bare = g.samples.filter(
+          (s) => s.kind === 'csv' && !s.read.lines.some((l) => l.product === 'Deposit'),
+        )
+        for (const csv of bare) {
+          const days = csv.read.lines.map((l) => dayOf(l.started ?? '')).sort()
+          const [from, to] = [days[0]!, days[days.length - 1]!]
+          for (const savings of g.samples.filter((s) => s.read.format === 'revolut-savings-pdf')) {
+            const pocketAccount = asShortId('pairPocket01')
+            const inputs = [csv, savings].flatMap((s) =>
+              s.read.lines.map((line) => ({
+                ref: `${s.file_id}:${line.position}`,
+                file_id: s.file_id,
+                account_id: s === csv ? g.account : pocketAccount,
+                line,
+                zone,
+              })),
+            )
+            const lineOf = new Map(inputs.map((x) => [x.ref, x]))
+            const lines: PairLine[] = assignOccurrences(inputs).keyed.map((k) => {
+              const { line, file_id } = lineOf.get(k.ref)!
+              return {
+                ref: k.ref,
+                file_id,
+                source: line.source,
+                day: dayOf(line.started ?? line.date ?? ''),
+                account_id: k.account_id,
+                product: line.product,
+                at: k.line_at,
+                timed: line.started !== null && !isSyntheticTime(k.line_at),
+                amount: line.amount,
+                kind: line.kind,
+                text: line.text,
+                iban: null,
+                id: k.id,
+                pocket: line.pocket,
+              }
+            })
+            const pairs = pairTransfers(lines, [], () => null, tolerancesFor)
+            const paired = new Set(
+              pairs.filter((p) => p.evidence === 'pocket_name').flatMap((p) => [p.out, p.in]),
+            )
+            // A pair is a savings line and a Current line of the CSV, never two of one file.
+            wrong += pairs.filter(
+              (p) =>
+                p.evidence === 'pocket_name' &&
+                lineOf.get(p.out)!.file_id === lineOf.get(p.in)!.file_id,
+            ).length
+            const inside = lines.filter(
+              (l) =>
+                l.source === 'revolut-savings-pdf' &&
+                l.kind === 'transfer' &&
+                l.day > from &&
+                l.day < to,
+            )
+            if (inside.length === 0) continue
+            statements += 1
+            moves += inside.length
+            unpaired += inside.filter((l) => !paired.has(l.ref)).length
+          }
+        }
+      }
+      // Such an export and its pocket's savings statement exist among the samples.
+      expect(statements > 0).toBe(true)
+      expect(wrong).toBe(0)
+      // At most one move in ten has no Current line (a move from another product has none).
+      expect(unpaired * 10 <= moves).toBe(true)
     })
   })
 
@@ -634,6 +735,21 @@ describe.skipIf(!present)('the real statements', () => {
       expect(across).toBe(0)
       expect(differ).toBe(0)
       expect(pdfsUntied).toBe(0)
+    })
+
+    it("STMT-03.26 a savings statement PDF is tied to its account's statements, also when they list its moves only as Current transfers", () => {
+      const { all, tied } = read()
+      // A savings statement's CSV names no holder, so beside an account PDF it is tied to nothing.
+      const accountFiles = (s: Sample) =>
+        groups[groupOf(s)]!.samples.filter((x) => x.kind === 'pdf' || x.kind === 'csv')
+      const pdfs = all.filter((s) => s.kind === 'savings' && accountFiles(s).length > 0)
+      const untied = pdfs.filter((s) => (tied.get(s.file_id) ?? []).length === 0).length
+      // Those whose account's statements list no Deposit line at all.
+      const bare = pdfs.filter(
+        (s) => !accountFiles(s).some((x) => x.read.lines.some((l) => l.product === 'Deposit')),
+      )
+      expect(bare.length > 0).toBe(true)
+      expect(untied).toBe(0)
     })
   })
 })
