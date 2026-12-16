@@ -197,9 +197,9 @@ export function statementOf(
  *     one while the rules keep no two identities that differ, none once they do (two people's
  *     statements have the same parts).
  * - `ranking`, the rules that add their account's score: all but those kept for an identity
- *   that differs, and, for a CSV alone its balance or its Current's answer vouched for, those kept
- *   from a CSV alone with another Current account (`via`). Another holder's or another IBAN's
- *   statement is never helped by them.
+ *   that differs, and, for a CSV alone its balance or its Current's answer vouched for, those known
+ *   to be another statement's (`ofAnotherStatement`: kept with another Current account, or for
+ *   another holder's identity). Another holder's or another IBAN's statement is never helped by them.
  */
 export function partRulesFor(
   rules: readonly ImportRule[],
@@ -211,7 +211,7 @@ export function partRulesFor(
   const ranking = all.filter(
     (r) =>
       !identitiesDiffer(identityOfRule(r), identity) &&
-      !(lone?.kind === 'vouched' && viaOf(r) !== undefined && viaOf(r) !== lone.account_id),
+      !(lone?.kind === 'vouched' && ofAnotherStatement(r, lone)),
   )
   if (identity !== null) {
     return { answering: ranking.filter((r) => identityOfRule(r) !== null), ranking }
@@ -245,6 +245,23 @@ export function ofStatement(
     lone.identity !== null &&
     !identitiesDiffer(own, lone.identity) &&
     !lone.others.some((o) => !identitiesDiffer(o, own))
+  )
+}
+
+/**
+ * Whether a rule is known to be another statement's than the one a CSV alone was vouched for
+ * (STMT-03.16, STMT-03.22): kept from a CSV alone with another Current account (`via`), or for an
+ * identity that differs from the statement's, or that is one of `others` (the statements whose
+ * Current rules name another account). A rule of an identity nothing places is not known to be.
+ */
+function ofAnotherStatement(rule: ImportRule, lone: Extract<LoneCsv, { kind: 'vouched' }>): boolean {
+  const via = viaOf(rule)
+  if (via !== undefined) return via !== lone.account_id
+  const own = identityOfRule(rule)
+  if (own === null) return false
+  return (
+    (lone.identity !== null && identitiesDiffer(own, lone.identity)) ||
+    lone.others.some((o) => !identitiesDiffer(o, own))
   )
 }
 

@@ -611,6 +611,26 @@ describe('a CSV alone, told by its balance', () => {
     })
   })
 
+  it("STMT-03.22 STMT-03.16 a vouched CSV alone's pocket is not even suggested the account of another holder's statement's rule", () => {
+    const part = { key: POCKET, product: 'Deposit', currency: 'EUR', pocket: 'Rainy day' }
+    const accounts = [account('Main', 'main'), account('Holiday', 'holiday')]
+    const reasonsOfHoliday = (rules: ImportRule[], lone: LoneCsv) =>
+      rankAccounts(input({ rules, part, accounts, lone })).find(
+        (r) => r.account_id === id('holiday'),
+      )!.reasons
+    // Bea's Current rule names Joint: her pocket rule is another statement's than Anna's CSV.
+    const theirs = [current('main', mine), current('joint', hers), pocket('holiday', hers)]
+    expect(reasonsOfHoliday(theirs, verdict(theirs, ['main']))).not.toContain('Your rule')
+    // Kept for a statement whose identity differs from the one the CSV's Current rules show.
+    const differs = [current('main', mine), pocket('holiday', hers)]
+    expect(reasonsOfHoliday(differs, verdict(differs, ['main']))).not.toContain('Your rule')
+    // A statement nothing says is another's (no Current rule of it) still suggests its account.
+    const unknown = [current('main'), pocket('holiday', hers)]
+    expect(reasonsOfHoliday(unknown, verdict(unknown, ['main']))).toContain('Your rule')
+    // Her own CSV, vouched for Joint, is suggested it.
+    expect(reasonsOfHoliday(theirs, verdict(theirs, ['joint']))).toContain('Your rule')
+  })
+
   it("STMT-03.22 STMT-03.16 a vouched CSV alone's pocket is not even suggested the account of another Current account's pocket rule", () => {
     const rules = [current('main'), anchored('holiday', 'joint')]
     const part = { key: POCKET, product: 'Deposit', currency: 'EUR', pocket: 'Rainy day' }

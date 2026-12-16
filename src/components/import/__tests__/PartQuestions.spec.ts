@@ -311,6 +311,37 @@ describe('PartQuestions', () => {
     expect(w.emitted('done')).toHaveLength(1)
   })
 
+  it('STMT-03.22 a pocket picked before the Current of a CSV alone that cannot tell keeps its pick when the Current settles the file', async () => {
+    // Revolut EUR's statement keeps "Rainy day" → Rainy day; this month the user puts it in Holiday.
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Deposit|EUR|Rainy day', via: h.ids.revolut },
+      outcome: { account_id: h.ids.rainy },
+    })
+    await h.holds(h.ids.revolut, '0.00', '2026-10-31 12:00:00')
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '-12.34' }),
+        pocketLine('Rainy day'),
+      ),
+    )
+    await mountQuestions()
+    const keys = h.store.files[0]!.parts.map((p) => p.key)
+    await choose(selects()[keys.indexOf(RAINY_PART)]!.id, 'Holiday')
+    expect(h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)!.answer).toBeNull()
+    const revolut = (await optionsOf(selects()[keys.indexOf(CURRENT_PART)]!.id)).find((o) =>
+      o.textContent!.trim().startsWith('Revolut EUR'),
+    )!
+    revolut.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+    // His pick wins over the rule of the account the Current settled.
+    expect(h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.holiday },
+      answer_source: 'asked',
+    })
+  })
+
   it('"Review" answers the picked parts, the derived guess too, and says done', async () => {
     await h.drop(csv(kiosk(), pocketLine('Rainy day')))
     const w = await mountQuestions()

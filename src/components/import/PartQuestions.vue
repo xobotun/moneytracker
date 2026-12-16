@@ -221,19 +221,39 @@ async function pick(row: PartRow, id: ShortId | null): Promise<void> {
 /** The row's parts, as the store answers them. */
 const partsOf = (row: PartRow) => row.members.map((m) => ({ fileId: m.file_id, part: m.part.key }))
 
+/**
+ * The rows of `row`'s files, other than it, that have no answer yet and hold Pavel's pick. They go
+ * with an answer given at once: a Current's answer may make a rule answer them (STMT-03.22), and a
+ * pick he made always wins over a rule.
+ */
+const heldBeside = (row: PartRow): PartRow[] => {
+  const files = new Set(row.members.map((m) => m.file_id))
+  return rows.value.filter(
+    (r) =>
+      r.key !== row.key &&
+      answerOf(r) === null &&
+      picked.value.has(r.key) &&
+      r.members.some((m) => files.has(m.file_id)),
+  )
+}
+
 async function answer(
   row: PartRow,
   value: { account_id: ShortId } | { ignore: true },
 ): Promise<void> {
   refusal.value = null
+  const held = heldBeside(row)
   try {
-    await store.answerParts([{ parts: partsOf(row), answer: value }])
+    await store.answerParts([
+      { parts: partsOf(row), answer: value },
+      ...held.map((r) => ({ parts: partsOf(r), answer: { account_id: picked.value.get(r.key)! } })),
+    ])
   } catch (e) {
     refusal.value = `Could not save the answer (${e instanceof Error ? e.message : String(e)}).`
     return
   }
   const next = new Map(picked.value)
-  next.delete(row.key)
+  for (const r of [row, ...held]) next.delete(r.key)
   picked.value = next
   const open = new Set(changing.value)
   open.delete(row.key)
