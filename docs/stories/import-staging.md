@@ -392,6 +392,9 @@ Where: the Import page's start screen and the review (phone and PC)
 - **STAGE-11.8** (data) The review's storage on the device opens only when the Import page opens, never at the app's start or on another page.
   Example: opening the app on Transactions, then Settings, creates no import storage; opening the Import page creates it, before any drop.
   Source: page call 113; rulings-wave8.md (the staging database opening with the Import page); CLAUDE.md "Per-device state".
+- **STAGE-11.9** (screen) Coming back to the Import page in the same session, the review the app already holds shows at once, with a quiet "Updating…" while it is read again from staging in the background; an answer, Review, Import or Undo given meanwhile waits for that refresh and then acts on the refreshed review. The first visit shows the page when the read has finished. Coming back does not read the tags and accounts again while the app holds them.
+  Example: with 3,700 lines staged, the user adds a category and returns to Import: the banner and the review show at once, "Updating…" goes when the read ends, and a line answered in between is answered on the refreshed review.
+  Source: MTKR-331 (Pavel: the page took almost a second to open); STAGE-12.2 (every commit builds the review again before it plans).
 
 ## STAGE-12 Work on one import in two tabs at once
 The Import page is open in two tabs, or in the installed app beside a browser tab, over the same review on one device; what one does must never be erased or duplicated by the other.
