@@ -269,7 +269,7 @@ describe('revolutSavings', () => {
     expect(revolutSavings.balance_models).toEqual({ Deposit: 'per_pocket' })
   })
 
-  it('is not taken for an account PDF, nor the other way round', async () => {
+  it('STMT-02.14 is not taken for an account PDF, nor the other way round, nor without Revolut named', async () => {
     const savings = savingsPage(1, [
       row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
     ])

@@ -51,6 +51,8 @@ export function kindOf(type: string, text: string): LineKind {
     case 'Card Payment':
       return 'card_payment'
     case 'Card Refund':
+    // A refund through Revolut's own payment service is a card refund (Pavel, MTKR-342).
+    case 'Rev Payment Refund':
       return 'card_refund'
     case 'Rev Payment':
       return 'rev_payment'

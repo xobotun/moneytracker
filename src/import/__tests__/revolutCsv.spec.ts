@@ -284,6 +284,24 @@ describe('revolutCsv', () => {
     ])
   })
 
+  it('keeps a row of a product or a Type it does not know, with no balance model and no pocket', async () => {
+    const { lines, note } = await read(csv(row({ Product: 'Crypto', Type: 'Exchange' })))
+    expect(note).toBeNull()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ product: 'Crypto', type: 'Exchange', kind: 'other', pocket: null })
+    expect(REVOLUT_BALANCE_MODELS['Crypto']).toBeUndefined()
+  })
+
+  it('STMT-04.14 reads a Rev Payment Refund as a Card Refund, and a Rev Payment as a payment to a merchant', async () => {
+    const types = ['Rev Payment', 'Rev Payment Refund', 'Card Refund']
+    const { lines } = await read(csv(...types.map((Type) => row({ Type }))))
+    expect(lines.map((l) => [l.type, l.kind])).toEqual([
+      ['Rev Payment', 'rev_payment'],
+      ['Rev Payment Refund', 'card_refund'],
+      ['Card Refund', 'card_refund'],
+    ])
+  })
+
   it('names the pocket of a Savings line and of one with an apostrophe', async () => {
     const { lines } = await read(
       csv(

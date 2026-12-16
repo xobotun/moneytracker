@@ -162,7 +162,7 @@ describe('STMT-05.14 a savings statement exported as CSV', () => {
     expect(parsed.note).toMatch(/^2 rows not read: row 3 \(it has no Balance\); row 5 \(/)
   })
 
-  it('STMT-05.14 is not taken for an account CSV, nor the other way round, nor a CSV missing a savings column', () => {
+  it('STMT-05.14 STMT-02.14 is not taken for an account CSV, nor the other way round, nor a CSV missing a savings column', () => {
     expect(revolutSavings.recognises(file, csvText(), null)).toBe(true)
     expect(revolutCsv.recognises(file, csvText(), null)).toBe(false)
     const account =

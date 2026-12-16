@@ -400,6 +400,38 @@ describe('revolutPdf', () => {
     expect(lines[2]!.pdf).toMatchObject({ to: 'Bookshop', city: 'Springfield' })
   })
 
+  it('STMT-05.16 a row naming an acceptor and its place with no Card: line is a Rev Payment, or its refund; a transfer to a person stays one', async () => {
+    const { lines } = await read(
+      revolutPage(
+        1,
+        [
+          row('Jan 3, 2026', 'Coffee Roasters', {
+            out: '€4.50',
+            balance: '€495.50',
+            sub: ['To: Coffee Roasters, Springfield'],
+          }),
+          row('Jan 4, 2026', 'Coffee Roasters', {
+            in: '€4.50',
+            balance: '€500.00',
+            sub: ['From: Coffee Roasters, Springfield'],
+          }),
+          row('Jan 5, 2026', 'Transfer to A Person', {
+            out: '€5.00',
+            balance: '€495.00',
+            sub: ['Reference: Lunch', 'To: A Person'],
+          }),
+          row('Jan 6, 2026', 'Transfer to A Person', {
+            out: '€5.00',
+            balance: '€490.00',
+            sub: ['To: A Person, DE00 1111 2222 3333 4444 55'],
+          }),
+        ],
+        { heading: ACCOUNT },
+      ),
+    )
+    expect(lines.map((l) => l.kind)).toEqual(['rev_payment', 'card_refund', 'transfer', 'transfer'])
+  })
+
   it('moves the balance by the amount alone: the fee is already in it', async () => {
     let runs = revolutPage(
       1,

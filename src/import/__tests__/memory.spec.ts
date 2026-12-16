@@ -23,6 +23,7 @@ import {
   type MemoryContext,
   type MemoryLine,
 } from '../memory'
+import { kindOf } from '../revolutCsv'
 
 const D = new Date('2026-01-01T00:00:00.000Z')
 const sid = (s: string) => asShortId(s.padEnd(12, '_'))
@@ -607,6 +608,19 @@ describe('refunds', () => {
   it('a payment on another account is no match', () => {
     const refundable = [payment('2026-11-07', -20, ELECTRONICS, { account: OTHER })]
     expect(guessLine(refund, ctx({ tags, refundable })).category).toBeNull()
+  })
+  it("STMT-04.14 a Rev Payment Refund takes its payment's category and a merchant from its name, as a Card Refund does", () => {
+    const refundable = [payment('2026-11-07', -20, ELECTRONICS)]
+    const revRefund = { ...refund, kind: kindOf('Rev Payment Refund', 'Amazon') }
+    expect(guessLine(revRefund, ctx({ tags, refundable })).category).toEqual({
+      value: ELECTRONICS,
+      source: { kind: 'refunded', transaction_id: refundable[0]!.id },
+    })
+    const unknownShop = { ...revRefund, text: 'Nahkauf*Köln', text_match: textMatch('Nahkauf*Köln') }
+    expect(guessLine(unknownShop, ctx({ tags })).new_merchant).toBe('Nahkauf')
+    // A Rev Payment is offered a merchant from its name like a card payment.
+    const revPayment = { ...unknownShop, kind: kindOf('Rev Payment', 'Nahkauf*Köln') }
+    expect(guessLine(revPayment, ctx({ tags })).new_merchant).toBe('Nahkauf')
   })
 })
 
