@@ -1,0 +1,29 @@
+- [Proceed and let the user flag](proceed-and-let-user-flag.md) — on handed-over features, decide details, build, list the calls; few questions
+- [Playwright MCP output dir](playwright-mcp-output-dir.md) — screenshots land in repo-root .playwright-mcp/ (git-ignored); stale IndexedDB after migration edits
+- [~/Downloads access](downloads-folder-unreadable.md) — cp into a fresh scratchpad folder; worked since 2026-10-30, ask the user if blocked
+- [Diagrams in docs are Mermaid](markdown-diagrams-mermaid.md) — fenced mermaid blocks; render-check via Playwright before committing
+- [Delegate mechanical edits](delegate-mechanical-edits.md) — multi-file edits, tests, docs go to subagents; in manager sessions agents do all hands-on work (plans too)
+- [Questions: pre-filled, built-in typing box](questions-prefilled-playback-in-preview.md) — AskUserQuestion options without previews (keeps the typing box); no fake "type my own"; short previews only; playbacks in plain messages
+- [Playground outside ~/work rules](playground-outside-work-rules.md) — ~/work/CLAUDE.md excluded in every playground repo; new repos need the same claudeMdExcludes
+- [Restart review server before hand-off](restart-dev-server-before-review.md) — after the last task, `npm run dev … --force`; agents' own servers can split the Vite cache (transparent dialogs)
+- [Standalone sentences in review lists](write-standalone-sentences.md) — every call/summary item a full sentence; no back-references like "the four extra terms"
+- [Design reviews on an HTML page with answer boxes](design-review-html-answer-boxes.md) — artifact companion, saved answers read back with ArtifactData; group intros with a screenshot, match/no-match examples, picks OK/Change/Need more context, plain words; open the page for him (Artifact open) once published
+- [Playwright: headless Edge, not Pavel's window](playwright-edge-extension-browser.md) — extension server drives his Edge and steals focus; use a headless msedge MCP server
+- [Same widgets across the app](same-widgets-across-app.md) — one picker/hint/toggle per job; new reusable bits become shared components
+- [Transactions look uniform](transactions-look-uniform.md) — Transactions page row is the reference everywhere; same label, category, ≈ amount
+- [Clickable must look clickable](clickable-must-look-clickable.md) — a text Button that looks like plain text breaks the CLAUDE.md rule
+- [Decision lists: business logic only, labelled](decision-lists-business-logic-only.md) — no pure CSS/layout rulings; tag each sensible vs may be controversial
+- [Import: real statements in report-samples/](import-report-samples.md) — git-ignored via .git/info/exclude, plus the layout analysis; never commit or quote values
+- [No live data yet](no-live-data-yet.md) — migrations may still be edited in place (2026-11-29); never infer "real data" from how Pavel uses the app
+- [Search the web before profiling](search-web-before-profiling.md) — a crash or OOM: search the exact error first, generic terms only (no company/project identifiers); heap dumps only if that finds nothing
+- [Check context with ctx-usage.sh](manager-context-handover.md) — `~/.claude/scripts/ctx-usage.sh <session-id>` before any handover or "context is full" call; never a hunch; managers hand over only over 90 % (Pavel, 2026-12-16)
+- [Plan usage: 20 % per workday](pause-at-plan-usage.md) — `ctx-usage.sh --plan`; 20 % per working day counted from the window's reset day (weekend = next Monday), e.g. Sat reset: Sat-Mon 20, Tue 40 … Fri all; only Pavel adjusts it (100 % for the week of 2026-12-15)
+- [Budget history: unambiguous, no audit log](budget-history-unambiguous.md) — add the smallest history marker that tells two actions apart; never a full audit log (Pavel, 2026-12-11)
+- [YouTrack MCP](youtrack-mcp.md) — <your-youtrack-host>/mcp at local scope in moneytracker; token in Keychain (service youtrack-mcp) via headersHelper
+- [Anchored doc links in YouTrack tickets](youtrack-ticket-links-anchored.md) — cite a doc section as …md#<heading-slug>, never just the file or a bare §N
+- [Parallel ticket pipeline](parallel-ticket-pipeline.md) — read the repo's docs/plans/2026-12-12-ticket-pipeline-retro.md + briefs before parallel ticket builds
+- [Questions go in the ticket description](youtrack-questions-in-description.md) — "## ❓ Needed from you" at the top, and State Ready For Human whenever such a section is open; comments post as Pavel and get missed
+- [Archive artifacts in the repo](archive-artifacts-in-repo.md) — every moneytracker artifact (page, files, db answers) also goes to docs/artifacts/; docs and YouTrack link the repo copy
+- [Worktree agents cannot merge](worktree-agents-cannot-merge.md) — isolated builders were blocked from the main checkout; a non-isolated merger runs merge-task.sh
+- [Quotes vs. guidance](quotes-fix-typos.md) — quote Pavel only for decisions (typos fixed); rough guidance like a ticket comment is restated plainly with a source, not quoted
+- [Mark YouTrack writes ai-assisted](youtrack-ai-assisted-marker.md) — tag `ai-assisted` on tickets Claude writes; a `🤖 ai-assisted` first line on its comments and added sections (same account as Pavel)
