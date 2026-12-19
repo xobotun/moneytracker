@@ -154,7 +154,11 @@ describe('MoneyLover keys and occurrences', () => {
     const coffee = row(1)
     const tea = row(2, { note: 'Tea' })
     const keys = keyMoneyLover(
-      [input(coffee, MAIN, 'main:1'), input(coffee, WALLET, 'wallet:1'), input(tea, MAIN, 'main:2')],
+      [
+        input(coffee, MAIN, 'main:1'),
+        input(coffee, WALLET, 'wallet:1'),
+        input(tea, MAIN, 'main:2'),
+      ],
       [],
     )
     const onMain = of(keys, coffee, 'main:1')
@@ -319,7 +323,9 @@ describe('MoneyLover keys and occurrences', () => {
     expect(of(keys, bus)).toMatchObject({ occurrence: 1, paired: 'content' })
     expect(of(keys, tram)).toMatchObject({ occurrence: 3, paired: 'content' })
     expect(of(keys, taxi)).toMatchObject({ occurrence: 2, paired: null, recorded: null })
-    expect(of(keys, taxi).id).toBe(importLineId(MONEYLOVER_SOURCE, MAIN, of(keys, taxi).line_key, 2))
+    expect(of(keys, taxi).id).toBe(
+      importLineId(MONEYLOVER_SOURCE, MAIN, of(keys, taxi).line_key, 2),
+    )
   })
 
   it.each(['2026-11-04', '2026-03-29', '2026-10-25', '2026-12-31'])(
@@ -452,7 +458,9 @@ describe('MoneyLover keys and occurrences', () => {
 
   it('MLOVER-03.2 recorded lines count per account and key, live ones only', () => {
     const line = row(1)
-    const deleted = recordedAs(1, line, MAIN, { deleted_at_utc: new Date('2026-11-15T10:00:00.000Z') })
+    const deleted = recordedAs(1, line, MAIN, {
+      deleted_at_utc: new Date('2026-11-15T10:00:00.000Z'),
+    })
     const otherAccount = recordedAs(1, line, WALLET)
     const otherKey = recordedAs(1, row(2, { cents: -390 }))
     const bank = recordedAs(1, line, MAIN, { source: 'revolut-csv' })
@@ -464,7 +472,10 @@ describe('MoneyLover keys and occurrences', () => {
 
   it('MLOVER-03.5 a replaced line holds its occurrence but takes no row', () => {
     const line = row(1)
-    const replaced = recordedAs(1, line, MAIN, { state: 'replaced', replaced_by: recordedAs(1, row(2, { cents: -420 })).id })
+    const replaced = recordedAs(1, line, MAIN, {
+      state: 'replaced',
+      replaced_by: recordedAs(1, row(2, { cents: -420 })).id,
+    })
     const keys = keyMoneyLover([input(line)], [replaced])
     expect(of(keys, line)).toMatchObject({ occurrence: 2, paired: null, recorded: null })
     expect(of(keys, line).id).not.toBe(replaced.id)
@@ -508,5 +519,156 @@ describe('MoneyLover keys and occurrences', () => {
     ])
     expect(leftA).toEqual([a[3]])
     expect(leftB).toEqual([])
+  })
+})
+
+describe('MoneyLover keys and occurrences: stability and slots', () => {
+  const idsByNote = (keys: MlKeys) =>
+    new Map([...keys.keyed.values()].map((k) => [k.text_match, k.id]))
+  const notes = ['Bus', 'Cab', 'Tram', 'Taxi']
+
+  it('MLOVER-03.2 the same export keyed twice, and in every order of its rows, gives the same occurrences', () => {
+    const lines = notes.map((note, i) => row(i + 1, { note }))
+    const base = idsByNote(
+      keyMoneyLover(
+        lines.map((l) => input(l)),
+        [],
+      ),
+    )
+    expect(
+      idsByNote(
+        keyMoneyLover(
+          lines.map((l) => input(l)),
+          [],
+        ),
+      ),
+    ).toEqual(base)
+    const orders = [
+      [3, 2, 1, 0],
+      [1, 3, 0, 2],
+      [2, 0, 3, 1],
+    ]
+    for (const order of orders) {
+      // The rows move in the file: their positions follow, their refs follow.
+      const moved = order.map((from, at) => row(at + 1, { note: notes[from]! }))
+      expect(
+        idsByNote(
+          keyMoneyLover(
+            moved.map((l) => input(l)),
+            [],
+          ),
+        ),
+      ).toEqual(base)
+    }
+    expect(new Set(base.values()).size).toBe(4)
+  })
+
+  it('MLOVER-03.2 two devices keying the same new twins number them alike: with no lines, and with some recorded', () => {
+    const bus = row(1, { note: 'Bus' })
+    const tram = row(2, { note: 'Tram' })
+    const none = idsByNote(keyMoneyLover([input(bus), input(tram)], []))
+    const reordered = idsByNote(
+      keyMoneyLover([input(row(1, { note: 'Tram' })), input(row(2, { note: 'Bus' }))], []),
+    )
+    // The other device already recorded the first twin only.
+    const some = idsByNote(keyMoneyLover([input(bus), input(tram)], [recordedAs(1, bus)]))
+    expect(reordered).toEqual(none)
+    expect(some).toEqual(none)
+  })
+
+  it('MLOVER-03.2 two devices: a device holding the lines and one holding none end with the same ids for the same rows', () => {
+    const lines = [row(1, { note: 'Bus' }), row(2, { note: 'Cab' }), row(3, { note: 'Tram' })]
+    const fresh = keyMoneyLover(
+      lines.map((l) => input(l)),
+      [],
+    )
+    const recorded = lines.map((l) => recordedAs(of(fresh, l).occurrence, l))
+    const again = keyMoneyLover(
+      lines.map((l) => input(l)),
+      recorded,
+    )
+    expect(idsByNote(again)).toEqual(idsByNote(fresh))
+    expect([...again.keyed.values()].every((k) => k.paired === 'content')).toBe(true)
+  })
+
+  it('MLOVER-03.2 R11: of three twins the first and the middle deleted, the survivor keeps its own line, not the first slot', () => {
+    const [bus, cab, tram] = [
+      row(1, { note: 'Bus' }),
+      row(2, { note: 'Cab' }),
+      row(3, { note: 'Tram' }),
+    ]
+    const recorded = [recordedAs(1, bus), recordedAs(2, cab), recordedAs(3, tram)]
+    const keys = keyMoneyLover([input(row(1, { note: 'Tram' }))], recorded)
+    expect(keys.keyed.get('f:1')).toMatchObject({ occurrence: 3, paired: 'content' })
+    expect(keys.unpaired.map((l) => l.occurrence).sort()).toEqual([1, 2])
+    expect(keys.uncertain.size).toBe(0)
+  })
+
+  it("MLOVER-03.2 of three twins the middle one's note changes: it keeps slot 2 by order, the others by content, nothing uncertain", () => {
+    const [bus, cab, tram] = [
+      row(1, { note: 'Bus' }),
+      row(2, { note: 'Cab' }),
+      row(3, { note: 'Tram' }),
+    ]
+    const recorded = [recordedAs(1, bus), recordedAs(2, cab), recordedAs(3, tram)]
+    const keys = keyMoneyLover(
+      [input(bus), input(row(2, { note: 'Cab and tip' })), input(tram)],
+      recorded,
+    )
+    expect(of(keys, bus)).toMatchObject({ occurrence: 1, paired: 'content' })
+    expect(keys.keyed.get('f:2')).toMatchObject({ occurrence: 2, paired: 'order' })
+    expect(of(keys, tram)).toMatchObject({ occurrence: 3, paired: 'content' })
+    expect(keys.unpaired).toEqual([])
+    expect(keys.uncertain.size).toBe(0)
+  })
+
+  it('MLOVER-03.5 a replaced line keeps its slot, pairs with nothing and is never unpaired, beside live lines', () => {
+    const [bus, tram] = [row(1, { note: 'Bus' }), row(2, { note: 'Tram' })]
+    const replaced = recordedAs(1, bus, MAIN, {
+      state: 'replaced',
+      replaced_by: recordedAs(1, row(9, { cents: -999 })).id,
+    })
+    const live = recordedAs(2, tram)
+    // The replaced line's own content never pairs, even with a row of equal content.
+    const keys = keyMoneyLover([input(bus), input(tram)], [replaced, live])
+    expect(of(keys, tram)).toMatchObject({ occurrence: 2, paired: 'content', recorded: live })
+    expect(of(keys, bus)).toMatchObject({ occurrence: 3, paired: null })
+    expect(keys.unpaired).toEqual([])
+    // With no row of the key left, the replaced line is still not a missing candidate.
+    const gone = keyMoneyLover([input(tram)], [replaced, live])
+    expect(gone.unpaired).toEqual([])
+    expect(gone.uncertain.size).toBe(0)
+  })
+
+  it('MLOVER-03.2 a tombstoned line frees its slot: the next new row may take it, a live line elsewhere still holds its own', () => {
+    const [bus, tram] = [row(1, { note: 'Bus' }), row(2, { note: 'Tram' })]
+    const dead = recordedAs(1, bus, MAIN, { deleted_at_utc: new Date('2026-11-15T10:00:00.000Z') })
+    const live = recordedAs(2, tram)
+    const keys = keyMoneyLover([input(bus), input(tram)], [dead, live])
+    expect(of(keys, tram)).toMatchObject({ occurrence: 2, paired: 'content' })
+    expect(of(keys, bus)).toMatchObject({ occurrence: 1, paired: null, recorded: null })
+    expect(keys.unpaired).toEqual([])
+  })
+
+  it('MLOVER-03.1 keys across currencies, dates and accounts never mix: each group numbers and pairs on its own', () => {
+    const eurRow = row(1, { note: 'Bus' })
+    const usd = mlLine({
+      ...eurRow,
+      position: 2,
+      amount: { ...eur(-380), currency: 'USD' },
+      currency: 'USD',
+    })
+    const next = row(3, { note: 'Bus', day: '2026-11-05' })
+    const wallet = input(row(4, { note: 'Bus' }), WALLET)
+    const lineA = recordedAs(1, eurRow)
+    const keys = keyMoneyLover([input(eurRow), input(usd), input(next), wallet], [lineA])
+    const keyOf = (ref: string) => keys.keyed.get(ref)!
+    expect(keyOf('f:1')).toMatchObject({ occurrence: 1, paired: 'content', recorded: lineA })
+    for (const ref of ['f:2', 'f:3', 'f:4']) {
+      expect(keyOf(ref)).toMatchObject({ occurrence: 1, paired: null, recorded: null })
+    }
+    expect(keyOf('f:2').line_key).toBe('ml|2026-11-04|-3.80|USD')
+    expect(new Set([...keys.keyed.values()].map((k) => k.id)).size).toBe(4)
+    expect(keys.unpaired).toEqual([])
   })
 })
