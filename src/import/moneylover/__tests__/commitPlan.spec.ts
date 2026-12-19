@@ -1666,6 +1666,48 @@ describe('Task 17 review round 1', () => {
     }
     expect(kept.left).toEqual({ [ref]: [] })
 
+    // A line gone since (a sync tombstoned it) is passed over; with none left, nothing is planned.
+    const onlyOut = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine(
+          [ref],
+          new Map(),
+          {
+            outcome: { kind: 'missing', line_ids: [out.id, into.id], delete: true },
+            missing_line: out.id,
+            by: 'pavel',
+          },
+          { group: 'waits', recorded: out },
+        ),
+      ]),
+      [ref],
+      'import',
+      mlSnapshot({
+        moneylover: slice({ recorded: [out, { ...into, deleted_at_utc: new Date() }] }),
+      }),
+      STAMP,
+      'review',
+    )
+    expect(onlyOut.units.map((u) => [u.records.map((r) => r.id), u.writes])).toEqual([
+      [[out.id], [{ op: 'delete', id: made.id }]],
+    ])
+    const none = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine(
+          [ref],
+          new Map(),
+          { outcome: { kind: 'missing', line_ids: [out.id, into.id], delete: true }, by: 'pavel' },
+          { group: 'waits' },
+        ),
+      ]),
+      [ref],
+      'import',
+      mlSnapshot({ moneylover: slice() }),
+      STAMP,
+      'review',
+    )
+    expect(none).toEqual({ units: [], left: {}, leaving: [] })
+
     // Delete: one delete of the row, each line's record chosen delete, so both come back together.
     const deleted = plan(true)
     const [d] = deleted.units
@@ -1814,6 +1856,31 @@ describe('Task 17 review round 1', () => {
         }),
       ]),
     ).toThrow(`Line ${oldRec.id} would be written by two units of one Import`)
+    // A skipped line is forgotten (R8b), never replaced: a `replaced` line holds a transaction.
+    const skippedRec = recordedAs(old, REVOLUT, { state: 'skipped', transaction_id: null })
+    const e2 = exportOf([{ line: lunch, account: REVOLUT }], [skippedRec])
+    expect(() =>
+      planMoneyLoverCommit(
+        reviewOf([
+          reviewLine([e2.ref(0)], e2.keyed, {
+            outcome: {
+              kind: 'augment',
+              transaction_id: row.id,
+              leg: REVOLUT,
+              refs: [e2.ref(0)],
+              patch: {},
+              written: { [e2.ref(0)]: { leg: REVOLUT } },
+              replaces: [{ line_id: skippedRec.id, by: e2.ref(0) }],
+            },
+          }),
+        ]),
+        [e2.ref(0)],
+        'import',
+        e2.s,
+        STAMP,
+        'review',
+      ),
+    ).toThrow(`The skipped line ${skippedRec.id} is forgotten, never replaced (R8b)`)
   })
 })
 
