@@ -147,4 +147,30 @@ describe('readMoneyLoverSnapshot', () => {
     expect(slice.statementLines.has(free)).toBe(false)
     expect(slice.recorded.length).toBe(2)
   })
+
+  it('MLOVER-04.4 an archived account\'s rows are read, a deleted account\'s are not', async () => {
+    const archived = { ...ML_ACCOUNTS.wallet, archived_at_utc: new Date(AT) }
+    const deleted = { ...ML_ACCOUNTS.main, deleted_at_utc: new Date(AT) }
+    const w = await row(1, WALLET, '2026-11-10')
+    const m = await row(2, MAIN, '2026-11-10')
+
+    const slice = await readMoneyLoverSnapshot(reads, { ...input(['2026-11-10']), accounts: [deleted, archived] })
+
+    expect(slice.rows.map((r) => r.id)).toEqual([w])
+    expect(slice.rows.some((r) => r.id === m)).toBe(false)
+  })
+
+  it('MLOVER-04.4 an export in another currency reads the rows of the accounts in that currency only', async () => {
+    const yen = await row(1, YEN, '2026-11-10')
+    const eurRow = await row(2, MAIN, '2026-11-10')
+    const yenAccount = { ...ML_ACCOUNTS.main, id: YEN, balance: { ...ML_ACCOUNTS.main.balance, currency: 'JPY' } }
+
+    const slice = await readMoneyLoverSnapshot(reads, {
+      ...input(['2026-11-10'], 'JPY'),
+      accounts: [ML_ACCOUNTS.main, yenAccount],
+    })
+
+    expect(slice.rows.map((r) => r.id)).toEqual([yen])
+    expect(slice.rows.some((r) => r.id === eurRow)).toBe(false)
+  })
 })
