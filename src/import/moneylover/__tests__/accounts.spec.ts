@@ -470,3 +470,187 @@ describe('moneyLoverParts: the calls the table leaves open', () => {
     expect(part.ranked.map((r) => r.account_id)).toEqual([WALLET, twin.id])
   })
 })
+
+describe('moneyLoverParts and moneyLoverPartRule: answers changed, split and repeated', () => {
+  it('MLOVER-02.2 pre-picks Augment, not Add, for a cash account that has statement lines', () => {
+    const s = world({ lines: [line('Wallet')], statementDays: [[WALLET, '2026-11-08']] })
+    expect(partOf(s, 'Wallet').answer).toEqual({ account_id: WALLET, mode: 'augment' })
+  })
+
+  it('MLOVER-02.2 never ranks or pre-picks an archived namesake: Ignore, ranked empty', () => {
+    const archived: Account = { ...ML_ACCOUNTS.wallet, archived_at_utc: STAMP }
+    const s = world({
+      lines: [line('Wallet')],
+      accounts: [ML_ACCOUNTS.main, archived],
+    })
+    const part = partOf(s, 'Wallet')
+    expect(part.ranked).toEqual([])
+    expect(part.answer).toEqual({ ignore: true })
+    expect(part.answer_source).toBe('suggested')
+  })
+
+  it('MLOVER-02.2 never ranks a deleted namesake', () => {
+    const deleted: Account = { ...ML_ACCOUNTS.wallet, deleted_at_utc: STAMP }
+    const s = world({ lines: [line('Wallet')], accounts: [ML_ACCOUNTS.main, deleted] })
+    expect(partOf(s, 'Wallet').ranked).toEqual([])
+    expect(partOf(s, 'Wallet').answer).toEqual({ ignore: true })
+  })
+
+  it('MLOVER-02.7 retires the account rule as Wallet is answered Ignore', () => {
+    const was = rule('Wallet', { account_id: WALLET, mode: 'add' })
+    const next = moneyLoverPartRule(keyOf('Wallet'), { ignore: true }, [was])
+    expect(ruleId(next)).not.toBe(was.id)
+    expect(next.outcome).toEqual({ ignore: true })
+    expect(next.replaces).toEqual([was.id])
+  })
+
+  it('MLOVER-02.7 retires every other rule of the part when two devices left two, keeping the answered one', () => {
+    const a = rule('Wallet', { account_id: WALLET, mode: 'add' })
+    const b = rule('Wallet', { account_id: KIDS, mode: 'add' })
+    const next = moneyLoverPartRule(keyOf('Wallet'), { account_id: WALLET, mode: 'add' }, [a, b])
+    expect(ruleId(next)).toBe(a.id)
+    expect(next.replaces).toEqual([b.id])
+    const ignored = moneyLoverPartRule(keyOf('Wallet'), { ignore: true }, [a, b])
+    expect(ignored.replaces?.slice().sort()).toEqual([a.id, b.id].sort())
+  })
+
+  it('MLOVER-02.7 leaves the rules of other parts alone, also the same account in another currency', () => {
+    const eurRule = rule('Wallet', { account_id: WALLET, mode: 'add' })
+    const usdRule = rule('Wallet', { account_id: TRAVEL, mode: 'add' }, 'USD')
+    const next = moneyLoverPartRule(keyOf('Wallet', 'USD'), { ignore: true }, [eurRule, usdRule])
+    expect(next.pattern).toEqual({ type: 'part', part: keyOf('Wallet', 'USD') })
+    expect(next.replaces).toEqual([usdRule.id])
+  })
+
+  it('MLOVER-02.7 does not ask when two rules differ only in the mode: the answer holds', () => {
+    const s = world({
+      lines: [line('Wallet')],
+      rules: [
+        rule('Wallet', { account_id: WALLET, mode: 'add' }),
+        rule('Wallet', { account_id: WALLET, mode: 'augment' }),
+      ],
+    })
+    const part = partOf(s, 'Wallet')
+    expect(part.conflict).toBeUndefined()
+    expect(part.answer_source).toBe('rule')
+    expect(part.answer).toMatchObject({ account_id: WALLET })
+  })
+
+  it('MLOVER-02.7 asks when one device ignores and another names an account', () => {
+    const s = world({
+      lines: [line('Wallet')],
+      rules: [
+        rule('Wallet', { ignore: true }),
+        rule('Wallet', { account_id: WALLET, mode: 'add' }),
+      ],
+    })
+    const part = partOf(s, 'Wallet')
+    expect(part.answer).toBeNull()
+    expect(part.conflict).toHaveLength(2)
+    expect(part.conflict).toContainEqual({ ignore: true })
+  })
+
+  it("MLOVER-02.7 takes Pavel's staged answer over two rules that disagree", () => {
+    const s = world({
+      lines: [line('Wallet')],
+      answers: { [keyOf('Wallet')]: { account_id: WALLET, mode: 'augment' } },
+      rules: [
+        rule('Wallet', { account_id: WALLET, mode: 'add' }),
+        rule('Wallet', { account_id: KIDS, mode: 'add' }),
+      ],
+    })
+    const part = partOf(s, 'Wallet')
+    expect(part.answer).toEqual({ account_id: WALLET, mode: 'augment' })
+    expect(part.answer_source).toBe('asked')
+    expect(part.conflict).toBeUndefined()
+  })
+
+  it('MLOVER-02.4 asks again, naming both, when a staged answer names an account other than where the rows are recorded', () => {
+    const lunch = line('Wallet')
+    const s = world({
+      lines: [lunch],
+      recorded: [recordedOf(lunch, WALLET)],
+      answers: { [keyOf('Wallet')]: { account_id: KIDS, mode: 'add' } },
+    })
+    const part = partOf(s, 'Wallet')
+    expect(part.answer).toBeNull()
+    expect(part.conflict).toEqual([{ account_id: KIDS, mode: 'add' }, { account_id: WALLET }])
+  })
+
+  it('MLOVER-02.4 keeps a staged Ignore for a part whose rows are recorded: ignoring adds nothing', () => {
+    const lunch = line('Wallet')
+    const s = world({
+      lines: [lunch],
+      recorded: [recordedOf(lunch, WALLET)],
+      answers: { [keyOf('Wallet')]: { ignore: true } },
+    })
+    const part = partOf(s, 'Wallet')
+    expect(part.answer).toEqual({ ignore: true })
+    expect(part.answer_source).toBe('asked')
+    expect(part.conflict).toBeUndefined()
+  })
+
+  it('MLOVER-02.4 does not refuse the account the rows are recorded under, in any mode', () => {
+    const lunch = line('Wallet')
+    const s = world({ lines: [lunch], recorded: [recordedOf(lunch, WALLET)] })
+    const part = partOf(s, 'Wallet')
+    for (const mode of ['add', 'augment'] as const) {
+      expect(
+        moneyLoverAnswerRefusal('export.csv', part, { account_id: WALLET, mode }, nameOf),
+      ).toBeNull()
+    }
+  })
+
+  it('MLOVER-02.4 never refuses any answer for a part nothing is recorded for', () => {
+    const s = world({ lines: [line('Wallet')] })
+    expect(
+      moneyLoverAnswerRefusal(
+        'export.csv',
+        partOf(s, 'Wallet'),
+        { account_id: KIDS, mode: 'add' },
+        nameOf,
+      ),
+    ).toBeNull()
+  })
+
+  it('MLOVER-02.2 keeps one MoneyLover account in two currencies as two parts, each answered by its own rule and ranking', () => {
+    const walletUsd: Account = {
+      ...ML_ACCOUNTS.wallet,
+      id: asShortId('mlAcctWalU01'),
+      balance: usd(0),
+    }
+    const s = world({
+      lines: [line('Wallet'), line('Wallet', { amount: usd(-300) })],
+      accounts: [...ACCOUNTS, walletUsd],
+      rules: [rule('Wallet', { ignore: true }, 'USD')],
+    })
+    const parts = (moneyLoverParts(s).get(ML_FILE) ?? []).filter((p) => p.product === 'Wallet')
+    expect(parts).toHaveLength(2)
+    const eurPart = parts.find((p) => p.key === keyOf('Wallet'))
+    const usdPart = parts.find((p) => p.key === keyOf('Wallet', 'USD'))
+    expect(eurPart?.answer).toEqual({ account_id: WALLET, mode: 'add' })
+    expect(eurPart?.answer_source).toBe('suggested')
+    expect(eurPart?.ranked.map((r) => r.account_id)).toEqual([WALLET])
+    expect(usdPart?.answer).toEqual({ ignore: true })
+    expect(usdPart?.answer_source).toBe('rule')
+    expect(usdPart?.ranked.map((r) => r.account_id)).toEqual([walletUsd.id])
+  })
+
+  it('MLOVER-02.5 binds a rename to the account of the rows, not to an account of the new name', () => {
+    // "Wallet 2" has rows recorded under Kids wallet as "Wallet"; an account named "Wallet 2" exists too.
+    const renamed = line('Wallet 2')
+    const namesake: Account = {
+      ...ML_ACCOUNTS.wallet,
+      id: asShortId('mlAcctWal201'),
+      name: 'Wallet 2',
+    }
+    const s = world({
+      lines: [renamed],
+      accounts: [...ACCOUNTS, namesake],
+      recorded: [recordedOf(renamed, KIDS, 'Wallet')],
+    })
+    const part = partOf(s, 'Wallet 2')
+    expect(part.recorded_on).toEqual([KIDS])
+    expect(part.answer).toEqual({ account_id: KIDS, mode: 'add' })
+  })
+})
