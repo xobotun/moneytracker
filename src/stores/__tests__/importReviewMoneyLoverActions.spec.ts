@@ -618,6 +618,39 @@ describe("a MoneyLover line's row decisions (decide)", () => {
     expect(await stagingNow()).toEqual(before)
   })
 
+  it('MLOVER-04.2 a pick of a row of another amount the review takes is stored on the line alone', async () => {
+    await answered()
+    await dropBank(cardPayment('REWE.de', '2026-11-20 10:00:00', '-1.00'))
+    await h.store.importAllAsIs()
+    h.store.dismissResult()
+    const typed = await h.typed(-1200, '2026-11-03 18:00:00', h.ids.household)
+    await dropExport(mlCsv(mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026')))
+    const pick = { kind: 'pick', transaction_id: typed.id } as const
+    await h.store.decide(refOf('Bakery'), pick)
+    expect(await stagedChoice(refOf('Bakery'))).toEqual({ decision: pick, ticked: true })
+    expect(mlLine('Bakery').ml.outcome).toMatchObject({
+      kind: 'augment',
+      transaction_id: typed.id,
+    })
+  })
+
+  it('MLOVER-05.1 Ignore on a proposed split ignores every line of it', async () => {
+    await answered()
+    await h.typed(-1500, '2026-11-03 18:00:00', h.ids.groceries)
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bread', '-10.00', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Soap', '-5.00', 'Household', 'Main card', '03/11/2026'),
+      ),
+    )
+    expect(mlLine('Bread').refs).toEqual([refOf('Bread'), refOf('Soap')])
+    await h.store.decide(refOf('Bread'), { kind: 'ignore' })
+    for (const note of ['Bread', 'Soap']) {
+      expect(await stagedChoice(refOf(note))).toEqual({ decision: { kind: 'ignore' }, ticked: true })
+      expect(mlLine(note).ml.outcome).toMatchObject({ kind: 'skip' })
+    }
+  })
+
   it('MLOVER-05.1 add on a line of a proposed split confirms it: every line of it decides the row', async () => {
     await answered()
     const typed = await h.typed(-1500, '2026-11-03 18:00:00', h.ids.groceries)
@@ -940,6 +973,49 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
         at: momentFromWallSeconds('2026-11-04', '23:59:59', 'Europe/Berlin'),
       },
     ])
+  })
+
+  it('MLOVER-08.1 an Import that skipped no adjustment offers none, whatever the balances', async () => {
+    await answered()
+    await h.holds(h.ids.cash, '5.00', '2026-11-01 09:00:00')
+    await dropExport(mlCsv(mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026')))
+    const result = await h.store.importAllAsIs()
+    expect(await cashAt('2026-11-03 00:00:00')).toEqual(eur(-700))
+    expect(result.ml_corrections).toBeUndefined()
+  })
+
+  it('MLOVER-08.1 a MoneyLover account answered Add onto the account that the export lacks offers none: its balance is not in the export', async () => {
+    await answered()
+    await rules(accountRule('Purse', h.ids.cash, 'add'))
+    await dropExport(
+      mlCsv(mlRow(1, 'Coins', '-1.50', 'Household', 'Purse', '02/11/2026')),
+      'purse.csv',
+    )
+    await h.store.importAllAsIs()
+    h.store.dismissResult()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+      ),
+      'wallet.csv',
+    )
+    const result = await h.store.importAllAsIs()
+    expect(result.ml_corrections).toBeUndefined()
+  })
+
+  it('MLOVER-08.1 an export with rows it could not read offers none', async () => {
+    await answered()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+        mlRow(3, 'Bus', 'lots', 'Household', 'Wallet', '04/11/2026'),
+      ),
+    )
+    expect(h.store.files[0]!.note).toContain('1 row not read')
+    const result = await h.store.importAllAsIs()
+    expect(result.ml_corrections).toBeUndefined()
   })
 
   it('MLOVER-08.1 an export that starts after the earliest row imported from those accounts offers none (R17)', async () => {

@@ -2686,9 +2686,10 @@ export const useImportStore = defineStore('import', () => {
    * included: answered in the review `built` (an answer, a rule, a pre-pick), or by a rule for one
    * whose lines all left the review with an earlier Import. The rows are read again from the
    * export's kept bytes, since an earlier Import may have taken some of its staged lines. Each
-   * MoneyLover account counts once, from the newest export in review that holds it. None when they
-   * come from two exports, or when the export starts after the earliest line recorded from them
-   * (R17: an export of some dates only). Read outside any transaction; the app after the write.
+   * MoneyLover account counts once, from the newest export in review that holds it. None when one
+   * of them is in no export in review, when the export has rows it could not read, when they come
+   * from two exports, or when the export starts after the earliest line recorded from them (R17:
+   * an export of some dates only). Read outside any transaction; the app after the write.
    */
   async function mlCorrectionsOf(
     written: readonly CommitUnit[],
@@ -2752,17 +2753,25 @@ export const useImportStore = defineStore('import', () => {
       if (currency === undefined || keys.size === 0) continue
       const rows: ParsedLine[] = []
       const from = new Map<string, NonNullable<ReadResult['period']>>()
+      // Every part's rows, each read whole: a part no export in review holds (its rule's account
+      // was imported from an export since gone), or an export with rows it could not read (they
+      // may be this account's), gives no balance.
+      let whole = true
       for (const key of keys) {
+        let found = false
         for (const f of exports) {
           const read = await readOf(f)
           const own = read?.lines.filter((l) => partKeyOf(l) === key) ?? []
           if (own.length === 0 || read?.period == null) continue
+          if (read.note !== null) whole = false
           rows.push(...own)
           from.set(f.id, read.period)
+          found = true
           break
         }
+        if (!found) whole = false
       }
-      if (from.size !== 1 || rows.some((l) => l.amount.currency !== currency)) continue
+      if (!whole || from.size !== 1 || rows.some((l) => l.amount.currency !== currency)) continue
       const period = [...from.values()][0]!
       const earliest = ml.recorded
         .filter(
