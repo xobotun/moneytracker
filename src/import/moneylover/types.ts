@@ -107,6 +107,7 @@ export type MoneyLoverOutcome =
       ref: string
       rows: { transaction_id: UUID; leg: ShortId; patch: TransactionUpdateInput }[]
       written: WrittenFields
+      replaces?: MoneyLoverReplace[] // the missing lines that held its rows (S2), each `by` its `ref`
     }
   // M16, T1, T2, T6, "Add as a new row"
   | {
