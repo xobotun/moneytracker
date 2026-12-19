@@ -129,17 +129,37 @@ interface Row {
   rank: number // its place in the group (`compareRows`)
 }
 
+/** Account, note, category, event, then Exclude Report, field by field as text (code units). */
+function compareFields(a: readonly string[], b: readonly string[]): number {
+  for (let i = 0; i < a.length; i++) {
+    const by = compareText(a[i]!, b[i]!)
+    if (by !== 0) return by
+  }
+  return 0
+}
+
 /**
  * Step 2's order and the order new rows are numbered in (§3.2): account, note, category and
  * event, field by field as text (code units: "Coffee" before "Coffee shop" before "coffee"), then
  * Exclude Report, then the place in the file. Frozen once a line is recorded.
  */
 function compareRows(a: Row, b: Row): number {
-  for (let i = 0; i < a.fields.length; i++) {
-    const by = compareText(a.fields[i]!, b.fields[i]!)
-    if (by !== 0) return by
-  }
-  return a.input.file_order - b.input.file_order || compareText(a.input.ref, b.input.ref)
+  return (
+    compareFields(a.fields, b.fields) ||
+    a.input.file_order - b.input.file_order ||
+    compareText(a.input.ref, b.input.ref)
+  )
+}
+
+/**
+ * The order `keyMoneyLover` gives the rows of one key group (`compareRows`), for two lines of one
+ * export: their content fields, then their place in the file (`position`, the file order). So a
+ * newer export's choices land on the lines with the ids the keying gives them (`supersede`).
+ */
+export function compareMlLines(a: ParsedLine, b: ParsedLine): number {
+  return (
+    compareFields(contentFields(a.raw, true), contentFields(b.raw, true)) || a.position - b.position
+  )
 }
 
 function countByContent(lines: readonly ImportLine[]): Map<string, number> {
