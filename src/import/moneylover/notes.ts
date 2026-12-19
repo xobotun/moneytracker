@@ -194,13 +194,6 @@ function writing(row: Pick<Transaction, 'description__user'>, text: string | nul
   return text === row.description__user ? undefined : text
 }
 
-/** MoneyLover's part of the note a line wrote: the text after Pavel's kept part; null when it wrote his part alone. */
-function moneyLoverPart(was: string, kept: string | undefined): string | null {
-  if (kept === undefined) return was
-  if (was === kept) return null
-  return was.startsWith(`${kept}; `) ? was.slice(kept.length + 2) : was
-}
-
 /**
  * What a line's note does on `row` (W1–W3, R1–R4), given what it wrote before (`written`, null on
  * a first import) and Pavel's choice. A note never makes a line wait: it is always ticked.
@@ -238,7 +231,10 @@ export function noteWrite(
   }
   const record = was === undefined ? {} : baseline(was, kept)
   if (note === null) return done(undefined, record)
-  if (was !== undefined && moneyLoverPart(was, kept) === note) return done(undefined, record) // R1
+  // R1: MoneyLover's note is the one the line wrote then: written now, it would give the same text.
+  if (was !== undefined && (kept === undefined ? note : together([kept, note])) === was) {
+    return done(undefined, record)
+  }
   const his = (row.description__user ?? '').trim()
   if (his !== '' && within(his, note)) return done(undefined, record) // W2
   if (his === '' && was === undefined) return done(note, baseline(note, undefined)) // W1, R4

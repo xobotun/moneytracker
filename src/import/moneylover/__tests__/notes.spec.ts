@@ -248,6 +248,25 @@ describe('the calls made beside the tables', () => {
     expect(w.offers).toEqual([])
   })
 
+  it('MLOVER-06.3 R1 after a kept part S7 folded: an unchanged note is still told, nothing offered', () => {
+    // MoneyLover's note equal to his kept part ("Bread"), or holding it ("Bread; Cakes"), was written folded.
+    for (const [note, was] of [
+      ['Bread', 'Bread'],
+      ['Bread; Cakes', 'Bread; Cakes'],
+    ] as const) {
+      const written = { description__user: was, description_kept: 'Bread' }
+      expect(noteWrite(row('Mine'), note, written, undefined), note).toEqual({
+        description__user: undefined,
+        written,
+        offers: [],
+        ticked: true,
+      })
+    }
+    // A changed note is still offered.
+    const written = { description__user: 'Bread; Cakes', description_kept: 'Bread' }
+    expect(noteWrite(row('Mine'), 'Cakes and tea', written, undefined).offers).toEqual(OFFERS)
+  })
+
   it('MLOVER-06.3 his edit stands, and its record stays, when MoneyLover empties its note', () => {
     const written = { description__user: 'Bakery' }
     expect(noteWrite(row('Bread'), null, written, undefined)).toEqual({
