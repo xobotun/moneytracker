@@ -3,8 +3,9 @@
 //
 // The import's format is `autoSummary` (src/import/autoSummary.ts): `text`, then the keys
 // worded in FIELD_LABELS, and `note`, Pavel's note from an edit he kept of an imported line he
-// then added to one of his rows (`withNote`, src/import/reviewPatch.ts). Any other key shows as
-// "key: value" (OCR and the like).
+// then added to one of his rows (`withNote`, src/import/reviewPatch.ts). A row the MoneyLover
+// import added carries `source` and `category` (`addInput`, src/import/moneylover/transfers.ts).
+// Any other key shows as "key: value" (OCR and the like).
 
 /** The wording of the keys an import writes (design §6.4). */
 const FIELD_LABELS: Readonly<Record<string, string>> = {
@@ -21,6 +22,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   reference: 'Reference',
   iban: 'IBAN',
   note: 'Note',
+  category: 'Category', // MoneyLover's category of a row its Add made (moneylover design §7)
 }
 
 /** Nothing to show: null, a blank string, an empty array or object. 0 and false are values. */
