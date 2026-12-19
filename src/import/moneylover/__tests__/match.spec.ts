@@ -401,6 +401,15 @@ describe('matchMoneyLover: one to one (design §5, M1–M6, M12)', () => {
     expect(match([a], [head, other], held).get('a')).toEqual({ kind: 'none' })
   })
 
+  it('MLOVER-04.4 a line holds the leg it took, not its own account\'s (M6 taken)', () => {
+    const r = transfer(nov(2), [MAIN, eur(1500)], [WALLET, eur(1500)])
+    const tookMain = holding(r.id, MAIN, { account_id: WALLET })
+    expect([...heldLegs([tookMain], new Set())]).toEqual([`${r.id}|${MAIN}`])
+    // A line recorded with no `written` holds its own account's leg.
+    const bare = holding(r.id, MAIN, { account_id: WALLET, written: null })
+    expect([...heldLegs([bare], new Set())]).toEqual([`${r.id}|${WALLET}`])
+  })
+
   it('MLOVER-03.5 a line recorded as replaced holds no leg', () => {
     const r = expense(nov(3), 1240)
     const replaced = holding(r.id, MAIN, { state: 'replaced', replaced_by: rid() })
@@ -483,5 +492,9 @@ describe('unmatchedOutcome (design §5, M14–M16)', () => {
       kind: 'add_waits',
       why: 'category',
     })
+  })
+
+  it('MLOVER-07.3 (M16) an Add line whose category is answered "No category" waits on no question', () => {
+    expect(unmatchedOutcome(of('add', nov(9)), ctx({ category: null }))).toEqual({ kind: 'add' })
   })
 })

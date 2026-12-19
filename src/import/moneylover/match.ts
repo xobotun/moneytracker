@@ -311,16 +311,19 @@ export type MlUnmatched =
   | { kind: 'add_waits'; why: 'candidate' | 'near' | 'category' } // M16 that waits
 
 /**
- * What becomes of a line that matched nothing, by its account's mode (M14–M16). The caller has
- * already set apart an adjustment (M13: skipped by default) and a line with a match or a
- * proposal. Augment: on or after the day of its account's newest statement line, or with no
- * statement line at all, it waits quietly for the statement (M14, S3: that day counts as not yet
- * covered); before it, it is asked (M15). Add (M16): an exact row within 3 days (`candidate`) or a
- * near row makes it wait, so no row of his is added twice; then a category not mapped
- * (`undefined`) makes it wait for the category question. `null` is the answer "No category",
- * which only a learned transfer category may have: the question is answered, so nothing waits on
- * it here (a lone transfer side made an expense or an income needs a category, T6, which is the
- * transfers' rule).
+ * What becomes of a line that no row was given to (no `match`), by its account's mode (M14–M16).
+ * The caller has already set apart an adjustment (M13: skipped by default).
+ * - Augment: a line with no proposal, on or after the day of its account's newest statement line
+ *   or with no statement line at all, waits quietly for the statement (M14, S3: that day counts as
+ *   not yet covered); before it, it is asked (M15). `nearOrCandidate` is not read: a proposal or a
+ *   near row is shown as such.
+ * - Add (M16): `nearOrCandidate` is what `matchMoneyLover` found within 3 days, `candidate` for an
+ *   exact row (a proposal a day or 2–3 days away, or several such rows), `near` for a near row:
+ *   either makes it wait, so no row of his is added twice. Then a category not mapped
+ *   (`undefined`) makes it wait for the category question. `null` is the answer "No category",
+ *   which only a learned transfer category may have: the question is answered, so nothing waits
+ *   on it here (a lone transfer side made an expense or an income needs a category, T6, which is
+ *   the transfers' rule).
  */
 export function unmatchedOutcome(
   line: MlMatchLine,
