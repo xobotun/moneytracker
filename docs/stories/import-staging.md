@@ -618,6 +618,9 @@ Where: the Import page
 - **STAGE-20.3** (data) The review built after such actions is exactly the review a full build gives over the same staging: nothing is lost or left stale once it has settled; every commit and every action that reads the review builds it again first (STAGE-12.2), so none works from the patched copy.
   Example: lines were kept and ignored at random, then the review was built again from staging: it equals the settled one.
   Source: MTKR-351 (the equivalence over random sequences of actions).
+- **STAGE-20.4** (data) The review's work over Pavel's rows is bounded by each line's own candidates: the matcher looks, per line, only at the rows near its time or on its date, and the pick lists are worked out against the account's claims and holds once, not row by row. The review is exactly the one the plain loops over every nearby row give: the same choices, ties, order and claims.
+  Example: 3,700 lines over 2,000 typed rows are built again in about a quarter of the time on a dense set; every line shows the same candidates and the same pick list as before.
+  Source: MTKR-356 (the equivalence over generated rows, lines, claims and pairs).
 
 ## STAGE-21 Fold a long list of waiting lines
 Where: the Import result's "Balances against the statement", under "Lines still waiting"

@@ -94,6 +94,11 @@ export interface MatchContext {
   placeNames(locationId: ShortId): readonly string[]
   isOnline(merchantId: ShortId): boolean
   tolerances(a: string, b: string): Tolerances
+  /**
+   * Whether the matcher looks only at each line's candidates (MTKR-356; the default). `false` makes
+   * it loop over every row around a line: the same answers, for the equivalence spec to compare.
+   */
+  indexed?: boolean
 }
 
 /**
@@ -183,6 +188,14 @@ function around(line: MatchLine, byInstant: readonly Transaction[], t: Tolerance
   return out
 }
 
+/**
+ * How far from a line's instant (ms) a row's instant may be for a rule that measures time: the
+ * same moment (`sameMomentSeconds`, from the row's whole minute when it was typed to the minute),
+ * or that and an hour off. A row beyond it is reached only by its date (MTKR-356).
+ */
+const nearInstant = (t: Tolerances) =>
+  (t.sameMomentSeconds + t.typedMinuteSeconds + t.hourOffSeconds) * 1000
+
 /** Where a row sits in time from the line, for the score and the reasons. */
 interface When {
   score: number
@@ -197,6 +210,8 @@ interface Rule {
   rivals: boolean
   /** The line may get one of its rows as its default. */
   proposes: (line: MatchLine) => boolean
+  /** The rule looks only at rows near the line in time or on its date (`nearView`), not at every row around. */
+  near: boolean
 }
 
 function matchAccount(
@@ -211,19 +226,40 @@ function matchAccount(
   )
   const rank = new Map(sorted.map((line, index) => [line.ref, index]))
   const taken = new Set<UUID>() // rows given to a line of this account in this run
-  // The rows a line may be, in time and on its side: both fixed for the run (MTKR-351), where
-  // which rows are taken or claimed changes. Every rule skips a row with no leg of the line's
-  // (`ownLeg`), so this only saves each step looking at it again.
+  // The rows a line may be, in time, on its side and not claimed: all fixed for the run (MTKR-351,
+  // MTKR-356; `ctx.claimed` answers the same for a row all through one call), where which rows are
+  // taken changes. Every rule skips a row with no leg of the line's (`ownLeg`), so this only saves
+  // each step looking at it again.
+  const indexed = ctx.indexed !== false
   const nearby = new Map(
     sorted.map((line) => [
       line.ref,
-      around(line, rows, tolerancesOf(line, ctx)).filter((row) => ownLeg(line, row) !== null),
+      around(line, rows, tolerancesOf(line, ctx)).filter(
+        (row) => ownLeg(line, row) !== null && !(indexed && ctx.claimed(line.account_id, row.id)),
+      ),
     ]),
   )
   const free = (line: MatchLine) =>
     (nearby.get(line.ref) ?? []).filter(
-      (row) => !taken.has(row.id) && !ctx.claimed(line.account_id, row.id),
+      (row) => !taken.has(row.id) && (indexed || !ctx.claimed(line.account_id, row.id)),
     )
+  // The rows of `nearby` the time- and date-bound rules can reach: within a minute or an hour of
+  // the line's instant (`nearInstant`), or on its date. Worked out once per line, in `nearby`'s order.
+  const near = new Map<string, Transaction[]>()
+  const freeNear = (line: MatchLine) => {
+    if (!indexed) return free(line)
+    let list = near.get(line.ref)
+    if (list === undefined) {
+      const reach = nearInstant(tolerancesOf(line, ctx))
+      const at = line.at.getTime()
+      list = (nearby.get(line.ref) ?? []).filter((row) => {
+        const ms = instantOf(row)
+        return (ms >= at - reach && ms <= at + reach) || dayOf(row) === line.day
+      })
+      near.set(line.ref, list)
+    }
+    return list.filter((row) => !taken.has(row.id))
+  }
   // Rows a waiting line is still choosing among (it waits with no default): listed to other lines,
   // never given to one, so nothing decides by itself what Pavel is asked to decide.
   const contested = new Set<UUID>()
@@ -255,7 +291,7 @@ function matchAccount(
   for (const timed of [true, false]) {
     const targets = open().filter((line) => line.timed === timed)
     for (const [ref, assigned] of assignAll(
-      (line) => confidentEdges(line, free(line), ctx),
+      (line) => confidentEdges(line, freeNear(line), ctx),
       targets,
       false,
     )) {
@@ -298,7 +334,9 @@ function matchAccount(
   // finds no free row for it.
   for (const rule of fallbackRules(ctx)) {
     const targets = open()
-    const edges = new Map(targets.map((line) => [line.ref, rule.edges(line, free(line))]))
+    const edges = new Map(
+      targets.map((line) => [line.ref, rule.edges(line, rule.near ? freeNear(line) : free(line))]),
+    )
     const proposing = targets.filter(
       (line) => edges.get(line.ref)!.length > 0 && rule.proposes(line),
     )
@@ -896,17 +934,18 @@ function fallbackRules(ctx: MatchContext): Rule[] {
       : []
 
   return [
-    { reason: 'foreign_likely', edges: foreignLikely, rivals: false, proposes: always },
-    { reason: 'hour_off', edges: hourOff, rivals: false, proposes: always },
-    { reason: 'now_time', edges: nowTime, rivals: false, proposes: always },
+    { reason: 'foreign_likely', edges: foreignLikely, rivals: false, proposes: always, near: true },
+    { reason: 'hour_off', edges: hourOff, rivals: false, proposes: always, near: true },
+    { reason: 'now_time', edges: nowTime, rivals: false, proposes: always, near: true },
     {
       reason: 'transfer_suggested',
       edges: suggestedTransfer,
       rivals: true,
       // An ATM line whose cash account is not known yet is shown the moves, none proposed.
       proposes: (line) => line.kind !== 'atm' || line.counterpart !== null,
+      near: false,
     },
-    { reason: 'same_day_far', edges: sameDayFar, rivals: false, proposes: () => false },
+    { reason: 'same_day_far', edges: sameDayFar, rivals: false, proposes: () => false, near: true },
   ]
 }
 

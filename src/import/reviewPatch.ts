@@ -412,7 +412,12 @@ export function farBelowFee(line: ParsedLine, row: RowAmounts): boolean {
 
 /** Whether the row has the line's account on the line's side: a line can add to it. */
 export function onLineSide(row: Transaction, line: ParsedLine, account: ShortId): boolean {
-  return sideOf(line) === 'from' ? row.account_id__from === account : row.account_id__to === account
+  return onSide(row, sideOf(line), account)
+}
+
+/** Whether the row has `account` on `side`; `onLineSide` for a caller that worked the side out once. */
+export function onSide(row: Transaction, side: Side, account: ShortId): boolean {
+  return side === 'from' ? row.account_id__from === account : row.account_id__to === account
 }
 
 /** The price, without the fee: what the till showed (out) or what was sent (in), positive. */

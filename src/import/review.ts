@@ -66,6 +66,7 @@ import {
   isTransfer,
   pairOnto,
   onLineSide,
+  onSide,
   withNote,
   heldFeePart,
   sideOf,
@@ -500,8 +501,20 @@ export function buildReview(s: ReviewSnapshot): Review {
   return reviewWithHolds(s).review
 }
 
+export interface ReviewOptions {
+  /**
+   * Whether the review looks only at each line's candidates among Pavel's rows (MTKR-356; the
+   * default). `false` loops over every row: the same review, for the equivalence spec to compare.
+   */
+  indexed?: boolean
+}
+
 /** The review over `s` (`buildReview`), and how it gives Pavel's rows to its lines (`ReviewHolds`). */
-export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: ReviewHolds } {
+export function reviewWithHolds(
+  s: ReviewSnapshot,
+  options: ReviewOptions = {},
+): { review: Review; holds: ReviewHolds } {
+  const indexed = options.indexed !== false
   const { resolve, rules, keys } = setupOf(s)
   const answers = resolvedAnswers(s.answers, resolve)
   const feeCategory = answers.fee
@@ -1124,11 +1137,27 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const pickChoices = (ref: string, account: ShortId | null): Decision[] => {
     if (account === null) return []
     const line = lines.get(ref)
-    return (s.pickable.get(ref) ?? [])
-      .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
-      .filter((t) => line === undefined || onLineSide(t, line, account))
-      .filter((t) => (holderOf(account, t.id) ?? ref) === ref)
-      .map((t): Decision => ({ kind: 'pick', transaction_id: t.id }))
+    const pickable = s.pickable.get(ref) ?? []
+    if (!indexed)
+      return pickable
+        .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
+        .filter((t) => line === undefined || onLineSide(t, line, account))
+        .filter((t) => (holderOf(account, t.id) ?? ref) === ref)
+        .map((t): Decision => ({ kind: 'pick', transaction_id: t.id }))
+    if (pickable.length === 0) return []
+    // What each row is checked against is worked out once, not per row (MTKR-356): the account's
+    // claims and holds, and the side the line is on.
+    const claims = s.claimed.get(account)
+    const holds = takenRows.get(account)
+    const side = line === undefined ? null : sideOf(line)
+    const picks: Decision[] = []
+    for (const t of pickable) {
+      if (t.deleted_at_utc !== null || claims?.has(t.id as UUID)) continue
+      if (side !== null && !onSide(t, side, account)) continue
+      if ((holds?.get(t.id) ?? ref) !== ref) continue
+      picks.push({ kind: 'pick', transaction_id: t.id })
+    }
+    return picks
   }
   const candidateChoices = (ref: string, account: ShortId, candidates: readonly Candidate[]) => {
     const free = candidates.filter((c) => (holderOf(account, c.transaction.id) ?? ref) === ref)
@@ -2188,6 +2217,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     placeNames,
     isOnline: (id) => s.details.get(id)?.is_online === true,
     tolerances: tolerancesFor,
+    indexed,
   })
   /**
    * A transfer of Pavel's from the pair's out account to its in account that the pair may take on
