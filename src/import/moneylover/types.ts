@@ -128,6 +128,8 @@ export type MoneyLoverOutcome =
   | { kind: 'skip'; ref: string; forgets?: UUID }
   // R14: the row deleted, or kept and remembered
   | { kind: 'missing'; line_id: UUID; delete: boolean }
+  // A row an Add made that no line holds (`strayRows`, after a sync): deleted, unticked by default
+  | { kind: 'stray'; transaction_id: UUID }
 
 export interface MoneyLoverLineView {
   account: string // the MoneyLover account
