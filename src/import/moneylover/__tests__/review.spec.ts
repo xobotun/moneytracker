@@ -389,6 +389,50 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(r.prompts).toContainEqual({ kind: 'ml_category', name: 'Garden' })
     })
 
+    it('MLOVER-09.1 a split waits, saying why, on a category deleted since or answered "No category" on an expense', () => {
+      const row = expense(-3000, '2026-11-07 16:00:00')
+      const choices = { 1: addOf(row.id), 2: addOf(row.id) }
+      const gone = 'catGone00001' as ShortId
+      const deleted = review({
+        lines: [household, garden],
+        rows: [row],
+        rules: [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', gone)],
+        choices,
+      })
+      // A rule naming a tag the tags table holds deleted: asked again.
+      const s = world({
+        lines: [household, garden],
+        rows: [row],
+        rules: [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', gone)],
+        choices,
+      })
+      const withGone = buildMoneyLoverReview({
+        ...s,
+        tags: [
+          ...s.tags,
+          { ...s.tags[0]!, id: gone, deleted_at_utc: new Date('2026-11-01T00:00:00Z') },
+        ],
+      })
+      expect(lineOf(deleted.lines, household).group).toBe('adds') // an id the tags do not hold is kept
+      const l = lineOf(withGone.lines, household)
+      expect(l.group).toBe('waits')
+      expect(l.ml.waits_on).toEqual([{ kind: 'ml_category', name: 'Garden' }])
+      // "No category" (a transfer category's answer) cannot be a part of an expense.
+      const none = lineOf(
+        review({
+          lines: [household, garden],
+          rows: [row],
+          rules: [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', null)],
+          choices,
+        }).lines,
+        household,
+      )
+      expect(none.group).toBe('waits')
+      expect(none.missing).toEqual(['ml_category'])
+      expect(none.why).toBe(WHY.noCategoryPart('Garden'))
+      expect(none.ml.waits_on).toEqual([{ kind: 'ml_category', name: 'Garden' }])
+    })
+
     it("MLOVER-05.3 (S5) waits on a row he split himself: Keep mine by default, Use MoneyLover's split offered", () => {
       const row = expense(-3000, '2026-11-07 16:00:00', {
         categories: [
