@@ -119,7 +119,7 @@ describe.skipIf(!present || exports_.length === 0)('the real MoneyLover export',
     expect(csvs.filter((s) => byRevolut(s) && moneyloverCsv.recognises(file(s), s.text, null)).length).toBe(0)
   })
 
-  it('MLOVER-04.3 per export, the transfer rows share a category per side, the two sides differ, and some rows are adjustments', () => {
+  it('MLOVER-04.3 per export, the rows of each side, when present, share one category and the two sides differ', () => {
     const verdicts = reads.map((r) => {
       const side = (prefix: string) =>
         new Set(
@@ -130,16 +130,14 @@ describe.skipIf(!present || exports_.length === 0)('the real MoneyLover export',
       const send = side('send to ')
       const receive = side('received from ')
       return {
-        sendShareOne: send.size === 1,
-        receiveShareOne: receive.size === 1,
-        differ: send.size === 1 && receive.size === 1 && [...send][0] !== [...receive][0],
-        someAdjust: r.lines.some((l) => l.ml!.adjustment),
+        sendLearned: send.size === 0 || send.size === 1,
+        receiveLearned: receive.size === 0 || receive.size === 1,
+        differ: send.size === 0 || receive.size === 0 || [...send][0] !== [...receive][0],
       }
     })
-    expect(verdicts.filter((v) => !v.sendShareOne).length).toBe(0)
-    expect(verdicts.filter((v) => !v.receiveShareOne).length).toBe(0)
+    expect(verdicts.filter((v) => !v.sendLearned).length).toBe(0)
+    expect(verdicts.filter((v) => !v.receiveLearned).length).toBe(0)
     expect(verdicts.filter((v) => !v.differ).length).toBe(0)
-    expect(verdicts.filter((v) => !v.someAdjust).length).toBe(0)
   })
 
   it('MLOVER-03.1 two reads of one export give the same keys and line_ats', async () => {

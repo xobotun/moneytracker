@@ -178,4 +178,14 @@ describe('supersede', () => {
     )
     expect(out).toEqual({ remove: [], carry: [], dropFiles: [] })
   })
+
+  it('MLOVER-01.3 a choice the newer line already holds is never overwritten by a carried one', () => {
+    const o = [line(F1, { position: 1 }, ASK)]
+    const n = [line(F2, { position: 1 }, KEEP)]
+
+    const out = supersede([{ file: file(F1, OLD), lines: o }], { file: file(F2, NEW), lines: n })
+
+    expect(out.carry).toEqual([])
+    expect(out.remove).toEqual([o[0]!.ref])
+  })
 })

@@ -36,7 +36,7 @@ export function supersede(older: readonly Export[], newer: Export): Supersede {
   }
 
   const remove: string[] = []
-  const carried = new Map<string, LineChoice>() // newer ref → choice; a later export's wins
+  const carried = new Map<string, LineChoice>() // newer ref → choice; a later export's wins; never over a choice the newer line holds
   const dropFiles: UUID[] = []
 
   const ordered = older
@@ -61,7 +61,7 @@ export function supersede(older: readonly Export[], newer: Export): Supersede {
         (l) => l.line.position,
         (l) => l.line.position,
       )
-      for (const [from, to] of pairs) if (from.choice !== null) carried.set(to.ref, from.choice)
+      for (const [from, to] of pairs) if (from.choice !== null && to.choice === null) carried.set(to.ref, from.choice)
     }
     remove.push(...held.map((l) => l.ref))
     if (held.length === lines.length && (file.left_lines ?? []).length === 0) dropFiles.push(file.id)
