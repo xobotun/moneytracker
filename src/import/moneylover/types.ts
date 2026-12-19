@@ -177,3 +177,16 @@ export interface MoneyLoverCommit {
   left: Record<string, UUID[]> // an entry for every MoneyLover ref it commits or takes out
   leaving: string[]
 }
+
+/**
+ * A balance correction an Import of a MoneyLover export offers (MLOVER-08.1; an element of
+ * `CommitResult.ml_corrections`): the app account holds `amount`, MoneyLover's balance, at `at`, the
+ * end of the export's last day in the home zone. `done` once the store's `correctToMoneyLover` made
+ * it, so the result shows it as made.
+ */
+export interface MoneyLoverCorrection {
+  account_id: ShortId
+  amount: MoneyAmount
+  at: LocalMoment
+  done?: true
+}

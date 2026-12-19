@@ -139,6 +139,11 @@ export interface MoneyLoverReviewBuilt extends MoneyLoverReview {
   lines: MlReviewLine[]
   /** By ref: why the line's stored row decision did not stand (`moneyLoverRowRefusal`). */
   refused: ReadonlyMap<string, string>
+  /**
+   * The legs (`legKey`) recorded MoneyLover lines hold, less those held only by lines missing from
+   * the export (`heldLegs`, S2): what "Pick one of my rows…" leaves out (the store's `pickableFor`).
+   */
+  held: ReadonlySet<string>
 }
 
 /** The ref of the review line of a recorded line missing from the export (R14), under its judging export. */
@@ -384,6 +389,7 @@ export function buildMoneyLoverReview(s: ReviewSnapshot): MoneyLoverReviewBuilt 
       transferCategories: new Set(),
       parts: new Map(),
       refused: new Map(),
+      held: new Set(),
     }
   }
   return new Builder(s).build()
@@ -3296,6 +3302,7 @@ class Builder {
       transferCategories,
       parts: this.partsWithCounts(lines),
       refused: this.refused,
+      held: this.held,
     }
   }
 }
