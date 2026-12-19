@@ -101,8 +101,8 @@ async function stampsIn(
  * Why the last Import cannot be undone, read in `ex` (the app's database, or a transaction of it);
  * null when it can. Its record must be complete (`UNDO_INCOMPLETE` otherwise), and every row it
  * created or changed is live and still carries its stamp, every row it deleted is still deleted at
- * its stamp, and every import line it recorded or wrote over is live and still carries its stamp
- * (`UNDO_BLOCKED` otherwise): nothing has edited them since, by Pavel or a sync. It reads the
+ * its stamp, and every import line it recorded or wrote over is live and still carries its stamp, or, for one it
+ * wrote over, was tombstoned by it and is still deleted at its stamp (`UNDO_BLOCKED` otherwise): nothing has edited them since, by Pavel or a sync. It reads the
  * record's summary only (`LastCommitSummary`, `summaryOf` for a whole record).
  *
  * A row or line this database does not hold (its database replaced since, say) blocks Undo with
@@ -135,8 +135,15 @@ export async function undoBlockedIn(
     }
   }
   const lines = await stampsIn(ex, 'import_lines', [...last.recorded, ...last.rewritten])
-  for (const id of [...last.recorded, ...last.rewritten]) {
+  for (const id of last.recorded) {
     if (!asLeft(lines.get(id))) return UNDO_BLOCKED
+  }
+  // A rewritten line may also be the Import's own tombstone (`forgets`, MLOVER-03.8): deleted at its stamp.
+  for (const id of last.rewritten) {
+    const r = lines.get(id)
+    const tombstoned =
+      r !== undefined && r.deleted_at_utc === last.stamp && r.updated_at_utc === last.stamp
+    if (!tombstoned && !asLeft(r)) return UNDO_BLOCKED
   }
   return null
 }
