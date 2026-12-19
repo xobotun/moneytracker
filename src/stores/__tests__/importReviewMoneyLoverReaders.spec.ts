@@ -187,4 +187,16 @@ describe('the bank import reads MoneyLover lines', () => {
     }))
     return { lines, after }
   }
+
+  it('MLOVER-06.2 MoneyLover lines on the typed rows change neither the review nor the after-Import lists (the ranking reads statement lines only, `recordedStatements`)', async () => {
+    const without = await shown(false)
+    await teardownImportHarness(h)
+    h = await setupImportHarness()
+    const withMl = await shown(true)
+    expect(withMl).toEqual(without)
+    // The control is not empty: the typed rows no bank line matched are still named.
+    expect(without.after.some((c) => c.unmatched.length > 0 && !c.unmatched.includes(-1))).toBe(
+      true,
+    )
+  })
 })
