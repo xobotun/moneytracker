@@ -105,6 +105,7 @@ import {
   type MoneyLoverLineView,
   type MoneyLoverOffer,
   type MoneyLoverOutcome,
+  type MoneyLoverReplace,
   type MoneyLoverReview,
 } from './types'
 import {
@@ -1211,7 +1212,6 @@ class Builder {
 
   add(shown: Shown): void {
     for (const r of shown.refs) this.handled.add(r)
-    // The head of a multi-ref outcome with `replaces` is the line that replaces (Task 17's pin).
     this.shown.push(shown)
   }
 
@@ -1757,30 +1757,57 @@ class Builder {
     })
   }
 
+  /**
+   * R8 on a row a line's own Add made (MLOVER-03.5): every line of this build edited in MoneyLover
+   * whose old line made the row is one review line (both sides of a transfer Add made, I1), and
+   * "Changed in MoneyLover", taken, is one update that writes each line's own leg.
+   */
   r8UpdateLine(i: Item): void {
-    const old = i.r8!
     const row = i.r8Update!
-    const leg = legOfRecorded(old)
-    const was = lastSeen(old)
-    const amountChanged = compareDecimals(decimalOf(was.amount), decimalOf(i.line.amount)) !== 0
-    const dayChanged = was.date !== i.day
-    const choice = i.choice?.ml ?? {}
-    const offers: MoneyLoverOffer[] = [
-      {
-        label: changedWords(
-          amountChanged ? { from: was.amount, to: i.line.amount } : null,
-          dayChanged ? { from: was.date, to: i.day } : null,
-        ),
-        set: { update: true },
-        refs: [i.ref],
-        chosen: choice.update === true,
-      },
+    const members = this.items.filter(
+      (m) =>
+        !this.handled.has(m.ref) &&
+        m.r8Update?.id === row.id &&
+        m.choice?.decision?.kind !== 'ignore',
+    )
+    if (i.choice?.decision?.kind === 'ignore' || members.length === 0) {
+      const old = i.r8!
+      return this.ignoredByYou(i, {
+        compare: [this.compareOf(row, legOfRecorded(old), [i], [old])],
+      })
+    }
+    const refs = members.map((m) => m.ref)
+    const head = members[0]!
+    const choice = this.mlChoiceOf(members)
+    const labels = [
+      ...new Set(
+        members.map((m) => {
+          const was = lastSeen(m.r8!)
+          const amountChanged =
+            compareDecimals(decimalOf(was.amount), decimalOf(m.line.amount)) !== 0
+          return changedWords(
+            amountChanged ? { from: was.amount, to: m.line.amount } : null,
+            was.date !== m.day ? { from: was.date, to: m.day } : null,
+          )
+        }),
+      ),
     ]
-    const compare = [this.compareOf(row, leg, [i], [old])]
-    if (i.choice?.decision?.kind === 'ignore') return this.ignoredByYou(i, { compare, offers })
+    const offers: MoneyLoverOffer[] = [
+      { label: labels.join('; '), set: { update: true }, refs, chosen: choice.update === true },
+    ]
+    const compare = [
+      this.compareOf(
+        row,
+        legOfRecorded(head.r8!),
+        members,
+        members.map((m) => m.r8!),
+      ),
+    ]
     if (choice.update !== true) {
       return this.add(
-        this.base(i, {
+        this.base(head, {
+          refs,
+          items: members,
           group: 'waits',
           reason: 'ml_update',
           why: offers[0]!.label,
@@ -1796,34 +1823,37 @@ class Builder {
     )
     const upd = updateWrite(
       row,
-      [{ ref: i.ref, line: i.line, category: i.category, recorded: old }],
+      members.map((m) => ({ ref: m.ref, line: m.line, category: m.category, recorded: m.r8! })),
       group,
       this.wctx(row),
-      { line: i.line, use: choice.update_fields ?? [] },
+      { line: head.line, use: choice.update_fields ?? [] },
     )
-    for (const c of upd.conflicts) {
+    const fields = [...new Set(upd.conflicts.map((c) => c.field))]
+    for (const field of fields) {
       offers.push({
-        label: useFieldWords(c.field),
+        label: useFieldWords(field),
         set: {
           update: true,
-          update_fields: [...new Set([...(choice.update_fields ?? []), c.field])],
+          update_fields: [...new Set([...(choice.update_fields ?? []), field])],
         },
-        refs: [i.ref],
+        refs,
         chosen: false,
       })
     }
     for (const f of choice.update_fields ?? []) {
-      if (!upd.conflicts.some((c) => c.field === f)) {
+      if (!fields.includes(f)) {
         offers.push({
           label: useFieldWords(f),
           set: { update: true, update_fields: choice.update_fields! },
-          refs: [i.ref],
+          refs,
           chosen: true,
         })
       }
     }
     this.add(
-      this.base(i, {
+      this.base(head, {
+        refs,
+        items: members,
         group: 'adds',
         why: offers[0]!.label,
         compare,
@@ -1831,12 +1861,12 @@ class Builder {
         choices: [IGNORE],
         outcome: {
           kind: 'update',
-          refs: [i.ref],
+          refs,
           transaction_id: row.id,
           patch: upd.patch,
           written: upd.written,
           group: upd.group,
-          replaces: old.id,
+          replaces: members.map((m) => ({ line_id: m.r8!.id, by: m.ref })),
         },
         proposed: 'wait',
         by: 'pavel',
@@ -1922,8 +1952,8 @@ class Builder {
         ...(own === leg ? {} : { leg: own }),
       }
     })
-    const head = items.find((x) => x.replaces !== null) ?? items[0]!
-    const refs = [head.ref, ...items.filter((x) => x !== head).map((x) => x.ref)]
+    const head = items[0]!
+    const refs = items.map((x) => x.ref)
     const choice = this.mlChoiceOf(items)
     const r = augmentWrite(row, leg, lines, choice, this.wctx(row))
     const baseline = (() => {
@@ -1958,7 +1988,7 @@ class Builder {
         }),
       )
     }
-    const replaces = head.replaces
+    const replaces = replacesOf(items)
     // T5 taken on this row: the line that gives the row its other side goes in with this augment,
     // one outcome, so the row is written once (one row, one unit) and the link is never lost.
     const link = this.linkOn(row)
@@ -1989,7 +2019,7 @@ class Builder {
           refs: allRefs,
           patch,
           written,
-          ...(replaces !== null ? { replaces } : {}),
+          ...(replaces.length > 0 ? { replaces } : {}),
         },
         proposed: this.appKindOf(i),
         by: link === null ? decidedBy : 'pavel',
@@ -2058,8 +2088,8 @@ class Builder {
       why: string
     },
   ): void {
-    const head = items.find((x) => x.replaces !== null) ?? items[0]!
-    const refs = [head.ref, ...items.filter((x) => x !== head).map((x) => x.ref)]
+    const head = items[0]!
+    const refs = items.map((x) => x.ref)
     // A kept edit is the row Pavel typed, as long as each line still holds a leg of it: an edit
     // that moved the row off a line's account is not this line's row (its record would name no
     // leg), so the line goes in as derived.
@@ -2102,7 +2132,7 @@ class Builder {
         }),
       )
     }
-    const replaces = head.replaces
+    const replaces = replacesOf(items)
     this.add(
       this.base(head, {
         refs,
@@ -2116,7 +2146,7 @@ class Builder {
           id,
           input: made,
           written: createWritten(made, legs),
-          ...(replaces !== null ? { replaces } : {}),
+          ...(replaces.length > 0 ? { replaces } : {}),
         },
         preview,
         proposed: opts.proposed,
@@ -2263,26 +2293,8 @@ class Builder {
     const c = members[0]!.claim!
     const row = c.row
     members.sort((a, b) => a.order - b.order)
-    const head = members.find((m) => m.replaces !== null) ?? members[0]!
-    const others = members.filter((m) => m !== head)
-    if (others.some((m) => m.replaces !== null)) {
-      // Two lines replacing old ones on one outcome cannot be recorded: it waits (reported).
-      return this.add(
-        this.base(head, {
-          refs: [head.ref, ...others.map((m) => m.ref)],
-          items: members,
-          group: 'waits',
-          reason: 'ml_group',
-          why: WHY.contested,
-          compare: [this.compareOf(row, c.leg, members)],
-          choices: [ADD(row.id), IGNORE],
-          proposed: 'wait',
-          by: 'pavel',
-        }),
-      )
-    }
-    const ordered = [head, ...others]
-    const refs = ordered.map((m) => m.ref)
+    const head = members[0]!
+    const refs = members.map((m) => m.ref)
     const recordedOf = (x: Item) =>
       x.replaces !== null ? (this.ml.recorded.find((l) => l.id === x.replaces) ?? null) : null
     const lines: WriteLine[] = members.map((m) => ({
@@ -2330,7 +2342,7 @@ class Builder {
           refs,
           patch: r.patch,
           written: r.written,
-          ...(head.replaces !== null ? { replaces: head.replaces } : {}),
+          ...(replacesOf(members).length > 0 ? { replaces: replacesOf(members) } : {}),
         },
         proposed: 'wait',
         by: 'pavel',
@@ -2907,7 +2919,11 @@ class Builder {
           reason: null,
           why: answer === 'delete' ? WHY.missingDeleted : WHY.missingKept,
           preview: row,
-          outcome: { kind: 'missing', line_id: head.line.id, delete: answer === 'delete' },
+          outcome: {
+            kind: 'missing',
+            line_ids: entries.map((e) => e.line.id),
+            delete: answer === 'delete',
+          },
           by: 'pavel',
           ticks: true,
         })
@@ -3169,6 +3185,11 @@ function sameIds(a: readonly string[] | undefined, b: readonly string[]): boolea
   const x = [...a].sort()
   const y = [...b].sort()
   return x.every((v, i) => v === y[i])
+}
+
+/** The old lines `items` take the place of (R8, R8a, S2): each with the ref that replaces it. */
+function replacesOf(items: readonly Item[]): MoneyLoverReplace[] {
+  return items.flatMap((x) => (x.replaces === null ? [] : [{ line_id: x.replaces, by: x.ref }]))
 }
 
 function refsOfGroup(g: MlGroup): string[] {

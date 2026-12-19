@@ -684,7 +684,8 @@ export function otherSideWrite(
  *   MLOVER-06.4); on another leg (a transfer's other side, I3), the note, and the new parts where
  *   it held the old ones. Its note counts as last seen (`raw.Note`).
  * - `r8`: the line edited in MoneyLover (date or amount), whose `WriteLine.recorded` is the line
- *   it replaces; `use`, the fields Pavel took MoneyLover's value for over his own ("Use
+ *   it replaces. Several `lines` (both sides of a transfer an Add made) each write their own leg,
+ *   from their own `line`, in one patch (`r8Write`); `use`, the fields Pavel took MoneyLover's value for over his own ("Use
  *   MoneyLover's" on a conflict): pass his `MoneyLoverChoice.update_fields`. What changed in MoneyLover is written while the row still holds
  *   what the old line wrote there: the amount on the leg's side (an expense or income in one
  *   currency both sides, a transfer its own side), the parts in proportion (`withSideAmount`); a
@@ -759,7 +760,13 @@ export function updateWrite(
 /** The day ('YYYY-MM-DD') of a recorded MoneyLover line: its moment is 12:00 UTC of its date (§3.2). */
 const dayOfLine = (recorded: ImportLine) => recorded.line_at_utc.toISOString().slice(0, 10)
 
-/** R8 taken (MLOVER-03.5): see `updateWrite`. */
+/**
+ * R8 taken (MLOVER-03.5): see `updateWrite`. Each staged line writes its own leg (fix round 1 of
+ * Task 16, I1): a transfer an Add made from a send row and a receive row, both edited in
+ * MoneyLover, changes on both sides in one update, each side worked out over the row as the
+ * sides before it leave it, so the parts stay in proportion and the transfer stays whole. One
+ * line alone is `r8.line`; several lines each read their own `line`.
+ */
 function r8Write(
   row: Transaction,
   leg: ShortId,
@@ -768,19 +775,24 @@ function r8Write(
   ctx: WriteContext,
   r8: { line: ParsedLine; use?: readonly UpdateField[] },
 ): ReturnType<typeof updateWrite> {
-  const { line } = r8
   const use = new Set(r8.use ?? [])
-  const old = lines.find((l) => baselineOn(l.recorded, row.id, leg) !== null)?.recorded ?? null
-  const base = old === null ? {} : (baselineOn(old, row.id, leg) ?? {})
-  const record: WrittenFields = { ...base, leg }
   const patch: TransactionUpdateInput = {}
   const conflicts: UpdateConflict[] = []
-  const side = legSide(row, leg, line.amount.currency)
-  if (side !== null) {
-    // The amount, when MoneyLover changed it.
+  const records = new Map<string, { record: WrittenFields; base: WrittenFields }>()
+  for (const l of lines) {
+    const line = lines.length === 1 ? r8.line : l.line
+    const own =
+      l.recorded !== null && l.recorded.transaction_id === row.id ? legOf(l.recorded) : leg
+    const old = baselineOn(l.recorded, row.id, own) !== null ? l.recorded : null
+    const base = old === null ? {} : (baselineOn(old, row.id, own) ?? {})
+    const record: WrittenFields = { ...base, leg: own }
+    records.set(l.ref, { record, base })
+    const side = legSide(row, own, line.amount.currency)
+    if (side === null) continue
+    // The amount, when MoneyLover changed it: over the row as the legs before this one leave it.
     if (old === null || !sameAmount(rawText(old.raw, 'Amount'), line.amount)) {
       const moved = abs(line.amount)
-      const amounts = withSideAmount(row, side, moved, null, null)
+      const amounts = withSideAmount({ ...row, ...patch }, side, moved, null, null)
       const keys = isTransfer(row) ? [KEY[side]] : (['amount__from', 'amount__to'] as const)
       const now = row[KEY[side]]
       const wrote = base[KEY[side]]
@@ -791,13 +803,14 @@ function r8Write(
         patch.categories = amounts.categories
       } else conflicts.push({ field: 'amount', app: now, moneylover: moved })
     }
-    // The moment, when MoneyLover changed the date.
+    // The moment, when MoneyLover changed the date (one moment for the row, whichever leg moved it).
     const day = line.date
     if (day !== null && (old === null || day !== dayOfLine(old))) {
       const noon = momentFromWallSeconds(day, '12:00:00', row.transaction_at.zone)
       const wrote = base.transaction_at
       const at = row.transaction_at
-      if (wallOf(at).day === day) {
+      const moved = patch.transaction_at
+      if (wallOf(at).day === day || (moved !== undefined && wallOf(moved).day === day)) {
         record.transaction_at = { local: noon.local, zone: noon.zone } // M1: on that day already
       } else if (
         wrote === undefined ||
@@ -807,12 +820,16 @@ function r8Write(
         patch.transaction_at = noon
         patch.transaction_at_source = 'date'
         record.transaction_at = { local: noon.local, zone: noon.zone }
-      } else conflicts.push({ field: 'when', app: at, moneylover: noon })
+      } else if (!conflicts.some((c) => c.field === 'when')) {
+        conflicts.push({ field: 'when', app: at, moneylover: noon })
+      }
     }
   }
   if (patch.categories) {
-    const held = base.categories === undefined || partsHold(base, row, ctx.resolve, ctx.feePart)
-    if (held) record.categories = patch.categories
+    for (const { record, base } of records.values()) {
+      const held = base.categories === undefined || partsHold(base, row, ctx.resolve, ctx.feePart)
+      if (held) record.categories = patch.categories
+    }
   }
   const at = patch.transaction_at
   /** Another line's record with the new moment and parts put in, parts only where it held them. */
@@ -827,7 +844,7 @@ function r8Write(
   }
   return {
     patch,
-    written: Object.fromEntries(lines.map((l) => [l.ref, record])),
+    written: Object.fromEntries([...records].map(([ref, { record }]) => [ref, record])),
     group: others.map((g) => ({ line_id: g.id, written: over(writtenOf(g)) })),
     conflicts,
   }

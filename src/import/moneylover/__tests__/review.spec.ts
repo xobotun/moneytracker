@@ -35,6 +35,10 @@ import type {
 import { importLineId, importTransactionId } from '../../keys'
 import { MONEYLOVER_SOURCE } from '../types'
 import { mlLineKey } from '../keys'
+import { planMoneyLoverCommit } from '../commitPlan'
+import { patched } from '../../reviewPatch'
+import { tickedRefs } from '../../review'
+import type { TransactionUpdateInput } from '@/db/repositories/TransactionsRepository'
 import {
   buildMoneyLoverReview,
   joinReviews,
@@ -105,6 +109,15 @@ function lineOf(lines: readonly MlReviewLine[], line: ParsedLine): MlReviewLine 
   return found
 }
 const PATCH_KEYS = new Set(['description__user', 'categories'])
+const STAMP = '2026-11-20T10:00:00.000Z'
+/** A bank review with no line: the MoneyLover lines joined on their own. */
+const emptyBank: Review = {
+  lines: [],
+  counts: { waits: 0, new: 0, pair: 0, completes: 0, adds: 0, seen: 0, dropped: 0 },
+  prompts: [],
+  before: [],
+  new_tags: [],
+}
 /** A MoneyLover row's extras: a plain row in "Meals" unless `over` says otherwise. */
 const extras = (over: Partial<MoneyLoverExtras>): MoneyLoverExtras => ({
   category: 'Meals',
@@ -953,7 +966,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(taken.ml.outcome).toMatchObject({
         kind: 'update',
         transaction_id: row.id,
-        replaces: old.id,
+        replaces: [{ line_id: old.id, by: refOf(line) }],
         patch: { amount__from: eur(1420), amount__to: eur(1420) },
       })
     })
@@ -971,7 +984,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         kind: 'augment',
         transaction_id: row.id,
         leg: REVOLUT,
-        replaces: old.id,
+        replaces: [{ line_id: old.id, by: refOf(line) }],
       })
     })
 
@@ -989,7 +1002,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(l.ml.outcome).toMatchObject({
         kind: 'augment',
         transaction_id: row.id,
-        replaces: old.id,
+        replaces: [{ line_id: old.id, by: refOf(line) }],
       })
       expect((l.ml.outcome as { patch: object }).patch).not.toHaveProperty('amount__from')
       expect(l.ml.offers.some((o) => o.set.update === true)).toBe(false)
@@ -1018,7 +1031,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         kind: 'augment',
         transaction_id: row.id,
         leg: REVOLUT,
-        replaces: old.id,
+        replaces: [{ line_id: old.id, by: refOf(line) }],
       })
     })
 
@@ -1095,7 +1108,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         }),
       ).lines.find((x) => x.ref === l.ref)!
       expect(answered.ticked).toBe(true)
-      expect(answered.ml.outcome).toEqual({ kind: 'missing', line_id: gone.id, delete: true })
+      expect(answered.ml.outcome).toEqual({ kind: 'missing', line_ids: [gone.id], delete: true })
       expect(answered.proposal).toEqual({ action: 'delete', transaction_id: row.id })
     })
   })
@@ -1754,7 +1767,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(over.ml.outcome).toMatchObject({
         kind: 'update',
         patch: { amount__from: eur(1420) },
-        replaces: old.id,
+        replaces: [{ line_id: old.id, by: refOf(line) }],
       })
       expect(over.ml.offers.find((o) => o.label === "Use MoneyLover's amount")?.chosen).toBe(true)
     })
@@ -2344,6 +2357,196 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(lineOf(review({ lines: [line], rows: [row] }).lines, line).why).toBe(
         'Your row of 10 Nov is 0.01 EUR off.',
       )
+    })
+  })
+
+  describe('fix round 1, part B', () => {
+    const transferOf = (cents: number, sendAt = 1, receiveAt = 2) =>
+      [
+        mlLine({
+          position: sendAt,
+          amount: eur(-cents),
+          text: 'Send to Kids',
+          ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
+        }),
+        mlLine({
+          position: receiveAt,
+          product: 'Kids',
+          amount: eur(cents),
+          text: 'Received from Wallet',
+          ml: extras({ category: 'Money in', transfer: 'receive', transfer_category: true }),
+        }),
+      ] as const
+    const answers = { [PART()]: addOn(CASH), [PART('Kids')]: addOn(HOLIDAY) }
+    const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
+    /** The transfer of 10.00 an Add made from both lines, as an earlier Import recorded it. */
+    function madeBefore() {
+      const [send, receive] = transferOf(1000, 8, 9)
+      const row = expense(-1000, '2026-11-10 12:00:00', {
+        account_id__from: CASH,
+        account_id__to: HOLIDAY,
+        transaction_at_source: 'date',
+        categories: [{ category_id: null, amount__from: eur(1000), amount__to: eur(1000) }],
+      })
+      const at = { local: row.transaction_at.local, zone: row.transaction_at.zone }
+      const parts = row.categories
+      const sent = recordedOf(send, {
+        account: CASH,
+        state: 'imported',
+        transaction_id: row.id,
+        written: { leg: CASH, amount__from: eur(1000), transaction_at: at, categories: parts },
+      })
+      const got = recordedOf(receive, {
+        account: HOLIDAY,
+        state: 'imported',
+        transaction_id: row.id,
+        written: { leg: HOLIDAY, amount__to: eur(1000), transaction_at: at, categories: parts },
+      })
+      return { row, sent, got }
+    }
+
+    it('MLOVER-03.5 (I1, P7) a transfer its Add made, changed on both sides in MoneyLover, is one R8 line writing both legs', () => {
+      const { row, sent, got } = madeBefore()
+      const [send, receive] = transferOf(1200)
+      const w: World = {
+        lines: [send, receive],
+        rows: [row],
+        recorded: [sent, got],
+        answers,
+        rules: noCategory,
+      }
+      const waiting = review(w)
+      const l = lineOf(waiting.lines, send)
+      expect(lineOf(waiting.lines, receive)).toBe(l)
+      expect(l.group).toBe('waits')
+      expect(l.ml.offers).toEqual([
+        {
+          label: 'Changed in MoneyLover: 10.00 → 12.00',
+          set: { update: true },
+          refs: [refOf(send), refOf(receive)],
+          chosen: false,
+        },
+      ])
+      // Taken (on one line or both), one update writes both legs: the transfer stays whole.
+      const taking: Record<number, LineChoice>[] = [
+        { 1: mlChoice({ update: true }) },
+        { 1: mlChoice({ update: true }), 2: mlChoice({ update: true }) },
+      ]
+      for (const choices of taking) {
+        const s = world({ ...w, choices })
+        const r = buildMoneyLoverReview(s)
+        const taken = lineOf(r.lines, send)
+        expect(lineOf(r.lines, receive)).toBe(taken)
+        expect(taken.ml.outcome).toMatchObject({
+          kind: 'update',
+          transaction_id: row.id,
+          refs: [refOf(send), refOf(receive)],
+          patch: { amount__from: eur(1200), amount__to: eur(1200) },
+          replaces: [
+            { line_id: sent.id, by: refOf(send) },
+            { line_id: got.id, by: refOf(receive) },
+          ],
+          written: {
+            [refOf(send)]: { leg: CASH, amount__from: eur(1200) },
+            [refOf(receive)]: { leg: HOLIDAY, amount__to: eur(1200) },
+          },
+        })
+        const after = patched(row, (taken.ml.outcome as { patch: TransactionUpdateInput }).patch)
+        expect([after.amount__from.value, after.amount__to.value]).toEqual([1200, 1200])
+        expect(after.categories.map((c) => [c.amount__from.value, c.amount__to.value])).toEqual([
+          [1200, 1200],
+        ])
+        // One Import writes it in one unit.
+        const plan = planMoneyLoverCommit(
+          joinReviews(emptyBank, r),
+          tickedRefs(joinReviews(emptyBank, r)),
+          'import',
+          s,
+          STAMP,
+          'review',
+          new Set(),
+        )
+        expect(plan.units.filter((u) => u.writes.some((x) => x.id === row.id))).toHaveLength(1)
+        expect(plan.units[0]!.refs.sort()).toEqual([refOf(send), refOf(receive)].sort())
+      }
+    })
+
+    it('MLOVER-03.4 the two missing lines of a transfer its Add made are one question, and the answer names both', () => {
+      const { row, sent, got } = madeBefore()
+      const lines = [
+        mlLine({ position: 1, date: '2026-11-09', amount: eur(-300), text: 'Bus' }),
+        mlLine({ position: 2, date: '2026-11-11', amount: eur(-400), text: 'Tram' }),
+        mlLine({
+          position: 3,
+          product: 'Kids',
+          date: '2026-11-11',
+          amount: eur(200),
+          text: 'Pocket money',
+        }),
+      ]
+      const w: World = {
+        lines,
+        rows: [row],
+        recorded: [sent, got],
+        answers,
+        rules: [...noCategory, categoryRule('3', 'Meals', FOOD)],
+      }
+      const asked = review(w).lines.filter((l) => l.ml.missing_line !== null)
+      expect(asked).toHaveLength(1)
+      const [first, second] = [sent, got].sort((a, b) => (a.id < b.id ? -1 : 1))
+      expect(asked[0]!.ml.missing_line).toBe(first!.id)
+      const answered = buildMoneyLoverReview(
+        world({ ...w, missingChoices: new Map([[asked[0]!.ref, mlChoice({ missing: 'keep' })]]) }),
+      ).lines.find((l) => l.ref === asked[0]!.ref)!
+      expect(answered.ml.outcome).toEqual({
+        kind: 'missing',
+        line_ids: [first!.id, second!.id],
+        delete: false,
+      })
+    })
+
+    it('MLOVER-03.5 MLOVER-05.1 a split whose members both replace old lines goes in, one replace for each', () => {
+      const pots = mlLine({
+        position: 1,
+        date: '2026-11-07',
+        amount: eur(-1800),
+        text: 'Pots',
+        ml: extras({ category: 'Household' }),
+      })
+      const seeds = mlLine({
+        position: 2,
+        date: '2026-11-07',
+        amount: eur(-1200),
+        text: 'Seeds',
+        ml: extras({ category: 'Garden' }),
+      })
+      const bus = mlLine({ position: 3, date: '2026-11-05', amount: eur(-300), text: 'Bus' })
+      const row = expense(-3000, '2026-11-07 16:00:00')
+      const oldPots = recordedOf(mlLine({ ...pots, date: '2026-11-06', raw: undefined }), {
+        transaction_id: row.id,
+        written: { leg: REVOLUT },
+      })
+      const oldSeeds = recordedOf(mlLine({ ...seeds, date: '2026-11-06', raw: undefined }), {
+        transaction_id: row.id,
+        written: { leg: REVOLUT },
+      })
+      const r = review({
+        lines: [pots, seeds, bus],
+        rows: [row],
+        recorded: [oldPots, oldSeeds],
+        rules: [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)],
+        choices: { 1: addOf(row.id), 2: addOf(row.id) },
+      })
+      const l = lineOf(r.lines, pots)
+      expect(l.group).toBe('adds')
+      expect(l.ml.outcome).toMatchObject({
+        kind: 'augment',
+        refs: [refOf(pots), refOf(seeds)],
+        replaces: [
+          { line_id: oldPots.id, by: refOf(pots) },
+          { line_id: oldSeeds.id, by: refOf(seeds) },
+        ],
+      })
     })
   })
 })
