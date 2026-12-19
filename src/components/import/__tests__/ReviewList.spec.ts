@@ -545,6 +545,15 @@ describe('ReviewList', () => {
     }
   })
 
+  it('STAGE-03.11 Decide is a filled button on a locked line and outlined on any other waiting line', async () => {
+    const m = await h.month()
+    await h.mount(Host)
+    const locked = buttonIn(rowOf(m.refs.revPayment)!, 'Decide')!
+    expect(locked.classList.contains('p-button-outlined')).toBe(false)
+    const open = buttonIn(rowOf(m.refs.lidlFar)!, 'Decide')!
+    expect(open.classList.contains('p-button-outlined')).toBe(true)
+  })
+
   it('Decide gets the focus back when the panel closes', async () => {
     const m = await h.month()
     const WaitPanel = defineComponent({

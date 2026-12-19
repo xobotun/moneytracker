@@ -1951,12 +1951,12 @@ export const useImportStore = defineStore('import', () => {
     const target = lineRef(ref)
     const rule = also.always ? alwaysRule(target, edit) : null
     const kept = withFollows(target, edit, on.refs)
+    const account = answeredAccount(target, kept)
     const repo = staging()
     const done = await repo.transaction(async (tx) => {
       const now = await repo.groupsIn(tx, [on.ref])
       const own = now.get(on.ref)
       if (own !== undefined && !sameGroup(own, on.group)) return false
-      const account = answeredAccount(target, kept)
       await repo.updateChoicesIn(tx, [
         {
           ref: target,
@@ -1976,7 +1976,8 @@ export const useImportStore = defineStore('import', () => {
     })
     // `later`: the choice is in the held review at once and the build follows (STAGE-20.2); a rule
     // staged with it, a line seen before or a refusal, which show in the review, build it now.
-    if (done && later && rule === null) {
+    // An answered account unlocks the line, which only a full build shows (MTKR-353).
+    if (done && later && rule === null && account === null) {
       const held = withChoice(choiceOf(target), { edit: kept, edit_refs: on.refs, ticked: true })
       if (patchHeld(new Map([[target, held]]), true)) {
         rebuildLater()
