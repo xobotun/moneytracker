@@ -165,7 +165,8 @@ describe('Task 19 decision table', () => {
   it('MLOVER-06.2 only a staged statement line of the account, not dropped, within three days folds a MoneyLover line', async () => {
     await answered()
     await rules(accountRule('Joint', h.ids.joint, 'augment'))
-    // Rows the lines that are not folded match, so none waits for having no row.
+    // A row for every line, so none waits for having no row (M14): only a statement line folds one.
+    await h.typed(-800, '2026-11-12 12:00:00', h.ids.household)
     const far = await h.typed(-500, '2026-11-13 12:00:00', h.ids.household)
     const dropped = await h.typed(-700, '2026-11-20 12:00:00', h.ids.household)
     const joint = await h.typed(-400, '2026-11-09 12:00:00', h.ids.household, {
@@ -184,16 +185,58 @@ describe('Task 19 decision table', () => {
     )
     await dropExport(
       mlCsv(
-        mlRow(1, 'Weekly shop', '-31.20', 'Groceries', 'Main card', '12/11/2026'),
+        mlRow(1, 'Ink', '-8.00', 'Household', 'Main card', '12/11/2026'),
         mlRow(2, 'Paper', '-5.00', 'Household', 'Main card', '13/11/2026'),
         mlRow(3, 'Stamps', '-7.00', 'Household', 'Main card', '20/11/2026'),
         mlRow(4, 'Pens', '-4.00', 'Household', 'Joint', '09/11/2026'),
       ),
     )
-    expect(mlLine('Weekly shop').ml.fold).toBe('waits_for_statement') // three days after the REWE line
+    // Three days after the REWE line: folded, though its row is there.
+    expect(mlLine('Ink').ml).toMatchObject({ fold: 'waits_for_statement', outcome: null })
     expect(mlLine('Paper').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: far.id })
     expect(mlLine('Stamps').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: dropped.id })
     expect(mlLine('Pens').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: joint.id })
+  })
+
+  it('MLOVER-06.2 both accounts of a staged pair fold their MoneyLover lines, and a statement day is read in the home zone', async () => {
+    await answered()
+    await rules(accountRule('Savings', h.ids.rainy, 'augment'))
+    // A row for every line, so none waits for having no row (M14).
+    await h.typed(-300, '2026-11-08 12:00:00', h.ids.household)
+    await h.typed(-400, '2026-11-08 12:00:00', h.ids.household, { account_id__from: h.ids.rainy })
+    await h.typed(-600, '2026-11-13 12:00:00', h.ids.household)
+    const pocketMove = (product: string, amount: string) =>
+      row({
+        Type: 'Transfer',
+        Product: product,
+        Description: 'To EUR Rainy day',
+        'Started Date': '2026-11-05 09:00:00',
+        'Completed Date': '2026-11-05 09:00:00',
+        Amount: amount,
+      })
+    const bank = await h.drop(
+      csv(
+        pocketMove('Current', '-200.00'),
+        pocketMove('Deposit', '200.00'),
+        // 00:30 in Berlin (the home zone) on 10 Nov: still 9 Nov in UTC.
+        cardPayment('Kiosk', '2026-11-10 00:30:00', '-5.00'),
+      ),
+    )
+    await h.store.answerPart(bank.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await h.store.answerPart(bank.id, 'revolut-csv|Deposit|EUR|Rainy day', { account_id: h.ids.rainy })
+    expect(bankLines().find((l) => l.refs.length === 2)).toBeDefined() // the pocket move, one pair
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Cards', '-3.00', 'Household', 'Main card', '08/11/2026'),
+        mlRow(2, 'Fee', '-4.00', 'Household', 'Savings', '08/11/2026'),
+        mlRow(3, 'Lunch', '-6.00', 'Household', 'Main card', '13/11/2026'),
+      ),
+    )
+    expect(['Cards', 'Fee', 'Lunch'].map((n) => mlLine(n).ml.fold)).toEqual([
+      'waits_for_statement',
+      'waits_for_statement',
+      'waits_for_statement',
+    ])
   })
 
   it('MLOVER-06.2 a staged statement line recorded before folds no MoneyLover line', async () => {
@@ -416,8 +459,9 @@ describe('the store contract gaps', () => {
     // A folded line counts as waiting nowhere (G3): only nahkauf, which lacks a category, is left.
     expect(h.store.allAsIsCounts).toMatchObject({ waitingLeft: 1, incompleteLeft: 1 })
 
-    // A tick does not take a folded line, and neither Import does.
+    // A tick does not take a folded line, not even in the held review, and neither Import does.
     await h.store.setTicked(shop.refs, true)
+    expect(mlLine('Weekly shop').ticked).toBe(false)
     await h.store.settled()
     expect(mlLine('Weekly shop').ticked).toBe(false)
     const result = await h.store.importAllAsIs()
