@@ -808,7 +808,7 @@ describe('a CSV alone some of whose lines an Import took: its Current changed by
     })
   })
 
-  it("STMT-03.27 a rule's answer kept with no Current account on it is asked once the Current is answered by hand", async () => {
+  it("STMT-03.27 a rule's answer kept with no Current account on it is asked once the Current is answered by hand with another account, or Ignore", async () => {
     await knownLidl()
     await revolutsRules()
     await holds(h.ids.revolut, 1000)
@@ -821,7 +821,8 @@ describe('a CSV alone some of whose lines an Import took: its Current changed by
       source: 'rule',
       via: h.ids.revolut,
     })
-    // One kept with none (while the CSV's PDF was in the review, or before answers kept it).
+    // One kept with none (while the CSV's PDF was in the review, or before answers kept it): it
+    // counts under the account the Current's own kept answer names, Revolut EUR.
     await held.staging!.updateFile(november.id, {
       kept_answers: { ...kept, [RAINY_PART]: { answer: { account_id: h.ids.rainy }, source: 'rule' } },
     })
@@ -829,6 +830,62 @@ describe('a CSV alone some of whose lines an Import took: its Current changed by
     expect(partIn(november.id, RAINY_PART)).toMatchObject({ answer: null, answer_source: null })
     await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
     expect(partIn(november.id, RAINY_PART)).toMatchObject({ answer: null, answer_source: null })
+  })
+
+  it("STMT-03.27 STMT-03.13 a rule's answer kept with no Current account counts under the Current's own kept account: a line naming no pocket keeps its pocket", async () => {
+    await knownLidl()
+    await revolutsRules()
+    await holds(h.ids.revolut, 1000)
+    const move = (product: string, amount: string, balance: string) =>
+      row({
+        Type: 'Transfer',
+        Product: product,
+        Description: 'To EUR Rainy day',
+        'Started Date': '2026-11-06 09:00:00',
+        'Completed Date': '2026-11-06 09:00:00',
+        Amount: amount,
+        Balance: balance,
+      })
+    const november = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '987.66' }),
+        move('Current', '-200.00', '787.66'),
+        move('Deposit', '200.00', '200.00'),
+        cardPayment('Kiosk', '2026-11-08 12:00:00', '-5.00', { Balance: '782.66' }),
+        // A Revolut Pay purchase funded from a pocket: it names none.
+        row({
+          Type: 'Transfer',
+          Product: 'Deposit',
+          Description: 'RevPayment supporting withdrawal',
+          'Started Date': '2026-11-09 09:00:00',
+          'Completed Date': '2026-11-09 09:00:00',
+          Amount: '-3.00',
+        }),
+      ),
+      'november.csv',
+    )
+    const noPocket = `${november.id}:4`
+    const pocketsOffered = () =>
+      h.store
+        .review!.lines.find((l) => l.ref === noPocket || l.refs.includes(noPocket))!
+        .choices.flatMap((c) => (c.kind === 'pocket' ? [c.account_id] : []))
+    // Lidl and the move go in: every line of "Rainy day" leaves staging; Kiosk and the line naming
+    // no pocket wait.
+    await h.store.setTicked([`${november.id}:3`, noPocket], false)
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(pocketsOffered()).toEqual([h.ids.rainy])
+    // The pocket's answer kept with no Current account (while the CSV's PDF was in the review).
+    const kept = h.store.files.find((f) => f.id === november.id)!.kept_answers!
+    await held.staging!.updateFile(november.id, {
+      kept_answers: { ...kept, [RAINY_PART]: { answer: { account_id: h.ids.rainy }, source: 'rule' } },
+    })
+    // The Current answered by hand with the account it had: the pocket is still offered.
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.revolut })
+    expect(pocketsOffered()).toEqual([h.ids.rainy])
+    // With Joint EUR: Revolut EUR's pocket is not.
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(pocketsOffered()).toEqual([])
   })
 
   it('STMT-03.27 a pocket the user answered stays when the Current changes after a partial Import, its rule kept with the new Current', async () => {

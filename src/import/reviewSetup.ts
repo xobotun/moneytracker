@@ -329,17 +329,20 @@ export function fileParts(
       current !== null && givenAnswer !== undefined ? { key: current, answer: givenAnswer } : null
     // A rule's answer kept under another Current account (`via`) was that account's statement's:
     // once the Current is answered by hand, only those kept under its account still count (none
-    // under "Ignore these lines", nor one kept with no account: kept while the CSV's PDF was in the
-    // review, or before kept answers named it).
+    // under "Ignore these lines"). One kept with no account (while the CSV's PDF was in the review,
+    // or before kept answers named it) counts under the account of the Current's own kept answer.
     const givenAccount =
       given !== null && 'account_id' in given.answer ? given.answer.account_id : null
+    const keptCurrent = current === null ? undefined : file.kept_answers?.[current]?.answer
+    const keptCurrentAccount =
+      keptCurrent !== undefined && 'account_id' in keptCurrent ? keptCurrent.account_id : undefined
     const kept_answers = Object.fromEntries(
       Object.entries(file.kept_answers ?? {}).filter(
         ([key, k]) =>
           given === null ||
           key === current ||
           k.source !== 'rule' ||
-          (givenAccount !== null && k.via === givenAccount),
+          (givenAccount !== null && (k.via ?? keptCurrentAccount) === givenAccount),
       ),
     )
     const lone =

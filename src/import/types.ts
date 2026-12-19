@@ -154,7 +154,8 @@ export interface KeptPartAnswer {
    * Current had then, whose statement's rules answered it (as a rule kept from a CSV alone keeps
    * `via`). A rule's answer kept under another account stops counting once the Current is answered
    * by hand with another one (MTKR-338, STMT-03.27). Absent: the Current had no account, or the
-   * file is another.
+   * file is another (a CSV with its PDF in the review); a rule's answer kept so counts under the
+   * account of the Current's own kept answer, and under none when there is none.
    */
   via?: ShortId
 }
