@@ -82,6 +82,11 @@ export interface FoldFile {
   fold_identity?: FileIdentity | null
   /** The files of the review this one is tied to (`fileIdentities`). */
   tied: readonly UUID[]
+  /**
+   * The files that are its statement in another format (`FileIdentities.twins`, MTKR-364): their
+   * same part is one account's, so "Different accounts" never asks for them apart.
+   */
+  twins?: readonly UUID[]
 }
 
 /** One row of the account question: a part, or the same part of files the review ties together. */
@@ -102,7 +107,8 @@ export function memberKey(fileId: UUID, part: PartKey): string {
   return `${fileId}\n${foldKeyOf(part)}`
 }
 
-function sameAnswer(a: PartAnswer, b: PartAnswer): boolean {
+/** Whether two answers are the same: one account, ignoring, or read line by line. */
+export function sameAnswer(a: PartAnswer, b: PartAnswer): boolean {
   if ('account_id' in a) return 'account_id' in b && a.account_id === b.account_id
   if ('ignore' in a) return 'ignore' in b
   return 'line_by_line' in b
@@ -122,7 +128,8 @@ function sameAnswer(a: PartAnswer, b: PartAnswer): boolean {
  *   with one that does, except a savings statement taken for the files it is tied to;
  * - its answer does not differ from theirs (an unanswered part joins any), and a part read line by
  *   line joins only parts read line by line;
- * - none of them is in `split` (`memberKey`: "Different accounts" asked for one row per file).
+ * - none of them is in `split` (`memberKey`: "Different accounts" asked for one row per file),
+ *   except that the files of one statement in two formats (`twins`) stay one row (MTKR-364).
  * Files, rows and parts keep the files' order and their parts' order.
  */
 export function foldPartRows(
@@ -157,13 +164,14 @@ export function foldPartRows(
     const f = byId.get(m.file_id)!
     return f.fold_identity !== undefined ? f.fold_identity : f.identity
   }
+  /** Whether two parts are of files that are one statement in two formats. */
+  const twins = (a: Member, b: Member) => byId.get(a.file_id)?.twins?.includes(b.file_id) === true
   /**
-   * Whether two parts may be one row's: other files, whose identities agree (both known and not
-   * differing, or both unknown) and whose answers agree.
+   * Whether two parts may be one row's: other files, not asked apart unless one statement's,
+   * whose identities agree (both known and not differing, or both unknown) and whose answers agree.
    */
   const together = (a: Member, b: Member) =>
-    !apart(a) &&
-    !apart(b) &&
+    ((!apart(a) && !apart(b)) || twins(a, b)) &&
     a.file_id !== b.file_id &&
     (identityOf(a) === null) === (identityOf(b) === null) &&
     !identitiesDiffer(identityOf(a), identityOf(b)) &&

@@ -100,6 +100,14 @@ export interface FileIdentities {
    * whose it is (STMT-03.29); otherwise null. Never kept with a rule.
    */
   foldIdentity: Map<UUID, FileIdentity | null>
+  /**
+   * File id → the files of the review that are the same statement in another format (MTKR-364):
+   * a CSV and the account PDFs it is tied to (STMT-03.25), a savings statement's CSV export and its
+   * PDF (STMT-03.29), taken together while no two of them differ in whose they are. Their same
+   * part is one account's: its lines are the same lines. A savings statement tied to an account
+   * statement is the pocket's own statement, not this one. In file order; empty for none.
+   */
+  twins: Map<UUID, UUID[]>
 }
 
 const ACCOUNT_STATEMENT: readonly FileFormat[] = ['revolut-csv', 'revolut-pdf']
@@ -114,8 +122,9 @@ const MIN_SHARED = 2
  * How many of a CSV's `stmt` bridges an account PDF shares, when they are at least two and at
  * least half of the CSV's bridges in the days both files' bridges span (STMT-03.25); null when
  * fewer, or the two span no common day. A tie not made only means the file is asked on its own.
+ * The same count tells a part's lines already recorded under an account (`recordedOn`, MTKR-364).
  */
-function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
+export function sharedInCommonDays(csv: Set<string>, pdf: Set<string>): number | null {
   const span = (keys: Set<string>): [string, string] | null => {
     const days = [...keys].map(stmtDay).sort()
     return days.length === 0 ? null : [days[0]!, days[days.length - 1]!]
@@ -334,6 +343,18 @@ export function fileIdentities(
     const agree = pdfs.every((a, i) => pdfs.slice(i + 1).every((b) => !identitiesDiffer(a, b)))
     identity.set(f.id, agree ? mergeIdentities(pdfs) : null)
   }
+  // One statement in two formats (MTKR-364): a CSV and the account PDFs tied to it, when they do
+  // not differ in whose they are (two people's PDFs tied by equal counts make it no one's twin).
+  const sameLines: [UUID, UUID][] = files
+    .filter((f) => f.format === 'revolut-csv')
+    .flatMap((csv) => {
+      const pdfs = (tied.get(csv.id) ?? []).filter(
+        (id) => files.find((x) => x.id === id)?.format === 'revolut-pdf',
+      )
+      const whose = pdfs.map((id) => own.get(id) ?? null)
+      const agree = whose.every((a, i) => whose.slice(i + 1).every((b) => !identitiesDiffer(a, b)))
+      return agree ? pdfs.map((id): [UUID, UUID] => [csv.id, id]) : []
+    })
   // Then a savings statement and the account statements that meet most of its pocket's lines, when
   // both say whose they are and agree, or neither does, or the savings statement does not say (its
   // CSV export, STMT-03.28): an account statement that does not say (a CSV alone) is never tied to
@@ -384,6 +405,8 @@ export function fileIdentities(
       }))
       .filter((m): m is { other: IdentityFile; count: number } => m.count !== null)
     tieMost(savings, qualified, whoseOf, sameStatement)
+    for (const { other } of qualified)
+      if (tied.get(savings.id)!.includes(other.id)) sameLines.push([savings.id, other.id])
   }
   const order = new Map(files.map((f, i) => [f.id as string, i]))
   for (const list of tied.values()) list.sort((x, y) => order.get(x)! - order.get(y)!)
@@ -408,5 +431,40 @@ export function fileIdentities(
     const agree = theirs.every((a, i) => theirs.slice(i + 1).every((b) => !identitiesDiffer(a, b)))
     foldIdentity.set(f.id, agree && !unsaid ? mergeIdentities(theirs) : null)
   }
-  return { identity, tied, foldIdentity }
+  return { identity, tied, foldIdentity, twins: twinsOf(files, sameLines, whoseOf, order) }
+}
+
+/**
+ * The files that are one statement in two formats, from the ties that say so (`sameLines`): taken
+ * together, each group of them, only while no file of one group differs in whose it is from a file
+ * of the other (a CSV tied to two people's PDFs by equal counts joins neither to the other).
+ */
+function twinsOf(
+  files: readonly IdentityFile[],
+  sameLines: readonly [UUID, UUID][],
+  whoseOf: (f: IdentityFile) => FileIdentity | null,
+  order: ReadonlyMap<string, number>,
+): Map<UUID, UUID[]> {
+  const groupOf = new Map<UUID, UUID[]>(files.map((f) => [f.id, [f.id]]))
+  const byId = new Map(files.map((f) => [f.id as string, f]))
+  const whose = (id: UUID) => whoseOf(byId.get(id)!)
+  for (const [a, b] of sameLines) {
+    const x = groupOf.get(a)!
+    const y = groupOf.get(b)!
+    if (x === y) continue
+    if (x.some((i) => y.some((j) => identitiesDiffer(whose(i), whose(j))))) continue
+    const joined = [...x, ...y]
+    for (const id of joined) groupOf.set(id, joined)
+  }
+  const twins = new Map<UUID, UUID[]>()
+  for (const f of files) {
+    twins.set(
+      f.id,
+      groupOf
+        .get(f.id)!
+        .filter((id) => id !== f.id)
+        .sort((p, q) => order.get(p)! - order.get(q)!),
+    )
+  }
+  return twins
 }

@@ -201,7 +201,7 @@ describe('foldPartRows', () => {
     ).toHaveLength(2)
   })
 
-  it('STMT-03.19 "Different accounts" asks for each file\'s part on its own', () => {
+  it('STMT-03.35 "Different accounts" asks for each file\'s part on its own', () => {
     const files = [
       statement(CSV, 'revolut-csv', [PDF, SAVINGS]),
       statement(PDF, 'revolut-pdf', [CSV, SAVINGS]),
@@ -215,6 +215,23 @@ describe('foldPartRows', () => {
       ['a:Deposit|EUR|Rainy day'],
       ['a:Deposit|EUR|', 'b:Deposit|EUR|'],
       ['b:Deposit|EUR|Rainy day'],
+      ['c:Deposit|EUR|Rainy day'],
+    ])
+  })
+
+  it('STMT-03.35 STMT-03.32 "Different accounts" never asks for one statement\'s files apart: the savings statement leaves, the CSV and its PDF stay one row', () => {
+    const files = [
+      { ...statement(CSV, 'revolut-csv', [PDF, SAVINGS]), twins: [PDF] },
+      { ...statement(PDF, 'revolut-pdf', [CSV, SAVINGS]), twins: [CSV] },
+      savings([CSV, PDF]),
+    ]
+    const [row] = foldPartRows(files)[0]!.rows.filter((r) => r.members.length === 3)
+    const split = new Set(row!.members.map((m) => memberKey(m.file_id, m.part.key)))
+    const rows = foldPartRows(files, split)[0]!.rows
+    expect(shape([{ file_ids: [], rows }])[0]).toEqual([
+      ['a:Current|EUR|', 'b:Current|EUR|'],
+      ['a:Deposit|EUR|Rainy day', 'b:Deposit|EUR|Rainy day'],
+      ['a:Deposit|EUR|', 'b:Deposit|EUR|'],
       ['c:Deposit|EUR|Rainy day'],
     ])
   })

@@ -8,7 +8,7 @@ import { fakePdfjs, page, row } from '@/import/__tests__/runFixtures'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { TextRun } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
-import { choose, pageText, settle } from '@/components/tags/__tests__/dom'
+import { choose, optionsOf, pageText, settle } from '@/components/tags/__tests__/dom'
 import PartQuestions from '../PartQuestions.vue'
 import { matchWords, namingFrom } from '../ruleWords'
 import {
@@ -68,6 +68,11 @@ const at = (text: string, x: number, y: number, size: number): TextRun => ({
  * it, in a CSV and in its account PDF of Anna Example: two lines in common tie them (STMT-03.25).
  */
 async function csvAndPdf() {
+  await dropCsv()
+  await dropPdf()
+}
+
+async function dropCsv() {
   await h.drop(
     csv(
       cardPayment('Lidl', '2026-01-04 18:41:07', '-12.34', {
@@ -81,6 +86,9 @@ async function csvAndPdf() {
     ),
     'statement.csv',
   )
+}
+
+async function dropPdf() {
   pdfs.pdfjs = fakePdfjs([
     [
       ...page(1, [
@@ -143,22 +151,55 @@ describe('the account question over a CSV and its PDF', () => {
     expect(matchWords(rules[0]!, namingFrom(new Map(), new Map()))).toBe('Revolut · Current · EUR')
   })
 
-  it('STMT-03.19 "Different accounts" asks for each file on its own', async () => {
+  it('STMT-03.35 a CSV and its PDF are one statement: their row offers no "Different accounts"', async () => {
     await csvAndPdf()
     const w = await h.mount(Host)
-    await buttonLabel(w, 'Different accounts: ask for Current · EUR in each file').trigger('click')
-    await settle()
-    expect(pickers()).toHaveLength(2)
+    expect(pickers()).toHaveLength(1)
     expect(w.find('button[aria-label^="Different accounts"]').exists()).toBe(false)
-    // The two rows read alike, so their buttons name their files.
-    expect(buttonLabel(w, 'Ignore the lines of Current · EUR in Revolut EUR (PDF)').exists()).toBe(
-      true,
+  })
+
+  it('STMT-03.32 STMT-03.33 a statement named for two accounts says so and pre-picks none; an account its lines are not recorded under is refused in plain words', async () => {
+    for (const text of ['Lidl', 'Aldi'])
+      await h.store.saveRule({
+        source: null,
+        account_id: null,
+        pattern: { type: 'text', text, prefix: false, kind: null, sign: null },
+        outcome: { category_id: h.ids.groceries },
+      })
+    // The CSV's opening, 469.12, continues Revolut EUR, which a rule kept from a CSV alone names.
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Current|EUR|' },
+      outcome: { account_id: h.ids.revolut },
+    })
+    await h.holds(h.ids.revolut, '469.12', '2026-01-04 12:00:00')
+    // Its PDF was imported to Joint EUR before.
+    await dropPdf()
+    await h.store.answerPart(h.store.files[0]!.id, 'revolut-pdf|Current|EUR|', {
+      account_id: h.ids.joint,
+    })
+    await h.store.importSelected()
+    h.store.dismissResult()
+    await dropCsv()
+    const w = await h.mount(Host)
+    expect(pageText()).toContain(
+      'Revolut EUR and Joint EUR are named for these lines. One statement goes to one account: pick which.',
     )
-    await choose(pickers()[0]!.id, 'Revolut EUR')
-    await choose(pickers()[1]!.id, 'Joint EUR')
-    await buttonLabel(w, 'Review 4 lines').trigger('click')
+    const shown = pickers()[0]!.closest('.p-select') as HTMLElement
+    for (const name of ['Revolut EUR', 'Joint EUR']) expect(shown.textContent).not.toContain(name)
+    // Both are offered first, each with its reasons.
+    const options = await optionsOf(pickers()[0]!.id)
+    const joint = options.find((o) => o.textContent!.trim().startsWith('Joint EUR'))!
+    expect(joint.textContent).toContain('Lines of this part are already recorded under it')
+    const revolut = options.find((o) => o.textContent!.trim().startsWith('Revolut EUR'))!
+    revolut.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await settle()
-    expect(answerOf('statement.csv')).toEqual({ account_id: h.ids.revolut })
-    expect(answerOf('statement.pdf')).toEqual({ account_id: h.ids.joint })
+    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await settle()
+    expect(w.find('[data-refusal]').text()).toContain(
+      'The Current · EUR lines of statement.csv were imported to Joint EUR already: importing them to Revolut EUR would add them twice. Pick Joint EUR, or delete those rows first.',
+    )
+    expect(answerOf('statement.csv')).toBeNull()
   })
 })

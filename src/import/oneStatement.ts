@@ -1,0 +1,165 @@
+import type { ShortId } from '../db/shortId'
+import type { ImportLine } from '../db/types'
+import type { UUID } from '../db/uuid'
+import { bridgesOf, bridgesOfRecorded } from './bridges'
+import { sharedInCommonDays } from './identity'
+import { foldKeyOf, sameAnswer } from './parts'
+import type { ParsedLine, PartAnswer, PartKey, PartView } from './types'
+
+// One statement, one account (MTKR-364). A Revolut statement may come as a CSV and as a PDF: the
+// same lines with the same balances. Their lines are one bank line only on one account (the CSV
+// and the PDF recognise each other within an account, STMT-07), so the same part of the two files
+// is one account's, and so are the lines of it imported before, in either format: a line and its
+// twin on two accounts are two rows. Pure.
+
+/** The sources whose completed lines carry a `stmt` bridge: a Revolut CSV's and an account PDF's. */
+const STATEMENT_FAMILY: readonly string[] = ['revolut-csv', 'revolut-pdf']
+
+const stmtOf = (keys: readonly string[]) => keys.filter((k) => k.startsWith('stmt|'))
+
+/** An account's recorded statement lines that still hold a row, by their `stmt` bridges. */
+export interface RecordedStatement {
+  /** Every `stmt` bridge of the account's such lines. */
+  bridges: Set<string>
+  /** Each such line's id and bridges. */
+  lines: { id: UUID; stmt: string[] }[]
+}
+
+/**
+ * The recorded lines of a Revolut CSV or account PDF that still hold a live row
+ * (`transaction_id` in `live`), by account. A line recorded as ignored, or whose row was deleted
+ * since, holds no row a twin could repeat.
+ */
+export function recordedStatements(
+  recorded: readonly ImportLine[],
+  live: (transactionId: UUID) => boolean,
+): Map<ShortId, RecordedStatement> {
+  const out = new Map<ShortId, RecordedStatement>()
+  for (const r of recorded) {
+    if (r.deleted_at_utc !== null || r.transaction_id === null || !live(r.transaction_id)) continue
+    if (!STATEMENT_FAMILY.includes(r.source)) continue
+    const stmt = stmtOf(bridgesOfRecorded(r))
+    if (stmt.length === 0) continue
+    let held = out.get(r.account_id)
+    if (held === undefined) {
+      held = { bridges: new Set(), lines: [] }
+      out.set(r.account_id, held)
+    }
+    for (const k of stmt) held.bridges.add(k)
+    held.lines.push({ id: r.id, stmt })
+  }
+  return out
+}
+
+/**
+ * The accounts a part's lines are recorded under already, in either format of its statement (a
+ * Revolut CSV's or account PDF's part; none for any other): an account holding a line that left
+ * staging from another file of its statement (`left`, an Import of this review took it) with one of the
+ * part's `stmt` bridges, or one holding at least two, and at least half, of the part's bridges in
+ * the days both cover (`sharedInCommonDays`, the majority that ties a CSV to its PDF: two accounts
+ * share a few such lines by chance). Sorted.
+ */
+export function recordedOn(
+  lines: readonly ParsedLine[],
+  byAccount: ReadonlyMap<ShortId, RecordedStatement>,
+  left: ReadonlySet<string>,
+): ShortId[] {
+  const part = new Set(
+    lines.filter((l) => STATEMENT_FAMILY.includes(l.source)).flatMap((l) => stmtOf(bridgesOf(l, ''))),
+  )
+  if (part.size === 0) return []
+  const out: ShortId[] = []
+  for (const [account, held] of byAccount) {
+    const fromLeft = held.lines.some((l) => left.has(l.id) && l.stmt.some((k) => part.has(k)))
+    if (fromLeft || sharedInCommonDays(part, held.bridges) !== null) out.push(account)
+  }
+  return out.sort()
+}
+
+/**
+ * The answers that disagree for the same part of the files that are one statement (MTKR-364), and
+ * of its lines recorded already: the answers its files' parts have (the user's, a rule's, the
+ * evidence's, one kept at a partial Import) when they are not one, or the accounts named for it
+ * when they are not one: those answers' accounts, the accounts its lines are recorded under
+ * already (`recorded`), and, where the statement shows it is an account's (`recorded`, or
+ * `placed`: the account a CSV's opening and a rule place it on), the accounts the rules answering
+ * it name (`ruled`): stored rules that disagree with where its lines are answer nothing. Ignoring
+ * the lines adds nothing, so it never disagrees with where they are recorded. Null when they agree,
+ * or say nothing: a part with no answer stays open, one a file leaves open is asked as before.
+ */
+export function disagreeing(
+  members: readonly Pick<PartView, 'answer'>[],
+  recorded: readonly ShortId[],
+  placed: readonly ShortId[],
+  ruled: readonly ShortId[],
+): PartAnswer[] | null {
+  const found: PartAnswer[] = []
+  const add = (answer: PartAnswer) => {
+    if (!found.some((f) => sameAnswer(f, answer))) found.push(answer)
+  }
+  for (const m of members) if (m.answer !== null) add(m.answer)
+  const answers = found.length
+  for (const id of [...recorded, ...placed]) add({ account_id: id })
+  if (recorded.length + placed.length > 0) for (const id of ruled) add({ account_id: id })
+  const accounts = found.filter((a) => 'account_id' in a).length
+  return answers > 1 || accounts > 1 ? found : null
+}
+
+/** A file as `splitOf` reads it: its parts, and the files that are its statement in another format. */
+export interface StatementFile {
+  id: UUID
+  name: string
+  twins: readonly UUID[]
+  parts: readonly Pick<PartView, 'key' | 'answer' | 'recorded_on'>[]
+}
+
+/**
+ * Why answers would split one statement over two accounts (MTKR-364), in plain words; null when
+ * they do not: the same part of two files of one statement with two answers, or a part answered
+ * with an account other than the ones its lines are recorded under already. An Import refuses it.
+ */
+export function splitOf(
+  files: readonly StatementFile[],
+  nameOf: (account: ShortId) => string,
+): string | null {
+  const byId = new Map(files.map((f) => [f.id as string, f]))
+  for (const file of files) {
+    for (const part of file.parts) {
+      const answer = part.answer
+      if (answer === null || 'line_by_line' in answer) continue
+      for (const twinId of file.twins) {
+        const twin = byId.get(twinId)
+        const other = twin?.parts.find((p) => foldKeyOf(p.key) === foldKeyOf(part.key))
+        if (twin === undefined || other?.answer == null || 'line_by_line' in other.answer) continue
+        if (!sameAnswer(answer, other.answer))
+          return `${file.name} and ${twin.name} are one statement: ${partWords(part.key)} goes to one account, not two.`
+      }
+      const words = recordedRefusal(file.name, part, answer, nameOf)
+      if (words !== null) return words
+    }
+  }
+  return null
+}
+
+/** A part as a sentence names it: "Current · EUR", "Deposit · "Rainy day"". */
+export function partWords(key: PartKey): string {
+  const [product, currency, pocket] = foldKeyOf(key).split('|')
+  return pocket ? `${product} · "${pocket}"` : `${product} · ${currency}`
+}
+
+/**
+ * Why `answer` cannot hold for a part whose lines are recorded already under other accounts
+ * (`recorded_on`): its lines would come in again, as rows of another account. Null when it can
+ * (ignoring the lines adds nothing).
+ */
+export function recordedRefusal(
+  fileName: string,
+  part: Pick<PartView, 'key' | 'recorded_on'>,
+  answer: PartAnswer,
+  nameOf: (account: ShortId) => string,
+): string | null {
+  const on = part.recorded_on ?? []
+  if (on.length === 0 || !('account_id' in answer) || on.includes(answer.account_id)) return null
+  const there = on.map(nameOf).join(' and ')
+  return `The ${partWords(part.key)} lines of ${fileName} were imported to ${there} already: importing them to ${nameOf(answer.account_id)} would add them twice. Pick ${there}, or delete those rows first.`
+}
