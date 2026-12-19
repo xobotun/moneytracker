@@ -955,7 +955,10 @@ export const useImportStore = defineStore('import', () => {
     const inPeriod =
       minAt === null || maxAt === null
         ? []
-        : await importLines.inPeriod(accountIds, new Date(minAt - reach), new Date(maxAt + reach))
+        : // MoneyLover lines are not the bank's record (MLOVER-06.2).
+          (
+            await importLines.inPeriod(accountIds, new Date(minAt - reach), new Date(maxAt + reach))
+          ).filter((l) => l.source !== 'moneylover-csv')
     const recordedById = new Map<string, ImportLine>()
     for (const r of [...byKeys, ...inPeriod]) recordedById.set(r.id, r)
     const recorded = [...recordedById.values()]
@@ -1063,10 +1066,21 @@ export const useImportStore = defineStore('import', () => {
       (t) => (t.account_id__from === null) !== (t.account_id__to === null),
     )
     const legById = new Map(oneLeg.map((t) => [t.id as string, t]))
-    const loneLegs: LoneLeg[] = (await importLines.forTransactions(oneLeg.map((t) => t.id)))
+    const legLines = (await importLines.forTransactions(oneLeg.map((t) => t.id))).filter(
+      (l) => l.transaction_id !== null,
+    )
+    const isStatement = (l: ImportLine) => (STATEMENT_SOURCES as readonly string[]).includes(l.source)
+    const heldByStatement = new Set(legLines.filter(isStatement).map((l) => l.transaction_id))
+    // A MoneyLover line counts only when it added the row itself (`imported`) and no statement
+    // line holds it: a `joined` one augmented a bank-made row, and a statement line that took the
+    // row over stands instead (MLOVER-07.5, 03.6).
+    const loneLegs: LoneLeg[] = legLines
       .filter(
         (l) =>
-          (STATEMENT_SOURCES as readonly string[]).includes(l.source) && l.transaction_id !== null,
+          isStatement(l) ||
+          (l.source === 'moneylover-csv' &&
+            l.state === 'imported' &&
+            !heldByStatement.has(l.transaction_id)),
       )
       .flatMap((l) => {
         const t = legById.get(l.transaction_id!)

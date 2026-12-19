@@ -189,6 +189,7 @@ export class ImportLinesRepository {
       `SELECT l.* FROM import_lines l
        JOIN transactions t ON t.id = l.transaction_id AND t.deleted_at_utc IS NULL
        WHERE l.deleted_at_utc IS NULL AND l.state IN ('imported', 'joined')
+         AND l.source <> 'moneylover-csv'
          AND (${IN_LIST('l.text_match')} OR ${IN_LIST('t.merchant_id')})
        ORDER BY l.line_at_utc DESC, l.id DESC`,
       [JSON.stringify(textMatches), JSON.stringify(merchantIds)],
