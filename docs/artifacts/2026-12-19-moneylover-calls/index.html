@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoneyLover import calls</title>
+<meta name="claude:search" content="A decision page with five questions about importing a MoneyLover CSV export into a personal money tracker. Each call has the current behaviour, the alternative, an example and a recommendation; the reader picks OK, Change or Need more context and writes a note, saved automatically. Plain neutral cards in light and dark themes.">
+<style>
+/* Layout: one reading column; two groups of call cards; the answer block sits at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --ok-soft: #e4f4ec; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --ok-soft: #17291f; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --ok-soft: #17291f; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; margin: 0; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 10px; }
+h2 { font-size: 19px; margin: 36px 0 6px; }
+h3 { font-size: 16.5px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead p { color: var(--muted); }
+code { font-size: 0.92em; }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.group-intro { color: var(--muted); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 14px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 8px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+.row.rec { background: var(--ok-soft); border-left: 4px solid var(--ok); border-radius: 6px; padding: 8px 10px; }
+.row.rec > b { color: var(--ok); }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.picks { display: flex; gap: 8px; flex-wrap: wrap; }
+.opt { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { accent-color: var(--accent); margin: 0; }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MoneyLover import calls</h1>
+  <div class="lead">
+    <p>You and your wife keep using MoneyLover beside this app for a while, so you will import its full CSV export again and again. For each MoneyLover account you pick one of three things: fill in the rows the app already has from bank statements (augment), add the rows as they are (a cash history), or ignore the account for now. Splits (several MoneyLover rows for one bank charge) become one app row with category parts.</p>
+    <p>Below are the decisions the design could not settle on its own. Everything else was decided and is in the design, <code>docs/plans/2026-12-19-moneylover-import-design.md</code> in the repo. For each call pick OK (take the recommendation), Change, or Need more context, and add a note if you like. It saves by itself.</p>
+  </div>
+  <div class="status"><span class="pill" id="progress">0 of 5 answered</span><span class="pill" id="conn">Connecting…</span></div>
+
+  <h2>Finding your row for a MoneyLover row</h2>
+  <p class="group-intro">The step where the import looks, for each MoneyLover row, for the row in the app it belongs to. The screens for it are not built yet, so there are no screenshots.</p>
+  <div id="group-find"></div>
+
+  <h2>What a matched row takes from MoneyLover</h2>
+  <p class="group-intro">The step after a MoneyLover row has found its row: which of MoneyLover's category, note and trip name are written into it. The screens for it are not built yet, so there are no screenshots.</p>
+  <div id="group-takes"></div>
+
+  <p class="foot">Every example uses invented names and numbers. A call you leave unanswered stands as recommended.</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "ml-date-window-proposal", group: "find", title: "A MoneyLover row a few days away from its bank row",
+    lead: "This goes beyond one of your earlier answers, which is why it is asked. For bank statements with dates only you said: \"use the exact date, please. If there's no candidate, only then expand to \u00b11 day.\"",
+    now: "A MoneyLover row is typed by hand, so its date is sometimes a few days off the bank's. When a MoneyLover row finds no bank row with the same amount on its own day or the day next to it, the app looks 2 or 3 days further. If it finds exactly one row with the same amount there, it proposes it, and the row waits for your confirmation; it never goes in by itself.",
+    alt: "Stop at \u00b11 day, as for bank lines. Such rows then get nothing proposed and wait for you to pick a row by hand. On an account you add as it is, they still wait, unticked, so nothing is added twice either way.",
+    both: "In both cases, a MoneyLover row with such a row nearby is never added ticked.",
+    example: "Example that matches: you typed a 25.00 dinner in MoneyLover on Friday, and the bank booked it on Monday; the app proposes Monday's 25.00 row. Example that doesn't: a 25.00 row four days away, or two 25.00 rows within three days (then you pick).",
+    rec: "Propose them, waiting. Count: 19 rows of today's export are in this position: 17 would get a proposal, and 2 have several such rows to pick from.",
+    cost: "A wrong guess costs a few proposals you turn down (if it proposes), or about 17 rows to pick by hand at the first import, and later the same for every purchase typed a few days apart in the two apps (if it stops at \u00b11 day)." },
+  { id: "ml-one-row-several-charges", group: "find", title: "One MoneyLover row for several bank charges",
+    now: "Sometimes one MoneyLover row stands for several bank charges, for example \"Taxi to the airport\" for 30.00 against two charges of 18.00 and 12.00. The app proposes such a group and you confirm it. Once confirmed, the app copies the note to each charge (and offers the category, as for any row).",
+    alt: "The alternatives: only the first charge gets the note and the others are just marked as covered; or such groups are never proposed and the row waits for you to pick one charge by hand.",
+    rec: "Copy the note to each charge, so every row says what it was.",
+    cost: "A wrong guess costs the same note repeated on rows it didn't belong to (copy), rows left without a note (first only), or about 60 rows of today's export to handle by hand (never proposed).",
+    extra: "Your rule for bank statements, \"one entry must match one transaction exactly\", stays as it is for statements; this is MoneyLover's own grouping, which is why each group waits for your confirmation." },
+  { id: "ml-category-on-augment", group: "takes", title: "Categories on rows you already have",
+    now: "When a MoneyLover row fills in an existing row (not a split), the app keeps the row's category and shows MoneyLover's beside it as \"Use MoneyLover's category\", one click away; the row does not wait for an answer.",
+    alt: "Replace the row's category with MoneyLover's (through your category map) whenever they differ.",
+    example: "The bank row is in Groceries and MoneyLover says Household for the same 12.40. With the recommendation it stays Groceries, with Household offered.",
+    rec: "Keep yours and offer. The two apps' categories agree only about three times in four, so replacing would put about one matched row in four into the wrong category.",
+    cost: "A wrong guess costs fixing those rows by hand (if it replaces), or one click per row you would rather take from MoneyLover (if it offers).",
+    extra: "Splits are not affected: a split you confirm always takes MoneyLover's categories as its parts." },
+  { id: "ml-your-note-vs-moneylover", group: "takes", title: "Your own note against MoneyLover's",
+    now: "If you type the same purchase in both apps, the two notes will often differ in wording. When a MoneyLover row matches a row whose note you typed in this app, the app would keep your note, tick the row, and show MoneyLover's note beside it as \"Use MoneyLover's\" or \"Keep both\"; the row does not wait.",
+    alt: "Such a row waits until you choose Keep mine, Use MoneyLover's or Keep both.",
+    example: "You typed \"Bread and milk\" here and \"Bakery\" in MoneyLover for the same 3.80. With the recommendation the row keeps \"Bread and milk\", ticked, with \"Bakery\" one click away.",
+    rec: "Keep yours ticked and offer MoneyLover's. Your note is never overwritten either way, and waiting would stop every import on such rows.",
+    cost: "A wrong guess costs a click per such row at every import (wait), or MoneyLover notes you wanted staying unused unless you look (offer).",
+    extra: "The same applies when you edit a note here after MoneyLover gave it, and MoneyLover's note then changes too." },
+  { id: "ml-events-to-journeys", group: "takes", title: "Trips (MoneyLover events) to journeys",
+    now: "A MoneyLover row can carry an event, a trip name. The app would ask once per event which journey it is (one you have, a new one, or none), remember the answer, and set that journey on matched and added rows that have no journey yet; a row with a journey keeps it.",
+    alt: "Events are ignored, and journeys stay only what you set in this app.",
+    example: "Rows with the event \"Lisbon trip\" get your journey \"Lisbon\".",
+    rec: "Map them; the export holds only five events, so it is five answers, once.",
+    cost: "A wrong guess either puts rows into a trip they don't belong to, which changes what that trip's period counts in budgets, or leaves trip rows without their journey until you set it by hand." }
+];
+const PICKS = [["ok", "OK"], ["change", "Change"], ["more", "Need more context"]];
+const PARTS = [["lead", "Your earlier answer"], ["now", "What the app does"], ["alt", "The alternative"], ["both", "In both cases"], ["example", "Example"], ["rec", "Recommendation"], ["cost", "A wrong guess"], ["extra", "Also"]];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};
+let db = null;
+
+function render() {
+  CALLS.forEach((c, i) => {
+    const host = document.getElementById("group-" + c.group);
+    const rows = PARTS.filter(([k]) => c[k]).map(([k, label]) =>
+      `<div class="row${k === "rec" ? " rec" : ""}"><b>${k === "rec" ? "Recommended" : label}</b><div>${esc(c[k])}</div></div>`).join("");
+    const picks = PICKS.map(([v, label]) => `
+      <label class="opt" data-call="${c.id}" data-v="${v}">
+        <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${v}" value="${v}"><span>${label}</span>
+      </label>`).join("");
+    host.insertAdjacentHTML("beforeend", `
+      <article class="card" id="${c.id}">
+        <header><h3>${i + 1}. ${esc(c.title)}</h3><span class="ids">${esc(c.id)}</span></header>
+        ${rows}
+        <div class="answer">
+          <div class="picks" role="radiogroup" aria-label="Your answer to call ${i + 1}">${picks}</div>
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`);
+  });
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    mark(id, "Saving…", "");
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 600);
+  }));
+}
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const n = CALLS.filter(c => state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${n} of ${CALLS.length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (el) { el.textContent = text; el.className = "saved" + (cls ? " " + cls : ""); }
+}
+
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+
+render();
+CALLS.forEach(c => paint(c.id));
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      const v = d.data();
+      if (!CALLS.some(c => c.id === d.id)) continue;
+      if (pending[d.id]) continue;
+      state[d.id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(d.id);
+      if (v.pick || v.note) mark(d.id, "Saved", "ok");
+    }
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
+</body>
+</html>

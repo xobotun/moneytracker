@@ -430,6 +430,8 @@ A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-be
 
 ## 15. Calls for Pavel
 
+The calls page: [docs/artifacts/2026-12-19-moneylover-calls](../artifacts/2026-12-19-moneylover-calls/index.html) (claude.ai: https://claude.ai/artifact/Ba3ajAUnB8E6dW9MtKZ1rP).
+
 import-fixer-1's texts. Each heading carries the call's slug, which the calls page uses as the answer id. Call 2 ("Adjust Balance") became a call made (§14).
 
 ### Call 1. Categories on rows you already have. `ml-category-on-augment`
