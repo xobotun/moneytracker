@@ -83,6 +83,21 @@ describe('Keep for import and decisions, the review built later', () => {
     expect(reads).toHaveBeenCalledTimes(1)
   })
 
+  it('STAGE-20.2 a failed build later is said, and tried again by the next settle', async () => {
+    await stage(30)
+    const refs = h.store.review!.lines.map((l) => l.ref).filter(creates)
+    const reads = vi.spyOn(held.staging!, 'lines')
+    reads.mockRejectedValueOnce(new Error('disk full'))
+    await h.store.keep(refs[0]!, h.editOf(h.lineOf(refs[0]!), h.ids.groceries), NO_ALSO, undefined, LATER)
+    // The page's own timer builds it, fails, and says so.
+    await vi.waitFor(() => expect(h.store.error).toContain('disk full'), { timeout: 3000 })
+    reads.mockRestore()
+    const again = vi.spyOn(held.staging!, 'lines')
+    await h.store.settled()
+    expect(again).toHaveBeenCalledTimes(1)
+    expect(h.lineOf(refs[0]!)).toMatchObject({ ticked: true, proposal: { action: 'create' } })
+  })
+
   it('STAGE-20.3 settles to the review a full build gives, over random sequences of actions', async () => {
     const cases = distinctCases()
     for (let seed = 1; seed <= 24; seed++) {

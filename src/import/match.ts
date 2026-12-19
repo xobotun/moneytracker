@@ -212,7 +212,8 @@ function matchAccount(
   const rank = new Map(sorted.map((line, index) => [line.ref, index]))
   const taken = new Set<UUID>() // rows given to a line of this account in this run
   // The rows a line may be, in time and on its side: both fixed for the run (MTKR-351), where
-  // which rows are taken or claimed changes.
+  // which rows are taken or claimed changes. Every rule skips a row with no leg of the line's
+  // (`ownLeg`), so this only saves each step looking at it again.
   const nearby = new Map(
     sorted.map((line) => [
       line.ref,
@@ -470,6 +471,7 @@ function typedToMinute(row: Transaction): boolean {
   }
   return known
 }
+// Held per row object: valid only while rows are never mutated (they are replaced, not edited).
 const typedMinutes = new WeakMap<Transaction, boolean>()
 function typedToMinuteNow(row: Transaction): boolean {
   const source = row.transaction_at_source
@@ -525,6 +527,7 @@ interface AmountFit {
  * `minorUnits` of the last digit the bank writes (Revolut always writes cents, so ±0.01 €, design
  * §8.1). Null when it does not fit.
  */
+// Held per line object: valid only while lines are never mutated (the review builds new ones).
 const paid = new WeakMap<
   MatchLine,
   { bank: MoneyAmount; price: MoneyAmount | null; fee: MoneyAmount | null }

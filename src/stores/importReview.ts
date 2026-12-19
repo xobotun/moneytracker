@@ -1120,9 +1120,10 @@ export const useImportStore = defineStore('import', () => {
 
   /** Reads a fresh snapshot, builds the review over it and holds both. */
   async function rebuild(): Promise<void> {
-    // Whatever was asked to be built later is built by this one (it reads staging after this point).
-    rebuildWanted = false
     const st = await readStaging()
+    // Whatever was asked to be built later is built by this one, which has read staging: a read
+    // that failed leaves the request standing, for the next `settled` to try again.
+    rebuildWanted = false
     const misses = new Map<string, RateMiss>()
     const s = await readSnapshot(st, misses)
     await yieldNow()
@@ -1162,7 +1163,12 @@ export const useImportStore = defineStore('import', () => {
     const wait = Math.max(0, Math.min(REBUILD_QUIET_MS, rebuildWantedSince + REBUILD_MAX_WAIT_MS - now))
     rebuildTimer = setTimeout(() => {
       rebuildTimer = null
-      settled().catch((e: unknown) => console.warn('Could not build the import review again.', e))
+      settled().catch((e: unknown) => {
+        console.warn('Could not build the import review again.', e)
+        say(
+          `Could not update the review after your last change (${reasonOf(e)}). It tries again with the next change.`,
+        )
+      })
     }, wait)
   }
 
