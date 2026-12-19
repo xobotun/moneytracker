@@ -3915,7 +3915,7 @@ describe('buildReview: a fee on money in, on a row of Pavel’s (MTKR-317)', () 
     ])
   })
 
-  it('STAGE-08.17 MATCH-07.11 a pair whose incoming leg carries a fee waits for the fee question before it adds to the user’s transfer, then splits the fee off on the paying side', () => {
+  it('STAGE-08.17 MATCH-06.12 a pair whose incoming leg carries a fee, its outgoing leg none, waits for the fee question before it adds to the user’s transfer, then splits the fee off on the paying side', () => {
     const transferKind = { kind: 'transfer', type: 'Transfer' } as const
     // Revolut EUR → Joint EUR: 200.00 € left, a 0.01 € fee taken on the way, 199.99 € arrived (a
     // pair across two banks' lines agrees within a cent, MATCH-09).
@@ -3960,6 +3960,51 @@ describe('buildReview: a fee on money in, on a row of Pavel’s (MTKR-317)', () 
       [HOUSEHOLD, 19999, 19999],
       [FEES, 1, 0],
     ])
+  })
+
+  it('MATCH-07.13 a transfer whose far side is smaller than the fee waits highlighted, the question open or answered, until the user picks his row', () => {
+    // 1.00 € paid, a 0.80 € fee taken on the way: 0.20 € arrived. He typed Rainy day → Revolut
+    // EUR as 0.20 € / 0.20 €, so the fee cannot come out of the Rainy day side.
+    const topUp = csv(0, '2026-03-05 10:00:20', 100, 'Top-up by *1234', {
+      kind: 'card_top_up',
+      type: 'Topup',
+      fee: eur(80),
+    })
+    const row = expense(-20, '2026-03-05 10:00:00', {
+      account_id__from: RAINY,
+      account_id__to: REVOLUT,
+      categories: [{ category_id: null, amount__from: eur(20), amount__to: eur(20) }],
+    })
+    const ref = refOf(CSV_FILE, topUp)
+    const at = (answers: ReviewSnapshot['answers'], choice: LineChoice | null = null) =>
+      lineOf(build({ lines: [staged(CSV_FILE, topUp, choice)], transactions: [row], answers }), ref)
+    for (const answers of [ANSWERED, NO_FEE_CATEGORY]) {
+      const l = at(answers)
+      expect(l).toMatchObject({
+        group: 'waits',
+        reason: 'amount_differs',
+        missing: [],
+        locked: true,
+        highlight: true,
+        default_text: null,
+        proposal: { action: 'add', transaction_id: row.id },
+      })
+      expect(l.why).toContain("holds 0.20 €, less than the bank's fee of 0.80 €")
+      expect(categoriesOf(l)).toBeUndefined()
+    }
+    // A pick sets the far side to what was paid (MATCH-10.7), and the fee splits off.
+    const picked = at(ANSWERED, { decision: { kind: 'pick', transaction_id: row.id } })
+    expect(picked).toMatchObject({ missing: [], locked: false })
+    expect(categoriesOf(picked)).toEqual([
+      [null, 20, 20],
+      [FEES, 80, 0],
+    ])
+    // His own choice to add to it as it is adds, with no fee part.
+    const added = at(ANSWERED, {
+      decision: { kind: 'add', transaction_id: row.id, use_bank_amount: false },
+    })
+    expect(added).toMatchObject({ group: 'pair', missing: [], locked: false })
+    expect(categoriesOf(added)).toBeUndefined()
   })
 })
 

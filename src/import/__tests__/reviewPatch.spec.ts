@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, Transaction } from '@/db/types'
-import { addPatch, lineFeeSlot, pairOnto, patched, type AddOptions } from '../reviewPatch'
+import {
+  addPatch,
+  farBelowFee,
+  inTurn,
+  lineFeeSlot,
+  pairOnto,
+  patched,
+  type AddOptions,
+} from '../reviewPatch'
 import type { ParsedLine } from '../types'
 import {
   amd,
@@ -526,7 +534,7 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
     })
   })
 
-  it("MATCH-07.11 no second fee part: a part in the answer's category, or one of the user's shaped as a fee (paying side only), is the fee's part, and nothing is taken", () => {
+  it("MATCH-07.11 no second fee part: a part in the answer's category, or one of the user's shaped as a fee of exactly its size (paying side only), is the fee's part, and nothing is taken", () => {
     for (const fee of [FEES, HOUSEHOLD]) {
       const row = transfer(10000, 9950, [leg(null, 9950, 9950), leg(fee, 50, 0)])
       expect({ fee, parts: addPatch(line, row, options(FEES)).categories }).toEqual({
@@ -534,23 +542,46 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
         parts: undefined,
       })
     }
+    // One of another size (his other bank's 0.70 € fee, typed so) is his: the fee splits off beside it.
+    expect(
+      after(
+        line,
+        transfer(10070, 10000, [leg(null, 10000, 10000), leg(HOUSEHOLD, 70, 0)]),
+        options(FEES),
+      ),
+    ).toEqual({
+      from: 10070,
+      to: 9950,
+      parts: [
+        [null, 9950, 9950],
+        [HOUSEHOLD, 70, 0],
+        [FEES, 50, 0],
+      ],
+    })
   })
 
-  it("MATCH-07.11 an interest line's tax withheld adding to a transfer splits nothing, and the line does not wait on the tax question", () => {
+  it("MATCH-07.11 MATCH-06.12 an interest line's tax withheld adding to a transfer splits nothing and does not wait on the tax question; its side still ends at what arrived", () => {
     const row = transfer(1200, 900, [leg(null, 1200, 900)])
     expect(addPatch(interest(1200, 300), row, options(TAXES)).categories).toBeUndefined()
+    // Typed at the gross on both sides: the side where the money arrives takes the net.
+    expect(after(interest(1200, 300), transfer(1200, 1200), options(TAXES))).toEqual({
+      from: 1200,
+      to: 900,
+      parts: [[null, 1200, 900]],
+    })
   })
 
   it("MATCH-07.12 between two currencies the fee's paying side is the fee at the rate the paying total uses, the moved amount the rest", () => {
-    // idbank AMD → Revolut EUR, 40,000.00 AMD for the 100.00 € paid (400 AMD a euro); a 1.20 € fee.
+    // idbank AMD → Revolut EUR, 41,000.00 AMD for the 100.00 € paid: 410 AMD a euro, where the
+    // day's rate is 400 (`rateOn`); a 1.20 € fee.
     const fee = topUp(10000, 120)
     for (const arrived of [10000, 9880]) {
       const row = income(
         arrived,
-        [{ category_id: null, amount__from: amd(4000000), amount__to: eur(arrived) }],
+        [{ category_id: null, amount__from: amd(4100000), amount__to: eur(arrived) }],
         {
           account_id__from: IDBANK,
-          amount__from: amd(4000000),
+          amount__from: amd(4100000),
         },
       )
       const t = patched(row, addPatch(fee, row, options(FEES)))
@@ -561,15 +592,26 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
         parts: t.categories.map((c) => [c.category_id, c.amount__from, c.amount__to.value]),
       }).toEqual({
         arrived,
-        from: amd(4000000),
+        from: amd(4100000),
         to: 9880,
         parts: [
-          [null, amd(3952000), 9880],
-          [FEES, amd(48000), 0],
+          [null, amd(4050800), 9880],
+          [FEES, amd(49200), 0],
         ],
       })
     }
-    // A far side of 0 (no amount there yet, the day had no rate) takes no fee part of 0 → 0.
+    // A part of the user's that holds that fee there exactly, 492.00 AMD → 0, is the fee's part.
+    const own = income(
+      9880,
+      [
+        { category_id: null, amount__from: amd(4050800), amount__to: eur(9880) },
+        { category_id: HOUSEHOLD, amount__from: amd(49200), amount__to: eur(0) },
+      ],
+      { account_id__from: IDBANK, amount__from: amd(4100000) },
+    )
+    expect(addPatch(fee, own, options(FEES)).categories).toBeUndefined()
+    // A far side of 0 (no amount there yet, the day had no rate) takes no fee part of 0 → 0; the
+    // side where the money arrives still ends at what arrived (MATCH-06.12).
     const none = income(
       10000,
       [{ category_id: null, amount__from: amd(0), amount__to: eur(10000) }],
@@ -578,7 +620,43 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
         amount__from: amd(0),
       },
     )
-    expect(addPatch(fee, none, options(FEES)).categories).toBeUndefined()
+    const t = patched(none, addPatch(fee, none, options(FEES)))
+    expect([
+      t.amount__to.value,
+      t.categories.map((c) => [c.category_id, c.amount__to.value]),
+    ]).toEqual([9880, [[null, 9880]]])
+  })
+
+  it('MATCH-07.13 a far side smaller than the fee in its currency takes no fee part, and the line is to wait', () => {
+    // 1.00 € paid, a 0.80 € fee: 0.20 € arrived, typed as 0.20 € / 0.20 €; or a far side of 0.
+    for (const [l, row] of [
+      [topUp(100, 80), transfer(20, 20)],
+      [line, transfer(0, 9950)],
+    ] as const) {
+      expect({
+        far: row.amount__from.value,
+        parts: addPatch(l, row, options(FEES)).categories,
+        waits: farBelowFee(l, row),
+      }).toEqual({ far: row.amount__from.value, parts: undefined, waits: true })
+    }
+    // Nor after a pick whose far side a line of the far account bounds, on a side the bank's
+    // amounts do not hold: no part takes the fee, and that side ends at what arrived.
+    expect(after(topUp(100, 80), transfer(15, 15), pick(FEES, { farBound: true }))).toEqual({
+      from: 15,
+      to: 20,
+      parts: [[null, 15, 20]],
+    })
+    // A far side that holds the fee, or one in another currency, is not such a side.
+    expect(farBelowFee(line, transfer(50, 50))).toBe(false)
+    expect(
+      farBelowFee(
+        line,
+        income(10000, [{ category_id: null, amount__from: amd(100), amount__to: eur(10000) }], {
+          account_id__from: IDBANK,
+          amount__from: amd(100),
+        }),
+      ),
+    ).toBe(false)
   })
 
   it("MATCH-10.9 the line sets only its own side's amount: the far side's total stays, only its split between the moved amount and the fee changes", () => {
@@ -613,7 +691,7 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
     })
   })
 
-  it("MATCH-07.11 a pair's incoming leg with a fee splits it off as a single line does, after the outgoing leg set its side", () => {
+  it("MATCH-06.12 a pair's incoming leg with a fee splits it off as a single line does, after an outgoing leg with no fee set its side", () => {
     const out = csv(0, '2026-03-05 10:00:00', -10000, 'To Revolut EUR', {
       kind: 'transfer',
       type: 'Transfer',
@@ -635,5 +713,79 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
       to: t.amount__to.value,
       parts: t.categories.map((c) => [c.category_id, c.amount__from.value, c.amount__to.value]),
     }).toEqual(shaped)
+  })
+})
+
+describe("addPatch: both legs of a transfer of the user's carry a fee (MTKR-327)", () => {
+  /** Rainy day → Revolut EUR, typed 100.00 € / 100.00 € with no category. */
+  const row = income(
+    10000,
+    [{ category_id: null, amount__from: eur(10000), amount__to: eur(10000) }],
+    { account_id__from: RAINY },
+  )
+  /** Rainy day's own line: Amount −100.00 €, its fee 0.20 €: 100.20 € left. */
+  const out = csv(0, '2026-03-05 10:00:00', -10000, 'To Revolut EUR', {
+    kind: 'transfer',
+    type: 'Transfer',
+    fee: eur(20),
+  })
+  /** Revolut's line: 100.00 € sent, a 0.50 € fee taken on the way, 99.50 € arrived. */
+  const into = topUp(10000, 50)
+  const shown = (t: Transaction) => ({
+    from: t.amount__from.value,
+    to: t.amount__to.value,
+    parts: t.categories.map((c) => [c.category_id, c.amount__from.value, c.amount__to.value]),
+  })
+  const inOrder = (first: ParsedLine, second: ParsedLine) =>
+    shown(
+      patched(
+        row,
+        inTurn(
+          row,
+          {},
+          [first, second].map((l) => (r: Transaction) => addPatch(l, r, options(FEES))),
+        ).patch,
+      ),
+    )
+
+  it('MATCH-06.12 whichever line adds first, each side ends at what moved on its account: the first fee in its part, the second inside the main part', () => {
+    // Revolut's line first: its fee splits off; Rainy day's then raises its side to 100.20 €.
+    expect(inOrder(into, out)).toEqual({
+      from: 10020,
+      to: 9950,
+      parts: [
+        [null, 9970, 9950],
+        [FEES, 50, 0],
+      ],
+    })
+    // Rainy day's line first: its fee splits off; Revolut's then lowers its side to 99.50 €.
+    const outFirst = {
+      from: 10020,
+      to: 9950,
+      parts: [
+        [null, 10000, 9950],
+        [FEES, 20, 0],
+      ],
+    }
+    expect(inOrder(out, into)).toEqual(outFirst)
+    // As a pair: the out leg first, as a pair always adds.
+    const { patch } = pairOnto(
+      row,
+      [
+        { line: out, at: instant('2026-03-05 10:00:00') },
+        { line: into, at: instant('2026-03-05 10:00:00') },
+      ],
+      { merchant: null, feeCategory: FEES, bankAmount: false, bankTime: false, note: null },
+    )
+    expect(shown(patched(row, patch))).toEqual(outFirst)
+  })
+
+  it('MATCH-06.12 a side that holds none of the bank amounts is the user’s: it stays', () => {
+    const typed = income(
+      9000,
+      [{ category_id: null, amount__from: eur(9000), amount__to: eur(9000) }],
+      { account_id__from: RAINY },
+    )
+    expect(addPatch(into, typed, options(FEES)).amount__to).toBeUndefined()
   })
 })

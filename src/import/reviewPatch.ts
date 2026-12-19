@@ -247,12 +247,13 @@ function withOtherSide(amounts: Amounts, side: Side, total: MoneyAmount): Amount
  * `amounts` with `fee` (a part in the fee's category) beside its parts and the totals `totals`:
  * only the main part, the largest on `side`, changes, by what keeps each side adding up; a part
  * Pavel put in another category keeps its amount (MTKR-317, as MTKR-312 never takes an amount from
- * a part he categorised). Null when the row has no part to take it from.
+ * a part he categorised). With no `fee`, the main part alone takes the totals' change. Null when
+ * the row has no part to take it from.
  */
 function withFeeFromMain(
   amounts: Amounts,
   totals: Pick<Amounts, 'amount__from' | 'amount__to'>,
-  fee: CategoryPart,
+  fee: CategoryPart | null,
   side: Side,
 ): Amounts | null {
   if (amounts.categories.length === 0) return null
@@ -262,14 +263,16 @@ function withFeeFromMain(
   amounts.categories.forEach((c, i) => {
     if (size(c[key]) > size(amounts.categories[main]![key])) main = i
   })
-  const shifted = (c: CategoryPart, k: 'amount__from' | 'amount__to') =>
-    minus(plus(c[k], minus(totals[k], amounts[k])), fee[k])
+  const shifted = (c: CategoryPart, k: 'amount__from' | 'amount__to') => {
+    const moved = plus(c[k], minus(totals[k], amounts[k]))
+    return fee === null ? moved : minus(moved, fee[k])
+  }
   const categories = amounts.categories.map((c, i) =>
     i === main
       ? { ...c, amount__from: shifted(c, 'amount__from'), amount__to: shifted(c, 'amount__to') }
       : c,
   )
-  return { ...totals, categories: [...categories, fee] }
+  return { ...totals, categories: fee === null ? categories : [...categories, fee] }
 }
 
 /**
@@ -346,6 +349,10 @@ function withIncomingFee(
   )
 }
 
+/** A paying side, in the fee's currency, smaller than the fee: the fee cannot come out of it. */
+const belowFee = (far: MoneyAmount, fee: MoneyAmount) =>
+  far.currency === fee.currency && minus(far, fee).value < 0
+
 /**
  * The fee of a line of money in split off `amounts`, a transfer of Pavel's that holds what arrived
  * or what was paid on the line's side (MTKR-327), shaped as the line's own transfer holds it
@@ -354,25 +361,29 @@ function withIncomingFee(
  * another account's (design §9.3 R1), stays and only its split changes; the line's side becomes
  * what arrived. On a far side in another currency the fee is taken at the rate its total pays for
  * what was paid. Null, nothing split, for an interest line's tax withheld (its own transaction is an
- * income, never a transfer), or where a part with a category is already shaped as a fee, 0 where
- * the money arrives and something on the paying side: that is the fee's part, whatever its
- * category (as MTKR-326's own fee part on an income).
+ * income, never a transfer); on a far side smaller than the fee in its currency, which the fee
+ * cannot come out of (`farBelowFee`: the review makes the line wait); or where a part with a
+ * category already holds exactly that fee on the paying side and 0 where the money arrives: that
+ * is the fee's part, whatever its category (as MTKR-326's own fee part on an income).
  */
 function withFeeOnTransfer(
   amounts: Amounts,
   line: ParsedLine,
   feeCategory: ShortId,
 ): Amounts | null {
-  if (lineFeeSlot(line) !== 'fee') return null
-  const feeShaped = (c: CategoryPart) =>
-    c.category_id !== null && c.amount__to.value === 0 && c.amount__from.value !== 0
-  if (amounts.categories.some(feeShaped)) return null
   const fee = feeOf(line)
+  const far = amounts.amount__from
+  if (lineFeeSlot(line) !== 'fee' || belowFee(far, fee)) return null
   const moved = movedOf(line)
   const leg = amounts.amount__to
-  const far = amounts.amount__from
   const paying = far.currency === fee.currency ? fee : inProportion([moved, fee], far)[1]!
   if (paying.value === 0) return null
+  const held = (c: CategoryPart) =>
+    c.category_id !== null &&
+    c.amount__to.value === 0 &&
+    c.amount__from.currency === paying.currency &&
+    sameNumber(c.amount__from, paying)
+  if (amounts.categories.some(held)) return null
   return withFeeFromMain(
     amounts,
     { amount__from: far, amount__to: moved },
@@ -382,6 +393,20 @@ function withFeeOnTransfer(
       amount__to: zeroMoney(leg.currency, leg.scale),
     },
     'to',
+  )
+}
+
+/**
+ * Whether a line of money in whose fee was taken on the way would split it off a transfer of
+ * Pavel's whose paying side, in the fee's currency, is smaller than the fee (MTKR-327): the fee
+ * cannot come out of that side's main part, so nothing is split and the review makes the line wait
+ * for him to correct that side or decide. `row`: the transfer as the add leaves it.
+ */
+export function farBelowFee(line: ParsedLine, row: RowAmounts): boolean {
+  if (!twoAccounts(row) || sideOf(line) !== 'to' || lineFeeSlot(line) !== 'fee') return false
+  const fee = feeOf(line)
+  return (
+    fee.value !== 0 && row.amount__to.currency === line.currency && belowFee(row.amount__from, fee)
   )
 }
 
@@ -509,7 +534,9 @@ export function bankOptionsOf(d: Decision | null | undefined): {
  * Pavel's explicit override, for a far account that has no line of its own to correct it (a cash
  * withdrawal he typed; 2026-12-01, R1 fix round 1). A line of money in puts its fee part's paying
  * side on the far side, taken from the main part there, that side's total kept (`withFeeOnTransfer`,
- * MTKR-327).
+ * MTKR-327). A transfer's side that holds one of the bank's amounts always ends at what moved, the
+ * main part taking the difference where the fee gets no part of its own (a fee part the other
+ * account's line brought: the two fees are not folded into one, MTKR-327).
  */
 export function addPatch(
   line: ParsedLine,
@@ -603,6 +630,30 @@ export function addPatch(
       ? withIncomingFee(row, amounts, line, o.feeCategory)
       : null
   if (splitIn !== null) amounts = splitIn
+  // On a transfer each line's side ends at what moved on its account, its own fee included, whatever
+  // fee part the other account's line or Pavel put there (MTKR-327): where no split above got it
+  // there (a fee part there already, an interest line's tax, a far side below the fee, no answer
+  // yet), the main part alone takes the difference on this side. A side that holds neither of the
+  // bank's amounts is his, and stays.
+  const moved = movedOf(line)
+  if (
+    o.splitFee !== false &&
+    sameCurrency &&
+    twoAccounts(row) &&
+    fee.value !== 0 &&
+    heldByBank(amounts[KEY[side]], line) &&
+    !sameNumber(amounts[KEY[side]], moved)
+  ) {
+    amounts =
+      withFeeFromMain(
+        amounts,
+        out
+          ? { amount__from: moved, amount__to: amounts.amount__to }
+          : { amount__from: amounts.amount__from, amount__to: moved },
+        null,
+        side,
+      ) ?? amounts
+  }
   // With the bank's amount the line's side always ends at what moved, its fee part at the fee: where
   // no split above got it there (no answer yet, an interest line's tax on a transfer, a side in
   // another currency, a fee part of the wrong size), the parts other than the fee's follow in

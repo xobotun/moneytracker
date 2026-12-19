@@ -76,6 +76,7 @@ import {
   completePatch,
   created,
   editedSince,
+  farBelowFee,
   feeChangePatch,
   lineFeeSlot,
   loneLegPatch,
@@ -2545,23 +2546,37 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       readd.set(ref, (row) => addTo(ref, row, { ...o, farBound: true }).patch)
     if (o.bankAmount) bounded.set(ref, addTo(ref, t, { ...o, farBound: true }).patch)
     const after = patched(t, patch)
+    // A transfer whose far side is smaller than the line's fee (MTKR-327): the fee cannot come out
+    // of it, so nothing splits and the line waits, highlighted, until Pavel corrects that side or
+    // decides (a pick sets it to what was paid, MATCH-10.7).
+    const line = o.line ?? lineOf(ref)
+    const short = !o.decided && farBelowFee(line, after)
     const highlight =
-      o.highlightChange === true &&
-      (after.amount__from.value !== t.amount__from.value ||
-        after.amount__to.value !== t.amount__to.value ||
-        after.amount__from.scale !== t.amount__from.scale)
+      short ||
+      (o.highlightChange === true &&
+        (after.amount__from.value !== t.amount__from.value ||
+          after.amount__to.value !== t.amount__to.value ||
+          after.amount__from.scale !== t.amount__from.scale))
     // With the fee category not answered, the add waits like a new transaction lacking it.
     const lacking = missing.length > 0
+    const waiting = lacking || short
+    const shortWords = short
+      ? ` Your transfer's other side holds ${money(after.amount__from)}, less than the bank's fee of ${money(feeOf(line))}, which cannot come out of it: correct that side, or pick your row to take the bank's amounts.`
+      : ''
     push(
       make(ref, {
         refs: o.refs,
-        group: lacking ? 'waits' : (o.group ?? (isTransfer(t) ? 'pair' : 'adds')),
-        reason: lacking ? (o.reason ?? 'incomplete') : (o.reason ?? null),
+        group: waiting ? 'waits' : (o.group ?? (isTransfer(t) ? 'pair' : 'adds')),
+        reason: lacking
+          ? (o.reason ?? 'incomplete')
+          : short
+            ? (o.reason ?? 'amount_differs')
+            : (o.reason ?? null),
         missing,
-        locked: lacking,
+        locked: waiting,
         highlight,
-        why: o.why + lackingWords(missing),
-        default_text: lacking ? null : o.defaultText,
+        why: o.why + shortWords + lackingWords(missing),
+        default_text: waiting ? null : o.defaultText,
         candidates: o.candidates,
         preselected: o.preselected ?? null,
         choices: choicesOf(ref, keyOf(ref).account_id, {
