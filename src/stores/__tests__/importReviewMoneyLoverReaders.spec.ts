@@ -118,6 +118,61 @@ describe('the bank import reads MoneyLover lines', () => {
     expect((await stageAtm()).reason).not.toBe('lone_leg')
   })
 
+  /** Two equal cash incomes MoneyLover added on 7 Nov; two ATM lines of 100.00 that day staged. */
+  async function twinsAndTwoAtms() {
+    const twins = [await cashIncome(), await cashIncome()]
+    for (const t of twins) {
+      await record('moneylover-csv', t.id, 'imported', '2026-11-07T12:00:00.000Z')
+    }
+    const file = await h.drop(
+      csv(
+        cardPayment('Cash at Sparkasse', '2026-11-07 10:00:00', '-100.00', { Type: 'ATM' }),
+        cardPayment('Cash at Sparkasse', '2026-11-07 16:00:00', '-100.00', { Type: 'ATM' }),
+      ),
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const lines = h.store.review!.lines.map((l) => h.lineOf(l.ref))
+    return { twins: twins.map((t) => t.id), lines }
+  }
+  const cashLegs = async () =>
+    (await held.transactions!.list()).filter(
+      (t) =>
+        t.deleted_at_utc === null &&
+        (t.account_id__from === h.ids.cash || t.account_id__to === h.ids.cash),
+    )
+
+  it('MLOVER-07.5 two equal cash incomes MoneyLover added on one day meet two ATM lines one each, and Import all as is writes no second cash row', async () => {
+    const { twins, lines } = await twinsAndTwoAtms()
+    expect(lines.map((l) => [l.group, l.reason, l.preselected?.kind])).toEqual([
+      ['waits', 'lone_leg', 'link_transfer'],
+      ['waits', 'lone_leg', 'link_transfer'],
+    ])
+    const picked = lines.map((l) => (l.preselected as { transaction_id: string }).transaction_id)
+    expect([...picked].sort()).toEqual([...twins].sort())
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await cashLegs()).toHaveLength(2)
+  })
+
+  it('MLOVER-07.5 the two ATM lines decided as proposed turn the two MoneyLover cash incomes into the two transfers', async () => {
+    const { twins, lines } = await twinsAndTwoAtms()
+    for (const l of lines) {
+      h.tick()
+      await h.store.decide(l.ref, l.preselected!)
+    }
+    h.tick()
+    await h.store.setTicked(
+      lines.map((l) => l.ref),
+      true,
+    )
+    await h.store.importSelected()
+    const cash = await cashLegs()
+    expect(cash.map((t) => t.id).sort()).toEqual([...twins].sort())
+    for (const t of cash) {
+      expect([t.account_id__from, t.account_id__to]).toEqual([h.ids.revolut, h.ids.cash])
+    }
+  })
+
   it('MLOVER-03.6 a MoneyLover row a statement line holds now is taken from the statement line alone', async () => {
     const income = await cashIncome()
     await record('moneylover-csv', income.id, 'imported', '2026-11-07T12:00:00.000Z')

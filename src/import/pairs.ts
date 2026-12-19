@@ -16,6 +16,7 @@ import {
   pocketMoveNamed,
   recordedFieldsOf,
 } from './bridges'
+import { MONEYLOVER_SOURCE } from './moneylover/types'
 import type { LineKind } from './types'
 import type { Tolerances } from './tolerances'
 
@@ -335,11 +336,43 @@ function pocketMoveEvidence(
 }
 
 /**
+ * The one leg of a tie that a line takes when the tied legs are MoneyLover twins (T10 M1): rows a
+ * MoneyLover Add made on one account, each the same expense or income of exactly the same amount,
+ * their lines at the same moment (every MoneyLover line sits at 12:00 UTC of its date). Such legs
+ * cannot be told apart, so the smallest transaction id is taken (`importTransactionId`: the same on
+ * every device); the next line, the leg taken out (`takenLegs`), gets the next one, so each leg
+ * pairs with one bank line instead of none and the cash rule doubling them. Any other tie: null.
+ */
+function twinOfTie(tied: readonly LoneLeg[]): LoneLeg | null {
+  const [first, ...rest] = tied
+  if (!first) return null
+  const sideOf = (t: Transaction) =>
+    t.account_id__to === null
+      ? { account: t.account_id__from, amount: t.amount__from, side: 'from' }
+      : { account: t.account_id__to, amount: t.amount__to, side: 'to' }
+  const a = sideOf(first.transaction)
+  const twins = tied.every((leg) => {
+    const b = sideOf(leg.transaction)
+    return (
+      leg.line.source === MONEYLOVER_SOURCE &&
+      b.side === a.side &&
+      b.account === a.account &&
+      b.amount.currency === a.amount.currency &&
+      b.amount.value === a.amount.value &&
+      b.amount.scale === a.amount.scale &&
+      leg.line.line_at_utc.getTime() === first.line.line_at_utc.getTime()
+    )
+  })
+  if (!twins || rest.length === 0) return null
+  return [...tied].sort((x, y) => compareText(x.transaction.id, y.transaction.id))[0]!
+}
+
+/**
  * The one-leg row of another of Pavel's accounts that a line is the other side of: a live expense
  * from, or income into, that account, made by a statement line, with the opposite amount. Within one
  * bank only the same second counts; between banks, within `transferDays` of civil days and, for two
  * currencies, `nearPercent` at the day's rate (`null` rates: two currencies never match). The
- * nearest in time wins; two equally near mean none.
+ * nearest in time wins; two equally near mean none, unless they are MoneyLover twins (`twinOfTie`).
  */
 export function loneLegFor(
   line: PairLine,
@@ -383,6 +416,9 @@ export function loneLegFor(
   }
   found.sort((a, b) => a.gap - b.gap)
   const first = found[0]
-  if (!first || (found[1] && found[1].gap === first.gap)) return null
+  if (!first) return null
+  if (found[1] && found[1].gap === first.gap) {
+    return twinOfTie(found.filter((f) => f.gap === first.gap).map((f) => f.leg))
+  }
   return first.leg
 }
