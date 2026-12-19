@@ -86,20 +86,28 @@ export function recordedOn(
  * it name (`ruled`): stored rules that disagree with where its lines are answer nothing. Ignoring
  * the lines adds nothing, so it never disagrees with where they are recorded. Null when they agree,
  * or say nothing: a part with no answer stays open, one a file leaves open is asked as before.
+ * The user's answer in every file that is Ignore or one of the accounts its lines are recorded
+ * under settles where they are: a statement recorded under two accounts already is answered by him, never asked
+ * for ever (the rules answering it still count: his answer replaces the one of its statement).
  */
 export function disagreeing(
-  members: readonly Pick<PartView, 'answer'>[],
+  members: readonly Pick<PartView, 'answer' | 'answer_source'>[],
   recorded: readonly ShortId[],
   placed: readonly ShortId[],
   ruled: readonly ShortId[],
 ): PartAnswer[] | null {
+  const hand = members.find((m) => m.answer_source === 'asked')?.answer ?? null
+  const settled =
+    hand !== null &&
+    members.every((m) => m.answer !== null && sameAnswer(m.answer, hand)) &&
+    ('ignore' in hand || ('account_id' in hand && recorded.includes(hand.account_id)))
   const found: PartAnswer[] = []
   const add = (answer: PartAnswer) => {
     if (!found.some((f) => sameAnswer(f, answer))) found.push(answer)
   }
   for (const m of members) if (m.answer !== null) add(m.answer)
   const answers = found.length
-  for (const id of [...recorded, ...placed]) add({ account_id: id })
+  for (const id of [...(settled ? [] : recorded), ...placed]) add({ account_id: id })
   if (recorded.length + placed.length > 0) for (const id of ruled) add({ account_id: id })
   const accounts = found.filter((a) => 'account_id' in a).length
   return answers > 1 || accounts > 1 ? found : null

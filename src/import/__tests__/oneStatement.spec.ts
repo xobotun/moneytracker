@@ -127,26 +127,40 @@ describe('STMT-03.32 STMT-03.34 when the answers of one statement disagree', () 
   const main: PartAnswer = { account_id: REVOLUT }
   const joint: PartAnswer = { account_id: JOINT }
   const ignore: PartAnswer = { ignore: true }
+  /** A file's part answered by a rule, or by the user, or open. */
+  const ruled = (answer: PartAnswer) => ({ answer, answer_source: 'rule' as const })
+  const byHand = (answer: PartAnswer) => ({ answer, answer_source: 'asked' as const })
+  const open = { answer: null, answer_source: null }
 
   it('STMT-03.32 its files with two answers disagree; one answer, or one and an open file, do not', () => {
-    expect(disagreeing([{ answer: main }, { answer: joint }], [], [], [])).toEqual([main, joint])
-    expect(disagreeing([{ answer: main }, { answer: ignore }], [], [], [])).toEqual([main, ignore])
-    expect(disagreeing([{ answer: main }, { answer: main }], [], [], [])).toBeNull()
-    expect(disagreeing([{ answer: main }, { answer: null }], [], [], [])).toBeNull()
-    expect(disagreeing([{ answer: null }], [], [], [])).toBeNull()
+    expect(disagreeing([ruled(main), ruled(joint)], [], [], [])).toEqual([main, joint])
+    expect(disagreeing([ruled(main), ruled(ignore)], [], [], [])).toEqual([main, ignore])
+    expect(disagreeing([ruled(main), ruled(main)], [], [], [])).toBeNull()
+    expect(disagreeing([ruled(main), open], [], [], [])).toBeNull()
+    expect(disagreeing([open], [], [], [])).toBeNull()
   })
 
   it('STMT-03.33 its lines recorded under another account disagree with an account, never with Ignore', () => {
-    expect(disagreeing([{ answer: main }], [JOINT], [], [])).toEqual([main, joint])
-    expect(disagreeing([{ answer: joint }], [JOINT], [], [])).toBeNull()
-    expect(disagreeing([{ answer: ignore }], [JOINT], [], [])).toBeNull()
-    expect(disagreeing([{ answer: null }], [JOINT], [], [])).toBeNull()
+    expect(disagreeing([ruled(main)], [JOINT], [], [])).toEqual([main, joint])
+    expect(disagreeing([ruled(joint)], [JOINT], [], [])).toBeNull()
+    expect(disagreeing([ruled(ignore)], [JOINT], [], [])).toBeNull()
+    expect(disagreeing([open], [JOINT], [], [])).toBeNull()
   })
 
   it('STMT-03.34 the rules answering it disagree only once the statement is placed on another account', () => {
-    expect(disagreeing([{ answer: main }], [], [], [JOINT])).toBeNull()
-    expect(disagreeing([{ answer: main }], [], [REVOLUT], [JOINT])).toEqual([main, joint])
-    expect(disagreeing([{ answer: main }], [], [REVOLUT], [REVOLUT])).toBeNull()
+    expect(disagreeing([ruled(main)], [], [], [JOINT])).toBeNull()
+    expect(disagreeing([ruled(main)], [], [REVOLUT], [JOINT])).toEqual([main, joint])
+    expect(disagreeing([ruled(main)], [], [REVOLUT], [REVOLUT])).toBeNull()
+  })
+
+  it("STMT-03.32 STMT-03.33 the user's answer in every file settles it, once it is Ignore or one of the accounts its lines are recorded under", () => {
+    // Its lines are recorded under both accounts already: a derived answer asks, his answer settles.
+    expect(disagreeing([ruled(main), ruled(main)], [JOINT, REVOLUT], [], [])).toEqual([main, joint])
+    expect(disagreeing([byHand(main), byHand(main)], [JOINT, REVOLUT], [], [])).toBeNull()
+    expect(disagreeing([byHand(ignore), byHand(ignore)], [JOINT, REVOLUT], [], [])).toBeNull()
+    // Not where its lines are, or not in every file: asked.
+    expect(disagreeing([byHand(main)], [JOINT], [], [])).toEqual([main, joint])
+    expect(disagreeing([byHand(main), ruled(joint)], [], [], [])).toEqual([main, joint])
   })
 })
 

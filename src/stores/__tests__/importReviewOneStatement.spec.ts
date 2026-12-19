@@ -355,6 +355,7 @@ describe('a CSV and its PDF are one statement on one account', () => {
     expect(answerOf('holiday.pdf', SAVINGS)).toEqual({ account_id: h.ids.holiday })
   })
 
+  // A guard: it holds on main too, and must keep holding.
   it('STMT-03.15 STMT-03.34 two Current rules kept with no statement, one per holder, are asked for a CSV and its PDF, and both stay', async () => {
     await currentRule({}, { account_id: h.ids.revolut })
     await currentRule({}, { account_id: h.ids.joint })
@@ -462,6 +463,7 @@ describe('rules that disagree for one statement', () => {
     expect(await currentRules()).toEqual(['Anna → Main', 'none → Main'])
   })
 
+  // A guard: it holds on main too, and must keep holding.
   it("STMT-03.34 answering the holder's rule's account keeps the rule kept with no statement", async () => {
     await mainHoldsOpening()
     await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
@@ -474,6 +476,7 @@ describe('rules that disagree for one statement', () => {
     expect(await currentRules()).toEqual(['Anna → Joint', 'none → Main'])
   })
 
+  // A guard: it holds on main too, and must keep holding.
   it("STMT-03.16 STMT-03.34 with nothing placing the CSV on Main, its holder's rule answers both files", async () => {
     await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
     await currentRule({}, { account_id: h.ids.revolut })
@@ -482,5 +485,171 @@ describe('rules that disagree for one statement', () => {
     expect(h.store.phase).toBe('review')
     expect(answerOf('anna.csv', CSV_CURRENT)).toEqual({ account_id: h.ids.joint })
     expect(answerOf('anna.pdf', PDF_CURRENT)).toEqual({ account_id: h.ids.joint })
+  })
+})
+
+/** Anna's CSV with Lidl and 200.00 then 150.00 moved into "Rainy day" on 6 and 8 Jan (Current and Deposit lines). */
+function pocketCsv(): string {
+  const move = (product: string, day: string, amount: string, balance: string) =>
+    cardPayment('To EUR Rainy day', `${day} 09:00:00`, amount, {
+      Type: 'Transfer',
+      Product: product,
+      'Completed Date': `${day} 09:00:00`,
+      Balance: balance,
+    })
+  return csv(
+    cardPayment('Lidl', '2026-01-04 18:41:07', '-12.34', {
+      'Completed Date': '2026-01-05 11:20:45',
+      Balance: '456.78',
+    }),
+    move('Current', '2026-01-06', '-200.00', '256.78'),
+    move('Deposit', '2026-01-06', '200.00', '200.00'),
+    move('Current', '2026-01-08', '-150.00', '106.78'),
+    move('Deposit', '2026-01-08', '150.00', '350.00'),
+  )
+}
+
+/** Its account PDF: the same lines, the pocket's in the Deposit section on page 2. */
+async function dropPocketPdf(name: string) {
+  const on2 = (text: string, x: number, y: number, size: number): TextRun => ({
+    ...at(text, x, y, size),
+    page: 2,
+  })
+  pagesOf.set(name, [
+    [
+      ...page(1, [
+        row('Jan 5, 2026', 'Lidl', {
+          out: '€12.34',
+          balance: '€456.78',
+          sub: ['Card: ******1234'],
+        }),
+        row('Jan 6, 2026', 'To EUR Rainy day', { out: '€200.00', balance: '€256.78' }),
+        row('Jan 8, 2026', 'To EUR Rainy day', { out: '€150.00', balance: '€106.78' }),
+      ]),
+      at('Revolut Bank UAB', 365, 760, 8),
+      at(ANNA.name, 40, 752, 12),
+      at('IBAN', 353, 742, 8),
+      at(ANNA.iban, 376, 742, 8),
+      at('Account transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
+    ].sort(compareRuns),
+    [
+      ...page(2, [
+        row('Jan 6, 2026', 'To EUR Rainy day', { in: '€200.00', balance: '€200.00' }),
+        row('Jan 8, 2026', 'To EUR Rainy day', { in: '€150.00', balance: '€350.00' }),
+      ]),
+      on2('Revolut Bank UAB', 365, 760, 8),
+      on2('Deposit transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
+    ].sort(compareRuns),
+  ])
+  await h.store.addFiles([
+    new File([new TextEncoder().encode(`%PDF-1.7\n${name}`)], name, { type: 'application/pdf' }),
+  ])
+  return h.store.files.find((f) => f.name === name)!
+}
+
+const CSV_RAINY = 'revolut-csv|Deposit|EUR|Rainy day'
+const PDF_RAINY = 'revolut-pdf|Deposit|EUR|Rainy day'
+const RAINY_FAMILY = 'revolut|Deposit|EUR|Rainy day'
+
+/** The live rows moving money into `account`. */
+const into = async (account: ShortId) =>
+  (await held.transactions!.list()).filter(
+    (t) => t.deleted_at_utc === null && t.account_id__to === account,
+  ).length
+
+describe("a statement's pockets", () => {
+  it("STMT-03.32 a CSV's pocket answered by hand and its PDF's pocket that its holder's rule answers otherwise are asked for both", async () => {
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: RAINY_FAMILY, identity: whose(ANNA) },
+      outcome: { account_id: h.ids.holiday },
+    })
+    const lone = await h.drop(pocketCsv(), 'anna.csv')
+    await h.store.answerParts([
+      { parts: [{ fileId: lone.id, part: CSV_CURRENT }], answer: { account_id: h.ids.revolut } },
+      { parts: [{ fileId: lone.id, part: CSV_RAINY }], answer: { account_id: h.ids.rainy } },
+    ])
+    await dropPocketPdf('anna.pdf')
+    expect(partOf('anna.pdf', PDF_RAINY)).toMatchObject({
+      answer: null,
+      conflict: [{ account_id: h.ids.rainy }, { account_id: h.ids.holiday }],
+    })
+    expect(answerOf('anna.csv', CSV_RAINY)).toBeNull()
+    const rowOf = (key: string) =>
+      foldPartRows(h.store.files)
+        .flatMap((s) => s.rows)
+        .find((r) => r.members.some((m) => m.part.key === key))!
+    const partsOf = (key: string) =>
+      rowOf(key).members.map((m) => ({ fileId: m.file_id, part: m.part.key }))
+    expect(partsOf(PDF_RAINY)).toHaveLength(2)
+    await h.store.answerParts([
+      { parts: partsOf(PDF_CURRENT), answer: { account_id: h.ids.revolut } },
+      { parts: partsOf(PDF_RAINY), answer: { account_id: h.ids.rainy } },
+    ])
+    await importAll()
+    expect([await into(h.ids.rainy), await into(h.ids.holiday)]).toEqual([2, 0])
+  })
+
+  it("STMT-03.33 a CSV alone's pocket filed by the rule kept with its Current account, then its PDF alone whose holder's rule names another pocket, is asked", async () => {
+    await mainHoldsOpening()
+    await currentRule({}, { account_id: h.ids.revolut })
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: RAINY_FAMILY, via: h.ids.revolut },
+      outcome: { account_id: h.ids.rainy },
+    })
+    await h.drop(pocketCsv(), 'anna.csv')
+    expect(answerOf('anna.csv', CSV_RAINY)).toEqual({ account_id: h.ids.rainy })
+    await importAll()
+    expect(await into(h.ids.rainy)).toBe(2)
+
+    await h.store.saveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'part', part: RAINY_FAMILY, identity: whose(ANNA) },
+      outcome: { account_id: h.ids.holiday },
+    })
+    const pdf = await dropPocketPdf('anna.pdf')
+    expect(partOf('anna.pdf', PDF_RAINY)).toMatchObject({
+      answer: null,
+      recorded_on: [h.ids.rainy],
+      conflict: [{ account_id: h.ids.rainy }, { account_id: h.ids.holiday }],
+    })
+    await expect(
+      h.store.answerPart(pdf.id, PDF_RAINY, { account_id: h.ids.holiday }),
+    ).rejects.toThrow('would add them twice')
+    await h.store.answerPart(pdf.id, PDF_RAINY, { account_id: h.ids.rainy })
+    await importAll()
+    expect([await into(h.ids.rainy), await into(h.ids.holiday)]).toEqual([2, 0])
+  })
+})
+
+describe('a statement recorded under two accounts already', () => {
+  it('STMT-03.32 STMT-03.33 is asked, naming both, and the account the user picks of them settles it with nothing new', async () => {
+    const lone = await h.drop(ANNA_CSV, 'anna.csv')
+    await h.store.answerPart(lone.id, CSV_CURRENT, { account_id: h.ids.revolut })
+    await importAll()
+    // Its rows on Main deleted, its PDF goes to Joint; then the rows on Main come back.
+    const onMain = (await held.transactions!.list()).filter((t) => t.deleted_at_utc === null)
+    for (const t of onMain) await held.transactions!.softDelete(t.id)
+    const pdf = await dropPdf('anna.pdf', ANNA, ANNA_PDF)
+    await h.store.answerPart(pdf.id, PDF_CURRENT, { account_id: h.ids.joint })
+    await importAll()
+    for (const t of onMain) await held.transactions!.restore(t.id)
+    expect(await rows()).toEqual({ main: 3, joint: 3 })
+
+    // The same lines again, in files of other bytes.
+    await h.drop(`${ANNA_CSV}\n`, 'again.csv')
+    await dropPdf('again.pdf', ANNA, ANNA_PDF)
+    expect(h.store.phase).toBe('accounts')
+    expect(partOf('again.pdf', PDF_CURRENT).recorded_on).toHaveLength(2)
+    expect(partOf('again.pdf', PDF_CURRENT).answer).toBeNull()
+    await answerCurrentRow('again.pdf', h.ids.revolut)
+    expect(h.store.phase).toBe('review')
+    expect(h.store.review!.lines.every((l) => l.group === 'seen')).toBe(true)
+    await importAll()
+    expect(await rows()).toEqual({ main: 3, joint: 3 })
   })
 })
