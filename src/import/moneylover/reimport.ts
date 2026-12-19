@@ -180,18 +180,41 @@ function keyParts(key: string): { date: string; amount: string; currency: string
   return { date, amount, currency }
 }
 
-/** What R8 compares, as written: the note, the category and the event (not the account, I4). */
+/** What R8 compares, as written: the note, the category and the event (the account apart, I4). */
 const editedContent = (raw: Record<string, unknown>) =>
   JSON.stringify([field(raw, 'Note'), field(raw, 'Category'), field(raw, 'Event')])
 
+/** A rename of `renamesOf`: on app account `account`, MoneyLover account `from` is now `to`. */
+const renameKey = (account: string, from: string, to: string) => JSON.stringify([account, from, to])
+
+/**
+ * I6: the MoneyLover accounts renamed since their lines were recorded, as `renameKey`s. The
+ * evidence is a cross-name pair in the export: a staged row of MoneyLover account `to` that
+ * `keyMoneyLover` paired with a recorded line of account `from`, on the same app account (a renamed
+ * account's rows pair with its old lines by order). Without it, two MoneyLover accounts on one app
+ * account stay apart: an export of one judges none of the other's lines and pairs none of them.
+ */
+export function renamesOf(lines: readonly StagedLine[], keys: MlKeys): Set<string> {
+  const out = new Set<string>()
+  for (const l of lines) {
+    const k = keys.keyed.get(l.ref)
+    if (k?.recorded == null) continue
+    const from = field(k.recorded.raw, 'Account')
+    if (from !== l.line.product) out.add(renameKey(k.account_id, from, l.line.product))
+  }
+  return out
+}
+
 /**
  * Whether a new line and a missing line may be one row edited in MoneyLover (R8): the same app
- * account, the same note, category and event (as written), the same currency, and the same date
- * or the same amount. The MoneyLover account is not compared, so a row of an account renamed
- * since is paired too; it only ranks the candidates (`sameAccount`).
+ * account, the same MoneyLover account or one renamed into it (`renames`, I6), the same note,
+ * category and event (as written), the same currency, and the same date or the same amount.
  */
-function editedFrom(fresh: MlFresh, missing: ImportLine): boolean {
+function editedFrom(fresh: MlFresh, missing: ImportLine, renames: ReadonlySet<string>): boolean {
   if (fresh.account !== missing.account_id) return false // R8a: another app account
+  const named = field(fresh.line.raw, 'Account')
+  const was = field(missing.raw, 'Account')
+  if (named !== was && !renames.has(renameKey(fresh.account, was, named))) return false
   if (editedContent(fresh.line.raw) !== editedContent(missing.raw)) return false
   const now = keyParts(mlLineKey(fresh.line))
   const then = keyParts(missing.line_key)
@@ -204,17 +227,18 @@ const sameAccount = (fresh: MlFresh, missing: ImportLine) =>
 
 /**
  * Every missing line each new line may be the edit of (R8), by the new line's ref, those of its
- * own MoneyLover account first, then by id; a new line with none is left out. A new line that
- * `editedPairs` does not pair while it has one waits, with no default (R8).
+ * own MoneyLover account first, then by id; a new line with none is left out. `renames`: from
+ * `renamesOf`. A new line that `editedPairs` does not pair while it has one waits, with no default.
  */
 export function editedCandidates(
   fresh: readonly MlFresh[],
   missing: readonly ImportLine[],
+  renames: ReadonlySet<string>,
 ): Map<string, ImportLine[]> {
   const out = new Map<string, ImportLine[]>()
   const lines = [...missing].sort((a, b) => compareText(a.id, b.id))
   for (const f of fresh) {
-    const fits = lines.filter((m) => editedFrom(f, m))
+    const fits = lines.filter((m) => editedFrom(f, m, renames))
     fits.sort((a, b) => Number(sameAccount(f, b)) - Number(sameAccount(f, a)))
     if (fits.length > 0) out.set(f.ref, fits)
   }
@@ -228,18 +252,20 @@ function best<T>(fits: readonly T[], same: (x: T) => boolean): T[] {
 }
 
 /**
- * R8: before matching, a new line and a missing line of the same app account and the same note,
- * category and event, with the same date or the same amount. The MoneyLover account only ranks:
- * among a line's candidates, those of its own MoneyLover account come first. A pair is made only
- * when each side has the other as its one best candidate; several such pairs on one line give none
- * (they wait, `editedCandidates`). A missing line recorded `skipped` pairs too (R8b). It runs in an
- * older export too, where its pairs wait (`olderExports`).
+ * R8: before matching, a new line and a missing line of the same app account and MoneyLover
+ * account (or one renamed into it, `renames` from `renamesOf`, I6), with the same note, category
+ * and event and the same date or the same amount. Among a line's candidates, those of its own
+ * MoneyLover account come first. A pair is made only when each side has the other as its one best
+ * candidate; several such pairs on one line give none (they wait, `editedCandidates`). A missing
+ * line recorded `skipped` pairs too (R8b). It runs in an older export too, where its pairs wait
+ * (`olderExports`).
  */
 export function editedPairs(
   fresh: readonly MlFresh[],
   missing: readonly ImportLine[],
+  renames: ReadonlySet<string>,
 ): Map<string, ImportLine> {
-  const candidates = editedCandidates(fresh, missing)
+  const candidates = editedCandidates(fresh, missing, renames)
   const byRef = new Map(fresh.map((f) => [f.ref, f]))
   const fitting = new Map<string, MlFresh[]>() // missing line → the new lines it fits
   for (const [ref, lines] of candidates) {
@@ -340,6 +366,12 @@ function exportsOf(
       if (k === undefined) continue
       accounts.add(k.account_id)
       keyedNames.add(l.line.product)
+      // I6: a row paired with a line of another MoneyLover account holds that account, renamed.
+      const from = k.recorded === null ? null : field(k.recorded.raw, 'Account')
+      if (from !== null && from !== l.line.product) {
+        names.add(from)
+        keyedNames.add(from)
+      }
     }
     const left = new Set<string>(file.left_lines ?? [])
     for (const id of left) {
@@ -399,8 +431,9 @@ function newestOf(exports: readonly Export[], holds: (e: Export) => boolean): Ex
 /**
  * Which recorded lines count as missing (R16, R17), and from which export: its id, or null. The
  * export that judges a line is the newest one in review holding its MoneyLover account
- * (`raw.Account`, keyed, folded or left); when none does (the account was renamed since, I4), the
- * newest one holding its app account. A line counts as missing when it lies within that export's
+ * (`raw.Account`): keyed, folded, left, or renamed (a row of the export paired with a line of that
+ * account, `renamesOf`, I6); a line of an account no export holds is never missing, though another
+ * account on its app account is in the export. A line counts as missing when it lies within that export's
  * dates (in an older export up to the newest recorded day, so that R8 pairs a row moved off the
  * newest day, I2). Never missing: a line of a MoneyLover account the export holds folded (asked or
  * ignored), a line that export's lines left staging as at an earlier Import (it holds it), a
@@ -418,9 +451,7 @@ export function missingWindow(
   return (line) => {
     if (!isLive(line) || line.state === 'replaced') return null
     const name = field(line.raw, 'Account')
-    const e =
-      newestOf(exports, (x) => x.names.has(name)) ??
-      newestOf(exports, (x) => x.accounts.has(line.account_id))
+    const e = newestOf(exports, (x) => x.names.has(name))
     if (e === undefined || !e.accounts.has(line.account_id)) return null
     if (e.folded.has(name) || e.left.has(line.id)) return null
     const day = dayOf(line)

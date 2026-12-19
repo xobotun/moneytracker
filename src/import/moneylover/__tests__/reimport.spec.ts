@@ -26,6 +26,7 @@ import {
   missingOutcome,
   missingWindow,
   olderExports,
+  renamesOf,
   seenOutcome,
   strayRows,
   type MlFresh,
@@ -38,6 +39,8 @@ import { eur, ML_FILE, mlFile, mlLine, mlRecorded, mlStaged } from './mlFixtures
 // histories meeting at the next import. Every value is made up.
 
 const same = (id: ShortId) => id
+const NO_RENAMES: ReadonlySet<string> = new Set()
+const dayOfLine = (l: ImportLine) => l.line_at_utc.toISOString().slice(0, 10)
 /**
  * The histories of the two-device model with R8 edits that end in R9 (see its comment): none. The
  * review's probe found three (seeds 25, 118 and 1425), each after an older export had added its new
@@ -279,16 +282,16 @@ describe('Task 13 decision table: rows edited in MoneyLover (R8)', () => {
   it("MLOVER-03.5 an Add row's amount changed (12.40 → 14.20) is paired with its old line", () => {
     const old = recordedOf(ml('2026-11-04', -1240, 'Lunch'))
     const { staged } = exportOf([ml('2026-11-04', -1420, 'Lunch')])
-    expect(editedPairs([fresh(staged[0]!)], [old])).toEqual(new Map([[staged[0]!.ref, old]]))
+    expect(editedPairs([fresh(staged[0]!)], [old], NO_RENAMES)).toEqual(new Map([[staged[0]!.ref, old]]))
   })
 
   it('MLOVER-03.5 two new lines that fit one missing line pair with none', () => {
     const old = recordedOf(ml('2026-11-04', -1240, 'Lunch'))
     const { staged } = exportOf([ml('2026-11-04', -1420, 'Lunch'), ml('2026-11-04', -1500, 'Lunch')])
     const lines = staged.map((s) => fresh(s))
-    expect(editedPairs(lines, [old]).size).toBe(0)
+    expect(editedPairs(lines, [old], NO_RENAMES).size).toBe(0)
     // Both wait: each lists the old line.
-    expect(editedCandidates(lines, [old])).toEqual(
+    expect(editedCandidates(lines, [old], NO_RENAMES)).toEqual(
       new Map([
         [staged[0]!.ref, [old]],
         [staged[1]!.ref, [old]],
@@ -300,11 +303,11 @@ describe('Task 13 decision table: rows edited in MoneyLover (R8)', () => {
     // Kept on Wallet (Cash) in MoneyLover, now on Card, which maps to Revolut EUR.
     const old = recordedOf(ml('2026-11-04', -2000, 'Shoes'))
     const { staged } = exportOf([ml('2026-11-04', -2000, 'Shoes', 'Meals', { product: 'Card' })])
-    expect(editedPairs([fresh(staged[0]!, REVOLUT)], [old]).size).toBe(0)
+    expect(editedPairs([fresh(staged[0]!, REVOLUT)], [old], NO_RENAMES).size).toBe(0)
     // Nor is a row of the same MoneyLover account recorded under another app account.
     const { staged: wallet } = exportOf([ml('2026-11-04', -2100, 'Shoes')])
-    expect(editedPairs([fresh(wallet[0]!, REVOLUT)], [old]).size).toBe(0)
-    expect(editedPairs([fresh(wallet[0]!, CASH)], [old]).size).toBe(1)
+    expect(editedPairs([fresh(wallet[0]!, REVOLUT)], [old], NO_RENAMES).size).toBe(0)
+    expect(editedPairs([fresh(wallet[0]!, CASH)], [old], NO_RENAMES).size).toBe(1)
   })
 })
 
@@ -531,7 +534,7 @@ describe('the calls made beside the table', () => {
   it('MLOVER-03.5 a row moved to another day keeps its amount and is paired too', () => {
     const old = recordedOf(ml('2026-11-04', -1240, 'Lunch'))
     const { staged } = exportOf([ml('2026-11-05', -1240, 'Lunch')])
-    expect(editedPairs([fresh(staged[0]!)], [old])).toEqual(new Map([[staged[0]!.ref, old]]))
+    expect(editedPairs([fresh(staged[0]!)], [old], NO_RENAMES)).toEqual(new Map([[staged[0]!.ref, old]]))
   })
 
   it('MLOVER-03.5 a row whose date and amount both changed, or whose note changed with them, is no edit', () => {
@@ -542,15 +545,15 @@ describe('the calls made beside the table', () => {
       ml('2026-11-04', -1420, 'Lunch', 'Home'),
       ml('2026-11-04', -1420, 'Lunch', 'Meals', { raw: { ...ml('2026-11-04', -1420, 'Lunch').raw, Event: 'Trip' } }),
     ])
-    expect(editedCandidates(staged.map((s) => fresh(s)), [old]).size).toBe(0)
+    expect(editedCandidates(staged.map((s) => fresh(s)), [old], NO_RENAMES).size).toBe(0)
   })
 
   it('MLOVER-03.5 one new line that fits two missing lines pairs with none', () => {
     const a = recordedOf(ml('2026-11-04', -1240, 'Lunch'))
     const b = recordedOf(ml('2026-11-06', -1420, 'Lunch'))
     const { staged } = exportOf([ml('2026-11-04', -1420, 'Lunch')])
-    expect(editedPairs([fresh(staged[0]!)], [a, b]).size).toBe(0)
-    expect(editedCandidates([fresh(staged[0]!)], [b, a]).get(staged[0]!.ref)).toEqual(
+    expect(editedPairs([fresh(staged[0]!)], [a, b], NO_RENAMES).size).toBe(0)
+    expect(editedCandidates([fresh(staged[0]!)], [b, a], NO_RENAMES).get(staged[0]!.ref)).toEqual(
       [a, b].sort((x, y) => (x.id < y.id ? -1 : 1)),
     )
   })
@@ -558,7 +561,7 @@ describe('the calls made beside the table', () => {
   it('MLOVER-03.8 a missing line recorded as ignored pairs with its edit, which stays ignored (R8b)', () => {
     const old = recordedOf(ml('2026-11-04', -900, 'Snack'), { state: 'skipped', transaction_id: null })
     const { staged } = exportOf([ml('2026-11-04', -950, 'Snack')])
-    expect(editedPairs([fresh(staged[0]!)], [old])).toEqual(new Map([[staged[0]!.ref, old]]))
+    expect(editedPairs([fresh(staged[0]!)], [old], NO_RENAMES)).toEqual(new Map([[staged[0]!.ref, old]]))
   })
 
   it('MLOVER-03.5 the pairs do not depend on the order of the lines', () => {
@@ -577,8 +580,8 @@ describe('the calls made beside the table', () => {
       )
       const lines = staged.map((s) => fresh(s))
       cases.add(JSON.stringify([missing.map((m) => [m.line_key, m.raw.Note]), lines.map((l) => [mlLineKey(l.line), l.line.text])]))
-      const pairs = editedPairs(lines, missing)
-      expect(editedPairs(rnd.shuffle(lines), rnd.shuffle(missing))).toEqual(pairs)
+      const pairs = editedPairs(lines, missing, NO_RENAMES)
+      expect(editedPairs(rnd.shuffle(lines), rnd.shuffle(missing), NO_RENAMES)).toEqual(pairs)
       // One to one, both ways.
       expect(new Set([...pairs.values()].map((m) => m.id)).size).toBe(pairs.size)
       paired += pairs.size
@@ -667,7 +670,7 @@ describe("Task 6 review's deferred items", () => {
     expect(earlier).toEqual(new Map([[busRef, old]]))
     const missing = missingLines(k, recorded, missingWindow([older.file], older.staged, recorded, k))
     expect(missing).toEqual([replacer, coffee]) // up to the newest recorded day (I2)
-    expect(editedPairs(news.filter((f) => !earlier.has(f.ref)), missing).size).toBe(0)
+    expect(editedPairs(news.filter((f) => !earlier.has(f.ref)), missing, NO_RENAMES).size).toBe(0)
     expect(missing.map((m) => missingOutcome(m, t, [], [], true))).toEqual([{ kind: 'stays' }, { kind: 'stays' }])
 
     // A newer export where Bus is back at −2.50 (edited back): R8 pairs it with its replacer.
@@ -678,7 +681,7 @@ describe("Task 6 review's deferred items", () => {
     expect(gone).toEqual([replacer])
     const backNews = back.staged.filter((s) => kb.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
     expect(earlierForms(backNews, recorded).size).toBe(1) // asked only of an older export
-    expect(editedPairs(backNews, gone)).toEqual(new Map([[back.staged[0]!.ref, replacer]]))
+    expect(editedPairs(backNews, gone, NO_RENAMES)).toEqual(new Map([[back.staged[0]!.ref, replacer]]))
   })
 
   it('MLOVER-03.5 a new row of a replaced line\'s content beside its replacer is new, not seen', () => {
@@ -771,7 +774,7 @@ describe('Task 13 re-import passes, as a whole (test-writer)', () => {
     })
     const missing = missingLines(keys, recorded, missingWindow([file], staged, recorded, keysOf(staged, recorded)))
     const news = staged.filter((s) => keys.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
-    return { keys, older, seen, missing, pairs: editedPairs(news, missing) }
+    return { keys, older, seen, missing, pairs: editedPairs(news, missing, NO_RENAMES) }
   }
 
   /** A line of `line` that made its row, the row as the line wrote it. */
@@ -825,7 +828,7 @@ describe('Task 13 re-import passes, as a whole (test-writer)', () => {
     const bank = mlRecorded({ source: 'revolut-csv', state: 'joined', transaction_id: t.id, account: CASH })
     const { staged } = exportOf([ml('2026-11-04', -1420, 'Lunch')])
     // The pair is found (the new line takes the row), but the old line's row is the bank's: no update, no delete.
-    expect(editedPairs([fresh(staged[0]!)], [line]).get(staged[0]!.ref)).toBe(line)
+    expect(editedPairs([fresh(staged[0]!)], [line], NO_RENAMES).get(staged[0]!.ref)).toBe(line)
     expect(missingOutcome(line, t, [bank], [], false)).toEqual({ kind: 'stays' })
   })
 
@@ -887,7 +890,7 @@ describe('fix round 1: the inputs, an older export, a renamed account, a split m
     const news = staged.filter((s) => keys.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
     expect(news.map((f) => f.line.text)).toEqual(['Movie'])
     // R8 pairs it, so it is no new row; in an older export the pair waits, and nothing is asked.
-    expect(editedPairs(news, missing)).toEqual(new Map([[news[0]!.ref, movie]]))
+    expect(editedPairs(news, missing, NO_RENAMES)).toEqual(new Map([[news[0]!.ref, movie]]))
     expect(missingOutcome(movie, movieRow, [], [], true)).toEqual({ kind: 'stays' })
   })
 
@@ -925,31 +928,81 @@ describe('fix round 1: the inputs, an older export, a renamed account, a split m
     expect(missing).toEqual([lunch, market])
     const news = staged.filter((s) => keys.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
     const lunchRef = staged[1]!.ref
-    expect(editedPairs(news, missing)).toEqual(new Map([[lunchRef, lunch]]))
+    // Bus, seen before under Wallet's name, is the evidence of the rename (I6).
+    const renames = renamesOf(staged, keys)
+    expect(renames.size).toBe(1)
+    expect(editedPairs(news, missing, renames)).toEqual(new Map([[lunchRef, lunch]]))
+    expect(editedPairs(news, missing, NO_RENAMES).size).toBe(0)
     expect(missingOutcome(market, marketRow, [], [], false)).toEqual({ kind: 'ask' })
   })
 
-  it('MLOVER-03.5 the MoneyLover account only ranks the candidates of one app account (I4)', () => {
+  it('MLOVER-03.5 another MoneyLover account of the app account is a candidate only once renamed into it, and ranks after its own (I4, I6)', () => {
     // Wallet and Pocket both go on Cash; each had a Lunch −12.40 on 4 Nov, Wallet's now −14.20.
     const wallet = recordedOf(ml('2026-11-04', -1240, 'Lunch'))
     const pocket = recordedOf(ml('2026-11-04', -1240, 'Lunch', 'Meals', { product: 'Pocket' }), { occurrence: 2 })
     const { staged } = exportOf([ml('2026-11-04', -1420, 'Lunch')])
     const one = [fresh(staged[0]!)]
-    expect(editedCandidates(one, [pocket, wallet]).get(staged[0]!.ref)).toEqual([wallet, pocket])
-    // Its own account's line comes first whichever id is the smaller.
+    const ref = staged[0]!.ref
+    expect(editedCandidates(one, [pocket, wallet], NO_RENAMES).get(ref)).toEqual([wallet])
+    expect(editedPairs(one, [pocket], NO_RENAMES).size).toBe(0)
+    // Pocket renamed into Wallet: its line is a candidate too, after Wallet's own, whichever id is smaller.
+    const renamed = new Set([JSON.stringify([CASH, 'Pocket', 'Wallet'])])
+    expect(editedCandidates(one, [pocket, wallet], renamed).get(ref)).toEqual([wallet, pocket])
     const walletSecond = { ...wallet, occurrence: 2, id: pocket.id }
     const pocketFirst = { ...pocket, occurrence: 1, id: wallet.id }
-    expect(editedCandidates(one, [pocketFirst, walletSecond]).get(staged[0]!.ref)).toEqual([walletSecond, pocketFirst])
-    expect(editedPairs(one, [pocket, wallet])).toEqual(new Map([[staged[0]!.ref, wallet]]))
-    // With neither of its own account, the two tie: no pair, both wait.
-    const { staged: other } = exportOf([ml('2026-11-04', -1420, 'Lunch', 'Meals', { product: 'Purse' })])
-    expect(editedPairs([fresh(other[0]!)], [pocket, wallet]).size).toBe(0)
+    expect(editedCandidates(one, [pocketFirst, walletSecond], renamed).get(ref)).toEqual([walletSecond, pocketFirst])
+    expect(editedPairs(one, [pocket, wallet], renamed)).toEqual(new Map([[ref, wallet]]))
+    expect(editedPairs(one, [pocket], renamed)).toEqual(new Map([[ref, pocket]]))
+    // A rename on another app account, or the other way round, is no evidence.
+    expect(editedPairs(one, [pocket], new Set([JSON.stringify([REVOLUT, 'Pocket', 'Wallet'])])).size).toBe(0)
+    expect(editedPairs(one, [pocket], new Set([JSON.stringify([CASH, 'Wallet', 'Pocket'])])).size).toBe(0)
     // Two new lines for one old one: its own account's line takes it.
     const { staged: two } = exportOf([
       ml('2026-11-04', -1420, 'Lunch', 'Meals', { product: 'Pocket' }),
       ml('2026-11-04', -1500, 'Lunch'),
     ])
-    expect(editedPairs(two.map((s) => fresh(s)), [wallet])).toEqual(new Map([[two[1]!.ref, wallet]]))
+    const both = new Set([...renamed, JSON.stringify([CASH, 'Wallet', 'Pocket'])])
+    expect(editedPairs(two.map((s) => fresh(s)), [wallet], both)).toEqual(new Map([[two[1]!.ref, wallet]]))
+  })
+
+  it('MLOVER-03.4 MLOVER-03.5 an export of Wallet alone asks nothing of Pocket on the same app account and pairs nothing with it (I6)', () => {
+    // Wallet and Pocket both go on Cash. Pocket's three rows were added before; this export holds Wallet only.
+    const pocketRows = [
+      row(-700, 'Gift', GROCERIES, {}, '2026-11-03'),
+      row(-150, 'Snack', GROCERIES, {}, '2026-11-05'),
+      row(-900, 'Toys', GROCERIES, {}, '2026-11-08'),
+    ]
+    const pocket = [
+      recordedOf(ml('2026-11-03', -700, 'Gift', 'Meals', { product: 'Pocket' }), { transaction_id: pocketRows[0]!.id }),
+      recordedOf(ml('2026-11-05', -150, 'Snack', 'Meals', { product: 'Pocket' }), { transaction_id: pocketRows[1]!.id }),
+      recordedOf(ml('2026-11-08', -900, 'Toys', 'Meals', { product: 'Pocket' }), { transaction_id: pocketRows[2]!.id }),
+    ]
+    const bus = recordedOf(ml('2026-11-01', -300, 'Bus'))
+    const tram = recordedOf(ml('2026-11-10', -400, 'Tram'))
+    const recorded = [bus, tram, ...pocket]
+    const { file, staged } = exportOf([
+      ml('2026-11-01', -300, 'Bus'),
+      ml('2026-11-07', -150, 'Snack'), // new on Wallet: like Pocket's Snack of 5 Nov
+      ml('2026-11-10', -400, 'Tram'),
+    ])
+    const keys = keysOf(staged, recorded)
+    const renames = renamesOf(staged, keys)
+    expect(renames.size).toBe(0)
+    const judge = missingWindow([file], staged, recorded, keys)
+    expect(pocket.map(judge)).toEqual([null, null, null])
+    const missing = missingLines(keys, recorded, judge)
+    expect(missing).toEqual([])
+    const news = staged.filter((s) => keys.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
+    expect(news.map((f) => f.line.text)).toEqual(['Snack'])
+    expect(editedCandidates(news, pocket, renames).size).toBe(0)
+    // With Pocket's own export staged too, that export judges its lines: still nothing missing.
+    const hers = mlFile({ id: OLD_FILE })
+    const herRows = pocket.map((l, i) =>
+      mlStaged(hers.id, { ...ml(dayOfLine(l), [-700, -150, -900][i]!, String(l.raw.Note), 'Meals', { product: 'Pocket' }), position: i + 1 }),
+    )
+    const all = [...staged, ...herRows]
+    const allKeys = keysOf(all, recorded)
+    expect(missingLines(allKeys, recorded, missingWindow([file, hers], all, recorded, allKeys))).toEqual([])
   })
 
   it("MLOVER-03.4 a line of another export's MoneyLover account is judged by that export, not by the newest on its app account", () => {
@@ -1198,8 +1251,8 @@ describe('two devices with different histories', () => {
     if (older && final) problems.push('the newest export reads as older')
     const missing = missingLines(keys, recorded, missingWindow([file], staged, recorded, keys))
     const news = staged.filter((s) => keys.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
-    const edits = editedPairs(news, missing)
-    const candidates = editedCandidates(news, missing)
+    const edits = editedPairs(news, missing, NO_RENAMES)
+    const candidates = editedCandidates(news, missing, NO_RENAMES)
     const waits = new Set<string>(final ? keys.uncertain : [])
     const waitingKeys = new Set([...waits].map((ref) => keys.keyed.get(ref)!.line_key))
     const editedOld = new Set([...edits.values()].map((l) => l.id as string))
