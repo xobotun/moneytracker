@@ -633,3 +633,97 @@ describe('findGroups over generated worlds', () => {
     expect(coversTen).toHaveLength(210)
   })
 })
+
+describe('findGroups and splitHint: days, signs and note numbers (test-writer)', () => {
+  it('MLOVER-05.1 a split whose lines fall on both sides of the row, two days apart, is found', () => {
+    const lines = [
+      lineOf('a', -1800, 0, { day: addDays(DAY, -1) }),
+      lineOf('b', -1200, 1, { day: addDays(DAY, 1) }),
+    ]
+    expect(findGroups(lines, [legOf(1, -3000)]).groups).toEqual([split(['a', 'b'], 1)])
+  })
+
+  it('MLOVER-05.4 a cover whose rows fall on both sides of the line is found; a row 2 days off is left out', () => {
+    const line = [lineOf('c', -3000, 0)]
+    const both = [
+      legOf(1, -1800, { day: addDays(DAY, -1) }),
+      legOf(2, -1200, { day: addDays(DAY, 1) }),
+    ]
+    expect(findGroups(line, both).groups).toEqual([covers('c', [1, 2], false)])
+    const far = [
+      legOf(1, -1800, { day: addDays(DAY, -1) }),
+      legOf(2, -1200, { day: addDays(DAY, 2) }),
+    ]
+    expect(findGroups(line, far)).toEqual({ groups: [], contested: [] })
+  })
+
+  it('MLOVER-05.1 a refund inside a split is no split: −18.00 and −12.00 and +6.00 against −24.00 or −36.00', () => {
+    const lines = [lineOf('a', -1800, 0), lineOf('b', -1200, 1), lineOf('r', 600, 2)]
+    for (const cents of [-2400, -3600]) {
+      expect(findGroups(lines, [legOf(1, cents)])).toEqual({ groups: [], contested: [] })
+    }
+  })
+
+  it('MLOVER-05.1 a refund line and a refund row make a split of their own, apart from the expenses', () => {
+    const lines = [lineOf('a', 1800, 0), lineOf('b', 1200, 1), lineOf('x', -1800, 2)]
+    expect(findGroups(lines, [legOf(1, 3000)]).groups).toEqual([split(['a', 'b'], 1)])
+  })
+
+  it('MLOVER-05.1 two rows each completed by the same line pair are contested, in the row order of their ids', () => {
+    const lines = [lineOf('a', -1800, 0), lineOf('b', -1200, 1)]
+    const { groups, contested } = findGroups(lines, [legOf(2, -3000), legOf(1, -3000)])
+    expect(groups).toEqual([])
+    expect(contested).toEqual([[split(['a', 'b'], 1), split(['a', 'b'], 2)]])
+  })
+
+  it('MLOVER-05.1 lines of the same account and day in another currency join no split of EUR rows', () => {
+    const lines = [
+      lineOf('a', -1800, 0),
+      lineOf('b', -1200, 1, { amount: moneyAmount(-1200, 2, 'USD') }),
+    ]
+    expect(findGroups(lines, [legOf(1, -3000)])).toEqual({ groups: [], contested: [] })
+    expect(findGroups(lines, [legOf(1, -3000, { amount: moneyAmount(-3000, 2, 'USD') })])).toEqual({
+      groups: [],
+      contested: [],
+    })
+  })
+
+  it('MLOVER-04.7 the note number shapes: 30, 30.00, 30,00 name 30; 1.234,50 and 30.001 name no 30', () => {
+    const free = [lineOf('f', -1200, 1)]
+    const hint = (note: string, cents = -3000) =>
+      splitHint({ ref: 'm', transaction_id: tid(9) }, lineOf('m', -1800, 0, { note }), free, [
+        legOf(1, cents),
+      ])
+    for (const note of ['30', '30.00', '30,00', 'paid 30,0 today', '(30.0)']) {
+      expect(hint(note)).toEqual(split(['m', 'f'], 1))
+    }
+    // "1.234,50" is one number with separators, not 1, 234 or 50: a free row of any of them is no leg.
+    const thousands = (cents: number) =>
+      splitHint(
+        { ref: 'm', transaction_id: tid(9) },
+        lineOf('m', -1800, 0, { note: '1.234,50' }),
+        [lineOf('f', -cents + 1800 > 0 ? -(cents - 1800) : -1, 1)],
+        [legOf(1, -cents)],
+      )
+    for (const cents of [5000, 23400, 123450]) expect(thousands(cents)).toBeNull()
+    expect(hint('30.001')).toBeNull()
+    expect(hint('30.00.1')).toBeNull()
+    expect(hint(null as unknown as string)).toBeNull()
+  })
+
+  it('MLOVER-04.7 a note naming an amount of the opposite sign or another account proposes nothing', () => {
+    const matched = lineOf('m', -1800, 0, { note: 'Shop 30.00' })
+    const match = { ref: 'm', transaction_id: tid(9) }
+    const free = [lineOf('f', -1200, 1)]
+    expect(splitHint(match, matched, free, [legOf(1, 3000)])).toBeNull()
+    expect(splitHint(match, matched, free, [legOf(1, -3000, { account: OTHER })])).toBeNull()
+  })
+
+  it('MLOVER-04.7 the hint never takes the match’s own row as the leg', () => {
+    const matched = lineOf('m', -1800, 0, { note: 'Shop 30.00' })
+    const free = [lineOf('f', -1200, 1)]
+    expect(
+      splitHint({ ref: 'm', transaction_id: tid(1) }, matched, free, [legOf(1, -3000)]),
+    ).toBeNull()
+  })
+})
