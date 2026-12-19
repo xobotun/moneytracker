@@ -1162,6 +1162,25 @@ describe('R8 over a value Pavel typed: the conflict, "Use MoneyLover\'s", and th
     expect(r.written[`ml:${now.position}`]!.amount__from).toEqual(eur(1420))
   })
 
+  it("MLOVER-03.5 Pavel's choice `update_fields` takes MoneyLover's value for the fields it names only", () => {
+    const { row: his, written, old } = addedRow({ ...typedAmount, ...typedTime })
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-12' })
+    const choice: MoneyLoverChoice = { update: true, update_fields: ['amount'] }
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), {
+      line: now,
+      use: choice.update_fields,
+    })
+    expect(r.patch).toEqual({
+      amount__from: eur(1420),
+      amount__to: eur(1420),
+      categories: [part(FOOD, eur(1420))],
+    })
+    expect(r.conflicts.map((c) => c.field)).toEqual(['when'])
+    const record = r.written[`ml:${now.position}`]!
+    expect(record.amount__from).toEqual(eur(1420))
+    expect(record.transaction_at).toEqual(written.transaction_at) // his time: the old line's record kept
+  })
+
   it('MLOVER-03.5 a later change in MoneyLover does not offer again an amount it did not change since the conflict', () => {
     const { row: his, old } = addedRow(typedAmount)
     const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash' })

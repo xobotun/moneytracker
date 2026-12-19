@@ -81,7 +81,8 @@ export type WriteWaits = Exclude<SplitOutcome['kind'], 'parts' | 'single'>
 export type UpdateConflict =
   | { field: 'amount'; app: MoneyAmount; moneylover: MoneyAmount }
   | { field: 'when'; app: LocalMoment; moneylover: LocalMoment }
-export type UpdateField = UpdateConflict['field']
+/** A field of an R8 conflict, as Pavel's choice names it ("Use MoneyLover's": `MoneyLoverChoice.update_fields`). */
+export type UpdateField = NonNullable<MoneyLoverChoice['update_fields']>[number]
 
 type Side = 'from' | 'to'
 const KEY = { from: 'amount__from', to: 'amount__to' } as const
@@ -665,7 +666,7 @@ export function otherSideWrite(
  *   it held the old ones. Its note counts as last seen (`raw.Note`).
  * - `r8`: the line edited in MoneyLover (date or amount), whose `WriteLine.recorded` is the line
  *   it replaces; `use`, the fields Pavel took MoneyLover's value for over his own ("Use
- *   MoneyLover's" on a conflict). What changed in MoneyLover is written while the row still holds
+ *   MoneyLover's" on a conflict): pass his `MoneyLoverChoice.update_fields`. What changed in MoneyLover is written while the row still holds
  *   what the old line wrote there: the amount on the leg's side (an expense or income in one
  *   currency both sides, a transfer its own side), the parts in proportion (`withSideAmount`); a
  *   new day at noon in the row's zone, a date only. A field Pavel changed since is a conflict
