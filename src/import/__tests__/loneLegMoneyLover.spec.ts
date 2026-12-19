@@ -30,7 +30,11 @@ describe('an ATM line and the cash income a MoneyLover line added', () => {
       {
         line: csv(0, at, 10000, 'Salary from the jar', { kind: 'transfer', type: 'Transfer' }),
         account: CASH,
-        over: { source: 'moneylover-csv', transaction_id: income.id },
+        over: {
+          source: 'moneylover-csv',
+          transaction_id: income.id,
+          line_at_utc: new Date('2026-11-07T12:00:00.000Z'), // noon UTC (design §3.2)
+        },
       },
     ])
     const atm = csv(0, '2026-11-07 10:00:00', -10000, 'Cash at Sparkasse', {

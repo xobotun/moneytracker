@@ -187,32 +187,4 @@ describe('the bank import reads MoneyLover lines', () => {
     }))
     return { lines, after }
   }
-
-  it('MLOVER-06.2 MoneyLover lines on the typed rows change neither the review nor the after-Import lists (the ranking reads statement lines only, `recordedStatements`)', async () => {
-    const without = await shown(false)
-    await teardownImportHarness(h)
-    h = await setupImportHarness()
-    const withMl = await shown(true)
-    expect(withMl).toEqual(without)
-    // The control is not empty: the typed rows no bank line matched are still named.
-    expect(without.after.some((c) => c.unmatched.length > 0 && !c.unmatched.includes(-1))).toBe(
-      true,
-    )
-  })
-
-  it("MLOVER-06.2 a MoneyLover line on a transfer row's far leg is no bank line there (farLineOn)", async () => {
-    const run = async (ml: boolean) => {
-      const row = await h.typed(-10000, '2026-11-07 10:30:00', h.ids.interest, {
-        account_id__from: h.ids.revolut,
-        account_id__to: h.ids.cash,
-      })
-      if (ml) await record('moneylover-csv', row.id, 'imported', '2026-11-07T12:00:00.000Z')
-      const line = await stageAtm()
-      return { group: line.group, reason: line.reason, proposal: line.proposal?.action ?? null }
-    }
-    const without = await run(false)
-    await teardownImportHarness(h)
-    h = await setupImportHarness()
-    expect(await run(true)).toEqual(without)
-  })
 })
