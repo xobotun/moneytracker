@@ -121,6 +121,12 @@ Where: the Import page, the waiting line's panel and "Pick one of my rows…" (p
 - **STAGE-03.10** (screen) A waiting pair, or a line naming the other account, that one of the user's transfers fits offers "A new transfer, not my row" just before "Two separate transactions"; what each makes is MATCH's.
   Example: −200.00 € out of Revolut EUR and +200.00 € into Joint EUR fit the user's typed transfer but wait: the panel offers "A new transfer, not my row" (a transfer of its own beside the user's) and "Two separate transactions" (an expense and an income, the user's transfer untouched).
   Source: decisions retro (engine call 343; Pavel: "343: both, (c)"); design §9.2; engine call 449 (overrides engine calls 343 and 344 and calls-wave6-night.md 9).
+- **STAGE-03.11** (data) A line that waits on an account ("Names no pocket", "Which account is it?") takes the account a kept edit names on the line's own side (out of it: From, into it: To) when it is one of the pockets or accounts the line offers: Keep for import answers the account, the line is unlocked and ticked, and leaves Waits once nothing else is missing. The row's Decide button is the bright one while the line is locked.
+  Example: a -24.99 € line "Names no pocket: Rainy day?"; the user opens Edit, picks From "Rainy day" and a category, presses Keep for import: the line is no longer locked and needs no Decide.
+  Source: MTKR-353 (Pavel: "With a manually filled form, it still wants me to press the decide button.").
+- **STAGE-03.12** (data) A kept edit that names no offered account on that side leaves the line locked and waiting for its account, as before.
+  Example: the same line kept with From empty or an account the line does not offer: it still waits, "Names no pocket: Rainy day?".
+  Source: MTKR-353.
 
 ## STAGE-04 Edit a line before it goes in
 The user opens a line to fix its merchant, category or amount, and either keeps the edit for the Import or imports that line at once.

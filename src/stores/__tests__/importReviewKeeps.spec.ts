@@ -13,7 +13,7 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { ruleKeyOf } from '@/import/parts'
-import type { Decision, ReviewLine } from '@/import/types'
+import type { Decision, KeptEdit, ReviewLine } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -1127,5 +1127,38 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     await expect(h.store.ignoreSelected()).rejects.toThrow('disk full')
     expect(h.store.error).toContain('151 lines of 302')
     expect(h.store.lastFailure).toBeNull()
+  })
+})
+
+describe('a kept edit that names the account answers a line naming no pocket (MTKR-353)', () => {
+  /** The line's dialog draft with the account of its own side set to `account`, as Keep for import keeps it. */
+  const filled = (ref: string, account: ReturnType<typeof asShortId>): KeptEdit => {
+    const input = h.store.draftInputOf(ref)!
+    const categories = [
+      {
+        category_id: h.ids.household,
+        amount__from: input.amount__from,
+        amount__to: input.amount__to,
+      },
+    ]
+    return { input: { ...input, account_id__from: account, categories }, newTags: [] }
+  }
+
+  it('STAGE-03.11 a locked line leaves Waits when Keep for import names one of its pockets', async () => {
+    const m = await h.month()
+    const ref = m.refs.revPayment
+    expect(h.lineOf(ref)).toMatchObject({ group: 'waits', reason: 'no_pocket', locked: true })
+
+    await h.store.keep(ref, filled(ref, h.ids.rainy), { always: false })
+
+    expect(h.lineOf(ref)).toMatchObject({ locked: false, account_id: h.ids.rainy, ticked: true })
+    expect(h.lineOf(ref).group).not.toBe('waits')
+  })
+
+  it('STAGE-03.12 an edit naming an account that is not offered leaves the line locked', async () => {
+    const m = await h.month()
+    const ref = m.refs.revPayment
+    await h.store.keep(ref, filled(ref, asShortId('NoSuchAcct01')), { always: false })
+    expect(h.lineOf(ref)).toMatchObject({ group: 'waits', reason: 'no_pocket', locked: true })
   })
 })

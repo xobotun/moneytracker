@@ -380,8 +380,8 @@ async function splitUp(): Promise<void> {
                 ref="decide"
                 label="Decide"
                 size="small"
-                outlined
-                severity="secondary"
+                :outlined="!line.locked"
+                :severity="line.locked ? undefined : 'secondary'"
                 :aria-expanded="deciding"
                 @click="deciding = !deciding"
               />
