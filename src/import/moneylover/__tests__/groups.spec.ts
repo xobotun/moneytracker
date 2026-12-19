@@ -351,6 +351,14 @@ describe('findGroups: what a group may hold', () => {
       covers('a', [1, 2], false),
     ])
   })
+
+  it('MLOVER-05.1 thirty equal lines on one row list every quintuple, contested, without failing', () => {
+    // C(30, 5) = 142,506 splits: more than a function call takes as arguments.
+    const lines = Array.from({ length: 30 }, (_, i) => lineOf(`l${i}`, -100, i))
+    const { groups, contested } = findGroups(lines, [legOf(1, -500)])
+    expect(groups).toEqual([])
+    expect(contested.map((set) => set.length)).toEqual([142_506])
+  })
 })
 
 // ---- Generated worlds --------------------------------------------------------------------------

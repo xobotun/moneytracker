@@ -342,7 +342,11 @@ function linked(found: readonly Found[]): Found[][] {
 /** Among the lines no match took and the legs no line took. */
 export function findGroups(lines: readonly GroupLine[], legs: readonly FreeLeg[]): MlGroups {
   const found: Found[] = []
-  for (const b of bucketsOf(lines, legs).values()) found.push(...splitsOf(b), ...coversOf(b))
+  for (const b of bucketsOf(lines, legs).values()) {
+    // One by one, not push(...): a dense account finds more groups than a call takes arguments.
+    for (const f of splitsOf(b)) found.push(f)
+    for (const f of coversOf(b)) found.push(f)
+  }
   found.sort(compareFound)
   const groups: MlGroup[] = []
   const contested: MlGroup[][] = []
