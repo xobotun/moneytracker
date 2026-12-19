@@ -115,7 +115,8 @@ export const WHY = {
   missingDeleted: 'No longer in MoneyLover: its row is deleted.',
   stray:
     'A row MoneyLover added that no MoneyLover row holds any more (a copy left by a sync between two devices).',
-  heldTwice: 'Two MoneyLover rows hold this row of yours, so neither writes to it.',
+  heldTwice:
+    'Two MoneyLover rows hold this row of yours (a split that no longer adds up to it, or two rows on one purchase), so neither writes to it.',
   heldTwiceLine: 'Another MoneyLover row holds the same row of yours, so this one writes nothing.',
   uncertain:
     'Rows of this day and amount were deleted or changed in MoneyLover: which row is which is yours to say.',

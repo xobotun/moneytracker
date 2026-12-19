@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import Button from 'primevue/button'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
@@ -8,7 +9,9 @@ import { GROUP_ORDER, type Review, type ReviewGroup, type ReviewLine } from '@/i
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
+import type { MoneyLoverFold } from '@/import/moneylover/types'
 import ReviewGroupView from './ReviewGroup.vue'
+import ReviewLineRow from './ReviewLineRow.vue'
 import { FIRST_ROWS, GROUP_WORDS, OPEN_AT_FIRST, groupAbout, offered, rangeRefs } from './selection'
 
 /**
@@ -43,9 +46,38 @@ onMounted(async () => {
 
 // --- groups, folds and the filter ---------------------------------------------------------------
 
+/** The MoneyLover lines that wait quietly: under their own folds, outside every group's count (MLOVER-07.1). */
+const FOLD_TITLES: Record<MoneyLoverFold, string> = {
+  account_ignored: 'Account ignored',
+  account_asked: 'Account not answered',
+  waits_for_statement: 'Waits for the bank’s statement',
+}
+const FOLD_ORDER: readonly MoneyLoverFold[] = [
+  'account_asked',
+  'waits_for_statement',
+  'account_ignored',
+]
+const foldedLines = computed(() => props.review.lines.filter((l) => l.ml?.fold != null))
+const foldSections = computed(() =>
+  FOLD_ORDER.flatMap((fold) => {
+    const lines = foldedLines.value.filter((l) => l.ml?.fold === fold)
+    return lines.length === 0 ? [] : [{ fold, title: FOLD_TITLES[fold], lines }]
+  }),
+)
+/** The folds Pavel opened; all closed at first. */
+const openFolds = ref(new Set<MoneyLoverFold>())
+function toggleFold(fold: MoneyLoverFold): void {
+  const next = new Set(openFolds.value)
+  if (next.has(fold)) next.delete(fold)
+  else next.add(fold)
+  openFolds.value = next
+}
+/** The review's lines that sit in a group: the folded ones sit in none. */
+const grouped = computed(() => props.review.lines.filter((l) => l.ml?.fold == null))
+
 const byGroup = computed(() => {
   const out = new Map<ReviewGroup, ReviewLine[]>()
-  for (const l of props.review.lines) {
+  for (const l of grouped.value) {
     const list = out.get(l.group)
     if (list) list.push(l)
     else out.set(l.group, [l])
@@ -56,12 +88,19 @@ const byGroup = computed(() => {
 /** A group's line under its title, with what its lines change of Pavel's rows (`groupAbout`). */
 function aboutOf(group: ReviewGroup, lines: readonly ReviewLine[]): string {
   const changes = lines.map((l) => store.rowChangeOf(l))
-  return groupAbout(group, {
+  const skips = group === 'new' ? lines.filter((l) => l.ml?.outcome?.kind === 'skip').length : 0
+  // A MoneyLover skip (a balance adjustment, an ignored row) sits under New but writes nothing.
+  if (skips === lines.length && skips > 0)
+    return 'MoneyLover’s own balance adjustments and ignored rows: nothing is imported for them.'
+  const about = groupAbout(group, {
     of: lines.length,
     total: changes.filter((c) => c?.total === true).length,
     parts: changes.filter((c) => c?.parts === true).length,
     time: changes.filter((c) => c?.time === true).length,
   })
+  return skips === 0
+    ? about
+    : `${about} (${skips} of them are MoneyLover’s own balance adjustments or ignored rows: nothing is imported for those.)`
 }
 
 type Filter = 'all' | ReviewGroup
@@ -70,7 +109,7 @@ const folded = ref(new Set<ReviewGroup>(GROUP_ORDER.filter((g) => !OPEN_AT_FIRST
 const showingAll = ref(new Set<ReviewGroup>())
 
 const options = computed(() => [
-  { value: 'all' as Filter, title: 'All', short: 'All', count: props.review.lines.length },
+  { value: 'all' as Filter, title: 'All', short: 'All', count: grouped.value.length },
   ...GROUP_ORDER.filter((g) => (byGroup.value.get(g)?.length ?? 0) > 0).map((g) => ({
     value: g as Filter,
     title: GROUP_WORDS[g].title,
@@ -110,11 +149,17 @@ const lineByRef = computed(() => new Map(props.review.lines.map((l) => [l.ref, l
 
 // --- what every row needs -------------------------------------------------------------------------
 
-const staged = computed(() => new Map(store.staged.map((s) => [s.ref, s])))
+// A MoneyLover line's own staged line too: its note is the row's bank text.
+const staged = computed(
+  () => new Map([...store.staged, ...store.moneyloverStaged].map((s) => [s.ref, s])),
+)
 const drawnPreviews = computed(() =>
-  sections.value.flatMap((s) =>
-    s.shown.map((l) => l.preview).filter((t): t is Transaction => t !== null),
-  ),
+  [
+    ...sections.value.flatMap((s) => s.shown),
+    ...foldSections.value.filter((f) => openFolds.value.has(f.fold)).flatMap((f) => f.lines),
+  ]
+    .map((l) => l.preview)
+    .filter((t): t is Transaction => t !== null),
 )
 const rowSupport = useRowSupport(() => drawnPreviews.value)
 const support = computed(() => ({
@@ -290,7 +335,7 @@ async function focusLost(ref: string): Promise<void> {
     @click.capture="onClickCapture"
     @contextmenu="onContextMenu"
   >
-    <div v-if="review.lines.length > 0" class="flex flex-col gap-1">
+    <div v-if="grouped.length > 0" class="flex flex-col gap-1">
       <div class="max-w-full overflow-x-auto">
         <SelectButton
           v-model="filter"
@@ -338,5 +383,44 @@ async function focusLost(ref: string): Promise<void> {
       @open="emit('open', $event)"
       @focus-lost="focusLost"
     />
+    <section
+      v-for="f in foldSections"
+      :key="f.fold"
+      class="flex flex-col gap-1"
+      :aria-label="f.title"
+      :data-ml-fold="f.fold"
+    >
+      <div class="flex items-center gap-2 border-b border-gray-200 pb-1 dark:border-gray-700">
+        <h3 class="font-semibold" data-fold-title>{{ f.title }}</h3>
+        <span class="text-sm tabular-nums" :class="MUTED" data-fold-count>{{
+          f.lines.length
+        }}</span>
+        <Button
+          class="ml-auto"
+          :label="openFolds.has(f.fold) ? 'Fold' : 'Unfold'"
+          :icon="openFolds.has(f.fold) ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+          text
+          severity="secondary"
+          size="small"
+          :aria-expanded="openFolds.has(f.fold)"
+          :aria-label="`${openFolds.has(f.fold) ? 'Fold' : 'Unfold'} ${f.title}`"
+          @click="toggleFold(f.fold)"
+        />
+      </div>
+      <ul v-if="openFolds.has(f.fold)" class="flex flex-col">
+        <ReviewLineRow
+          v-for="line in f.lines"
+          :key="line.ref"
+          :line="line"
+          :staged="staged"
+          :support="support"
+          :taken-twice="takenTwice.has(line.ref)"
+          :anchor="false"
+          @tick="onTick"
+          @open="emit('open', $event)"
+          @focus-lost="focusLost"
+        />
+      </ul>
+    </section>
   </section>
 </template>

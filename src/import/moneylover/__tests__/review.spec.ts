@@ -1179,7 +1179,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(unticked.parts.get(ML_FILE)?.find((p) => p.key === PART())?.add_count).toBe(2)
     })
 
-    it('MLOVER-06.2 no augment names an amount, a time, an account, a merchant, a place, a journey or tags', () => {
+    it('MLOVER-06.2 no augment names an amount, a time, an account, a merchant, a place, a journey or tags (but a T5 link’s account_id__to and amount__to)', () => {
       const line = mlLine({ position: 1 })
       const household = mlLine({
         position: 2,

@@ -118,7 +118,8 @@ export type MoneyLoverOutcome =
       written: Record<string, WrittenFields>
       replaces?: MoneyLoverReplace[]
     }
-  // T5: a lone leg given its other side
+  // T5 (the merged outcome is an `augment`: its patch carries `account_id__to` and `amount__to`,
+  // the link, with the note); this kind remains only as a lone leg given its other side
   | {
       kind: 'other_side'
       ref: string

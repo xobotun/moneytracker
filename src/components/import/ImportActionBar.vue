@@ -71,6 +71,8 @@ const bulkNote = ref<string | null>(null)
 
 const ticked = computed(() => props.review.lines.filter((l) => l.ticked))
 const count = computed(() => ticked.value.length)
+/** A MoneyLover line is split and covered by the review itself: Combine and bulk edit are not offered for it. */
+const hasMoneyLover = computed(() => ticked.value.some((l) => l.ml !== undefined))
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const KINDS: Record<ReviewGroup, (n: number) => string> = {
@@ -82,15 +84,20 @@ const KINDS: Record<ReviewGroup, (n: number) => string> = {
   seen: (n) => `${n} seen before`,
   dropped: (n) => `${n} dropped`,
 }
+/** MoneyLover's own skips (balance adjustments, ignored rows) sit under New but write nothing. */
+const isSkip = (l: ReviewLine) => l.ml?.outcome?.kind === 'skip'
 /** "3 new, 1 pending completion, 88 adding to your rows". */
 const breakdown = computed(() => {
   const by = new Map<ReviewGroup, number>()
-  for (const l of ticked.value) by.set(l.group, (by.get(l.group) ?? 0) + 1)
+  let skips = 0
+  for (const l of ticked.value) {
+    if (isSkip(l)) skips++
+    else by.set(l.group, (by.get(l.group) ?? 0) + 1)
+  }
   const order: ReviewGroup[] = ['new', 'pair', 'completes', 'adds', 'waits', 'seen', 'dropped']
-  return order
-    .filter((g) => by.has(g))
-    .map((g) => KINDS[g](by.get(g)!))
-    .join(', ')
+  const parts = order.filter((g) => by.has(g)).map((g) => KINDS[g](by.get(g)!))
+  if (skips > 0) parts.push(`${skips} MoneyLover ${skips === 1 ? 'line' : 'lines'} ignored`)
+  return parts.join(', ')
 })
 
 /** What "Import all as is" takes, and what it leaves. */
@@ -303,7 +310,7 @@ const menuItems = computed(() => {
       command: () => void ignoreSelected(),
     },
   ]
-  if (count.value >= 2)
+  if (count.value >= 2 && !hasMoneyLover.value)
     items.push({
       label: 'Combine into one',
       icon: 'pi pi-link',
@@ -317,7 +324,7 @@ const menuItems = computed(() => {
       disabled: busy.value || !oneAccount.value,
       command: openPicker,
     })
-  if (count.value >= 1)
+  if (count.value >= 1 && !hasMoneyLover.value)
     items.push({
       label: 'Edit selected…',
       icon: 'pi pi-pencil',
@@ -377,7 +384,7 @@ const menuItems = computed(() => {
               @click="openPicker"
             />
           </span>
-          <span v-if="count >= 2" :title="oneAccount ? undefined : ONE_ACCOUNT">
+          <span v-if="count >= 2 && !hasMoneyLover" :title="oneAccount ? undefined : ONE_ACCOUNT">
             <Button
               label="Combine into one"
               icon="pi pi-link"
@@ -388,7 +395,7 @@ const menuItems = computed(() => {
             />
           </span>
           <Button
-            v-if="count >= 1"
+            v-if="count >= 1 && !hasMoneyLover"
             label="Edit selected…"
             icon="pi pi-pencil"
             outlined

@@ -2,6 +2,9 @@ import { periodLabel } from '@/components/budgets/periodLabel'
 import type { ReviewLine, StagedLine } from '@/import/types'
 import { dayOfLine } from '@/stores/importReview'
 
+/** The refs of the MoneyLover lines that wait quietly (folded): they count as waiting nowhere (MLOVER-07.1). */
+export { foldedRefsOf } from '@/stores/importReview'
+
 /**
  * The refs of the staged lines recorded as ignored (Ignore selected): a line seen before whose
  * recorded import line has no transaction (the review words it "Ignored earlier"). They do not
