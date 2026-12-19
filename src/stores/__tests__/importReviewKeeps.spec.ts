@@ -13,7 +13,8 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { ruleKeyOf } from '@/import/parts'
-import type { Decision, ReviewLine } from '@/import/types'
+import type { Decision, KeptEdit, ReviewLine } from '@/import/types'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { useImportStore } from '@/stores/importReview'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -1127,5 +1128,85 @@ describe('a failed Import and its Undo (STAGE-16.10)', () => {
     await expect(h.store.ignoreSelected()).rejects.toThrow('disk full')
     expect(h.store.error).toContain('151 lines of 302')
     expect(h.store.lastFailure).toBeNull()
+  })
+})
+
+describe('a kept edit that names the account answers a line naming no pocket (MTKR-353)', () => {
+  const full = (ref: string, over: Partial<TransactionCreateInput>): KeptEdit => {
+    const input = h.store.draftInputOf(ref)!
+    const categories = [
+      {
+        category_id: h.ids.household,
+        amount__from: input.amount__from,
+        amount__to: input.amount__to,
+      },
+    ]
+    return { input: { ...input, categories, ...over }, newTags: [] }
+  }
+  /** The line's dialog draft with the account of its own side (out: From) set to `account`, as Keep for import keeps it. */
+  const filled = (ref: string, account: ReturnType<typeof asShortId>): KeptEdit =>
+    full(ref, { account_id__from: account })
+
+  it('STAGE-03.11 a locked line leaves Waits when Keep for import names one of its pockets', async () => {
+    const m = await h.month()
+    const ref = m.refs.revPayment
+    expect(h.lineOf(ref)).toMatchObject({ group: 'waits', reason: 'no_pocket', locked: true })
+    const rulesBefore = h.store.rules.length
+
+    await h.store.keep(ref, filled(ref, h.ids.rainy), { always: false })
+
+    expect(h.lineOf(ref)).toMatchObject({ locked: false, account_id: h.ids.rainy, ticked: true })
+    expect(h.lineOf(ref).group).not.toBe('waits')
+    // It answers this line alone: no part rule is saved.
+    expect(h.store.rules.length).toBe(rulesBefore)
+    expect(
+      h.store.rules.some((r) => r.pattern.type === 'part' && r.pattern.part.includes('Rainy')),
+    ).toBe(false)
+  })
+
+  it('STAGE-03.11 the page keeps with the build later: the line is unlocked and ticked at once', async () => {
+    const m = await h.month()
+    const ref = m.refs.revPayment
+    await h.store.keep(ref, filled(ref, h.ids.rainy), { always: false }, undefined, {
+      later: true,
+    })
+    expect(h.lineOf(ref)).toMatchObject({ locked: false, account_id: h.ids.rainy, ticked: true })
+    await h.store.settled()
+  })
+
+  it("STAGE-03.11 money in is answered by the edit's To account", async () => {
+    await h.month()
+    const file = await h.drop(csv(revPayment('2026-12-03 09:00:00', '5.00', '220.01')), 'in.csv')
+    const ref = `${file.id}:0`
+    expect(h.lineOf(ref)).toMatchObject({ locked: true })
+    // From alone names none of the line's side.
+    await h.store.keep(ref, full(ref, { account_id__from: h.ids.rainy, account_id__to: null }), {
+      always: false,
+    })
+    expect(h.lineOf(ref)).toMatchObject({ locked: true })
+    await h.store.keep(ref, full(ref, { account_id__from: null, account_id__to: h.ids.rainy }), {
+      always: false,
+    })
+    expect(h.lineOf(ref)).toMatchObject({ locked: false, account_id: h.ids.rainy, ticked: true })
+  })
+
+  it('STAGE-03.11 a line naming no account at all is answered the same way', async () => {
+    await h.month()
+    const file = await h.drop(
+      csv(cardPayment('Kiosk', '2026-12-04 10:00:00', '-4.00', { Product: 'Savings' })),
+      'nope.csv',
+    )
+    const ref = `${file.id}:0`
+    const before = h.lineOf(ref)
+    if (before.reason !== 'no_account') throw new Error(`fixture gives ${before.reason}`)
+    await h.store.keep(ref, filled(ref, h.ids.cash), { always: false })
+    expect(h.lineOf(ref)).toMatchObject({ locked: false, account_id: h.ids.cash })
+  })
+
+  it('STAGE-03.12 an edit naming an account that is not offered leaves the line locked', async () => {
+    const m = await h.month()
+    const ref = m.refs.revPayment
+    await h.store.keep(ref, filled(ref, asShortId('NoSuchAcct01')), { always: false })
+    expect(h.lineOf(ref)).toMatchObject({ group: 'waits', reason: 'no_pocket', locked: true })
   })
 })

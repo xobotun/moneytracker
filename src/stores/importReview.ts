@@ -82,7 +82,7 @@ import {
 } from '@/import/reviewSetup'
 import { sameIdentity, type FileIdentity } from '@/import/identity'
 import { ruleKeyOf } from '@/import/parts'
-import { isTransfer, patched, rowChange, type RowChange } from '@/import/reviewPatch'
+import { isTransfer, patched, rowChange, sideOf, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
 import { fileTypeOf } from '@/import/fileType'
 import { saveFile } from '@/import/saveFile'
@@ -1167,7 +1167,10 @@ export const useImportStore = defineStore('import', () => {
     if (!rebuildWanted) rebuildWantedSince = now
     rebuildWanted = true
     if (rebuildTimer !== null) clearTimeout(rebuildTimer)
-    const wait = Math.max(0, Math.min(REBUILD_QUIET_MS, rebuildWantedSince + REBUILD_MAX_WAIT_MS - now))
+    const wait = Math.max(
+      0,
+      Math.min(REBUILD_QUIET_MS, rebuildWantedSince + REBUILD_MAX_WAIT_MS - now),
+    )
     rebuildTimer = setTimeout(() => {
       rebuildTimer = null
       settled().catch((e: unknown) => {
@@ -1202,11 +1205,15 @@ export const useImportStore = defineStore('import', () => {
     const r = review.value
     if (s === null || r === null) return true
     if (r.lines.some((l) => changes.has(l.ref) && l.group === 'seen')) return false
-    const lines = s.lines.map((l) => (changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l))
+    const lines = s.lines.map((l) =>
+      changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l,
+    )
     const next: Review = {
       ...r,
       lines: r.lines.map((l) =>
-        changes.has(l.ref) ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked } : l,
+        changes.has(l.ref)
+          ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked }
+          : l,
       ),
     }
     holdReview({ ...s, lines }, next)
@@ -1900,6 +1907,26 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * The account a kept edit answers for a line that waits for one (`no_pocket`, `no_account`,
+   * MTKR-353, STAGE-03.11): the edit's account on the line's own side (out of it from, into it to),
+   * when it is one of the pockets or accounts the line offers; null otherwise (the line stays
+   * locked, STAGE-03.12).
+   */
+  function answeredAccount(ref: string, edit: KeptEdit): ShortId | null {
+    const line = lineOfRef.get(ref)
+    const parsed = stagedByRef.get(ref)?.line
+    if (line === undefined || parsed === undefined || !line.locked) return null
+    if (line.reason !== 'no_pocket' && line.reason !== 'no_account') return null
+    const named =
+      sideOf(parsed) === 'from' ? edit.input.account_id__from : edit.input.account_id__to
+    if (named === null || named === undefined) return null
+    const offered = line.choices.some(
+      (c) => (c.kind === 'pocket' || c.kind === 'account') && c.account_id === named,
+    )
+    return offered ? named : null
+  }
+
+  /**
    * Keeps the edit for its line, ticked; with `always`, stages a text rule for the line's text
    * giving the edit's merchant and main category (none when it would give nothing). One
    * transaction of the staging database, writing this line's choice alone: the other lines of the
@@ -1924,13 +1951,22 @@ export const useImportStore = defineStore('import', () => {
     const target = lineRef(ref)
     const rule = also.always ? alwaysRule(target, edit) : null
     const kept = withFollows(target, edit, on.refs)
+    const account = answeredAccount(target, kept)
     const repo = staging()
     const done = await repo.transaction(async (tx) => {
       const now = await repo.groupsIn(tx, [on.ref])
       const own = now.get(on.ref)
       if (own !== undefined && !sameGroup(own, on.group)) return false
       await repo.updateChoicesIn(tx, [
-        { ref: target, update: patchOf({ edit: kept, edit_refs: on.refs, ticked: true }) },
+        {
+          ref: target,
+          update: patchOf({
+            edit: kept,
+            edit_refs: on.refs,
+            ticked: true,
+            ...(account !== null ? { account_id: account } : {}),
+          }),
+        },
       ])
       if (rule !== null) {
         const id = ruleId(rule)
@@ -1940,7 +1976,8 @@ export const useImportStore = defineStore('import', () => {
     })
     // `later`: the choice is in the held review at once and the build follows (STAGE-20.2); a rule
     // staged with it, a line seen before or a refusal, which show in the review, build it now.
-    if (done && later && rule === null) {
+    // An answered account unlocks the line, which only a full build shows (MTKR-353).
+    if (done && later && rule === null && account === null) {
       const held = withChoice(choiceOf(target), { edit: kept, edit_refs: on.refs, ticked: true })
       if (patchHeld(new Map([[target, held]]), true)) {
         rebuildLater()
@@ -2780,7 +2817,8 @@ export const useImportStore = defineStore('import', () => {
         const l = lineOfRef.get(ref)
         const own =
           l !== undefined &&
-          (l.group === 'new' || (l.group === 'waits' && (l.reason === null || l.reason === 'incomplete'))) &&
+          (l.group === 'new' ||
+            (l.group === 'waits' && (l.reason === null || l.reason === 'incomplete'))) &&
           !l.locked &&
           l.refs.length === 1 &&
           l.merged.length === 0
@@ -2794,7 +2832,11 @@ export const useImportStore = defineStore('import', () => {
           result.skipped[made.skip]++
           continue
         }
-        const edit = withFollows(l.ref, editWith(keptEditOf(l.ref), made.input, draft.feeSlots), l.refs)
+        const edit = withFollows(
+          l.ref,
+          editWith(keptEditOf(l.ref), made.input, draft.feeSlots),
+          l.refs,
+        )
         plans.set(l.ref, { edit, group: heldGroupOf(l.ref) })
       }
       if (plans.size === 0) return result

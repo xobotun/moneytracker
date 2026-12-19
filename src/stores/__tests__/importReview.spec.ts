@@ -783,7 +783,8 @@ describe('useImportStore', () => {
     const amount = moneyAmount(2499, 2, 'EUR')
     const edit: KeptEdit = {
       input: {
-        account_id__from: HOLIDAY,
+        // Naming none of the pockets it offers (MTKR-353 would answer one): the line stays locked.
+        account_id__from: null,
         account_id__to: null,
         amount__from: amount,
         amount__to: amount,
