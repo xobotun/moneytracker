@@ -3433,9 +3433,11 @@ function defaultTextOf(o: MoneyLoverOutcome | null): string | null {
   if (o === null) return null
   switch (o.kind) {
     case 'augment':
+    case 'other_side':
+      // An augment may also carry a T5 link (the row's other side), so the words name both.
+      return "Default: adds MoneyLover's note, and the link to the other account where there is one, to your row"
     case 'update':
     case 'cover':
-    case 'other_side':
       return "Default: adds MoneyLover's note to your row"
     case 'create':
       return 'Default: adds a new row'

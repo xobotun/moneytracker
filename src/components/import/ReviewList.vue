@@ -88,12 +88,19 @@ const byGroup = computed(() => {
 /** A group's line under its title, with what its lines change of Pavel's rows (`groupAbout`). */
 function aboutOf(group: ReviewGroup, lines: readonly ReviewLine[]): string {
   const changes = lines.map((l) => store.rowChangeOf(l))
-  return groupAbout(group, {
+  const skips = group === 'new' ? lines.filter((l) => l.ml?.outcome?.kind === 'skip').length : 0
+  // A MoneyLover skip (a balance adjustment, an ignored row) sits under New but writes nothing.
+  if (skips === lines.length && skips > 0)
+    return 'MoneyLover’s own balance adjustments and ignored rows: nothing is imported for them.'
+  const about = groupAbout(group, {
     of: lines.length,
     total: changes.filter((c) => c?.total === true).length,
     parts: changes.filter((c) => c?.parts === true).length,
     time: changes.filter((c) => c?.time === true).length,
   })
+  return skips === 0
+    ? about
+    : `${about} (${skips} of them are MoneyLover’s own balance adjustments or ignored rows: nothing is imported for those.)`
 }
 
 type Filter = 'all' | ReviewGroup

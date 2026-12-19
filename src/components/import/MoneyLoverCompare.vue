@@ -54,6 +54,15 @@ const blocks = computed(() =>
   })),
 )
 
+/** The line an offer is for, named by its note (the first row of MoneyLover's side). */
+function targetOf(o: MoneyLoverOffer): string {
+  for (const e of props.entries)
+    for (const m of e.moneylover)
+      if (m.ref !== null && o.refs.includes(m.ref) && m.note.trim() !== '') return m.note.trim()
+  const first = props.entries[0]?.moneylover[0]
+  return first?.note.trim() || first?.category || 'this line'
+}
+
 const failure = ref<string | null>(null)
 const busy = ref(false)
 async function choose(offer: MoneyLoverOffer): Promise<void> {
@@ -119,6 +128,7 @@ async function choose(offer: MoneyLoverOffer): Promise<void> {
         size="small"
         :outlined="!o.chosen"
         :severity="o.chosen ? undefined : 'secondary'"
+        :aria-label="`${o.label} for ${targetOf(o)}`"
         :aria-pressed="o.chosen"
         :disabled="busy"
         @click="choose(o)"
