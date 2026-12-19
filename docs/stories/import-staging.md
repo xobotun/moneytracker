@@ -580,6 +580,12 @@ Where: the Import page
 - **STAGE-20.1** (data) The import's work over every line, reading what each line needs and building the review, gives the main thread back between chunks of lines, so no stretch of it holds the thread for long however many lines the files hold; the review it builds is the same.
   Example: a statement of 600 lines is dropped: the store hands the thread back several times while it reads and builds, and the review holds all 600 lines as it would without the yields.
   Source: MTKR-190 (measured: gaps of up to about 830 ms during a 5,000-line import).
+- **STAGE-20.2** (data) Keep for import, and a decision that is no row decision (Waits panel's buttons), hand the page back as soon as the choice is written to staging and shown on its line (ticked); the review is then built again once, a moment later, for a whole burst of such actions, not once for each. An action that needs the review as it is (a row decision, a line seen before, a rule kept with the edit, a refused edit) builds it first, as before.
+  Example: the user keeps 20 lines in a row from the dialog: each Keep closes the dialog at once, staging is read once afterwards, not 20 times.
+  Source: MTKR-351 (Pavel: "It takes maybe half a second to process – and I have 200+ records I need to change"; measured: about 0.8 s per action on 3,700 lines and 2,000 rows, 5 s on a dense set).
+- **STAGE-20.3** (data) The review built after such actions is exactly the review a full build gives over the same staging: nothing is lost or left stale once it has settled; every commit and every action that reads the review builds it again first (STAGE-12.2), so none works from the patched copy.
+  Example: lines were kept and ignored at random, then the review was built again from staging: it equals the settled one.
+  Source: MTKR-351 (the equivalence over random sequences of actions).
 
 ## STAGE-21 Fold a long list of waiting lines
 Where: the Import result's "Balances against the statement", under "Lines still waiting"

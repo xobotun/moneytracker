@@ -267,7 +267,7 @@ async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> 
   const at = dialogTarget.value
   dialogRefusal.value = null
   try {
-    await store.keep(ref, edit, also, openedOn(at))
+    await store.keep(ref, edit, also, openedOn(at), { later: true })
   } catch (e) {
     if (dialogTarget.value === at) {
       const reason = messageOf(e)

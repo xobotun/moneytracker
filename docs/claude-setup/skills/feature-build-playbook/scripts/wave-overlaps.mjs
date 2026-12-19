@@ -135,7 +135,7 @@ function expandBraces(s) {
   return m ? m[2].split(',').flatMap((p) => expandBraces(m[1] + p + m[3])) : [s]
 }
 const isPath = (s) =>
-  /^[\w@.\/{},*-]+$/.test(s) && !/^https?:/.test(s) && (s.includes('/') || /\.[A-Za-z]{1,5}$/.test(s))
+  /^[\w@./{},*-]+$/.test(s) && !/^https?:/.test(s) && (s.includes('/') || /\.[A-Za-z]{1,5}$/.test(s))
 // Globals and built-in types that every task names; never a hit.
 const STOP = new Set(
   ('Promise Array ArrayBuffer ReadonlyArray Readonly Record Partial Required Pick Omit Map Set WeakMap Date Error ' +

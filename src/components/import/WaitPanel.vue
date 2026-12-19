@@ -336,7 +336,7 @@ async function choose(d: Decision): Promise<void> {
       await store.setLineAccount(before.ref, d.account_id)
     } else {
       // A choice the review would not take is refused here and stores nothing (R3).
-      await store.decide(before.ref, d)
+      await store.decide(before.ref, d, { later: true })
     }
     emit('close')
   } catch (e) {
