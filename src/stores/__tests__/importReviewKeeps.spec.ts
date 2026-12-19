@@ -14,7 +14,7 @@ import { asShortId } from '@/db/shortId'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { ruleKeyOf } from '@/import/parts'
 import type { Decision, KeptEdit, ReviewLine } from '@/import/types'
-import type { TransactionCreateInput } from '@/db/types'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { useImportStore } from '@/stores/importReview'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
