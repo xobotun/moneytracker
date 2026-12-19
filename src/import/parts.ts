@@ -75,6 +75,11 @@ export interface FoldFile {
   id: UUID
   parts: readonly PartView[]
   identity: FileIdentity | null
+  /**
+   * Whose statement the question takes it for, when that is not `identity`: a savings statement
+   * that does not say whose it is, tied to files that do (`FileIdentities.foldIdentity`, STMT-03.29).
+   */
+  fold_identity?: FileIdentity | null
   /** The files of the review this one is tied to (`fileIdentities`). */
   tied: readonly UUID[]
 }
@@ -111,9 +116,10 @@ function sameAnswer(a: PartAnswer, b: PartAnswer): boolean {
  *   account statement of its pocket): never by the part's name alone; a part tied to two rows
  *   joins them both into one (two exports of one account, each tied only to a PDF dropped after
  *   them), so the rows do not depend on the order the files came in;
- * - its identity does not differ from any of theirs (`identitiesDiffer`), and is known when
- *   theirs are and unknown when theirs are: another holder's or another IBAN's statement is never
- *   folded, nor a file that does not say whose it is with one that does;
+ * - its identity (`fold_identity` when given) does not differ from any of theirs
+ *   (`identitiesDiffer`), and is known when theirs are and unknown when theirs are: another
+ *   holder's or another IBAN's statement is never folded, nor a file that does not say whose it is
+ *   with one that does, except a savings statement taken for the files it is tied to;
  * - its answer does not differ from theirs (an unanswered part joins any), and a part read line by
  *   line joins only parts read line by line;
  * - none of them is in `split` (`memberKey`: "Different accounts" asked for one row per file).
@@ -147,7 +153,10 @@ export function foldPartRows(
   type Member = PartRow['members'][number]
   const lineByLine = (m: Member) => isLineByLine(m.part, byId.get(m.file_id)?.parts ?? [])
   const apart = (m: Member) => split.has(memberKey(m.file_id, m.part.key))
-  const identityOf = (m: Member) => byId.get(m.file_id)!.identity
+  const identityOf = (m: Member) => {
+    const f = byId.get(m.file_id)!
+    return f.fold_identity !== undefined ? f.fold_identity : f.identity
+  }
   /**
    * Whether two parts may be one row's: other files, whose identities agree (both known and not
    * differing, or both unknown) and whose answers agree.

@@ -1315,6 +1315,57 @@ describe('useImportStore', () => {
     expect(file.missing_pockets).toEqual(['Holiday'])
   })
 
+  it('STMT-02.15 names the pocket an export names only in its Current transfers, until its statement is dropped, and never blocks the review', async () => {
+    const transfer = (text: string, started: string, amount: string) =>
+      row({
+        Type: 'Transfer',
+        Description: text,
+        'Started Date': started,
+        'Completed Date': started,
+        Amount: amount,
+      })
+    // A Current-only export (MTKR-344): the pocket's moves are Current transfers naming it.
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      transfer('To Rainy day', '2026-01-04 09:00:00', '-50.00'),
+      transfer('From Rainy day', '2026-01-09 09:00:00', '20.00'),
+      // People: paid "To <name>" in the older exports, paying in "Transfer from <name>".
+      transfer('To Anna Example', '2026-01-05 09:00:00', '-30.00'),
+      transfer('Transfer from Bea Sample', '2026-01-06 09:00:00', '15.00'),
+    )
+    expect(file.missing_pockets).toEqual(['Rainy day'])
+    expect(store.phase).toBe('review')
+    // An export that also lists a pocket's Deposit lines names it once, whichever lines name it.
+    const both = await drop(
+      'feb.csv',
+      row({
+        Type: 'Transfer',
+        Product: 'Deposit',
+        Description: 'To EUR Holiday',
+        'Started Date': '2026-02-04 09:00:00',
+        'Completed Date': '2026-02-04 09:00:00',
+        Amount: '50.00',
+      }),
+      transfer('From EUR Holiday', '2026-02-06 09:00:00', '10.00'),
+      transfer('From Rainy day', '2026-02-09 09:00:00', '20.00'),
+    )
+    expect(both.missing_pockets).toEqual(['Holiday', 'Rainy day'])
+    // The savings statement of Rainy day, as its CSV export.
+    await store.addFiles([
+      fileOf(
+        'rainy.csv',
+        [
+          'Date,Description,Gross Interest,Money in,Money out,Balance',
+          `"Jan 4, 2026",Deposit to 'Rainy day',,"€50.00",,"€50.00"`,
+          `"Jan 9, 2026",Withdrawal from 'Rainy day',,,"€20.00","€30.00"`,
+        ].join('\n'),
+      ),
+    ])
+    expect(store.files.find((f) => f.name === 'jan.csv')!.missing_pockets).toEqual([])
+    expect(store.files.find((f) => f.name === 'feb.csv')!.missing_pockets).toEqual(['Holiday'])
+  })
+
   it('Discard forgets the review and records nothing', async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()

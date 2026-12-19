@@ -30,7 +30,7 @@ import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
 import { ACCOUNT_REASON, ofStatement, statementOf } from '@/import/accounts'
 import { autoSummary } from '@/import/autoSummary'
-import { netOf, recordedFieldsOf } from '@/import/bridges'
+import { netOf, pocketsNamedByMoves, recordedFieldsOf } from '@/import/bridges'
 import { writeCommit, type CommitScope } from '@/import/commit'
 import {
   leavingRefs,
@@ -185,7 +185,11 @@ export interface StagedFileView extends StagedFile {
   parts: PartView[]
   /** The zone its times are read in, said when it is an assumption the device's own zone contradicts; null otherwise. */
   zone_note: string | null
-  /** A Revolut statement's pockets that no savings statement in the review covers (`missingPocketStatements`). */
+  /**
+   * A Revolut statement's pockets that no savings statement in the review covers: those its Deposit
+   * lines name (`missingPocketStatements`), then those only its Current transfers name
+   * (`pocketsNamedByMoves`, STMT-02.15).
+   */
   missing_pockets: string[]
   /**
    * Why the file could not be read (`ReadResult.error`), kept for this session only: it may
@@ -195,6 +199,12 @@ export interface StagedFileView extends StagedFile {
   error: string | null
   /** Whose statement it is (`fileIdentities`, MTKR-324): a CSV's is its account PDF's; null when unknown. */
   identity: FileIdentity | null
+  /**
+   * Whose statement the account question takes it for (`FileIdentities.foldIdentity`): its
+   * identity, or a savings statement's that does not say, that of the files it is tied to
+   * (STMT-03.29). Never kept with a rule.
+   */
+  fold_identity: FileIdentity | null
   /** The files of the review that show the same account's lines (`fileIdentities`), in file order. */
   tied: UUID[]
   /**
@@ -1054,7 +1064,7 @@ export const useImportStore = defineStore('import', () => {
   /** Each file in review as the file list shows it. */
   function fileViews(s: ReviewSnapshot): StagedFileView[] {
     const parts = partViews(s, s.rules)
-    const { identity, tied } = identitiesOf(s)
+    const { identity, tied, foldIdentity } = identitiesOf(s)
     const holdersOf = (f: StagedFile): string[] => f.hints.holders ?? []
     const holderOf = (f: StagedFile): string | null => {
       const own = holdersOf(f)
@@ -1079,6 +1089,17 @@ export const useImportStore = defineStore('import', () => {
       if (list) list.push(l)
       else linesOf.set(l.file_id, [l])
     }
+    /** A statement's pockets that no savings statement covers: by its Deposit lines, then its transfers. */
+    const missingPockets = (own: readonly StagedLine[], savings: readonly StagedLine[]) => {
+      const known = [...new Set([...own, ...savings].flatMap((l) => l.line.pocket ?? []))]
+      return [
+        ...missingPocketStatements(s.files, [...own, ...savings]),
+        ...pocketsNamedByMoves(
+          own.map((l) => l.line),
+          known,
+        ),
+      ]
+    }
     const device = deviceZone()
     return s.files.map((f) => {
       const own = linesOf.get(f.id) ?? []
@@ -1094,11 +1115,10 @@ export const useImportStore = defineStore('import', () => {
           device !== f.zone
             ? `Times are read as ${zoneName(f.zone)} time: no earlier import of these lines says otherwise, and this device is set to ${zoneName(device)} time.`
             : null,
-        missing_pockets: statement
-          ? missingPocketStatements(s.files, [...own, ...savingsLines])
-          : [],
+        missing_pockets: statement ? missingPockets(own, savingsLines) : [],
         error: readErrors.get(f.id) ?? null,
         identity: identity.get(f.id) ?? null,
+        fold_identity: foldIdentity.get(f.id) ?? null,
         tied: tied.get(f.id) ?? [],
         holder: holderOf(f),
       }

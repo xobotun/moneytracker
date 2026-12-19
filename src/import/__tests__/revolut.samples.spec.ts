@@ -6,7 +6,7 @@ import type { UUID } from '@/db/uuid'
 import type { ImportLine } from '@/db/types'
 import { aligned, compareDecimals, decimalOf, minus, type Decimal } from '../decimals'
 import { readStatement, type ReadResult } from '../detect'
-import { bridgeInReview, dayOf } from '../bridges'
+import { bridgeInReview, dayOf, pocketsNamedByMoves } from '../bridges'
 import { assignOccurrences, isSyntheticTime, lineAt, lineKeyOf, lookUp } from '../keys'
 import { fileIdentities, identitiesDiffer } from '../identity'
 import { pairTransfers, type PairLine } from '../pairs'
@@ -673,6 +673,30 @@ describe.skipIf(!present)('the real statements', () => {
       // At most one move in ten has no Current line (a move from another product has none).
       expect(unpaired * 10 <= moves).toBe(true)
     })
+
+    it("STMT-02.15 the pockets an export names only in its Current transfers are savings pockets, and an export with no Deposit lines names its pocket", () => {
+      const savingsPockets = new Set(
+        samples
+          .filter((s) => s.read.format === 'revolut-savings-pdf')
+          .flatMap((s) => s.read.hints.pockets),
+      )
+      let notPockets = 0
+      let bare = 0
+      let bareNaming = 0
+      for (const s of samples.filter((x) => x.kind === 'csv' || x.kind === 'pdf')) {
+        const lines = s.read.lines
+        // As the files step asks with no savings statement dropped: only its own pockets are known.
+        const names = pocketsNamedByMoves(lines, [...new Set(lines.flatMap((l) => l.pocket ?? []))])
+        notPockets += names.filter((n) => !savingsPockets.has(n)).length
+        if (!lines.some((l) => l.product === 'Deposit')) {
+          bare += 1
+          if (names.length > 0) bareNaming += 1
+        }
+      }
+      expect(notPockets).toBe(0)
+      expect(bare > 0).toBe(true)
+      expect(bareNaming).toBe(bare)
+    })
   })
 
   // MTKR-324: whose statement each file is, and which files the account question asks about
@@ -737,9 +761,9 @@ describe.skipIf(!present)('the real statements', () => {
       expect(pdfsUntied).toBe(0)
     })
 
-    it("STMT-03.26 a savings statement PDF is tied to its account's statements, also when they list its moves only as Current transfers", () => {
+    it("STMT-03.28 a savings statement PDF is tied to its account's statements, also when they list its moves only as Current transfers", () => {
       const { all, tied } = read()
-      // A savings statement's CSV names no holder, so beside an account PDF it is tied to nothing.
+      // The PDFs: a savings statement's CSV export is checked against its PDF below.
       const accountFiles = (s: Sample) =>
         groups[groupOf(s)]!.samples.filter((x) => x.kind === 'pdf' || x.kind === 'csv')
       const pdfs = all.filter((s) => s.kind === 'savings' && accountFiles(s).length > 0)
@@ -750,6 +774,40 @@ describe.skipIf(!present)('the real statements', () => {
       )
       expect(bare.length > 0).toBe(true)
       expect(untied).toBe(0)
+    })
+
+    it('STMT-03.28 STMT-03.29 a savings statement CSV is tied to its PDF and to the account statements its PDF is tied to, and taken for their holder', () => {
+      const { all, tied, identity, foldIdentity } = read()
+      const kindOf = (id: UUID) => all.find((x) => x.file_id === id)!.kind
+      let twins = 0
+      let wrong = 0
+      for (const c of all.filter((s) => s.kind === 'savingsCsv')) {
+        const mine = tied.get(c.file_id) ?? []
+        for (const p of all.filter(
+          (s) =>
+            s.kind === 'savings' &&
+            s.read.hints.pockets[0] === c.read.hints.pockets[0] &&
+            s.read.period?.from === c.read.period?.from &&
+            s.read.period?.to === c.read.period?.to,
+        )) {
+          twins += 1
+          const accounts = (tied.get(p.file_id) ?? []).filter(
+            (t) => kindOf(t) === 'csv' || kindOf(t) === 'pdf',
+          )
+          const taken = foldIdentity.get(c.file_id) ?? null
+          if (
+            !mine.includes(p.file_id) ||
+            accounts.length === 0 ||
+            accounts.some((t) => !mine.includes(t)) ||
+            identity.get(c.file_id) !== null ||
+            taken === null ||
+            identitiesDiffer(taken, identity.get(p.file_id) ?? null)
+          )
+            wrong += 1
+        }
+      }
+      expect(twins > 0).toBe(true)
+      expect(wrong).toBe(0)
     })
   })
 })
