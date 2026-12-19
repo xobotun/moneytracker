@@ -9,7 +9,13 @@ import { emojiIcon } from '@/icons/types'
 const T0 = new Date('2026-10-01T00:00:00.000Z')
 const eur = (v: number) => ({ value: v, scale: 2, currency: 'EUR' })
 
-function account(id: string, name: string, is_cash: boolean, currency: string, sort: number): Account {
+function account(
+  id: string,
+  name: string,
+  is_cash: boolean,
+  currency: string,
+  sort: number,
+): Account {
   return {
     id: id as ShortId,
     name,
@@ -81,7 +87,13 @@ export interface MlBankLine {
 export const ML_BANK_LINES: readonly MlBankLine[] = [
   { day: '2026-11-02', text: 'Corner Bakery', amount: -700, type: 'Card Payment', cases: ['W3'] },
   { day: '2026-11-02', text: 'Fresh Market', amount: -1500, type: 'Card Payment', cases: ['M6'] },
-  { day: '2026-11-03', text: 'Corner Bakery', amount: -1240, type: 'Card Payment', cases: ['M1', 'W1'] },
+  {
+    day: '2026-11-03',
+    text: 'Corner Bakery',
+    amount: -1240,
+    type: 'Card Payment',
+    cases: ['M1', 'W1'],
+  },
   { day: '2026-11-04', text: 'Cafe Luna', amount: -380, type: 'Card Payment', cases: ['M2'] },
   { day: '2026-11-04', text: 'Cafe Luna', amount: -380, type: 'Card Payment', cases: ['M2'] },
   { day: '2026-11-05', text: 'Kiosk 24', amount: -999, type: 'Card Payment', cases: ['M5'] },
@@ -107,26 +119,26 @@ export const ML_WORLD = {
 
 /** The IDs (the `ID` column) of each case's rows in `export-1.csv`. */
 export const ML_CASES = {
-  'M1': [23], // Main card, 3 Nov, -12.40 Bakery
-  'W1': [23],
-  'M2': [20, 21], // the "Coffee" twins
-  'W3': [26],
-  'M3a': [24],
-  'M5': [16],
-  'M5a': [12],
-  'M6': [27],
-  'M7': [10, 11], // Household 18.00 + Garden 12.00
-  'M10': [8],
-  'T3': [2, 3], // Send to Wallet / Received from Main card
-  'M12': [2, 3],
-  'T1': [4, 5], // "Send to Kids wallet " with a trailing space
-  'T6': [6, 7], // to and from "Old card"
-  'oneSidedTransfer': [9],
-  'M13': [13, 17],
-  'M14': [1],
-  'M15': [28],
-  'M16': [22, 25],
-  'S6': [18],
+  M1: [23], // Main card, 3 Nov, -12.40 Bakery
+  W1: [23],
+  M2: [20, 21], // the "Coffee" twins
+  W3: [26],
+  M3a: [24],
+  M5: [16],
+  M5a: [12],
+  M6: [27],
+  M7: [10, 11], // Household 18.00 + Garden 12.00
+  M10: [8],
+  T3: [2, 3], // Send to Wallet / Received from Main card
+  M12: [2, 3],
+  T1: [4, 5], // "Send to Kids wallet " with a trailing space
+  T6: [6, 7], // to and from "Old card"
+  oneSidedTransfer: [9],
+  M13: [13, 17],
+  M14: [1],
+  M15: [28],
+  M16: [22, 25],
+  S6: [18],
   'MLOVER-09.1': [18],
   'MLOVER-01.4': [14],
   'MLOVER-01.2': [29],

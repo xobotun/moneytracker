@@ -197,4 +197,34 @@ describe('moneyloverCsv', () => {
     const b = await readText(literal([['Tea', '-3.00', 'Drinks']]))
     expect(dataFingerprint(a)).not.toBe(dataFingerprint(b))
   })
+
+  it('MLOVER-01.2 leaves out an amount beyond 2^53 without failing the file', async () => {
+    const f = await readText(
+      literal([
+        ['Ok', '-1.00', 'A'],
+        ['Big', '99999999999999999999.00', 'A'],
+      ]),
+    )
+    expect(f.lines).toHaveLength(1)
+    expect(f.note).toMatch(/^1 row not read: row 3 \(.*too large/)
+  })
+
+  it('MLOVER-01.2 numbers a row by its line in the file after an inner blank line', async () => {
+    const t = `${HEADER}\n1,Ok,-1.00,A,Wallet,EUR,10/11/2026,,false\n\n2,Bad,abc,A,Wallet,EUR,10/11/2026,,false\n`
+    const f = await readText(t)
+    expect(f.lines).toHaveLength(1)
+    expect(f.note).toMatch(/^1 row not read: row 4 \(/)
+  })
+
+  it('MLOVER-01.2 a date written 1/1/26 or with a month 13 is unread', async () => {
+    const f = await readText(
+      literal([
+        ['A', '-1.00', 'A', '1/1/26'],
+        ['B', '-1.00', 'A', '10/13/2026'],
+        ['C', '-1.00', 'A'],
+      ]),
+    )
+    expect(f.lines.map((l) => l.text)).toEqual(['C'])
+    expect(f.note).toMatch(/^2 rows not read/)
+  })
 })

@@ -57,6 +57,8 @@ function amountOf(text: string, currency: string): MoneyAmount {
   if (!m) throw new RowUnreadable(`Amount "${text}" is not a number`)
   const fraction = m[3] ?? ''
   const value = Number(`${m[2]}${fraction}`)
+  // Beyond 2^53 a JS number cannot hold the amount exactly: that row is unread, not the file.
+  if (!Number.isSafeInteger(value)) throw new RowUnreadable(`Amount "${text}" is too large`)
   return moneyAmount(m[1] && value !== 0 ? -value : value, fraction.length, currency)
 }
 
@@ -89,7 +91,8 @@ export const moneyloverCsv: FormatReader = {
     const parsed = Papa.parse<Record<string, string>>(text.replace(/^﻿/, ''), {
       header: true,
       transformHeader: canonicalHeader(MONEYLOVER_COLUMNS),
-      skipEmptyLines: true,
+      // Blank lines are kept, so a row's index is its line in the file; they are skipped below.
+      skipEmptyLines: false,
       delimiter: ',',
     })
     const unread: { row: number; reason: string }[] = []
@@ -104,6 +107,7 @@ export const moneyloverCsv: FormatReader = {
     // Pass 1: each readable row, its side by its note.
     const rows: Row[] = []
     parsed.data.forEach((r, i) => {
+      if (Object.values(r).every((v) => (v ?? '') === '')) return // a blank line
       const mismatch = fieldMismatch.get(i)
       if (mismatch !== undefined) return void unread.push({ row: i + 2, reason: mismatch })
       try {
