@@ -1,0 +1,18 @@
+﻿ID,Note,Amount,Category,Account,Currency,Date,Event,Exclude Report
+1,Hardware,-22.00,Household,Main card,EUR,06/11/2026,,false
+2, adjust balance ,-1.00,Fees,Kids wallet,EUR,06/11/2026,,true
+3,Games,-3.00,Gifts,Kids wallet,EUR,06/11/2026,Weekend trip,false
+4,Museum,-14.00,Eating out,Travel card,USD,06/11/2026,,false
+5,Kiosk,-10.00,Groceries,Main card,EUR,05/11/2026,,false
+6,Adjust Balance,2.00,Fees,Wallet,EUR,05/11/2026,,true
+7,Flowers,-6.00,Gifts,Wallet,EUR,05/11/2026,,false
+8,Souvenir,-9.00,Gifts,Travel card,USD,05/11/2026,,false
+9,Coffee,-3.80,Eating out,Main card,EUR,04/11/2026,,false
+10,Coffee,-3.80,Eating out,Main card,EUR,04/11/2026,,false
+11,Bus ticket,-2.40,Transport,Wallet,EUR,04/11/2026,,false
+12,Bakery,-12.40,Groceries,Main card,EUR,03/11/2026,,false
+13,Dinner,-25.00,Eating out,Main card,EUR,03/11/2026,,false
+14,Ice cream,-4.50,Eating out,Wallet,EUR,03/11/2026,,false
+15,Bakery,-7.00,Groceries,Main card,EUR,02/11/2026,,false
+16,Market,-15.00,Groceries,Wallet,EUR,02/11/2026,,false
+17,Snacks,-5.00,Eating out,Main card,EUR,02/11/2026,,false
