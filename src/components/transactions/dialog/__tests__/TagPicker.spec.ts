@@ -390,6 +390,18 @@ describe('TagPicker', () => {
     expect(input().value).toBe('Lolita')
   })
 
+  it('STAGE-04.19 lists a merchant still to be made faint, with a "new" label an existing one lacks', async () => {
+    await mountPicker(null, {}, [{ id: asShortId('new-flix'), kind: 'merchant', name: 'Flix Se' }])
+    await openList()
+    const items = [...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]')]
+    const flix = items.find((o) => o.textContent?.includes('Flix Se'))!
+    const rewe = items.find((o) => o.textContent?.includes('Rewe'))!
+    expect(flix.textContent).toContain('new')
+    expect(flix.querySelector(`.${DERIVED_CLASS}`)).not.toBeNull()
+    expect(rewe.textContent).not.toContain('new')
+    expect(rewe.querySelector(`.${DERIVED_CLASS}`)).toBeNull()
+  })
+
   it('shows a derived value faint with its source, and no reset Button', async () => {
     await mountPicker(asShortId('rewe'), { source: 'the place Rewe' })
     expect(input().closest(`.${DERIVED_CLASS}`)).not.toBeNull()

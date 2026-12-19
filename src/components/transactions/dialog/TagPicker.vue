@@ -3,6 +3,9 @@ import { computed, ref, useId } from 'vue'
 import AutoComplete, { type AutoCompleteCompleteEvent } from 'primevue/autocomplete'
 import Chip from 'primevue/chip'
 import { DERIVED_CLASS } from '@/components/derived'
+
+/** What a "new" option's hover says: the tag is made with the transaction, not yet in the app. */
+const PENDING_NOTE = 'Not made yet: it is made when the transaction is saved or imported'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import NoCategoriesNote from './NoCategoriesNote.vue'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
@@ -358,11 +361,23 @@ defineExpose({ focus })
           <span class="truncate">Create “{{ option.name }}”</span>{{ ' ' }}
           <span class="text-xs text-gray-500 dark:text-gray-400">{{ CREATE_NOTE }}</span>
         </span>
-        <TagOptionLabel
+        <span
           v-else
-          :option="option.depth ? { ...option.option, label: option.option.name } : option.option"
-          :style="{ paddingLeft: `${(option.depth ?? 0) * 1.25}rem` }"
-        />
+          class="flex min-w-0 items-center gap-2"
+          :class="option.pending ? DERIVED_CLASS : ''"
+          :title="option.pending ? PENDING_NOTE : undefined"
+        >
+          <TagOptionLabel
+            :option="option.depth ? { ...option.option, label: option.option.name } : option.option"
+            :style="{ paddingLeft: `${(option.depth ?? 0) * 1.25}rem` }"
+            class="min-w-0"
+          />
+          <span
+            v-if="option.pending"
+            class="shrink-0 rounded border border-gray-300 px-1 text-xs text-gray-500 dark:border-gray-600 dark:text-gray-400"
+            >new</span
+          >
+        </span>
       </template>
       <template #empty><NoCategoriesNote /></template>
       <template #footer="{ suggestions }">

@@ -144,6 +144,37 @@ describe('dialogLineOf', () => {
     expect(own.input).toEqual(edit.input)
   })
 
+  it('STAGE-04.19 offers the merchants another line makes (its kept edit) and the ones the import staged, not its own twice', async () => {
+    const m = await h.month()
+    const review = h.lineOf(m.refs.lidl)
+    const flix = asShortId('newMerchFlix')
+    const flixInput = { kind: 'merchant' as const, name: 'Flix Se' }
+    const edit = {
+      ...h.editOf(review, h.ids.groceries),
+      newTags: [{ id: flix, input: flixInput }],
+    }
+    await h.store.keep(m.refs.lidl, edit, { always: false })
+    // Another line is offered the merchant the first line's edit makes.
+    const other = dialogLineOf(m.refs.nahkauf)!
+    expect(other.offeredTags).toEqual([{ id: flix, kind: 'merchant', name: 'Flix Se' }])
+    // The line that makes it holds it as its own, not offered again.
+    expect(dialogLineOf(m.refs.lidl)!.offeredTags).toEqual([])
+    // Two lines that each typed the same name make one offer for a third line.
+    const flix2 = asShortId('newMerchFli2')
+    await h.store.keep(
+      m.refs.nahkauf,
+      { ...h.editOf(h.lineOf(m.refs.nahkauf), h.ids.groceries), newTags: [{ id: flix2, input: { ...flixInput, name: ' flix se ' } }] },
+      { always: false },
+    )
+    const third = h.store.staged.map((l) => l.ref).find((r) => r !== m.refs.lidl && r !== m.refs.nahkauf)
+    expect(third).toBeDefined()
+    expect(dialogLineOf(third!)!.offeredTags!.map((t) => t.name)).toHaveLength(1)
+    // A merchant the import staged is offered too, to a line that does not use it.
+    for (const t of h.store.newTags.filter((t) => t.kind === 'merchant')) {
+      expect(other.stagedTags.some((s) => s.id === t.id)).toBe(true)
+    }
+  })
+
   it('a field with nothing found has no guess, and its hint names none', async () => {
     const m = await h.month()
     // nahkauf: known nowhere, so its category waits.
