@@ -298,6 +298,7 @@ function writtenByInput(
   line: ParsedLine,
   feeIds: ReadonlySet<string>,
   ownSide = false,
+  inLegPutsFee = false,
 ): WrittenFields {
   const side = sideOf(line)
   const w: WrittenFields = {
@@ -307,8 +308,12 @@ function writtenByInput(
   }
   if (input.merchant_id) w.merchant_id = input.merchant_id
   if (input.description__auto !== undefined) w.description__auto = input.description__auto
-  // A pair's transfer holds only its out leg's fee part (`shapePair`): the in leg wrote none.
-  const fee = ownSide && side === 'to' ? undefined : feePartPut(input.categories, [], line, feeIds)
+  // A pair's transfer holds its out leg's fee part (`shapePair`); the in leg wrote none, unless the
+  // out leg brought no fee and the in leg's own fee split off (`inLegPutsFee`, MATCH-06.17).
+  const fee =
+    ownSide && side === 'to' && !inLegPutsFee
+      ? undefined
+      : feePartPut(input.categories, [], line, feeIds)
   if (fee) w.fee_part = fee
   return w
 }
@@ -640,11 +645,13 @@ export function planCommit(
           throw new Error(`A fee part of ${l.ref} still waits on its question: nothing is written.`)
         // The legs of a pair are on two accounts; the lines of a combined group, on one.
         const pair = new Set(members.map((m) => m.k.account_id)).size > 1
+        // A pair's out leg with no fee leaves any fee part to the in leg (`shapePair`).
+        const outFree = members.every((m) => sideOf(m.line) !== 'from' || feeOf(m.line).value === 0)
         const records = members.map((m) =>
           record(l, m.ref, m.k, {
             state: m.line.state === 'pending' ? 'pending' : 'imported',
             transaction_id: p.id,
-            written: json(writtenByInput(p.input, m.line, feeIds(m.line), pair)),
+            written: json(writtenByInput(p.input, m.line, feeIds(m.line), pair, outFree)),
             chosen: { outcome: p.action, transaction_id: p.id, by },
           }),
         )
