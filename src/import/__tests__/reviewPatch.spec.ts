@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, Transaction } from '@/db/types'
-import { addPatch, lineFeeSlot, patched, type AddOptions } from '../reviewPatch'
+import { addPatch, lineFeeSlot, pairOnto, patched, type AddOptions } from '../reviewPatch'
 import type { ParsedLine } from '../types'
 import {
+  amd,
   CASH,
   csv,
   eur,
@@ -12,6 +13,8 @@ import {
   FEES,
   GROCERIES,
   HOUSEHOLD,
+  IDBANK,
+  instant,
   INTEREST,
   OWN_MOVES,
   RAINY,
@@ -152,19 +155,20 @@ describe('addPatch: a fee on money in, on a row the user already has (MTKR-317)'
     expect(addPatch(interest(1200, 300), row, options(TAXES)).categories).toBeUndefined()
   })
 
-  it("splits nothing without the answer, onto a transfer of the user's, or for a line seen through a bridge", () => {
+  it('splits nothing without the answer, or for a line seen through a bridge', () => {
     const line = interest(1200, 300)
     const row = income(900, [part(INTEREST, 900)])
     expect(addPatch(line, row, options(null)).categories).toBeUndefined()
     expect(addPatch(line, row, options(TAXES, { splitFee: false })).categories).toBeUndefined()
-    // A transfer's other side is another account's, which only its own line or the user changes.
+    // Nor onto a transfer of the user's (MTKR-327: there the fee takes MATCH-07.10's shape).
     const transfer = income(9950, [part(OWN_MOVES, 9950)], { account_id__from: RAINY })
     const leg = csv(0, '2026-03-02 03:10:00', 10000, 'From Rainy day', {
       kind: 'transfer',
       type: 'Transfer',
       fee: eur(50),
     })
-    expect(addPatch(leg, transfer, options(FEES)).categories).toBeUndefined()
+    expect(addPatch(leg, transfer, options(null)).categories).toBeUndefined()
+    expect(addPatch(leg, transfer, options(FEES, { splitFee: false })).categories).toBeUndefined()
   })
 
   it('names the question a fee on a line waits on: the tax on interest coming in, the fee otherwise', () => {
@@ -185,7 +189,7 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
   const spent = (cents: number, parts: CategoryPart[]) =>
     expense(-cents, '2026-03-05 12:00:00', { categories: parts })
 
-  it('MATCH-06.9 MATCH-06.3 a fee split off what the user typed is taken from the main part only: a part he put in another category keeps its amount', () => {
+  it('MATCH-06.11 MATCH-06.3 a fee split off what the user typed is taken from the main part only: a part he put in another category keeps its amount', () => {
     for (const parts of [
       [part(GROCERIES, 3060), part(HOUSEHOLD, 1000)],
       [part(HOUSEHOLD, 1000), part(GROCERIES, 3060)],
@@ -201,7 +205,7 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
     }
   })
 
-  it("MATCH-06.9 MATCH-06.4 on a split row typed at the till's price the parts stay and the fee is added beside them", () => {
+  it("MATCH-06.11 MATCH-06.4 on a split row typed at the till's price the parts stay and the fee is added beside them", () => {
     expect(
       after(payment, spent(4000, [part(GROCERIES, 3000), part(HOUSEHOLD, 1000)]), options(FEES)),
     ).toEqual({
@@ -215,7 +219,7 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
     })
   })
 
-  it("MATCH-06.9 MATCH-05.4 \"Use the bank's amount\" on a row that holds none of the bank's amounts changes the parts other than the fee's in proportion to the price, and adds the fee part", () => {
+  it("MATCH-06.11 MATCH-05.4 \"Use the bank's amount\" on a row that holds none of the bank's amounts changes the parts other than the fee's in proportion to the price, and adds the fee part", () => {
     // 50.00 typed as Groceries 40.00 and Household 10.00; the price is 40.00: 0.8 of each.
     expect(
       after(
@@ -234,7 +238,7 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
     })
   })
 
-  it("MATCH-06.4 MATCH-06.9 a pick on a split row that already holds one of the bank's amounts scales nothing: the fee splits off as on a plain add", () => {
+  it("MATCH-06.4 MATCH-06.11 a pick on a split row that already holds one of the bank's amounts scales nothing: the fee splits off as on a plain add", () => {
     // Typed at the till's price: the parts stay and the fee is added beside them.
     expect(
       after(
@@ -269,7 +273,7 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
     })
   })
 
-  it("MATCH-06.9 MATCH-10.5 on a transfer of the user's the fee comes off the main part on the side money leaves, 0 on the other side", () => {
+  it("MATCH-06.11 MATCH-10.9 on a transfer of the user's the fee comes off the main part on the side money leaves, 0 on the other side", () => {
     // Revolut EUR → Cash EUR typed as 60.00 € / 60.00 € in two parts; 61.50 € left with a 1.50 € fee.
     const atm = csv(0, '2026-03-05 12:00:20', -6000, 'ATM', {
       kind: 'atm',
@@ -296,7 +300,7 @@ describe('addPatch: a fee on money going out, on a split row the user already ha
 describe('addPatch: "Use the bank\'s amount" or a pick on money in (MTKR-317)', () => {
   const pick = (feeCategory: ShortId) => options(feeCategory, { bankAmount: true, bankTime: true })
 
-  it('MATCH-06.8 MATCH-06.9 a pick on interest typed at the gross scales nothing: the parts stay and the tax part goes beside them', () => {
+  it('MATCH-06.8 MATCH-06.11 a pick on interest typed at the gross scales nothing: the parts stay and the tax part goes beside them', () => {
     expect(
       after(
         interest(1200, 300),
@@ -314,7 +318,7 @@ describe('addPatch: "Use the bank\'s amount" or a pick on money in (MTKR-317)', 
     })
   })
 
-  it('MATCH-06.8 MATCH-06.9 a pick on a top-up typed at what was paid scales nothing: the fee comes off the main part alone', () => {
+  it('MATCH-06.8 MATCH-06.11 a pick on a top-up typed at what was paid scales nothing: the fee comes off the main part alone', () => {
     expect(
       after(
         topUp(10000, 50),
@@ -332,7 +336,7 @@ describe('addPatch: "Use the bank\'s amount" or a pick on money in (MTKR-317)', 
     })
   })
 
-  it('MATCH-06.8 MATCH-06.9 "Use the bank\'s amount" on interest that holds none of the bank\'s amounts scales the parts to the gross, then adds the tax part', () => {
+  it('MATCH-06.8 MATCH-06.11 "Use the bank\'s amount" on interest that holds none of the bank\'s amounts scales the parts to the gross, then adds the tax part', () => {
     // 9.50 typed as Interest 6.00 and Household 3.50; the gross is 12.00.
     expect(
       after(
@@ -397,9 +401,10 @@ describe("addPatch: a part of the user's that already holds the fee (MTKR-326)",
 })
 
 describe('addPatch: "Use the bank\'s amount" or a pick always ends at what moved (MTKR-317)', () => {
-  const pick = (feeCategory: ShortId) => options(feeCategory, { bankAmount: true, bankTime: true })
+  const pick = (feeCategory: ShortId | null) =>
+    options(feeCategory, { bankAmount: true, bankTime: true })
 
-  it("MATCH-06.9 MATCH-10.7 a pick on the user's transfer typed at what was sent sets the receiving side to what arrived, though no fee part is split there", () => {
+  it("MATCH-06.11 MATCH-10.7 a pick on the user's transfer typed at what was sent sets the receiving side to what arrived: with the fee question open no fee part is split there, once answered the fee takes its part on the paying side", () => {
     // From Rainy day to Revolut EUR, typed 100.00 € / 100.00 €; 99.50 € arrived after a 0.50 € fee.
     const transfer = income(
       10000,
@@ -413,14 +418,22 @@ describe('addPatch: "Use the bank\'s amount" or a pick always ends at what moved
       type: 'Transfer',
       fee: eur(50),
     })
-    expect(after(leg, transfer, pick(FEES))).toEqual({
+    expect(after(leg, transfer, pick(null))).toEqual({
       from: 10000,
       to: 9950,
       parts: [[null, 10000, 9950]],
     })
+    expect(after(leg, transfer, pick(FEES))).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [
+        [null, 9950, 9950],
+        [FEES, 50, 0],
+      ],
+    })
   })
 
-  it("MATCH-06.9 MATCH-06.4 a pick on a row at the till's price that has a fee part of the wrong size sets the fee and what left the account", () => {
+  it("MATCH-06.11 MATCH-06.4 a pick on a row at the till's price that has a fee part of the wrong size sets the fee and what left the account", () => {
     // −40.00 € typed as Groceries −39.50 € and Bank fees −0.50 €; the bank's fee is 0.60 €.
     const payment = csv(0, '2026-03-05 12:00:20', -4000, 'Corner Shop', { fee: eur(60) })
     const row = expense(-4000, '2026-03-05 12:00:00', {
@@ -436,7 +449,7 @@ describe('addPatch: "Use the bank\'s amount" or a pick always ends at what moved
     })
   })
 
-  it('MATCH-06.9 a pick on an income at what was paid whose paying side is in another currency sets the receiving side to what arrived', () => {
+  it('MATCH-06.11 a pick on an income at what was paid whose paying side is in another currency sets the receiving side to what arrived', () => {
     const paid = moneyAmount(4000000, 2, 'AMD')
     const row = income(
       10000,
@@ -451,5 +464,166 @@ describe('addPatch: "Use the bank\'s amount" or a pick always ends at what moved
       t.amount__to.value,
       t.categories.map((c) => c.amount__to.value),
     ]).toEqual([paid, 9950, [9950]])
+  })
+})
+
+describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", () => {
+  /** A part of a transfer: `from` on the paying side, `to` where the money arrives. */
+  const leg = (id: ShortId | null, from: number, to: number): CategoryPart => ({
+    category_id: id,
+    amount__from: eur(from),
+    amount__to: eur(to),
+  })
+  /** The user's transfer from Rainy day to Revolut EUR: `from` paid, `to` arrived, in `parts`. */
+  const transfer = (from: number, to: number, parts: CategoryPart[] = [leg(null, from, to)]) =>
+    income(to, parts, { account_id__from: RAINY, amount__from: eur(from) })
+  /** The top-up the bank shows: 100.00 € paid, a 0.50 € fee taken on the way, 99.50 € arrived. */
+  const line = topUp(10000, 50)
+  const pick = (feeCategory: ShortId, over: Partial<AddOptions> = {}) =>
+    options(feeCategory, { bankAmount: true, bankTime: true, ...over })
+  const shaped = {
+    from: 10000,
+    to: 9950,
+    parts: [
+      [null, 9950, 9950],
+      [FEES, 50, 0],
+    ],
+  }
+
+  it("MATCH-07.11 the fee goes into a part of its own shaped as the line's transfer holds it: the fee on the paying side, 0 where the money arrives, the moved amount the rest", () => {
+    // Typed as what was paid on both sides, or as what was paid and what arrived.
+    for (const row of [transfer(10000, 10000), transfer(10000, 9950)]) {
+      expect(after(line, row, options(FEES))).toEqual(shaped)
+    }
+    // A moved amount the user put in a category keeps it.
+    expect(
+      after(line, transfer(10000, 10000, [leg(OWN_MOVES, 10000, 10000)]), options(FEES)),
+    ).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [
+        [OWN_MOVES, 9950, 9950],
+        [FEES, 50, 0],
+      ],
+    })
+  })
+
+  it('MATCH-07.11 only the main part, the largest, gives up the fee: a part the user put in another category keeps both its sides', () => {
+    expect(
+      after(
+        line,
+        transfer(10000, 10000, [leg(OWN_MOVES, 6000, 6000), leg(HOUSEHOLD, 4000, 4000)]),
+        options(FEES),
+      ),
+    ).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [
+        [OWN_MOVES, 5950, 5950],
+        [HOUSEHOLD, 4000, 4000],
+        [FEES, 50, 0],
+      ],
+    })
+  })
+
+  it("MATCH-07.11 no second fee part: a part in the answer's category, or one of the user's shaped as a fee (paying side only), is the fee's part, and nothing is taken", () => {
+    for (const fee of [FEES, HOUSEHOLD]) {
+      const row = transfer(10000, 9950, [leg(null, 9950, 9950), leg(fee, 50, 0)])
+      expect({ fee, parts: addPatch(line, row, options(FEES)).categories }).toEqual({
+        fee,
+        parts: undefined,
+      })
+    }
+  })
+
+  it("MATCH-07.11 an interest line's tax withheld adding to a transfer splits nothing, and the line does not wait on the tax question", () => {
+    const row = transfer(1200, 900, [leg(null, 1200, 900)])
+    expect(addPatch(interest(1200, 300), row, options(TAXES)).categories).toBeUndefined()
+  })
+
+  it("MATCH-07.12 between two currencies the fee's paying side is the fee at the rate the paying total uses, the moved amount the rest", () => {
+    // idbank AMD → Revolut EUR, 40,000.00 AMD for the 100.00 € paid (400 AMD a euro); a 1.20 € fee.
+    const fee = topUp(10000, 120)
+    for (const arrived of [10000, 9880]) {
+      const row = income(
+        arrived,
+        [{ category_id: null, amount__from: amd(4000000), amount__to: eur(arrived) }],
+        {
+          account_id__from: IDBANK,
+          amount__from: amd(4000000),
+        },
+      )
+      const t = patched(row, addPatch(fee, row, options(FEES)))
+      expect({
+        arrived,
+        from: t.amount__from,
+        to: t.amount__to.value,
+        parts: t.categories.map((c) => [c.category_id, c.amount__from, c.amount__to.value]),
+      }).toEqual({
+        arrived,
+        from: amd(4000000),
+        to: 9880,
+        parts: [
+          [null, amd(3952000), 9880],
+          [FEES, amd(48000), 0],
+        ],
+      })
+    }
+  })
+
+  it("MATCH-10.9 the line sets only its own side's amount: the far side's total stays, only its split between the moved amount and the fee changes", () => {
+    const patch = addPatch(line, transfer(10000, 10000), options(FEES))
+    expect(patch).not.toHaveProperty('amount__from')
+    expect(patch.amount__to).toEqual(eur(9950))
+    expect(patch.categories?.map((c) => c.amount__from.value)).toEqual([9950, 50])
+  })
+
+  it('MATCH-10.10 a far side the user typed at what arrived stays: the fee still takes its part there, and the moved amount the rest of it', () => {
+    expect(after(line, transfer(9950, 9950), options(FEES))).toEqual({
+      from: 9950,
+      to: 9950,
+      parts: [
+        [null, 9900, 9950],
+        [FEES, 50, 0],
+      ],
+    })
+  })
+
+  it('MATCH-10.10 MATCH-10.7 a pick sets the far side to the price unless a line of the far account bounds it, then splits the fee off', () => {
+    // Typed 95.00 € / 95.00 €: the far side follows the price, 100.00 €.
+    expect(after(line, transfer(9500, 9500), pick(FEES))).toEqual(shaped)
+    // Bound by the far account's own line, the far side stays as it is.
+    expect(after(line, transfer(9950, 9950), pick(FEES, { farBound: true }))).toEqual({
+      from: 9950,
+      to: 9950,
+      parts: [
+        [null, 9900, 9950],
+        [FEES, 50, 0],
+      ],
+    })
+  })
+
+  it("MATCH-07.11 a pair's incoming leg with a fee splits it off as a single line does, after the outgoing leg set its side", () => {
+    const out = csv(0, '2026-03-05 10:00:00', -10000, 'To Revolut EUR', {
+      kind: 'transfer',
+      type: 'Transfer',
+      product: 'Deposit',
+      pocket: 'Rainy day',
+    })
+    const row = transfer(9500, 9500)
+    const { patch } = pairOnto(
+      row,
+      [
+        { line: out, at: instant('2026-03-05 10:00:00') },
+        { line, at: instant('2026-03-05 10:00:00') },
+      ],
+      { merchant: null, feeCategory: FEES, bankAmount: true, bankTime: false, note: null },
+    )
+    const t = patched(row, patch)
+    expect({
+      from: t.amount__from.value,
+      to: t.amount__to.value,
+      parts: t.categories.map((c) => [c.category_id, c.amount__from.value, c.amount__to.value]),
+    }).toEqual(shaped)
   })
 })

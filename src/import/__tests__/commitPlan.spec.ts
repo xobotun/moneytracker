@@ -3389,3 +3389,81 @@ describe('planCommit: R1 fix round 1', () => {
     })
   })
 })
+
+describe('planCommit: a fee on money in, on a transfer of Pavel’s (MTKR-327)', () => {
+  const patchOf = (unit: CommitUnit) => (unit.writes[0] as { patch: TransactionUpdateInput }).patch
+  const jointFile = csvFile({
+    id: JOINT_FILE,
+    name: 'joint.csv',
+    content_hash: 'hash-joint',
+    answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } },
+  })
+  /** Pavel's transfer of 50.00 € from Revolut EUR to Joint EUR, typed at 15:00, with no category. */
+  const typedTransfer = () =>
+    expense(-5000, '2026-11-07 15:00:00', {
+      account_id__to: JOINT,
+      categories: [{ category_id: null, amount__from: eur(5000), amount__to: eur(5000) }],
+    })
+  /** Joint's line: 50.00 € sent, a 0.20 € fee taken on the way, 49.80 € arrived. */
+  const into = csv(0, '2026-11-07 15:00:30', 5000, 'From Pavel', {
+    kind: 'transfer',
+    type: 'Transfer',
+    fee: eur(20),
+  })
+  const shaped = [
+    { category_id: null, amount__from: eur(4980), amount__to: eur(4980) },
+    { category_id: FEES, amount__from: eur(20), amount__to: eur(0) },
+  ]
+
+  it('MATCH-07.11 the fee goes into its part on the transfer, as the review shows it', () => {
+    const row = typedTransfer()
+    const { review, units } = commit({
+      files: [csvFile(), jointFile],
+      lines: [staged(JOINT_FILE, into)],
+      transactions: [row],
+      answers: ANSWERED,
+    })
+    const write = patched(row, patchOf(only(units)))
+    expect(write).toMatchObject({ amount__from: eur(5000), amount__to: eur(4980) })
+    expect(write.categories).toEqual(shaped)
+    expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toEqual(write)
+  })
+
+  it('MATCH-07.11 MATCH-10.9 with Revolut’s own line in the same Import, the one write holds both lines’ sides and the fee part, as each line previews it', () => {
+    const row = typedTransfer()
+    const out = csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
+    const { review, units } = commit({
+      files: [csvFile(), jointFile],
+      lines: [staged(CSV_FILE, out), staged(JOINT_FILE, into)],
+      transactions: [row],
+      answers: ANSWERED,
+    })
+    expect([...only(units).refs].sort()).toEqual(
+      [refOf(CSV_FILE, out), refOf(JOINT_FILE, into)].sort(),
+    )
+    const write = patched(row, patchOf(only(units)))
+    expect(write).toMatchObject({ amount__from: eur(5000), amount__to: eur(4980) })
+    expect(write.categories).toEqual(shaped)
+    expect(lineOf(review, refOf(CSV_FILE, out)).preview).toEqual(write)
+    expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toEqual(write)
+  })
+
+  it('STAGE-08.17 MATCH-07.11 while the fee question is open the line is not imported', () => {
+    const row = typedTransfer()
+    const { review, units } = commit({
+      files: [csvFile(), jointFile],
+      lines: [staged(JOINT_FILE, into, { ticked: true })],
+      transactions: [row],
+      answers: NO_FEE_CATEGORY,
+    })
+    expect(lineOf(review, refOf(JOINT_FILE, into))).toMatchObject({
+      group: 'waits',
+      missing: ['fee_category'],
+      locked: true,
+    })
+    expect(units).toEqual([])
+  })
+})

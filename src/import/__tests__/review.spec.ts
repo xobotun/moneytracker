@@ -3874,6 +3874,46 @@ describe('buildReview: a fee on money in, on a row of Pavel’s (MTKR-317)', () 
       [FEES, 50, 0],
     ])
   })
+
+  it('STAGE-08.17 MATCH-07.11 a fee taken on the way to money in that adds to a transfer of the user’s waits for the fee question, then goes into a part paid on the far side', () => {
+    const topUp = csv(0, '2026-03-05 10:00:20', 10000, 'Top-up by *1234', {
+      kind: 'card_top_up',
+      type: 'Topup',
+      fee: eur(50),
+    })
+    // Rainy day → Revolut EUR, typed as 100.00 € paid and arrived, with no category.
+    const row = expense(-10000, '2026-03-05 10:00:00', {
+      account_id__from: RAINY,
+      account_id__to: REVOLUT,
+      categories: [{ category_id: null, amount__from: eur(10000), amount__to: eur(10000) }],
+    })
+    const at = (answers: ReviewSnapshot['answers'], choice: LineChoice | null = null) =>
+      lineOf(
+        build({ lines: [staged(CSV_FILE, topUp, choice)], transactions: [row], answers }),
+        refOf(CSV_FILE, topUp),
+      )
+    for (const choice of [null, { ticked: true }]) {
+      expect(at(NO_FEE_CATEGORY, choice)).toMatchObject({
+        group: 'waits',
+        missing: ['fee_category'],
+        locked: true,
+        proposal: { action: 'add', transaction_id: row.id },
+      })
+    }
+    const answered = at(ANSWERED)
+    expect(answered).toMatchObject({
+      group: 'pair',
+      missing: [],
+      proposal: { action: 'add', transaction_id: row.id, patch: { amount__to: eur(9950) } },
+    })
+    expect(answered.proposal?.action === 'add' && 'amount__from' in answered.proposal.patch).toBe(
+      false,
+    )
+    expect(categoriesOf(answered)).toEqual([
+      [null, 9950, 9950],
+      [FEES, 50, 0],
+    ])
+  })
 })
 
 describe('buildReview: a pick, a combined group and a fee part of the user’s own on a row of Pavel’s (MTKR-317, MTKR-326)', () => {
@@ -3935,7 +3975,7 @@ describe('buildReview: a pick, a combined group and a fee part of the user’s o
     return lineOf(review, head)
   }
 
-  it('MATCH-06.4 MATCH-06.9 a pick of a split row typed at the till’s price, by one line or a combined group, keeps its parts and adds the fee part', () => {
+  it('MATCH-06.4 MATCH-06.11 a pick of a split row typed at the till’s price, by one line or a combined group, keeps its parts and adds the fee part', () => {
     for (const lines of [[shop(0, -4000, 60)], [shop(0, -2000, 30), shop(1, -2000, 30)]]) {
       const l = pickOf(atTill, lines)
       const at = lines.length
@@ -3951,7 +3991,7 @@ describe('buildReview: a pick, a combined group and a fee part of the user’s o
     }
   })
 
-  it('MATCH-06.8 MATCH-06.9 a pick of interest typed at the gross, by one line or a combined group, keeps its parts and adds the tax part', () => {
+  it('MATCH-06.8 MATCH-06.11 a pick of interest typed at the gross, by one line or a combined group, keeps its parts and adds the tax part', () => {
     for (const lines of [
       [interestOf(0, 1200, 300)],
       [interestOf(0, 600, 150), interestOf(1, 600, 150)],
