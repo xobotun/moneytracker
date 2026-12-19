@@ -228,7 +228,16 @@ export interface PartAnswerGroup {
  * parts it answers (`stagedFrom`), so answering one of them again replaces only its own rule.
  * Staging only: saving keeps the rule's own fields (`ImportRulesRepository.saveIn`).
  */
-export type StagedPartRule = ImportRuleInput & { from?: string[] }
+export type StagedPartRule = ImportRuleInput & {
+  from?: string[]
+  /** Kept from a CSV's balance, not answered: Undo of the Import that saves it takes it back (MTKR-337). */
+  balance?: true
+  /**
+   * The saved rules this Current rule retires (also in `replaces`): the rules kept under the
+   * Current account the file had before it was changed by hand (MTKR-358).
+   */
+  retires?: UUID[]
+}
 
 /** A file's part as a staged rule names it (`StagedPartRule.from`). */
 export const stagedFrom = (fileId: UUID, part: PartKey): string => `${fileId}\n${part}`
@@ -687,6 +696,11 @@ export const useImportStore = defineStore('import', () => {
    * gone (its toast, its result screen); a failed Import is said by the action bar or the dialog.
    */
   const undoError = ref<string | null>(null)
+  /**
+   * How many saved rules the staged answers retire when the Import goes in (a CSV alone's Current
+   * changed by hand, MTKR-358): the page says so beside the question.
+   */
+  const retiringRules = ref(0)
   /** Sets `error`, and `undoError` with it when an Undo says it. */
   function say(words: string | null, ofUndo = false): void {
     error.value = words
@@ -835,6 +849,9 @@ export const useImportStore = defineStore('import', () => {
       repo.value<StagedTag[]>('new_tags'),
       repo.value<KeptLineChoice[]>('kept_lines'),
     ])
+    retiringRules.value = new Set(
+      ((stagedRules ?? []) as StagedPartRule[]).flatMap((r) => r.retires ?? []),
+    ).size
     return {
       files: stagedFiles,
       lines,
@@ -1733,7 +1750,7 @@ export const useImportStore = defineStore('import', () => {
     // Every commit saves the staged rules: `writeCommit` clears them in its last step. With them go
     // the rules of the Currents their balance answered in the files it takes lines from, where
     // none is staged already (`balanceRules`, MTKR-330): the question may never have been asked.
-    const toSave = (await staging().value<ImportRuleInput[]>('rules')) ?? []
+    const toSave = (await staging().value<StagedPartRule[]>('rules')) ?? []
     const stagedIds = new Set(toSave.map(ruleId))
     const stagedRules = [
       ...toSave,
@@ -2473,6 +2490,48 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * The saved rules a CSV alone's Current answered by hand retires (MTKR-358, STMT-03.30): when the
+   * account it had changes to another or to "Ignore", the part rules of the file's own questions
+   * kept under the old account (`via`) may have been learnt from a statement that was not that
+   * account's, so they go and the app learns again from the new answers. A Current changed twice
+   * keeps what the first change retired, except the rules of an account it is back to. Pockets
+   * answered under the new account (another `via`) or for no statement are never touched.
+   */
+  function retiredByCurrent(
+    file: StagedFileView,
+    answer: { account_id: ShortId } | { ignore: true },
+    live: readonly ImportRule[],
+    staged: readonly StagedPartRule[],
+  ): UUID[] {
+    const next = 'account_id' in answer ? answer.account_id : null
+    const before = currentAccountOf(file, file.answers)
+    const questions = new Set(
+      [
+        ...file.parts.map((p) => p.key),
+        ...Object.keys(file.answers),
+        ...Object.keys(file.kept_answers ?? {}),
+      ].map(ruleKeyOf),
+    )
+    // A Current already answered by hand in this review (its rule is staged) says what the file
+    // was before only through what that answer retired: the account it showed is not an old one.
+    const stagedCurrent = staged.filter((r) =>
+      r.from?.includes(stagedFrom(file.id, currentKeyOf(file)!)),
+    )
+    const was = new Set(stagedCurrent.flatMap((r) => r.retires ?? []))
+    const old = stagedCurrent.length === 0 ? before : null
+    return live
+      .filter(
+        (r) =>
+          r.pattern.type === 'part' &&
+          r.pattern.via !== undefined &&
+          r.pattern.via !== next &&
+          questions.has(ruleKeyOf(r.pattern.part)) &&
+          ((old !== null && r.pattern.via === old) || was.has(r.id)),
+      )
+      .map((r) => r.id)
+  }
+
+  /**
    * The rules the parts of `fileIds` that their balance answered keep, as an answer's
    * (`partRuleOf`; MTKR-330, STMT-03.23): a Current answered by its balance is never asked, and
    * would otherwise keep none, so a CSV alone of that account would never be vouched for by a rule
@@ -2499,7 +2558,7 @@ export const useImportStore = defineStore('import', () => {
             )
             if (ruled) return []
             const rule = partRuleOf(file, p.key, { account_id: account }, live)
-            return rule.replaces === undefined ? [rule] : []
+            return rule.replaces === undefined ? [{ ...rule, balance: true as const }] : []
           }),
     )
   }
@@ -2575,10 +2634,22 @@ export const useImportStore = defineStore('import', () => {
           given.push({ file, part })
         }
       }
+      const stagedNow = (await staging().value<StagedPartRule[]>('rules')) ?? []
       for (const { file, part } of given) {
         const answer = answersOf.get(file.id)![part]!
         if (!('account_id' in answer) && !('ignore' in answer)) continue
-        add(partRuleOf(file, part, answer, live, answersOf.get(file.id)))
+        const rule = partRuleOf(file, part, answer, live, answersOf.get(file.id))
+        const retires =
+          part === currentKeyOf(file) ? retiredByCurrent(file, answer, live, stagedNow) : []
+        add(
+          retires.length === 0
+            ? rule
+            : {
+                ...rule,
+                replaces: [...new Set([...(rule.replaces ?? []), ...retires])],
+                retires,
+              },
+        )
       }
       for (const rule of await keptBalanceRules(new Set(answersOf.keys()), live)) {
         if (rule.from!.some((f) => answered.has(f))) continue
@@ -2609,10 +2680,15 @@ export const useImportStore = defineStore('import', () => {
           if (was === undefined) kept.push(r)
           else {
             const replaces = [...new Set([...(was.replaces ?? []), ...(r.replaces ?? [])])]
+            const { balance: _b, ...rest } = was
+            const retires = [...new Set([...(was.retires ?? []), ...(r.retires ?? [])])]
             kept[i] = {
-              ...was,
+              ...rest,
               from: [...new Set([...(was.from ?? []), ...(r.from ?? [])])],
               ...(replaces.length > 0 ? { replaces } : {}),
+              ...(retires.length > 0 ? { retires } : {}),
+              // An answer given over a rule kept from the balance makes it the user's.
+              ...(was.balance === true && r.balance === true ? { balance: true as const } : {}),
             }
           }
         }
@@ -3466,6 +3542,7 @@ export const useImportStore = defineStore('import', () => {
           {
             transactions: getTransactionsRepository(),
             lines: getImportLinesRepository(),
+            rules: getImportRulesRepository(),
             staging: staging(),
           },
           stamp,
@@ -3499,6 +3576,10 @@ export const useImportStore = defineStore('import', () => {
         if (gone > 0) {
           note = `The import is undone, but ${gone} ${gone === 1 ? 'line' : 'lines'} could not be put back into the review, since ${gone === 1 ? 'its file was' : 'their files were'} removed: drop ${gone === 1 ? 'that file' : 'those files'} again to review ${gone === 1 ? 'its' : 'their'} ${gone === 1 ? 'line' : 'lines'}.`
         }
+      }
+      if (note === null && outcome.rulesRemoved > 0) {
+        const n = outcome.rulesRemoved
+        note = `The import is undone. ${n === 1 ? 'The rule' : `${n} rules`} it kept from a CSV's balance ${n === 1 ? 'was' : 'were'} removed too; the answers you gave stay.`
       }
       try {
         await refreshAll()
@@ -3629,5 +3710,6 @@ export const useImportStore = defineStore('import', () => {
     lineMark,
     saveRule,
     removeRule,
+    retiringRules,
   }
 })

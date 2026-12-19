@@ -142,6 +142,12 @@ export interface LastCommit {
   files: FileMarker[]
   lines: StagedLine[]
   left: { file_id: UUID; ids: UUID[] }[]
+  /**
+   * The import rules the Import kept from a CSV's balance that were not live before it
+   * (MTKR-337): Undo removes those it finds still as the Import left them. Absent in a record
+   * kept before; the rules the user answered are never in it.
+   */
+  rules?: UUID[]
   /** A batch of the Import is written but not in the record: Undo would take back only part of it. */
   incomplete?: true
 }
@@ -392,6 +398,9 @@ export function joinCommits(earlier: LastCommit, later: LastCommit): LastCommit 
     files: firstOf([...earlier.files, ...later.files], (f) => f.id),
     lines: firstOf([...earlier.lines, ...later.lines], (l) => l.ref),
     left: [...left].map(([file_id, ids]) => ({ file_id: file_id as UUID, ids: [...ids] })),
+    ...(earlier.rules === undefined && later.rules === undefined
+      ? {}
+      : { rules: firstOf([...(earlier.rules ?? []), ...(later.rules ?? [])], (id) => id) }),
     ...(earlier.incomplete === true || later.incomplete === true
       ? { incomplete: true as const }
       : {}),

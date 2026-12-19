@@ -14,9 +14,10 @@ import type { SqlExecutor } from '../db/Database'
 import type { Transaction } from '../db/types'
 import type { UUID } from '../db/uuid'
 import type { ImportLinesRepository } from '../db/repositories/ImportLinesRepository'
-import type {
-  ImportRuleInput,
-  ImportRulesRepository,
+import {
+  ruleId,
+  type ImportRuleInput,
+  type ImportRulesRepository,
 } from '../db/repositories/ImportRulesRepository'
 import {
   joinCommits,
@@ -196,7 +197,7 @@ async function linesIn(
  */
 function batchPart(
   stamp: string,
-  app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten'>,
+  app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten' | 'rules'>,
   staged: { lines: StagedLine[]; left: ReadonlyMap<UUID, readonly UUID[]>; files: FileMarker[] },
 ): LastCommit {
   return joinCommits(
@@ -288,7 +289,7 @@ export async function writeCommit(
   deps: CommitDeps,
   units: readonly CommitUnit[],
   extras: {
-    rules: ImportRuleInput[]
+    rules: (ImportRuleInput & { balance?: true })[]
     leaving: string[]
     left: Readonly<Record<string, readonly UUID[]>>
     /** By file id, the part answers each file keeps when its lines leave staging; none by default. */
@@ -324,8 +325,10 @@ export async function writeCommit(
     const last = i === batches.length - 1
     let kept: CommitUnit[] = []
     let links: TagLink[] = []
-    let app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten'> | null =
-      null
+    let app: Pick<
+      LastCommit,
+      'created' | 'added' | 'deleted' | 'recorded' | 'rewritten' | 'rules'
+    > | null = null
     try {
       await deps.transactions.writePlannedBatch(
         async (tx) => {
@@ -340,11 +343,18 @@ export async function writeCommit(
         },
         stamp,
         async (tx) => {
-          if (first)
+          let rules: UUID[] = []
+          if (first) {
+            // The rules kept from a balance that no live rule held before: Undo may take them back.
+            const fromBalance = extras.rules.filter((r) => r.balance === true).map(ruleId)
+            const held = await deps.rules.liveAmongIn(tx, fromBalance)
+            rules = fromBalance.filter((id) => !held.has(id))
             await deps.rules.saveIn(tx, resolvedRules(extras.rules, tagResolver(links)), stamp)
+          }
           const records = kept.flatMap((u) => u.records)
           app = {
             ...app!,
+            ...(rules.length > 0 ? { rules } : {}),
             ...(await linesIn(
               tx,
               deps.lines,

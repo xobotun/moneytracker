@@ -15,6 +15,7 @@ import { redirectIds, redirectParts, type TagRedirects } from '../db/tagReferenc
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { ImportLinesRepository } from '../db/repositories/ImportLinesRepository'
+import type { ImportRulesRepository } from '../db/repositories/ImportRulesRepository'
 import {
   summaryOf,
   type ImportStagingRepository,
@@ -70,6 +71,8 @@ export class NothingToUndoError extends Error {
 export interface UndoDeps {
   transactions: TransactionsRepository
   lines: ImportLinesRepository
+  /** The import rules, which Undo takes back the ones the Import kept from a balance of (MTKR-337). */
+  rules: ImportRulesRepository
   /** Over the staging database, never the app's. */
   staging: ImportStagingRepository
 }
@@ -207,18 +210,20 @@ async function assertHeldIn(tx: SqlExecutor, last: LastCommit): Promise<void> {
  * except a removed file's, and a kept edit made with a removed file's line goes, with the tick
  * keeping it gave (`withoutKeptEdit`); each file gets back its marker (only that: answers given
  * since stay); the import lines the Import added to the files' `left_lines` are taken out; the
- * record is cleared. A failure there comes back as `stagingError`: the import is undone all the
+ * record is cleared. The import rules it kept from a CSV's balance (`LastCommit.rules`) are
+ * removed in the app's batch, each only while it still carries the Import's stamp (MTKR-337). A failure there comes back as `stagingError`: the import is undone all the
  * same.
  */
 export async function undoImport(
   deps: UndoDeps,
   importStamp: string,
   stamp: string,
-): Promise<{ undone: LastCommit; stagingError: Error | null }> {
+): Promise<{ undone: LastCommit; stagingError: Error | null; rulesRemoved: number }> {
   const last = await deps.staging.lastCommit()
   if (last === null) throw new NothingToUndoError()
   if (last.stamp !== importStamp) throw new UndoSupersededError()
   let redirects: TagRedirects = new Map()
+  let rulesRemoved = 0
   await deps.transactions.writePlannedBatch(
     async (tx) => {
       const why = await undoBlockedIn(tx, summaryOf(last))
@@ -252,6 +257,10 @@ export async function undoImport(
     async (tx) => {
       await deps.lines.forgetIn(tx, last.recorded, stamp)
       await deps.lines.putBackIn(tx, last.rewritten, last.stamp, stamp)
+      // The rules it kept from a CSV's balance go, each only while it is as the Import left it
+      // (live, with its stamp): a rule edited, answered again or deleted since is not touched, and
+      // none is ever brought back (MTKR-337).
+      rulesRemoved = await deps.rules.removeWrittenIn(tx, last.rules ?? [], last.stamp, stamp)
     },
   )
 
@@ -273,7 +282,7 @@ export async function undoImport(
       await deps.staging.setLastCommitIn(tx, null)
     })
   } catch (e) {
-    return { undone: last, stagingError: asError(e) }
+    return { undone: last, stagingError: asError(e), rulesRemoved }
   }
-  return { undone: last, stagingError: null }
+  return { undone: last, stagingError: null, rulesRemoved }
 }

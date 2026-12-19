@@ -362,6 +362,13 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
           : 'These files do not say which of your accounts they belong to. For each part of a file, pick the account in the app; the answers are remembered for the next import.'
       }}
     </p>
+    <p v-if="store.retiringRules > 0" class="text-sm" data-retiring>
+      {{
+        store.retiringRules === 1
+          ? '1 rule saved from the old account is retired when you import; the app learns again from these answers.'
+          : `${store.retiringRules} rules saved from the old account are retired when you import; the app learns again from these answers.`
+      }}
+    </p>
     <div
       v-for="(section, s) in sections"
       :key="section.file_ids.join(',')"
