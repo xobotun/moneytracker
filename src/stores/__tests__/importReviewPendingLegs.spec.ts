@@ -333,6 +333,69 @@ describe('one transfer, both legs pending, then both completed in one Import (MT
     ])
   })
 
+  it("MATCH-12.15 the receiving leg's own fee part follows its bank's fee when the paying leg's completion beside it resizes the parts", async () => {
+    await typedTransfer()
+    // Joint's pending line wrote its fee part, Bank fees 0.20 € → 0.00 €.
+    await firstImport(
+      ['rev-pending.csv', REVOLUT, outLine('0.00', true)],
+      ['joint-pending.csv', JOINT, inLine('0.20', true)],
+    )
+    expect((await transactions()).map(shape)).toEqual([
+      [
+        5000,
+        4980,
+        [
+          [null, 4980, 4980],
+          [FEES, 20, 0],
+        ],
+      ],
+    ])
+    const afterFirst = await records()
+    // The fee category answered anew: Revolut's completion at another amount takes Joint's part,
+    // no longer the answer's, to its price in proportion.
+    await store.answerPrompt({ kind: 'fee' }, HOUSEHOLD)
+    await drop(
+      'rev-done.csv',
+      REVOLUT,
+      row({
+        Type: 'Transfer',
+        Description: 'To Pavel Joint',
+        'Started Date': '2026-11-07 15:00:20',
+        'Completed Date': '2026-11-08 09:00:00',
+        Amount: '-54.00',
+        Fee: '0.10',
+      }),
+    )
+    await drop('joint-done.csv', JOINT, inLine('0.30'))
+    const second = await store.importAllAsIs()
+
+    expect(second.lines).toBe(2)
+    // Joint's part is still the one its line wrote, so it takes the bank's new fee, 0.30 €.
+    expect((await transactions()).map(shape)).toEqual([
+      [
+        5410,
+        4970,
+        [
+          [null, 5370, 4970],
+          [HOUSEHOLD, 10, 0],
+          [FEES, 30, 0],
+        ],
+      ],
+    ])
+    expect(await balances()).toEqual([-5410, 4970])
+    expect(await records()).toEqual([
+      `joint done joined row ${FEES} 30->0`,
+      `joint pending replaced row ${FEES} 20->0`,
+      `revolut done joined row ${HOUSEHOLD} 10->0`,
+      'revolut pending replaced row -',
+    ])
+
+    await store.undoLast(second.stamp!)
+
+    expect(await records()).toEqual(afterFirst)
+    expect(await balances()).toEqual([-5000, 4980])
+  })
+
   it('MATCH-12.15 the same on a transfer the import made from the two pending legs', async () => {
     // Both legs started at one second: a pair, made a transfer of its own (MATCH-08).
     const started = '2026-11-07 15:00:20'

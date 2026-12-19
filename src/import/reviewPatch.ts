@@ -1265,8 +1265,10 @@ export function completePatch(
  * line of the same Import leaves it (`inTurn`, MATCH-12.15, MATCH-12.16): that side bounded
  * (`farBound`), and a fee part there stays, whoever's it is (`farFee` left out), so the line's own
  * side alone ends at what moved. The fee part the pending line wrote is told on `read`, the row as
- * the review read it, so the far line's write never reads as Pavel's edit. For a completion that
- * changes the amounts; one that keeps Pavel's (`keepAmount`) writes its summary alone wherever.
+ * the review read it, so the far line's write never reads as Pavel's edit: that write may resize
+ * the part in proportion (a part no longer in the fee answer's category, the far line completing at
+ * another amount), and the part still follows the bank's fee. For a completion that changes the
+ * amounts; one that keeps Pavel's (`keepAmount`) writes its summary alone wherever.
  */
 export function completionOver(
   line: ParsedLine,
