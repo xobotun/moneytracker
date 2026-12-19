@@ -16,9 +16,12 @@ import type {
   WrittenFields,
 } from '../../types'
 import { undoImport } from '../../undo'
-import { closeWorld, newWorld, stage, type World } from '../../__tests__/commitWorld'
+import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
+import { closeWorld, newWorld, planned, stage, type World } from '../../__tests__/commitWorld'
 import {
   CASH,
+  csv,
+  csvFile,
   expense,
   FOOD,
   GROCERIES,
@@ -31,6 +34,7 @@ import { keyMoneyLover } from '../keys'
 import { noteHolds } from '../notes'
 import {
   augmentWrite,
+  coverWrite,
   createWritten,
   otherSideWrite,
   updateWrite,
@@ -1875,5 +1879,481 @@ describe('Task 17 end to end', () => {
       holds: true,
       wrote: true,
     })
+  })
+})
+
+describe('Task 17 end to end, journeys, each undone', () => {
+  let w: World
+  beforeEach(async () => {
+    w = await newWorld()
+  })
+  afterEach(async () => {
+    await closeWorld(w)
+  })
+
+  async function seedRow(t: Transaction): Promise<void> {
+    const { id, created_at_utc: _c, updated_at_utc: _u, deleted_at_utc: _d, ...input } = t
+    await w.transactions.writeBatch([{ op: 'create', id, input }], [], SEEDED)
+  }
+  async function seedLines(lines: readonly ImportLine[]): Promise<void> {
+    const writes: ImportLineWrite[] = lines.map((l) => {
+      const {
+        created_at_utc: _c,
+        updated_at_utc: _u,
+        deleted_at_utc: _d,
+        decision: _l,
+        ...rest
+      } = l
+      return { ...rest, decision: [] }
+    })
+    await w.lines.recordIn(w.db, writes, SEEDED)
+  }
+  const lineRow = async (id: UUID) =>
+    (await w.db.exec<Record<string, unknown>>('SELECT * FROM import_lines WHERE id = ?', [id]))[0]
+  const txRow = async (id: UUID) =>
+    (await w.db.exec<Record<string, unknown>>('SELECT * FROM transactions WHERE id = ?', [id]))[0]
+  const LINE = (f: Record<string, unknown> | undefined) => ({
+    state: f?.['state'],
+    transaction_id: f?.['transaction_id'],
+    replaced_by: f?.['replaced_by'],
+    written: f?.['written'],
+    raw: f?.['raw'],
+    deleted_at_utc: f?.['deleted_at_utc'],
+  })
+  const ROW = (f: Record<string, unknown> | undefined) => ({
+    amount_value__from: f?.['amount_value__from'],
+    amount_value__to: f?.['amount_value__to'],
+    description__user: f?.['description__user'],
+    categories: f?.['categories'],
+    transaction_at_local: f?.['transaction_at_local'],
+    deleted_at_utc: f?.['deleted_at_utc'],
+  })
+  const mlRecordedNow = async (): Promise<ImportLine[]> => {
+    const ids = (
+      await w.db.exec<{ id: UUID }>(
+        "SELECT id FROM import_lines WHERE source = 'moneylover-csv' AND deleted_at_utc IS NULL",
+      )
+    ).map((r) => r.id)
+    return w.lines.storedIn(w.db, ids)
+  }
+  /** The staged MoneyLover lines keyed against what is recorded now; `accountOf` names each one's account. */
+  async function keyedNow(accountOf: (text: string) => ShortId) {
+    const lines = (await w.staging.lines()).filter((l) => l.line.source === 'moneylover-csv')
+    const recorded = await mlRecordedNow()
+    const { keyed } = keyMoneyLover(
+      lines.map((l) => ({
+        ref: l.ref,
+        account_id: accountOf(l.line.text),
+        line: l.line,
+        file_order: l.line.position,
+      })),
+      recorded,
+    )
+    const byText = (text: string) => lines.find((l) => l.line.text === text)!
+    return { lines, recorded, keyed, byText }
+  }
+  const wl = (
+    l: { ref: string; line: ParsedLine },
+    category: ShortId | null,
+    recorded: ImportLine | null = null,
+  ): WriteLine => ({ ref: l.ref, line: l.line, category, recorded })
+
+  /** Plans the ML review for `refs`, merges `bank` units if any, writes them in one Import. */
+  async function importReview(
+    review: Review,
+    refs: string[],
+    stamp = STAMP,
+    bank?: { units: CommitUnit[]; leaving: string[]; left: Record<string, UUID[]> },
+  ) {
+    const s = mlSnapshot({
+      moneylover: slice({
+        lines: (await w.staging.lines()).filter((l) => l.line.source === 'moneylover-csv'),
+        recorded: await mlRecordedNow(),
+      }),
+    })
+    const plan = planMoneyLoverCommit(review, refs, 'import', s, stamp, 'review')
+    const out = await writeCommit(
+      w.deps,
+      [...(bank?.units ?? []), ...plan.units],
+      {
+        rules: [],
+        leaving: [...(bank?.leaving ?? []), ...plan.leaving],
+        left: { ...(bank?.left ?? {}), ...plan.left },
+      },
+      stamp,
+      'review',
+    )
+    expect(out.error).toBeNull()
+    return { plan, out }
+  }
+  const undo = async () => {
+    const undone = await undoImport(w.deps, STAMP, UNDONE)
+    expect(undone.stagingError).toBeNull()
+  }
+  const stagedRefs = async () => (await w.staging.lines()).map((l) => l.ref).sort()
+
+  it('MLOVER-05.1 MLOVER-10.1 a split confirmed puts one joined note and its parts on the row, and Undo brings the row, the staged lines and the lines table back', async () => {
+    const split = expense(-4530, '2026-11-10 18:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000021'),
+    })
+    await seedRow(split)
+    await stage(w, mlFile(), [bread, soap])
+    const accounts = () => REVOLUT
+    const { keyed, byText } = await keyedNow(accounts)
+    const both = [byText('Bread'), byText('Soap')]
+    const write = augmentWrite(
+      split,
+      REVOLUT,
+      [wl(both[0]!, GROCERIES), wl(both[1]!, HOUSEHOLD)],
+      {},
+      CTX,
+    )
+    if ('waits' in write) throw new Error(`waits ${write.waits}`)
+    const refs = both.map((l) => l.ref)
+    const before = ROW(await txRow(split.id))
+    const review = reviewOf([
+      reviewLine(refs, keyed, {
+        outcome: { kind: 'augment', transaction_id: split.id, leg: REVOLUT, refs, ...write },
+        by: 'pavel',
+      }),
+    ])
+    await importReview(review, refs)
+
+    const after = ROW(await txRow(split.id))
+    expect(after.description__user).toBe('Bread; Soap')
+    expect(after.categories).not.toEqual(before.categories)
+    for (const l of both) {
+      const rec = LINE(await lineRow(keyed.get(l.ref)!.id))
+      expect(rec).toMatchObject({ state: 'joined', transaction_id: split.id, deleted_at_utc: null })
+    }
+    expect(await w.staging.lines()).toEqual([])
+
+    await undo()
+    expect(ROW(await txRow(split.id))).toEqual(before)
+    for (const l of both) {
+      expect((await lineRow(keyed.get(l.ref)!.id))!['deleted_at_utc']).toBe(UNDONE)
+    }
+    expect(await stagedRefs()).toEqual(refs.sort())
+  })
+
+  it('MLOVER-05.4 MLOVER-10.1 a cover over three charges writes the note on each row and one line on the head, and Undo puts every row back and forgets the line', async () => {
+    const rows = [
+      expense(-1000, '2026-11-10 08:00:00', { id: asUuid('0194c100-0000-7000-8000-000000000031') }),
+      expense(-2000, '2026-11-10 08:10:00', { id: asUuid('0194c100-0000-7000-8000-000000000032') }),
+      expense(-1500, '2026-11-10 08:20:00', { id: asUuid('0194c100-0000-7000-8000-000000000033') }),
+    ]
+    for (const r of rows) await seedRow(r)
+    const taxi = mlLine({ position: 1, text: 'Taxi', amount: eur(-4500) })
+    await stage(w, mlFile(), [taxi])
+    const { keyed, byText } = await keyedNow(() => REVOLUT)
+    const line = byText('Taxi')
+    const cover = coverWrite(
+      rows.map((row) => ({ row, leg: REVOLUT })),
+      wl(line, GROCERIES),
+      {},
+      CTX,
+    )
+    if ('waits' in cover) throw new Error(`waits ${cover.waits}`)
+    expect(cover.rows).toHaveLength(3)
+    const before = rows.map(async (r) => ROW(await txRow(r.id)))
+    const was = await Promise.all(before)
+    await importReview(
+      reviewOf([
+        reviewLine([line.ref], keyed, {
+          outcome: { kind: 'cover', ref: line.ref, rows: cover.rows, written: cover.written },
+          by: 'pavel',
+        }),
+      ]),
+      [line.ref],
+    )
+    for (const r of rows) expect((await txRow(r.id))!['description__user']).toBe('Taxi')
+    const head = cover.rows[0]!.transaction_id
+    const rec = LINE(await lineRow(keyed.get(line.ref)!.id))
+    expect(rec).toMatchObject({ state: 'joined', transaction_id: head, deleted_at_utc: null })
+    expect(JSON.parse(rec.written as string).covers).toHaveLength(2)
+
+    await undo()
+    expect(await Promise.all(rows.map(async (r) => ROW(await txRow(r.id))))).toEqual(was)
+    expect((await lineRow(keyed.get(line.ref)!.id))!['deleted_at_utc']).toBe(UNDONE)
+    expect(await stagedRefs()).toEqual([line.ref])
+  })
+
+  it('MLOVER-03.5 MLOVER-10.1 an R8 edit changes the row, records the old line replaced by the new one imported, and Undo puts the old line and the amount back', async () => {
+    const made = expense(-1240, '2026-11-04 12:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000041'),
+      account_id__from: CASH,
+      transaction_at_source: 'date',
+    })
+    await seedRow(made)
+    const old = mlLine({ position: 1, text: 'Lunch', amount: eur(-1240), date: '2026-11-04' })
+    const oldRec = recordedAs(old, CASH, {
+      state: 'imported',
+      transaction_id: made.id,
+      written: { leg: CASH, amount__from: eur(1240), amount__to: eur(1240) },
+    })
+    await seedLines([oldRec])
+    const edited = mlLine({ position: 1, text: 'Lunch', amount: eur(-1420), date: '2026-11-04' })
+    await stage(w, mlFile(), [edited])
+    const { keyed, byText } = await keyedNow(() => CASH)
+    const line = byText('Lunch')
+    const newId = keyed.get(line.ref)!.id
+    expect(newId).not.toBe(oldRec.id)
+    const write = updateWrite(made, [wl(line, GROCERIES, oldRec)], [oldRec], CTX, {
+      line: line.line,
+    })
+    expect(write.conflicts).toEqual([])
+    const beforeRow = ROW(await txRow(made.id))
+    const beforeOld = LINE(await lineRow(oldRec.id))
+    await importReview(
+      reviewOf([
+        reviewLine(
+          [line.ref],
+          keyed,
+          {
+            outcome: {
+              kind: 'update',
+              refs: [line.ref],
+              transaction_id: made.id,
+              patch: write.patch,
+              written: write.written,
+              group: write.group,
+              replaces: oldRec.id,
+            },
+            by: 'pavel',
+          },
+          { recorded: oldRec },
+        ),
+      ]),
+      [line.ref],
+    )
+    expect((await txRow(made.id))!['amount_value__from']).toBe(1420)
+    expect(LINE(await lineRow(oldRec.id))).toMatchObject({
+      state: 'replaced',
+      replaced_by: newId,
+      transaction_id: made.id,
+    })
+    expect(LINE(await lineRow(newId))).toMatchObject({
+      state: 'imported',
+      transaction_id: made.id,
+      deleted_at_utc: null,
+    })
+
+    await undo()
+    expect(ROW(await txRow(made.id))).toEqual(beforeRow)
+    expect(LINE(await lineRow(oldRec.id))).toEqual(beforeOld)
+    expect((await lineRow(newId))!['deleted_at_utc']).toBe(UNDONE)
+    expect(await stagedRefs()).toEqual([line.ref])
+  })
+
+  it('MLOVER-03.8 MLOVER-10.1 a skipped line edited in MoneyLover (R8b) forgets the old line and records the new one skipped; Undo brings the old one back', async () => {
+    const was = mlLine({ position: 1, text: 'Snack', amount: eur(-900), date: '2026-11-12' })
+    const oldRec = recordedAs(was, CASH, { state: 'skipped', transaction_id: null })
+    await seedLines([oldRec])
+    const now = mlLine({ position: 1, text: 'Snack', amount: eur(-950), date: '2026-11-12' })
+    await stage(w, mlFile(), [now])
+    const { keyed, byText } = await keyedNow(() => CASH)
+    const line = byText('Snack')
+    const newId = keyed.get(line.ref)!.id
+    expect(newId).not.toBe(oldRec.id)
+    const rowsBefore = (
+      await w.db.exec<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')
+    )[0]!.n
+    const beforeOld = LINE(await lineRow(oldRec.id))
+    await importReview(
+      reviewOf([
+        reviewLine(
+          [line.ref],
+          keyed,
+          { outcome: { kind: 'skip', ref: line.ref, forgets: oldRec.id } },
+          { group: 'seen' },
+        ),
+      ]),
+      [line.ref],
+    )
+    expect((await lineRow(oldRec.id))!['deleted_at_utc']).toBe(STAMP)
+    expect(LINE(await lineRow(newId))).toMatchObject({
+      state: 'skipped',
+      transaction_id: null,
+      deleted_at_utc: null,
+    })
+    expect((await w.db.exec<{ n: number }>('SELECT COUNT(*) AS n FROM transactions'))[0]!.n).toBe(
+      rowsBefore,
+    )
+
+    await undo()
+    expect(LINE(await lineRow(oldRec.id))).toEqual(beforeOld)
+    expect((await lineRow(newId))!['deleted_at_utc']).toBe(UNDONE)
+    expect(await stagedRefs()).toEqual([line.ref])
+  })
+
+  it('MLOVER-03.4 a stray row is deleted when its line is ticked, kept when it is not, and Undo brings the deleted one back', async () => {
+    const gone = expense(-1420, '2026-11-04 12:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000051'),
+      account_id__from: CASH,
+    })
+    const kept = expense(-990, '2026-11-05 12:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000052'),
+      account_id__from: CASH,
+    })
+    await seedRow(gone)
+    await seedRow(kept)
+    await stage(w, mlFile(), [lunch])
+    const goneRef = `${ML_FILE}:stray-${gone.id}`
+    const keptRef = `${ML_FILE}:stray-${kept.id}`
+    const review = reviewOf(
+      [goneRef, keptRef].map((ref, n) =>
+        reviewLine(
+          [ref],
+          new Map(),
+          { outcome: { kind: 'stray', transaction_id: (n === 0 ? gone : kept).id }, by: 'pavel' },
+          { group: 'waits', ticked: n === 0 },
+        ),
+      ),
+    )
+    const ticked = review.lines.filter((l) => l.ticked).flatMap((l) => l.refs)
+    expect(ticked).toEqual([goneRef])
+    const beforeGone = ROW(await txRow(gone.id))
+    const beforeKept = ROW(await txRow(kept.id))
+    await importReview(review, ticked)
+    expect((await txRow(gone.id))!['deleted_at_utc']).toBe(STAMP)
+    expect(ROW(await txRow(kept.id))).toEqual(beforeKept)
+
+    await undo()
+    expect(ROW(await txRow(gone.id))).toEqual(beforeGone)
+    expect(ROW(await txRow(kept.id))).toEqual(beforeKept)
+  })
+
+  it('MLOVER-07.4 MLOVER-10.1 both sides of a transfer augmented are one unit: one note, two lines each on its own leg, and Undo forgets both', async () => {
+    const transfer = expense(-5000, '2026-11-10 09:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000061'),
+      account_id__to: CASH,
+      categories: [{ category_id: null, amount__from: eur(5000), amount__to: eur(5000) }],
+    })
+    await seedRow(transfer)
+    const send = mlLine({
+      position: 1,
+      text: 'Send to Wallet',
+      amount: eur(-5000),
+      ml: extras({ transfer: 'send' }),
+    })
+    const receive = mlLine({
+      position: 2,
+      text: 'Received from Card',
+      amount: eur(5000),
+      product: 'Purse',
+      ml: extras({ transfer: 'receive' }),
+    })
+    await stage(w, mlFile(), [send, receive])
+    const { keyed, byText } = await keyedNow((t) => (t === 'Send to Wallet' ? REVOLUT : CASH))
+    const refs = [byText('Send to Wallet').ref, byText('Received from Card').ref]
+    const before = ROW(await txRow(transfer.id))
+    const outcome: MoneyLoverOutcome = {
+      kind: 'augment',
+      transaction_id: transfer.id,
+      leg: REVOLUT,
+      refs,
+      patch: { description__user: 'Rent' },
+      written: {
+        [refs[0]!]: { leg: REVOLUT, description__user: 'Rent' },
+        [refs[1]!]: { leg: CASH, description__user: 'Rent' },
+      },
+    }
+    // The review shows each side on a line of its own; Import takes the outcome once.
+    const { out } = await importReview(
+      reviewOf([
+        reviewLine([refs[0]!], keyed, { outcome, by: 'pavel' }),
+        reviewLine([refs[1]!], keyed, { outcome, account: 'Purse', by: 'pavel' }),
+      ]),
+      refs,
+    )
+    expect(out.written).toHaveLength(1)
+    expect((await txRow(transfer.id))!['description__user']).toBe('Rent')
+    const sendRec = LINE(await lineRow(keyed.get(refs[0]!)!.id))
+    const recvRec = LINE(await lineRow(keyed.get(refs[1]!)!.id))
+    expect(sendRec).toMatchObject({ state: 'joined', transaction_id: transfer.id })
+    expect(recvRec).toMatchObject({ state: 'joined', transaction_id: transfer.id })
+    expect(JSON.parse(sendRec.written as string).leg).toBe(REVOLUT)
+    expect(JSON.parse(recvRec.written as string).leg).toBe(CASH)
+
+    await undo()
+    expect(ROW(await txRow(transfer.id))).toEqual(before)
+    for (const r of refs) expect((await lineRow(keyed.get(r)!.id))!['deleted_at_utc']).toBe(UNDONE)
+    expect(await stagedRefs()).toEqual([...refs].sort())
+  })
+
+  it('MLOVER-10.1 a bank statement and a MoneyLover export in one Import touch different rows, are written together, and Undo takes back both', async () => {
+    const corner: ImportRuleInput = {
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: 'Corner Shop', prefix: false, kind: null, sign: null },
+      outcome: { category_id: GROCERIES },
+    }
+    await w.rules.saveIn(w.db, [corner], SEEDED)
+    const mine = expense(-1250, '2026-11-10 13:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000071'),
+      account_id__from: CASH,
+    })
+    await seedRow(mine)
+    // The bank half: planned over the bank's lines alone, as the bank's review builds them.
+    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -777, 'Corner Shop')])
+    const bank = await planned(w)
+    expect(bank.units).toHaveLength(1)
+    // Then the MoneyLover export is staged beside it.
+    await stage(w, mlFile(), [lunch])
+    const { keyed, byText } = await keyedNow(() => CASH)
+    const line = byText('Lunch')
+    const write = augmentWrite(mine, CASH, [wl(line, FOOD)], { category: true }, CTX)
+    if ('waits' in write) throw new Error(`waits ${write.waits}`)
+    const beforeMine = ROW(await txRow(mine.id))
+    const rowsBefore = (
+      await w.db.exec<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')
+    )[0]!.n
+    const bankRefs = bank.units.flatMap((u) => u.refs)
+
+    const { out } = await importReview(
+      reviewOf([
+        reviewLine([line.ref], keyed, {
+          outcome: {
+            kind: 'augment',
+            transaction_id: mine.id,
+            leg: CASH,
+            refs: [line.ref],
+            ...write,
+          },
+        }),
+      ]),
+      [line.ref],
+      STAMP,
+      { units: bank.units, leaving: bank.extras.leaving, left: bank.extras.left },
+    )
+    expect(out.written).toHaveLength(2)
+    expect((await txRow(mine.id))!['description__user']).toBe('Lunch')
+    expect((await w.db.exec<{ n: number }>('SELECT COUNT(*) AS n FROM transactions'))[0]!.n).toBe(
+      rowsBefore + 1,
+    )
+    expect(await w.staging.lines()).toEqual([])
+    const bankLines = await w.db.exec<{ id: UUID }>(
+      "SELECT id FROM import_lines WHERE source = 'revolut-csv' AND deleted_at_utc IS NULL",
+    )
+    expect(bankLines).toHaveLength(1)
+
+    await undo()
+    expect(
+      (
+        await w.db.exec<{ n: number }>(
+          'SELECT COUNT(*) AS n FROM transactions WHERE deleted_at_utc IS NULL',
+        )
+      )[0]!.n,
+    ).toBe(rowsBefore)
+    expect(ROW(await txRow(mine.id))).toEqual(beforeMine)
+    expect((await lineRow(keyed.get(line.ref)!.id))!['deleted_at_utc']).toBe(UNDONE)
+    expect(
+      (
+        await w.db.exec<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM import_lines WHERE source = 'revolut-csv' AND deleted_at_utc IS NULL",
+        )
+      )[0]!.n,
+    ).toBe(0)
+    expect(await stagedRefs()).toEqual([...bankRefs, line.ref].sort())
   })
 })
