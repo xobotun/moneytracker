@@ -407,9 +407,11 @@ describe('Task 19 decision table', () => {
     expect(await held.staging!.lines()).toEqual(before)
   })
 
-  it('MLOVER-06.2 the bank planner reads no MoneyLover line: an augment has no draft of its own, an Add line its row, and its note gives no text rule', async () => {
+  it('MLOVER-06.2 the bank planner reads no MoneyLover line: an augment has no draft of its own, an Add line its row, and its note gives no text rule and no followers', async () => {
     await answered()
     await h.typed(-1240, '2026-11-03 18:00:00', h.ids.household)
+    // A bank line of the Add line's text, with no category of its own: it would follow a choice.
+    await dropBank(cardPayment('Bus', '2026-11-20 10:00:00', '-2.40'))
     await dropExport(
       mlCsv(
         mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
@@ -423,8 +425,31 @@ describe('Task 19 decision table', () => {
     const proposal = add.proposal
     if (proposal?.action !== 'create') throw new Error('the Bus line proposes no row')
     expect(h.store.draftInputOf(add.ref)).toEqual(proposal.input)
-    await h.store.keep(add.ref, h.editOf(add, h.ids.groceries), { always: true })
-    expect(await held.staging!.value('rules')).toBeNull()
+    const edit = h.editOf(add, h.ids.groceries)
+    expect(h.store.followersOf(add.ref, edit)).toBe(0)
+    await h.store.keep(add.ref, edit, { always: true })
+    const staged = (await held.staging!.value<ImportRuleInput[]>('rules')) ?? []
+    expect(staged.filter((r) => r.pattern.type === 'text')).toEqual([])
+  })
+
+  it('MLOVER-04.6 Import all as is takes no Add line the review leaves unticked: a row of the account two days away is not added twice', async () => {
+    await answered()
+    const typed = await h.typed(-240, '2026-11-06 12:00:00', h.ids.household, {
+      account_id__from: h.ids.cash,
+    })
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    expect(mlLine('Bus')).toMatchObject({ ticked: false, proposal: null })
+    await h.store.importAllAsIs()
+    const cash = (await liveRows()).filter((t) => t.account_id__from === h.ids.cash)
+    expect(cash.map((t) => t.id)).toEqual([typed.id])
+    expect(h.store.moneyloverStaged.map((l) => l.line.text)).toEqual(['Bus'])
+  })
+
+  it('MLOVER-02.2 an export whose accounts are all pre-picked goes straight to the review: only an account with no answer holds the account question (G2)', async () => {
+    await rules(categoryRule('Household', h.ids.household))
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Cash EUR', '04/11/2026')))
+    expect(h.store.moneyloverParts.map((p) => p.answer_source)).toEqual(['suggested'])
+    expect(h.store.phase).toBe('review')
   })
 })
 
@@ -566,6 +591,18 @@ describe('missing lines (ml_missing)', () => {
     expect(await held.staging!.value('ml_missing')).toEqual({ 'elsewhere:missing-x': otherChoice })
     // The lines seen before left with the Import; Flowers waits for its category.
     expect(h.store.moneyloverStaged.map((l) => l.line.text)).toEqual(['Flowers'])
+  })
+
+  it('MLOVER-10.1 Undo of the Import that deleted a missing line row brings the row back and asks about the line again, nothing chosen', async () => {
+    const { tram, ref } = await missingWorld()
+    await held.staging!.setValue('ml_missing', { [ref]: { ml: { missing: 'delete' }, ticked: true } })
+    await h.store.load()
+    const result = await h.store.importAllAsIs()
+    expect(await held.transactions!.findById(tram.id)).toBeNull()
+    await h.store.undoLast(result.stamp)
+    expect(await rowOf(tram.id)).toMatchObject({ deleted_at_utc: null })
+    expect(lineOf(ref)).toMatchObject({ ticked: false, proposal: null, group: 'waits' })
+    expect(lineOf(ref).ml.outcome).toBeNull()
   })
 
   it('MLOVER-03.4 a missing line named as changed since stays named while it is shown (G13)', async () => {
