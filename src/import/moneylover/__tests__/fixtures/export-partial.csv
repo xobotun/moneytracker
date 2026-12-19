@@ -1,0 +1,11 @@
+﻿ID,Note,Amount,Category,Account,Currency,Date,Event,Exclude Report
+1,Received from Main card,50.00,Money in,Wallet,EUR,10/11/2026,,true
+2,Send to Kids wallet ,-10.00,Money out,Wallet,EUR,09/11/2026,,true
+3,Send to Old card,-20.00,Money out,Wallet,EUR,09/11/2026,,true
+4,Pocket top-up,-5.00,Money out,Wallet,EUR,08/11/2026,,false
+5,Adjust Balance,2.00,Fees,Wallet,EUR,05/11/2026,,true
+6,Flowers,-6.00,Gifts,Wallet,EUR,05/11/2026,,false
+7,Bus ticket,-2.40,Transport,Wallet,EUR,04/11/2026,,false
+8,Ice cream,-4.50,Eating out,Wallet,EUR,03/11/2026,,false
+9,Market,-15.00,Groceries,Wallet,EUR,02/11/2026,,false
+10,Impossible day,-1.00,Household,Wallet,EUR,31/02/2026,,false

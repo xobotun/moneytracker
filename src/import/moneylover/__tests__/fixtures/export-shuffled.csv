@@ -1,0 +1,30 @@
+date,category,amount,exclude report,note,event,account,currency,id
+12/11/2026,Eating out,-8.00,false,Lunch,,Main card,EUR,1
+10/11/2026,Money out,-50.00,true,Send to Wallet,,Main card,EUR,2
+10/11/2026,Money in,50.00,true,Received from Main card,,Wallet,EUR,3
+09/11/2026,Money out,-10.00,true,Send to Kids wallet ,,Wallet,EUR,4
+09/11/2026,Money in,10.00,true,Received from Wallet,,Kids wallet,EUR,5
+09/11/2026,Money out,-20.00,true,Send to Old card,,Wallet,EUR,6
+09/11/2026,Money in,20.00,true,Received from Wallet,,Old card,EUR,7
+08/11/2026,Transport,-30.00,false,Taxi to the airport,,Main card,EUR,8
+08/11/2026,Money out,-5.00,false,Pocket top-up,,Wallet,EUR,9
+07/11/2026,Household,-18.00,false,Garden centre,,Main card,EUR,10
+07/11/2026,Garden,-12.00,false,Garden centre,,Main card,EUR,11
+06/11/2026,Household,-22.00,false,Hardware,,Main card,EUR,12
+06/11/2026,Fees,-1.00,true, adjust balance ,,Kids wallet,EUR,13
+06/11/2026,Gifts,-3.00,false,Games,Weekend trip,Kids wallet,EUR,14
+06/11/2026,Eating out,-14.00,false,Museum,,Travel card,USD,15
+05/11/2026,Groceries,-10.00,false,Kiosk,,Main card,EUR,16
+05/11/2026,Fees,2.00,true,Adjust Balance,,Wallet,EUR,17
+05/11/2026,Gifts,-6.00,false,Flowers,,Wallet,EUR,18
+05/11/2026,Gifts,-9.00,false,Souvenir,,Travel card,USD,19
+04/11/2026,Eating out,-3.80,false,Coffee,,Main card,EUR,20
+04/11/2026,Eating out,-3.80,false,Coffee,,Main card,EUR,21
+04/11/2026,Transport,-2.40,false,Bus ticket,,Wallet,EUR,22
+03/11/2026,Groceries,-12.40,false,Bakery,,Main card,EUR,23
+03/11/2026,Eating out,-25.00,false,Dinner,,Main card,EUR,24
+03/11/2026,Eating out,-4.50,false,Ice cream,,Wallet,EUR,25
+02/11/2026,Groceries,-7.00,false,Bakery,,Main card,EUR,26
+02/11/2026,Groceries,-15.00,false,Market,,Wallet,EUR,27
+02/11/2026,Eating out,-5.00,false,Snacks,,Main card,EUR,28
+31/02/2026,Household,-1.00,false,Impossible day,,Wallet,EUR,29

@@ -1,0 +1,29 @@
+﻿ID,Note,Amount,Category,Account,Currency,Date,Event,Exclude Report
+1,"Bakery, rye bread",-12.40,Groceries,Main card,EUR,03/11/2026,,false
+2,Coffee,-3.80,Eating out,Main card,EUR,04/11/2026,,false
+3,Souvenir,-9.00,Gifts,Travel card,USD,05/11/2026,,false
+4,Flowers,-6.00,Gifts,Wallet,EUR,05/11/2026,,false
+5,Adjust Balance,2.00,Fees,Wallet,EUR,05/11/2026,,true
+6,Kiosk,-10.00,Groceries,Main card,EUR,05/11/2026,,false
+7,Museum,-14.00,Eating out,Travel card,USD,06/11/2026,,false
+8,Games,-3.00,Gifts,Kids wallet,EUR,06/11/2026,Weekend trip,false
+9, adjust balance ,-1.00,Fees,Kids wallet,EUR,06/11/2026,,true
+10,Hardware,-22.00,Household,Main card,EUR,06/11/2026,,false
+11,Garden centre,-12.00,Tools,Main card,EUR,07/11/2026,,false
+12,Garden centre,-18.00,Household,Main card,EUR,07/11/2026,,false
+13,Pocket top-up,-5.00,Money out,Wallet,EUR,08/11/2026,,false
+14,Taxi to the airport,-30.00,Transport,Main card,EUR,08/11/2026,,false
+15,Received from Wallet,20.00,Money in,Old card,EUR,09/11/2026,,true
+16,Send to Old card,-20.00,Money out,Wallet,EUR,09/11/2026,,true
+17,Received from Wallet,10.00,Money in,Kids wallet,EUR,09/11/2026,,true
+18,Send to Kids wallet ,-10.00,Money out,Wallet,EUR,09/11/2026,,true
+19,Received from Main card,50.00,Money in,Wallet,EUR,10/11/2026,,true
+20,Send to Wallet,-50.00,Money out,Main card,EUR,10/11/2026,,true
+21,Lunch,-8.00,Eating out,Main card,EUR,12/11/2026,,false
+22,Newspaper,-3.00,Household,Wallet,EUR,11/11/2026,,false
+23,Impossible day,-1.00,Household,Wallet,EUR,31/02/2026,,false
+24,Snacks,-5.00,Eating out,Main card,EUR,02/11/2026,,false
+25,Market,-15.00,Groceries,Wallet,EUR,02/11/2026,,false
+26,Bakery,-7.00,Groceries,Main card,EUR,02/11/2026,,false
+27,Ice cream,-5.40,Eating out,Wallet,EUR,03/11/2026,,false
+28,Dinner,-25.00,Eating out,Main card,EUR,03/11/2026,,false
