@@ -32,7 +32,7 @@ describe('the MoneyLover words', () => {
     const text: ImportRuleInput = {
       source: null,
       account_id: null,
-      pattern: { type: 'text', text: 'x', prefix: false },
+      pattern: { type: 'text', text: 'x', prefix: false, kind: null, sign: null },
       outcome: {},
     }
     expect(outcomeWords(text, names)).toBe('nothing set')
