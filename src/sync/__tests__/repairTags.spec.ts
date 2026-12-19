@@ -178,6 +178,20 @@ describe('repairTags', () => {
     expect(await tagRow('deep')).toMatchObject({ parent_id: 'root', sort_order: null, updated_at_utc: T2 })
   })
 
+  it('TAGS-16.4 a tag whose loop is undone loses its stale position', async () => {
+    await tag('p')
+    await tag('a', { parent: 'b', updated: T1 })
+    await tag('b', { parent: 'c', updated: T2 })
+    await tag('c', { parent: 'a', updated: T3 })
+    await db.run("UPDATE tags SET sort_order = 4 WHERE id = 'c'")
+    const local = await side({ c: { parent_id: 'p', updated_at_utc: CUT } })
+    const remote = await side({ a: { parent_id: null, updated_at_utc: CUT } })
+
+    await repair(local, remote)
+
+    expect(await tagRow('c')).toMatchObject({ parent_id: 'p', sort_order: null })
+  })
+
   it('undoes a three-tag loop at its latest move', async () => {
     await tag('p')
     await tag('a', { parent: 'b', updated: T1 })
