@@ -50,14 +50,18 @@ function field(raw: Record<string, unknown>, name: string): string {
  * every export). `withExclude` false leaves Exclude Report out: the order of step 2 (§3.2).
  */
 export function mlContent(raw: Record<string, unknown>, withExclude = true): string {
-  const content = [
+  return JSON.stringify(contentFields(raw, withExclude))
+}
+
+function contentFields(raw: Record<string, unknown>, withExclude: boolean): string[] {
+  const fields = [
     field(raw, 'Account'),
     field(raw, 'Note'),
     field(raw, 'Category'),
     field(raw, 'Event'),
   ]
-  if (withExclude) content.push(field(raw, 'Exclude Report').trim().toLowerCase())
-  return JSON.stringify(content)
+  if (withExclude) fields.push(field(raw, 'Exclude Report').trim().toLowerCase())
+  return fields
 }
 
 /**
@@ -120,18 +124,22 @@ export interface MlKeys {
 
 interface Row {
   input: MlKeyInput
-  order: string // mlContent without Exclude Report: step 2's order and new rows' (§3.2)
+  fields: string[] // account, note, category, event, Exclude Report: the order's
   content: string // mlContent: step 1's
-  rank: number // its place in the group by order, then Exclude Report, then file order
+  rank: number // its place in the group (`compareRows`)
 }
 
+/**
+ * Step 2's order and the order new rows are numbered in (§3.2): account, note, category and
+ * event, field by field as text (code units: "Coffee" before "Coffee shop" before "coffee"), then
+ * Exclude Report, then the place in the file. Frozen once a line is recorded.
+ */
 function compareRows(a: Row, b: Row): number {
-  return (
-    compareText(a.order, b.order) ||
-    compareText(a.content, b.content) ||
-    a.input.file_order - b.input.file_order ||
-    compareText(a.input.ref, b.input.ref)
-  )
+  for (let i = 0; i < a.fields.length; i++) {
+    const by = compareText(a.fields[i]!, b.fields[i]!)
+    if (by !== 0) return by
+  }
+  return a.input.file_order - b.input.file_order || compareText(a.input.ref, b.input.ref)
 }
 
 /**
@@ -164,7 +172,7 @@ export function keyMoneyLover(
     const key = mlLineKey(input.line)
     const row: Row = {
       input,
-      order: mlContent(input.line.raw, false),
+      fields: contentFields(input.line.raw, true),
       content: mlContent(input.line.raw),
       rank: 0,
     }

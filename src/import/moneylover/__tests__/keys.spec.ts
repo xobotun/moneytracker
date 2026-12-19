@@ -276,6 +276,24 @@ describe('MoneyLover keys and occurrences', () => {
     expect(of(keys, tram)).toMatchObject({ occurrence: 3, paired: null })
   })
 
+  it('MLOVER-03.2 new rows go field by field: "Coffee" before "Coffee shop", an account before its note', () => {
+    const shop = row(1, { note: 'Coffee shop' })
+    const coffee = row(2, { note: 'Coffee' })
+    const pocket = row(3, { note: 'Bakery', account: 'Wallet' })
+    const keys = keyMoneyLover([input(shop), input(coffee), input(pocket)], [])
+    expect(of(keys, coffee).occurrence).toBe(1)
+    expect(of(keys, shop).occurrence).toBe(2)
+    expect(of(keys, pocket).occurrence).toBe(3)
+  })
+
+  it('MLOVER-03.2 new rows told apart by Exclude Report alone get the same occurrences whatever their place', () => {
+    const counted = row(2, { exclude: 'false' })
+    const excluded = row(1, { exclude: 'true' })
+    const keys = keyMoneyLover([input(excluded), input(counted)], [])
+    expect(of(keys, counted).occurrence).toBe(1)
+    expect(of(keys, excluded).occurrence).toBe(2)
+  })
+
   it('MLOVER-03.2 the same two new rows with their file order swapped get the same ids', () => {
     const first = keyMoneyLover(
       [input(row(1, { note: 'Bus', id: 4 })), input(row(2, { note: 'Tram', id: 5 }))],
@@ -398,9 +416,9 @@ describe('MoneyLover keys and occurrences', () => {
       left.set(sig(i), n - 1)
       return n > 0
     })
-    // Changed in export-2: a note, a category, an amount; and one row is new.
-    expect(unchanged).toHaveLength(inputs2.length - 4)
-    expect(unchanged.length).toBeGreaterThan(20)
+    // Of export-2's 26 rows on app accounts, a note, a category and an amount changed, and one is new.
+    expect(inputs2).toHaveLength(26)
+    expect(unchanged).toHaveLength(22)
     for (const i of unchanged) {
       const k = keys2.keyed.get(i.ref)!
       expect(k.paired, i.line.text).toBe('content')
