@@ -30,8 +30,8 @@ export const MONEYLOVER_COLUMNS = [
 const SEND = 'send to '
 const RECEIVE = 'received from '
 
-/** The side a note names, by its start, trimmed and in any letter case. */
-function sideOfNote(note: string): 'send' | 'receive' | null {
+/** The side a note names, by its start, trimmed and in any letter case (also `mlNote`'s rule). */
+export function sideOfNote(note: string): 'send' | 'receive' | null {
   const n = note.trim().toLowerCase()
   if (n.startsWith(SEND)) return 'send'
   if (n.startsWith(RECEIVE)) return 'receive'
