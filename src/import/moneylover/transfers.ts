@@ -154,8 +154,9 @@ export type MlTransfer =
   // transfer leg from (or to) that third account within 3 days: those rows offered under "Pick one
   // of my rows…", nothing chosen; "Add as a new row" makes `row`. Never added by itself
   | { kind: 'chain_offers'; transaction_ids: UUID[]; row: LoneRow }
-  // Several sides could be its partner and nothing tells which: it waits, nothing chosen, with
-  // their refs offered; never added by itself (as M4 and M11 wait)
+  // Its candidates do not settle on it (several and nothing tells which, or its one candidate is
+  // unclear between it and another): it waits, nothing chosen, their refs offered (a pick goes in
+  // `MoneyLoverChoice.partner`, read into `chosen`); never added by itself (as M4 and M11 wait)
   | { kind: 'partner_unclear'; candidates: string[] }
   // Its partner's MoneyLover account is answered with the same account of the app: the move
   // changes nothing in the app, so the line is skipped by default (Ignore, recorded `skipped`, as
@@ -170,6 +171,8 @@ export interface TransferContext {
   categoryOf: (line: ParsedLine) => ShortId | null | undefined
   /** `heldLegs` (match.ts): legs other MoneyLover lines hold; route offers leave them out. */
   held: ReadonlySet<string>
+  /** The partners Pavel picked, by line id (`TransferSide.id` → the picked line's id, `MoneyLoverChoice.partner`). */
+  chosen: ReadonlyMap<UUID, UUID>
 }
 
 const ALONE: MlTransfer = { kind: 'alone' }
@@ -276,20 +279,37 @@ interface Partners {
 
 /**
  * Each transfer row's partner, in this order:
+ * 0. the partner Pavel picked (`chosen`), while each is still a candidate of the other, neither
+ *    matched a row and the other picked no third line;
  * 1. a send and a receive matched to the two legs of one row of the app are each other's, and
  *    leave every other side's candidates;
  * 2. twins pair by occurrence (`twinPairs`);
  * 3. two sides that each take the other (`choiceOf`: the only candidate, else the one the note
  *    names) pair.
  * Steps 2 and 3 run again over the sides left until nothing pairs. What is left keeps its
- * candidates: several, and nothing tells which, it waits (`partner_unclear`); none, it has none.
+ * candidates: while it has any, it waits (`partner_unclear`); none, it has none.
  */
-function partnersOf(sides: readonly TransferSide[]): Partners {
+function partnersOf(
+  sides: readonly TransferSide[],
+  chosen: ReadonlyMap<UUID, UUID>,
+): Partners {
   const transferRows = sides.filter((s) => isTransferRow(s.line) && s.line.date !== null)
   const partner = new Map<string, TransferSide>()
   const pairUp = (a: TransferSide, b: TransferSide) => {
     partner.set(a.ref, b)
     partner.set(b.ref, a)
+  }
+
+  const byId = new Map(transferRows.map((s) => [s.id, s]))
+  for (const side of [...transferRows].sort(byRef)) {
+    const picked = chosen.get(side.id)
+    const other = picked === undefined ? undefined : byId.get(picked)
+    if (!other || other === side || partner.has(side.ref) || partner.has(other.ref)) continue
+    // A pick was made on an unclear side; once either side matched a row, its match decides.
+    if (side.outcome === 'matched' || other.outcome === 'matched') continue
+    const back = chosen.get(other.id)
+    if (back !== undefined && back !== side.id) continue
+    if (arePartners(side, other)) pairUp(side, other)
   }
 
   const onRow = new Map<string, TransferSide[]>()
@@ -363,7 +383,7 @@ export function transferOutcomes(
   zoneOf: (line: ParsedLine) => string,
   ctx: TransferContext,
 ): Map<string, MlTransfer> {
-  const { partner: partners, left } = partnersOf(sides)
+  const { partner: partners, left } = partnersOf(sides, ctx.chosen)
   const rowById = new Map(rows.map((row) => [row.id, row]))
   const taken = new Set<string>() // legs this review's own matches take
   for (const side of sides) {

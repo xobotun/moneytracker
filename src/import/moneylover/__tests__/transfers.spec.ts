@@ -132,10 +132,12 @@ const MAPPED = new Map<string, ShortId | null>([
 function ctxWith(
   answers: ReadonlyMap<string, ShortId | null> = MAPPED,
   held: ReadonlySet<string> = new Set(),
+  chosen: ReadonlyMap<UUID, UUID> = new Map(),
 ): TransferContext {
   return {
     categoryOf: (l) => (answers.has(l.ml!.category) ? answers.get(l.ml!.category) : undefined),
     held,
+    chosen,
   }
 }
 
@@ -1007,6 +1009,88 @@ describe('transferOutcomes', () => {
     const old1 = side(oneSided('Old card', eur(1000), 'In'), null, 'ignore')
     const old2 = side(oneSided('Old savings', eur(1000), 'In'), null, 'ignore')
     expect(kindOf(run([send, old1, old2]), send.ref)).toBe('lone')
+  })
+
+  it('MLOVER-07.4 a partner Pavel picked for an unclear side pairs first: the two make one transfer', () => {
+    // Wallet −20.00 € "Pocket money", Kids wallet +20.00 € "Received from Wallet", Piggy bank
+    // +20.00 € "Saved": unclear until he picks.
+    const wallet = side(oneSided('Wallet', eur(-2000), 'Pocket money'), WALLET, 'add')
+    const kids = side(line('Kids wallet', eur(2000), 'Received from Wallet'), KIDS, 'add')
+    const piggy = side(oneSided('Piggy bank', eur(2000), 'Saved'), asShortId('mlAcctPigg01'), 'add')
+    const sides = [wallet, kids, piggy]
+    const before = run(sides)
+    expect(before.get(wallet.ref)).toEqual({
+      kind: 'partner_unclear',
+      candidates: [kids.ref, piggy.ref].sort(),
+    })
+    // One candidate only, but that candidate is unclear: it waits too (never lone).
+    expect(before.get(kids.ref)).toEqual({ kind: 'partner_unclear', candidates: [wallet.ref] })
+
+    // He picks Piggy bank on the Wallet line (`MoneyLoverChoice.partner` = Piggy's line id).
+    const picked = run(sides, [], ctxWith(MAPPED, new Set(), new Map([[wallet.id, piggy.id]])))
+    expect(picked.get(wallet.ref)).toMatchObject({
+      kind: 'new_transfer',
+      refs: [wallet.ref, piggy.ref],
+      input: { account_id__from: WALLET, account_id__to: asShortId('mlAcctPigg01') },
+    })
+    expect(picked.get(piggy.ref)).toEqual(picked.get(wallet.ref))
+    expect(kindOf(picked, kids.ref)).toBe('lone') // its one candidate is taken
+
+    // Written on both lines, it reads the same; written on the Kids line only, it pairs those two.
+    const both = new Map([
+      [wallet.id, kids.id],
+      [kids.id, wallet.id],
+    ])
+    expect(run(sides, [], ctxWith(MAPPED, new Set(), both)).get(kids.ref)).toMatchObject({
+      kind: 'new_transfer',
+      refs: [wallet.ref, kids.ref],
+    })
+    expect(
+      run(sides, [], ctxWith(MAPPED, new Set(), new Map([[kids.id, wallet.id]]))).get(wallet.ref),
+    ).toMatchObject({ kind: 'new_transfer', refs: [wallet.ref, kids.ref] })
+
+    // With the send on an Augment account, the pick makes the pair: both wait with the route's offers.
+    const main = side(oneSided('Main card', eur(-2000), 'To the kids'), MAIN, 'augment')
+    const onAugment = run([main, kids, piggy], [], ctxWith(MAPPED, new Set(), new Map([[main.id, kids.id]])))
+    expect(onAugment.get(main.ref)).toMatchObject({ kind: 'route_offers', partner: kids.ref })
+    expect(onAugment.get(kids.ref)).toMatchObject({ kind: 'route_offers', partner: main.ref })
+
+    // A pick that no longer holds is not followed: the other line picked a third one (whichever
+    // line comes first), the other is no candidate any more, or one of them matched a row since.
+    const crossed = new Map([
+      [kids.id, wallet.id],
+      [wallet.id, piggy.id],
+    ])
+    for (const [k, w, p] of [
+      ['ml:a', 'ml:b', 'ml:c'],
+      ['ml:c', 'ml:b', 'ml:a'],
+    ]) {
+      const order = [
+        { ...kids, ref: k! },
+        { ...wallet, ref: w! },
+        { ...piggy, ref: p! },
+      ]
+      expect(run(order, [], ctxWith(MAPPED, new Set(), crossed)).get(w!)).toMatchObject({
+        kind: 'new_transfer',
+        refs: [w, p],
+      })
+    }
+    const income = row(DAY, {
+      account_id__from: null,
+      account_id__to: KIDS,
+      amount__from: eur(2000),
+      amount__to: eur(2000),
+    })
+    const kidsMatched = {
+      ...kids,
+      match: { kind: 'match', transaction_id: income.id, leg: KIDS, how: 'exact' } as MlMatch,
+      outcome: 'matched' as const,
+    }
+    const sinceMatched = run([wallet, kidsMatched, piggy], [income], ctxWith(MAPPED, new Set(), both))
+    expect(kindOf(sinceMatched, wallet.ref)).toBe('partner_unclear')
+    const otherDay = side(oneSided('Kids wallet', eur(2000), 'Late', { date: nov(10) }), KIDS, 'add')
+    const stale = run([wallet, otherDay, kids, piggy], [], ctxWith(MAPPED, new Set(), new Map([[wallet.id, otherDay.id]])))
+    expect(kindOf(stale, wallet.ref)).toBe('partner_unclear')
   })
 
   it('MLOVER-07.4 a 20.00 € ATM and 20.00 € of pocket money the same day: each pair stays a transfer', () => {

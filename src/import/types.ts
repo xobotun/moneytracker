@@ -50,6 +50,7 @@ export interface MoneyLoverChoice {
   missing?: 'delete' | 'keep' // R14, on a missing line's review line
   update?: true // R8: "Changed in MoneyLover" taken
   order?: 'take' | 'new' // R12: the survivor takes the earlier line, or is a new row
+  partner?: UUID // a transfer line's other side Pavel picked (`partner_unclear`): that line's id, stable across exports
 }
 
 export type LineKind =
