@@ -215,12 +215,23 @@ export function dialogLineOf(
   const newTags = edit?.newTags ?? [...followed.values()]
   // The merchants other lines' kept edits make, offered here too: picking one makes it with this
   // line's edit as well, and one tag per id is made at Import.
-  const held = new Set<string>([...newTags.map((t) => t.id), ...stagedTags.map((t) => t.id)])
+  // One offer per name (the key the Create merchant box dedupes by), also against the ones held.
+  const nameKey = (name: string) => name.trim().toLowerCase()
+  const held = new Set<string>([
+    ...newTags.map((t) => t.id),
+    ...stagedTags.map((t) => t.id),
+  ])
+  const heldNames = new Set<string>(
+    [...newTags.map((t) => t.input), ...stagedTags]
+      .filter((t) => t.kind === 'merchant')
+      .map((t) => nameKey(t.name)),
+  )
   const offeredTags: { id: ShortId; kind: 'merchant'; name: string }[] = []
   for (const l of staged)
     for (const t of l.choice?.edit?.newTags ?? [])
-      if (t.input.kind === 'merchant' && !held.has(t.id)) {
+      if (t.input.kind === 'merchant' && !held.has(t.id) && !heldNames.has(nameKey(t.input.name))) {
         held.add(t.id)
+        heldNames.add(nameKey(t.input.name))
         offeredTags.push({ id: t.id, kind: 'merchant', name: t.input.name })
       }
   const heldRefs = [line.ref, ...line.refs, ...line.merged].filter(
