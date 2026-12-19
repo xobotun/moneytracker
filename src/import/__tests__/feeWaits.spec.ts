@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, Transaction } from '@/db/types'
-import { buildReview, type ReviewSnapshot } from '../review'
+import { allAsIsRefs, buildReview, tickedRefs, type ReviewSnapshot } from '../review'
 import type { ParsedLine, ReviewLine, WrittenFields } from '../types'
 import {
   CASH,
@@ -108,6 +108,57 @@ describe('an interest line completed, or seen again with a tax, waits on the tax
   })
 })
 
+describe('a top-up completed with a fee waits on the fee question while it is open (MTKR-325)', () => {
+  it('MATCH-06.15 a pending top-up completed with a fee waits locked on the fee question, then splits it off once answered', () => {
+    const at = '2026-11-07 15:00:20'
+    const top = (fee: number, over: Partial<ParsedLine> = {}) =>
+      csv(0, at, 5000, 'Top-up by *1234', {
+        kind: 'card_top_up',
+        type: 'Topup',
+        fee: eur(fee),
+        ...over,
+      })
+    const [row] = recorded([
+      { line: top(0, { state: 'pending' }), account: REVOLUT, over: { written: {} } },
+    ])
+    const t = {
+      ...expense(-5000, at, {
+        id: row!.transaction_id!,
+        account_id__from: null,
+        account_id__to: REVOLUT,
+        categories: [part(INTEREST, 5000)],
+      }),
+      transaction_at_source: 'bank' as const,
+    }
+    const done = (fee: ShortId | null) =>
+      build({
+        lines: [staged(CSV_FILE, top(40))],
+        recorded: [row!],
+        linked: linked(t),
+        answers: answers(fee, TAXES),
+      })
+    const open = done(null)
+    expect(lineOf(open, top(40))).toMatchObject({
+      group: 'waits',
+      missing: ['fee_category'],
+      locked: true,
+    })
+    expect(tickedRefs(open)).toEqual([])
+    expect(allAsIsRefs(open)).toEqual([])
+    expect(lineOf(done(FEES), top(40))).toMatchObject({
+      group: 'completes',
+      missing: [],
+      proposal: {
+        action: 'complete',
+        patch: {
+          amount__to: eur(4960),
+          categories: [part(INTEREST, 4960), part(FEES, 40, 0)],
+        },
+      },
+    })
+  })
+})
+
 describe('a completion or a changed fee of money in on a transfer whose far side is smaller than the fee (MTKR-325)', () => {
   /** Rainy day → Revolut EUR, its paying side typed short: 0.30 € for 100.00 € (`to`). */
   const transferRow = (id: Transaction['id'], to: number, parts: CategoryPart[]) =>
@@ -145,6 +196,7 @@ describe('a completion or a changed fee of money in on a transfer whose far side
       default_text: null,
     })
     expect(line.why).toMatch(/less than the bank's fee/)
+    expect(line.preselected).toBeNull()
     expect(line.proposal).toMatchObject({
       action: 'complete',
       patch: { amount__to: eur(9950), categories: [part(null, 30, 9950)] },
@@ -161,16 +213,21 @@ describe('a completion or a changed fee of money in on a transfer whose far side
       { line: topUp(20), account: REVOLUT, over: { written: { ...written } } },
     ])
     const t = transferRow(row!.transaction_id!, 9980, [part(null, 10, 9980), part(FEES, 20, 0)])
-    const line = lineOf(
-      build({ lines: [staged(CSV_FILE, topUp(50))], recorded: [row!], linked: linked(t) }),
-      topUp(50),
-    )
+    const review = build({
+      lines: [staged(CSV_FILE, topUp(50))],
+      recorded: [row!],
+      linked: linked(t),
+    })
+    const line = lineOf(review, topUp(50))
     expect(line).toMatchObject({
       group: 'waits',
       locked: true,
       highlight: true,
       default_text: null,
     })
+    // "Update it" preselected or not, a locked line is neither ticked nor taken as is.
+    expect(tickedRefs(review)).toEqual([])
+    expect(allAsIsRefs(review)).toEqual([])
     expect(line.why).toMatch(/less than the bank's fee/)
     expect(line.proposal).toMatchObject({
       action: 'record',

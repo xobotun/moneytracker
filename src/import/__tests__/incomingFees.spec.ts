@@ -308,6 +308,38 @@ describe("a completion or a changed fee of money going out on a row with the use
     await undoImport(w.deps, SECOND, UNDONE)
     expect(await balance(REVOLUT)).toBe(-4060)
   })
+
+  it("MATCH-06.14 a payment added to the user's row with the fee in a part of his own, seen again with another fee: his part follows the bank's fee; Undo puts it back", async () => {
+    const row = await typed({
+      from: REVOLUT,
+      to: null,
+      amount__from: eur(4060),
+      amount__to: eur(4060),
+      categories: [part(GROCERIES, eur(4000)), part(HOUSEHOLD, eur(60))],
+    })
+    const pay = (fee: number) =>
+      csv(0, '2026-11-07 15:00:20', -4000, 'Corner Shop', { fee: eur(fee) })
+    const first = exportOf(CSV_FILE, 'first.csv')
+    await stage(w, first, [pay(60)])
+    await importAt(FIRST, [refOf(first.id, pay(60))])
+    expect(await balance(REVOLUT)).toBe(-4060)
+
+    const second = exportOf(CSV_FILE_2, 'second.csv')
+    await stage(w, second, [pay(70)])
+    await importAt(SECOND, [refOf(second.id, pay(70))])
+    expect(await balance(REVOLUT)).toBe(-4070)
+    expect((await partsOf(row.id)).parts).toEqual([
+      [GROCERIES, 4000, 4000],
+      [HOUSEHOLD, 70, 70],
+    ])
+
+    await undoImport(w.deps, SECOND, UNDONE)
+    expect(await balance(REVOLUT)).toBe(-4060)
+    expect((await partsOf(row.id)).parts).toEqual([
+      [GROCERIES, 4000, 4000],
+      [HOUSEHOLD, 60, 60],
+    ])
+  })
 })
 
 describe('the paying line completes on a transfer whose fee part the receiving line put (MTKR-325)', () => {
@@ -358,4 +390,36 @@ describe('the paying line completes on a transfer whose fee part the receiving l
       expect([await balance(REVOLUT), await balance(JOINT)]).toEqual([-5000, 4980])
     })
   }
+
+  it("MATCH-06.15 MATCH-06.12 Revolut's pending line, then its completion and Joint's line, both with fees, in one Import: each balance ends as its bank says, the two fees never folded into one part; Undo puts both back", async () => {
+    const row = await typed({
+      from: REVOLUT,
+      to: JOINT,
+      amount__from: eur(5000),
+      amount__to: eur(5000),
+      categories: [part(null, eur(5000))],
+    })
+    const first = exportOf(CSV_FILE, 'pending.csv')
+    await stage(w, first, [out(-5000, 0, { state: 'pending' })])
+    await importAt(FIRST, [refOf(first.id, out(-5000, 0, { state: 'pending' }))])
+    expect([await balance(REVOLUT), await balance(JOINT)]).toEqual([-5000, 5000])
+
+    const second = exportOf(CSV_FILE_2, 'completed.csv')
+    await stage(w, second, [out(-5000, 10)])
+    await stage(w, jointFile, [into])
+    await importAt(SECOND, [refOf(second.id, out(-5000, 10)), refOf(JOINT_FILE, into)])
+    expect([await balance(REVOLUT), await balance(JOINT)]).toEqual([-5010, 4980])
+    // Revolut's fee has its part; Joint's stays in the main part (MATCH-06.12).
+    expect(await partsOf(row.id)).toEqual({
+      from: 5010,
+      to: 4980,
+      parts: [
+        [null, 5000, 4980],
+        [FEES, 10, 0],
+      ],
+    })
+
+    await undoImport(w.deps, SECOND, UNDONE)
+    expect([await balance(REVOLUT), await balance(JOINT)]).toEqual([-5000, 5000])
+  })
 })

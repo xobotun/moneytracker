@@ -20,7 +20,7 @@ import type {
 } from '../db/repositories/TransactionsRepository'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { autoSummary } from './autoSummary'
-import { recordedFieldsOf } from './bridges'
+import { netOf, recordedFieldsOf } from './bridges'
 import { parseDecimal } from './decimals'
 import { isSyntheticTime } from './keys'
 import { accountSide, feeOf } from './revolutPlan'
@@ -242,26 +242,34 @@ function mainOf(parts: readonly CategoryPart[], key: 'amount__from' | 'amount__t
   return main
 }
 
+/** What a recorded line moved and its fee, when it was recorded (`recordedFeeOf`). */
+export interface RecordedFee {
+  fee: MoneyAmount
+  moved: MoneyAmount
+}
+
 /**
- * The part of Pavel's that is the line's fee on a completion or a changed fee (MTKR-326): one that
- * holds exactly the fee (`ownFeePart`); or, when the fee changed, never the main part, one that
- * holds exactly the fee the line had before (`was`, the recorded line's), on a row that held the
- * price and that part: the part an add took for the fee at its size then (MATCH-06.10), which
- * follows the bank's fee (the coordinator's call of 2026-12-19, MATCH-06.14).
+ * The part of Pavel's that is the line's fee on a completion or a changed fee (MTKR-326), whatever
+ * its category: one that holds exactly the line's fee on a row not at the till's price (as
+ * MATCH-06.10 counts it, a completion and a changed fee setting the bank's amount); or, when the
+ * fee changed, one beside the main part that holds exactly the fee the line had when it was
+ * recorded (`was`) on a row that still holds what moved then: the part an add took for the fee at
+ * its size then, which follows the bank's fee (the coordinator's call of 2026-12-19, MATCH-06.14).
  */
 function hisFeePart(
   row: Amounts,
   line: ParsedLine,
-  was: MoneyAmount | null = null,
+  was: RecordedFee | null = null,
 ): CategoryPart | undefined {
-  const exact = ownFeePart(row.categories, line)
-  if (exact !== undefined || was === null || was.value === 0) return exact
   const key = KEY[sideOf(line)]
   const leg = row[key]
-  if (leg.currency !== line.currency || was.currency !== line.currency) return undefined
+  if (leg.currency !== line.currency) return undefined
+  const exact = ownFeePart(row.categories, line)
+  if (exact !== undefined && !sameNumber(leg, priceOf(line))) return exact
+  if (was === null || was.fee.value === 0 || was.moved.currency !== leg.currency) return undefined
+  if (!sameNumber(leg, was.moved)) return undefined
   // The old fee as such a part held it: paid where money leaves, minus it where money arrives.
-  const held = sideOf(line) === 'from' ? abs(was) : negated(abs(was))
-  if (!sameNumber(minus(leg, priceOf(line)), held)) return undefined
+  const held = sideOf(line) === 'from' ? abs(was.fee) : negated(abs(was.fee))
   const main = mainOf(row.categories, key)
   return row.categories.find(
     (c, i) =>
@@ -272,11 +280,20 @@ function hisFeePart(
   )
 }
 
-/** The fee a recorded line had (`raw.parsed`), in the line's currency; null when its record has none. */
-export function recordedFeeOf(row: ImportLine, line: ParsedLine): MoneyAmount | null {
+/**
+ * The fee a recorded line had and what it moved (`raw.parsed`), in the line's currency; null when
+ * its record has none. A PDF line keeps its fee in `pdf.fee`, which its record does not hold: its
+ * fee reads 0 here.
+ */
+export function recordedFeeOf(row: ImportLine, line: ParsedLine): RecordedFee | null {
   const fields = recordedFieldsOf(row)
-  const fee = fields === null ? null : parseDecimal(fields.fee)
-  return fee === null ? null : moneyAmount(Number(fee.value), fee.scale, line.currency)
+  if (fields === null) return null
+  const fee = parseDecimal(fields.fee)
+  const net = netOf(row.source, fields)
+  if (fee === null || net === null) return null
+  const money = (d: { value: bigint; scale: number }) =>
+    moneyAmount(Number(d.value), d.scale, line.currency)
+  return { fee: abs(money(fee)), moved: abs(money(net)) }
 }
 
 /**
@@ -1181,8 +1198,8 @@ export function editedSince(
  * other parts in proportion (a receipt's item parts too, §9.7), and the import's summary. With
  * `keepAmount` (Pavel's edited amount stays) only the summary. On a transfer the far side follows
  * only when the pending line wrote it and no line of the far account bounds it (`written`,
- * `farBound`, `followingSide`). The amounts: `rewritten`; `was`, the pending line's own fee
- * (`recordedFeeOf`).
+ * `farBound`, `followingSide`). The amounts: `rewritten`; `was`, the pending line's own fee and
+ * what it moved (`recordedFeeOf`).
  */
 export function completePatch(
   line: ParsedLine,
@@ -1192,7 +1209,7 @@ export function completePatch(
   writtenFee: ShortId | null = null,
   written: WrittenFields = {},
   farBound = false,
-  was: MoneyAmount | null = null,
+  was: RecordedFee | null = null,
 ): TransactionUpdateInput {
   const patch: TransactionUpdateInput = { description__auto: autoSummary(line) }
   if (keepAmount) return patch
@@ -1227,7 +1244,7 @@ function rewritten(
   feeCategory: ShortId | null,
   writtenFee: ShortId | null,
   follow: MoneyAmount | null,
-  was: MoneyAmount | null,
+  was: RecordedFee | null,
 ): Amounts {
   const side = sideOf(line)
   const out = side === 'from'
@@ -1290,8 +1307,8 @@ function followingSide(
  * With none written: a part of Pavel's that is the fee's (`hisFeePart`, MTKR-326) takes it; on a
  * transfer a fee part already there stays and the main part takes the difference (MATCH-06.16);
  * else a new part in `feeCategory`, while the row has none of it and the category is answered.
- * Money going out or coming in alike (MTKR-325). `was`: the fee the line had when it was recorded
- * (`recordedFeeOf`).
+ * Money going out or coming in alike (MTKR-325). `was`: the fee the line had when it was recorded,
+ * and what it moved (`recordedFeeOf`).
  */
 export function feeChangePatch(
   line: ParsedLine,
@@ -1300,7 +1317,7 @@ export function feeChangePatch(
   feeCategory: ShortId | null,
   resolve: (id: ShortId) => ShortId | null,
   farBound = false,
-  was: MoneyAmount | null = null,
+  was: RecordedFee | null = null,
 ): TransactionUpdateInput | null {
   const side = sideOf(line)
   if (row[KEY[side]].currency !== line.currency) return null

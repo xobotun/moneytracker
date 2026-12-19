@@ -948,6 +948,8 @@ describe("completePatch and feeChangePatch: a part of the user's that holds the 
   })
   const paid = (fee: number) =>
     csv(0, '2026-03-05 12:00:20', -4000, 'Corner Shop', { fee: eur(fee) })
+  /** What the recorded line had: its fee and what it moved. */
+  const was = (fee: number, moved: number) => ({ fee: eur(fee), moved: eur(moved) })
 
   it("MATCH-06.14 a completion at the same fee keeps the user's part as the fee's: nothing is split off beside it, with the question open or answered", () => {
     for (const answer of [FEES, null]) {
@@ -966,7 +968,7 @@ describe("completePatch and feeChangePatch: a part of the user's that holds the 
   it("MATCH-06.14 a completion at another fee than the pending line's: the user's part follows the bank's fee, the price stays where it was", () => {
     // The pending line's fee was 0.60 €, the size of his Household part.
     expect(
-      shownAfter(row, completePatch(paid(70), row, FEES, false, null, {}, false, eur(60))),
+      shownAfter(row, completePatch(paid(70), row, FEES, false, null, {}, false, was(60, 4060))),
     ).toEqual({
       from: 4070,
       to: 4070,
@@ -981,7 +983,7 @@ describe("completePatch and feeChangePatch: a part of the user's that holds the 
     for (const answer of [FEES, null]) {
       expect({
         answer,
-        ...shownAfter(row, feeChangePatch(paid(70), row, {}, answer, same, false, eur(60))),
+        ...shownAfter(row, feeChangePatch(paid(70), row, {}, answer, same, false, was(60, 4060))),
       }).toEqual({
         answer,
         from: 4070,
@@ -1000,7 +1002,7 @@ describe("completePatch and feeChangePatch: a part of the user's that holds the 
     expect(
       shownAfter(
         typed,
-        feeChangePatch(interest(1200, 350), typed, {}, TAXES, same, false, eur(300)),
+        feeChangePatch(interest(1200, 350), typed, {}, TAXES, same, false, was(300, 900)),
       ),
     ).toEqual({
       from: 850,
@@ -1020,6 +1022,27 @@ describe("completePatch and feeChangePatch: a part of the user's that holds the 
     })
   })
 
+  it("MATCH-06.14 MATCH-06.10 a row at the till's price is not such a row: a part of the fee's size there is his, and the fee splits off beside it", () => {
+    // −40.00 € typed as Groceries −39.40 € and Household −0.60 €; the pending line had no fee.
+    const till = expense(-4000, '2026-03-05 12:00:00', {
+      categories: [part(GROCERIES, 3940), part(HOUSEHOLD, 60)],
+    })
+    for (const patch of [
+      completePatch(paid(60), till, FEES, false, null, {}, false, was(0, 4000)),
+      feeChangePatch(paid(60), till, {}, FEES, same, false, was(0, 4000)),
+    ]) {
+      expect(shownAfter(till, patch)).toEqual({
+        from: 4060,
+        to: 4060,
+        parts: [
+          [GROCERIES, 3940, 3940],
+          [HOUSEHOLD, 60, 60],
+          [FEES, 60, 60],
+        ],
+      })
+    }
+  })
+
   it("MATCH-06.14 a part that did not hold the line's fee before is not the fee's: the new fee splits off beside it", () => {
     // −41.00 € typed as Groceries −40.00 € and Household −1.00 €; the pending line's fee was 0.60 €.
     const other = expense(-4100, '2026-03-05 12:00:00', {
@@ -1027,7 +1050,7 @@ describe("completePatch and feeChangePatch: a part of the user's that holds the 
     })
     const after = shownAfter(
       other,
-      completePatch(paid(70), other, FEES, false, null, {}, false, eur(60)),
+      completePatch(paid(70), other, FEES, false, null, {}, false, was(60, 4060)),
     )
     expect(after.from).toBe(4070)
     expect(after.parts).toContainEqual([FEES, 70, 70])
