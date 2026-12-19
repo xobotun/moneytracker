@@ -40,7 +40,6 @@ import {
   givenRow,
   matchLines,
   matchPair,
-  rowIndex,
   type MatchContext,
   type MatchLine,
   type MatchResult,
@@ -502,8 +501,20 @@ export function buildReview(s: ReviewSnapshot): Review {
   return reviewWithHolds(s).review
 }
 
+export interface ReviewOptions {
+  /**
+   * Whether the review looks only at each line's candidates among Pavel's rows (MTKR-356; the
+   * default). `false` loops over every row: the same review, for the equivalence spec to compare.
+   */
+  indexed?: boolean
+}
+
 /** The review over `s` (`buildReview`), and how it gives Pavel's rows to its lines (`ReviewHolds`). */
-export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: ReviewHolds } {
+export function reviewWithHolds(
+  s: ReviewSnapshot,
+  options: ReviewOptions = {},
+): { review: Review; holds: ReviewHolds } {
+  const indexed = options.indexed !== false
   const { resolve, rules, keys } = setupOf(s)
   const answers = resolvedAnswers(s.answers, resolve)
   const feeCategory = answers.fee
@@ -1127,7 +1138,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (account === null) return []
     const line = lines.get(ref)
     const pickable = s.pickable.get(ref) ?? []
-    if (!rowIndex.on)
+    if (!indexed)
       return pickable
         .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
         .filter((t) => line === undefined || onLineSide(t, line, account))
@@ -2206,6 +2217,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     placeNames,
     isOnline: (id) => s.details.get(id)?.is_online === true,
     tolerances: tolerancesFor,
+    indexed,
   })
   /**
    * A transfer of Pavel's from the pair's out account to its in account that the pair may take on

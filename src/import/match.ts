@@ -94,6 +94,11 @@ export interface MatchContext {
   placeNames(locationId: ShortId): readonly string[]
   isOnline(merchantId: ShortId): boolean
   tolerances(a: string, b: string): Tolerances
+  /**
+   * Whether the matcher looks only at each line's candidates (MTKR-356; the default). `false` makes
+   * it loop over every row around a line: the same answers, for the equivalence spec to compare.
+   */
+  indexed?: boolean
 }
 
 /**
@@ -137,12 +142,6 @@ interface Edge {
 
 /** What the assignment did with a line: took a row, could not choose, or found no free row. */
 type Assigned = { took: Edge; edges: Edge[] } | { ambiguous: Edge[] } | null
-
-/**
- * Whether the matcher and the review use their per-line indexes of Pavel's rows (MTKR-356). On
- * always, but for the equivalence specs, which turn it off to build the answer the plain loops give.
- */
-export const rowIndex = { on: true }
 
 export function matchLines(
   lines: readonly MatchLine[],
@@ -231,7 +230,7 @@ function matchAccount(
   // MTKR-356; `ctx.claimed` answers the same for a row all through one call), where which rows are
   // taken changes. Every rule skips a row with no leg of the line's (`ownLeg`), so this only saves
   // each step looking at it again.
-  const indexed = rowIndex.on
+  const indexed = ctx.indexed !== false
   const nearby = new Map(
     sorted.map((line) => [
       line.ref,
