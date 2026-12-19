@@ -1978,7 +1978,7 @@ describe('Task 17 end to end, journeys, each undone', () => {
       {
         rules: [],
         leaving: [...(bank?.leaving ?? []), ...plan.leaving],
-        left: { ...(bank?.left ?? {}), ...plan.left },
+        left: { ...bank?.left, ...plan.left },
       },
       stamp,
       'review',
