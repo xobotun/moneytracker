@@ -10,7 +10,9 @@ import type { CategoryPart, Transaction } from '../../db/types'
 import { sameNumber } from '../../db/repositories/transactionRules'
 import { finestDecimals } from '../../format/currency'
 import { inProportion } from '../reviewPatch'
+import { ML_TOLERANCES } from '../tolerances'
 import type { MoneyLoverChoice, WrittenFields } from '../types'
+import { unitScale } from './numbers'
 
 type Side = 'from' | 'to'
 type Key = 'amount__from' | 'amount__to'
@@ -48,9 +50,23 @@ const unitsAt = (m: MoneyAmount, scale: number) => BigInt(m.value) * 10n ** BigI
 const money = (v: bigint, scale: number, currency: string) => moneyAmount(Number(v), scale, currency)
 const negated = (m: MoneyAmount) => moneyAmount(-m.value, m.scale, m.currency)
 
-/** One minor unit of `currency` (0.01 €) in units of `scale`; the smallest step at `scale` when the currency's is finer. */
+/**
+ * `sideHolds`' tolerance: one step of `currency`'s finest decimals (0.01 €) in units of `scale`;
+ * the smallest step at `scale` when the currency's is finer. A bank's rescale rounding, not the
+ * matching's "one minor unit off" (S3, `unitScale`).
+ */
 const minorUnit = (currency: string, scale: number) =>
   10n ** BigInt(Math.max(0, scale - finestDecimals(currency)))
+
+/**
+ * S3's one minor unit (M8) in units of `scale`, of the amounts the groups compared: the leg's total
+ * and the members as MoneyLover wrote them (`unitScale`, as T9's `findGroups` measures a split
+ * off). 0 when the unit is finer than `scale`: then only an exact sum passes.
+ */
+function splitUnit(total: MoneyAmount, members: readonly Mapped[], scale: number): bigint {
+  const d = unitScale(total.currency, [total.scale, ...members.map((m) => m.amount.scale)])
+  return d <= scale ? BigInt(ML_TOLERANCES.minorUnits) * 10n ** BigInt(scale - d) : 0n
+}
 
 /** The index of the largest value by size, the first of equals (as the bank's `mainOf`). */
 function largestOf(values: readonly bigint[]): number {
@@ -158,7 +174,7 @@ function builtParts(
   const diff = target - values.reduce((a, b) => a + b, 0n)
   let nearParts: MoneyAmount[]
   let highlight = false
-  if (abs(diff) <= minorUnit(total.currency, scale)) {
+  if (abs(diff) <= splitUnit(total, members, scale)) {
     values[main]! += diff
     highlight = diff !== 0n
     nearParts = values.map((v) => money(v, scale, total.currency))

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { asShortId } from '@/db/shortId'
 import { asUuid, type UUID } from '@/db/uuid'
 import type { LineChoice, StagedFile, StagedLine } from '../../types'
+import { keyMoneyLover } from '../keys'
 import { supersede } from '../supersede'
 import { eur, mlFile, mlLine, mlStaged } from './mlFixtures'
 
@@ -9,6 +11,7 @@ import { eur, mlFile, mlLine, mlStaged } from './mlFixtures'
 const F1 = asUuid('0194a000-0000-7000-8000-0000000000c1')
 const F2 = asUuid('0194a000-0000-7000-8000-0000000000c2')
 const F3 = asUuid('0194a000-0000-7000-8000-0000000000c3')
+const MAIN = asShortId('mlAcctMain01') // the app account Main card is answered with
 const OLD = new Date('2026-11-01T09:00:00.000Z')
 const NEW = new Date('2026-11-20T09:00:00.000Z')
 
@@ -151,6 +154,38 @@ describe('supersede', () => {
     const out = supersede([{ file: file(F1, OLD), lines: o }], { file: file(F2, NEW), lines: n })
 
     expect(out.carry).toEqual([{ ref: n[0]!.ref, choice: ASK }])
+  })
+
+  it('MLOVER-01.3 both twins edited: a choice goes to the newer line with its id (content order), not to the one in its place in the file', () => {
+    const o = [
+      line(F1, { position: 1, note: 'Coffee a' }, ASK),
+      line(F1, { position: 2, note: 'Coffee b' }, KEEP),
+    ]
+    // Both edited, their new notes in the other order than the file's.
+    const n = [line(F2, { position: 1, note: 'Tea z' }), line(F2, { position: 2, note: 'Tea y' })]
+    const keyed = (lines: StagedLine[]) =>
+      keyMoneyLover(
+        lines.map((l) => ({
+          ref: l.ref,
+          account_id: MAIN,
+          line: l.line,
+          file_order: l.line.position,
+        })),
+        [],
+      ).keyed
+    const idOf = (lines: StagedLine[], ref: string) => keyed(lines).get(ref)!.id
+
+    const out = supersede([{ file: file(F1, OLD), lines: o }], { file: file(F2, NEW), lines: n })
+
+    // "Coffee a" is occurrence 1 in its export, "Tea y" in the newer one.
+    expect(out.carry).toEqual([
+      { ref: n[1]!.ref, choice: ASK },
+      { ref: n[0]!.ref, choice: KEEP },
+    ])
+    for (const { ref, choice } of out.carry) {
+      const from = o.find((l) => l.choice === choice)!
+      expect(idOf(n, ref)).toBe(idOf(o, from.ref))
+    }
   })
 
   it('MLOVER-01.3 a line of an ignored account carries its choice too, and the newest older export wins', () => {

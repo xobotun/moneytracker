@@ -6,8 +6,9 @@
 import type { MoneyAmount } from '../../db/MoneyAmount'
 import type { ShortId } from '../../db/shortId'
 import type { UUID } from '../../db/uuid'
-import { usualDecimals } from '../../format/currency'
 import { ML_TOLERANCES } from '../tolerances'
+import { legKey } from './match'
+import { noteNumber, unitScale } from './numbers'
 
 export interface GroupLine {
   ref: string
@@ -61,26 +62,9 @@ interface Item<T> {
   value: number // the magnitude, at the bucket's scale
 }
 
-/** `usualDecimals` builds an `Intl.NumberFormat`: once per currency here, never per amount. */
-const usualOf = new Map<string, number>()
-function usualScale(currency: string): number {
-  let scale = usualOf.get(currency)
-  if (scale === undefined) usualOf.set(currency, (scale = usualDecimals(currency)))
-  return scale
-}
-
-/**
- * The scale of one minor unit (M8) of amounts compared: the finest of the currency's usual decimals
- * and the amounts' own scales. A cent in euros, even for "-18" (scale 0); a yen in yen; 0.001 in
- * dinars; never coarser than what either side wrote. The rule of M5's `minorUnit` (match.ts).
- */
-function unitScale(currency: string, scales: readonly number[]): number {
-  return Math.max(usualScale(currency), ...scales)
-}
-
 interface Bucket {
-  usual: number // the currency's usual decimals
-  scale: number // the largest of `usual` and its amounts' scales: every magnitude is a whole number at it
+  decimals: number // the currency's own decimals (`unitScale` of no amount: `finestDecimals`)
+  scale: number // the largest of `decimals` and its amounts' scales: each magnitude is whole at it
   lines: Map<number, Item<GroupLine>[]>
   legs: Map<number, Item<FreeLeg>[]>
   lineItems: Item<GroupLine>[]
@@ -92,10 +76,10 @@ function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<s
   const bucket = (key: string, currency: string): Bucket => {
     let b = buckets.get(key)
     if (b === undefined) {
-      const usual = unitScale(currency, [])
+      const decimals = unitScale(currency, [])
       b = {
-        usual,
-        scale: usual,
+        decimals,
+        scale: decimals,
         lines: new Map(),
         legs: new Map(),
         lineItems: [],
@@ -223,8 +207,6 @@ interface Found {
   legKeys: string[]
   ids: string[] // its legs' transaction ids, ascending
 }
-
-const legKey = (transaction_id: UUID, account: ShortId) => `${transaction_id}|${account}`
 
 function splitOf(lines: GroupLine[], leg: FreeLeg, off: boolean): Found {
   lines.sort(byFileOrder)
@@ -392,40 +374,18 @@ export function findGroups(lines: readonly GroupLine[], legs: readonly FreeLeg[]
 // ---- M6a: a match whose note names the total of a split it would complete --------------------------
 
 /**
- * A word that is a number, with what may stand before it (a sign, a currency sign, a bracket) and
- * after it: "30", "30.5", "30.00" or "30,00". The rule of T7's `NUMBER_WORD` (notes.ts), which takes
- * the bank's total out of a split's notes (S7): the two must agree. So "12:30", "2026-11-30",
- * "Shop30", "#30", "30/40" and "1,980.00" name no number.
+ * The numbers a note names, word by word, as decimals ("Shop 30,00 €", "EUR30" and "30" name 30):
+ * each word as `noteNumber` (numbers.ts) reads it, the rule T7's `joinedNote` takes the bank's
+ * total out by, so the two agree.
  */
-const NUMBER_WORD = /^[([{]*[+\-−]?\p{Sc}?(\d+)(?:[.,](\d{1,2}))?\p{Sc}?[)\]}.,;:!?]*$/u
-
-/** `word` without the currency's code written against it ("30.00EUR", "EUR30"), as T7's `withoutCode`. */
-function withoutCode(word: string, code: string): string {
-  const lower = word.toLowerCase()
-  if (
-    lower.length > code.length &&
-    lower.endsWith(code) &&
-    /\d/.test(word[word.length - code.length - 1]!)
-  ) {
-    return word.slice(0, -code.length)
-  }
-  if (lower.length > code.length && lower.startsWith(code) && /\d/.test(word[code.length]!)) {
-    return word.slice(code.length)
-  }
-  return word
-}
-
-/** The numbers a note names, word by word, as decimals ("Shop 30,00 €", "EUR30" and "30" name 30). */
 function numbersNamed(note: string | null, currency: string): { value: number; scale: number }[] {
   if (note === null) return []
-  const code = currency.toLowerCase()
   const out: { value: number; scale: number }[] = []
   for (const word of note.trim().split(/\s+/)) {
-    const m = NUMBER_WORD.exec(withoutCode(word, code))
-    if (m === null) continue
-    const fraction = m[2] ?? ''
-    const value = Number(m[1]! + fraction)
-    if (Number.isSafeInteger(value)) out.push({ value, scale: fraction.length })
+    const named = noteNumber(word, currency)
+    if (named === null) continue
+    const value = Number(named.digits)
+    if (Number.isSafeInteger(value)) out.push({ value, scale: named.scale })
   }
   return out
 }

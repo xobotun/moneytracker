@@ -7,6 +7,7 @@
 import type { MoneyAmount } from '../../db/MoneyAmount'
 import type { Transaction } from '../../db/types'
 import type { MoneyLoverChoice, ParsedLine, WrittenFields } from '../types'
+import { noteNumber } from './numbers'
 import { sideOfNote } from './reader'
 
 /**
@@ -33,37 +34,19 @@ function sameDecimal(a: Decimal, b: Decimal): boolean {
   return a.digits * 10n ** BigInt(scale - a.scale) === b.digits * 10n ** BigInt(scale - b.scale)
 }
 
-/**
- * A word that is a number, with what may stand before it (a sign, a currency sign, a bracket) and
- * after it: the number itself "30", "30.5", "30.00" or "30,00". A number with more than two
- * decimals or with a thousands separator ("1,980.00", "18.000") is none, as the MoneyLover matching
- * reads a note's numbers (M6a, `numbersNamed` in Task 9's groups.ts): the two must agree.
- */
-const NUMBER_WORD = /^[([{]*[+\-−]?\p{Sc}?(\d+)(?:[.,](\d{1,2}))?\p{Sc}?[)\]}.,;:!?]*$/u
-
 /** The bank's total as a note may write it: its value and its currency's code, lower case. */
 interface Total extends Decimal {
   code: string
 }
 
-/** `word` without the total's currency code written against it ("18.00EUR", "EUR18"). */
-function withoutCode(word: string, code: string): string {
-  const lower = word.toLowerCase()
-  if (lower.length > code.length && lower.endsWith(code) && /\d/.test(word[word.length - code.length - 1]!)) {
-    return word.slice(0, -code.length)
-  }
-  if (lower.length > code.length && lower.startsWith(code) && /\d/.test(word[code.length]!)) {
-    return word.slice(code.length)
-  }
-  return word
-}
-
-/** Whether `word` is a number (with its sign, currency sign or code, brackets or end mark) worth `total`. */
+/**
+ * Whether `word` is a number (with its sign, currency sign or code, brackets or end mark) worth
+ * `total`. A word is a number as the MoneyLover matching reads it (`noteNumber`, numbers.ts, which
+ * M6a's `splitHint` reads too): the two agree.
+ */
 function isTotal(word: string, total: Total): boolean {
-  const m = NUMBER_WORD.exec(withoutCode(word, total.code))
-  if (m === null) return false
-  const fraction = m[2] ?? ''
-  return sameDecimal({ digits: BigInt(m[1]! + fraction), scale: fraction.length }, total)
+  const named = noteNumber(word, total.code)
+  return named !== null && sameDecimal(named, total)
 }
 
 /** Whether `word` is a currency sign or the total's currency code alone ("€", "EUR,"). */

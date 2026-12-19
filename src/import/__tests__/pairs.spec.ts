@@ -558,3 +558,80 @@ describe('loneLegFor', () => {
     expect(loneLegFor(early, [l18], eurAmd, rate)).toBe(l18)
   })
 })
+
+describe('loneLegFor: legs equally near', () => {
+  const CASH = asShortId('cash00000001')
+  const WALLET = asShortId('wallet000001')
+  /** The ATM line of −100.00 on Current, 10:00 UTC on 7 Nov. */
+  const atm = pl({
+    ref: 'atm',
+    amount: money(-10000),
+    kind: 'atm',
+    text: 'Cash at Sparkasse',
+    at: new Date('2026-11-07T10:00:00Z'),
+  })
+  const tol = DEFAULT_TOLERANCES
+  /** A one-leg cash income a line of `source` recorded at `at` (MoneyLover: 12:00 UTC). */
+  function income(
+    n: number,
+    o: { source?: string; at?: string; account?: typeof CASH; cents?: number } = {},
+  ): LoneLeg {
+    const id = asUuid(`0194e000-0000-7000-8000-${String(n).padStart(12, '0')}`)
+    const at = o.at ?? '2026-11-07T12:00:00.000Z'
+    const amount = money(o.cents ?? 10000)
+    const transaction = {
+      id,
+      account_id__from: null,
+      account_id__to: o.account ?? CASH,
+      amount__from: amount,
+      amount__to: amount,
+      transaction_at: { local: `${at.slice(0, 10)}T12:00:00.000+00:00`, zone: 'UTC' },
+      deleted_at_utc: null,
+    } as unknown as Transaction
+    const line = {
+      id: asUuid(`0194e111-0000-7000-8000-${String(n).padStart(12, '0')}`),
+      transaction_id: id,
+      source: o.source ?? 'moneylover-csv',
+      line_at_utc: new Date(at),
+      deleted_at_utc: null,
+    } as unknown as ImportLine
+    return { transaction, line }
+  }
+
+  it('MLOVER-07.5 two equal MoneyLover cash incomes of one day: the line takes the one with the smaller id, whatever their order, and the next line the other', () => {
+    const first = income(1)
+    const second = income(2)
+    expect(loneLegFor(atm, [second, first], tol, null)).toBe(first)
+    expect(loneLegFor(atm, [first, second], tol, null)).toBe(first)
+    // The review takes a leg out once a line has it (`takenLegs`): the next ATM line gets the rest.
+    const later = { ...atm, ref: 'atm2', at: new Date('2026-11-07T16:00:00Z') }
+    expect(loneLegFor(later, [second], tol, null)).toBe(second)
+    // Three twins: still the smallest id.
+    expect(loneLegFor(atm, [income(5), income(3), income(4)], tol, null)?.transaction.id).toBe(
+      income(3).transaction.id,
+    )
+  })
+
+  it('MLOVER-07.5 equally near legs that are not MoneyLover twins still give none', () => {
+    // On two accounts.
+    expect(loneLegFor(atm, [income(1), income(2, { account: WALLET })], tol, null)).toBeNull()
+    // One minor unit apart: both agree with the line, neither is the other's twin.
+    expect(loneLegFor(atm, [income(1), income(2, { cents: 10001 })], tol, null)).toBeNull()
+    // The day before and the day after a line at 12:00 UTC: as near, on two days.
+    const noon = { ...atm, at: new Date('2026-11-07T12:00:00Z') }
+    const before = income(1, { at: '2026-11-06T12:00:00.000Z' })
+    const after = income(2, { at: '2026-11-08T12:00:00.000Z' })
+    expect(loneLegFor(noon, [before, after], tol, null)).toBeNull()
+    // A MoneyLover leg and another bank's leg at the same moment.
+    expect(loneLegFor(atm, [income(1), income(2, { source: 'idbank-csv' })], tol, null)).toBeNull()
+  })
+
+  it('two legs of another bank equally near give none, as before MoneyLover', () => {
+    const a = income(1, { source: 'idbank-csv', at: '2026-11-07T09:00:00.000Z' })
+    const b = income(2, { source: 'idbank-csv', at: '2026-11-07T09:00:00.000Z' })
+    expect(loneLegFor(atm, [a, b], tol, null)).toBeNull()
+    expect(loneLegFor(atm, [b, a], tol, null)).toBeNull()
+    // Alone, each is the line's lone leg.
+    expect(loneLegFor(atm, [a], tol, null)).toBe(a)
+  })
+})

@@ -16,7 +16,7 @@ import { importTransactionId } from '../keys'
 import { ML_TOLERANCES } from '../tolerances'
 import type { MoneyLoverMode, ParsedLine } from '../types'
 import { mlLineAt } from './keys'
-import type { MlMatch } from './match'
+import { legKey, type MlMatch } from './match'
 import { mlNote } from './notes'
 import { sideOfNote } from './reader'
 
@@ -352,7 +352,6 @@ function partnersOf(
   }
 }
 
-const legKey = (transaction: string, account: string) => `${transaction}|${account}`
 const DAY_MS = 86_400_000
 const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / DAY_MS)
 

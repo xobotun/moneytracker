@@ -4,7 +4,7 @@
 
 import type { UUID } from '../../db/uuid'
 import type { LineChoice, StagedFile, StagedLine } from '../types'
-import { mlContent, mlLineKey, pairByContent } from './keys'
+import { compareMlLines, mlContent, mlLineKey, pairByContent } from './keys'
 
 export interface Supersede {
   remove: string[] // refs of older exports' lines of the accounts the newer one holds
@@ -17,10 +17,17 @@ type Export = { file: StagedFile; lines: readonly StagedLine[] }
 /** Lines pair by MoneyLover account, currency, date and amount: the key of a line, per account. */
 const groupOf = (l: StagedLine): string => JSON.stringify([l.line.product, mlLineKey(l.line)])
 
+/** Each line's place in its key group, as `keyMoneyLover` orders rows (`compareMlLines`). */
+function ranks(lines: readonly StagedLine[]): Map<StagedLine, number> {
+  const sorted = [...lines].sort((a, b) => compareMlLines(a.line, b.line))
+  return new Map(sorted.map((l, i) => [l, i]))
+}
+
 /**
  * MLOVER-01.3: pairs each older line of an account the newer export holds with the newer line of
- * the same account, currency, date and amount (content first, then order: `pairByContent`). It
- * needs no app account, so a line of an ignored account carries its choice too. An older line no
+ * the same account, currency, date and amount (content first, then order: `pairByContent`, each
+ * side in the order `keyMoneyLover` numbers rows, `compareMlLines`). It needs no app account, so
+ * a line of an ignored account carries its choice too. An older line no
  * newer line pairs with (its row was deleted in MoneyLover) is removed with its choice dropped.
  * "Older" is an earlier `added_at`; an older export is dropped only when this removed lines of it
  * and none is left, and no Import read it (`left_lines` empty).
@@ -53,13 +60,18 @@ export function supersede(older: readonly Export[], newer: Export): Supersede {
       else olderGroups.set(g, [l])
     }
     for (const [group, mine] of olderGroups) {
+      // Both sides in the keying's order (content, then file position), so an edited twin's
+      // choice goes to the newer line with its id, never to its twin by file position (m5).
+      const theirs = newerGroups.get(group) ?? []
+      const rankA = ranks(mine)
+      const rankB = ranks(theirs)
       const { pairs } = pairByContent(
         mine,
-        newerGroups.get(group) ?? [],
+        theirs,
         (l) => mlContent(l.line.raw),
         (l) => mlContent(l.line.raw),
-        (l) => l.line.position,
-        (l) => l.line.position,
+        (l) => rankA.get(l)!,
+        (l) => rankB.get(l)!,
       )
       for (const [from, to] of pairs) if (from.choice !== null && to.choice === null) carried.set(to.ref, from.choice)
     }
