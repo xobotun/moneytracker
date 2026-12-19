@@ -483,6 +483,13 @@ function promptRule(prompt: PromptKey, id: ShortId): ImportRuleInput {
       return { ...base, pattern: { type: 'fee' }, outcome: { category_id: id } }
     case 'tax':
       return { ...base, pattern: { type: 'tax' }, outcome: { category_id: id } }
+    case 'ml_category':
+      return {
+        source: 'moneylover-csv',
+        account_id: null,
+        pattern: { type: 'ml_category', name: prompt.name },
+        outcome: { category_id: id },
+      }
   }
 }
 
@@ -548,6 +555,7 @@ const MISSING_WORDS: Record<Missing, string> = {
   rate: 'the amount that arrived',
   fee_part: 'its fee part shown again',
   fee_fit: 'a fee part that fits its amounts',
+  ml_category: 'the MoneyLover category',
 }
 function notYet(line: ReviewLine): string {
   // A line locked only for what it lacks (`incomplete`: an add onto a row of Pavel's whose fee or
@@ -1654,7 +1662,13 @@ export const useImportStore = defineStore('import', () => {
       const current = currentKeyOf(f)
       const via = current === null ? null : currentAccountOf(f, f.answers)
       for (const p of f.parts) {
-        if (p.answer === null || p.answer_source === 'asked' || p.answer_source === 'kept') continue
+        if (
+          p.answer === null ||
+          p.answer_source === 'asked' ||
+          p.answer_source === 'kept' ||
+          p.answer_source === 'suggested'
+        )
+          continue
         const next: KeptPartAnswer = {
           answer: p.answer,
           source: p.answer_source,

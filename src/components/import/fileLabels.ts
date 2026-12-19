@@ -11,6 +11,8 @@ export function formatName(format: FileFormat): string {
       return 'Revolut PDF'
     case 'revolut-savings-pdf':
       return 'Revolut savings statement'
+    case 'moneylover-csv':
+      return 'MoneyLover CSV'
     default:
       return 'Not recognised'
   }

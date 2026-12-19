@@ -416,6 +416,7 @@ export type ImportRulePattern =
   | { type: 'fee' }
   | { type: 'tax' }
   | { type: 'card'; card: string } // a top-up from an external card → the paying account
+  | { type: 'ml_category'; name: string } // a MoneyLover category → an app category; outcome `{}` = no category, for a learned transfer category only (moneylover design §3.4)
 
 /** What a rule gives (§6.2). */
 export interface ImportRuleOutcome {
@@ -424,6 +425,8 @@ export interface ImportRuleOutcome {
   merchant_id?: ShortId | null
   category_id?: ShortId
   other_account_id?: ShortId
+  /** A MoneyLover part rule's mode; `ruleId` leaves it out, so changing it updates the rule in place. */
+  mode?: 'augment' | 'add'
 }
 
 /** A rule stated once (§6.2): one per question, the newer answer replacing the older. */

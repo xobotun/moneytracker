@@ -42,6 +42,7 @@ import {
   type LineMark,
 } from './oneStatement'
 import { foldKeyOf, isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
+import type { MoneyLoverSnapshot } from './moneylover/types'
 import { DEFAULT_TOLERANCES } from './tolerances'
 import { accountSide, feeOf } from './revolutPlan'
 import type {
@@ -63,6 +64,8 @@ import type {
  * transaction: staging's files, lines and answers, and the app's rows around the files' period.
  */
 export interface ReviewSnapshot {
+  /** The MoneyLover slice (`MoneyLoverSnapshot`): absent with no MoneyLover file in review. */
+  moneylover?: MoneyLoverSnapshot
   files: readonly StagedFile[]
   lines: readonly StagedLine[]
   answers: StagedAnswers
