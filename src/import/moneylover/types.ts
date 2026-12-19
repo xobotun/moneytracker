@@ -88,6 +88,7 @@ export type MoneyLoverOutcome =
       patch: TransactionUpdateInput
       written: Record<string, WrittenFields>
       replaces?: UUID
+      group?: { line_id: UUID; written: WrittenFields }[] // a split's lines missing from the export, rewritten (B2, `augmentWrite`'s `kept`)
     }
   // M10 confirmed: the head first; `written` the head line's, its `covers` the other rows'
   | {

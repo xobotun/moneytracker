@@ -111,9 +111,24 @@ function baselineOn(recorded: ImportLine | null, rowId: UUID, leg: ShortId): Wri
   return covers?.find((c) => c.transaction_id === rowId && c.leg === leg)?.written ?? null
 }
 
-/** The first record among `records` that is not null: a group's lines all record the same (B2). */
+/** The first record among `records` that is not null: a leg's lines all record the same (B2). */
 function firstOf(records: readonly (WrittenFields | null)[]): WrittenFields | null {
   return records.find((r) => r !== null) ?? null
+}
+
+/**
+ * The note group's baseline (I3, review N1): the first of the staged lines' own records (`own`,
+ * those on the write's leg first) that carries a note, else the first of all the group's records
+ * that does, else the first record. Across legs the lines need not record the same: a line on the
+ * other leg that wrote no note (T5's `{ leg }`, a W3 decision, a side decided alone) never hides
+ * the note the group wrote, whatever the order.
+ */
+function noteBaselineOf(
+  own: readonly (WrittenFields | null)[],
+  all: readonly (WrittenFields | null)[],
+): WrittenFields | null {
+  const noted = (r: WrittenFields | null) => r !== null && r.description__user !== undefined
+  return own.find(noted) ?? all.find(noted) ?? firstOf(own) ?? firstOf(all)
 }
 
 /** A column of a line's `raw`, by the reader's own column name (`MONEYLOVER_COLUMNS`). */
@@ -467,7 +482,8 @@ const byPosition = (a: WriteLine, b: WriteLine) => a.line.position - b.line.posi
  *   once, and each records it on its own leg; their parts are their leg's own.
  * - `kept`: the split's lines missing from the export (R13), each with its category as mapped
  *   now: its part stays a member when the split is worked out again (M3), and its note as last
- *   seen joins the note, after the staged lines.
+ *   seen joins the note, after the staged lines. Its record is rewritten with the group's note
+ *   and parts (`group`, returned only when `kept` is given), so it holds what the row holds.
  * - The note: one line's `mlNote`, a group's `joinedNote` (S7) in file order, written as
  *   `noteWrite` says against the row and the lines' record (W1–W3, R1–R4), `choice.note` applied.
  * - The parts (`partsWrite`): one line's category only on "Use MoneyLover's category"
@@ -486,7 +502,11 @@ export function augmentWrite(
   ctx: WriteContext,
   kept: readonly KeptLine[] = [],
 ):
-  | { patch: TransactionUpdateInput; written: Record<string, WrittenFields> }
+  | {
+      patch: TransactionUpdateInput
+      written: Record<string, WrittenFields>
+      group?: { line_id: UUID; written: WrittenFields }[]
+    }
   | { waits: WriteWaits } {
   if (lines.length === 0) throw new Error('An augment needs its lines')
   const legOfLine = (l: WriteLine) => l.leg ?? leg
@@ -494,34 +514,33 @@ export function augmentWrite(
   const own = ordered.filter((l) => legOfLine(l) === leg)
   if (own.length === 0) throw new Error(`An augment needs a line on its leg ${leg}`)
   const ownRecord = (l: WriteLine) => baselineOn(l.recorded, row.id, legOfLine(l))
-  const partsBaseline = firstOf([
-    ...own.map(ownRecord),
-    ...kept.map((k) => baselineOn(k.recorded, row.id, leg)),
-  ])
+  const keptRecords = kept.map((k) => baselineOn(k.recorded, row.id, leg))
+  const partsBaseline = firstOf([...own.map(ownRecord), ...keptRecords])
   const parts = partsWrite(row, leg, own, kept, 0, partsBaseline, choice, ctx)
   if ('waits' in parts) return { waits: parts.waits }
   const members: Member[] = [...ordered, ...kept.map((k) => k.recorded)]
-  const noteBaseline = firstOf([
-    ...ordered.map(ownRecord),
-    ...kept.map((k) => baselineOn(k.recorded, row.id, leg)),
-  ])
+  const staged = [...own, ...ordered.filter((l) => legOfLine(l) !== leg)].map(ownRecord)
+  const noteBaseline = noteBaselineOf(staged, [...staged, ...keptRecords])
   const note = noteFor(row, leg, members, noteBaseline, choice.note, (l) => ownRecord(l) !== null)
   const shared = sharedOf(note, parts)
-  return {
-    patch: patchOf(note, parts),
-    written: Object.fromEntries(
-      ordered.map((l) => {
-        const mine = ownRecord(l) ?? {}
-        const lg = legOfLine(l)
-        return [
-          l.ref,
-          lg === leg
-            ? rewritten(mine, leg, shared)
-            : otherLegRecord(mine, lg, note, parts, row, ctx),
-        ]
-      }),
-    ),
-  }
+  const written = Object.fromEntries(
+    ordered.map((l) => {
+      const mine = ownRecord(l) ?? {}
+      const lg = legOfLine(l)
+      return [
+        l.ref,
+        lg === leg ? rewritten(mine, leg, shared) : otherLegRecord(mine, lg, note, parts, row, ctx),
+      ]
+    }),
+  )
+  const patch = patchOf(note, parts)
+  if (kept.length === 0) return { patch, written }
+  // The kept lines' records are rewritten too (B2, review N2), so they hold what the row holds.
+  const group = kept.map((k) => ({
+    line_id: k.recorded.id,
+    written: rewritten(writtenOf(k.recorded), leg, shared),
+  }))
+  return { patch, written, group }
 }
 
 /**
@@ -533,8 +552,8 @@ export function augmentWrite(
  * Pavel edited since: the cover never waits for one row. It waits only while MoneyLover's category
  * has no answer in the category question (unmapped, or deleted since) and a row would take it.
  * A covered row's `feePart` is the bank fee part its own statement line names (`written.fee_part`);
- * absent, `ctx.feePart`. The head is the row with the smallest id: `rows` comes back head first, `written` is the head's
- * record with a `covers` entry (leg and record) for each other row.
+ * absent, `ctx.feePart`. The head is the row with the smallest id: `rows` comes back head first,
+ * `written` is the head's record with a `covers` entry (leg and record) for each other row.
  */
 export function coverWrite(
   rows: readonly { row: Transaction; leg: ShortId; feePart?: CategoryPart | null }[],
@@ -719,14 +738,9 @@ export function updateWrite(
   const partsBaseline = firstOf(onLeg.map(recordOf))
   const parts0 = partsWrite(row, leg, partsLines, [], unknown, partsBaseline, {}, ctx)
   const parts: Settled = 'waits' in parts0 ? carriedParts(partsBaseline) : parts0
-  const note = noteFor(
-    row,
-    leg,
-    members,
-    firstOf(members.map(recordOf)),
-    undefined,
-    (l) => recordOf(l) !== null,
-  )
+  const staged = [...partsLines, ...members.filter(isStaged).filter((m) => !partsLines.includes(m))]
+  const noteBaseline = noteBaselineOf(staged.map(recordOf), members.map(recordOf))
+  const note = noteFor(row, leg, members, noteBaseline, undefined, (l) => recordOf(l) !== null)
   const shared = sharedOf(note, parts)
   const recordFor = (own: WrittenFields, lg: ShortId) =>
     lg === leg ? rewritten(own, leg, shared) : otherLegRecord(own, lg, note, parts, row, ctx)

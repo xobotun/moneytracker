@@ -33,6 +33,7 @@ import {
   type WriteContext,
   type WriteLine,
 } from '../outcomes'
+import { partsHold } from '../splits'
 import { eur, mlLine, mlRecorded } from './mlFixtures'
 
 // What each outcome of a MoneyLover line writes (design §3.3, §3.5, §6, §7, §8): one test per row
@@ -1491,5 +1492,102 @@ describe('createWritten and a split missing a member (fix round 1, M2, M3)', () 
     const a3 = line(-1800, 'Shop and bakery', 'Household', { position: a.position })
     const noted = writes(augmentWrite(t, REVOLUT, [wl(a3, HOUSEHOLD, recA)], {}, ctx(), kept))
     expect(noted.patch).toEqual({ description__user: 'Shop and bakery; Garden things' })
+  })
+
+  it("MLOVER-06.4 the kept line's record is rewritten with the rebuilt parts, so it holds what the row holds (N2)", () => {
+    const parts = [part(HOUSEHOLD, eur(1800)), part(GARDEN, eur(1200))]
+    const written: WrittenFields = {
+      leg: REVOLUT,
+      description__user: 'Shop; Garden things',
+      categories: parts,
+    }
+    const t = row(3000, {
+      categories: [part(HOUSEHOLD, eur(2000)), part(GARDEN, eur(1000))],
+      description__user: 'Shop; Garden things',
+    })
+    const a = line(-1800, 'Shop', 'Household')
+    const b = line(-1200, 'Garden things', 'Garden')
+    const recA = recordedOn(a, t, written)
+    const recB = recordedOn(b, t, written)
+    const a2 = line(-1800, 'Shop', 'Tools', { position: a.position })
+    const r = writes(
+      augmentWrite(t, REVOLUT, [wl(a2, TOOLS, recA)], { split: 'moneylover' }, ctx(), [
+        { recorded: recB, category: GARDEN },
+      ]),
+    )
+    const after = patched(t, r.patch)
+    expect(r.group).toEqual([
+      {
+        line_id: recB.id,
+        written: {
+          leg: REVOLUT,
+          description__user: 'Shop; Garden things',
+          categories: after.categories,
+        },
+      },
+    ])
+    expect(partsHold(r.group![0]!.written, after, same, null)).toBe(true)
+    // With no kept line, no group comes back.
+    const alone = augmentWrite(t, REVOLUT, [wl(a2, TOOLS, recA)], { split: 'moneylover' }, ctx())
+    expect('group' in writes(alone)).toBe(false)
+  })
+})
+
+describe('the note baseline across legs does not depend on order (fix round 2, N1)', () => {
+  it("MLOVER-06.4 R2 through a line whose row's other leg holds a T5 line first in `group` writes the new note", () => {
+    const t = row(10000, { categories: [part(FOOD, eur(10000))] })
+    const cash = line(10000, 'Received from Bank', 'Money in', { product: 'Cash' }) // first in the file
+    const l1 = line(-10000, 'Cash for the trip', 'Meals')
+    const a = writes(augmentWrite(t, REVOLUT, [wl(l1, FOOD)], {}, ctx())) // W1
+    const withNote = patched(t, a.patch)
+    const recL1 = recordedOn(l1, withNote, a.written[`ml:${l1.position}`]!)
+    const o = otherSideWrite(withNote, cash, CASH)
+    const transfer = patched(withNote, o.patch)
+    const recT5 = recordedOn(cash, transfer, o.written, CASH)
+    const l1b = line(-10000, 'Cash for the ski trip', 'Meals', { position: l1.position })
+    for (const group of [
+      [recL1, recT5],
+      [recT5, recL1],
+    ]) {
+      const u = updateWrite(transfer, [wl(l1b, FOOD, recL1)], group, ctx())
+      expect(u.patch).toEqual({ description__user: 'Cash for the ski trip' })
+      expect(u.written[`ml:${l1b.position}`]!.description__user).toBe('Cash for the ski trip')
+      expect(u.group).toEqual([
+        { line_id: recT5.id, written: { leg: CASH, description__user: 'Cash for the ski trip' } },
+      ])
+    }
+  })
+
+  it('MLOVER-06.4 two legs augmented in two builds, the second line alone (W3): R2 through the first writes, whatever the order', () => {
+    let t = expense(-5000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      account_id__to: JOINT,
+      categories: [part(null, eur(5000))],
+    })
+    const receive = line(5000, 'Utilities', 'Money in', { product: 'Joint' })
+    const send = line(-5000, 'Rent', 'Money out', { product: 'Cash' })
+    const a = writes(augmentWrite(t, CASH, [wl(send, null)], {}, ctx()))
+    t = patched(t, a.patch)
+    const recS = recordedOn(send, t, a.written[`ml:${send.position}`]!, CASH)
+    const b = writes(augmentWrite(t, JOINT, [wl(receive, null)], {}, ctx()))
+    expect(b).toEqual({ patch: {}, written: { [`ml:${receive.position}`]: { leg: JOINT } } }) // W3
+    const recR = recordedOn(receive, t, b.written[`ml:${receive.position}`]!, JOINT)
+    const send2 = line(-5000, 'Rent December', 'Money out', {
+      product: 'Cash',
+      position: send.position,
+    })
+    for (const [group, note] of [
+      [[recR, recS], 'Utilities; Rent December'],
+      [[recS, recR], 'Rent December; Utilities'],
+    ] as const) {
+      const u = updateWrite(t, [wl(send2, null, recS)], group, ctx())
+      expect(u.patch).toEqual({ description__user: note })
+      expect(u.written[`ml:${send2.position}`]!.description__user).toBe(note)
+    }
+    // The same through augmentWrite, the other leg's line first by position.
+    const both = [wl(send2, null, recS), { ...wl(receive, null, recR), leg: JOINT }]
+    const r = writes(augmentWrite(t, CASH, both, {}, ctx()))
+    expect(r.patch).toEqual({ description__user: 'Utilities; Rent December' })
+    expect(r.written[`ml:${send2.position}`]!.description__user).toBe('Utilities; Rent December')
   })
 })
