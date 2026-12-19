@@ -36,7 +36,7 @@ import type {
   StagedLine,
   WrittenFields,
 } from '../types'
-import type { MoneyLoverCommit, MoneyLoverLineView, MoneyLoverOutcome } from './types'
+import type { MoneyLoverCommit, MoneyLoverLineView } from './types'
 
 type Chosen = DecisionRecord['chosen']
 type Proposed = DecisionRecord['proposed']['outcome']
@@ -137,14 +137,17 @@ interface Planned {
  * - A missing line (R14) is written again as it is, with a record whose reason is `ml_missing`,
  *   chosen `delete` (its row deleted) or `record` ("Keep it").
  * - Ignore never records a line again that is recorded already.
- * - Two review lines carrying one outcome make one unit. A line recorded by one unit and forgotten
- *   by another is refused (an `Error`): Undo could not tell which to put back.
+ * - An outcome is committed whole once one line of its review line is among `refs`: its every
+ *   line is recorded and leaves staging (both sides of one transfer are one write). Two review
+ *   lines carrying one outcome make one unit. A line recorded by one unit and forgotten by another
+ *   is refused (an `Error`): Undo could not tell which to put back.
  *
  * `left` (as `leftAs` does for the bank, design §9.4): each staged ref the import lines it leaves
  * staging as: its keyed line's id, the recorded line it is seen as, the line it replaces or
  * forgets; a missing line's or a stray row's ref `[]` (no staged line: no id goes to its host
  * file's `left_lines`, store contract GAP-6). `leaving`, with `scope` 'review' only: the staged
- * lines seen before that are not ticked, unless Pavel ignored one and then unticked it.
+ * lines seen before that are not ticked, unless Pavel ignored one and then unticked it, and those
+ * with nothing to write, ticked or not.
  */
 export function planMoneyLoverCommit(
   review: Review,
@@ -514,7 +517,8 @@ export function planMoneyLoverCommit(
       const o = l.ml.outcome
       // A line Pavel chose to ignore and then unticked is neither imported nor ignored: it stays.
       const ignoredByHim = o?.kind === 'skip' && l.ml.by === 'pavel'
-      const leaves = l.group === 'seen' && !l.ticked && !ignoredByHim
+      // A seen line with nothing to write leaves ticked or not: a tick could never take it.
+      const leaves = l.group === 'seen' && (!l.ticked || o === null) && !ignoredByHim
       const out = leaves
         ? [...l.refs, ...l.merged]
         : l.refs.some((r) => takenRefs.has(r))

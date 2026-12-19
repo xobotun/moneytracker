@@ -911,6 +911,11 @@ describe('Task 17 decision table', () => {
     expect(plan.left).toEqual({ [e.ref(0)]: [seenRec.id] })
     // Save now and Ignore selected take no other line out of the review.
     expect(planMoneyLoverCommit(review, [], 'import', e.s, STAMP, 'lines').leaving).toEqual([])
+    // Ticked, it has nothing to write all the same: it leaves too, never staying staged for good.
+    const ticked = reviewOf([{ ...review.lines[0]!, ticked: true }])
+    const plan2 = planMoneyLoverCommit(ticked, [e.ref(0)], 'import', e.s, STAMP, 'review')
+    expect(plan2.units).toEqual([])
+    expect(plan2.leaving).toEqual([e.ref(0)])
   })
 })
 
@@ -1122,6 +1127,73 @@ describe('Task 17: the routes from earlier reviews', () => {
       [CASH, transfer.id, CASH],
     ])
     expect(plan.left).toEqual({ [e.ref(0)]: [e.key(0).id], [e.ref(1)]: [e.key(1).id] })
+
+    // Each side on a review line of its own, only the receive side among the refs: the outcome is
+    // one write, so both sides go in with it, each under its own key.
+    const sides = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine([e.ref(0)], e.keyed, { outcome, by: 'pavel' }),
+        reviewLine([e.ref(1)], e.keyed, { outcome, account: 'Purse', by: 'pavel' }),
+      ]),
+      [e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    expect(sides.units.map((x) => [x.refs, x.records.map((r) => r.id)])).toEqual([
+      [
+        [e.ref(1), e.ref(0)],
+        [e.key(0).id, e.key(1).id],
+      ],
+    ])
+    expect(sides.left).toEqual({ [e.ref(0)]: [e.key(0).id], [e.ref(1)]: [e.key(1).id] })
+
+    // A side no review line shows but the outcome holds still leaves as its own line.
+    const hidden = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine([e.ref(1)], e.keyed, {
+          outcome,
+          by: 'pavel',
+          keys: { [e.ref(0)]: e.key(0), [e.ref(1)]: e.key(1) },
+        }),
+      ]),
+      [e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    expect(hidden.left).toEqual({ [e.ref(0)]: [e.key(0).id], [e.ref(1)]: [e.key(1).id] })
+  })
+
+  it('MLOVER-07.4 the two sides of a transfer between two MoneyLover accounts on one app account, both skipped, claim nothing: no refusal', () => {
+    const send = mlLine({ position: 1, text: 'Send to Coin jar', amount: eur(-1000) })
+    const receive = mlLine({
+      position: 2,
+      text: 'Received from Wallet',
+      amount: eur(1000),
+      product: 'Coin jar',
+    })
+    const e = exportOf([
+      { line: send, account: CASH },
+      { line: receive, account: CASH },
+    ])
+    const plan = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine([e.ref(0)], e.keyed, { outcome: { kind: 'skip', ref: e.ref(0) }, by: 'pavel' }),
+        reviewLine([e.ref(1)], e.keyed, { outcome: { kind: 'skip', ref: e.ref(1) }, by: 'pavel' }),
+      ]),
+      [e.ref(0), e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    expect(plan.units.map((u) => u.records.map((r) => [r.id, r.state]))).toEqual([
+      [[e.key(0).id, 'skipped']],
+      [[e.key(1).id, 'skipped']],
+    ])
   })
 
   it('MLOVER-07.4 a transfer made from a send and a receive row is counted as a transfer made, each line imported on it', () => {
