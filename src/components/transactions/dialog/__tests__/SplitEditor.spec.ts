@@ -288,21 +288,18 @@ describe('SplitEditor', () => {
     },
   )
 
-  it("TXN-06.18 picking the part's own category again changes nothing and leaves the focus in its picker", async () => {
+  it("TXN-06.18 a pick that changes nothing (a category another part holds) leaves the focus where it is", async () => {
     const ctx = context()
     await mountLayout(DialogFieldsPc, splitOver(expense(eur(14000)), ctx, clothing.id, office.id), ctx)
     await settle()
-    const field = input(partPickerId(clothing.id))
-    field.focus()
-    field.value = 'clo'
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-    await settle()
-    field.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }),
-    )
+    input(partPickerId(clothing.id)).focus()
+    // The picker never offers Office; its event is sent as a stale list could.
+    const pickers = wrapper!.findAllComponents({ name: 'TagPicker' })
+    const first = pickers.find((c) => c.props('inputId') === partPickerId(clothing.id))!
+    first.vm.$emit('update:modelValue', office.id)
     await settle()
     expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([clothing.id, office.id])
-    expect(document.activeElement).not.toBe(button('Remove Clothing'))
+    expect(document.activeElement).toBe(input(partPickerId(clothing.id)))
   })
 
   it.each([
