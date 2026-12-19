@@ -71,6 +71,8 @@ const bulkNote = ref<string | null>(null)
 
 const ticked = computed(() => props.review.lines.filter((l) => l.ticked))
 const count = computed(() => ticked.value.length)
+/** A MoneyLover line is split and covered by the review itself: Combine and bulk edit are not offered for it. */
+const hasMoneyLover = computed(() => ticked.value.some((l) => l.ml !== undefined))
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const KINDS: Record<ReviewGroup, (n: number) => string> = {
@@ -108,7 +110,9 @@ const takenByAll = computed(() =>
 )
 /** The waiting lines "Import all as is" leaves: the question says what they lack. */
 const leftByAll = computed(() =>
-  props.review.lines.filter((l) => l.group === 'waits' && !l.refs.some((r) => taken.value.has(r))),
+  props.review.lines.filter(
+    (l) => l.group === 'waits' && l.ml?.fold == null && !l.refs.some((r) => taken.value.has(r)),
+  ),
 )
 
 // --- first-time questions ---------------------------------------------------------------------------
@@ -303,7 +307,7 @@ const menuItems = computed(() => {
       command: () => void ignoreSelected(),
     },
   ]
-  if (count.value >= 2)
+  if (count.value >= 2 && !hasMoneyLover.value)
     items.push({
       label: 'Combine into one',
       icon: 'pi pi-link',
@@ -317,7 +321,7 @@ const menuItems = computed(() => {
       disabled: busy.value || !oneAccount.value,
       command: openPicker,
     })
-  if (count.value >= 1)
+  if (count.value >= 1 && !hasMoneyLover.value)
     items.push({
       label: 'Edit selected…',
       icon: 'pi pi-pencil',
@@ -377,7 +381,7 @@ const menuItems = computed(() => {
               @click="openPicker"
             />
           </span>
-          <span v-if="count >= 2" :title="oneAccount ? undefined : ONE_ACCOUNT">
+          <span v-if="count >= 2 && !hasMoneyLover" :title="oneAccount ? undefined : ONE_ACCOUNT">
             <Button
               label="Combine into one"
               icon="pi pi-link"
@@ -388,7 +392,7 @@ const menuItems = computed(() => {
             />
           </span>
           <Button
-            v-if="count >= 1"
+            v-if="count >= 1 && !hasMoneyLover"
             label="Edit selected…"
             icon="pi pi-pencil"
             outlined

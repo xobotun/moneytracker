@@ -7,7 +7,7 @@ import { todayLocal } from '@/money/dates'
 import { useImportStore, type DeviceFileView } from '@/stores/importReview'
 import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
-import { ignoredRefsOf } from './resume'
+import { foldedRefsOf, ignoredRefsOf } from './resume'
 
 /**
  * "Files on this device" (import design §12.1): every kept file with its format, period, size and
@@ -30,10 +30,14 @@ function kindOf(file: DeviceFileView): string {
 
 /** The staged lines recorded as ignored: they wait for nothing. Worked out once per review. */
 const ignored = computed(() => ignoredRefsOf(store.review?.lines ?? []))
+/** A folded MoneyLover line waits quietly: it is no waiting line either (MLOVER-07.1). */
+const folded = computed(() => foldedRefsOf(store.review?.lines ?? []))
 
 /** The file's staged lines that wait: those recorded as ignored (Ignored earlier) wait for nothing. */
 function waitingOf(file: DeviceFileView): number {
-  const own = store.staged.filter((l) => l.file_id === file.id && ignored.value.has(l.ref)).length
+  const own = [...store.staged, ...store.moneyloverStaged].filter(
+    (l) => l.file_id === file.id && (ignored.value.has(l.ref) || folded.value.has(l.ref)),
+  ).length
   return Math.max(0, file.waiting - own)
 }
 
@@ -46,7 +50,10 @@ function stateOf(file: DeviceFileView): string {
   if (waiting > 0 && file.imported_at) parts.push(`${countOf(waiting, 'line')} still in review`)
   else if (!file.imported_at) {
     // Nothing waits and the file has lines (all ignored): there is no review left to come back to.
-    parts.push(waiting === 0 && file.waiting > 0 ? 'Ignored' : 'In review')
+    const quiet = store.moneyloverStaged.filter(
+      (l) => l.file_id === file.id && folded.value.has(l.ref),
+    ).length
+    parts.push(waiting === 0 && file.waiting > quiet ? 'Ignored' : 'In review')
   }
   return parts.join(' · ')
 }

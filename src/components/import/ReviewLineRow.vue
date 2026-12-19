@@ -30,6 +30,7 @@ import {
   rowGuesses,
 } from './selection'
 import TextWithAmounts from './TextWithAmounts.vue'
+import MoneyLoverCompare from './MoneyLoverCompare.vue'
 import WaitPanel from './WaitPanel.vue'
 import { SPLIT_LEAVES_EDIT, splitLeavesEdit } from './waitWords'
 
@@ -88,10 +89,20 @@ const edited = computed(() => {
   const edit = keptEditFor(own.value?.choice ?? null, props.line.ref, props.line.refs)
   return edit !== undefined && edit.follows === undefined
 })
+// A MoneyLover line is split and covered by the review itself: no Split up, no Combine, no bulk edit.
 const combined = computed(
-  () => own.value?.choice?.combine !== undefined && props.line.refs.length > 1,
+  () =>
+    props.line.ml === undefined &&
+    own.value?.choice?.combine !== undefined &&
+    props.line.refs.length > 1,
 )
-const openable = computed(() => props.line.group !== 'seen' && props.line.group !== 'dropped')
+/** A MoneyLover line is edited only where Import would create its row (MLOVER-07.3). */
+const editable = computed(
+  () => props.line.ml === undefined || props.line.ml.outcome?.kind === 'create',
+)
+const openable = computed(
+  () => editable.value && props.line.group !== 'seen' && props.line.group !== 'dropped',
+)
 
 /**
  * The transaction the row shows: the preview, or the line on its own. An incomplete line shows no
@@ -332,82 +343,101 @@ async function splitUp(): Promise<void> {
         />
       </span>
       <span v-else class="w-5 shrink-0" aria-hidden="true" />
-      <ul role="presentation" class="min-w-0 flex-1">
-        <TransactionItem
-          v-if="drawn"
-          :transaction="drawn"
-          :today="support.today"
-          :now="support.now"
-          :device-zone="support.deviceZone"
-          :table-for="support.tableFor"
-          :guessed="guessed"
-          :interactive="openable"
-          @open="emit('open', line.ref)"
-        >
-          <template #note>
-            <span v-if="bankLine" class="block" data-bank>{{ bankLine }}</span>
-            <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
-              ><TextWithAmounts :text="why" :currency="lineCurrency"
-            /></span>
-            <span v-if="question" class="flex flex-wrap items-center gap-2 py-1">
-              <Button
-                label="Go to the question"
-                size="small"
-                outlined
-                severity="secondary"
-                :aria-label="`Go to the question: ${promptQuestion(question)}`"
-                data-go-to-question
-                @click="goToQuestion"
-              />
-            </span>
-            <span v-if="combined" class="flex flex-wrap items-center gap-2 py-1" data-combined>
-              <span>{{ line.refs.length }} lines combined: {{ combinedTexts.join(', ') }}</span>
-              <Button
-                label="Split up"
-                size="small"
-                outlined
-                severity="secondary"
-                :aria-label="`Split up the ${line.refs.length} lines combined`"
-                @click="splitUp"
-              />
-            </span>
-            <span v-else-if="decides" class="flex flex-wrap items-center gap-2 py-1">
-              <span v-if="line.default_text" data-default
-                ><TextWithAmounts :text="line.default_text" :currency="lineCurrency"
+      <div class="min-w-0 flex-1">
+        <ul role="presentation">
+          <TransactionItem
+            v-if="drawn"
+            :transaction="drawn"
+            :today="support.today"
+            :now="support.now"
+            :device-zone="support.deviceZone"
+            :table-for="support.tableFor"
+            :guessed="guessed"
+            :interactive="openable"
+            @open="emit('open', line.ref)"
+          >
+            <template #note>
+              <span v-if="bankLine" class="block" data-bank>{{ bankLine }}</span>
+              <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
+                ><TextWithAmounts :text="why" :currency="lineCurrency"
               /></span>
-              <Button
-                v-if="decides"
-                ref="decide"
-                label="Decide"
-                size="small"
-                :outlined="!line.locked"
-                :severity="line.locked ? undefined : 'secondary'"
-                :aria-expanded="deciding"
-                @click="deciding = !deciding"
-              />
-            </span>
-            <span v-if="line.highlight && yours && bankAmount" class="block" data-highlight
-              >yours <MoneyText :amount="yours" /> · the bank's <MoneyText :amount="bankAmount"
-            /></span>
-            <span
-              v-for="mark in marks"
-              :key="mark"
-              class="block text-amber-700 dark:text-amber-400"
-              data-mark
-              ><span class="pi pi-exclamation-triangle mr-1 text-xs" aria-hidden="true" />{{
-                mark
-              }}</span
-            >
-            <span v-if="splitError" class="block text-red-600 dark:text-red-400" role="alert">{{
-              splitError
-            }}</span>
-          </template>
-        </TransactionItem>
-        <li v-else class="py-2 text-sm" data-bank>
-          {{ bankText }} ·
-          <TextWithAmounts :text="why" :currency="lineCurrency" />
-        </li>
-      </ul>
+              <span v-if="question" class="flex flex-wrap items-center gap-2 py-1">
+                <Button
+                  label="Go to the question"
+                  size="small"
+                  outlined
+                  severity="secondary"
+                  :aria-label="`Go to the question: ${promptQuestion(question)}`"
+                  data-go-to-question
+                  @click="goToQuestion"
+                />
+              </span>
+              <span v-if="combined" class="flex flex-wrap items-center gap-2 py-1" data-combined>
+                <span>{{ line.refs.length }} lines combined: {{ combinedTexts.join(', ') }}</span>
+                <Button
+                  label="Split up"
+                  size="small"
+                  outlined
+                  severity="secondary"
+                  :aria-label="`Split up the ${line.refs.length} lines combined`"
+                  @click="splitUp"
+                />
+              </span>
+              <span v-else-if="decides" class="flex flex-wrap items-center gap-2 py-1">
+                <span v-if="line.default_text" data-default
+                  ><TextWithAmounts :text="line.default_text" :currency="lineCurrency"
+                /></span>
+                <Button
+                  v-if="decides"
+                  ref="decide"
+                  label="Decide"
+                  size="small"
+                  :outlined="!line.locked"
+                  :severity="line.locked ? undefined : 'secondary'"
+                  :aria-expanded="deciding"
+                  @click="deciding = !deciding"
+                />
+              </span>
+              <span v-if="line.ml !== undefined && editable && openable" class="flex py-1">
+                <Button
+                  label="Edit"
+                  icon="pi pi-pencil"
+                  size="small"
+                  outlined
+                  severity="secondary"
+                  :aria-label="`Edit ${boxLabel.replace(/^Select /, '')}`"
+                  data-ml-edit
+                  @click="emit('open', line.ref)"
+                />
+              </span>
+              <span v-if="line.highlight && yours && bankAmount" class="block" data-highlight
+                >yours <MoneyText :amount="yours" /> · the bank's <MoneyText :amount="bankAmount"
+              /></span>
+              <span
+                v-for="mark in marks"
+                :key="mark"
+                class="block text-amber-700 dark:text-amber-400"
+                data-mark
+                ><span class="pi pi-exclamation-triangle mr-1 text-xs" aria-hidden="true" />{{
+                  mark
+                }}</span
+              >
+              <span v-if="splitError" class="block text-red-600 dark:text-red-400" role="alert">{{
+                splitError
+              }}</span>
+            </template>
+          </TransactionItem>
+          <li v-else class="py-2 text-sm" data-bank>
+            {{ bankText }} ·
+            <TextWithAmounts :text="why" :currency="lineCurrency" />
+          </li>
+        </ul>
+        <MoneyLoverCompare
+          v-if="line.ml !== undefined && line.ml.compare.length > 0"
+          :entries="line.ml.compare"
+          :offers="line.ml.offers"
+        />
+      </div>
     </div>
     <WaitPanel v-if="deciding" :line="line" @close="closePanel" />
   </li>
