@@ -1033,3 +1033,30 @@ describe('Task 19 test-writer: store-level journeys', () => {
     expect(h.store.moneyloverParts.map((p) => p.key)).toEqual([partOf('Wallet')])
   })
 })
+
+describe('Task 19 test-writer: failing', () => {
+  it('MLOVER-01.3 a newer export takes the older one’s lines out of the review, and a choice moves to the same line of the newer one', async () => {
+    await answered()
+    const older = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      ),
+      'old.csv',
+    )
+    await h.store.decide(mlLine('Bus').ref, { kind: 'ignore' })
+    const newer = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+        mlRow(3, 'Taxi', '-9.00', 'Household', 'Wallet', '06/11/2026'),
+      ),
+      'new.csv',
+    )
+    expect(h.store.moneyloverStaged.every((l) => l.file_id === newer.id)).toBe(true)
+    expect(h.store.moneyloverStaged.map((l) => l.line.text).sort()).toEqual(['Bus', 'Taxi', 'Tram'])
+    expect(h.store.files.some((f) => f.id === older.id)).toBe(false)
+    expect(mlLine('Bus').ml.outcome).toMatchObject({ kind: 'skip' })
+    expect(mlLines().find((l) => l.refs.some((r) => r.startsWith(older.id)))).toBeUndefined()
+  })
+})
