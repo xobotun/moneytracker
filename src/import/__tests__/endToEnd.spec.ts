@@ -587,6 +587,128 @@ describe('import end to end', () => {
     expect((await allLines()).length).toBe(lines.length + 2)
   })
 
+  // ---------- a pocket's move imported in two Imports (MTKR-347) ----------
+
+  const accountBalance = async (id: ShortId) =>
+    (
+      await w.db.exec<{ balance_value: number }>(
+        'SELECT balance_value FROM accounts WHERE id = ?',
+        [id],
+      )
+    )[0]!.balance_value
+
+  /** The pocket's savings statement of one deposit of 50.00 on Jan 4, dropped and answered. */
+  async function dropSavings(name: string) {
+    mocks.pdfjs = fakePdfjs([
+      savingsPdf([pdfRow('Jan 4, 2026', 'Deposit to "Holiday"', { in: '€50.00', balance: '€50.00' })]),
+    ])
+    await store.addFiles([pdfFile(name)])
+    const file = store.files.find((f) => f.name === name)!
+    await store.answerPart(file.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', {
+      account_id: HOLIDAY,
+    })
+    return store.files.find((f) => f.id === file.id)!
+  }
+
+  /** The account CSV's one line: 50.00 into the pocket, a Current transfer naming it. */
+  const toHoliday = () =>
+    pay('To Holiday', '2026-01-04 09:00:00', '-50.00', {
+      Type: 'Transfer',
+      'Completed Date': '2026-01-04 09:00:00',
+      Balance: '950.00',
+    })
+
+  it('MATCH-08.11 a pocket move whose Current line was imported first takes the savings statement of a later Import as its other side, and Undo puts the first row back', async () => {
+    await opening()
+    await textRule('To Holiday', HOUSEHOLD)
+    await store.load()
+    const current = await dropCsv('current.csv', toHoliday())
+    await store.setTicked([refOf(current, 0)], true)
+    await store.importSelected()
+    store.dismissResult()
+    await store.discard()
+    const [first] = (await allTransactions()).filter((t) => t.description__auto !== null)
+    expect([first!.account_id__from, first!.account_id__to]).toEqual([REVOLUT, null])
+    const before = (await w.transactions.findById(first!.id))!
+    expect(await accountBalance(REVOLUT)).toBe(95000)
+    expect(await accountBalance(HOLIDAY)).toBe(0)
+
+    const savings = await dropSavings('holiday-savings.pdf')
+    expect(lineOf(refOf(savings, 0))).toMatchObject({
+      group: 'waits',
+      reason: 'lone_leg',
+      preselected: { kind: 'link_transfer', transaction_id: first!.id },
+    })
+    await store.setTicked([refOf(savings, 0)], true)
+    const result = await store.importSelected()
+    expect(result.created).toBe(0)
+
+    // One transfer, not a row of the pocket beside the expense; every balance as the bank says.
+    const rows = (await allTransactions()).filter((t) => t.deleted_at_utc === null)
+    expect(rows).toHaveLength(2) // the opening money and the move
+    const moved = rows.find((t) => t.id === first!.id)!
+    expect([moved.account_id__from, moved.account_id__to]).toEqual([REVOLUT, HOLIDAY])
+    expect(moved.amount__to).toEqual(moneyAmount(5000, 2, 'EUR'))
+    expect(await accountBalance(REVOLUT)).toBe(95000)
+    expect(await accountBalance(HOLIDAY)).toBe(5000)
+
+    await store.undoLast(result.stamp)
+    const back = (await w.transactions.findById(first!.id))!
+    expect([back.account_id__from, back.account_id__to]).toEqual([REVOLUT, null])
+    expect(back.amount__to).toEqual(before.amount__to)
+    expect(back.categories).toEqual(before.categories)
+    expect(back.transaction_at).toEqual(before.transaction_at)
+    expect(await accountBalance(REVOLUT)).toBe(95000)
+    expect(await accountBalance(HOLIDAY)).toBe(0)
+  })
+
+  it("MATCH-08.11 a pocket move whose savings statement was imported first takes the Current line of a later Import as its other side, at the Current line's time, and Undo puts the first row back", async () => {
+    await opening()
+    await textRule('Deposit to "Holiday"', INTEREST)
+    await store.load()
+    const savings = await dropSavings('holiday-savings.pdf')
+    await store.setTicked([refOf(savings, 0)], true)
+    await store.importSelected()
+    store.dismissResult()
+    await store.discard()
+    const [first] = (await allTransactions()).filter((t) => t.description__auto !== null)
+    expect([first!.account_id__from, first!.account_id__to]).toEqual([null, HOLIDAY])
+    expect(first!.transaction_at_source).toBe('date')
+    const before = (await w.transactions.findById(first!.id))!
+    expect(await accountBalance(HOLIDAY)).toBe(5000)
+    expect(await accountBalance(REVOLUT)).toBe(100000)
+
+    const current = await dropCsv('current.csv', toHoliday())
+    expect(lineOf(refOf(current, 0))).toMatchObject({
+      group: 'waits',
+      reason: 'lone_leg',
+      preselected: { kind: 'link_transfer', transaction_id: first!.id },
+    })
+    await store.setTicked([refOf(current, 0)], true)
+    const result = await store.importSelected()
+    expect(result.created).toBe(0)
+
+    const rows = (await allTransactions()).filter((t) => t.deleted_at_utc === null)
+    expect(rows).toHaveLength(2) // the opening money and the move
+    const moved = rows.find((t) => t.id === first!.id)!
+    expect([moved.account_id__from, moved.account_id__to]).toEqual([REVOLUT, HOLIDAY])
+    expect(moved.amount__from).toEqual(moneyAmount(5000, 2, 'EUR'))
+    expect(moved.transaction_at).toEqual(momentFromWallSeconds('2026-01-04', '09:00:00', BERLIN))
+    expect(moved.transaction_at_source).toBe('bank')
+    expect(await accountBalance(REVOLUT)).toBe(95000)
+    expect(await accountBalance(HOLIDAY)).toBe(5000)
+
+    await store.undoLast(result.stamp)
+    const back = (await w.transactions.findById(first!.id))!
+    expect([back.account_id__from, back.account_id__to]).toEqual([null, HOLIDAY])
+    expect(back.amount__from).toEqual(before.amount__from)
+    expect(back.transaction_at).toEqual(before.transaction_at)
+    expect(back.transaction_at_source).toBe('date')
+    expect(back.categories).toEqual(before.categories)
+    expect(await accountBalance(REVOLUT)).toBe(100000)
+    expect(await accountBalance(HOLIDAY)).toBe(5000)
+  })
+
   // ---------- a ride in three lines, a pending line ----------
 
   it('three taxi lines combined go in as one ride', async () => {
