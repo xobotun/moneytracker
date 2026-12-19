@@ -38,12 +38,6 @@ import type {
 } from '../types'
 import type { MoneyLoverCommit, MoneyLoverLineView, MoneyLoverOutcome } from './types'
 
-/**
- * Every outcome a line may carry. `stray` (a row a MoneyLover Add made that no line holds, after a
- * sync; Task 13's `strayRows`) joins `MoneyLoverOutcome` when Task 13 lands; until then it is
- * named here, so this module reads it either way.
- */
-type Outcome = MoneyLoverOutcome | { kind: 'stray'; transaction_id: UUID }
 type Chosen = DecisionRecord['chosen']
 type Proposed = DecisionRecord['proposed']['outcome']
 
@@ -52,7 +46,7 @@ type Proposed = DecisionRecord['proposed']['outcome']
  * review's `ml.proposed`: a write onto a row of the app is an add, an update of a row a line holds
  * is the line recorded again, a missing line asks with no default.
  */
-const PROPOSED: Record<Outcome['kind'] | 'wait' | 'seen', Proposed> = {
+const PROPOSED: Record<MoneyLoverLineView['proposed'], Proposed> = {
   augment: 'add',
   cover: 'add',
   other_side: 'add',
@@ -184,7 +178,7 @@ export function planMoneyLoverCommit(
   }
   /** The staged lines a line's unit takes: its own, its outcome's, and those shown as it. */
   const unitRefsOf = (l: ReviewLine & { ml: MoneyLoverLineView }): string[] => {
-    const o = mode === 'ignore' ? null : (l.ml.outcome as Outcome | null)
+    const o = mode === 'ignore' ? null : l.ml.outcome
     const own =
       o === null
         ? []
@@ -363,7 +357,7 @@ export function planMoneyLoverCommit(
   }
 
   function importUnit(l: ReviewLine & { ml: MoneyLoverLineView }): Planned | null {
-    const o = l.ml.outcome as Outcome | null
+    const o = l.ml.outcome
     if (o === null || l.ml.fold !== null || l.locked || l.missing.length > 0) return null
     const by = l.ml.by
     switch (o.kind) {
@@ -516,7 +510,7 @@ export function planMoneyLoverCommit(
   if (scope === 'review') {
     for (const l of lines) {
       if (l.ml.fold !== null) continue
-      const o = l.ml.outcome as Outcome | null
+      const o = l.ml.outcome
       // A line Pavel chose to ignore and then unticked is neither imported nor ignored: it stays.
       const ignoredByHim = o?.kind === 'skip' && l.ml.by === 'pavel'
       const leaves = l.group === 'seen' && !l.ticked && !ignoredByHim
@@ -540,7 +534,7 @@ export function planMoneyLoverCommit(
       left[ref] = [] // a missing line or a stray row: no staged line, nothing its file left as
       continue
     }
-    const o = l.ml.outcome as Outcome | null
+    const o = l.ml.outcome
     const ids: (UUID | undefined)[] = []
     const add = (r: string) => {
       ids.push(l.ml.keys[r]?.id ?? (l.key?.ref === r ? l.key.id : undefined))

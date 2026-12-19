@@ -37,6 +37,7 @@ import {
   type WriteContext,
   type WriteLine,
 } from '../outcomes'
+import { missingOutcome, seenOutcome } from '../reimport'
 import { partsHold } from '../splits'
 import { addInput } from '../transfers'
 import type { MoneyLoverLineView, MoneyLoverOutcome, MoneyLoverSnapshot } from '../types'
@@ -184,6 +185,12 @@ function reviewOf(lines: ReviewLine[]): Review {
 
 /** The record a unit writes for line `k`. */
 const recordOf = (u: CommitUnit, id: UUID) => u.records.find((r) => r.id === id)!
+
+/** A recorded line as the table holds it once `write` is recorded over it (its log appended). */
+const logged = (line: ImportLine, write: ImportLineWrite): ImportLine => ({
+  ...line,
+  decision: { records: [...(line.decision?.records ?? []), ...write.decision] },
+})
 
 const lunch = mlLine({ position: 1, text: 'Lunch', amount: eur(-1250) })
 const bread = mlLine({
@@ -707,6 +714,11 @@ describe('Task 17 decision table', () => {
     })
     expect(plan.left).toEqual({ [ref]: [] })
     expect(plan.leaving).toEqual([])
+    // Task 13 reads the record: the row is back in MoneyLover later, so it comes in again.
+    const market = mlLine({ position: 4, text: 'Market', amount: eur(-800), date: '2026-11-08' })
+    expect(seenOutcome(market, logged(line, again), null, (id) => id, null, false)).toEqual({
+      kind: 'readded',
+    })
   })
 
   it('MLOVER-03.4 a missing line kept writes nothing and is recorded again, proposed wait for ml_missing, chosen record by Pavel', () => {
@@ -722,6 +734,9 @@ describe('Task 17 decision table', () => {
       transaction_id: made.id,
       by: 'pavel',
     })
+    // Task 13 reads the record: Keep it is not asked again.
+    expect(missingOutcome(line, made, [], [], false)).toEqual({ kind: 'ask' })
+    expect(missingOutcome(logged(line, again), made, [], [], false)).toEqual({ kind: 'kept' })
   })
 
   it('MLOVER-07.1 a folded or a waiting line among the refs makes no unit and never leaves', () => {
@@ -1009,7 +1024,7 @@ describe('Task 17: the routes from earlier reviews', () => {
   it('MLOVER-03.4 MLOVER-03.5 a stray row ticked is deleted, nothing recorded, its left entry empty', () => {
     const stray = expense(-1420, '2026-11-04 12:00:00', { account_id__from: CASH })
     const ref = `${ML_FILE}:stray-${stray.id}`
-    const outcome = { kind: 'stray', transaction_id: stray.id } as unknown as MoneyLoverOutcome
+    const outcome: MoneyLoverOutcome = { kind: 'stray', transaction_id: stray.id }
     const plan = planMoneyLoverCommit(
       reviewOf([reviewLine([ref], new Map(), { outcome, by: 'pavel' }, { group: 'waits' })]),
       [ref],
@@ -1628,5 +1643,11 @@ describe('Task 17 end to end', () => {
       CTX,
     )
     expect(later.patch.description__user).toBe('Rye bread; Soap powder')
+    // Task 13's reading of the changed row: MoneyLover's note change, the row still holding it (R2).
+    expect(seenOutcome(soap3, bNow, rowNow, CTX.resolve, null, false)).toEqual({
+      kind: 'note',
+      holds: true,
+      wrote: true,
+    })
   })
 })
