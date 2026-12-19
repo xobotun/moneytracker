@@ -308,7 +308,7 @@ describe('SplitEditor', () => {
   ])("TXN-06.19 tabbing onto a part's picker opens no list, and its name tells which part it is (%s)", async (_, layout) => {
     const ctx = context()
     await mountLayout(
-      DialogFieldsPc,
+      layout,
       splitOver(expense(eur(14000)), ctx, clothing.id, office.id),
       ctx,
     )
