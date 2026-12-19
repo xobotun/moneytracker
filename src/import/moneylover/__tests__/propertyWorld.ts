@@ -57,7 +57,7 @@ const CATEGORIES = Object.keys(CATEGORY_OF)
 const NOTES = ['Bread', 'Lunch', 'Taxi', 'Coffee', 'Books', 'Gift', 'Pharmacy', 'Tickets']
 const TYPED = ['Mine: bread', 'Mine: cab', 'Mine: cinema']
 /** A small domain of amounts, so twins, splits and covers occur. */
-const AMOUNTS = [300, 380, 500, 800, 1250, 1250, 2000, 4530]
+const AMOUNTS = [300, 380, 450, 500, 640, 800, 910, 1250, 1250, 1490, 2000, 2760, 3300, 4530]
 
 export interface Random {
   next(): number
@@ -90,6 +90,7 @@ const FIXED_COLUMNS = [
 ] as const
 
 export interface Model {
+  seed: number
   w: World
   random: Random
   accounts: string[]
@@ -108,6 +109,8 @@ export interface Model {
   lastSnapshot: ImportResult | null
   /** Rows and lines the second tab wrote since the last Import: an Undo leaves them. */
   tabTouched: Set<string>
+  /** The claim group (one Import unit) that recorded each line; a line with none is its own group. */
+  holder: Map<string, string>
   filesThen: Set<string>
   clock: number
   files: number
@@ -143,6 +146,7 @@ export async function newModel(seed: number, random: Random): Promise<Model> {
   const cards = random.shuffle(['Card A', 'Card B', 'Card C']).slice(0, random.int(1, 3))
   const accounts = ['Wallet', ...cards]
   const m: Model = {
+    seed,
     w,
     random,
     accounts,
@@ -158,6 +162,7 @@ export async function newModel(seed: number, random: Random): Promise<Model> {
     lastStamp: null,
     lastSnapshot: null,
     tabTouched: new Set(),
+    holder: new Map(),
     filesThen: new Set(),
     clock: seed % 7,
     files: 0,
@@ -180,6 +185,25 @@ export async function newModel(seed: number, random: Random): Promise<Model> {
     await seedRow(m, row)
     if (typed !== null) m.typedNotes.set(row.id, typed)
     bank.push({ id: row.id, account, day, cents })
+  }
+  // A split of his own: one row in two categories, and two MoneyLover lines that add up to it.
+  if (random.next() < 0.5) {
+    const account = random.pick(accounts)
+    const day = random.pick(DAYS)
+    const part = (id: ShortId, cents: number) => ({
+      category_id: id,
+      amount__from: eur(cents),
+      amount__to: eur(cents),
+    })
+    const row = eurRow(-1250, day, ML_ACCOUNT_OF[account]!, {
+      id: tid(),
+      categories: [part(FOOD, 800), part(HOUSEHOLD, 450)],
+    })
+    await seedRow(m, row)
+    m.export.push(
+      mlRow(m, account, day, -800, 'Bread', 'Meals'),
+      mlRow(m, account, day, -450, 'Soap', 'Health'),
+    )
   }
   // Twins on one account and day (two rows, two MoneyLover lines).
   if (random.next() < 0.5) {
@@ -253,9 +277,9 @@ export async function newModel(seed: number, random: Random): Promise<Model> {
   // Answers: most accounts answered at the start; the categories likewise.
   for (const a of accounts) {
     const roll = random.next()
-    if (roll < 0.5) m.answers.set(a, { account_id: ML_ACCOUNT_OF[a]!, mode: 'augment' })
-    else if (roll < 0.8) m.answers.set(a, { account_id: ML_ACCOUNT_OF[a]!, mode: 'add' })
-    else if (roll < 0.88) m.answers.set(a, { ignore: true })
+    if (roll < 0.4) m.answers.set(a, { account_id: ML_ACCOUNT_OF[a]!, mode: 'augment' })
+    else if (roll < 0.88) m.answers.set(a, { account_id: ML_ACCOUNT_OF[a]!, mode: 'add' })
+    else if (roll < 0.94) m.answers.set(a, { ignore: true })
   }
   for (const c of CATEGORIES) if (random.next() < 0.8) m.categoryAnswers.set(c, CATEGORY_OF[c]!)
   if (random.next() < 0.8) m.categoryAnswers.set('Own moves', null)
@@ -502,6 +526,10 @@ export async function importLines(
     'review',
   )
   if (out.error !== null) throw out.error
+  for (const u of plan.units) {
+    const group = `${stamp}|${u.refs.join(',')}`
+    for (const r of u.records) m.holder.set(r.id, group)
+  }
   m.lastStamp = stamp
   m.tabTouched.clear()
   return result
@@ -599,25 +627,37 @@ interface MlKeyed {
   ref: string
 }
 
-/** The legs held by more than one live MoneyLover line, as `${row}|${leg}` (a split's lines are one claim group). */
+/**
+ * The legs (`${row}|${leg}`) held by more than one claim group: a claim group is the lines one
+ * Import unit recorded together (a split's members, a cover's head), so a split with no parts
+ * counts once; a line no unit of this world recorded (a sync's) is its own group. Covers hold
+ * each row they cover.
+ */
 export async function heldLegs(m: Model): Promise<Set<string>> {
   const lines = await m.w.db.exec<Record<string, unknown>>(
     "SELECT * FROM import_lines WHERE source = 'moneylover-csv' AND deleted_at_utc IS NULL AND state IN ('imported', 'joined') AND transaction_id IS NOT NULL",
   )
-  const counts = new Map<string, number>()
-  const bump = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
+  const holders = new Map<string, Set<string>>()
+  const hold = (key: string, group: string) => {
+    const set = holders.get(key) ?? new Set<string>()
+    set.add(group)
+    holders.set(key, set)
+  }
   for (const l of lines) {
     const written =
       l['written'] === null ? {} : (JSON.parse(String(l['written'])) as Record<string, unknown>)
-    const parts = (written['categories'] as unknown[] | undefined)?.length ?? 0
-    if (parts >= 2) continue
     const leg = (written['leg'] as string | undefined) ?? String(l['account_id'])
-    bump(`${String(l['transaction_id'])}|${leg}`)
+    const group = m.holder.get(String(l['id'])) ?? String(l['id'])
+    hold(`${String(l['transaction_id'])}|${leg}`, group)
     const covers =
       (written['covers'] as { transaction_id: string; leg?: string }[] | undefined) ?? []
-    for (const c of covers) bump(`${c.transaction_id}|${c.leg ?? leg}`)
+    for (const c of covers) hold(`${c.transaction_id}|${c.leg ?? leg}`, group)
   }
-  return new Set([...counts].filter(([, n]) => n > 1).map(([k]) => k))
+  return new Set([...holders].filter(([, g]) => g.size > 1).map(([k]) => k))
 }
+
+/** The name of the MoneyLover account an app account is answered on. */
+export const mlAccountOf = (id: string): string | undefined =>
+  Object.entries(ML_ACCOUNT_OF).find(([, app]) => app === id)?.[0]
 
 export { without }

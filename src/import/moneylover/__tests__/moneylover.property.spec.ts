@@ -10,6 +10,7 @@ import {
   build,
   closeWorld,
   heldLegs,
+  mlAccountOf,
   importLines,
   linesNow,
   newModel,
@@ -23,6 +24,7 @@ import {
   writeAnswers,
   type Built,
   type ImportResult,
+  type MlRow,
   type Model,
 } from './propertyWorld'
 import { UndoBlockedError } from '../../undo'
@@ -35,9 +37,10 @@ import { mlFile, mlLine, eur } from './mlFixtures'
 // after every step. The world is engine-level (propertyWorld.ts): no store, no bank line staged.
 // A failing case is replayed from its seed (`FIXED_SEEDS`).
 
-const CASES = 300
+const CASES = 600
 /** Seeds that fail on `main`: each is its own test, below, until its fix merges. None now. */
-const FAILING = new Set<number>([])
+/** 385, 832: a line or cover takes a leg another Import's line already holds (MLOVER-04.4). */
+const FAILING = new Set<number>([385, 832])
 /** Seeds that found a defect, fixed since: each also runs alone, below, so a regression names it. */
 const FIXED = [61] // 61: two twin lines a sync left on one row written as a split (T16 fix, T18)
 const FIXED_SEEDS = process.env['MT_PROPERTY_SEEDS']
@@ -58,6 +61,11 @@ type Kind =
   | 'tabNote'
   | 'tabBank'
   | 'syncTwins'
+  | 'changed'
+  | 'keepMine'
+  | 'order'
+  | 'ignoreChange'
+  | 'rechange'
 const KINDS: readonly Kind[] = [
   'answer',
   'confirm',
@@ -74,6 +82,15 @@ const KINDS: readonly Kind[] = [
   'undo',
   'restageSame',
   'restageEdited',
+  'restageEdited',
+  'rechange',
+  'rechange',
+  'rechange',
+  'rechange',
+  'changed',
+  'keepMine',
+  'order',
+  'ignoreChange',
   'tabNote',
   'tabBank',
   'syncTwins',
@@ -99,7 +116,30 @@ async function step(m: Model, stats: Stats): Promise<string> {
   const { random, w } = m
   const built = await build(m)
   checkReview(m, built)
-  const kind: Kind = m.lastStamp !== null && random.next() < 0.3 ? 'undo' : random.pick(KINDS)
+  for (const l of built.ml.lines)
+    if (l.reason === 'ml_update') REACHED.get('review has ml_update')!.add(m.seed)
+  if (built.ml.lines.some((l) => l.ml.missing_line !== null))
+    REACHED.get('review has missing')!.add(m.seed)
+  const last = m.actions[m.actions.length - 1] ?? ''
+  const offers = built.ml.lines.flatMap((l) => l.ml.offers)
+  const splitsToConfirm = built.ml.lines.some(
+    (l) => l.reason === 'ml_group' && l.refs.length >= 2 && l.choices.some((d) => d.kind === 'add'),
+  )
+  const open = [
+    splitsToConfirm && 'confirm',
+    offers.some((o) => o.set.update === true && o.set.update_fields === undefined) && 'changed',
+    offers.some((o) => o.set.order !== undefined) && 'order',
+    offers.some((o) => o.set.split === 'mine') && 'keepMine',
+    built.ml.lines.some((l) => l.reason === 'ml_update') && 'ignoreChange',
+  ].filter((k): k is Kind => k !== false)
+  const kind: Kind =
+    open.length > 0 && random.next() < 0.7
+      ? random.pick(open)
+      : last.startsWith('import') && !last.endsWith(':0') && random.next() < 0.4
+        ? 'restageEdited'
+        : m.lastStamp !== null && random.next() < 0.2
+          ? 'undo'
+          : random.pick(KINDS)
   const lines = built.ml.lines
   const staged = new Set(built.s.moneylover!.lines.map((l) => l.ref))
   switch (kind) {
@@ -153,6 +193,31 @@ async function step(m: Model, stats: Stats): Promise<string> {
       await applyChoice(m, o.refs, (c) => ({ ...c, ml: { ...c?.ml, ...set } }))
       return `offer:${l.ml.account}:${Object.keys(set).join('+')}`
     }
+    case 'changed':
+    case 'keepMine':
+    case 'order': {
+      // "Changed in MoneyLover", "Keep mine" (his split), R12's choice: the offer of that kind.
+      const want = (o: { set: MoneyLoverChoice }) =>
+        kind === 'changed'
+          ? o.set.update === true && o.set.update_fields === undefined
+          : kind === 'keepMine'
+            ? o.set.split === 'mine'
+            : o.set.order !== undefined
+      const pool = lines.flatMap((l) => l.ml.offers.filter(want).map((o) => ({ l, o })))
+      if (pool.length === 0) return `${kind}:none`
+      const { l, o } = random.pick(pool)
+      const set: MoneyLoverChoice = o.set
+      await applyChoice(m, o.refs, (c) => ({ ...c, ml: { ...c?.ml, ...set } }))
+      const two = kind === 'changed' && (l.ml.compare.length >= 2 || o.refs.length >= 2)
+      return `${kind}${two ? '2' : ''}:${l.ml.account}`
+    }
+    case 'ignoreChange': {
+      const pool = lines.filter((l) => staged.has(l.ref) && l.reason === 'ml_update')
+      if (pool.length === 0) return 'ignoreChange:none'
+      const l = random.pick(pool)
+      await applyChoice(m, l.refs, (c) => ({ ...c, decision: { kind: 'ignore' } }))
+      return `ignoreChange:${l.ml.account}`
+    }
     case 'pick': {
       const pool = lines.filter(
         (l) => staged.has(l.ref) && l.choices.some((d) => d.kind === 'pick'),
@@ -169,6 +234,21 @@ async function step(m: Model, stats: Stats): Promise<string> {
       const l = random.pick(pool)
       await applyChoice(m, [l.ref], (c) => ({ ...c, decision: { kind: 'ignore' } }))
       return `ignore:${l.ml.account}`
+    }
+    case 'rechange': {
+      // Import all as is, then MoneyLover changes what was imported (amount, date or a deleted row).
+      const going = new Set(allAsIsRefs(built.review))
+      const taken = lines.filter((l) => l.refs.some((r) => going.has(r)))
+      const res = await importLines(
+        m,
+        built,
+        taken.flatMap((l) => l.refs),
+      )
+      await afterImport(m, built, res, stats)
+      for (const f of await w.staging.files()) await w.staging.removeFile(f.id)
+      await editExport(m, true)
+      await stageExport(m, m.export, true)
+      return `rechange:${taken.length}`
     }
     case 'importSelected':
     case 'importAll': {
@@ -205,10 +285,10 @@ async function step(m: Model, stats: Stats): Promise<string> {
     }
     case 'restageSame':
     case 'restageEdited': {
-      if (random.next() < 0.5) {
+      if (random.next() < (kind === 'restageEdited' ? 0.8 : 0.5)) {
         for (const f of await w.staging.files()) await w.staging.removeFile(f.id)
       }
-      if (kind === 'restageEdited') editExport(m)
+      if (kind === 'restageEdited') await editExport(m)
       await stageExport(m, m.export, true)
       return `${kind}`
     }
@@ -233,23 +313,138 @@ async function step(m: Model, stats: Stats): Promise<string> {
   }
 }
 
-/** A note, category, amount or row changed in the export, a row deleted or one added. */
-function editExport(m: Model): void {
+/**
+ * A note, category, amount or date changed in the export (a transfer's two sides together), a row
+ * deleted, one added, or one added that matches a row of the app (a leg a cover or split holds).
+ */
+async function editExport(m: Model, onImported = false): Promise<void> {
   const { random } = m
   m.version += 1
   if (m.export.length === 0) return
-  const i = random.int(0, m.export.length - 1)
+  // Most edits are of a line an Import recorded already: "Changed in MoneyLover", R12's twins.
+  // A row an Add made offers "Changed in MoneyLover"; one an Augment held is matched afresh.
+  const lastRecorded = async (states: string) =>
+    m.w.db.exec<{ raw: string }>(
+      `SELECT raw FROM import_lines WHERE source = 'moneylover-csv' AND deleted_at_utc IS NULL AND state IN (${states})`,
+    )
+  const made = await lastRecorded("'imported'")
+  const recordedLines = made.length > 0 ? made : await lastRecorded("'imported', 'joined'")
+  const recorded = recordedLines.flatMap((l) => {
+    const raw = JSON.parse(l.raw) as Record<string, string>
+    const at = m.export.findIndex(
+      (r) =>
+        r.account === raw['Account'] &&
+        r.date === raw['Date'] &&
+        r.cents === Math.round(Number(raw['Amount']) * 100) &&
+        r.note === raw['Note'],
+    )
+    return at < 0 ? [] : [at]
+  })
+  // A row a cover holds: a new line that fits it must not take it a second time (match.ts `heldLegs`).
+  const covered = (
+    await m.w.db.exec<{ written: string }>(
+      "SELECT written FROM import_lines WHERE source = 'moneylover-csv' AND deleted_at_utc IS NULL AND written LIKE '%covers%'",
+    )
+  ).flatMap(
+    (l) => (JSON.parse(l.written) as { covers?: { transaction_id: string }[] }).covers ?? [],
+  )
+  if (covered.length > 0 && random.next() < 0.7) {
+    const id = random.pick(covered).transaction_id
+    const [r] = (await rowsNow(m)).filter((x) => x['id'] === id)
+    const account = r === undefined ? undefined : mlAccountOf(String(r['account_id__from']))
+    if (r !== undefined && account !== undefined && m.accounts.includes(account)) {
+      m.export = [
+        ...m.export,
+        {
+          id: m.nextRowId++,
+          account,
+          date: String(r['transaction_at_local']).slice(0, 10),
+          cents: -Number(r['amount_value__from']),
+          note: random.pick(['Bread', 'Taxi']),
+          category: 'Meals',
+          transfer: null,
+        },
+      ]
+      return
+    }
+  }
+  // R12: one of two twin lines leaves the export, so the line that stays could be either row's.
+  const twin = m.export.findIndex(
+    (r, k) =>
+      r.transfer === null &&
+      m.export.some(
+        (x, j) => j !== k && x.account === r.account && x.date === r.date && x.cents === r.cents,
+      ),
+  )
+  if (twin >= 0 && random.next() < (onImported ? 0.8 : 0.4)) {
+    m.export = m.export.filter((_, k) => k !== twin)
+    return
+  }
+  const imported = recorded.length > 0 && (onImported || random.next() < 0.7)
+  const i = imported ? random.pick(recorded) : random.int(0, m.export.length - 1)
   const row = m.export[i]!
-  const what = random.pick(['note', 'category', 'amount', 'delete', 'add'] as const)
-  if (row.transfer !== null && what !== 'note' && what !== 'add') return
+  const what = imported
+    ? random.pick(['amount', 'date', 'delete'] as const)
+    : random.pick([
+        'note',
+        'category',
+        'amount',
+        'amount',
+        'date',
+        'date',
+        'delete',
+        'add',
+        'addMatching',
+      ] as const)
   const next = [...m.export]
-  if (what === 'note')
+  const partner = (r: MlRow) =>
+    r.transfer === null
+      ? -1
+      : next.findIndex(
+          (x) =>
+            x !== r &&
+            x.transfer !== null &&
+            x.transfer !== r.transfer &&
+            x.date === r.date &&
+            x.cents === -r.cents,
+        )
+  const shift = (r: MlRow): MlRow => ({ ...r, cents: r.cents + (r.cents < 0 ? -10 : 10) })
+  const move = (r: MlRow): MlRow => ({
+    ...r,
+    date: DAYS_OF_EXPORT[(DAYS_OF_EXPORT.indexOf(r.date) + 1) % DAYS_OF_EXPORT.length]!,
+  })
+  if (what === 'note') {
     next[i] = { ...row, note: row.transfer === null ? `${row.note} too` : row.note }
-  else if (what === 'category')
-    next[i] = { ...row, category: random.pick(['Meals', 'Shopping', 'Health']) }
-  else if (what === 'amount') next[i] = { ...row, cents: row.cents + (row.cents < 0 ? -10 : 10) }
-  else if (what === 'delete') next.splice(i, 1)
-  else
+  } else if (what === 'category') {
+    if (row.transfer === null)
+      next[i] = { ...row, category: random.pick(['Meals', 'Shopping', 'Health']) }
+  } else if (what === 'amount' || what === 'date') {
+    const change = what === 'amount' ? shift : move
+    const j = partner(row)
+    next[i] = change(row)
+    if (j >= 0) next[j] = change(next[j]!)
+  } else if (what === 'delete') {
+    if (row.transfer === null || imported) next.splice(i, 1)
+  } else if (what === 'addMatching') {
+    const live = (await rowsNow(m)).filter(
+      (r) => r['deleted_at_utc'] === null && r['account_id__to'] === null,
+    )
+    if (live.length > 0) {
+      const r = random.pick(live)
+      const account = mlAccountOf(String(r['account_id__from']))
+      if (account !== undefined && m.accounts.includes(account)) {
+        next.push({
+          id: m.nextRowId++,
+          account,
+          date: String(r['transaction_at_local']).slice(0, 10),
+          cents: Number(r['amount_value__from']) * -1,
+          note: random.pick(['Bread', 'Taxi']),
+          category: 'Meals',
+          transfer: null,
+        })
+      }
+    }
+  } else {
     next.push({
       id: m.nextRowId++,
       account: random.pick(m.accounts),
@@ -259,8 +454,10 @@ function editExport(m: Model): void {
       category: 'Meals',
       transfer: null,
     })
+  }
   m.export = next
 }
+const DAYS_OF_EXPORT = ['2026-11-10', '2026-11-11', '2026-11-12']
 
 // ---------- the invariants ----------
 
@@ -485,9 +682,27 @@ async function checkUndone(m: Model, res: ImportResult): Promise<void> {
   }
 }
 
+/** Distinct worlds and action sequences, seed left out; the seeds that took each rarer action. */
+const WORLDS = new Set<string>()
+const SEQUENCES = new Set<string>()
+const REACHED = new Map<string, Set<number>>(
+  [
+    'changed',
+    'changed2',
+    'keepMine',
+    'order',
+    'ignoreChange',
+    'confirm',
+    'note offer',
+    'review has ml_update',
+    'review has missing',
+  ].map((k) => [k, new Set<number>()]),
+)
+
 async function runCase(seed: number, stats: Stats): Promise<string> {
   const random = seededRandom(seed)
   const m = await newModel(seed, random)
+  WORLDS.add(JSON.stringify([m.export, m.accounts, [...m.answers], [...m.categoryAnswers]]))
   try {
     const n = random.int(4, 10)
     for (let i = 0; i < n; i++) {
@@ -499,6 +714,12 @@ async function runCase(seed: number, stats: Stats): Promise<string> {
     }
   } finally {
     await closeWorld(m.w)
+  }
+  SEQUENCES.add(m.actions.join(','))
+  for (const a of m.actions) {
+    const kind = a.split(':')[0]!
+    if (REACHED.has(kind) && !a.includes(':none')) REACHED.get(kind)!.add(seed)
+    if (a.startsWith('offer:') && a.endsWith(':note')) REACHED.get('note offer')!.add(seed)
   }
   return `${seed}|${m.actions.map((a) => a.split(':').slice(0, 2).join(':')).join(',')}`
 }
@@ -532,6 +753,10 @@ describe('the MoneyLover import over random worlds', () => {
     console.log(
       `moneylover property: ${cases.count} distinct cases of ${cases.total} in ${Math.round(performance.now() - t0)} ms; ${JSON.stringify(stats)}`,
     )
+    console.log(
+      `distinct without the seed: ${WORLDS.size} worlds, ${SEQUENCES.size} action sequences; seeds reaching: ${[...REACHED].map(([k, v]) => `${k} ${v.size}`).join(', ')}`,
+    )
+    expect(WORLDS.size).toBe(FIXED_SEEDS.length)
     if (!process.env['MT_COLLECT']) expect(cases.count).toBe(FIXED_SEEDS.length)
     expect(stats.imports).toBeGreaterThan(CASES)
     expect(stats.undos).toBeGreaterThan(0)
@@ -540,7 +765,7 @@ describe('the MoneyLover import over random worlds', () => {
 
   // The seeds that found a defect, each replayed alone (they run in the loop above too).
   it.each([...FAILING, ...FIXED])(
-    'MLOVER-04.4 MLOVER-06.1 seed %i: two twin lines never share one row as the parts of a split no line named',
+    'MLOVER-04.4 MLOVER-06.1 seed %i: a replayed seed that found a defect holds every invariant',
     async (seed) => {
       const stats: Stats = {
         imports: 0,
