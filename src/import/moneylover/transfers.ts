@@ -17,34 +17,19 @@ import { ML_TOLERANCES } from '../tolerances'
 import type { MoneyLoverMode, ParsedLine } from '../types'
 import { mlLineAt } from './keys'
 import type { MlMatch } from './match'
+import { mlNote } from './notes'
+import { sideOfNote } from './reader'
 
-// MoneyLover's own transfer wording, trimmed and in any letter case (R-transfer-names). The same
-// words as the reader's `sideOfNote` (reader.ts), which is private there.
-const SEND = 'send to '
-const RECEIVE = 'received from '
-
-/**
- * The note a line writes: the Note column trimmed, null when empty or when it starts with
- * MoneyLover's transfer wording. The rule of Task 7's `mlNote` (notes.ts), which this replaces
- * once that merges.
- */
-function noteOf(line: ParsedLine): string | null {
-  const note = line.text.trim()
-  if (note === '') return null
-  const lower = note.toLowerCase()
-  return lower.startsWith(SEND) || lower.startsWith(RECEIVE) ? null : note
-}
+/** The length of MoneyLover's transfer wording on each side, as the reader reads it (`sideOfNote`). */
+const WORDING = { send: 'send to ', receive: 'received from ' } as const
 
 /** The MoneyLover account a transfer note names, trimmed and in lower case; null for any other note (a one-sided row names none). */
 function namedAccount(line: ParsedLine): string | null {
   const note = line.text.trim()
-  const lower = note.toLowerCase()
-  for (const wording of [SEND, RECEIVE]) {
-    if (!lower.startsWith(wording)) continue
-    const name = note.slice(wording.length).trim().toLowerCase()
-    return name === '' ? null : name
-  }
-  return null
+  const side = sideOfNote(note)
+  if (side === null) return null
+  const name = note.slice(WORDING[side].length).trim().toLowerCase()
+  return name === '' ? null : name
 }
 
 const sameAccountName = (named: string | null, product: string) =>
@@ -73,7 +58,7 @@ function autoOf(line: ParsedLine): Record<string, unknown> {
 /**
  * What Add creates (§7, MLOVER-07.3): an expense (a line going out) or an income (a line coming
  * in) on `account`, at noon of its date in `zone` with source `date`; one part in `category`; the
- * note (`noteOf`, MoneyLover's transfer wording left out) as `description__user`; no merchant, no
+ * note (`mlNote`, MoneyLover's transfer wording left out) as `description__user`; no merchant, no
  * place, no journey and no tags; `description__auto` { source: 'MoneyLover', category }.
  * `category` null makes an input that waits: an expense or an income needs a category, so such an
  * input is only shown (a lone transfer side, `MlTransfer` 'lone'), never written as it is.
@@ -101,7 +86,7 @@ export function addInput(
     location_lon: null,
     location_id: null,
     journey_id: null,
-    description__user: noteOf(line),
+    description__user: mlNote(line),
     description__auto: autoOf(line),
   }
 }
@@ -341,7 +326,7 @@ function transferCategory(send: ParsedLine, receive: ParsedLine, ctx: TransferCo
 
 /** The two notes as one text: each once (in any letter case), the send's first. */
 function transferNote(send: ParsedLine, receive: ParsedLine): string | null {
-  const notes = [noteOf(send), noteOf(receive)].filter((n): n is string => n !== null)
+  const notes = [mlNote(send), mlNote(receive)].filter((n): n is string => n !== null)
   if (notes.length === 2 && notes[0]!.toLowerCase() === notes[1]!.toLowerCase()) return notes[0]!
   return notes.length === 0 ? null : notes.join('; ')
 }

@@ -315,6 +315,18 @@ describe('transferOutcomes', () => {
     })
     expect(out.get('ml:receive')).toEqual(out.get('ml:send'))
     expect(run([b, a]).get('ml:send')).toEqual(out.get('ml:send')) // the same in either order
+    // Whichever line has the smaller id, the transfer's id comes from both.
+    const swapped = run([
+      { ...a, id: b.id },
+      { ...b, id: a.id },
+    ]).get('ml:send') as { id: UUID }
+    expect(swapped.id).toBe(
+      importTransactionId([
+        { id: b.id, line_at: mlLineAt(send) },
+        { id: a.id, line_at: mlLineAt(receive) },
+      ]),
+    )
+    expect(swapped.id).toBe(expected)
     await assertWritable((out.get('ml:send') as { input: TransactionCreateInput }).input)
   })
 
