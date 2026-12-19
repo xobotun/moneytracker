@@ -88,7 +88,7 @@ describe('the MoneyLover review words', () => {
     const shown = [
       ...Object.values(ML_WORDS),
       ...Object.values(FOLD_WORDS),
-      ...Object.values(WHY).filter((w): w is string => typeof w === 'string'),
+      ...(Object.values(WHY) as unknown[]).filter((w): w is string => typeof w === 'string'),
     ]
     for (const words of shown) {
       expect(words).not.toMatch(/\b(joined|skipped|augment)\b/)

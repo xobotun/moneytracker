@@ -25,6 +25,7 @@ import type { ReviewSnapshot } from '../../reviewSetup'
 import type {
   LineChoice,
   MoneyLoverChoice,
+  MoneyLoverExtras,
   ParsedLine,
   Review,
   StagedFile,
@@ -103,6 +104,14 @@ function lineOf(lines: readonly MlReviewLine[], line: ParsedLine): MlReviewLine 
   return found
 }
 const PATCH_KEYS = new Set(['description__user', 'categories'])
+/** A MoneyLover row's extras: a plain row in "Meals" unless `over` says otherwise. */
+const extras = (over: Partial<MoneyLoverExtras>): MoneyLoverExtras => ({
+  category: 'Meals',
+  transfer: null,
+  transfer_category: false,
+  adjustment: false,
+  ...over,
+})
 const pickOf = (id: UUID): LineChoice => ({ decision: { kind: 'pick', transaction_id: id } })
 const addOf = (id: UUID): LineChoice => ({
   decision: { kind: 'add', transaction_id: id, use_bank_amount: false },
@@ -311,14 +320,14 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       date: '2026-11-07',
       amount: eur(-1800),
       text: 'Pots',
-      ml: { category: 'Household' },
+      ml: extras({ category: 'Household' }),
     })
     const garden = mlLine({
       position: 2,
       date: '2026-11-07',
       amount: eur(-1200),
       text: 'Seeds',
-      ml: { category: 'Garden' },
+      ml: extras({ category: 'Garden' }),
     })
     const mapped = [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)]
 
@@ -478,7 +487,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       date: '2026-11-08',
       amount: eur(-3000),
       text: 'Taxi',
-      ml: { category: 'Transport' },
+      ml: extras({ category: 'Transport' }),
     })
 
     it('MLOVER-05.4 (M10 preselected) waits with the cover pre-picked, both apps compared per covered row', () => {
@@ -668,7 +677,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
     })
 
     it("MLOVER-08.1 (M13) ignores MoneyLover's balance adjustment by default, in any mode", () => {
-      const line = mlLine({ position: 1, text: 'Adjust Balance', ml: { adjustment: true } })
+      const line = mlLine({ position: 1, text: 'Adjust Balance', ml: extras({ adjustment: true }) })
       for (const answers of [{ [PART()]: augmentOn(REVOLUT) }, { [PART()]: addOn(CASH) }]) {
         const row = expense(-1250, '2026-11-10 13:05:00')
         const l = lineOf(review({ lines: [line], rows: [row], answers }).lines, line)
@@ -686,14 +695,14 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       position: 1,
       amount: eur(-5000),
       text: 'Send to Kids',
-      ml: { category: 'Money out', transfer: 'send', transfer_category: true },
+      ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
     })
     const receive = mlLine({
       position: 2,
       product: 'Kids',
       amount: eur(5000),
       text: 'Received from Wallet',
-      ml: { category: 'Money in', transfer: 'receive', transfer_category: true },
+      ml: extras({ category: 'Money in', transfer: 'receive', transfer_category: true }),
     })
     const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
 
@@ -745,13 +754,13 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         product: 'Main',
         amount: eur(-5000),
         text: 'Send to Wallet',
-        ml: { category: 'Money out', transfer: 'send', transfer_category: true },
+        ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
       })
       const into = mlLine({
         position: 2,
         amount: eur(5000),
         text: 'Received from Main',
-        ml: { category: 'Money in', transfer: 'receive', transfer_category: true },
+        ml: extras({ category: 'Money in', transfer: 'receive', transfer_category: true }),
       })
       const row = expense(-5000, '2026-11-10 11:00:00')
       const r = review({
@@ -843,7 +852,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
     })
 
     it('MLOVER-06.3 (R6) waits on parts he edited since: Keep mine by default, both splits compared', () => {
-      const line = mlLine({ position: 1, ml: { category: 'Groceries' } })
+      const line = mlLine({ position: 1, ml: extras({ category: 'Groceries' }) })
       const row = expense(-1250, '2026-11-10 13:05:00', {
         categories: [
           { category_id: FOOD, amount__from: eur(1000), amount__to: eur(1000) },
@@ -1076,7 +1085,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         date: day,
         amount: eur(-1000 - position),
         text: 'Shop',
-        ml: { category: 'Food' },
+        ml: extras({ category: 'Food' }),
       })
     const rowFor = (line: ParsedLine) => expense(line.amount.value, `${line.date} 10:00:00`)
 
@@ -1096,14 +1105,14 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       const out = mlLine({
         position: 1,
         text: 'Send to Kids',
-        ml: { category: 'Money out', transfer: 'send', transfer_category: true },
+        ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
       })
       const into = mlLine({
         position: 2,
         product: 'Kids',
         amount: eur(1250),
         text: 'Received from Wallet',
-        ml: { category: 'Money in', transfer: 'receive', transfer_category: true },
+        ml: extras({ category: 'Money in', transfer: 'receive', transfer_category: true }),
       })
       const plain = mlLine({ position: 3 })
       const r = review({
@@ -1138,14 +1147,14 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         date: '2026-11-07',
         amount: eur(-1800),
         text: 'Pots',
-        ml: { category: 'Household' },
+        ml: extras({ category: 'Household' }),
       })
       const garden = mlLine({
         position: 3,
         date: '2026-11-07',
         amount: eur(-1200),
         text: 'Seeds',
-        ml: { category: 'Garden' },
+        ml: extras({ category: 'Garden' }),
       })
       const taxi = mlLine({ position: 4, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
       const row = expense(-1250, '2026-11-10 13:05:00', { description__user: 'Bread' })
@@ -1240,7 +1249,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         product,
         amount: eur(cents),
         text: `Send to ${to}`,
-        ml: { category: 'Money out', transfer: 'send', transfer_category: true },
+        ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
       })
     const receiveFrom = (position: number, product: string, from: string, cents = 5000) =>
       mlLine({
@@ -1248,7 +1257,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         product,
         amount: eur(cents),
         text: `Received from ${from}`,
-        ml: { category: 'Money in', transfer: 'receive', transfer_category: true },
+        ml: extras({ category: 'Money in', transfer: 'receive', transfer_category: true }),
       })
     const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
 
