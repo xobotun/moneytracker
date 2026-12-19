@@ -14,10 +14,10 @@ import type { MoneyAmount } from '../../db/MoneyAmount'
 import type { ShortId } from '../../db/shortId'
 import type { UUID } from '../../db/uuid'
 import type { ImportLine, Transaction } from '../../db/types'
-import { usualDecimals } from '../../format/currency'
 import { aligned, compareDecimals, decimalOf, keyText, minus, type Decimal } from '../decimals'
 import { ML_TOLERANCES } from '../tolerances'
 import type { MoneyLoverMode, WrittenFields } from '../types'
+import { unitScale } from './numbers'
 import { MONEYLOVER_SOURCE } from './types'
 
 /** A MoneyLover line as the matching sees it. */
@@ -31,8 +31,11 @@ export interface MlMatchLine {
   adjustment: boolean // M13: never matches
 }
 
-/** `${transaction_id}|${account}`: one leg of one row. */
-const legKey = (transaction: string, account: string) => `${transaction}|${account}`
+/**
+ * `${transaction_id}|${account}`: one leg of one row. The one format of a held or taken leg
+ * (`heldLegs`, the groups, the transfers): every module that compares leg keys builds them here.
+ */
+export const legKey = (transaction: string, account: string) => `${transaction}|${account}`
 
 /**
  * Legs another MoneyLover line holds (`written.leg`, `covers`), less those held only by `missing`
@@ -156,21 +159,13 @@ const byTime = (a: Leg, b: Leg) =>
 const byFile = (a: MlMatchLine, b: MlMatchLine) =>
   a.file_order - b.file_order || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)
 
-/** `usualDecimals` builds an `Intl.NumberFormat`: once per currency here, never per leg. */
-const decimalsOf = new Map<string, number>()
-function usualScale(currency: string): number {
-  let scale = decimalsOf.get(currency)
-  if (scale === undefined) decimalsOf.set(currency, (scale = usualDecimals(currency)))
-  return scale
-}
-
 /**
- * One minor unit at the finest of the currency's usual decimals and the two amounts' own (MoneyLover
- * writes "12.4" for 12.40): a cent in euros, never coarser than what either side wrote.
+ * One minor unit at `unitScale` (numbers.ts): the finest of the currency's decimals and the two
+ * amounts' own (MoneyLover writes "12.4" for 12.40). A cent in euros, a sat in bitcoin, never
+ * coarser than what either side wrote.
  */
 function minorUnit(currency: string, a: Decimal, b: Decimal): Decimal {
-  const scale = Math.max(usualScale(currency), a.scale, b.scale)
-  return { value: BigInt(ML_TOLERANCES.minorUnits), scale }
+  return { value: BigInt(ML_TOLERANCES.minorUnits), scale: unitScale(currency, [a.scale, b.scale]) }
 }
 
 /** M5a's reach: within `nearPercent` of the line, or `nearMinimum`, whichever is more. */
