@@ -2548,5 +2548,46 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         ],
       })
     })
+
+    it('MLOVER-03.5 an R8 line Pavel ignores leaves as ignored; an edited row whose old row is gone is new, replacing its old line', () => {
+      const line = mlLine({ position: 1, amount: eur(-1420) })
+      const was = mlLine({ position: 9, amount: eur(-1240) })
+      const row = expense(-1240, '2026-11-10 12:00:00', {
+        account_id__from: CASH,
+        transaction_at_source: 'date',
+      })
+      const old = recordedOf(was, {
+        account: CASH,
+        state: 'imported',
+        transaction_id: row.id,
+        written: { leg: CASH },
+      })
+      const ignored = lineOf(
+        review({
+          lines: [line],
+          rows: [row],
+          recorded: [old],
+          answers: { [PART()]: addOn(CASH) },
+          choices: { 1: { decision: { kind: 'ignore' } } },
+        }).lines,
+        line,
+      )
+      expect(ignored.group).toBe('seen')
+      expect(ignored.ml.outcome).toEqual({ kind: 'skip', ref: refOf(line) })
+      // The row the old line made is gone: the edited row comes in as new, in the old line's place.
+      const made = lineOf(
+        review({
+          lines: [line],
+          recorded: [old],
+          answers: { [PART()]: addOn(CASH) },
+          rules: [categoryRule('1', 'Meals', FOOD)],
+        }).lines,
+        line,
+      )
+      expect(made.ml.outcome).toMatchObject({
+        kind: 'create',
+        replaces: [{ line_id: old.id, by: refOf(line) }],
+      })
+    })
   })
 })
