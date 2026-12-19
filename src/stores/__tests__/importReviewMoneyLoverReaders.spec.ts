@@ -133,4 +133,53 @@ describe('the bank import reads MoneyLover lines', () => {
     const check = result.after.find((c) => c.account_ids.includes(h.ids.revolut))!
     expect(check.probable_opening).toBe(opening.id)
   })
+
+  /** What the bank import shows over the made-up month; with `ml`, a MoneyLover line on every typed row's day too. */
+  async function shown(ml: boolean) {
+    const month = await h.month()
+    if (ml) {
+      const days = ['2026-11-01', '2026-11-07', '2026-11-07', '2026-11-09']
+      const typedRows = [
+        month.rows.rewe,
+        month.rows.uberEarly,
+        month.rows.uberLate,
+        month.rows.lidl,
+      ].map((t) => t.id)
+      for (const [i, row] of typedRows.entries()) {
+        await record('moneylover-csv', row, 'imported', `${days[i]}T09:00:00.000Z`, {
+          account_id: h.ids.revolut,
+          text_match: 'rewe uber lidl',
+        })
+      }
+    }
+    const order = [month.rows.rewe, month.rows.uberEarly, month.rows.uberLate, month.rows.lidl].map(
+      (t) => t.id,
+    )
+    const lines = h.store.review!.lines.map((l) => ({
+      group: l.group,
+      reason: l.reason,
+      preselected: l.preselected,
+    }))
+    h.tick()
+    const result = await h.store.importSelected()
+    const after = result.after.map((c) => ({
+      unmatched: c.unmatched_rows.map((id) => order.indexOf(id)).sort(), // by typed row, ids differ per run
+      ignored: c.ignored,
+      waiting: c.waiting.map((r) => r.slice(r.lastIndexOf(':'))), // the file's id differs per run
+      opening: c.probable_opening,
+    }))
+    return { lines, after }
+  }
+
+  it('MLOVER-06.2 MoneyLover lines on the typed rows change neither the review, the ranking nor the after-Import lists', async () => {
+    const without = await shown(false)
+    await teardownImportHarness(h)
+    h = await setupImportHarness()
+    const withMl = await shown(true)
+    expect(withMl).toEqual(without)
+    // The control is not empty: the typed rows no bank line matched are still named.
+    expect(without.after.some((c) => c.unmatched.length > 0 && !c.unmatched.includes(-1))).toBe(
+      true,
+    )
+  })
 })
