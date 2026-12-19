@@ -87,11 +87,13 @@ function recordedIndex(
  * - Lines recorded from the part's own MoneyLover account bind it by one row.
  * - Lines recorded from another MoneyLover account bind it as a rename of that account: when at
  *   least half of that account's lines on the app account, within the part's first and last day,
- *   are among its rows. One row of another account that happens to be identical (no note, the same
- *   day, amount and category: his and his wife's exports) binds nothing.
- * - Lines recorded from a MoneyLover account a staged export still holds (`others`) are that
- *   account's, never this part's: an identical row on two accounts, or a row moved between them
- *   (R8a).
+ *   are among its rows, each of its rows taking one line (identical lines of one key and content
+ *   count once per row that matches them). One row of another account that happens to be identical
+ *   (no note, the same day, amount and category: his and his wife's exports) binds nothing.
+ * - Lines recorded from a MoneyLover account that the part's own export, or one staged after it,
+ *   still holds (`others`) are that account's, never this part's: an identical row on two
+ *   accounts, or a row moved between them (R8a). An older export's leftover lines of an account
+ *   the newer one lacks are the renamed account's, which the rename is recognised by.
  * Sorted.
  */
 function recordedOnOf(
@@ -103,19 +105,31 @@ function recordedOnOf(
   const days = lines.flatMap((l) => (l.date === null ? [] : [l.date])).sort()
   const first = days[0] ?? ''
   const last = days[days.length - 1] ?? ''
-  const found = new Map<string, { was: string; account: ShortId; ids: Set<UUID> }>()
+  // The part's rows by key and content: each takes at most one recorded line of each account.
+  const rows = new Map<string, number>()
   for (const line of lines) {
-    for (const r of index.byContent.get(`${mlLineKey(line)}\n${contentAside(line.raw)}`) ?? []) {
+    const at = `${mlLineKey(line)}\n${contentAside(line.raw)}`
+    rows.set(at, (rows.get(at) ?? 0) + 1)
+  }
+  const found = new Map<string, { was: string; account: ShortId; matched: number }>()
+  for (const [at, count] of rows) {
+    const byPair = new Map<string, { was: string; account: ShortId; lines: number }>()
+    for (const r of index.byContent.get(at) ?? []) {
       const was = accountIn(r.raw)
       if (was !== product && others.has(was)) continue
       const pair = pairOf(was, r.account_id)
-      const held = found.get(pair) ?? { was, account: r.account_id, ids: new Set<UUID>() }
-      held.ids.add(r.id)
+      const held = byPair.get(pair) ?? { was, account: r.account_id, lines: 0 }
+      held.lines += 1
+      byPair.set(pair, held)
+    }
+    for (const [pair, { was, account, lines: n }] of byPair) {
+      const held = found.get(pair) ?? { was, account, matched: 0 }
+      held.matched += Math.min(count, n)
       found.set(pair, held)
     }
   }
   const out = new Set<ShortId>()
-  for (const [pair, { was, account, ids }] of found) {
+  for (const [pair, { was, account, matched }] of found) {
     if (was === product) {
       out.add(account)
       continue
@@ -124,7 +138,7 @@ function recordedOnOf(
       const day = dayOf(r)
       return day >= first && day <= last
     })
-    if (ids.size * 2 >= inDays.length) out.add(account)
+    if (matched * 2 >= inDays.length) out.add(account)
   }
   return [...out].sort()
 }
@@ -264,15 +278,22 @@ export function moneyLoverParts(s: ReviewSnapshot): Map<UUID, PartView[]> {
   if (ml === undefined) return out
   const index = recordedIndex(ml.recorded, new Set(ml.rows.map((r) => r.id)))
   const byId = new Map(s.accounts.map((a) => [a.id, a]))
-  // The MoneyLover accounts the staged exports hold: a line recorded from one of them is its own.
-  const products = new Set(ml.lines.map((l) => l.line.product))
+  const addedAt = new Map(ml.files.map((f) => [f.id as string, f.added_at.getTime()]))
   for (const file of ml.files) {
     const lines = ml.lines.filter((l) => l.file_id === file.id).map((l) => l.line)
     const shapes = partsOf(file.id, lines)
+    // The MoneyLover accounts this export and those staged after it hold: a line recorded from one
+    // of them is that account's own. An older export may still hold the name a rename left.
+    const since = file.added_at.getTime()
+    const held = new Set(
+      ml.lines
+        .filter((l) => (addedAt.get(l.file_id) ?? -Infinity) >= since)
+        .map((l) => l.line.product),
+    )
     const views: PartView[] = []
     for (const part of shapes) {
       const partLines = lines.filter((l) => partKeyOf(l) === part.key)
-      const others = new Set([...products].filter((p) => p !== part.product))
+      const others = new Set([...held].filter((p) => p !== part.product))
       const recorded_on = recordedOnOf(partLines, part.product, others, index)
       const ranked = rankedOf(part, recorded_on, s.accounts)
       const answered = answerOf(file, part, ranked, recorded_on, s.rules, byId, ml.statementDays)

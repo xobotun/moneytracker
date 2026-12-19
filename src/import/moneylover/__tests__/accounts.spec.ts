@@ -83,10 +83,14 @@ function rule(product: string, outcome: ImportRule['outcome'], currency = 'EUR')
 /** Another export staged beside the first one (his wife's, say). */
 const OTHER_FILE = asUuid('0194a000-0000-7000-8000-0000000000b2')
 
-/** The review's snapshot with one MoneyLover file holding `lines`, and `otherLines` in another. */
+/**
+ * The review's snapshot with one MoneyLover file holding `lines`, and `otherLines` in another,
+ * staged at `otherAddedAt` (by default when the first was).
+ */
 function world(o: {
   lines: ParsedLine[]
   otherLines?: ParsedLine[]
+  otherAddedAt?: Date
   recorded?: { line: ImportLine; row: Transaction | null }[]
   statementDays?: [ShortId, string][]
   rules?: ImportRule[]
@@ -101,7 +105,15 @@ function world(o: {
     moneylover: {
       files: [
         mlFile({ answers: o.answers ?? {} }),
-        ...(other.length > 0 ? [mlFile({ id: OTHER_FILE, name: 'other.csv' })] : []),
+        ...(other.length > 0
+          ? [
+              mlFile({
+                id: OTHER_FILE,
+                name: 'other.csv',
+                ...(o.otherAddedAt === undefined ? {} : { added_at: o.otherAddedAt }),
+              }),
+            ]
+          : []),
       ],
       lines: [
         ...o.lines.map((l) => mlStaged(ML_FILE, l)),
@@ -309,20 +321,132 @@ describe('moneyLoverParts: the calls the table leaves open', () => {
     expect(wallet.ranked.map((r) => r.account_id)).toEqual([WALLET])
   })
 
-  it('MLOVER-02.4 binds no part by a row of an account another staged export holds', () => {
-    // His export holds Wallet; hers, staged beside it, has the same lunch on Her wallet.
+  it('MLOVER-02.4 binds no part by a row of an account another export staged with it or after it holds', () => {
+    // His export holds Wallet; hers, staged with it (or before it), has the same lunch on Her wallet.
     const his = line('Wallet')
     const hers = line('Her wallet')
+    for (const otherAddedAt of [undefined, new Date('2026-11-21T09:00:00.000Z')]) {
+      const s = world({
+        lines: [hers],
+        otherLines: [his],
+        ...(otherAddedAt === undefined ? {} : { otherAddedAt }),
+        recorded: [recordedOf(his, WALLET)],
+        rules: [rule('Her wallet', { account_id: KIDS, mode: 'add' })],
+      })
+      const part = partOf(s, 'Her wallet')
+      expect(part.recorded_on).toBeUndefined()
+      expect(part.answer).toEqual({ account_id: KIDS, mode: 'add' })
+      expect(part.answer_source).toBe('rule')
+    }
+  })
+
+  it('MLOVER-02.5 takes Wallet 2 for Wallet renamed while an older export still holds a waiting Wallet row', () => {
+    // Export 1 was imported: its Wallet rows Lunch and Cinema were recorded under Wallet; its
+    // Bakery row waits, still staged. Wallet was then renamed Wallet 2 and export 2 staged: it
+    // holds all three under Wallet 2, so export 1 keeps its Bakery line (supersede goes by name).
+    const lunchOld = line('Wallet')
+    const cinemaOld = line('Wallet', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const bakeryOld = line('Wallet', { date: '2026-11-15', text: 'Bakery', amount: eur(-420) })
+    const lunch = line('Wallet 2')
+    const cinema = line('Wallet 2', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const bakery = line('Wallet 2', { date: '2026-11-15', text: 'Bakery', amount: eur(-420) })
+    const older = {
+      lines: [lunch, cinema, bakery],
+      otherLines: [bakeryOld],
+      otherAddedAt: new Date('2026-11-16T09:00:00.000Z'),
+      recorded: [recordedOf(lunchOld, WALLET), recordedOf(cinemaOld, WALLET)],
+      rules: [rule('Wallet', { account_id: WALLET, mode: 'add' })],
+    }
+    const part = partOf(world(older), 'Wallet 2')
+    expect(part.recorded_on).toEqual([WALLET])
+    expect(part.ranked[0]?.account_id).toBe(WALLET)
+    expect(part.answer).toEqual({ account_id: WALLET, mode: 'add' })
+    expect(part.answer_source).toBe('suggested')
+    expect(
+      moneyLoverAnswerRefusal('export.csv', part, { account_id: KIDS, mode: 'add' }, nameOf),
+    ).not.toBeNull()
+    // Kids wallet staged for it on another device before the rows were seen: asked, naming both.
+    const staged = partOf(
+      world({ ...older, answers: { [keyOf('Wallet 2')]: { account_id: KIDS, mode: 'add' } } }),
+      'Wallet 2',
+    )
+    expect(staged.answer).toBeNull()
+    expect(staged.conflict).toEqual([{ account_id: KIDS, mode: 'add' }, { account_id: WALLET }])
+  })
+
+  it('MLOVER-02.4 binds no part by a row moved to it from another account of its own export (R8a)', () => {
+    // A lunch recorded under Wallet from "Wallet" was moved in MoneyLover to Main card.
+    const moved = line('Main card')
+    const stays = line('Wallet', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
     const s = world({
-      lines: [hers],
-      otherLines: [his],
-      recorded: [recordedOf(his, WALLET)],
-      rules: [rule('Her wallet', { account_id: KIDS, mode: 'add' })],
+      lines: [moved, stays],
+      recorded: [recordedOf(moved, WALLET, 'Wallet')],
+      rules: [rule('Main card', { account_id: MAIN, mode: 'augment' })],
     })
-    const part = partOf(s, 'Her wallet')
+    const part = partOf(s, 'Main card')
+    expect(part.recorded_on).toBeUndefined()
+    expect(part.answer).toEqual({ account_id: MAIN, mode: 'augment' })
+    expect(part.answer_source).toBe('rule')
+  })
+
+  it('MLOVER-02.4 counts identical old rows once per row: one of four reappearing binds nothing', () => {
+    // "Old wallet" (in no staged export) has four rows recorded under Wallet in the part's days:
+    // two identical no-note coffees on 10 Nov, Bus and Bread. Her cash has one such coffee.
+    const coffee = line('Her cash', { text: '', amount: eur(-350) })
+    const cinema = line('Her cash', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const coffeeOld = mlLine({ product: 'Old wallet', text: '', amount: eur(-350) })
+    const bus = mlLine({
+      product: 'Old wallet',
+      date: '2026-11-11',
+      text: 'Bus',
+      amount: eur(-300),
+    })
+    const bread = mlLine({
+      product: 'Old wallet',
+      date: '2026-11-12',
+      text: 'Bread',
+      amount: eur(-250),
+    })
+    const s = world({
+      lines: [coffee, cinema],
+      recorded: [
+        recordedOf(coffeeOld, WALLET, 'Old wallet', { occurrence: 1 }),
+        recordedOf(coffeeOld, WALLET, 'Old wallet', { occurrence: 2 }),
+        recordedOf(bus, WALLET),
+        recordedOf(bread, WALLET),
+      ],
+      rules: [rule('Her cash', { account_id: KIDS, mode: 'add' })],
+    })
+    const part = partOf(s, 'Her cash')
     expect(part.recorded_on).toBeUndefined()
     expect(part.answer).toEqual({ account_id: KIDS, mode: 'add' })
     expect(part.answer_source).toBe('rule')
+  })
+
+  it('MLOVER-02.5 counts each of two identical rows of a rename: two of four reappearing bind it', () => {
+    // Wallet's rows recorded: two identical no-note coffees on 10 Nov, Bus and Bread; Wallet 2,
+    // its new name, holds both coffees.
+    const coffee1 = line('Wallet 2', { text: '', amount: eur(-350) })
+    const coffee2 = line('Wallet 2', { text: '', amount: eur(-350) })
+    const cinema = line('Wallet 2', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const coffeeOld = mlLine({ product: 'Wallet', text: '', amount: eur(-350) })
+    const bus = mlLine({ product: 'Wallet', date: '2026-11-11', text: 'Bus', amount: eur(-300) })
+    const bread = mlLine({
+      product: 'Wallet',
+      date: '2026-11-12',
+      text: 'Bread',
+      amount: eur(-250),
+    })
+    const s = world({
+      lines: [coffee1, coffee2, cinema],
+      recorded: [
+        recordedOf(coffeeOld, WALLET, 'Wallet', { occurrence: 1 }),
+        recordedOf(coffeeOld, WALLET, 'Wallet', { occurrence: 2 }),
+        recordedOf(bus, WALLET),
+        recordedOf(bread, WALLET),
+      ],
+    })
+    expect(partOf(s, 'Wallet 2').recorded_on).toEqual([WALLET])
   })
 
   it('MLOVER-02.4 binds no part by one identical row of an account the review does not hold, among many of its rows', () => {
