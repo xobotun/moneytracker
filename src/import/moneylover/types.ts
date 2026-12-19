@@ -13,6 +13,7 @@ import type {
 } from '../../db/repositories/TransactionsRepository'
 import type { CommitUnit } from '../commitPlan'
 import type {
+  KeyedLine,
   LineChoice,
   MoneyLoverChoice,
   MoneyLoverMode,
@@ -142,6 +143,12 @@ export interface MoneyLoverLineView {
   outcome: MoneyLoverOutcome | null // what Import writes; null while it waits
   proposed: MoneyLoverOutcome['kind'] | 'wait' | 'seen' // without Pavel's choices, for the decision log
   by: 'app' | 'pavel'
+  /**
+   * The keyed line of every ref of `refs` (the head's equals `ReviewLine.key`), so the commit
+   * records each line of a split, a create of two rows or an update under its own id; empty on a
+   * missing, stray or folded line whose account is not answered (Task 17).
+   */
+  keys: Record<string, KeyedLine>
 }
 
 export interface MoneyLoverReview {
