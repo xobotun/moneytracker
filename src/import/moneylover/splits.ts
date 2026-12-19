@@ -36,7 +36,7 @@ export interface SplitInput {
 
 export type SplitOutcome =
   | { kind: 'parts'; categories: CategoryPart[]; highlight: boolean } // S1–S4
-  | { kind: 'single'; category_id: ShortId } // S1a: no split, a plain augment
+  | { kind: 'single'; category_id: ShortId | null } // S1a: no split, a plain augment; null: "No category" (a transfer's)
   | { kind: 'waits_category'; refs: string[] } // S6
   | { kind: 'waits_his_split' } // S5, R6: "Keep mine" is the default
   | { kind: 'waits_fee' } // S4: the fee is bigger than the largest part
@@ -189,13 +189,12 @@ function builtParts(
  * - a member with no mapped category (or one deleted since, or "No category" on a row that is not
  *   a transfer, where a part needs a category) makes it wait on the category question (S6);
  * - this group's parts still held (`partsHold`, R5) are rewritten;
- * - members all of one category are no split (S1a): a plain augment, the category offered;
+ * - members all of one category are no split (S1a): a plain augment, the category offered; all
+ *   "No category" (only on a transfer) is `single` with null, so no parts are written or recorded;
  * - parts Pavel made himself (several parts no line wrote, S5; the group's parts edited since,
  *   R6) wait with "Keep mine" by default (`split` absent or 'mine'); "Use MoneyLover's split"
  *   ('moneylover') writes the split;
  * - otherwise the split's parts (S1–S4, `builtParts`).
- * A group of "No category" alone (a transfer's) writes its one part with no category only onto a
- * transfer whose parts are that already; onto any other it waits as Pavel's split.
  */
 export function splitOutcome(input: SplitInput, choice: MoneyLoverChoice['split']): SplitOutcome {
   const { row, members, resolve, written } = input
@@ -215,10 +214,9 @@ export function splitOutcome(input: SplitInput, choice: MoneyLoverChoice['split'
   const fee = feePartOf(row, input.feePart, resolve)
   const build = () => builtParts(input, mapped, side, fee)
   const first = mapped[0]!.category
-  const single: SplitOutcome | null =
-    first !== null && mapped.every((m) => m.category === first)
-      ? { kind: 'single', category_id: first }
-      : null
+  const single: SplitOutcome | null = mapped.every((m) => m.category === first)
+    ? { kind: 'single', category_id: first }
+    : null
   const takeHis = choice !== 'moneylover'
 
   if (written?.categories !== undefined) {
@@ -226,11 +224,7 @@ export function splitOutcome(input: SplitInput, choice: MoneyLoverChoice['split'
     return single ?? (takeHis ? { kind: 'waits_his_split' } : build())
   }
   if (single !== null) return single
-  const others = row.categories.filter((c) => c !== fee)
-  const noneAlone = mapped.every((m) => m.category === null)
-  const his = noneAlone
-    ? !(others.length === 1 && others[0]!.category_id === null)
-    : others.length > 1
+  const his = row.categories.filter((c) => c !== fee).length > 1
   return his && takeHis ? { kind: 'waits_his_split' } : build()
 }
 

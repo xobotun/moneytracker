@@ -396,16 +396,46 @@ describe('the calls made beside the table', () => {
     })
   })
 
-  it('MLOVER-05.5 a group of "No category" alone writes onto a transfer with no category, and waits onto one with his', () => {
+  it('MLOVER-05.5 a group of "No category" alone is no split onto any transfer: single with no category, no parts written', () => {
     const transfer = (category: ShortId | null) =>
       row(5000, [part(category, eur(5000))], { account_id__to: CASH })
     const members = () => [member(-3000, null), member(-2000, null)]
-    const plain = transfer(null)
-    expect(cents(partsOf(splitOutcome(input(plain, members()), undefined), plain))).toEqual([
+    for (const category of [null, OWN_MOVES]) {
+      expect(splitOutcome(input(transfer(category), members()), undefined), String(category)).toEqual({
+        kind: 'single',
+        category_id: null,
+      })
+    }
+    // Onto a transfer Pavel split himself it is still no split: nothing to wait on.
+    const his = row(5000, [part(OWN_MOVES, eur(3000)), part(SAVINGS, eur(2000))], { account_id__to: CASH })
+    expect(splitOutcome(input(his, members()), undefined)).toEqual({ kind: 'single', category_id: null })
+  })
+
+  it('MLOVER-05.5 a group of "No category" alone on a row that is not a transfer waits on its categories', () => {
+    const t = row(5000, [part(GROCERIES, eur(5000))])
+    const members = [member(-3000, null), member(-2000, null)]
+    expect(splitOutcome(input(t, members), undefined)).toEqual({
+      kind: 'waits_category',
+      refs: members.map((m) => m.ref),
+    })
+  })
+
+  it('MLOVER-06.3 a held split whose members all turn "No category" is rewritten as one part with none (R5); one he edited is no split (R6)', () => {
+    const written: WrittenFields = {
+      leg: REVOLUT,
+      categories: [part(OWN_MOVES, eur(3000)), part(SAVINGS, eur(2000))],
+    }
+    const held = row(5000, written.categories!, { account_id__to: CASH })
+    const members = () => [member(-3000, null), member(-2000, null)]
+    expect(cents(partsOf(splitOutcome(input(held, members(), { written }), undefined), held))).toEqual([
       [null, 5000, 5000],
     ])
-    expect(splitOutcome(input(transfer(OWN_MOVES), members()), undefined)).toEqual({
-      kind: 'waits_his_split',
+    const edited = row(5000, [part(OWN_MOVES, eur(2500)), part(SAVINGS, eur(2500))], {
+      account_id__to: CASH,
+    })
+    expect(splitOutcome(input(edited, members(), { written }), undefined)).toEqual({
+      kind: 'single',
+      category_id: null,
     })
   })
 
