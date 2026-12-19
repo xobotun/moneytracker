@@ -1427,6 +1427,396 @@ describe('Task 17: the routes from earlier reviews', () => {
   })
 })
 
+describe('Task 17 review round 1', () => {
+  /** Plans `line` alone, then with `row` among the rows the bank writes in the same Import. */
+  function withBank(line: ReviewLine, s: ReviewSnapshot, row: UUID) {
+    const alone = planMoneyLoverCommit(reviewOf([line]), line.refs, 'import', s, STAMP, 'review')
+    const beside = planMoneyLoverCommit(
+      reviewOf([line]),
+      line.refs,
+      'import',
+      s,
+      STAMP,
+      'review',
+      new Set([row as string, 'another-row-of-the-bank']),
+    )
+    return { alone, beside }
+  }
+
+  it("MLOVER-06.6 MoneyLover's category on a row the bank writes in the same Import is held back, its line left staged", () => {
+    const e = exportOf([{ line: lunch, account: REVOLUT }])
+    const parts: CategoryPart[] = [
+      { category_id: FOOD, amount__from: eur(1250), amount__to: eur(1250) },
+    ]
+    const outcome: MoneyLoverOutcome = {
+      kind: 'augment',
+      transaction_id: row.id,
+      leg: REVOLUT,
+      refs: [e.ref(0)],
+      patch: { description__user: 'Lunch', categories: parts },
+      written: { [e.ref(0)]: { leg: REVOLUT, description__user: 'Lunch', categories: parts } },
+    }
+    const line = reviewLine([e.ref(0)], e.keyed, { outcome, by: 'pavel' })
+    const { alone, beside } = withBank(line, e.s, row.id)
+    expect(alone.units).toHaveLength(1)
+    expect(beside).toEqual({ units: [], left: {}, leaving: [] })
+  })
+
+  it('MLOVER-05.4 a cover one of whose rows the bank writes is held back whole', () => {
+    const taxi = mlLine({ position: 1, text: 'Taxi', amount: eur(-3000) })
+    const e = exportOf([{ line: taxi, account: REVOLUT }])
+    const first = expense(-1800, '2026-11-10 08:00:00')
+    const second = expense(-1200, '2026-11-10 08:30:00')
+    const outcome: MoneyLoverOutcome = {
+      kind: 'cover',
+      ref: e.ref(0),
+      rows: [
+        { transaction_id: first.id, leg: REVOLUT, patch: { description__user: 'Taxi' } },
+        { transaction_id: second.id, leg: REVOLUT, patch: {} },
+      ],
+      written: {
+        leg: REVOLUT,
+        description__user: 'Taxi',
+        covers: [{ transaction_id: second.id, leg: REVOLUT, written: {} }],
+      },
+    }
+    const { alone, beside } = withBank(reviewLine([e.ref(0)], e.keyed, { outcome }), e.s, second.id)
+    expect(alone.units).toHaveLength(1)
+    expect(beside.units).toEqual([])
+  })
+
+  it("MLOVER-03.5 MLOVER-03.6 an R8 update of the amount and the time on a row the bank writes in the same Import is held back: the bank's amount wins", () => {
+    const old = mlLine({ position: 1, text: 'Lunch', amount: eur(-1240), date: '2026-11-04' })
+    const made = expense(-1240, '2026-11-04 12:00:00', { account_id__from: CASH })
+    const oldRec = recordedAs(old, CASH, {
+      state: 'imported',
+      transaction_id: made.id,
+      written: { leg: CASH, amount__from: eur(1240), amount__to: eur(1240) },
+    })
+    const edited = mlLine({ position: 1, text: 'Lunch', amount: eur(-1420), date: '2026-11-05' })
+    const e = exportOf([{ line: edited, account: CASH }], [oldRec])
+    const outcome: MoneyLoverOutcome = {
+      kind: 'update',
+      refs: [e.ref(0)],
+      transaction_id: made.id,
+      patch: {
+        amount__from: eur(1420),
+        amount__to: eur(1420),
+        transaction_at: wall('2026-11-05 12:00:00'),
+        transaction_at_source: 'date',
+      },
+      written: { [e.ref(0)]: { leg: CASH, amount__from: eur(1420), amount__to: eur(1420) } },
+      group: [],
+      replaces: [{ line_id: oldRec.id, by: e.ref(0) }],
+    }
+    const line = reviewLine([e.ref(0)], e.keyed, { outcome, proposed: 'wait', by: 'pavel' })
+    const { alone, beside } = withBank(line, e.s, made.id)
+    expect(alone.units).toHaveLength(1)
+    expect(beside.units).toEqual([])
+  })
+
+  it('MLOVER-07.4 a lone leg given its other side, on a row the bank writes in the same Import, is held back', () => {
+    const received = mlLine({
+      position: 1,
+      text: 'Received from Card',
+      amount: eur(10000),
+      ml: extras({ transfer: 'receive' }),
+    })
+    const e = exportOf([{ line: received, account: CASH }])
+    const atm = expense(-10000, '2026-11-10 09:00:00', { categories: [] })
+    const { patch, written } = otherSideWrite(atm, received, CASH)
+    const outcome: MoneyLoverOutcome = {
+      kind: 'other_side',
+      ref: e.ref(0),
+      transaction_id: atm.id,
+      patch,
+      written,
+    }
+    const { alone, beside } = withBank(reviewLine([e.ref(0)], e.keyed, { outcome }), e.s, atm.id)
+    expect(alone.units).toHaveLength(1)
+    expect(beside.units).toEqual([])
+  })
+
+  it('MLOVER-03.4 MLOVER-03.6 the row of a missing line answered Delete, which the bank adds to in the same Import, is not deleted: the line stays to be asked', () => {
+    const market = mlLine({ position: 4, text: 'Market', amount: eur(-800), date: '2026-11-08' })
+    const made = expense(-800, '2026-11-08 12:00:00', { account_id__from: CASH })
+    const gone = recordedAs(market, CASH, { state: 'imported', transaction_id: made.id })
+    const s = mlSnapshot({ moneylover: slice({ recorded: [gone] }) })
+    const ref = `${ML_FILE}:missing-${gone.id}`
+    const line = reviewLine(
+      [ref],
+      new Map(),
+      {
+        outcome: { kind: 'missing', line_ids: [gone.id], delete: true },
+        missing_line: gone.id,
+        proposed: 'wait',
+        by: 'pavel',
+      },
+      { group: 'waits', reason: 'ml_missing', recorded: gone },
+    )
+    const { alone, beside } = withBank(line, s, made.id)
+    expect(alone.units.map((u) => u.writes)).toEqual([[{ op: 'delete', id: made.id }]])
+    expect(beside).toEqual({ units: [], left: {}, leaving: [] })
+  })
+
+  it('MLOVER-03.4 a stray row the bank writes in the same Import is not deleted', () => {
+    const stray = expense(-1420, '2026-11-04 12:00:00', { account_id__from: CASH })
+    const ref = `${ML_FILE}:stray-${stray.id}`
+    const line = reviewLine(
+      [ref],
+      new Map(),
+      { outcome: { kind: 'stray', transaction_id: stray.id }, by: 'pavel' },
+      { group: 'waits' },
+    )
+    const { alone, beside } = withBank(line, mlSnapshot({ moneylover: slice() }), stray.id)
+    expect(alone.units).toHaveLength(1)
+    expect(beside.units).toEqual([])
+  })
+
+  it('MLOVER-04.4 a MoneyLover unit held back for the bank claims nothing: another line may take the same leg in that Import', () => {
+    const other = mlLine({ position: 2, text: 'Lunch with Ann', amount: eur(-1250) })
+    const e = exportOf([
+      { line: lunch, account: REVOLUT },
+      { line: other, account: REVOLUT },
+    ])
+    const second = expense(-1250, '2026-11-10 14:00:00')
+    const onto = (n: number, tx: UUID): MoneyLoverOutcome => ({
+      kind: 'augment',
+      transaction_id: tx,
+      leg: REVOLUT,
+      refs: [e.ref(n)],
+      patch: {},
+      written: { [e.ref(n)]: { leg: REVOLUT } },
+    })
+    // A cover over both rows, held back for the bank's write of `second`; then Pavel's pick of row.
+    const cover: MoneyLoverOutcome = {
+      kind: 'cover',
+      ref: e.ref(0),
+      rows: [
+        { transaction_id: row.id, leg: REVOLUT, patch: {} },
+        { transaction_id: second.id, leg: REVOLUT, patch: {} },
+      ],
+      written: {
+        leg: REVOLUT,
+        covers: [{ transaction_id: second.id, leg: REVOLUT, written: {} }],
+      },
+    }
+    const plan = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine([e.ref(0)], e.keyed, { outcome: cover, by: 'pavel' }),
+        reviewLine([e.ref(1)], e.keyed, { outcome: onto(1, row.id), by: 'pavel' }),
+      ]),
+      [e.ref(0), e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+      new Set([second.id as string]),
+    )
+    expect(plan.units.map((u) => u.refs)).toEqual([[e.ref(1)]])
+  })
+
+  it('MLOVER-03.4 a transfer Add made from two lines, both missing: Keep it records the answer on each, so neither is asked again', () => {
+    const send = mlLine({ position: 1, text: 'Send to Piggy bank', amount: eur(-5000) })
+    const receive = mlLine({ position: 2, text: 'Received from Wallet', amount: eur(5000) })
+    const made = expense(-5000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      account_id__to: REVOLUT,
+    })
+    const out = recordedAs(send, CASH, { state: 'imported', transaction_id: made.id })
+    const into = recordedAs(receive, REVOLUT, { state: 'imported', transaction_id: made.id })
+    const s = mlSnapshot({ moneylover: slice({ recorded: [out, into] }) })
+    const ref = `${ML_FILE}:missing-${out.id}`
+    const plan = (remove: boolean) =>
+      planMoneyLoverCommit(
+        reviewOf([
+          reviewLine(
+            [ref],
+            new Map(),
+            {
+              outcome: { kind: 'missing', line_ids: [out.id, into.id], delete: remove },
+              missing_line: out.id,
+              proposed: 'wait',
+              by: 'pavel',
+            },
+            { group: 'waits', reason: 'ml_missing', recorded: out },
+          ),
+        ]),
+        [ref],
+        'import',
+        s,
+        STAMP,
+        'review',
+      )
+
+    const kept = plan(false)
+    expect(kept.units).toHaveLength(1)
+    const [k] = kept.units
+    expect(k!.writes).toEqual([])
+    expect(k!.records.map((r) => r.id)).toEqual([out.id, into.id])
+    for (const line of [out, into]) {
+      const again = recordOf(k!, line.id)
+      expect(again).toMatchObject({ state: 'imported', transaction_id: made.id, raw: line.raw })
+      expect(again.decision[0]!.chosen).toEqual({
+        outcome: 'record',
+        transaction_id: made.id,
+        by: 'pavel',
+      })
+      expect(missingOutcome(logged(line, again), made, [], [], false)).toEqual({ kind: 'kept' })
+    }
+    expect(kept.left).toEqual({ [ref]: [] })
+
+    // Delete: one delete of the row, each line's record chosen delete, so both come back together.
+    const deleted = plan(true)
+    const [d] = deleted.units
+    expect(d!.writes).toEqual([{ op: 'delete', id: made.id }])
+    for (const [line, parsed] of [
+      [out, send],
+      [into, receive],
+    ] as const) {
+      const again = recordOf(d!, line.id)
+      expect(again.decision[0]!.chosen.outcome).toBe('delete')
+      expect(seenOutcome(parsed, logged(line, again), null, (id) => id, null, false)).toEqual({
+        kind: 'readded',
+      })
+    }
+  })
+
+  it('MLOVER-03.5 a split whose members were both edited in MoneyLover: each old line replaced by the new line that takes its place, in one unit', () => {
+    const breadWas = mlLine({ ...bread, raw: undefined, date: '2026-11-09' })
+    const soapWas = mlLine({ ...soap, raw: undefined, date: '2026-11-09' })
+    const split = expense(-4530, '2026-11-10 18:00:00')
+    const aRec = recordedAs(breadWas, REVOLUT, { state: 'joined', transaction_id: split.id })
+    const bRec = recordedAs(soapWas, REVOLUT, { state: 'joined', transaction_id: split.id })
+    const e = exportOf(
+      [
+        { line: bread, account: REVOLUT },
+        { line: soap, account: REVOLUT },
+      ],
+      [aRec, bRec],
+    )
+    expect([e.key(0).id, e.key(1).id]).not.toContain(aRec.id)
+    const w: WrittenFields = { leg: REVOLUT }
+    const outcome: MoneyLoverOutcome = {
+      kind: 'augment',
+      transaction_id: split.id,
+      leg: REVOLUT,
+      refs: [e.ref(0), e.ref(1)],
+      patch: {},
+      written: { [e.ref(0)]: w, [e.ref(1)]: w },
+      replaces: [
+        { line_id: bRec.id, by: e.ref(1) },
+        { line_id: aRec.id, by: e.ref(0) },
+      ],
+    }
+    const plan = planMoneyLoverCommit(
+      reviewOf([reviewLine([e.ref(0), e.ref(1)], e.keyed, { outcome })]),
+      [e.ref(0), e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    expect(plan.units).toHaveLength(1)
+    const [u] = plan.units
+    expect(recordOf(u!, aRec.id)).toMatchObject({ state: 'replaced', replaced_by: e.key(0).id })
+    expect(recordOf(u!, bRec.id)).toMatchObject({ state: 'replaced', replaced_by: e.key(1).id })
+    expect(recordOf(u!, aRec.id).decision).toEqual([])
+    expect(plan.left).toEqual({
+      [e.ref(0)]: [e.key(0).id, aRec.id],
+      [e.ref(1)]: [e.key(1).id, bRec.id],
+    })
+  })
+
+  it('MLOVER-03.5 the line taking the place of a line its Add made stays imported, its fellow line taking the place of an augmenting one is joined', () => {
+    const cash = mlLine({ position: 1, text: 'Lunch', amount: eur(-1240), date: '2026-11-04' })
+    const card = mlLine({ position: 2, text: 'Snack', amount: eur(-300), date: '2026-11-04' })
+    const made = expense(-1540, '2026-11-04 12:00:00', { account_id__from: CASH })
+    const madeRec = recordedAs(cash, CASH, { state: 'imported', transaction_id: made.id })
+    const joinedRec = recordedAs(card, CASH, { state: 'joined', transaction_id: made.id })
+    const cashNow = mlLine({ ...cash, raw: undefined, amount: eur(-1250) })
+    const cardNow = mlLine({ ...card, raw: undefined, amount: eur(-290) })
+    const e = exportOf(
+      [
+        { line: cashNow, account: CASH },
+        { line: cardNow, account: CASH },
+      ],
+      [madeRec, joinedRec],
+    )
+    const outcome: MoneyLoverOutcome = {
+      kind: 'update',
+      refs: [e.ref(0), e.ref(1)],
+      transaction_id: made.id,
+      patch: {},
+      written: { [e.ref(0)]: { leg: CASH }, [e.ref(1)]: { leg: CASH } },
+      group: [],
+      replaces: [
+        { line_id: madeRec.id, by: e.ref(0) },
+        { line_id: joinedRec.id, by: e.ref(1) },
+      ],
+    }
+    const plan = planMoneyLoverCommit(
+      reviewOf([reviewLine([e.ref(0), e.ref(1)], e.keyed, { outcome })]),
+      [e.ref(0), e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    const [u] = plan.units
+    expect(recordOf(u!, e.key(0).id).state).toBe('imported')
+    expect(recordOf(u!, e.key(1).id).state).toBe('joined')
+  })
+
+  it('MLOVER-03.5 an old line named twice, by one outcome or by two units, or replaced by no line of its outcome, is refused', () => {
+    const old = mlLine({ position: 1, text: 'Lunch', amount: eur(-1240) })
+    const oldRec = recordedAs(old, REVOLUT, { state: 'joined', transaction_id: row.id })
+    const other = mlLine({ position: 2, text: 'Lunch with Ann', amount: eur(-1250) })
+    const e = exportOf(
+      [
+        { line: lunch, account: REVOLUT },
+        { line: other, account: REVOLUT },
+      ],
+      [oldRec],
+    )
+    const second = expense(-1250, '2026-11-10 14:00:00')
+    const onto = (
+      n: number,
+      tx: UUID,
+      replaces: { line_id: UUID; by: string }[],
+    ): MoneyLoverOutcome => ({
+      kind: 'augment',
+      transaction_id: tx,
+      leg: REVOLUT,
+      refs: [e.ref(n)],
+      patch: {},
+      written: { [e.ref(n)]: { leg: REVOLUT } },
+      replaces,
+    })
+    const plan = (lines: ReviewLine[]) =>
+      planMoneyLoverCommit(reviewOf(lines), [e.ref(0), e.ref(1)], 'import', e.s, STAMP, 'review')
+    const named = { line_id: oldRec.id, by: e.ref(0) }
+    expect(() =>
+      plan([reviewLine([e.ref(0)], e.keyed, { outcome: onto(0, row.id, [named, named]) })]),
+    ).toThrow(`Line ${oldRec.id} is replaced twice`)
+    expect(() =>
+      plan([
+        reviewLine([e.ref(0)], e.keyed, {
+          outcome: onto(0, row.id, [{ line_id: oldRec.id, by: e.ref(1) }]),
+        }),
+      ]),
+    ).toThrow(`Line ${oldRec.id} is replaced by ${e.ref(1)}, which is no line of its outcome`)
+    expect(() =>
+      plan([
+        reviewLine([e.ref(0)], e.keyed, { outcome: onto(0, row.id, [named]) }),
+        reviewLine([e.ref(1)], e.keyed, {
+          outcome: onto(1, second.id, [{ line_id: oldRec.id, by: e.ref(1) }]),
+        }),
+      ]),
+    ).toThrow(`Line ${oldRec.id} would be written by two units of one Import`)
+  })
+})
+
 // ---------- end to end: Task 15's writes, writeCommit and undoImport over the two databases ----------
 
 const SEEDED = '2026-11-15T09:00:00.000Z'
@@ -2367,5 +2757,177 @@ describe('Task 17 end to end, journeys, each undone', () => {
       )[0]!.n,
     ).toBe(0)
     expect(await stagedRefs()).toEqual([...bankRefs, line.ref].sort())
+  })
+
+  it("MLOVER-06.6 MLOVER-03.6 a bank line and a MoneyLover line on one row in one Import: the bank's is written, MoneyLover's stays staged to meet the row as the bank left it", async () => {
+    const mine = expense(-1250, '2026-11-03 13:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000081'),
+    })
+    await seedRow(mine)
+    // The bank half: its line four days later, picked onto the row with "Use the bank's amount".
+    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -1280, 'Corner Shop')])
+    const bankRef = (await w.staging.lines())[0]!.ref
+    await w.stagingDb.transaction((tx) =>
+      w.staging.setChoicesIn(tx, [
+        {
+          ref: bankRef,
+          choice: {
+            decision: { kind: 'add', transaction_id: mine.id, use_bank_amount: true },
+            ticked: true,
+          },
+        },
+      ]),
+    )
+    const bank = await planned(w)
+    expect(bank.units.map((u) => u.writes.map((x) => [x.op, x.id]))).toEqual([
+      [['update', mine.id]],
+    ])
+    const bankRows = new Set(bank.units.flatMap((u) => u.writes.map((x) => x.id as string)))
+    // The MoneyLover half: Lunch on the row's day, "Use MoneyLover's category" taken.
+    const lunch3 = mlLine({ position: 1, text: 'Lunch', amount: eur(-1250), date: '2026-11-03' })
+    await stage(w, mlFile(), [lunch3])
+    const { keyed, byText, lines, recorded } = await keyedNow(() => REVOLUT)
+    const line = byText('Lunch')
+    const write = augmentWrite(mine, REVOLUT, [wl(line, FOOD)], { category: true }, CTX)
+    if ('waits' in write) throw new Error(`waits ${write.waits}`)
+    const review = reviewOf([
+      reviewLine([line.ref], keyed, {
+        outcome: {
+          kind: 'augment',
+          transaction_id: mine.id,
+          leg: REVOLUT,
+          refs: [line.ref],
+          ...write,
+        },
+        by: 'pavel',
+      }),
+    ])
+    const s = mlSnapshot({ moneylover: slice({ lines, recorded }) })
+    const plan = planWithBank(review, [line.ref], 'import', s, STAMP, 'review', bankRows)
+    expect(plan.units).toEqual([])
+
+    const out = await writeCommit(
+      w.deps,
+      [...bank.units, ...plan.units],
+      {
+        rules: [],
+        leaving: [...bank.extras.leaving, ...plan.leaving],
+        left: { ...bank.extras.left, ...plan.left },
+      },
+      STAMP,
+      'review',
+    )
+    expect(out.error).toBeNull()
+    const row2 = (await w.transactions.findById(mine.id))!
+    expect(row2.amount__from).toEqual(eur(1280))
+    expect(row2.categories.map((c) => c.category_id)).toEqual([GROCERIES])
+    expect(row2.description__user).toBeNull()
+    expect(await stagedRefs()).toEqual([line.ref])
+    expect(await mlRecordedNow()).toEqual([])
+  })
+
+  it('MLOVER-03.5 MLOVER-10.1 a split whose members were both edited in MoneyLover replaces both old lines in one Import, and Undo puts both back', async () => {
+    const split = expense(-4530, '2026-11-10 18:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000082'),
+    })
+    await seedRow(split)
+    const breadWas = mlLine({ ...bread, raw: undefined, date: '2026-11-09' })
+    const soapWas = mlLine({ ...soap, raw: undefined, date: '2026-11-09' })
+    const aRec = recordedAs(breadWas, REVOLUT, {
+      state: 'joined',
+      transaction_id: split.id,
+      written: { leg: REVOLUT },
+    })
+    const bRec = recordedAs(soapWas, REVOLUT, {
+      state: 'joined',
+      transaction_id: split.id,
+      written: { leg: REVOLUT },
+    })
+    await seedLines([aRec, bRec])
+    await stage(w, mlFile(), [bread, soap])
+    const { keyed, byText } = await keyedNow(() => REVOLUT)
+    const [a, b] = [byText('Bread'), byText('Soap')]
+    const before = await Promise.all([aRec, bRec].map(async (l) => LINE(await lineRow(l.id))))
+    await importReview(
+      reviewOf([
+        reviewLine([a!.ref, b!.ref], keyed, {
+          outcome: {
+            kind: 'augment',
+            transaction_id: split.id,
+            leg: REVOLUT,
+            refs: [a!.ref, b!.ref],
+            patch: {},
+            written: { [a!.ref]: { leg: REVOLUT }, [b!.ref]: { leg: REVOLUT } },
+            replaces: [
+              { line_id: aRec.id, by: a!.ref },
+              { line_id: bRec.id, by: b!.ref },
+            ],
+          },
+          by: 'pavel',
+        }),
+      ]),
+      [a!.ref, b!.ref],
+    )
+    const [aId, bId] = [keyed.get(a!.ref)!.id, keyed.get(b!.ref)!.id]
+    expect(LINE(await lineRow(aRec.id))).toMatchObject({ state: 'replaced', replaced_by: aId })
+    expect(LINE(await lineRow(bRec.id))).toMatchObject({ state: 'replaced', replaced_by: bId })
+    expect(LINE(await lineRow(aId))).toMatchObject({ state: 'joined', transaction_id: split.id })
+
+    await undo()
+    expect(await Promise.all([aRec, bRec].map(async (l) => LINE(await lineRow(l.id))))).toEqual(
+      before,
+    )
+    expect((await lineRow(aId))!['deleted_at_utc']).toBe(UNDONE)
+    expect((await lineRow(bId))!['deleted_at_utc']).toBe(UNDONE)
+    expect(await stagedRefs()).toEqual([a!.ref, b!.ref].sort())
+  })
+
+  it('MLOVER-03.4 MLOVER-10.1 a transfer Add made from two lines, both missing, deleted: one delete, a record on each line, and Undo brings the row and both lines back', async () => {
+    const made = expense(-5000, '2026-11-10 12:00:00', {
+      id: asUuid('0194c100-0000-7000-8000-000000000083'),
+      account_id__from: CASH,
+      account_id__to: REVOLUT,
+      categories: [{ category_id: null, amount__from: eur(5000), amount__to: eur(5000) }],
+    })
+    await seedRow(made)
+    const send = mlLine({ position: 1, text: 'Send to Piggy bank', amount: eur(-5000) })
+    const receive = mlLine({ position: 2, text: 'Received from Wallet', amount: eur(5000) })
+    const out = recordedAs(send, CASH, { state: 'imported', transaction_id: made.id })
+    const into = recordedAs(receive, REVOLUT, { state: 'imported', transaction_id: made.id })
+    await seedLines([out, into])
+    // The newer export holds another row only: the missing review line sits under it.
+    await stage(w, mlFile(), [lunch])
+    const ref = `${ML_FILE}:missing-${out.id}`
+    const beforeRow = ROW(await txRow(made.id))
+    const before = await Promise.all([out, into].map(async (l) => LINE(await lineRow(l.id))))
+    await importReview(
+      reviewOf([
+        reviewLine(
+          [ref],
+          new Map(),
+          {
+            outcome: { kind: 'missing', line_ids: [out.id, into.id], delete: true },
+            missing_line: out.id,
+            proposed: 'wait',
+            by: 'pavel',
+          },
+          { group: 'waits', reason: 'ml_missing', recorded: out },
+        ),
+      ]),
+      [ref],
+    )
+    expect((await txRow(made.id))!['deleted_at_utc']).toBe(STAMP)
+    for (const l of [out, into]) {
+      const log = JSON.parse(String((await lineRow(l.id))!['decision'])) as {
+        records: { chosen: { outcome: string } }[]
+      }
+      expect(log.records.map((r) => r.chosen.outcome)).toEqual(['delete'])
+    }
+
+    await undo()
+    expect(ROW(await txRow(made.id))).toEqual(beforeRow)
+    expect(await Promise.all([out, into].map(async (l) => LINE(await lineRow(l.id))))).toEqual(
+      before,
+    )
   })
 })
