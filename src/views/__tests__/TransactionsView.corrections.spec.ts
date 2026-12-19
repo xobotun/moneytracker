@@ -374,7 +374,9 @@ describe('TransactionsView: balance corrections', () => {
       await tagsRepo.archive(kept)
       await mountView(`?account=${cash}`)
       const openRow = async (id: string) => {
-        document.querySelector<HTMLButtonElement>(`li[data-id="${id}"] [data-row-button]`)!.click()
+        document
+          .querySelector<HTMLButtonElement>(`li[data-id="${id}"] [data-row-button]`)!
+          .click()
         await settle()
       }
 
@@ -477,7 +479,7 @@ describe('TransactionsView: balance corrections', () => {
         )
       )[0]!.n
 
-    it('ACCT-07.17 TXN-03.20 Add offers Correction as the fourth kind; Save writes a correction, never a transaction; an edit offers three kinds', async () => {
+    it('ACCT-07.23 TXN-03.20 Add offers Correction as the fourth kind; Save writes a correction, never a transaction; an edit offers three kinds', async () => {
       await add(yesterday, '09:00', 15000, true)
       await mountView()
       await addNew()
@@ -489,9 +491,7 @@ describe('TransactionsView: balance corrections', () => {
       // Cash, the only account, filled in as a new transaction's would be: faint, its source named.
       expect(accountField().textContent).toContain('Cash')
       expect(accountField().textContent).toContain('your only account')
-      expect(document.querySelector('[data-before]')?.textContent).toContain(
-        formatMoney(eur(15000)),
-      )
+      expect(document.querySelector('[data-before]')?.textContent).toContain(formatMoney(eur(15000)))
       await typeInto('correction-amount', '80')
       input('correction-amount').dispatchEvent(new Event('blur'))
       await settle()
@@ -604,9 +604,7 @@ describe('TransactionsView: balance corrections', () => {
       await settle()
       expect(accountField().textContent).toContain('Cash (archived)')
       expect(accountField().textContent).toContain('from the statement')
-      expect(document.querySelector('[data-before]')?.textContent).toContain(
-        formatMoney(eur(15000)),
-      )
+      expect(document.querySelector('[data-before]')?.textContent).toContain(formatMoney(eur(15000)))
 
       // All accounts, two to pick from and none used yet on this device: no account is filled in.
       wrapper?.unmount()

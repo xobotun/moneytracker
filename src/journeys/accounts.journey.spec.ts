@@ -130,7 +130,7 @@ describe('the accounts journeys', { timeout: 20_000 }, () => {
     j.see(shown(12379))
   })
 
-  it('ACCT-07.17 TXN-03.21 Add, then Correction: Save writes a correction with the note typed before the switch, and no transaction', async () => {
+  it('ACCT-07.23 TXN-03.21 Add, then Correction: Save writes a correction with the note typed before the switch, and no transaction', async () => {
     j = await startJourney()
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     await j.goTo('/transactions')

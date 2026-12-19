@@ -242,7 +242,7 @@ Where: the Transactions page, one account picked (phone and PC)
 - **TXLIST-08.11** (screen) [retired 2026-12-16: replaced by TXLIST-08.12; MTKR-313 moved a new correction into the new-transaction dialog] "Correct balance" beside "balance now" (PC) and "Correct" beside the account chip's balance (phone) open the correction dialog.
   Example: Wallet picked on the PC: the statement header has "Correct balance" next to "balance now".
   Source: balance-corrections-design §5; ACCT-07.3 holds the dialog.
-- **TXLIST-08.12** (screen) "Correct balance" beside "balance now" (PC) and "Correct" beside the account chip's balance (phone) open the new-transaction dialog with Correction chosen and the statement's account set (ACCT-07.16, ACCT-07.18).
+- **TXLIST-08.12** (screen) "Correct balance" beside "balance now" (PC) and "Correct" beside the account chip's balance (phone) open the new-transaction dialog with Correction chosen and the statement's account set (ACCT-07.16, ACCT-07.22).
   Example: Wallet picked on the PC: "Correct balance" next to "balance now" opens the dialog on Correction, with Wallet as the account and the address `?new=correction`.
   Source: balance-corrections-design §5; MTKR-313 (the coordinator's call, 2026-12-16: the statement's buttons open the new dialog on Correction); ACCT-07.16 holds the dialog.
 
