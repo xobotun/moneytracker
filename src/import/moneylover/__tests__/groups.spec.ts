@@ -81,6 +81,9 @@ describe('findGroups: splits (M7–M9)', () => {
     const lines = [lineOf('a', -1800, 0), lineOf('b', 1200, 1)]
     expect(findGroups(lines, [legOf(1, -600)])).toEqual({ groups: [], contested: [] })
     expect(findGroups(lines, [legOf(1, 600)])).toEqual({ groups: [], contested: [] })
+    // Nor do their sizes add up across signs.
+    expect(findGroups(lines, [legOf(1, -3000)])).toEqual({ groups: [], contested: [] })
+    expect(findGroups(lines, [legOf(1, 3000)])).toEqual({ groups: [], contested: [] })
   })
 
   it('MLOVER-05.1 two lines on different accounts are no split', () => {
@@ -202,5 +205,397 @@ describe('splitHint (M6a)', () => {
     const free = [lineOf('f', -1200, 1), lineOf('g', -2700, 2)]
     const legs = [legOf(1, -3000)]
     expect(splitHint({ ref: 'm', transaction_id: tid(9) }, matched, free, legs)).toBeNull()
+  })
+
+  it('MLOVER-04.7 a total written with a comma or without decimals is named; one with three decimals is not', () => {
+    const free = [lineOf('f', -1200, 1)]
+    const legs = [legOf(1, -3000)]
+    const hint = (note: string) =>
+      splitHint({ ref: 'm', transaction_id: tid(9) }, lineOf('m', -1800, 0, { note }), free, legs)
+    expect(hint('Shop 30,00')).toEqual(split(['m', 'f'], 1))
+    expect(hint('30 € at the shop')).toEqual(split(['m', 'f'], 1))
+    expect(hint('Shop 30.000')).toBeNull()
+    expect(hint('Shop 3000')).toBeNull()
+    expect(hint('Shop 1,030.00')).toBeNull()
+  })
+
+  it('MLOVER-04.7 the hint keeps to a day: a row 2 days from the line, or a free line 2 days from the row, gives none', () => {
+    const matched = lineOf('m', -1800, 0, { note: 'Shop 30.00' })
+    const match = { ref: 'm', transaction_id: tid(9) }
+    // The free line a day from each: only the row's distance from the matched line rules it out.
+    const later = [legOf(1, -3000, { day: addDays(DAY, 2) })]
+    const between = [lineOf('f', -1200, 1, { day: addDays(DAY, 1) })]
+    expect(splitHint(match, matched, between, later)).toBeNull()
+    const next = [legOf(1, -3000, { day: addDays(DAY, 1) })]
+    const early = [lineOf('f', -1200, 1, { day: addDays(DAY, -1) })]
+    expect(splitHint(match, matched, early, next)).toBeNull()
+    expect(splitHint(match, matched, [lineOf('f', -1200, 1)], next)).toEqual(split(['m', 'f'], 1))
+  })
+
+  it('MLOVER-04.7 the hint completes exactly: a free line one minor unit off gives none', () => {
+    const matched = lineOf('m', -1800, 0, { note: 'Shop 30.00' })
+    const hint = splitHint(
+      { ref: 'm', transaction_id: tid(9) },
+      matched,
+      [lineOf('f', -1201, 1)],
+      [legOf(1, -3000)],
+    )
+    expect(hint).toBeNull()
+  })
+
+  it('MLOVER-04.7 of several splits the note completes, the row of the line’s day and the fewest lines come first', () => {
+    const matched = lineOf('m', -1800, 0, { note: 'Shop 30.00' })
+    const free = [lineOf('g', -700, 1), lineOf('h', -500, 2), lineOf('f', -1200, 3)]
+    const legs = [legOf(1, -3000, { day: addDays(DAY, 1) }), legOf(2, -3000)]
+    expect(splitHint({ ref: 'm', transaction_id: tid(9) }, matched, free, legs)).toEqual(
+      split(['m', 'f'], 2),
+    )
+  })
+})
+
+describe('findGroups: what a group may hold', () => {
+  it('MLOVER-05.1 an exact split hides a split one minor unit off on the same row', () => {
+    const lines = [lineOf('a', -1800, 0), lineOf('b', -1200, 1), lineOf('c', -1201, 2)]
+    expect(findGroups(lines, [legOf(1, -3000)])).toEqual({
+      groups: [split(['a', 'b'], 1)],
+      contested: [],
+    })
+  })
+
+  it('MLOVER-05.1 MLOVER-05.4 a line or a row of 0.00 joins no group, of either sign', () => {
+    for (const sign of [-1, 1]) {
+      const lines = [lineOf('a', sign * 1800, 0), lineOf('b', sign * 1200, 1), lineOf('z', 0, 2)]
+      expect(findGroups(lines, [legOf(1, sign * 3000), legOf(2, 0)])).toEqual({
+        groups: [split(['a', 'b'], 1)],
+        contested: [],
+      })
+      const legs = [legOf(1, sign * 1800), legOf(2, sign * 1200), legOf(3, 0)]
+      expect(findGroups([lineOf('a', sign * 3000, 0), lineOf('z', 0, 1)], legs)).toEqual({
+        groups: [covers('a', [1, 2], false)],
+        contested: [],
+      })
+    }
+  })
+
+  it('MLOVER-05.1 lines in another currency of the account are no split', () => {
+    const lines = [
+      lineOf('a', -1800, 0),
+      lineOf('b', -1200, 1, { amount: moneyAmount(-1200, 2, 'USD') }),
+    ]
+    expect(findGroups(lines, [legOf(1, -3000)])).toEqual({ groups: [], contested: [] })
+  })
+
+  it('MLOVER-05.1 the two legs of one transfer each take their own split, uncontested', () => {
+    const lines = [
+      lineOf('a', -1800, 0),
+      lineOf('b', -1200, 1),
+      lineOf('c', 1800, 2, { account: OTHER }),
+      lineOf('d', 1200, 3, { account: OTHER }),
+    ]
+    const legs = [legOf(5, -3000), legOf(5, 3000, { account: OTHER })]
+    expect(findGroups(lines, legs)).toEqual({
+      groups: [split(['a', 'b'], 5), split(['c', 'd'], 5, false, OTHER)],
+      contested: [],
+    })
+  })
+
+  it('MLOVER-05.1 MLOVER-05.4 a split and a covers that share a line are contested', () => {
+    const lines = [lineOf('a', -3000, 0), lineOf('b', -2000, 1)]
+    const legs = [legOf(1, -5000), legOf(2, -1800), legOf(3, -1200)]
+    expect(findGroups(lines, legs)).toEqual({
+      groups: [],
+      contested: [[split(['a', 'b'], 1), covers('a', [2, 3], false)]],
+    })
+  })
+
+  it('MLOVER-05.4 rows share a bank text whatever its letter case and outer spaces; two rows with none share nothing', () => {
+    const line = [lineOf('a', -3000, 0)]
+    const texted = [
+      legOf(1, -1800, { bank_text: 'City Taxi' }),
+      legOf(2, -1200, { bank_text: ' CITY TAXI ' }),
+    ]
+    expect(findGroups(line, texted).groups).toEqual([covers('a', [1, 2], true)])
+    const merchant = asShortId('mlGrpMerch01')
+    const shop = [
+      legOf(1, -1800, { merchant_id: merchant }),
+      legOf(2, -1200, { merchant_id: merchant }),
+    ]
+    expect(findGroups(line, shop).groups).toEqual([covers('a', [1, 2], true)])
+    expect(findGroups(line, [legOf(1, -1800), legOf(2, -1200)]).groups).toEqual([
+      covers('a', [1, 2], false),
+    ])
+  })
+})
+
+// ---- Generated worlds --------------------------------------------------------------------------
+
+const dayNo = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000
+
+/** Every subset of `xs` with `min` to `max` members, by bit mask. */
+function subsets<T>(xs: readonly T[], min: number, max: number): T[][] {
+  const out: T[][] = []
+  for (let mask = 1; mask < 1 << xs.length; mask++) {
+    const set = xs.filter((_, i) => mask & (1 << i))
+    if (set.length >= min && set.length <= max) out.push(set)
+  }
+  return out
+}
+
+const sameBucket = (
+  a: { account: ShortId; amount: { value: number; currency: string } },
+  b: typeof a,
+) =>
+  a.account === b.account &&
+  a.amount.currency === b.amount.currency &&
+  a.amount.value !== 0 &&
+  b.amount.value !== 0 &&
+  Math.sign(a.amount.value) === Math.sign(b.amount.value)
+
+/** The groups found by trying every subset (cents only): the search's yardstick. */
+function bruteForce(lines: readonly GroupLine[], legs: readonly FreeLeg[]) {
+  const out = new Map<string, MlGroup>()
+  const byFile = (a: GroupLine, b: GroupLine) => a.file_order - b.file_order
+  for (const leg of legs) {
+    const near = lines.filter(
+      (l) => sameBucket(l, leg) && Math.abs(dayNo(l.day) - dayNo(leg.day)) <= 1,
+    )
+    const target = Math.abs(leg.amount.value)
+    const sums = subsets(near, 2, ML_TOLERANCES.splitMax).map((set) => ({
+      set,
+      off: Math.abs(set.reduce((s, l) => s + Math.abs(l.amount.value), 0) - target),
+    }))
+    const exact = sums.filter((s) => s.off === 0)
+    const kept = exact.length > 0 ? exact : sums.filter((s) => s.off <= ML_TOLERANCES.minorUnits)
+    for (const { set, off } of kept) {
+      const g: MlGroup = {
+        kind: 'split',
+        refs: set.sort(byFile).map((l) => l.ref),
+        transaction_id: leg.transaction_id,
+        leg: leg.account,
+        off: off !== 0,
+      }
+      out.set(keyOf(g), g)
+    }
+  }
+  for (const line of lines) {
+    const near = legs.filter(
+      (l) => sameBucket(l, line) && Math.abs(dayNo(l.day) - dayNo(line.day)) <= 1,
+    )
+    for (const set of subsets(near, 2, ML_TOLERANCES.coverMax)) {
+      if (set.reduce((s, l) => s + Math.abs(l.amount.value), 0) !== Math.abs(line.amount.value))
+        continue
+      const merchants = new Set(set.map((l) => l.merchant_id))
+      const texts = new Set(set.map((l) => l.bank_text?.trim().toLowerCase() || null))
+      const g: MlGroup = {
+        kind: 'covers',
+        ref: line.ref,
+        transaction_ids: set.map((l) => l.transaction_id).sort(),
+        preselected:
+          (merchants.size === 1 && !merchants.has(null)) || (texts.size === 1 && !texts.has(null)),
+      }
+      out.set(keyOf(g), g)
+    }
+  }
+  return out
+}
+
+function keyOf(g: MlGroup): string {
+  return g.kind === 'split'
+    ? `split|${g.refs.join(',')}|${g.transaction_id}|${g.leg}|${g.off}`
+    : `covers|${g.ref}|${g.transaction_ids.join(',')}`
+}
+
+/** What a group holds: its lines and its legs. */
+function holds(g: MlGroup, lines: readonly GroupLine[]): string[] {
+  if (g.kind === 'split')
+    return [...g.refs.map((r) => `line ${r}`), `leg ${g.transaction_id}|${g.leg}`]
+  const account = lines.find((l) => l.ref === g.ref)!.account
+  return [`line ${g.ref}`, ...g.transaction_ids.map((t) => `leg ${t}|${account}`)]
+}
+
+describe('findGroups over generated worlds', () => {
+  it('MLOVER-05.1 MLOVER-05.4 finds what trying every subset finds, and sets apart exactly the groups that share a line or a row', () => {
+    const cases = distinctCases()
+    const POOL = [500, 700, 1000, 1200, 1201, 1800, 1799, 2300, 3000, 3001]
+    const MERCHANTS = [null, asShortId('mlGrpMerch01'), asShortId('mlGrpMerch02')]
+    const TEXTS = [null, 'CITY TAXI', 'city taxi ', 'KIOSK']
+    let found = 0
+    let contestedSets = 0
+    let offSplits = 0
+    let preselected = 0
+    for (let seed = 1; seed <= 1000; seed++) {
+      const r = seededRandom(seed)
+      const amount = () => {
+        const cents = r.next() < 0.7 ? r.pick(POOL) : r.int(1, 40) * 100
+        return eur((r.next() < 0.85 ? -1 : 1) * cents)
+      }
+      const where = () => ({
+        account: r.next() < 0.8 ? ACC : OTHER,
+        day: addDays(DAY, r.int(0, 3)),
+      })
+      const lines = Array.from({ length: r.int(2, 9) }, (_, i) =>
+        lineOf(`s${seed}l${i}`, 0, i, { ...where(), amount: amount() }),
+      )
+      const legs = Array.from({ length: r.int(2, 9) }, (_, i) =>
+        legOf(i + 1, 0, {
+          ...where(),
+          amount: amount(),
+          merchant_id: r.pick(MERCHANTS),
+          bank_text: r.pick(TEXTS),
+        }),
+      )
+      cases.add(JSON.stringify([lines, legs]))
+
+      const result = findGroups(lines, legs)
+      const all = [...result.groups, ...result.contested.flat()]
+      const expected = bruteForce(lines, legs)
+      expect(new Set(all.map(keyOf)), `seed ${seed}`).toEqual(new Set(expected.keys()))
+      expect(all).toHaveLength(expected.size)
+
+      // Alone: shares nothing with any other group; its pre-selection as the rows say.
+      const held = all.map((g) => new Set(holds(g, lines)))
+      const shares = (a: MlGroup, b: MlGroup) =>
+        [...held[all.indexOf(a)]!].some((k) => held[all.indexOf(b)]!.has(k))
+      for (const g of result.groups) {
+        expect(
+          all.filter((o) => o !== g && shares(g, o)),
+          `seed ${seed}`,
+        ).toEqual([])
+        expect(g, `seed ${seed}`).toEqual(expected.get(keyOf(g)))
+      }
+      // Contested: two or more, linked within, apart from every other set, none pre-selected.
+      for (const set of result.contested) {
+        expect(set.length).toBeGreaterThan(1)
+        const reached = new Set([set[0]!])
+        for (let grew = true; grew; ) {
+          grew = false
+          for (const g of set) {
+            if (!reached.has(g) && [...reached].some((o) => shares(g, o))) {
+              reached.add(g)
+              grew = true
+            }
+          }
+        }
+        expect(reached.size, `seed ${seed}`).toBe(set.length)
+        for (const g of set) {
+          expect(
+            all.filter((o) => !set.includes(o) && shares(g, o)),
+            `seed ${seed}`,
+          ).toEqual([])
+        }
+        expect(set.filter((g) => g.kind === 'covers' && g.preselected)).toEqual([])
+      }
+
+      // The order of the input changes nothing.
+      expect(findGroups(r.shuffle(lines), r.shuffle(legs)), `seed ${seed}`).toEqual(result)
+
+      found += all.length
+      contestedSets += result.contested.length
+      offSplits += all.filter((g) => g.kind === 'split' && g.off).length
+      preselected += result.groups.filter((g) => g.kind === 'covers' && g.preselected).length
+    }
+    expect(cases.count).toBe(1000)
+    expect(found).toBeGreaterThan(250)
+    expect(contestedSets).toBeGreaterThan(40)
+    expect(offSplits).toBeGreaterThan(50)
+    expect(preselected).toBeGreaterThan(20)
+  })
+
+  it('MLOVER-05.1 MLOVER-05.4 searches 1,500 lines and 1,500 rows of one account and sign in well under 200 ms', () => {
+    // A real export's worst case: every line and row on one account, one sign and one year
+    // (a real export spreads fewer rows over seven accounts), with a busy week at three times
+    // that, a day of ten equal lines and one of ten equal rows, where every pair, quadruple and
+    // quintuple is a group. Past about 8 lines a day the coincidental sums alone make hundreds of
+    // contested groups, so a denser world tells nothing about a real export.
+    const r = seededRandom(366)
+    const START = '2026-01-01'
+    const DAYS = 365
+    const cases = distinctCases()
+    const lines: GroupLine[] = []
+    const legs: FreeLeg[] = []
+    const addLine = (cents: number, day: number) => {
+      const ref = `L${lines.length}`
+      lines.push(lineOf(ref, -cents, lines.length, { day: addDays(START, day) }))
+      cases.add(`${day}|${cents}`)
+      return ref
+    }
+    const addLeg = (cents: number, day: number) => {
+      legs.push(legOf(legs.length + 1, -cents, { day: addDays(START, day) }))
+      return tid(legs.length)
+    }
+    const clamp = (day: number) => Math.min(DAYS - 1, Math.max(0, day))
+    const planted: MlGroup[] = []
+    for (let k = 0; k < 60; k++) {
+      const day = r.int(0, DAYS - 1)
+      const parts = Array.from({ length: 2 + (k % 4) }, () => r.int(150, 6000))
+      const id = addLeg(
+        parts.reduce((a, b) => a + b, 0),
+        day,
+      )
+      const refs = parts.map((c) => addLine(c, clamp(day + r.int(-1, 1))))
+      planted.push({ kind: 'split', refs, transaction_id: id, leg: ACC, off: false })
+    }
+    for (let k = 0; k < 40; k++) {
+      const day = r.int(0, DAYS - 1)
+      const parts = Array.from({ length: 2 + (k % 3) }, () => r.int(150, 6000))
+      const ids = parts.map((c) => addLeg(c, clamp(day + r.int(-1, 1))))
+      const ref = addLine(
+        parts.reduce((a, b) => a + b, 0),
+        day,
+      )
+      planted.push({ kind: 'covers', ref, transaction_ids: ids, preselected: false })
+    }
+    const tenLines = Array.from({ length: 10 }, () => addLine(500, 50))
+    const clusterLegs = [addLeg(1000, 50), addLeg(2500, 50)]
+    const tenLegs = Array.from({ length: 10 }, () => addLeg(500, 80))
+    const clusterLine = addLine(2000, 80)
+    const randomCents = () => (r.next() < 0.85 ? r.int(100, 8000) : r.int(8000, 60000))
+    for (let day = 200; day < 207; day++) {
+      for (let i = 0; i < 10; i++) addLine(randomCents(), day)
+      for (let i = 0; i < 10; i++) addLeg(randomCents(), day)
+    }
+    while (lines.length < 1500) addLine(randomCents(), r.int(0, DAYS - 1))
+    while (legs.length < 1500) addLeg(randomCents(), r.int(0, DAYS - 1))
+    expect(cases.count).toBeGreaterThan(1400)
+
+    // The most lines (and rows) within a day of one day.
+    const densest = (days: string[]) => {
+      const per = Array.from({ length: DAYS + 2 }, () => 0)
+      for (const d of days) per[dayNo(d) - dayNo(START) + 1]!++
+      return Math.max(...per.map((_, i) => (per[i - 1] ?? 0) + per[i]! + (per[i + 1] ?? 0)))
+    }
+    expect(densest(lines.map((l) => l.day))).toBeGreaterThanOrEqual(40)
+    expect(densest(legs.map((l) => l.day))).toBeGreaterThanOrEqual(40)
+
+    const started = performance.now()
+    let result = findGroups(lines, legs)
+    const first = performance.now() - started
+    let best = first
+    for (let run = 0; run < 3; run++) {
+      const again = performance.now()
+      result = findGroups(lines, legs)
+      best = Math.min(best, performance.now() - again)
+    }
+    expect(first).toBeLessThan(200)
+    expect(best).toBeLessThan(200)
+
+    const all = [...result.groups, ...result.contested.flat()]
+    const keys = new Set(all.map(keyOf))
+    expect(planted.filter((g) => !keys.has(keyOf(g)))).toEqual([])
+    // The clusters: C(10, 2) splits of 10.00 and C(10, 5) of 25.00; C(10, 4) covers of 20.00.
+    const ofTen = all.filter(
+      (g) =>
+        g.kind === 'split' &&
+        clusterLegs.includes(g.transaction_id) &&
+        g.refs.every((ref) => tenLines.includes(ref)),
+    )
+    expect(ofTen).toHaveLength(45 + 252)
+    const coversTen = all.filter(
+      (g) =>
+        g.kind === 'covers' &&
+        g.ref === clusterLine &&
+        g.transaction_ids.every((id) => tenLegs.includes(id)),
+    )
+    expect(coversTen).toHaveLength(210)
   })
 })

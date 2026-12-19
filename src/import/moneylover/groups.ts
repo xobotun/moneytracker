@@ -79,7 +79,9 @@ function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<s
     }
     return b
   }
-  const keyed = <T extends { account: ShortId; day: string; amount: MoneyAmount }>(xs: readonly T[]) =>
+  const keyed = <T extends { account: ShortId; day: string; amount: MoneyAmount }>(
+    xs: readonly T[],
+  ) =>
     xs.flatMap((x) => {
       const key = bucketOf(x.account, x.amount)
       const day = dayNumber(x.day)
@@ -185,8 +187,10 @@ function setsAddingUpTo(
 
 /** Plain string order (ids are lowercase hex, so this is the order of the ids). */
 const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-const byValueThen = <T>(tie: (a: T, b: T) => number) => (a: Item<T>, b: Item<T>) =>
-  a.value - b.value || tie(a.of, b.of)
+const byValueThen =
+  <T>(tie: (a: T, b: T) => number) =>
+  (a: Item<T>, b: Item<T>) =>
+    a.value - b.value || tie(a.of, b.of)
 const byFileOrder = (a: GroupLine, b: GroupLine) =>
   a.file_order - b.file_order || compareIds(a.ref, b.ref)
 const byId = (a: FreeLeg, b: FreeLeg) => compareIds(a.transaction_id, b.transaction_id)
@@ -232,7 +236,13 @@ function splitsOf(b: Bucket): Found[] {
     const exact = sets.filter((set) => sumOf(set) === target)
     const kept = exact.length > 0 ? exact : sets
     for (const set of kept) {
-      found.push(splitOf(set.map((i) => window[i]!.of), leg.of, exact.length === 0))
+      found.push(
+        splitOf(
+          set.map((i) => window[i]!.of),
+          leg.of,
+          exact.length === 0,
+        ),
+      )
     }
   }
   return found
