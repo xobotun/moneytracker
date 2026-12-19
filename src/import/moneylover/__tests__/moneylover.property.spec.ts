@@ -68,6 +68,7 @@ type Kind =
   | 'order'
   | 'ignoreChange'
   | 'rechange'
+  | 'merge'
 const KINDS: readonly Kind[] = [
   'answer',
   'confirm',
@@ -89,6 +90,8 @@ const KINDS: readonly Kind[] = [
   'rechange',
   'rechange',
   'rechange',
+  'merge',
+  'merge',
   'changed',
   'keepMine',
   'order',
@@ -252,6 +255,24 @@ async function step(m: Model, stats: Stats): Promise<string> {
       await stageExport(m, m.export, true)
       return `rechange:${taken.length}`
     }
+    case 'merge': {
+      // Two rows of one account and day merged into one in MoneyLover between exports (a split
+      // recorded apart, then together): its lines are missing, one line now stands for them (Q1).
+      const going = new Set(allAsIsRefs(built.review))
+      const taken = lines.filter((l) => l.refs.some((r) => going.has(r)))
+      if (taken.length > 0) {
+        const res = await importLines(
+          m,
+          built,
+          taken.flatMap((l) => l.refs),
+        )
+        await afterImport(m, built, res, stats)
+      }
+      if (!(await mergeRows(m))) return 'merge:none'
+      for (const f of await w.staging.files()) await w.staging.removeFile(f.id)
+      await stageExport(m, m.export, true)
+      return 'merge'
+    }
     case 'importSelected':
     case 'importAll': {
       // The store's own picks: the ticked rows, or every row "Import all as is" takes.
@@ -313,6 +334,60 @@ async function step(m: Model, stats: Stats): Promise<string> {
       return done ? 'syncTwins' : 'syncTwins:none'
     }
   }
+}
+
+/**
+ * Two rows of one MoneyLover account, day and sign merged into one (their amounts added, the first
+ * one's note and category): rows two lines recorded on one row of the app first (a split), else
+ * any two such rows. False when the export has none.
+ */
+async function mergeRows(m: Model): Promise<boolean> {
+  const { random } = m
+  const recorded = await m.w.db.exec<{ raw: string; transaction_id: string }>(
+    "SELECT raw, transaction_id FROM import_lines WHERE source = 'moneylover-csv' AND deleted_at_utc IS NULL AND state IN ('imported', 'joined') AND transaction_id IS NOT NULL",
+  )
+  const at = (raw: Record<string, string>) =>
+    m.export.findIndex(
+      (r) =>
+        r.account === raw['Account'] &&
+        r.date === raw['Date'] &&
+        r.cents === Math.round(Number(raw['Amount']) * 100) &&
+        r.note === raw['Note'],
+    )
+  const byRow = new Map<string, number[]>()
+  for (const l of recorded) {
+    const i = at(JSON.parse(l.raw) as Record<string, string>)
+    if (i >= 0) byRow.set(l.transaction_id, [...(byRow.get(l.transaction_id) ?? []), i])
+  }
+  const fits = (i: number, j: number) => {
+    const [a, b] = [m.export[i]!, m.export[j]!]
+    return (
+      i !== j &&
+      a.transfer === null &&
+      b.transfer === null &&
+      a.account === b.account &&
+      a.date === b.date &&
+      Math.sign(a.cents) === Math.sign(b.cents)
+    )
+  }
+  const splits = [...byRow.values()].filter((ix) => ix.length >= 2 && fits(ix[0]!, ix[1]!))
+  let pair: [number, number] | undefined
+  if (splits.length > 0) {
+    const ix = random.pick(splits)
+    pair = [ix[0]!, ix[1]!]
+  } else {
+    const all: [number, number][] = []
+    m.export.forEach((_, i) => m.export.forEach((__, j) => i < j && fits(i, j) && all.push([i, j])))
+    if (all.length > 0) pair = random.pick(all)
+  }
+  if (pair === undefined) return false
+  const [a, b] = [m.export[pair[0]]!, m.export[pair[1]]!]
+  m.version += 1
+  m.export = [
+    ...m.export.filter((_, k) => k !== pair![0] && k !== pair![1]),
+    { ...a, id: m.nextRowId++, cents: a.cents + b.cents },
+  ]
+  return true
 }
 
 /**
@@ -691,6 +766,7 @@ const REACHED = new Map<string, Set<number>>(
   [
     'changed',
     'changed2',
+    'merge',
     'keepMine',
     'order',
     'ignoreChange',

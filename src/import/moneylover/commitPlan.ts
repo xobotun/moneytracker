@@ -338,7 +338,10 @@ export function planMoneyLoverCommit(
    * are, no record of its own. So the next review reads that state as seen and offers nothing,
    * until MoneyLover changes the line again. None when the `raw` is the same.
    */
-  const refreshed = (l: ReviewLine & { ml: MoneyLoverLineView }, ref: string): ImportLineWrite[] => {
+  const refreshed = (
+    l: ReviewLine & { ml: MoneyLoverLineView },
+    ref: string,
+  ): ImportLineWrite[] => {
     const k = l.ml.keys[ref] ?? (l.key !== null && l.key.ref === ref ? l.key : undefined)
     const line = k === undefined ? undefined : recorded.get(k.id)
     if (line === undefined || !staged.has(ref)) return []
@@ -447,16 +450,17 @@ export function planMoneyLoverCommit(
       case 'cover': {
         const head = o.rows[0]
         if (head === undefined) throw new Error(`The cover of ${o.ref} names no row`)
+        const replaced = replacedOf(o.replaces, [o.ref])
         const own = [
           record(l, o.ref, {
-            state: stateOn(l, o.ref, head.transaction_id),
+            state: stateOn(l, o.ref, head.transaction_id, replaced),
             transaction_id: head.transaction_id,
             written: o.written,
             chosen: { outcome: 'add', transaction_id: head.transaction_id, by },
           }),
         ]
         const writes = o.rows.flatMap((r) => update(r.transaction_id, r.patch))
-        return planned(l, by, own, writes, ML_UNIT_OUTCOME.cover)
+        return planned(l, by, own, writes, ML_UNIT_OUTCOME.cover, { replaced })
       }
       case 'create': {
         const replaced = replacedOf(o.replaces, o.refs)

@@ -2882,7 +2882,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
   })
 
   describe('a leg a missing line holds (T18 seeds 385, 832)', () => {
-    it('MLOVER-04.4 MLOVER-05.4 a cover never takes a leg a missing line holds: not offered, refused when chosen', () => {
+    it('MLOVER-04.4 MLOVER-05.4 a cover over a row a missing line holds is offered, and replaces that line (S1)', () => {
       const taxi = mlLine({ position: 1, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
       const bus = mlLine({ position: 2, date: '2026-11-07', amount: eur(-300), text: 'Bus' })
       const a = expense(-1800, '2026-11-08 08:00:00')
@@ -2897,13 +2897,13 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       )
       const w: World = { lines: [taxi, bus], rows: [a, b], recorded: [gone] }
       const offered = lineOf(review(w).lines, taxi)
-      expect(offered.ml.offers.some((o) => o.set.covers !== undefined)).toBe(false)
+      expect(offered.ml.offers.some((o) => o.set.covers !== undefined)).toBe(true)
       const r = review({ ...w, choices: { 1: mlChoice({ covers: [a.id, b.id] }) } })
-      expect(moneyLoverRowRefusal(refOf(taxi), r)).toBe(
-        "The row you chose is held by MoneyLover's “Ride” of 7 Nov.",
-      )
-      expect(lineOf(r.lines, taxi).ml.outcome?.kind).not.toBe('cover')
-      expect(r.lines.some((l) => l.ml.outcome?.kind === 'cover')).toBe(false)
+      expect(moneyLoverRowRefusal(refOf(taxi), r)).toBeNull()
+      expect(lineOf(r.lines, taxi).ml.outcome).toMatchObject({
+        kind: 'cover',
+        replaces: [{ line_id: gone.id, by: refOf(taxi) }],
+      })
     })
 
     it("MLOVER-04.4 MLOVER-03.5 a leg R8 keeps for the edited row's line is never picked by another line", () => {
@@ -2925,9 +2925,16 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         recorded: [old],
         choices: { 2: pickOf(row.id) },
       })
+      // The refusal names the line that keeps the row, as it is now: never a row gone from MoneyLover.
       expect(moneyLoverRowRefusal(refOf(other), r)).toBe(
-        "The row you chose is held by MoneyLover's “Lunch” of 9 Nov.",
+        "Another line takes the row you chose: MoneyLover's “Lunch” of 10 Nov.",
       )
+      // Nor does its pick list offer that row (S2).
+      const plain = review({ lines: [edited, other, bus], rows: [row], recorded: [old] })
+      expect(lineOf(plain.lines, other).choices).not.toContainEqual({
+        kind: 'pick',
+        transaction_id: row.id,
+      })
       expect(lineOf(r.lines, edited).ml.outcome).toMatchObject({
         kind: 'augment',
         transaction_id: row.id,
@@ -2938,6 +2945,149 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         return o !== null && 'transaction_id' in o && o.transaction_id === row.id
       })
       expect(onRow).toHaveLength(1)
+    })
+
+    /** A confirmed split Pots 18 + Seeds 12 on a 30.00 row, recorded by an earlier Import. */
+    function splitBefore(account: ShortId, rowDay = '2026-11-10') {
+      const parts = [
+        { category_id: HOUSEHOLD, amount__from: eur(1800), amount__to: eur(1800) },
+        { category_id: FOOD, amount__from: eur(1200), amount__to: eur(1200) },
+      ]
+      const row = expense(-3000, `${rowDay} 16:00:00`, {
+        account_id__from: account,
+        categories: parts,
+        description__user: 'Pots; Seeds',
+      })
+      const written = { leg: account, description__user: 'Pots; Seeds', categories: parts }
+      const [pots, seeds] = [
+        mlLine({
+          position: 8,
+          date: '2026-11-10',
+          amount: eur(-1800),
+          text: 'Pots',
+          ml: extras({ category: 'Household' }),
+        }),
+        mlLine({
+          position: 9,
+          date: '2026-11-10',
+          amount: eur(-1200),
+          text: 'Seeds',
+          ml: extras({ category: 'Garden' }),
+        }),
+      ]
+      const lines = [pots!, seeds!].map((l) =>
+        recordedOf(l, { account, transaction_id: row.id, written }),
+      )
+      return { row, lines }
+    }
+
+    it('MLOVER-03.5 (Q1) two MoneyLover rows of a split merged into one go onto their row, replacing both lines, on Augment and Add', () => {
+      for (const [account, answer] of [
+        [REVOLUT, augmentOn(REVOLUT)],
+        [CASH, addOn(CASH)],
+      ] as const) {
+        const { row, lines } = splitBefore(account)
+        const market = mlLine({
+          position: 1,
+          date: '2026-11-10',
+          amount: eur(-3000),
+          text: 'Market',
+        })
+        const r = review({
+          lines: [market],
+          rows: [row],
+          recorded: lines,
+          answers: { [PART()]: answer },
+          rules: [categoryRule('1', 'Meals', FOOD)],
+        })
+        const l = lineOf(r.lines, market)
+        expect(l.group, account).toBe('adds')
+        expect(l.ml.outcome, account).toMatchObject({
+          kind: 'augment',
+          transaction_id: row.id,
+          replaces: lines.map((x) => ({ line_id: x.id, by: refOf(market) })),
+        })
+        expect(
+          r.lines.some((x) => x.ml.outcome?.kind === 'create'),
+          account,
+        ).toBe(false)
+      }
+    })
+
+    it('MLOVER-04.4 (Q1) a pick of a row whose split lines are all gone replaces them both', () => {
+      const { row, lines } = splitBefore(REVOLUT)
+      const market = mlLine({ position: 1, date: '2026-11-11', amount: eur(-2990), text: 'Market' })
+      const bus = mlLine({ position: 2, date: '2026-11-10', amount: eur(-300), text: 'Bus' })
+      const w: World = { lines: [market, bus], rows: [row], recorded: lines }
+      expect(lineOf(review(w).lines, market).choices).toContainEqual({
+        kind: 'pick',
+        transaction_id: row.id,
+      })
+      const r = review({ ...w, choices: { 1: pickOf(row.id) } })
+      expect(moneyLoverRowRefusal(refOf(market), r)).toBeNull()
+      expect(lineOf(r.lines, market).ml.outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: row.id,
+        replaces: lines.map((x) => ({ line_id: x.id, by: refOf(market) })),
+        // New to the row: its note and parts stay, MoneyLover's offered (no write without a choice).
+        patch: {},
+      })
+    })
+
+    it('MLOVER-04.4 (S3) a split that loses its row to another line gives back the missing line it was to replace', () => {
+      const row = expense(-3000, '2026-11-10 16:00:00')
+      const gone = recordedOf(
+        mlLine({ position: 9, date: '2026-11-10', amount: eur(-3000), text: 'Shop' }),
+        {
+          transaction_id: row.id,
+          written: { leg: REVOLUT },
+        },
+      )
+      const whole = mlLine({ position: 1, date: '2026-11-11', amount: eur(-3000), text: 'Whole' })
+      const one = mlLine({ position: 2, date: '2026-11-10', amount: eur(-1800), text: 'Part one' })
+      const two = mlLine({ position: 3, date: '2026-11-10', amount: eur(-1200), text: 'Part two' })
+      const r = review({
+        lines: [whole, one, two],
+        rows: [row],
+        recorded: [gone],
+        choices: { 1: pickOf(row.id), 2: addOf(row.id), 3: addOf(row.id) },
+      })
+      // Both claims are refused; the row is open again to what the matching and the groups offer.
+      for (const line of [whole, one, two]) {
+        expect(moneyLoverRowRefusal(refOf(line), r)).toMatch(
+          /^Another line takes the row you chose/,
+        )
+        expect(lineOf(r.lines, line).choices, line.text).toContainEqual({
+          kind: 'add',
+          transaction_id: row.id,
+          use_bank_amount: false,
+        })
+      }
+    })
+
+    it("MLOVER-03.5 (Q1) a merged row R8 pairs with one of the split's lines is still new to the row: its parts are not rewritten", () => {
+      const { row, lines } = splitBefore(REVOLUT)
+      // The merged row keeps Pots' note and category, so R8 pairs it with Pots' old line.
+      const merged = mlLine({
+        position: 1,
+        date: '2026-11-10',
+        amount: eur(-3000),
+        text: 'Pots',
+        ml: extras({ category: 'Household' }),
+      })
+      const r = review({
+        lines: [merged],
+        rows: [row],
+        recorded: lines,
+        rules: [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)],
+      })
+      const o = lineOf(r.lines, merged).ml.outcome as Extract<
+        NonNullable<MlReviewLine['ml']['outcome']>,
+        { kind: 'augment' }
+      >
+      expect(o.kind).toBe('augment')
+      expect(o.replaces?.map((x) => x.line_id).sort()).toEqual(lines.map((x) => x.id).sort())
+      expect(o.patch).not.toHaveProperty('categories')
     })
   })
 })
