@@ -2699,10 +2699,14 @@ class Builder {
     if (i.fold === 'waits_for_statement') return this.folded(i)
     if (i.earlier !== null) return this.seenNothing(i, WHY.earlierForm, { recorded: i.earlier })
     const d = i.choice?.decision
-    // Ignore, offered on a seen line and on an R12 line: the line leaves staging, nothing written
-    // (a line recorded already is not recorded again).
+    // Ignore, offered on a seen line and on an R12 line: nothing is written to the row, and the
+    // MoneyLover state he ignored is remembered (the commit gives the line's record the export's
+    // `raw`, N2), so the next export offers that change no more.
     if ((i.seen !== null || i.uncertain) && d?.kind === 'ignore') {
-      return this.ignoredByYou(i, { proposed: i.seen !== null ? 'seen' : 'wait' })
+      return this.ignoredByYou(i, {
+        why: WHY.ignoredChange,
+        proposed: i.seen !== null ? 'seen' : 'wait',
+      })
     }
     if (i.seen !== null) return this.seenLine(i)
     if (i.uncertain) return this.uncertainLine(i)

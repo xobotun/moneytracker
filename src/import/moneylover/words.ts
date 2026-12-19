@@ -97,6 +97,7 @@ export const WHY = {
   rowDeleted: 'Seen before: its transaction was deleted.',
   ignoredEarlierChanged: 'Ignored earlier, and changed in MoneyLover since: it stays ignored.',
   ignoredByYou: 'Ignored by you.',
+  ignoredChange: 'Ignored by you: this change in MoneyLover is not offered again.',
   earlierForm: 'Seen before: an earlier form of a row changed in MoneyLover since.',
   olderExport:
     'This export is older than the rows imported before: nothing goes in by itself from it.',

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { momentFromWallSeconds } from '@/db/LocalMoment'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
@@ -32,7 +32,11 @@ import type {
   StagedFile,
   StagedLine,
 } from '../../types'
-import { importLineId, importTransactionId } from '../../keys'
+import { importLineId, importTransactionId, rawOf as rawOfLine } from '../../keys'
+import { writeCommit } from '../../commit'
+import { undoImport } from '../../undo'
+import { closeWorld, newWorld, stage, type World as CommitWorld } from '../../__tests__/commitWorld'
+import { asUuid } from '@/db/uuid'
 import { MONEYLOVER_SOURCE } from '../types'
 import { mlLineKey } from '../keys'
 import { planMoneyLoverCommit } from '../commitPlan'
@@ -2653,6 +2657,227 @@ describe('the MoneyLover review, one row of the decision table each', () => {
     expect(lineOf(split.lines, lunch).ml.outcome).toMatchObject({
       kind: 'update',
       patch: { description__user: 'Lunch; Tea' },
+    })
+  })
+
+  describe('N2: an Ignore of a change is remembered (end to end)', () => {
+    let w: CommitWorld
+    beforeEach(async () => {
+      w = await newWorld()
+    })
+    afterEach(async () => {
+      await closeWorld(w)
+    })
+
+    it('MLOVER-03.3 MLOVER-10.1 an ignored MoneyLover change goes in as seen: the next export offers it no more, Undo puts the old record back', async () => {
+      const SEEDED = '2026-11-15T09:00:00.000Z'
+      const STAMP_1 = '2026-11-20T10:00:00.000Z'
+      const UNDONE = '2026-11-20T10:05:00.000Z'
+      const pots = mlLine({
+        position: 1,
+        date: '2026-11-07',
+        amount: eur(-1800),
+        text: 'Pots',
+        ml: extras({ category: 'Household' }),
+      })
+      const seedsWas = mlLine({
+        position: 2,
+        date: '2026-11-07',
+        amount: eur(-1200),
+        text: 'Seeds',
+        ml: extras({ category: 'Garden' }),
+      })
+      const seeds = mlLine({ ...seedsWas, ml: extras({ category: 'Tools' }), raw: undefined })
+      const parts = [
+        { category_id: HOUSEHOLD, amount__from: eur(1800), amount__to: eur(1800) },
+        { category_id: FOOD, amount__from: eur(1200), amount__to: eur(1200) },
+      ]
+      const row = expense(-3000, '2026-11-07 16:00:00', {
+        categories: parts,
+        description__user: 'Pots; Seeds',
+      })
+      const { id, created_at_utc: _c, updated_at_utc: _u, deleted_at_utc: _d, ...input } = row
+      await w.transactions.writeBatch([{ op: 'create', id, input }], [], SEEDED)
+      const written = { leg: REVOLUT, description__user: 'Pots; Seeds', categories: parts }
+      const recs = [pots, seedsWas].map((l) =>
+        mlRecorded({
+          id: importLineId(MONEYLOVER_SOURCE, REVOLUT, mlLineKey(l), 1),
+          account: REVOLUT,
+          line_key: mlLineKey(l),
+          line_at_utc: new Date(`${l.date}T12:00:00.000Z`),
+          raw: rawOfLine(l),
+          state: 'joined',
+          transaction_id: row.id,
+          written,
+        }),
+      )
+      await w.lines.recordIn(
+        w.db,
+        recs.map(
+          ({ created_at_utc: _a, updated_at_utc: _b, deleted_at_utc: _e, decision: _f, ...r }) => ({
+            ...r,
+            decision: [],
+          }),
+        ),
+        SEEDED,
+      )
+      const rules = [
+        categoryRule('1', 'Household', HOUSEHOLD),
+        categoryRule('2', 'Garden', FOOD),
+        categoryRule('3', 'Tools', GROCERIES),
+      ]
+      const file = mlFile({ answers: { [PART()]: augmentOn(REVOLUT) } })
+      const readRecorded = async () => {
+        const ids = (
+          await w.db.exec<{ id: UUID }>(
+            "SELECT id FROM import_lines WHERE source = 'moneylover-csv' AND deleted_at_utc IS NULL",
+          )
+        ).map((r) => r.id)
+        return w.lines.storedIn(w.db, ids)
+      }
+      const snapshotNow = async (
+        choices: Record<string, LineChoice> = {},
+      ): Promise<ReviewSnapshot> => {
+        const staged = (await w.staging.lines()).map((l) => ({
+          ...l,
+          choice: choices[l.ref] ?? l.choice,
+        }))
+        const rowNow = (await w.transactions.findById(row.id))!
+        return mlSnapshot({
+          rules,
+          moneylover: {
+            files: [file],
+            lines: staged,
+            missingChoices: new Map(),
+            recorded: await readRecorded(),
+            rows: [rowNow],
+            statementLines: new Map(),
+            statementDays: new Map([[REVOLUT, '2026-11-30']]),
+            stagedStatement: new Set(),
+            homeZone: 'Europe/Berlin',
+          },
+        })
+      }
+      // export-2: Seeds' category changed in MoneyLover (R5, the row still holds the parts).
+      await stage(w, file, [pots, seeds])
+      const before = await snapshotNow()
+      const offered = buildMoneyLoverReview(before)
+      expect(lineOf(offered.lines, seeds).ml.outcome?.kind).toBe('update')
+      // Pavel ignores it; Import selected.
+      const s1 = await snapshotNow({ [refOf(seeds)]: { decision: { kind: 'ignore' } } })
+      const r1 = joinReviews(emptyBank, buildMoneyLoverReview(s1))
+      const plan = planMoneyLoverCommit(
+        r1,
+        tickedRefs(r1),
+        'import',
+        s1,
+        STAMP_1,
+        'review',
+        new Set(),
+      )
+      const seedsId = recs[1]!.id
+      const rawBefore = (await w.lines.storedIn(w.db, [seedsId]))[0]!.raw
+      expect(lineOf(r1.lines as MlReviewLine[], seeds).why).toBe(WHY.ignoredChange)
+      const out = await writeCommit(
+        w.deps,
+        plan.units,
+        { rules: [], leaving: plan.leaving, left: plan.left },
+        STAMP_1,
+        'review',
+      )
+      expect(out.error).toBeNull()
+      const after = (await w.lines.storedIn(w.db, [seedsId]))[0]!
+      expect(after.raw).toEqual(rawOfLine(seeds))
+      expect(after.written).toEqual(recs[1]!.written)
+      expect(after.state).toBe('joined')
+      expect((await w.transactions.findById(row.id))!.categories).toEqual(parts)
+      // The same export staged again: nothing is offered, ticked or written.
+      await stage(
+        w,
+        { ...file, id: asUuid('0194a000-0000-7000-8000-0000000000b2'), content_hash: 'again' },
+        [pots, seeds],
+      )
+      const s2 = await snapshotNow()
+      const again = buildMoneyLoverReview({
+        ...s2,
+        moneylover: {
+          ...s2.moneylover!,
+          files: [{ ...file, id: asUuid('0194a000-0000-7000-8000-0000000000b2') }],
+        },
+      })
+      expect(again.lines.filter((l) => l.ml.outcome !== null)).toEqual([])
+      expect(again.lines.filter((l) => l.ticked)).toEqual([])
+      // Undo puts the old record back.
+      const undone = await undoImport(w.deps, STAMP_1, UNDONE)
+      expect(undone.stagingError).toBeNull()
+      expect((await w.lines.storedIn(w.db, [seedsId]))[0]!.raw).toEqual(rawBefore)
+    })
+
+    it("MLOVER-03.3 an ignored change folds into another unit's write of the line; Ignore selected remembers it too", () => {
+      const pots = mlLine({
+        position: 1,
+        date: '2026-11-07',
+        amount: eur(-1800),
+        text: 'Big pots',
+        ml: extras({ category: 'Household' }),
+      })
+      const seeds = mlLine({
+        position: 2,
+        date: '2026-11-07',
+        amount: eur(-1200),
+        text: 'Seeds',
+        ml: extras({ category: 'Tools' }),
+      })
+      const parts = [
+        { category_id: HOUSEHOLD, amount__from: eur(1800), amount__to: eur(1800) },
+        { category_id: FOOD, amount__from: eur(1200), amount__to: eur(1200) },
+      ]
+      const row = expense(-3000, '2026-11-07 16:00:00', {
+        description__user: 'Pots; Seeds',
+        categories: parts,
+      })
+      const written = { leg: REVOLUT, description__user: 'Pots; Seeds', categories: parts }
+      const idOf = (l: ParsedLine) => importLineId(MONEYLOVER_SOURCE, REVOLUT, mlLineKey(l), 1)
+      const a = recordedOf(pots, {
+        id: idOf(pots),
+        transaction_id: row.id,
+        raw: rawOfLine({ ...pots, raw: { ...pots.raw, Note: 'Pots' } }),
+        written,
+      })
+      const b = recordedOf(seeds, {
+        id: idOf(seeds),
+        transaction_id: row.id,
+        raw: rawOfLine({ ...seeds, raw: { ...seeds.raw, Category: 'Garden' } }),
+        written,
+      })
+      const rules = [
+        categoryRule('1', 'Household', HOUSEHOLD),
+        categoryRule('2', 'Garden', FOOD),
+        categoryRule('3', 'Tools', GROCERIES),
+      ]
+      const w: World = { lines: [pots, seeds], rows: [row], recorded: [a, b], rules }
+      // Pots' note changed and goes in; Seeds' category change Pavel ignores.
+      const s = world({ ...w, choices: { 2: { decision: { kind: 'ignore' } } } })
+      const r = joinReviews(emptyBank, buildMoneyLoverReview(s))
+      const plan = planMoneyLoverCommit(r, tickedRefs(r), 'import', s, STAMP, 'review', new Set())
+      const seedsRecords = plan.units.flatMap((u) => u.records).filter((x) => x.id === b.id)
+      expect(seedsRecords).toHaveLength(1)
+      expect(seedsRecords[0]!.raw).toEqual(rawOfLine(seeds))
+      // Ignore selected over the changed line: its record takes the export's raw, nothing else.
+      const ignored = planMoneyLoverCommit(
+        r,
+        [refOf(seeds)],
+        'ignore',
+        s,
+        STAMP,
+        'review',
+        new Set(),
+      )
+      const only = ignored.units.flatMap((u) => u.records)
+      expect(only.map((x) => [x.id, x.state, x.transaction_id])).toEqual([[b.id, 'joined', row.id]])
+      expect(only[0]!.raw).toEqual(rawOfLine(seeds))
+      expect(only[0]!.written).toEqual(b.written)
+      expect(ignored.units.flatMap((u) => u.writes)).toEqual([])
     })
   })
 })

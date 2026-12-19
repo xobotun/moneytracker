@@ -119,6 +119,26 @@ interface Planned {
   legs: Set<string>
   /** Every row the unit writes or records a line on. */
   rows: Set<string>
+  /**
+   * Lines recorded already whose MoneyLover change Pavel ignored (N2): written again with the
+   * export's `raw` only, claiming no leg or row; folded into another unit's write of the same line.
+   */
+  refresh: ImportLineWrite[]
+}
+
+/** Two JSON values equal whatever the order of their keys. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(norm)
+      : v !== null && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.keys(v as Record<string, unknown>)
+              .sort()
+              .map((k) => [k, norm((v as Record<string, unknown>)[k])]),
+          )
+        : v
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 }
 
 /**
@@ -312,6 +332,19 @@ export function planMoneyLoverCommit(
     })
   const update = (id: UUID, patch: TransactionUpdateInput): BulkWrite[] =>
     isEmptyPatch(patch) ? [] : [{ op: 'update', id, patch }]
+  /**
+   * N2: a line recorded already that Pavel ignores keeps the MoneyLover state he ignored: its
+   * record written again with the export's `raw` (`rawOf`), its state, row and `written` as they
+   * are, no record of its own. So the next review reads that state as seen and offers nothing,
+   * until MoneyLover changes the line again. None when the `raw` is the same.
+   */
+  const refreshed = (l: ReviewLine & { ml: MoneyLoverLineView }, ref: string): ImportLineWrite[] => {
+    const k = l.ml.keys[ref] ?? (l.key !== null && l.key.ref === ref ? l.key : undefined)
+    const line = k === undefined ? undefined : recorded.get(k.id)
+    if (line === undefined || !staged.has(ref)) return []
+    const raw = rawOf(stagedOf(ref).line)
+    return sameJson(line.raw, raw) ? [] : [rowWrite(line, { raw })]
+  }
   /** The leg a line's own record holds; none for a skipped line (two skipped sides claim nothing). */
   const legOf = (r: ImportLineWrite): string | null => {
     if (r.transaction_id === null) return null
@@ -333,6 +366,7 @@ export function planMoneyLoverCommit(
       replaced?: readonly Replaced[]
       group?: { line_id: UUID; written: WrittenFields }[]
       forgets?: UUID
+      refresh?: ImportLineWrite[]
     } = {},
   ): Planned => {
     const records = [...own]
@@ -356,6 +390,7 @@ export function planMoneyLoverCommit(
       by,
       legs,
       rows,
+      refresh: more.refresh ?? [],
       unit: {
         refs: unitRefsOf(l),
         writes,
@@ -382,7 +417,9 @@ export function planMoneyLoverCommit(
           chosen: { outcome: 'ignore', transaction_id: null, by: 'pavel' },
         }),
       )
-    return planned(l, 'pavel', records, [], ML_UNIT_OUTCOME.skip)
+    return planned(l, 'pavel', records, [], ML_UNIT_OUTCOME.skip, {
+      refresh: own.flatMap((r) => refreshed(l, r)),
+    })
   }
 
   function importUnit(l: ReviewLine & { ml: MoneyLoverLineView }): Planned | null {
@@ -464,7 +501,10 @@ export function planMoneyLoverCommit(
                 chosen: { outcome: 'ignore', transaction_id: null, by },
               }),
             ]
-        return planned(l, by, own, [], ML_UNIT_OUTCOME.skip, { forgets: o.forgets })
+        return planned(l, by, own, [], ML_UNIT_OUTCOME.skip, {
+          forgets: o.forgets,
+          refresh: refreshed(l, o.ref),
+        })
       }
       case 'missing': {
         // Each line of the row, the head first; one gone since (a sync, another tab) is passed over.
@@ -531,6 +571,21 @@ export function planMoneyLoverCommit(
     for (const r of p.unit.refs) takenRefs.add(r)
     for (const leg of p.legs) legOwner.set(leg, p)
     for (const r of p.rows) rowOwner.add(r)
+  }
+
+  // ---- an ignored change remembered (N2): the line's raw, in whichever unit writes the line ----
+  const recordsById = new Map<string, { p: Planned; i: number }>()
+  for (const p of taken) p.unit.records.forEach((r, i) => recordsById.set(r.id, { p, i }))
+  for (const p of taken) {
+    for (const r of p.refresh) {
+      const at = recordsById.get(r.id)
+      if (at === undefined) {
+        p.unit.records.push(r)
+        recordsById.set(r.id, { p, i: p.unit.records.length - 1 })
+      } else {
+        at.p.unit.records[at.i] = { ...at.p.unit.records[at.i]!, raw: r.raw }
+      }
+    }
   }
 
   // ---- each line written once, never recorded and forgotten in one Import ----
