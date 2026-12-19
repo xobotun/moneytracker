@@ -142,7 +142,10 @@ const lineByRef = computed(() => new Map(props.review.lines.map((l) => [l.ref, l
 
 // --- what every row needs -------------------------------------------------------------------------
 
-const staged = computed(() => new Map(store.staged.map((s) => [s.ref, s])))
+// A MoneyLover line's own staged line too: its note is the row's bank text.
+const staged = computed(
+  () => new Map([...store.staged, ...store.moneyloverStaged].map((s) => [s.ref, s])),
+)
 const drawnPreviews = computed(() =>
   [
     ...sections.value.flatMap((s) => s.shown),

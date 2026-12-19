@@ -328,7 +328,7 @@ async function splitUp(): Promise<void> {
   >
     <div class="flex items-start gap-2">
       <span
-        v-if="line.locked || offered(line)"
+        v-if="line.ml?.fold == null && (line.locked || offered(line))"
         class="flex shrink-0 pt-2.5"
         :title="line.locked ? 'Pick one of the choices first' : undefined"
         data-line-box
