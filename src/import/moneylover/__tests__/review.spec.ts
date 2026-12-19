@@ -428,4 +428,227 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       }
     })
   })
+
+  describe('lines that match nothing, by mode, and the folds', () => {
+    const folded = (l: MlReviewLine, fold: string) => {
+      expect(l.group).toBe('waits')
+      expect(l.reason).toBe('ml_folded')
+      expect(l.ticked).toBe(false)
+      expect(l.proposal).toBeNull()
+      expect(l.ml.outcome).toBeNull()
+      expect(l.ml.fold).toBe(fold)
+      expect(l.locked).toBe(true)
+    }
+
+    it("MLOVER-07.1 (M14) folds under \"Waits for the bank's statement\" on or after the newest statement day", () => {
+      const line = mlLine({ position: 1 })
+      const l = lineOf(
+        review({ lines: [line], statementDays: new Map([[REVOLUT, '2026-11-10']]) }).lines,
+        line,
+      )
+      folded(l, 'waits_for_statement')
+      expect(l.why).toBe("Waits for the bank's statement")
+    })
+
+    it('MLOVER-07.1 (§4) folds a line 2 days from a staged statement line of its account, before any match', () => {
+      const line = mlLine({ position: 1 })
+      const row = expense(-1250, '2026-11-10 13:05:00')
+      const l = lineOf(
+        review({ lines: [line], rows: [row], stagedStatement: new Set([`${REVOLUT}|2026-11-12`]) }).lines,
+        line,
+      )
+      folded(l, 'waits_for_statement')
+      expect(l.ml.keys[refOf(line)]).toBeDefined()
+    })
+
+    it('MLOVER-07.2 (M15) asks "Add as a new row", "Pick one of my rows…" or Ignore, nothing chosen', () => {
+      const line = mlLine({ position: 1 })
+      const older = expense(-4000, '2026-11-05 10:00:00')
+      const l = lineOf(review({ lines: [line], rows: [older] }).lines, line)
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.preselected).toBeNull()
+      expect(l.choices).toEqual([
+        { kind: 'separate' },
+        { kind: 'pick', transaction_id: older.id },
+        { kind: 'ignore' },
+      ])
+      expect(l.ml.outcome).toBeNull()
+    })
+
+    it("MLOVER-07.3 (M16) adds a new row at noon of its date in zoneFor's zone, ticked once its category is mapped", () => {
+      const line = mlLine({ position: 1 })
+      const answers = { [PART()]: addOn(CASH) }
+      const rules = [categoryRule('1', 'Meals', FOOD)]
+      const l = lineOf(review({ lines: [line], answers, rules }).lines, line)
+      expect(l.group).toBe('new')
+      expect(l.ticked).toBe(true)
+      expect(l.ml.outcome).toMatchObject({
+        kind: 'create',
+        refs: [refOf(line)],
+        input: {
+          account_id__from: CASH,
+          amount__from: eur(1250),
+          transaction_at: momentFromWallSeconds('2026-11-10', '12:00:00', 'Europe/Berlin'),
+          transaction_at_source: 'date',
+          categories: [{ category_id: FOOD, amount__from: eur(1250), amount__to: eur(1250) }],
+          description__user: 'Lunch',
+        },
+      })
+      // A row he typed elsewhere that morning gives the zone (zoneFor).
+      const { zone } = otherZone(new Date('2026-11-10T12:00:00Z'))
+      const typed = expense(-500, '2026-11-10 09:00:00', {
+        account_id__from: JOINT,
+        transaction_at: momentFromWallSeconds('2026-11-10', '09:00:00', zone),
+      })
+      const there = lineOf(review({ lines: [line], answers, rules, rows: [typed] }).lines, line)
+      expect(there.ml.outcome).toMatchObject({
+        input: { transaction_at: momentFromWallSeconds('2026-11-10', '12:00:00', zone) },
+      })
+      // With no category mapped, it waits for its question.
+      const waits = lineOf(review({ lines: [line], answers }).lines, line)
+      expect(waits.group).toBe('waits')
+      expect(waits.missing).toEqual(['ml_category'])
+      expect(waits.ml.waits_on).toEqual([{ kind: 'ml_category', name: 'Meals' }])
+    })
+
+    it('MLOVER-04.6 (M16 with a candidate within 3 days) waits, the new row offered, unticked', () => {
+      const line = mlLine({ position: 1 })
+      const row = expense(-1250, '2026-11-12 10:00:00', { account_id__from: CASH })
+      const l = lineOf(
+        review({
+          lines: [line],
+          rows: [row],
+          answers: { [PART()]: addOn(CASH) },
+          rules: [categoryRule('1', 'Meals', FOOD)],
+        }).lines,
+        line,
+      )
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.ml.outcome).toBeNull()
+      expect(l.choices).toContainEqual({ kind: 'separate' })
+    })
+
+    it('MLOVER-02.3 (M17) folds the lines of an ignored account under "Account ignored", unkeyed', () => {
+      const line = mlLine({ position: 1 })
+      const row = expense(-1250, '2026-11-10 13:05:00')
+      const l = lineOf(
+        review({ lines: [line], rows: [row], answers: { [PART()]: { ignore: true } } }).lines,
+        line,
+      )
+      folded(l, 'account_ignored')
+      expect(l.why).toBe('Account ignored')
+      expect(l.key).toBeNull()
+      expect(l.ml.keys).toEqual({})
+    })
+
+    it('MLOVER-02.7 folds the lines of an account still asked (two devices answered it differently)', () => {
+      const line = mlLine({ position: 1 })
+      const rules = [
+        rule('10', { type: 'part', part: PART() }, { account_id: REVOLUT, mode: 'augment' }),
+        rule('11', { type: 'part', part: PART() }, { account_id: CASH, mode: 'add' }),
+      ]
+      const l = lineOf(review({ lines: [line], answers: {}, rules }).lines, line)
+      folded(l, 'account_asked')
+      expect(l.ml.mode).toBeNull()
+      expect(l.ml.keys).toEqual({})
+    })
+
+    it("MLOVER-08.1 (M13) ignores MoneyLover's balance adjustment by default, in any mode", () => {
+      const line = mlLine({ position: 1, text: 'Adjust Balance', ml: { adjustment: true } })
+      for (const answers of [{ [PART()]: augmentOn(REVOLUT) }, { [PART()]: addOn(CASH) }]) {
+        const row = expense(-1250, '2026-11-10 13:05:00')
+        const l = lineOf(review({ lines: [line], rows: [row], answers }).lines, line)
+        expect(l.group).toBe('new')
+        expect(l.ticked).toBe(true)
+        expect(l.why).toBe(WHY.adjustment)
+        expect(l.why).toBe("MoneyLover's balance adjustment: ignored")
+        expect(l.ml.outcome).toEqual({ kind: 'skip', ref: refOf(line) })
+      }
+    })
+  })
+
+  describe('transfers', () => {
+    const send = mlLine({
+      position: 1,
+      amount: eur(-5000),
+      text: 'Send to Kids',
+      ml: { category: 'Money out', transfer: 'send', transfer_category: true },
+    })
+    const receive = mlLine({
+      position: 2,
+      product: 'Kids',
+      amount: eur(5000),
+      text: 'Received from Wallet',
+      ml: { category: 'Money in', transfer: 'receive', transfer_category: true },
+    })
+    const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
+
+    it('MLOVER-07.4 (T1) makes one transfer of both sides on Add accounts, one review line', () => {
+      const r = review({
+        lines: [send, receive],
+        answers: { [PART()]: addOn(CASH), [PART('Kids')]: addOn(HOLIDAY) },
+        rules: noCategory,
+      })
+      const l = lineOf(r.lines, send)
+      expect(lineOf(r.lines, receive)).toBe(l)
+      expect(r.lines.filter((x) => x === l)).toHaveLength(1)
+      expect(l.group).toBe('new')
+      expect(l.ticked).toBe(true)
+      expect(l.ml.outcome).toMatchObject({
+        kind: 'create',
+        refs: [refOf(send), refOf(receive)],
+        input: { account_id__from: CASH, account_id__to: HOLIDAY, amount__from: eur(5000), amount__to: eur(5000) },
+      })
+      expect(Object.keys(l.ml.keys).sort()).toEqual([refOf(send), refOf(receive)].sort())
+    })
+
+    it('MLOVER-07.4 (T5) proposes the line as the other side of the expense its partner filled in', () => {
+      const out = mlLine({
+        position: 1,
+        product: 'Main',
+        amount: eur(-5000),
+        text: 'Send to Wallet',
+        ml: { category: 'Money out', transfer: 'send', transfer_category: true },
+      })
+      const into = mlLine({
+        position: 2,
+        amount: eur(5000),
+        text: 'Received from Main',
+        ml: { category: 'Money in', transfer: 'receive', transfer_category: true },
+      })
+      const row = expense(-5000, '2026-11-10 11:00:00')
+      const r = review({
+        lines: [out, into],
+        rows: [row],
+        answers: { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) },
+        rules: noCategory,
+      })
+      expect(lineOf(r.lines, out).ml.outcome).toMatchObject({ kind: 'augment', transaction_id: row.id })
+      const l = lineOf(r.lines, into)
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.preselected).toEqual({ kind: 'link_transfer', transaction_id: row.id })
+      // Taken, the line gives the row its other side.
+      const taken = lineOf(
+        review({
+          lines: [out, into],
+          rows: [row],
+          answers: { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) },
+          rules: noCategory,
+          choices: { 2: { decision: { kind: 'link_transfer', transaction_id: row.id } } },
+        }).lines,
+        into,
+      )
+      expect(taken.group).toBe('pair')
+      expect(taken.ticked).toBe(true)
+      expect(taken.ml.outcome).toMatchObject({
+        kind: 'other_side',
+        transaction_id: row.id,
+        patch: { account_id__to: CASH },
+        written: { leg: CASH },
+      })
+    })
+  })
 })
