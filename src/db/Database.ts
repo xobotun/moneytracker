@@ -78,6 +78,24 @@ export class Database {
    *  hashDatabase() to short-circuit re-hashing when nothing has changed.
    *  Reads (exec) do not bump. */
   mutationCounter = 0
+  /** Told of each write statement outside a silent unit (`onWrite`). */
+  private writeListeners = new Set<(sql: string) => void>()
+  /** True while a unit started with `{ silent: true }` runs: its writes reach no write listener. */
+  private silent = false
+
+  /**
+   * Calls `listener` with the text of each write statement (those that bump
+   * `mutationCounter`) as it runs, except inside a transaction started with
+   * `{ silent: true }`. A statement that then fails, or a unit rolled back,
+   * has still been told. A listener that throws is logged; the write goes on.
+   * Returns what stops it.
+   */
+  onWrite(listener: (sql: string) => void): () => void {
+    this.writeListeners.add(listener)
+    return () => {
+      this.writeListeners.delete(listener)
+    }
+  }
 
   async init(options: DatabaseOptions = {}): Promise<void> {
     if (this.isOpen()) throw new Error('Database is already initialized')
@@ -150,8 +168,15 @@ export class Database {
    * Inside `fn`, use only the `tx` handle. Calling this Database's own
    * `exec`/`run` from within `fn` deadlocks: those calls queue behind the lock
    * that the unit itself is holding.
+   *
+   * With `silent`, the unit's writes reach no `onWrite` listener: the sync
+   * marks its own merge and seed so, as they are not the user's changes
+   * (SYNC-13.9). Exact, since no other statement runs while the unit holds the lock.
    */
-  async transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+  async transaction<T>(
+    fn: (tx: SqlExecutor) => Promise<T>,
+    options: { silent?: boolean } = {},
+  ): Promise<T> {
     return this.serialized(async () => {
       let finished = false
       // The unit holds the connection lock, so tx calls bypass it — but they
@@ -179,6 +204,7 @@ export class Database {
       }
 
       await this.runUnsafe('BEGIN')
+      this.silent = options.silent === true
       try {
         const result = await fn(tx)
         await txChain // let any still-running (un-awaited) tx calls finish first
@@ -195,6 +221,7 @@ export class Database {
         throw e
       } finally {
         finished = true
+        this.silent = false
       }
     })
   }
@@ -252,6 +279,7 @@ export class Database {
       leading.startsWith('DROP')
     ) {
       this.mutationCounter++
+      if (!this.silent) this.tellWrite(sql)
     }
     for await (const stmt of this.sqlite3!.statements(this.db!, sql)) {
       if (params) {
@@ -270,6 +298,16 @@ export class Database {
       }
     }
     return { changes, lastInsertRowId }
+  }
+
+  private tellWrite(sql: string): void {
+    for (const listener of this.writeListeners) {
+      try {
+        listener(sql)
+      } catch (e) {
+        console.warn('A write listener failed.', e)
+      }
+    }
   }
 
   async close(): Promise<void> {

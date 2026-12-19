@@ -16,6 +16,8 @@ import AppVersion from '@/components/AppVersion.vue'
 import DatabaseExportSetting from '@/components/DatabaseExportSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
+import { timeAgo } from '@/format/ago'
+import { useNow } from '@/composables/useNow'
 import { zoneName } from '@/format/zoneName'
 import { FALLBACK_ZONE, deviceZone } from '@/db/SyncedSettingKey'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
@@ -147,6 +149,14 @@ function formatInstant(iso: string | null | undefined): string {
   // Display by the time and date preferences; the raw ISO string lives in the tooltip.
   return formatMoment(new Date(iso))
 }
+
+// "Last synced 5 minutes ago" (SYNC-13.11): this device's last successful sync, any tab's, kept
+// current while the page is open.
+const now = useNow()
+const lastSyncedAgo = computed(() => {
+  const at = sync.lastSyncedAt.value
+  return at === null ? null : timeAgo(new Date(at), now.value)
+})
 
 const localHashMatchesLastSync = computed(() => {
   const local = sync.localHash.value
@@ -496,6 +506,18 @@ async function onValidateS3(): Promise<void> {
         <b>Sync status</b>
       </Divider>
       <div class="flex flex-col gap-6">
+        <!-- When this device last synced, and when it syncs on its own (SYNC-13.11) -->
+        <div class="flex flex-col gap-1">
+          <p v-if="lastSyncedAgo !== null" class="text-sm" data-testid="last-synced">
+            Last synced
+            <span :title="formatInstant(sync.lastSyncedAt.value)">{{ lastSyncedAgo }}</span>.
+          </p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            The app syncs on its own when it opens, when you come back to it and a minute after
+            each change, except offline or on a metered connection.
+          </p>
+        </div>
+
         <!-- Last sync (this device) -->
         <div class="flex flex-col gap-1">
           <div class="font-medium">Last sync (this device)</div>

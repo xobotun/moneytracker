@@ -6,5 +6,6 @@ export * from './deviceName'
 export * from './remoteSnapshots'
 export * from './providerConfig'
 export * from './syncError'
+export * from './lastSyncOutcome'
 // Storage helpers are intentionally NOT re-exported — they are an internal
 // implementation detail of this directory.

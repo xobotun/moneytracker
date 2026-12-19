@@ -8,12 +8,14 @@ import { nullableJsonStore } from './storage'
 //                               successful sync. Feeds the fallback
 //                               merge cutoff (used when there is no valid
 //                               sync base) and is displayed in Settings as
-//                               "Last sync (this device)".
+//                               "Last sync (this device)". Its time is the
+//                               remote's upload, not when this device last
+//                               synced: that is `lastSyncOutcome.atUtc`.
 //
-//  - lastFetchedRemoteSnapshot — written by "Sync now" with the
-//                               remote it saw or uploaded (SYNC-04.9); the future
-//                               app-launch fetch (deferred to the External-sync
-//                               plan) would write it too. Settings reads only the
+//  - lastFetchedRemoteSnapshot — written by every successful sync, Sync now's
+//                               or an automatic one's (the one at app open
+//                               included), with the remote it saw or uploaded
+//                               (SYNC-04.9, SYNC-13.10). Settings reads only the
 //                               cache; it never triggers a network call. Until a
 //                               sync has run, the slot is empty and Settings shows
 //                               "no remote connection".

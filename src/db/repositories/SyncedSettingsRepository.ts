@@ -1,4 +1,4 @@
-import type { Database } from '../Database'
+import type { Database, SqlExecutor } from '../Database'
 import type { SyncedSettingKey } from '../SyncedSettingKey'
 import { nameBasedId } from '../uuid'
 import { EPOCH_UTC } from '../epoch'
@@ -63,10 +63,14 @@ export class SyncedSettingsRepository {
     })
   }
 
-  /** Writes `value` as a seed (stamped with the epoch) only when no row exists; true when it wrote. */
+  /**
+   * Writes `value` as a seed (stamped with the epoch) only when no row exists; true when it wrote.
+   * Silent (`Database.transaction`): only the sync seeds, right before it uploads, so a seed is not
+   * a local change that starts another sync (SYNC-13.9).
+   */
   async seed<T>(key: SyncedSettingKey<T>, value: T): Promise<boolean> {
     const id = settingId(key)
-    return this.db.transaction(async (tx) => {
+    const write = async (tx: SqlExecutor): Promise<boolean> => {
       const rows = await tx.exec('SELECT id FROM synced_settings WHERE id = ?', [id])
       if (rows.length > 0) return false
       await tx.run(
@@ -75,7 +79,8 @@ export class SyncedSettingsRepository {
         [id, key.key, JSON.stringify(value), EPOCH_UTC, EPOCH_UTC],
       )
       return true
-    })
+    }
+    return this.db.transaction(write, { silent: true })
   }
 }
 

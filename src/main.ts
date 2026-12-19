@@ -19,6 +19,7 @@ import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
 import { showStartupError } from './startupScreen'
 import { afterFirstPage, startAppWide } from './startupWork'
+import { syncAtAppOpen } from './autoSync'
 
 async function bootstrap(): Promise<void> {
   await initDatabase()
@@ -79,6 +80,12 @@ async function bootstrap(): Promise<void> {
     .then(() => import('./stores/budgets'))
     .then(({ useBudgetsStore }) => useBudgetsStore().ensureLoaded())
     .catch((e) => console.warn('Could not load the budgets.', e))
+
+  // Sync once the app has opened (SYNC-13.2), also once the page opened on has shown its content:
+  // the sync hashes the database, and its reads queue on the database lock behind the page's.
+  afterFirstPage(router)
+    .then(syncAtAppOpen)
+    .catch((e) => console.warn('Could not start the sync at the app open.', e))
 }
 
 bootstrap().catch((err) => {

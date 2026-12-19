@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { useLayoutStore } from '@/stores/layout'
 import { computed } from 'vue'
 import { PAGE_ACTIONS_ID, usePageBar } from './pageBar'
+import SyncStaleChip from './SyncStaleChip.vue'
 
 const { opensUp = false } = defineProps<{
   /**
@@ -71,6 +72,8 @@ const pt = computed(() => {
       <div class="flex min-w-0 items-center gap-1">
         <!-- The page's actions land here in bar mode (Teleport); empty otherwise. -->
         <span :id="PAGE_ACTIONS_ID" class="flex min-w-0 flex-1 items-center justify-end gap-1" />
+        <!-- This device has not synced for days (SYNC-13.12): opens Settings. -->
+        <SyncStaleChip class="shrink-0" />
         <Button
           as="router-link"
           to="/settings"
