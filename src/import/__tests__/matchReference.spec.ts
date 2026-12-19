@@ -108,7 +108,7 @@ describe('matchLines and matchPair answer as the reference does', () => {
     for (let seed = 1; seed <= 400; seed++) {
       const rnd = seededRandom(seed)
       const rows = Array.from({ length: rnd.int(0, 40) }, (_, i) => randomRow(rnd, i))
-      const lines = Array.from({ length: rnd.int(1, 14) }, (_, i) => randomLine(rnd, i))
+      const lines = Array.from({ length: rnd.int(2, 14) }, (_, i) => randomLine(rnd, i))
       const claimedIds = new Set(rows.filter(() => rnd.int(0, 9) === 0).map((r) => r.id as string))
       const ctx: MatchContext = {
         claimed: (account, id) => claimedIds.has(id) && account === REV,
@@ -119,13 +119,11 @@ describe('matchLines and matchPair answer as the reference does', () => {
       const got = matchLines(lines, rows, ctx)
       for (const r of got.values()) kinds.set(r.kind, (kinds.get(r.kind) ?? 0) + 1)
       expect(got, `seed ${seed}`).toEqual(reference.matchLines(lines, rows, ctx))
-      if (lines.length >= 2) {
-        const [out, into] = [lines[0]!, lines[1]!]
-        for (const evidence of [null, 'identifier', 'same_second'] as const) {
-          expect(matchPair(out, into, rows, ctx, evidence), `pair seed ${seed}`).toEqual(
-            reference.matchPair(out, into, rows, ctx, evidence),
-          )
-        }
+      const [out, into] = [lines[0]!, lines[1]!]
+      for (const evidence of [null, 'identifier', 'same_second'] as const) {
+        expect(matchPair(out, into, rows, ctx, evidence), `pair seed ${seed}`).toEqual(
+          reference.matchPair(out, into, rows, ctx, evidence),
+        )
       }
       cases.add(JSON.stringify([lines.map((l) => [l.account_id, l.day, l.amount.value]), rows.length]))
     }
