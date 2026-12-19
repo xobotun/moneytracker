@@ -1,9 +1,10 @@
 import type { ShortId } from '../db/shortId'
 import type { ImportLine } from '../db/types'
 import type { UUID } from '../db/uuid'
-import { bridgesOf, bridgesOfRecorded } from './bridges'
+import { bridgesOf, bridgesOfRecorded, recordedFieldsOf } from './bridges'
 import { sharedInCommonDays } from './identity'
 import { foldKeyOf, sameAnswer } from './parts'
+import { textMatch } from './textMatch'
 import type { ParsedLine, PartAnswer, PartKey, PartView } from './types'
 
 // One statement, one account (MTKR-364). A Revolut statement may come as a CSV and as a PDF: the
@@ -17,10 +18,26 @@ const STATEMENT_FAMILY: readonly string[] = ['revolut-csv', 'revolut-pdf']
 
 const stmtOf = (keys: readonly string[]) => keys.filter((k) => k.startsWith('stmt|'))
 
+/**
+ * One bank line's mark in either format: its `stmt` bridge (product, day, amount and balance) with
+ * its text's match form. The CSV and the PDF of one statement write the same text for a line, and
+ * two accounts' lines that share day, amount and balance by chance do not.
+ */
+const twinKeys = (stmt: readonly string[], text: string) =>
+  stmt.map((k) => `${k}|${textMatch(text)}`)
+
+/** A staged line's marks (`twinKeys`); none for a line of another source than a CSV or an account PDF. */
+export function twinKeysOf(line: ParsedLine): string[] {
+  if (!STATEMENT_FAMILY.includes(line.source)) return []
+  return twinKeys(stmtOf(bridgesOf(line, '')), line.text)
+}
+
 /** An account's recorded statement lines that still hold a row, by their `stmt` bridges. */
 export interface RecordedStatement {
   /** Every `stmt` bridge of the account's such lines. */
   bridges: Set<string>
+  /** Every mark (`twinKeys`) of the account's such lines. */
+  twins: Set<string>
   /** Each such line's id and bridges. */
   lines: { id: UUID; stmt: string[] }[]
 }
@@ -42,10 +59,11 @@ export function recordedStatements(
     if (stmt.length === 0) continue
     let held = out.get(r.account_id)
     if (held === undefined) {
-      held = { bridges: new Set(), lines: [] }
+      held = { bridges: new Set(), twins: new Set(), lines: [] }
       out.set(r.account_id, held)
     }
     for (const k of stmt) held.bridges.add(k)
+    for (const k of twinKeys(stmt, recordedFieldsOf(r)?.text ?? '')) held.twins.add(k)
     held.lines.push({ id: r.id, stmt })
   }
   return out
@@ -65,7 +83,9 @@ export function recordedOn(
   left: ReadonlySet<string>,
 ): ShortId[] {
   const part = new Set(
-    lines.filter((l) => STATEMENT_FAMILY.includes(l.source)).flatMap((l) => stmtOf(bridgesOf(l, ''))),
+    lines
+      .filter((l) => STATEMENT_FAMILY.includes(l.source))
+      .flatMap((l) => stmtOf(bridgesOf(l, ''))),
   )
   if (part.size === 0) return []
   const out: ShortId[] = []
@@ -73,6 +93,23 @@ export function recordedOn(
     const fromLeft = held.lines.some((l) => left.has(l.id) && l.stmt.some((k) => part.has(k)))
     if (fromLeft || sharedInCommonDays(part, held.bridges) !== null) out.push(account)
   }
+  return out.sort()
+}
+
+/**
+ * The accounts holding, with its row, a line that is one of a part's lines in either format: the
+ * same day, amount, balance and text (`twinKeysOf`). One line binds nothing (`recordedOn` does,
+ * by the majority), but it makes the part asked, naming that account (`disagreeing`). Sorted.
+ */
+export function matchedOn(
+  lines: readonly ParsedLine[],
+  byAccount: ReadonlyMap<ShortId, RecordedStatement>,
+): ShortId[] {
+  const marks = lines.flatMap(twinKeysOf)
+  if (marks.length === 0) return []
+  const out: ShortId[] = []
+  for (const [account, held] of byAccount)
+    if (marks.some((k) => held.twins.has(k))) out.push(account)
   return out.sort()
 }
 
@@ -86,8 +123,10 @@ export function recordedOn(
  * it name (`ruled`): stored rules that disagree with where its lines are answer nothing. Ignoring
  * the lines adds nothing, so it never disagrees with where they are recorded. Null when they agree,
  * or say nothing: a part with no answer stays open, one a file leaves open is asked as before.
- * The user's answer in every file that is Ignore or one of the accounts its lines are recorded
- * under settles where they are: a statement recorded under two accounts already is answered by him, never asked
+ * A line of it that another account holds, or another file of the review answered otherwise
+ * (`matched`, `matchedOn`), names that account too, until the user answers it: his answer in every
+ * file settles such single lines, one of which binds nothing. The user's answer in every file that
+ * is Ignore or one of the accounts its lines are recorded under settles where they are: a statement recorded under two accounts already is answered by him, never asked
  * for ever (the rules answering it still count: his answer replaces the one of its statement).
  */
 export function disagreeing(
@@ -95,20 +134,23 @@ export function disagreeing(
   recorded: readonly ShortId[],
   placed: readonly ShortId[],
   ruled: readonly ShortId[],
+  matched: readonly ShortId[] = [],
 ): PartAnswer[] | null {
   const hand = members.find((m) => m.answer_source === 'asked')?.answer ?? null
+  const byHand =
+    hand !== null && members.every((m) => m.answer !== null && sameAnswer(m.answer, hand))
   const settled =
-    hand !== null &&
-    members.every((m) => m.answer !== null && sameAnswer(m.answer, hand)) &&
-    ('ignore' in hand || ('account_id' in hand && recorded.includes(hand.account_id)))
+    byHand && ('ignore' in hand || ('account_id' in hand && recorded.includes(hand.account_id)))
   const found: PartAnswer[] = []
   const add = (answer: PartAnswer) => {
     if (!found.some((f) => sameAnswer(f, answer))) found.push(answer)
   }
   for (const m of members) if (m.answer !== null) add(m.answer)
   const answers = found.length
-  for (const id of [...(settled ? [] : recorded), ...placed]) add({ account_id: id })
-  if (recorded.length + placed.length > 0) for (const id of ruled) add({ account_id: id })
+  for (const id of [...(settled ? [] : recorded), ...placed, ...(byHand ? [] : matched)])
+    add({ account_id: id })
+  if (recorded.length + placed.length + matched.length > 0)
+    for (const id of ruled) add({ account_id: id })
   const accounts = found.filter((a) => 'account_id' in a).length
   return answers > 1 || accounts > 1 ? found : null
 }
@@ -168,6 +210,6 @@ export function recordedRefusal(
 ): string | null {
   const on = part.recorded_on ?? []
   if (on.length === 0 || !('account_id' in answer) || on.includes(answer.account_id)) return null
-  const there = on.map(nameOf).join(' and ')
-  return `The ${partWords(part.key)} lines of ${fileName} were imported to ${there} already: importing them to ${nameOf(answer.account_id)} would add them twice. Pick ${there}, or delete those rows first.`
+  const names = on.map(nameOf)
+  return `The ${partWords(part.key)} lines of ${fileName} were imported to ${names.join(' and ')} already: importing them to ${nameOf(answer.account_id)} would add them twice. Pick ${names.join(' or ')}, or delete those rows first.`
 }

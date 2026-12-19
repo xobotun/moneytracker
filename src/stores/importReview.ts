@@ -1719,8 +1719,18 @@ export const useImportStore = defineStore('import', () => {
     const r = review.value
     if (s === null || r === null) throw new Error('The import is not loaded yet.')
     // Never one statement's lines on two accounts (MTKR-364): the account question asks before it
-    // comes to this, so this only stops answers it never saw.
-    const split = mode === 'import' ? splitOf(files.value, accountName) : null
+    // comes to this, so this only stops answers it never saw, such as the user's answers in
+    // staging that disagree (the question shows them open: its answers count here too).
+    const split =
+      mode === 'import'
+        ? splitOf(
+            files.value.map((f) => ({
+              ...f,
+              parts: f.parts.map((p) => ({ ...p, answer: p.answer ?? f.answers[p.key] ?? null })),
+            })),
+            accountName,
+          )
+        : null
     if (split !== null) throw new Error(split)
     takenTwice.value = null
     // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
@@ -2633,7 +2643,9 @@ export const useImportStore = defineStore('import', () => {
         if (was !== undefined && !sameAnswer(was.answer, g.answer)) {
           const names = [...new Set([was.from, from])].map((id) => fileOfId(id)?.name ?? id)
           throw new Error(
-            `${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} one statement: its ${partWords(part)} lines go to one account, not two.`,
+            names.length > 1
+              ? `${names.join(' and ')} are one statement: its ${partWords(part)} lines go to one account, not two.`
+              : `${names[0]}'s ${partWords(part)} lines go to one account, not two.`,
           )
         }
         given.set(key, { answer: g.answer, from })

@@ -145,13 +145,13 @@ function conflictOf(row: PartRow): string | null {
   const answers = row.members.find((m) => m.part.conflict)?.part.conflict
   if (answers === undefined) return null
   const names = answers.map((a) =>
-    'account_id' in a ? accountName(a.account_id) : 'ignoring these lines',
+    'account_id' in a ? accountName(a.account_id) : '"Ignore these lines"',
   )
   const listed =
     names.length <= 2
       ? names.join(' and ')
       : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-  return `${listed} are named for these lines. One statement goes to one account: pick which.`
+  return `${listed} are ${names.length === 2 ? 'both ' : ''}answers for these lines. One statement goes to one account: pick which.`
 }
 
 /** Whether every file of a row is the same statement in another format: their part is one account's. */

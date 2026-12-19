@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { asUuid, type UUID } from '@/db/uuid'
-import type { ShortId } from '@/db/shortId'
+import { asShortId, type ShortId } from '@/db/shortId'
 import {
   disagreeing,
+  matchedOn,
   recordedOn,
   recordedRefusal,
   recordedStatements,
@@ -215,5 +216,40 @@ describe('STMT-03.33 an Import refuses one statement on two accounts', () => {
     expect(recordedRefusal('jan.csv', part, { account_id: REVOLUT }, nameOf)).toBe(words)
     expect(recordedRefusal('jan.csv', part, { account_id: JOINT }, nameOf)).toBeNull()
     expect(recordedRefusal('jan.csv', part, { ignore: true }, nameOf)).toBeNull()
+  })
+})
+
+describe('STMT-03.33 a single line of a part on another account', () => {
+  it('STMT-03.33 a line of the same day, amount, balance and text in either format is found; the same numbers with another text are not', () => {
+    const [first] = days(1, 1)
+    const byAccount = recordedStatements(recorded([{ line: first!.csv, account: JOINT }]), live)
+    expect(matchedOn([first!.pdf], byAccount)).toEqual([JOINT])
+    expect(matchedOn([{ ...first!.pdf, text: 'Rewe' }], byAccount)).toEqual([])
+    // One line binds nothing: it is no account the part's lines are recorded under.
+    expect(recordedOn([first!.pdf], byAccount, new Set())).toEqual([])
+  })
+
+  it("STMT-03.33 it makes the part asked, naming that account, until the user's answer in every file settles it", () => {
+    const main: PartAnswer = { account_id: REVOLUT }
+    const joint: PartAnswer = { account_id: JOINT }
+    expect(disagreeing([{ answer: joint, answer_source: 'rule' }], [], [], [], [REVOLUT])).toEqual([
+      joint,
+      main,
+    ])
+    expect(
+      disagreeing([{ answer: null, answer_source: null }], [], [], [JOINT], [REVOLUT]),
+    ).toEqual([main, joint])
+    expect(
+      disagreeing([{ answer: joint, answer_source: 'asked' }], [], [], [], [REVOLUT]),
+    ).toBeNull()
+  })
+
+  it('STMT-03.33 a refusal over lines on two accounts offers one or the other', () => {
+    const part = { key: 'revolut-csv|Current|EUR|', recorded_on: [JOINT, REVOLUT] }
+    expect(
+      recordedRefusal('jan.csv', part, { account_id: asShortId('accHoliday01') }, nameOf),
+    ).toBe(
+      'The Current · EUR lines of jan.csv were imported to Joint EUR and Revolut EUR already: importing them to accHoliday01 would add them twice. Pick Joint EUR or Revolut EUR, or delete those rows first.',
+    )
   })
 })

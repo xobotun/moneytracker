@@ -184,7 +184,7 @@ describe('the account question over a CSV and its PDF', () => {
     await dropCsv()
     const w = await h.mount(Host)
     expect(pageText()).toContain(
-      'Revolut EUR and Joint EUR are named for these lines. One statement goes to one account: pick which.',
+      'Revolut EUR and Joint EUR are both answers for these lines. One statement goes to one account: pick which.',
     )
     const shown = pickers()[0]!.closest('.p-select') as HTMLElement
     for (const name of ['Revolut EUR', 'Joint EUR']) expect(shown.textContent).not.toContain(name)
@@ -201,5 +201,21 @@ describe('the account question over a CSV and its PDF', () => {
       'The Current · EUR lines of statement.csv were imported to Joint EUR already: importing them to Revolut EUR would add them twice. Pick Joint EUR, or delete those rows first.',
     )
     expect(answerOf('statement.csv')).toBeNull()
+  })
+
+  it('STMT-03.32 a statement its files answer with an account and with Ignore names both answers', async () => {
+    await csvAndPdf()
+    const [csvFile, pdfFile] = h.store.files
+    await held.staging!.updateFile(csvFile!.id, {
+      answers: { 'revolut-csv|Current|EUR|': { ignore: true } },
+    })
+    await held.staging!.updateFile(pdfFile!.id, {
+      answers: { 'revolut-pdf|Current|EUR|': { account_id: h.ids.revolut } },
+    })
+    await h.store.load()
+    await h.mount(Host)
+    expect(pageText()).toContain(
+      '"Ignore these lines" and Revolut EUR are both answers for these lines. One statement goes to one account: pick which.',
+    )
   })
 })

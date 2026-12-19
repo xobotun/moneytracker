@@ -653,3 +653,81 @@ describe('a statement recorded under two accounts already', () => {
     expect(await rows()).toEqual({ main: 3, joint: 3 })
   })
 })
+
+describe('a single line of a statement on another account', () => {
+  it("STMT-03.33 a one-line statement as CSV and PDF: the CSV answered Main by hand makes the PDF its holder's rule answers Joint asked, naming both", async () => {
+    await currentRule({}, { account_id: h.ids.revolut })
+    await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
+    const one = await h.drop(lidlCsv(0), 'one.csv')
+    const pdf = await dropPdf('one.pdf', ANNA, [ANNA_PDF[0]!])
+    // One line in common is too few to tie them (STMT-03.25).
+    expect(h.store.files.map((f) => f.twins)).toEqual([[], []])
+    await h.store.answerPart(one.id, CSV_CURRENT, { account_id: h.ids.revolut })
+    expect(h.store.phase).toBe('accounts')
+    expect(partOf('one.pdf', PDF_CURRENT)).toMatchObject({
+      answer: null,
+      conflict: [{ account_id: h.ids.joint }, { account_id: h.ids.revolut }],
+    })
+    await h.store.answerPart(pdf.id, PDF_CURRENT, { account_id: h.ids.revolut })
+    await importAll()
+    expect(await rows()).toEqual({ main: 1, joint: 0 })
+    expect(await currentRules()).toEqual(['Anna → Main', 'none → Main'])
+  })
+
+  it('STMT-03.33 one line binds nothing: the account the user answers stands', async () => {
+    await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
+    const one = await h.drop(lidlCsv(0), 'one.csv')
+    const pdf = await dropPdf('one.pdf', ANNA, [ANNA_PDF[0]!])
+    await h.store.answerPart(one.id, CSV_CURRENT, { account_id: h.ids.revolut })
+    await h.store.answerPart(pdf.id, PDF_CURRENT, { account_id: h.ids.joint })
+    expect(h.store.phase).toBe('review')
+    expect(answerOf('one.pdf', PDF_CURRENT)).toEqual({ account_id: h.ids.joint })
+  })
+
+  it("STMT-03.33 one line of a CSV imported to Main, the review discarded, then its PDF that its holder's rule answers Joint: asked, naming both", async () => {
+    await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
+    const lone = await h.drop(ANNA_CSV, 'anna.csv')
+    await h.store.answerPart(lone.id, CSV_CURRENT, { account_id: h.ids.revolut })
+    await h.store.setTicked([`${lone.id}:1`, `${lone.id}:2`], false)
+    await importAll()
+    await h.store.discard()
+    expect(await rows()).toEqual({ main: 1, joint: 0 })
+
+    const pdf = await dropPdf('anna.pdf', ANNA, ANNA_PDF)
+    expect(h.store.phase).toBe('accounts')
+    expect(partOf('anna.pdf', PDF_CURRENT)).toMatchObject({ answer: null })
+    expect(partOf('anna.pdf', PDF_CURRENT).conflict).toContainEqual({ account_id: h.ids.revolut })
+    expect(partOf('anna.pdf', PDF_CURRENT).conflict).toContainEqual({ account_id: h.ids.joint })
+    await h.store.answerPart(pdf.id, PDF_CURRENT, { account_id: h.ids.revolut })
+    await importAll()
+    expect(await rows()).toEqual({ main: 3, joint: 0 })
+  })
+})
+
+describe('an Import refuses one statement on two accounts', () => {
+  it('STMT-03.33 two answers left in staging for a CSV and its PDF: Import selected refuses, writing nothing', async () => {
+    const lone = await h.drop(ANNA_CSV, 'anna.csv')
+    const pdf = await dropPdf('anna.pdf', ANNA, ANNA_PDF)
+    await held.staging!.updateFile(lone.id, {
+      answers: { [CSV_CURRENT]: { account_id: h.ids.revolut } },
+    })
+    await held.staging!.updateFile(pdf.id, {
+      answers: { [PDF_CURRENT]: { account_id: h.ids.joint } },
+    })
+    await h.store.load()
+    await expect(h.store.importSelected()).rejects.toThrow(
+      'anna.csv and anna.pdf are one statement: Current · EUR goes to one account, not two.',
+    )
+    expect(await rows()).toEqual({ main: 0, joint: 0 })
+  })
+
+  it("STMT-03.32 one file's part given two answers in one step is refused, saying its lines go to one account", async () => {
+    const lone = await h.drop(ANNA_CSV, 'anna.csv')
+    await expect(
+      h.store.answerParts([
+        { parts: [{ fileId: lone.id, part: CSV_CURRENT }], answer: { account_id: h.ids.revolut } },
+        { parts: [{ fileId: lone.id, part: CSV_CURRENT }], answer: { account_id: h.ids.joint } },
+      ]),
+    ).rejects.toThrow("anna.csv's Current · EUR lines go to one account, not two.")
+  })
+})
