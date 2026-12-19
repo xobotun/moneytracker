@@ -4,6 +4,7 @@ import { momentFromWall } from '@/db/LocalMoment'
 import { asShortId, type ShortId } from '@/db/shortId'
 import { asUuid, type UUID } from '@/db/uuid'
 import type { ImportLine, Transaction } from '@/db/types'
+import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
 import type { MoneyLoverMode } from '../../types'
 import { ML_ACCOUNTS } from './mlWorld'
 import { mlRecorded } from './mlFixtures'
@@ -24,6 +25,7 @@ const MAIN = ML_ACCOUNTS.main.id // "Main card", EUR, mapped
 const WALLET = ML_ACCOUNTS.wallet.id // "Wallet", EUR cash, mapped
 const SAVINGS = asShortId('mlAcctSave01') // an EUR account no MoneyLover account is answered with
 const DRAM = asShortId('mlAcctDram01') // an AMD account
+const YEN = asShortId('mlAcctYen001') // a JPY account
 const GROCERIES = asShortId('mlCatGroc001')
 
 const eur = (cents: number): MoneyAmount => moneyAmount(cents, 2, 'EUR')
@@ -416,6 +418,39 @@ describe('matchMoneyLover: one to one (design §5, M1–M6, M12)', () => {
     expect(heldLegs([replaced], new Set()).size).toBe(0)
     expect(heldLegs([holding(r.id, MAIN)], new Set()).size).toBe(1)
   })
+
+  it('MLOVER-04.2 (M6) a row on another mapped account a day away is nothing', () => {
+    const a = line('a', nov(2), { account: WALLET, amount: eur(-1500) })
+    expect(match([a], [expense(nov(3), 1500, MAIN)]).get('a')).toEqual({ kind: 'none' })
+    expect(match([a], [expense(nov(1), 1500, MAIN)]).get('a')).toEqual({ kind: 'none' })
+    // On the line's own day, it is proposed.
+    expect(match([a], [expense(nov(2), 1500, MAIN)]).get('a')).toMatchObject({
+      kind: 'proposed',
+      why: 'other_account',
+    })
+  })
+
+  it('MLOVER-04.2 (M5) a minor unit is taken at the finest scale either side wrote', () => {
+    // Yen have no decimals; a line written "1240.00" counts in hundredths, so 1 yen off is no
+    // minor unit but near. Written "1240", 1 yen off is a minor unit.
+    const row1241 = row(nov(3), {
+      account_id__from: YEN,
+      amount__from: moneyAmount(1241, 0, 'JPY'),
+      amount__to: moneyAmount(1241, 0, 'JPY'),
+    })
+    const withCents = line('a', nov(3), { account: YEN, amount: moneyAmount(-124000, 2, 'JPY') })
+    expect(match([withCents], [row1241]).get('a')).toEqual({
+      kind: 'near',
+      transaction_id: row1241.id,
+    })
+    const whole = line('a', nov(3), { account: YEN, amount: moneyAmount(-1240, 0, 'JPY') })
+    expect(match([whole], [row1241]).get('a')).toEqual({
+      kind: 'proposed',
+      transaction_id: row1241.id,
+      leg: YEN,
+      why: 'minor_unit',
+    })
+  })
 })
 
 describe('waitsForStagedStatement (design §4 "One review with statements")', () => {
@@ -496,5 +531,43 @@ describe('unmatchedOutcome (design §5, M14–M16)', () => {
 
   it('MLOVER-07.3 (M16) an Add line whose category is answered "No category" waits on no question', () => {
     expect(unmatchedOutcome(of('add', nov(9)), ctx({ category: null }))).toEqual({ kind: 'add' })
+  })
+})
+
+describe('matchMoneyLover at scale', () => {
+  it('matches 3,000 lines against 3,000 rows of random amounts well within a second', () => {
+    // Random amounts are the worst case: almost no line finds its row on its own day, so nearly
+    // every line goes on to the proposals (a day away, 2–3 days, a minor unit, near, M6).
+    const random = seededRandom(366)
+    const cases = distinctCases()
+    const dayOf = (n: number) =>
+      new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString().slice(0, 10)
+    const clock = () =>
+      `${String(random.int(6, 22)).padStart(2, '0')}:${String(random.int(0, 59)).padStart(2, '0')}`
+    const rows: Transaction[] = []
+    for (let i = 0; i < 3000; i++) {
+      const account = random.pick([MAIN, WALLET])
+      rows.push(expense(dayOf(random.int(0, 364)), random.int(100, 20000), account, clock()))
+    }
+    const lines: MlMatchLine[] = []
+    for (let i = 0; i < 3000; i++) {
+      const account = random.pick([MAIN, WALLET])
+      const day = dayOf(random.int(0, 364))
+      const cents = random.int(100, 20000)
+      cases.add(`${account}|${day}|${cents}`)
+      lines.push(line(`l${i}`, day, { account, amount: eur(-cents), file_order: i + 1 }))
+    }
+    expect(cases.count).toBeGreaterThan(2900)
+
+    const started = performance.now()
+    const out = match(lines, rows)
+    const elapsed = performance.now() - started
+
+    expect(out.size).toBe(3000)
+    const kinds = new Set([...out.values()].map((m) => m.kind))
+    expect([...kinds].sort()).toEqual(expect.arrayContaining(['near', 'none', 'proposed']))
+    // About 1.5 s before the pools were indexed by day; a few tens of ms after. The bound leaves
+    // room for a loaded machine and still fails a scan of whole pools.
+    expect(elapsed).toBeLessThan(1000)
   })
 })

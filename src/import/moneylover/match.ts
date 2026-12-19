@@ -73,22 +73,25 @@ export type MlMatch =
   | { kind: 'near'; transaction_id: UUID } // M5a: never a match; offered, none chosen
   | { kind: 'none' }
 
-/** One leg of a live row: its unsigned amount on `account`, the row's own day and instant. */
+/** One leg of a live row: its unsigned amount on `account`, the row's own day (a day number) and instant. */
 interface Leg {
   row: Transaction
   account: ShortId
   amount: Decimal
   key: string
-  day: string
+  day: number
   at: number
 }
 
 const DAY_MS = 86_400_000
 const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`)
-/** Calendar days from `from` to `to` ('YYYY-MM-DD'), whatever the zone. */
-const daysBetween = (from: string, to: string) => Math.round((dayMs(to) - dayMs(from)) / DAY_MS)
+/** A 'YYYY-MM-DD' as a day number, so that days apart is a subtraction, whatever the zone. */
+const dayNumber = (day: string) => Math.round(dayMs(day) / DAY_MS)
 const shiftDay = (day: string, by: number) =>
   new Date(dayMs(day) + by * DAY_MS).toISOString().slice(0, 10)
+
+/** A pool's legs by day number, each day's in time order. */
+type Pool = Map<number, Leg[]>
 
 /** The side a signed amount takes: an outgoing line the row's `from` side, an incoming one its `to`. */
 type Side = 'from' | 'to'
@@ -102,9 +105,12 @@ const absolute = (m: MoneyAmount): Decimal => absDecimal(decimalOf(m))
 /** |a − b|, exactly, at the finer of the two scales. */
 const distanceOf = (a: Decimal, b: Decimal): Decimal => absDecimal(minus(a, b))
 
-/** The free legs of the live rows, by account, side and currency; held legs left out. */
-function legPools(rows: readonly Transaction[], held: ReadonlySet<string>): Map<string, Leg[]> {
-  const pools = new Map<string, Leg[]>()
+/**
+ * The free legs of the live rows, by account, side and currency, then by day; held legs left out.
+ * A line looks only at the days within its reach, never at a whole pool.
+ */
+function legPools(rows: readonly Transaction[], held: ReadonlySet<string>): Map<string, Pool> {
+  const pools = new Map<string, Pool>()
   const add = (row: Transaction, account: ShortId | null, amount: MoneyAmount, side: Side) => {
     if (account === null) return
     const key = legKey(row.id, account)
@@ -114,21 +120,34 @@ function legPools(rows: readonly Transaction[], held: ReadonlySet<string>): Map<
       account,
       amount: absolute(amount),
       key,
-      day: wallOf(row.transaction_at).day,
+      day: dayNumber(wallOf(row.transaction_at).day),
       at: Date.parse(row.transaction_at.local),
     }
-    const pool = poolKey(account, side, amount.currency)
-    const list = pools.get(pool)
+    const name = poolKey(account, side, amount.currency)
+    let pool = pools.get(name)
+    if (!pool) pools.set(name, (pool = new Map()))
+    const list = pool.get(leg.day)
     if (list) list.push(leg)
-    else pools.set(pool, [leg])
+    else pool.set(leg.day, [leg])
   }
   for (const row of rows) {
     if (row.deleted_at_utc !== null) continue
     add(row, row.account_id__from, row.amount__from, 'from')
     add(row, row.account_id__to, row.amount__to, 'to')
   }
-  for (const list of pools.values()) list.sort(byTime)
+  for (const pool of pools.values()) for (const list of pool.values()) list.sort(byTime)
   return pools
+}
+
+/** The legs of `pool` from `day − reach` to `day + reach`, day by day, each day's in time order. */
+function legsAround(pool: Pool | undefined, day: number, reach: number): Leg[] {
+  if (!pool) return []
+  const out: Leg[] = []
+  for (let d = day - reach; d <= day + reach; d++) {
+    const list = pool.get(d)
+    if (list) out.push(...list)
+  }
+  return out
 }
 
 /** Rows in time order, then by id (UUIDv7: the order they were made). */
@@ -137,12 +156,20 @@ const byTime = (a: Leg, b: Leg) =>
 const byFile = (a: MlMatchLine, b: MlMatchLine) =>
   a.file_order - b.file_order || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)
 
+/** `usualDecimals` builds an `Intl.NumberFormat`: once per currency here, never per leg. */
+const decimalsOf = new Map<string, number>()
+function usualScale(currency: string): number {
+  let scale = decimalsOf.get(currency)
+  if (scale === undefined) decimalsOf.set(currency, (scale = usualDecimals(currency)))
+  return scale
+}
+
 /**
  * One minor unit at the finest of the currency's usual decimals and the two amounts' own (MoneyLover
  * writes "12.4" for 12.40): a cent in euros, never coarser than what either side wrote.
  */
 function minorUnit(currency: string, a: Decimal, b: Decimal): Decimal {
-  const scale = Math.max(usualDecimals(currency), a.scale, b.scale)
+  const scale = Math.max(usualScale(currency), a.scale, b.scale)
   return { value: BigInt(ML_TOLERANCES.minorUnits), scale }
 }
 
@@ -180,7 +207,7 @@ export function matchMoneyLover(
   const taken = new Set<string>()
   const poolOf = (account: ShortId, line: MlMatchLine) => {
     const side = sideOf(line.amount)
-    return side ? (pools.get(poolKey(account, side, line.amount.currency)) ?? []) : []
+    return side ? pools.get(poolKey(account, side, line.amount.currency)) : undefined
   }
 
   const active: MlMatchLine[] = []
@@ -200,8 +227,8 @@ export function matchMoneyLover(
   for (const group of sameDay.values()) {
     const first = group[0]!
     const amount = absolute(first.amount)
-    const legs = poolOf(first.account, first).filter(
-      (leg) => leg.day === first.day && compareDecimals(leg.amount, amount) === 0,
+    const legs = legsAround(poolOf(first.account, first), dayNumber(first.day), 0).filter(
+      (leg) => compareDecimals(leg.amount, amount) === 0,
     )
     if (legs.length === 0) continue
     const inOrder = [...group].sort(byFile)
@@ -229,14 +256,17 @@ export function matchMoneyLover(
 
 function beyondItsDay(
   line: MlMatchLine,
-  poolOf: (account: ShortId, line: MlMatchLine) => readonly Leg[],
+  poolOf: (account: ShortId, line: MlMatchLine) => Pool | undefined,
   taken: ReadonlySet<string>,
   mapped: ReadonlySet<ShortId>,
 ): MlMatch {
   const amount = absolute(line.amount)
-  const away = (leg: Leg) => Math.abs(daysBetween(line.day, leg.day))
+  const day = dayNumber(line.day)
+  const away = (leg: Leg) => Math.abs(leg.day - day)
   const exact = (leg: Leg) => compareDecimals(leg.amount, amount) === 0
-  const own = poolOf(line.account, line).filter((leg) => !taken.has(leg.key))
+  const own = legsAround(poolOf(line.account, line), day, ML_TOLERANCES.proposeDays).filter(
+    (leg) => !taken.has(leg.key),
+  )
 
   const proposal = (legs: readonly Leg[], why: Extract<MlMatch, { kind: 'proposed' }>['why']) => {
     if (legs.length === 0) return null
@@ -283,11 +313,12 @@ function beyondItsDay(
     )[0]
   if (near) return { kind: 'near', transaction_id: near.leg.row.id }
 
+  // M6: the line's own day only (reach 0).
   const elsewhere: Leg[] = []
   for (const account of mapped) {
     if (account === line.account) continue
-    for (const leg of poolOf(account, line)) {
-      if (!taken.has(leg.key) && leg.day === line.day && exact(leg)) elsewhere.push(leg)
+    for (const leg of legsAround(poolOf(account, line), day, 0)) {
+      if (!taken.has(leg.key) && exact(leg)) elsewhere.push(leg)
     }
   }
   return proposal(elsewhere.sort(byTime), 'other_account') ?? { kind: 'none' }
