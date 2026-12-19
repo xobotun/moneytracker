@@ -359,6 +359,35 @@ function toMovedByMain(
   return withFeeFromMain(base, totals, null, side) ?? base
 }
 
+/**
+ * Whether `part` of a transfer stays as it is on a write of this line (MATCH-06.16): it is the fee
+ * part the far account's line wrote (`farFee`), or whose it is is not known (`farFee` left out).
+ * Never on a row that is not a transfer.
+ */
+function keptOn(row: RowAmounts, part: CategoryPart, farFee: ShortId | null | undefined): boolean {
+  return twoAccounts(row) && (farFee === undefined || part.category_id === farFee)
+}
+
+/** `f` over `row` without `part`, which is put back as it was: `f` never resizes it. */
+function aside(
+  row: RowAmounts,
+  part: CategoryPart | undefined,
+  f: (without: RowAmounts) => Amounts,
+): Amounts {
+  if (part === undefined) return f(row)
+  const got = f({
+    ...row,
+    amount__from: minus(row.amount__from, part.amount__from),
+    amount__to: minus(row.amount__to, part.amount__to),
+    categories: row.categories.filter((c) => c !== part),
+  })
+  return {
+    amount__from: plus(got.amount__from, part.amount__from),
+    amount__to: plus(got.amount__to, part.amount__to),
+    categories: [...got.categories, part],
+  }
+}
+
 /** `amounts` with the side other than `side` set to `total`, its parts there in proportion. */
 function withOtherSide(amounts: Amounts, side: Side, total: MoneyAmount): Amounts {
   const otherKey = KEY[other(side)]
@@ -602,6 +631,13 @@ export interface AddOptions {
    * it in the same Import. "Use the bank's amount" then changes only the line's own side.
    */
   farBound?: boolean
+  /**
+   * On a transfer, the category of the fee part the far account's recorded line wrote, while the
+   * row holds it as written (`farFeeOn` in the review); null when there is none, so a fee part
+   * there is Pavel's own, which follows the bank's fee (MATCH-06.16). Left out when it is not
+   * known (a far line in the same Import): every fee part there stays.
+   */
+  farFee?: ShortId | null
 }
 
 /**
@@ -618,6 +654,7 @@ export function addOptionsFor(
     bankTime: boolean
     note: string | null
     farBound?: boolean
+    farFee?: ShortId | null
   },
 ): AddOptions {
   const timed = line.started !== null && !isSyntheticTime(at)
@@ -630,6 +667,7 @@ export function addOptionsFor(
     typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
     note: o.note,
     farBound: o.farBound === true,
+    ...(o.farFee !== undefined ? { farFee: o.farFee } : {}),
   }
 }
 
@@ -755,11 +793,11 @@ function addedAmounts(
     o.bankAmount &&
     sameCurrency &&
     fee.value !== 0 &&
-    o.feeCategory !== null &&
-    !twoAccounts(original)
+    o.feeCategory !== null
       ? original.categories.find(
           (c) =>
             c.category_id === o.feeCategory &&
+            !keptOn(original, c, o.farFee) &&
             !(shapedAsFee(c, line) && sameNumber(original[KEY[side]], movedOf(line))),
         )
       : undefined
@@ -788,11 +826,10 @@ function addedAmounts(
         fee.value !== 0 &&
         o.feeCategory !== null &&
         !row.categories.some((c) => c.category_id === o.feeCategory)
-      // On a transfer a fee part already there stays as it is (MATCH-06.16).
-      const there =
-        twoAccounts(row) &&
-        o.feeCategory !== null &&
-        row.categories.some((c) => c.category_id === o.feeCategory)
+      // On a transfer the fee part the other account's line wrote stays as it is (MATCH-06.16).
+      const there = row.categories.some(
+        (c) => c.category_id === o.feeCategory && keptOn(row, c, o.farFee),
+      )
       amounts = there
         ? toMovedByMain(row, side, movedOf(line), follow)
         : own !== undefined
@@ -880,14 +917,16 @@ function addedAmounts(
   // With the bank's amount the line's side always ends at what moved, its fee part at the fee: where
   // no split above got it there (no answer yet, an interest line's tax on a transfer, a side in
   // another currency, a fee part of the wrong size), the parts other than the fee's follow in
-  // proportion, as before. On a transfer a fee part already there stays (MATCH-06.16).
+  // proportion, as before. On a transfer the other account's line's fee part stays (MATCH-06.16).
   const fixed =
     o.feeCategory === null ||
     !out ||
     fee.value === 0 ||
-    twoAccounts(row) ||
     amounts.categories.every(
-      (c) => c.category_id !== o.feeCategory || sameNumber(c[KEY[side]], fee),
+      (c) =>
+        c.category_id !== o.feeCategory ||
+        sameNumber(c[KEY[side]], fee) ||
+        keptOn(row, c, o.farFee),
     )
   if (sameCurrency && o.bankAmount && (!sameNumber(amounts[KEY[side]], movedOf(line)) || !fixed)) {
     amounts = withSideAmount(
@@ -1199,7 +1238,7 @@ export function editedSince(
  * `keepAmount` (Pavel's edited amount stays) only the summary. On a transfer the far side follows
  * only when the pending line wrote it and no line of the far account bounds it (`written`,
  * `farBound`, `followingSide`). The amounts: `rewritten`; `was`, the pending line's own fee and
- * what it moved (`recordedFeeOf`).
+ * what it moved (`recordedFeeOf`); `farFee`, as `AddOptions.farFee`.
  */
 export function completePatch(
   line: ParsedLine,
@@ -1210,13 +1249,14 @@ export function completePatch(
   written: WrittenFields = {},
   farBound = false,
   was: RecordedFee | null = null,
+  farFee?: ShortId | null,
 ): TransactionUpdateInput {
   const patch: TransactionUpdateInput = { description__auto: autoSummary(line) }
   if (keepAmount) return patch
   const side = sideOf(line)
   if (row[KEY[side]].currency !== line.currency) return patch
   const follow = followingSide(row, side, line, written, farBound)
-  const amounts = rewritten(line, row, feeCategory, writtenFee, follow, was)
+  const amounts = rewritten(line, row, feeCategory, writtenFee, follow, was, farFee)
   return { ...patch, ...amountsPatch(row, side, amounts, follow !== null) }
 }
 
@@ -1228,10 +1268,11 @@ export function completePatch(
  *   category (the one it was written in); with none written, the fee category's part.
  * - With none written, a part of Pavel's that is the fee's (`hisFeePart`, MTKR-326) stays the
  *   fee's: it takes the bank's fee, the others go to the price, and nothing is split beside it.
- * - On a transfer, with none written, a part in the fee category already there (the other
- *   account's line's, or his) or a part of his that is the fee's stays as it is: the main part
- *   alone takes the difference, and two fees are never folded into one part (MATCH-06.12,
- *   MATCH-06.16).
+ * - On a transfer, with none written, the fee part the far account's line wrote (`farFee`) stays
+ *   as it is: the main part alone takes the difference, and two fees are never folded into one
+ *   part (MATCH-06.12, MATCH-06.16). A fee part of Pavel's own there, in the fee category or one
+ *   that is the fee's (`hisFeePart`), follows the bank's fee of a line going out, as on any row of
+ *   his. While whose a fee part is is not known (`farFee` left out), every one there stays.
  * - Money going out: the fee in the fee part, the other parts in proportion to the price; a fee of
  *   0 folds back only the part the line wrote, never one of Pavel's own.
  * - Money in (MTKR-325): the fee part the line wrote is taken out as the row held it before the
@@ -1245,18 +1286,43 @@ function rewritten(
   writtenFee: ShortId | null,
   follow: MoneyAmount | null,
   was: RecordedFee | null,
+  farFee: ShortId | null | undefined,
 ): Amounts {
   const side = sideOf(line)
   const out = side === 'from'
   const fee = feeOf(line)
   const moved = movedOf(line)
   if (writtenFee === null) {
-    const his = fee.value === 0 ? undefined : hisFeePart(row, line, was)
-    const there = feeCategory !== null && row.categories.some((c) => c.category_id === feeCategory)
-    if (twoAccounts(row) && (his !== undefined || there)) {
-      return toMovedByMain(row, side, moved, follow)
-    }
-    if (his !== undefined) {
+    const theirs =
+      farFee === undefined || farFee === null || !twoAccounts(row)
+        ? undefined
+        : row.categories.find((c) => c.category_id === farFee)
+    const found = fee.value === 0 ? undefined : hisFeePart(row, line, was)
+    const his = found === theirs ? undefined : found
+    const fees =
+      feeCategory === null ? undefined : row.categories.find((c) => c.category_id === feeCategory)
+    if (twoAccounts(row)) {
+      if (farFee === undefined) {
+        if (his !== undefined || fees !== undefined) return toMovedByMain(row, side, moved, follow)
+      } else if (out) {
+        // His own fee part follows the bank's fee, the other account's line's stays (MATCH-06.16).
+        const mine = his ?? (fees !== theirs ? fees : undefined)
+        if (mine !== undefined && fee.value !== 0) {
+          const key = KEY[side]
+          return aside(row, theirs, (without) =>
+            withSideAmount(
+              without,
+              side,
+              theirs === undefined ? moved : minus(moved, theirs[key]),
+              fee,
+              mine.category_id,
+              follow,
+            ),
+          )
+        }
+        if (theirs !== undefined) return toMovedByMain(row, side, moved, follow)
+      }
+    } else if (his !== undefined) {
       return withSideAmount(row, side, moved, out ? fee : negated(fee), his.category_id, follow)
     }
   }
@@ -1275,6 +1341,7 @@ function rewritten(
     bankAmount: true,
     bankTime: false,
     farBound: true,
+    ...(farFee !== undefined ? { farFee } : {}),
   }).amounts
 }
 
@@ -1305,10 +1372,11 @@ function followingSide(
  * A seen line whose fee changed (design §9.3): the new fee in the fee part, and the amount what
  * moved now (`rewritten`), while the fee part still holds what the line wrote; otherwise nothing.
  * With none written: a part of Pavel's that is the fee's (`hisFeePart`, MTKR-326) takes it; on a
- * transfer a fee part already there stays and the main part takes the difference (MATCH-06.16);
- * else a new part in `feeCategory`, while the row has none of it and the category is answered.
- * Money going out or coming in alike (MTKR-325). `was`: the fee the line had when it was recorded,
- * and what it moved (`recordedFeeOf`).
+ * transfer the far account's line's fee part stays and the main part takes the difference, while
+ * his own follows the bank's fee (MATCH-06.16); else a new part in `feeCategory`, while the row has
+ * none of it and the category is answered. Money going out or coming in alike (MTKR-325). `was`:
+ * the fee the line had when it was recorded, and what it moved (`recordedFeeOf`); `farFee`, as
+ * `AddOptions.farFee`.
  */
 export function feeChangePatch(
   line: ParsedLine,
@@ -1318,6 +1386,7 @@ export function feeChangePatch(
   resolve: (id: ShortId) => ShortId | null,
   farBound = false,
   was: RecordedFee | null = null,
+  farFee?: ShortId | null,
 ): TransactionUpdateInput | null {
   const side = sideOf(line)
   if (row[KEY[side]].currency !== line.currency) return null
@@ -1333,7 +1402,7 @@ export function feeChangePatch(
   return amountsPatch(
     row,
     side,
-    rewritten(line, row, feeCategory, writtenFee, follow, was),
+    rewritten(line, row, feeCategory, writtenFee, follow, was, farFee),
     follow !== null,
   )
 }

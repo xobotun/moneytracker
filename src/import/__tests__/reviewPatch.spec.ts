@@ -1187,3 +1187,92 @@ describe('a later write of the paying line keeps the fee part the incoming line 
     )
   })
 })
+
+describe("on a transfer, the user's own fee part follows the bank's fee; the other account's line's stays (MTKR-325)", () => {
+  // Revolut EUR → Cash, typed 61.00 € → 60.00 € with his own fee part: Bank fees 1.00 € → 0.
+  const typedTransfer = (fee: CategoryPart) =>
+    expense(-6000, '2026-03-05 10:00:00', {
+      account_id__to: CASH,
+      amount__from: eur(6100),
+      categories: [sides(null, 6000, 6000), fee],
+    })
+  /** The withdrawal: −60.00 €, the bank's fee `fee`. */
+  const atm = (fee: number) =>
+    csv(0, '2026-03-05 10:00:20', -6000, 'Cash at Main St', {
+      kind: 'atm',
+      type: 'ATM',
+      fee: eur(fee),
+    })
+  const was = { fee: eur(100), moved: eur(6100) }
+  const followed = (fee: ShortId) => ({
+    from: 6150,
+    to: 6000,
+    parts: [
+      [null, 6000, 6000],
+      [fee, 150, 0],
+    ],
+  })
+  const kept = {
+    from: 6150,
+    to: 6000,
+    parts: [
+      [null, 6050, 6000],
+      [FEES, 100, 0],
+    ],
+  }
+  const pick = (farFee?: ShortId | null) =>
+    options(FEES, {
+      bankAmount: true,
+      bankTime: true,
+      farBound: true,
+      ...(farFee !== undefined ? { farFee } : {}),
+    })
+
+  it("MATCH-06.16 a pick: his fee part takes the bank's fee; one the far account's line wrote, or one whose owner is not known yet, stays", () => {
+    const row = typedTransfer(sides(FEES, 100, 0))
+    expect(after(atm(150), row, pick(null))).toEqual(followed(FEES))
+    expect(after(atm(150), row, pick(FEES))).toEqual(kept)
+    expect(after(atm(150), row, pick())).toEqual(kept)
+  })
+
+  it("MATCH-06.16 MATCH-06.14 a completion or a changed fee: his fee part follows the bank's fee, in the fee category or in one of his own", () => {
+    for (const id of [FEES, HOUSEHOLD]) {
+      const row = typedTransfer(sides(id, 100, 0))
+      expect(
+        shownAfter(row, completePatch(atm(150), row, FEES, false, null, {}, true, was, null)),
+      ).toEqual(followed(id))
+      expect(
+        shownAfter(row, feeChangePatch(atm(150), row, {}, FEES, same, true, was, null)),
+      ).toEqual(followed(id))
+    }
+    // The far account's line wrote it: it stays, and the main part takes the difference.
+    const row = typedTransfer(sides(FEES, 100, 0))
+    expect(
+      shownAfter(row, completePatch(atm(150), row, FEES, false, null, {}, true, was, FEES)),
+    ).toEqual(kept)
+  })
+
+  it("MATCH-06.16 money in: a pick of a top-up on his transfer whose fee part he typed at another size: the part takes the bank's fee in MATCH-07.10's shape; the far account's line's stays", () => {
+    // Rainy day → Revolut EUR typed 100.00 € → 99.70 €, his Bank fees 0.30 € → 0.
+    const row = income(9970, [sides(null, 9970, 9970), sides(FEES, 30, 0)], {
+      account_id__from: RAINY,
+      amount__from: eur(10000),
+    })
+    expect(after(topUp(10000, 50), row, pick(null))).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [
+        [null, 9950, 9950],
+        [FEES, 50, 0],
+      ],
+    })
+    expect(after(topUp(10000, 50), row, pick(FEES))).toEqual({
+      from: 10000,
+      to: 9950,
+      parts: [
+        [null, 9970, 9950],
+        [FEES, 30, 0],
+      ],
+    })
+  })
+})

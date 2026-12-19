@@ -1094,6 +1094,30 @@ export function reviewWithHolds(
     )
   }
   /**
+   * The category of the fee part the far account's recorded line wrote on the transaction, while it
+   * holds that part as written; null when there is none, so a fee part there is Pavel's own, which
+   * follows the bank's fee (MATCH-06.16).
+   */
+  const farFeeOn = (t: Transaction, account: ShortId): ShortId | null => {
+    if (!isTransfer(t)) return null
+    const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
+    for (const r of s.recorded) {
+      if (r.deleted_at_utc !== null || r.transaction_id !== t.id || r.account_id !== far) continue
+      const part = writtenOf(r).fee_part
+      const id = part === undefined ? null : resolve(part.category_id)
+      const now = id === null ? undefined : t.categories.find((c) => c.category_id === id)
+      if (
+        part !== undefined &&
+        now !== undefined &&
+        sameMoney(now.amount__from, part.amount__from) &&
+        sameMoney(now.amount__to, part.amount__to)
+      ) {
+        return id
+      }
+    }
+    return null
+  }
+  /**
    * A transfer patch made as if no line of the far account were in this Import, and the one made
    * as if one were (`farBound`): when a line of the far account the Import takes writes that
    * transfer too, the bounded one is the line's (`boundByFar`, below).
@@ -1488,15 +1512,25 @@ export function reviewWithHolds(
         const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
         // The question the fee waits on is the line's own: an interest line's tax withheld waits
         // on the tax category (MTKR-325).
-        const changedFee = (farBound: boolean) =>
+        // `farFee` only while no far line of this Import is said to bound the transfer (MATCH-06.16).
+        const changedFee = (farBound: boolean, farFee?: ShortId | null) =>
           withFeePart(
             (fee) =>
-              feeChangePatch(line, t, written, fee, resolve, farBound, recordedFeeOf(row, line)),
+              feeChangePatch(
+                line,
+                t,
+                written,
+                fee,
+                resolve,
+                farBound,
+                recordedFeeOf(row, line),
+                farFee,
+              ),
             lineFeeSlot(line),
           )
         const { patch, missing } =
           found.fields.includes('fee') && !keep
-            ? changedFee(farLineOn(t, k.account_id))
+            ? changedFee(farLineOn(t, k.account_id), farFeeOn(t, k.account_id))
             : { patch: null, missing: [] as Missing[] }
         if (found.fields.includes('fee') && !keep) bounded.set(ref, changedFee(true).patch)
         const off = editedSince(
@@ -1799,7 +1833,8 @@ export function reviewWithHolds(
       writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
     const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
-    const completed = (farBound: boolean) =>
+    // `farFee` only while no far line of this Import is said to bound the transfer (MATCH-06.16).
+    const completed = (farBound: boolean, farFee?: ShortId | null) =>
       withFeePart(
         (fee) =>
           completePatch(
@@ -1811,12 +1846,13 @@ export function reviewWithHolds(
             writtenOf(pending),
             farBound,
             recordedFeeOf(pending, line),
+            farFee,
           ),
         lineFeeSlot(line),
       )
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-      : completed(farLineOn(t, keyOf(ref).account_id))
+      : completed(farLineOn(t, keyOf(ref).account_id), farFeeOn(t, keyOf(ref).account_id))
     if (!feeMoved) bounded.set(ref, completed(true).patch)
     // A transfer whose far side is smaller than the line's fee (MATCH-07.14): nothing splits and
     // the line waits, highlighted, until Pavel corrects that side or decides.
@@ -2063,6 +2099,7 @@ export function reviewWithHolds(
                   writtenOf(one!),
                   farLineOn(t, keyOf(ref).account_id),
                   recordedFeeOf(one!, line),
+                  farFeeOn(t, keyOf(ref).account_id),
                 ),
               lineFeeSlot(line),
             )
@@ -2087,6 +2124,14 @@ export function reviewWithHolds(
       )
     }
     const patch = completed?.patch ?? null
+    // A transfer whose far side is smaller than the line's fee (MATCH-07.14): nothing splits and
+    // the line waits, highlighted, until Pavel corrects that side or decides.
+    const short =
+      t !== null &&
+      !found.reverted &&
+      choiceOf(ref)?.decision?.kind !== 'update_pending' &&
+      farBelowFee(line, patched(t, patch))
+    const lacking = (completed?.missing.length ?? 0) > 0
     const contested = options.length === 1 && !sole
     const also = contested ? ', and another line may be it too' : ''
     // Found near its Started second (MATCH-12.14), it says how far apart the two started.
@@ -2102,14 +2147,19 @@ export function reviewWithHolds(
         reason: 'ambiguous',
         missing: completed?.missing ?? [],
         recorded: one,
-        locked: one === null || (completed?.missing.length ?? 0) > 0,
-        why: found.reverted
-          ? `Reverted at the bank; ${which}.`
-          : `${which.charAt(0).toUpperCase()}${which.slice(1)}.`,
+        locked: one === null || lacking || short,
+        highlight: short,
+        why:
+          (found.reverted
+            ? `Reverted at the bank; ${which}.`
+            : `${which.charAt(0).toUpperCase()}${which.slice(1)}.`) +
+          (short && t
+            ? farShortWords(patched(t, patch), line, 'correct that side, or decide.')
+            : ''),
         default_text: t
           ? found.reverted
             ? 'Default: deletes your pending row'
-            : (completed?.missing.length ?? 0) > 0
+            : lacking || short
               ? null
               : feeMovedOn(one!, t, line)
                 ? "Default: keeps your row as you have it, with the bank's details"
@@ -2605,6 +2655,8 @@ export function reviewWithHolds(
             bankTime: o.bankTime,
             note: editOf(ref, o.refs)?.input.description__user ?? null,
             farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
+            // A far line in the same Import (`farBound` given) may put a fee part not recorded yet.
+            ...(o.farBound === undefined ? { farFee: farFeeOn(t, keyOf(ref).account_id) } : {}),
           }),
         ),
       lineFeeSlot(line),

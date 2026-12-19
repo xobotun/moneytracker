@@ -235,3 +235,70 @@ describe('a completion or a changed fee of money in on a transfer whose far side
     })
   })
 })
+
+describe('a completed line found near its pending row’s started second (MATCH-12.14) waits the same ways (MTKR-325)', () => {
+  it('MATCH-06.15 MATCH-12.14 an interest line completed 30 s after its pending row: the tax goes to the tax category, and the line names that question while it is open', () => {
+    const pending = interest(0, { state: 'pending' })
+    const done = interest(10, { started: '2026-11-07 03:10:30' })
+    const written: WrittenFields = { amount__from: eur(200), amount__to: eur(200) }
+    const [row] = recorded([{ line: pending, account: REVOLUT, over: { written: { ...written } } }])
+    const t = { ...incomeRow(row!.transaction_id!), transaction_at_source: 'bank' as const }
+    const near = (tax: ShortId | null) =>
+      lineOf(
+        build({
+          lines: [staged(CSV_FILE, done)],
+          recorded: [row!],
+          linked: linked(t),
+          answers: answers(FEES, tax),
+        }),
+        done,
+      )
+    expect(near(null)).toMatchObject({
+      group: 'waits',
+      reason: 'ambiguous',
+      missing: ['tax_category'],
+      locked: true,
+    })
+    expect(near(TAXES)).toMatchObject({ reason: 'ambiguous', missing: [], locked: false })
+    expect(near(TAXES).proposal).toMatchObject({
+      action: 'complete',
+      patch: { amount__to: eur(190), categories: [part(INTEREST, 200), part(TAXES, -10)] },
+    })
+  })
+
+  it('MATCH-07.14 MATCH-12.14 a top-up completed 30 s after its pending row, its fee larger than the far side: it waits highlighted and locked, with no default', () => {
+    const top = (fee: number, over: Partial<ParsedLine> = {}) =>
+      csv(0, '2026-03-05 10:00:00', 10000, 'Top-up by *1234', {
+        kind: 'card_top_up',
+        type: 'Topup',
+        fee: eur(fee),
+        ...over,
+      })
+    const done = top(50, { started: '2026-03-05 10:00:30' })
+    const [row] = recorded([
+      { line: top(0, { state: 'pending' }), account: REVOLUT, over: { written: {} } },
+    ])
+    const t = {
+      ...expense(-10000, '2026-03-05 10:00:00', {
+        id: row!.transaction_id!,
+        account_id__from: RAINY,
+        account_id__to: REVOLUT,
+        amount__from: eur(30),
+        categories: [part(null, 30, 10000)],
+      }),
+      transaction_at_source: 'bank' as const,
+    }
+    const review = build({ lines: [staged(CSV_FILE, done)], recorded: [row!], linked: linked(t) })
+    const line = lineOf(review, done)
+    expect(line).toMatchObject({
+      group: 'waits',
+      reason: 'ambiguous',
+      locked: true,
+      highlight: true,
+      default_text: null,
+    })
+    expect(line.why).toMatch(/less than the bank's fee/)
+    expect(tickedRefs(review)).toEqual([])
+    expect(allAsIsRefs(review)).toEqual([])
+  })
+})
