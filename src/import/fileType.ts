@@ -7,7 +7,7 @@ import type { FileFormat } from './types'
  */
 export function fileTypeOf(format: FileFormat | null, name: string): string {
   const lower = name.toLowerCase()
-  if (format === 'revolut-csv') return 'text/csv'
+  if (format === 'revolut-csv' || format === 'moneylover-csv') return 'text/csv'
   if (format === 'revolut-pdf') return 'application/pdf'
   if (format === 'revolut-savings-pdf') {
     return lower.endsWith('.csv') ? 'text/csv' : 'application/pdf'
