@@ -13,7 +13,7 @@
 // Nothing here proposes an incomplete transaction by default: a line that lacks something waits,
 // and "Import all as is" (`allAsIsRefs`) takes a line as complete by `missing.length === 0`.
 
-import { wallOf } from '../db/LocalMoment'
+import { momentAt, wallOf } from '../db/LocalMoment'
 import { moneyAmount, sumMoney, type MoneyAmount } from '../db/MoneyAmount'
 import { sameNumber } from '../db/repositories/transactionRules'
 import type { ShortId } from '../db/shortId'
@@ -3197,6 +3197,16 @@ export function reviewWithHolds(
     const account = keyOf(ref).account_id
     const t = leg.transaction
     const patch = loneLegPatch(line, account, t)
+    // A row a savings statement made has a date only: the Current line that completes it brings
+    // the time (MATCH-08.8, MATCH-08.10).
+    if (
+      leg.line.source === 'revolut-savings-pdf' &&
+      t.transaction_at_source === 'date' &&
+      hasTimeOfDay(line, keyOf(ref).line_at)
+    ) {
+      patch.transaction_at = momentAt(keyOf(ref).line_at, t.transaction_at.zone)
+      patch.transaction_at_source = 'bank'
+    }
     // The note of an edit Pavel kept of the line, when he links it to the leg instead.
     const note = editOf(ref)?.input.description__user
     if (note) patch.description__auto = withNote(t.description__auto ?? autoSummary(line), note)

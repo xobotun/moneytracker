@@ -1399,6 +1399,156 @@ describe('buildReview: matching and transfers', () => {
     })
   })
 
+  describe('a pocket move imported in two separate Imports (MTKR-347)', () => {
+    const AT = '2026-11-07 16:40:12'
+    /** The Current line naming the pocket, as `cents` moved on Current: a deposit into the pocket is money out. */
+    const currentLine = (cents: number, text = cents < 0 ? 'To Holiday' : 'From Holiday') =>
+      csv(0, AT, cents, text, { kind: 'transfer', type: 'Transfer', completed: AT })
+    /** The row an Import made of that line alone: an expense or an income on Current (MATCH-08.6 needs a pocket statement to pair). */
+    const lone = (cents: number, side: 'current' | 'pocket', over: Partial<Transaction> = {}) => {
+      const money = eur(Math.abs(cents))
+      const own = side === 'current' ? REVOLUT : HOLIDAY
+      // Current moved `cents`; the pocket moved the opposite.
+      const goesOut = side === 'current' ? cents < 0 : cents > 0
+      return expense(-Math.abs(cents), side === 'current' ? AT : '2026-11-07 12:00:00', {
+        account_id__from: goesOut ? own : null,
+        account_id__to: goesOut ? null : own,
+        transaction_at_source: side === 'current' ? 'bank' : 'date',
+        categories: [{ category_id: HOUSEHOLD, amount__from: money, amount__to: money }],
+        ...over,
+      })
+    }
+    const savingsLine = (cents: number) => saving(0, '2026-11-07', cents, 'A move of Holiday', 30000)
+
+    for (const cents of [-12000, 5000]) {
+      it(`MATCH-08.10 the savings statement's move of an Import later is the other side of the Current line's row (${cents < 0 ? 'a deposit into' : 'a withdrawal from'} the pocket)`, () => {
+        const current = currentLine(cents)
+        const row = lone(cents, 'current')
+        const [leg] = recorded([
+          { line: current, account: REVOLUT, over: { transaction_id: row.id } },
+        ])
+        const move = savingsLine(-cents)
+        const review = build({
+          files: [csvFile(), savingsFile()],
+          lines: [staged(SAVINGS_FILE, move)],
+          transactions: [row],
+          recorded: [leg!],
+          linked: linked(row),
+          loneLegs: [{ transaction: row, line: leg! }],
+          answers: ANSWERED,
+        })
+        expect(review.lines.length).toBe(1)
+        const line = lineOf(review, refOf(SAVINGS_FILE, move))
+        expect(line).toMatchObject({
+          group: 'waits',
+          reason: 'lone_leg',
+          preselected: { kind: 'link_transfer', transaction_id: row.id },
+          proposal: {
+            action: 'add',
+            transaction_id: row.id,
+            patch:
+              cents < 0
+                ? { account_id__to: HOLIDAY, amount__to: eur(12000) }
+                : { account_id__from: HOLIDAY, amount__from: eur(5000) },
+          },
+        })
+      })
+
+      it(`MATCH-08.10 the Current line of an Import later is the other side of the savings statement's row, at its own time (${cents < 0 ? 'a deposit into' : 'a withdrawal from'} the pocket)`, () => {
+        const move = savingsLine(-cents)
+        const row = lone(cents, 'pocket')
+        const [leg] = recorded([
+          { line: move, account: HOLIDAY, over: { transaction_id: row.id } },
+        ])
+        const current = currentLine(cents)
+        const review = build({
+          files: [csvFile(), savingsFile()],
+          lines: [staged(CSV_FILE, current)],
+          transactions: [row],
+          recorded: [leg!],
+          linked: linked(row),
+          loneLegs: [{ transaction: row, line: leg! }],
+          answers: ANSWERED,
+        })
+        expect(review.lines.length).toBe(1)
+        const line = lineOf(review, refOf(CSV_FILE, current))
+        expect(line).toMatchObject({
+          group: 'waits',
+          reason: 'lone_leg',
+          preselected: { kind: 'link_transfer', transaction_id: row.id },
+          proposal: {
+            action: 'add',
+            transaction_id: row.id,
+            patch: {
+              ...(cents < 0
+                ? { account_id__from: REVOLUT, amount__from: eur(12000) }
+                : { account_id__to: REVOLUT, amount__to: eur(5000) }),
+              // The savings statement gave a date only: the transfer takes the Current line's time (MATCH-08.8).
+              transaction_at: momentFromWallSeconds('2026-11-07', '16:40:12', BERLIN),
+              transaction_at_source: 'bank',
+            },
+          },
+        })
+      })
+    }
+
+    it('MATCH-08.10 it is never the other side without the pocket named, the right way round, on that day, at that amount', () => {
+      const cents = -12000
+      const tryWith = (text: string, day: string, savedCents: number) => {
+        const current = currentLine(cents, text)
+        const row = lone(cents, 'current')
+        const [leg] = recorded([
+          { line: current, account: REVOLUT, over: { transaction_id: row.id } },
+        ])
+        const move = saving(0, day, savedCents, 'A move of Holiday', 30000)
+        const review = build({
+          files: [csvFile(), savingsFile()],
+          lines: [staged(SAVINGS_FILE, move)],
+          transactions: [row],
+          recorded: [leg!],
+          linked: linked(row),
+          loneLegs: [{ transaction: row, line: leg! }],
+          answers: ANSWERED,
+        })
+        return lineOf(review, refOf(SAVINGS_FILE, move))
+      }
+      expect(tryWith('To Holiday', '2026-11-07', 12000).reason).toBe('lone_leg')
+      expect(tryWith('To Travel', '2026-11-07', 12000).reason).not.toBe('lone_leg')
+      expect(tryWith('From Holiday', '2026-11-07', 12000).reason).not.toBe('lone_leg')
+      expect(tryWith('To Holiday', '2026-11-08', 12000).reason).not.toBe('lone_leg')
+      expect(tryWith('To Holiday', '2026-11-07', 11000).reason).not.toBe('lone_leg')
+    })
+
+    it("MATCH-08.10 savings first, a Current line naming the pocket the wrong way round, another pocket, another day or amount is not the other side", () => {
+      // The statement's deposit of 120.00 € made an income into Holiday; Current's line must be money out, "To Holiday".
+      const move = savingsLine(12000)
+      const row = lone(-12000, 'pocket')
+      const [leg] = recorded([{ line: move, account: HOLIDAY, over: { transaction_id: row.id } }])
+      const tryWith = (text: string, cents: number, started: string) => {
+        const current = csv(0, started, cents, text, {
+          kind: 'transfer',
+          type: 'Transfer',
+          completed: started,
+        })
+        const review = build({
+          files: [csvFile(), savingsFile()],
+          lines: [staged(CSV_FILE, current)],
+          transactions: [row],
+          recorded: [leg!],
+          linked: linked(row),
+          loneLegs: [{ transaction: row, line: leg! }],
+          answers: ANSWERED,
+        })
+        return lineOf(review, refOf(CSV_FILE, current)).reason
+      }
+      expect(tryWith('To Holiday', -12000, AT)).toBe('lone_leg')
+      expect(tryWith('From Holiday', -12000, AT)).not.toBe('lone_leg')
+      expect(tryWith('To Travel', -12000, AT)).not.toBe('lone_leg')
+      expect(tryWith('To Holiday', -12000, '2026-11-08 16:40:12')).not.toBe('lone_leg')
+      expect(tryWith('To Holiday', -11000, AT)).not.toBe('lone_leg')
+    })
+  })
+
   it('a refund takes the category of a payment from before the files', () => {
     const refund = csv(0, '2026-11-07 10:00:00', 2000, 'Zara', {
       kind: 'card_refund',

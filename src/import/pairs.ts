@@ -9,7 +9,13 @@ import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { ImportLine, ImportRule, Transaction } from '../db/types'
 import { wallOf } from '../db/LocalMoment'
-import { compareText, isCurrentMove, pocketMoveNamed } from './bridges'
+import {
+  compareText,
+  dayOf,
+  isCurrentMove,
+  pocketMoveNamed,
+  recordedFieldsOf,
+} from './bridges'
 import type { LineKind } from './types'
 import type { Tolerances } from './tolerances'
 
@@ -287,6 +293,48 @@ export function pairTransfers(
 }
 
 /**
+ * Whether a recorded line and a staged one are the two sides of a pocket's move that two Imports
+ * brought separately (MATCH-08.10, MTKR-347): the same evidence as a pair of one review
+ * (MATCH-08.6), a savings statement's move and the Current line of the same written day, of
+ * exactly the opposite amount, whose text names that pocket the right way round, whichever of the
+ * two was imported first. `recorded` is the line the one-leg row was made by, `recordedSigned` its
+ * amount as its account saw it.
+ */
+function pocketMoveEvidence(
+  recorded: ImportLine,
+  recordedSigned: MoneyAmount,
+  staged: PairLine,
+): boolean {
+  const savingsFirst = recorded.source === 'revolut-savings-pdf'
+  if (savingsFirst === (staged.source === 'revolut-savings-pdf')) return false // exactly one is the pocket's
+  const fields = recordedFieldsOf(recorded)
+  if (fields === null || fields.state === 'reverted') return false
+  if (savingsFirst) {
+    // The recorded line is the pocket's, the staged one the Current line.
+    if (fields.pocket === null || fields.date === null || recorded.kind !== 'transfer') return false
+    return (
+      isCurrentMove(staged) &&
+      staged.day === fields.date &&
+      sameAmountOpposite(recordedSigned, staged.amount) &&
+      pocketMoveNamed(staged.text, fields.pocket, staged.amount.currency) ===
+        (staged.amount.value < 0 ? 'to' : 'from')
+    )
+  }
+  // The recorded line is the Current line, the staged one the pocket's.
+  if (staged.source !== 'revolut-savings-pdf' || staged.kind !== 'transfer' || staged.pocket === null)
+    return false
+  const written = recorded.source === 'revolut-csv' ? fields.started : fields.date
+  return (
+    isCurrentMove({ source: recorded.source, product: fields.product, kind: recorded.kind }) &&
+    written !== null &&
+    dayOf(written) === staged.day &&
+    sameAmountOpposite(recordedSigned, staged.amount) &&
+    pocketMoveNamed(fields.text, staged.pocket, recordedSigned.currency) ===
+      (recordedSigned.value < 0 ? 'to' : 'from')
+  )
+}
+
+/**
  * The one-leg row of another of Pavel's accounts that a line is the other side of: a live expense
  * from, or income into, that account, made by a statement line, with the opposite amount. Within one
  * bank only the same second counts; between banks, within `transferDays` of civil days and, for two
@@ -315,6 +363,10 @@ export function loneLegFor(
     const legSigned = { ...legAmount, value: expense ? -legAmount.value : legAmount.value } // as the account saw it
     const at = leg.line.line_at_utc
     if (bankOf(leg.line.source) === bankOf(line.source)) {
+      if (pocketMoveEvidence(leg.line, legSigned, line)) {
+        found.push({ leg, gap: 0 })
+        continue
+      }
       if (
         line.timed &&
         second(at) === second(line.at) &&
