@@ -18,6 +18,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { leavingRefs, planCommit } from '@/import/commitPlan'
 import { moneyLoverPartRule } from '@/import/moneylover/accounts'
 import { missingRef } from '@/import/moneylover/review'
 import type { MoneyLoverLineView } from '@/import/moneylover/types'
@@ -30,6 +31,11 @@ import { useTagsStore } from '../tags'
 import { useTransactionsStore } from '../transactions'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+// The bank's planner, spied on as it is (M3): it must be given the bank's half of the review only.
+vi.mock('@/import/commitPlan', async (original) => {
+  const m = await original<typeof import('@/import/commitPlan')>()
+  return { ...m, planCommit: vi.fn(m.planCommit), leavingRefs: vi.fn(m.leavingRefs) }
+})
 
 // The import store over MoneyLover exports (moneylover build plan, Task 19; store contract G1–G4,
 // G6, G12–G14, G17): what it reads, how it builds the review and how one Import commits the bank's
@@ -299,12 +305,14 @@ describe('Task 19 decision table', () => {
     expect(await stagedChoice(ref)).toMatchObject({ decision: { kind: 'ignore' }, ticked: true })
   })
 
-  it('MLOVER-06.2 a tick on a MoneyLover line is written to its staged line and counted by its account answer once built', async () => {
+  it('MLOVER-02.6 an Add account counts the rows Import all as is creates, an unticked line too; a tick is written to its staged line', async () => {
     await answered()
     await dropExport(
       mlCsv(
         mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
         mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+        // No category answered: it waits, and no Import creates it.
+        mlRow(3, 'Flowers', '-8.00', 'Gifts', 'Wallet', '06/11/2026'),
       ),
     )
     const wallet = () => h.store.moneyloverParts.find((p) => p.key === partOf('Wallet'))!
@@ -313,8 +321,12 @@ describe('Task 19 decision table', () => {
     await h.store.setTicked([ref], false)
     expect(mlLine('Bus').ticked).toBe(false)
     expect(await stagedChoice(ref)).toMatchObject({ ticked: false })
-    await h.store.settled()
-    expect(wallet().add_count).toBe(1)
+    // Import all as is still takes the unticked new row: the count says so.
+    expect(wallet().add_count).toBe(2)
+    await h.store.load()
+    expect(wallet().add_count).toBe(2)
+    const result = await h.store.importAllAsIs()
+    expect(result.created).toBe(2)
   })
 
   it('MLOVER-06.2 Import all as is takes the bank and the MoneyLover lines in one Import', async () => {
@@ -456,10 +468,52 @@ describe('Task 19 decision table', () => {
     expect(h.store.moneyloverStaged.map((l) => l.line.text)).toEqual(['Bus'])
   })
 
-  it('MLOVER-02.2 an export whose accounts are all pre-picked goes straight to the review: only an account with no answer holds the account question (G2)', async () => {
+  it('MLOVER-02.2 an Add only pre-picked holds the account question; a pre-picked Augment or Ignore goes straight to the review', async () => {
     await rules(categoryRule('Household', h.ids.household))
-    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Cash EUR', '04/11/2026')))
-    expect(h.store.moneyloverParts.map((p) => p.answer_source)).toEqual(['suggested'])
+    // Revolut EUR has statement lines recorded: its pre-pick is Augment.
+    await dropBank(cardPayment('REWE.de', '2026-11-02 10:00:00', '-31.20'))
+    await h.store.importAllAsIs()
+    h.store.dismissResult()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Paper', '-2.00', 'Household', 'Revolut EUR', '04/11/2026'),
+        mlRow(2, 'Toys', '-9.00', 'Household', 'Old card', '04/11/2026'),
+      ),
+      'augment-ignore.csv',
+    )
+    expect(h.store.moneyloverParts.map((p) => [p.answer_source, p.answer])).toEqual([
+      ['suggested', { account_id: h.ids.revolut, mode: 'augment' }],
+      ['suggested', { ignore: true }],
+    ])
+    expect(h.store.phase).toBe('review')
+
+    // Cash EUR is a cash account: its pre-pick is Add, which creates rows.
+    await h.store.discard()
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Cash EUR', '04/11/2026')), 'add.csv')
+    expect(h.store.moneyloverParts.map((p) => [p.answer_source, p.answer])).toEqual([
+      ['suggested', { account_id: h.ids.cash, mode: 'add' }],
+    ])
+    expect(h.store.phase).toBe('accounts')
+  })
+
+  it('MLOVER-02.2 an Add answered by a rule or by Pavel goes to the review', async () => {
+    await rules(categoryRule('Household', h.ids.household))
+    const file = await dropExport(
+      mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Cash EUR', '04/11/2026')),
+    )
+    expect(h.store.phase).toBe('accounts')
+    // Pavel's answer, staged on the file as the account question stages it.
+    await held.staging!.updateFile(file.id, {
+      answers: { [partOf('Cash EUR')]: { account_id: h.ids.cash, mode: 'add' } },
+    })
+    await h.store.load()
+    expect(h.store.moneyloverParts[0]).toMatchObject({ answer_source: 'asked' })
+    expect(h.store.phase).toBe('review')
+
+    await held.staging!.updateFile(file.id, { answers: {} })
+    await rules(accountRule('Cash EUR', h.ids.cash, 'add'))
+    await h.store.load()
+    expect(h.store.moneyloverParts[0]).toMatchObject({ answer_source: 'rule' })
     expect(h.store.phase).toBe('review')
   })
 })
@@ -1034,7 +1088,7 @@ describe('Task 19 test-writer: store-level journeys', () => {
   })
 })
 
-describe('Task 19 test-writer: failing', () => {
+describe('the newest export wins (fix round 1, R2)', () => {
   it('MLOVER-01.3 a newer export takes the older one’s lines out of the review, and a choice moves to the same line of the newer one', async () => {
     await answered()
     const older = await dropExport(
@@ -1058,5 +1112,255 @@ describe('Task 19 test-writer: failing', () => {
     expect(h.store.files.some((f) => f.id === older.id)).toBe(false)
     expect(mlLine('Bus').ml.outcome).toMatchObject({ kind: 'skip' })
     expect(mlLines().find((l) => l.refs.some((r) => r.startsWith(older.id)))).toBeUndefined()
+  })
+})
+
+describe('the newest export wins: the paths it reaches (fix round 1, R2)', () => {
+  it('MLOVER-01.3 the lines of an account the newer export lacks stay, with their export', async () => {
+    await answered()
+    const older = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+      ),
+      'old.csv',
+    )
+    const newer = await dropExport(
+      mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')),
+      'new.csv',
+    )
+    expect(h.store.moneyloverStaged.map((l) => [l.file_id, l.line.text])).toEqual([
+      [older.id, 'Bakery'],
+      [newer.id, 'Bus'],
+    ])
+    expect(h.store.files.map((f) => f.id)).toEqual([older.id, newer.id])
+  })
+
+  it('MLOVER-01.3 an older export an Import read stays on the device, out of the review', async () => {
+    await answered()
+    const older = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      ),
+      'old.csv',
+    )
+    await h.store.setTicked([mlLine('Tram').ref], false)
+    await h.store.importSelected() // Bus only
+    h.store.dismissResult()
+    const newer = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+        mlRow(3, 'Taxi', '-9.00', 'Household', 'Wallet', '06/11/2026'),
+      ),
+      'new.csv',
+    )
+    expect(h.store.files.map((f) => f.id)).toEqual([newer.id])
+    expect(h.store.deviceFiles.map((f) => f.id)).toContain(older.id)
+    expect(mlLine('Bus').group).toBe('seen')
+    expect(mlLine('Tram').ml.outcome).toMatchObject({ kind: 'create' })
+  })
+
+  it('MLOVER-01.3 two exports dropped at once: the later one wins, a bank statement beside them is untouched', async () => {
+    await answered()
+    const toFile = (text: string, name: string) => new File([text], name, { type: 'text/csv' })
+    h.tick()
+    await h.store.addFiles([
+      toFile(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')), 'first.csv'),
+      toFile(csv(cardPayment('REWE.de', '2026-11-20 10:00:00', '-31.20')), 'bank.csv'),
+      toFile(
+        mlCsv(
+          mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+          mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+        ),
+        'second.csv',
+      ),
+    ])
+    expect(h.store.files.map((f) => f.name)).toEqual(['bank.csv', 'second.csv'])
+    expect(h.store.staged.map((l) => l.line.text)).toEqual(['REWE.de'])
+    const second = h.store.files[1]!.id
+    expect(h.store.moneyloverStaged.map((l) => [l.file_id, l.line.text])).toEqual([
+      [second, 'Bus'],
+      [second, 'Tram'],
+    ])
+  })
+
+  it('MLOVER-01.3 Undo of the Import of an older export after a newer one took its place adds no row twice', async () => {
+    await answered()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      ),
+      'old.csv',
+    )
+    const first = await h.store.importAllAsIs()
+    h.store.dismissResult()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+        mlRow(3, 'Taxi', '-9.00', 'Household', 'Wallet', '06/11/2026'),
+      ),
+      'new.csv',
+    )
+    // The older export's lines come back with the Undo, beside the newer export's.
+    await h.store.undoLast(first.stamp)
+    expect(await liveRows()).toEqual([])
+    await h.store.importAllAsIs()
+    const rows = (await liveRows()).filter((t) => t.account_id__from === h.ids.cash)
+    expect(rows.map((t) => t.amount__from.value).sort((a, b) => a - b)).toEqual([240, 300, 900])
+  })
+
+  it('MLOVER-01.3 three exports dropped at once: per account, only the newest that holds it keeps its lines', async () => {
+    await answered()
+    const toFile = (text: string, name: string) => new File([text], name, { type: 'text/csv' })
+    h.tick()
+    await h.store.addFiles([
+      toFile(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')), 'a.csv'),
+      toFile(
+        mlCsv(
+          mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+          mlRow(2, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+        ),
+        'b.csv',
+      ),
+      toFile(mlCsv(mlRow(2, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026')), 'c.csv'),
+    ])
+    const nameOf = new Map(h.store.files.map((f) => [f.id as string, f.name]))
+    expect(h.store.moneyloverStaged.map((l) => [nameOf.get(l.file_id), l.line.text])).toEqual([
+      ['b.csv', 'Bus'],
+      ['c.csv', 'Bakery'],
+    ])
+    expect([...nameOf.values()]).toEqual(['b.csv', 'c.csv'])
+  })
+
+  it('MLOVER-01.3 a second tab still showing the older export imports nothing of it', async () => {
+    await answered()
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')), 'old.csv')
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const b = useImportStore()
+    await b.load()
+    other = {
+      dispose: () => {
+        for (const s of [b, useTransactionsStore(pinia), useAccountsStore(pinia), useTagsStore(pinia)])
+          s.$dispose()
+      },
+    }
+    setActivePinia(h.pinia)
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      ),
+      'new.csv',
+    )
+    // Tab B builds again at Import: the older export's line is no longer in the review, and the
+    // newer one's, which tab B never showed, are held back as changed since.
+    const result = await b.importAllAsIs()
+    expect(result.lines).toBe(0)
+    expect(await liveRows()).toEqual([])
+    expect(await held.importLines!.ofSource('moneylover-csv')).toEqual([])
+    expect(b.moneyloverStaged.map((l) => l.line.text)).toEqual(['Bus', 'Tram'])
+  })
+})
+
+describe('fix round 1: what the result counts, ml_missing around the write, the bank half', () => {
+  /** Wallet's Tram row imported by an Add export, then a newer export without it, its row's deletion chosen. */
+  async function tramDeleteChosen() {
+    await answered()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(3, 'Ferry', '-6.00', 'Household', 'Wallet', '06/11/2026'),
+      ),
+      'export-1.csv',
+    )
+    await h.store.importAllAsIs()
+    h.store.dismissResult()
+    const tram = (await liveRows()).find((t) => t.amount__from.value === 300)!
+    const line = (await held.importLines!.ofSource('moneylover-csv')).find(
+      (l) => l.transaction_id === tram.id,
+    )!
+    const newer = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(3, 'Ferry', '-6.00', 'Household', 'Wallet', '06/11/2026'),
+        mlRow(4, 'Flowers', '-8.00', 'Gifts', 'Wallet', '05/11/2026'),
+      ),
+      'export-2.csv',
+    )
+    const ref = missingRef(newer.id, line.id)
+    const choice: LineChoice = { ml: { missing: 'delete' }, ticked: true }
+    await held.staging!.setValue('ml_missing', { [ref]: choice })
+    await h.store.load()
+    return { tram, ref, choice }
+  }
+
+  it('MLOVER-03.4 an Import that deletes a row no longer in MoneyLover counts it as deleted, never as a pending row completed (I1)', async () => {
+    await tramDeleteChosen()
+    const result = await h.store.importAllAsIs()
+    expect(result).toMatchObject({ deleted: 1, completed: 0, created: 0 })
+  })
+
+  it('MATCH-12.7 a pending row a reverted bank line deletes still counts as completed, none as deleted', async () => {
+    const unsettled = { 'Completed Date': '', Balance: '' }
+    await dropBank(
+      cardPayment('REWE.de', '2026-11-10 10:00:00', '-31.20', { State: 'PENDING', ...unsettled }),
+    )
+    expect((await h.store.importSelected()).created).toBe(1)
+    h.store.dismissResult()
+    const later = await dropBank(
+      cardPayment('REWE.de', '2026-11-10 10:00:00', '-31.20', { State: 'REVERTED', ...unsettled }),
+    )
+    await h.store.setTicked([`${later.id}:0`], true)
+    const result = await h.store.importSelected()
+    expect(result).toMatchObject({ completed: 1, deleted: 0 })
+    expect(await liveRows()).toEqual([])
+  })
+
+  it('MLOVER-03.4 a missing line choice that cannot be set aside imports nothing (M1)', async () => {
+    const { tram, ref, choice } = await tramDeleteChosen()
+    vi.spyOn(held.staging!, 'transaction').mockRejectedValueOnce(new Error('disk full'))
+    await expect(h.store.importAllAsIs()).rejects.toThrow(/^Nothing was imported: .*disk full/)
+    expect(await rowOf(tram.id)).toMatchObject({ deleted_at_utc: null })
+    expect(await held.staging!.value('ml_missing')).toEqual({ [ref]: choice })
+  })
+
+  it('MLOVER-03.4 a missing line choice is set aside before the app is written, and put back when the write fails (M1)', async () => {
+    const { tram, ref, choice } = await tramDeleteChosen()
+    const write = vi
+      .spyOn(held.transactions!, 'writePlannedBatch')
+      .mockImplementationOnce(async () => {
+        // Set aside already, before the app's database is written.
+        expect(await held.staging!.value('ml_missing')).toBeNull()
+        throw new Error('disk full')
+      })
+    await expect(h.store.importAllAsIs()).rejects.toThrow('disk full')
+    expect(write).toHaveBeenCalled()
+    expect(await rowOf(tram.id)).toMatchObject({ deleted_at_utc: null })
+    expect(await held.staging!.value('ml_missing')).toEqual({ [ref]: choice })
+  })
+
+  it('MLOVER-06.2 the bank planner is given the bank half of the review and the bank refs only (M3)', async () => {
+    await answered()
+    await dropBank(cardPayment('REWE.de', '2026-11-20 10:00:00', '-31.20'))
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      ),
+    )
+    vi.mocked(planCommit).mockClear()
+    vi.mocked(leavingRefs).mockClear()
+    await h.store.importAllAsIs()
+    const [review, refs] = vi.mocked(planCommit).mock.calls[0]!
+    expect(review.lines.map((l) => l.ml)).toEqual([undefined])
+    expect(refs).toHaveLength(1)
+    const [leavingReview] = vi.mocked(leavingRefs).mock.calls[0]!
+    expect(leavingReview.lines.every((l) => l.ml === undefined)).toBe(true)
   })
 })
