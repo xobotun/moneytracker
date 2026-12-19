@@ -362,6 +362,9 @@ Where: the review, "Completes a pending one" and waiting lines
 - **MATCH-12.18** (data) Recorded on the pending row's account, such a line never holds the transaction on the account its file keyed it under: the other account's own line in a later Import still adds to its side or completes its own pending row. A later export holding the line again finds it there, seen before (or, with another fee or balance, recorded again there), also when that export answers its lines naming no pocket with another account: nothing is written twice.
   Example: after the Import that completed the Rainy day pending row with the line answered Holiday, Holiday's own line −50.00 € with a 0.10 € fee goes into the transfer in the next Import, 50.10 € → 49.90 €. A later export of the pocket holding the completed line again, its lines naming no pocket answered Holiday, writes nothing.
   Source: MTKR-362 (the completed line was recorded on Holiday, so a later Import found the transfer taken there); MATCH-12.17.
+- **MATCH-12.19** (calc) An earlier line recorded on the other side of a transfer from the account a new line is on (such a line, MATCH-12.17) gives that new line no other account: no line is guessed a transfer to its own account.
+  Example: the completed "Savings top-up" line is recorded on Rainy day, on the user's transfer Holiday → Rainy day. A later "Savings top-up" line of 5.00 € answered Holiday becomes money in on Holiday, never a transfer Holiday → Holiday.
+  Source: MTKR-362 (found while building it: once the completed line was recorded on Rainy day, the memory named Holiday as the other account of a later line on Holiday, a transfer from Holiday to itself, and Holiday's balance missed the 5.00 €).
 
 ## MATCH-13 Pair a bank line with one of my rows by hand
 The app did not pair a line with the row the user knows it is (the rate was far off, the time hours away); he picks the row himself, and his row is corrected to the bank's.

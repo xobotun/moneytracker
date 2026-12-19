@@ -629,6 +629,10 @@ export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zo
       sample,
       (e) => {
         const id = otherAccount(e)
+        // An example whose other side is this line's own account (its line recorded on the far
+        // side of a transfer, MATCH-12.17) tells nothing of where this line's money went: it
+        // abstains, so a line is never guessed a transfer to its own account (MATCH-12.19).
+        if (id === line.account_id) return null
         return { value: id && liveAccount(ctx.accounts, id) ? id : null }
       },
       ctx.tolerances.memory,

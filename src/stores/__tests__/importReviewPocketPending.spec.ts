@@ -153,12 +153,13 @@ async function dropPending() {
   await store.answerPart(file.id, RAINY_PART, { account_id: RAINY })
 }
 /**
- * The pocket's later export with the completed Deposit line, which names no pocket: the file holds
- * Rainy day's answer (its line naming Rainy day left staging earlier), and the line is Holiday's by
- * the answer for the lines naming no pocket, or by Pavel's pick on the line (`picked`).
+ * The pocket's later export with the completed Deposit line, which names no pocket (`over` changes
+ * its columns): the file holds Rainy day's answer (its line naming Rainy day left staging
+ * earlier), and the line is Holiday's by the answer for the lines naming no pocket, or by Pavel's
+ * pick on the line (`picked`).
  */
-async function dropCompleted(picked = false) {
-  const file = await dropFile('rainy-done.csv', deposit(false))
+async function dropCompleted(picked = false, over: Record<string, string> = {}) {
+  const file = await dropFile('rainy-done.csv', row({ ...DEPOSIT_DONE, ...over }))
   await store.answerPart(file.id, RAINY_PART, { account_id: RAINY })
   if (!picked) await store.answerPart(file.id, NO_POCKET, { account_id: HOLIDAY })
   else {
@@ -207,7 +208,11 @@ async function records(): Promise<string[]> {
   )
   return lines
     .map((l) => {
-      const kind = l.line_key.endsWith('|pending') ? 'pending' : 'done'
+      const kind = l.line_key.endsWith('|pending')
+        ? 'pending'
+        : l.line_key.endsWith('|reverted')
+          ? 'reverted'
+          : 'done'
       const tx = l.transaction_id === null ? 'none' : 'row'
       return `${name(l.account_id)} ${l.line_key.split('|')[1]} ${kind} ${l.state} ${tx}`
     })
@@ -415,4 +420,144 @@ describe("a pocket's pending row completed by a line naming no pocket (MTKR-362)
       expect(await balances()).toEqual([-5010, 4990])
     },
   )
+
+  it("MATCH-12.17 completed near the pending row's start, not at its second: it waits with Rainy day's row proposed, and its tick completes it with Holiday's own line", async () => {
+    await holidayRule()
+    const typed = await typedTransfer()
+    await dropPending()
+    await importOne()
+
+    const done = await dropCompleted(false, { 'Started Date': '2026-11-07 15:00:45' })
+    await dropHoliday()
+    const near = store.review!.lines.find((l) => l.ref === done)!
+    expect([near.group, near.proposal?.action, name(near.account_id), near.locked]).toEqual([
+      'waits',
+      'complete',
+      'rainy',
+      false,
+    ])
+    expect(near.proposal).toMatchObject({ transaction_id: typed.id })
+    await store.setTicked([done], true)
+    const second = await store.importSelected()
+
+    expect(second.lines).toBe(2)
+    expect((await transactions()).map(shape)).toEqual([BANK])
+    expect(await balances()).toEqual([-5010, 4990])
+    expect(await records()).toEqual([
+      'holiday Current done joined row',
+      'rainy Deposit done joined row',
+      'rainy Deposit pending replaced row',
+    ])
+  })
+
+  it("MATCH-12.17 completed near the pending row's start while another line near it is given that row: it is not proposed the row the other line took", async () => {
+    await holidayRule()
+    const typed = await typedTransfer()
+    await dropPending()
+    await importOne()
+
+    // Rainy day's own export lists a line near the pending row's start too; both wait, none
+    // proposed, until Pavel gives the row to that line.
+    const own = await dropFile(
+      'rainy-own.csv',
+      row({ ...DEPOSIT_DONE, Description: 'To EUR Rainy day', 'Started Date': '2026-11-07 15:00:40' }),
+    )
+    await store.answerPart(own.id, RAINY_PART, { account_id: RAINY })
+    const near = await dropCompleted(false, { 'Started Date': '2026-11-07 15:00:45' })
+    const lineOf = (ref: string) => store.review!.lines.find((l) => l.ref === ref)!
+    expect([lineOf(near).reason, lineOf(near).proposal]).toEqual(['ambiguous', null])
+    await store.decide(`${own.id}:0`, {
+      kind: 'update_pending',
+      overwrite: true,
+      transaction_id: typed.id,
+    })
+
+    expect(lineOf(`${own.id}:0`).proposal).toMatchObject({
+      action: 'complete',
+      transaction_id: typed.id,
+    })
+    expect([lineOf(near).proposal, lineOf(near).locked, lineOf(near).why]).toEqual([
+      null,
+      true,
+      'The pending rows it may complete went to other lines.',
+    ])
+  })
+
+  it("MATCH-12.17 a reverted line naming no pocket undoes Rainy day's pending row as Rainy day's line: kept, it is recorded there, and Holiday's own line adds to the transfer", async () => {
+    await holidayRule()
+    const typed = await typedTransfer()
+    await dropPending()
+    await importOne()
+
+    const reverted = await dropCompleted(false, {
+      State: 'REVERTED',
+      'Completed Date': '',
+      Balance: '',
+      Amount: '50.00',
+    })
+    await dropHoliday()
+    const line = store.review!.lines.find((l) => l.ref === reverted)!
+    expect([line.reason, line.proposal?.action, name(line.account_id)]).toEqual([
+      'pending_reverted',
+      'delete',
+      'rainy',
+    ])
+    await store.decide(reverted, { kind: 'ignore' })
+    const second = await store.importSelected()
+
+    expect(second.lines).toBe(2)
+    const rows = await transactions()
+    expect(rows.map((t) => t.id)).toEqual([typed.id])
+    expect(await balances()).toEqual([-5010, 5000])
+    expect(await records()).toEqual([
+      'holiday Current done joined row',
+      'rainy Deposit pending joined row',
+      'rainy Deposit reverted skipped none',
+    ])
+  })
+
+  it("MATCH-12.19 a new line of the completed line's text on Holiday is never guessed a transfer to Holiday", async () => {
+    await holidayRule()
+    await typedTransfer()
+    await dropPending()
+    await importOne()
+    await dropCompleted()
+    await importOne('importAllAsIs')
+    await w.db.transaction((tx) =>
+      w.rules.saveIn(
+        tx,
+        [
+          {
+            source: null,
+            account_id: null,
+            pattern: { type: 'text', text: 'Savings top-up', prefix: false, kind: null, sign: null },
+            outcome: { category_id: HOUSEHOLD },
+          },
+        ],
+        SEEDED,
+      ),
+    )
+    await store.load()
+
+    // A later export of the pocket with a new line of that text, its lines naming no pocket
+    // answered Holiday: the earlier line, recorded on Rainy day, gives it no other account.
+    const later = await dropFile(
+      'rainy-later.csv',
+      row({
+        ...DEPOSIT_DONE,
+        'Started Date': '2026-11-09 10:00:00',
+        'Completed Date': '2026-11-09 10:00:05',
+        Amount: '5.00',
+      }),
+    )
+    await store.answerPart(later.id, NO_POCKET, { account_id: HOLIDAY })
+    const line = store.review!.lines[0]!
+    expect(line.guess?.other_account.value).toBeNull()
+    expect(line.proposal).toMatchObject({
+      action: 'create',
+      input: { account_id__from: null, account_id__to: HOLIDAY },
+    })
+    expect((await store.importAllAsIs()).lines).toBe(1)
+    expect(await balances()).toEqual([-4500, 4990])
+  })
 })

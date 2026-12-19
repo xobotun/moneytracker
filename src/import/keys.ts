@@ -435,9 +435,10 @@ function addDays(day: string, days: number): string {
  *    of a key are occurrences 1…m, as they are unless an import was undone, this is "the first
  *    m lines are seen, the rest are new with occurrences m + 1, …"; a line is never matched to
  *    a row of another occurrence, so a new line's id is never a live row's. A line naming no
- *    pocket is also seen (or `changed`) through a live row of its source, key and occurrence on
- *    any account that ended a hold (some live row is `replaced_by` it): a completion or a revert
- *    recorded on its pending row's account (`keyedOn`, MATCH-12.18).
+ *    pocket (`pocket` null, a Current line's too) is also seen (or `changed`) through a live row
+ *    of its source, key and occurrence on any account that ended a hold (some live row is
+ *    `replaced_by` it): a completion or a revert recorded on its pending row's account
+ *    (`keyedOn`, MATCH-12.18).
  * 2. `bridged`: a line whose bridge matches a live row of another statement source of the same
  *    account. Bridges are counted like keys: the n-th line of the account and source with a
  *    bridge (seen ones included) is the n-th row of each other source with it, sources
@@ -527,8 +528,9 @@ export function lookUp(
     byIdentity.set(identity(row.account_id, row.source, row.line_key, row.occurrence), row)
   }
   // A line naming no pocket that completed or reverted a pending row on another account it was
-  // looked up under is recorded on that account (MATCH-12.18): found by its source, key and
-  // occurrence on any account, as a row that ended a hold, also where the file keys it elsewhere.
+  // looked up under is recorded on that account (MATCH-12.18): a line whose `pocket` is null (a
+  // Current line's too) finds it by its source, key and occurrence on any account, as a row that
+  // ended a hold, also where its file keys it elsewhere.
   const enders = new Set<string>()
   for (const row of live) if (row.replaced_by !== null) enders.add(row.replaced_by)
   const byEnder = new Map<string, ImportLine>()
