@@ -1518,6 +1518,35 @@ describe('buildReview: matching and transfers', () => {
       expect(tryWith('To Holiday', '2026-11-08', 12000).reason).not.toBe('lone_leg')
       expect(tryWith('To Holiday', '2026-11-07', 11000).reason).not.toBe('lone_leg')
     })
+
+    it("MATCH-08.10 savings first, a Current line naming the pocket the wrong way round, another pocket, another day or amount is not the other side", () => {
+      // The statement's deposit of 120.00 € made an income into Holiday; Current's line must be money out, "To Holiday".
+      const move = savingsLine(12000)
+      const row = lone(-12000, 'pocket')
+      const [leg] = recorded([{ line: move, account: HOLIDAY, over: { transaction_id: row.id } }])
+      const tryWith = (text: string, cents: number, started: string) => {
+        const current = csv(0, started, cents, text, {
+          kind: 'transfer',
+          type: 'Transfer',
+          completed: started,
+        })
+        const review = build({
+          files: [csvFile(), savingsFile()],
+          lines: [staged(CSV_FILE, current)],
+          transactions: [row],
+          recorded: [leg!],
+          linked: linked(row),
+          loneLegs: [{ transaction: row, line: leg! }],
+          answers: ANSWERED,
+        })
+        return lineOf(review, refOf(CSV_FILE, current)).reason
+      }
+      expect(tryWith('To Holiday', -12000, AT)).toBe('lone_leg')
+      expect(tryWith('From Holiday', -12000, AT)).not.toBe('lone_leg')
+      expect(tryWith('To Travel', -12000, AT)).not.toBe('lone_leg')
+      expect(tryWith('To Holiday', -12000, '2026-11-08 16:40:12')).not.toBe('lone_leg')
+      expect(tryWith('To Holiday', -11000, AT)).not.toBe('lone_leg')
+    })
   })
 
   it('a refund takes the category of a payment from before the files', () => {
