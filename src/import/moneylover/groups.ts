@@ -6,6 +6,7 @@
 import type { MoneyAmount } from '../../db/MoneyAmount'
 import type { ShortId } from '../../db/shortId'
 import type { UUID } from '../../db/uuid'
+import { usualDecimals } from '../../format/currency'
 import { ML_TOLERANCES } from '../tolerances'
 
 export interface GroupLine {
@@ -60,14 +61,26 @@ interface Item<T> {
   value: number // the magnitude, at the bucket's scale
 }
 
+/** `usualDecimals` builds an `Intl.NumberFormat`: once per currency here, never per amount. */
+const usualOf = new Map<string, number>()
+function usualScale(currency: string): number {
+  let scale = usualOf.get(currency)
+  if (scale === undefined) usualOf.set(currency, (scale = usualDecimals(currency)))
+  return scale
+}
+
 /**
- * MoneyLover writes at most two decimals (design §2; the reader refuses more), so a minor unit of
- * M8 is 0.01, whatever scale a line or a row was written at: "12" and "30" (typed) are scale 0.
+ * The scale of one minor unit (M8) of amounts compared: the finest of the currency's usual decimals
+ * and the amounts' own scales. A cent in euros, even for "-18" (scale 0); a yen in yen; 0.001 in
+ * dinars; never coarser than what either side wrote. The rule of M5's `minorUnit` (match.ts).
  */
-const MONEYLOVER_DECIMALS = 2
+function unitScale(currency: string, scales: readonly number[]): number {
+  return Math.max(usualScale(currency), ...scales)
+}
 
 interface Bucket {
-  scale: number // the largest scale of its lines and legs, at least 2: every magnitude is a whole number at it
+  usual: number // the currency's usual decimals
+  scale: number // the largest of `usual` and its amounts' scales: every magnitude is a whole number at it
   lines: Map<number, Item<GroupLine>[]>
   legs: Map<number, Item<FreeLeg>[]>
   lineItems: Item<GroupLine>[]
@@ -76,11 +89,13 @@ interface Bucket {
 
 function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<string, Bucket> {
   const buckets = new Map<string, Bucket>()
-  const bucket = (key: string): Bucket => {
+  const bucket = (key: string, currency: string): Bucket => {
     let b = buckets.get(key)
     if (b === undefined) {
+      const usual = unitScale(currency, [])
       b = {
-        scale: MONEYLOVER_DECIMALS,
+        usual,
+        scale: usual,
         lines: new Map(),
         legs: new Map(),
         lineItems: [],
@@ -101,7 +116,7 @@ function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<s
   const keyedLines = keyed(lines)
   const keyedLegs = keyed(legs)
   for (const { x, key } of [...keyedLines, ...keyedLegs]) {
-    const b = bucket(key)
+    const b = bucket(key, x.amount.currency)
     b.scale = Math.max(b.scale, x.amount.scale)
   }
   const add = <T>(byDay: Map<number, Item<T>[]>, all: Item<T>[], item: Item<T>) => {
@@ -227,12 +242,19 @@ function splitOf(lines: GroupLine[], leg: FreeLeg, off: boolean): Found {
   }
 }
 
-/** M7, M8, M9: for each leg, its exact splits, or with none, its splits one minor unit (0.01) off. */
+/**
+ * M7, M8, M9: for each leg, its exact splits, or with none, its splits one minor unit off. The unit
+ * is that of the leg and the set's own lines (`unitScale`): a line written finer makes it finer.
+ */
 function splitsOf(b: Bucket): Found[] {
-  const slack = ML_TOLERANCES.minorUnits * 10 ** (b.scale - MONEYLOVER_DECIMALS)
+  /** One minor unit at `scale`, as a magnitude at the bucket's scale. */
+  const unitAt = (scale: number) => ML_TOLERANCES.minorUnits * 10 ** (b.scale - scale)
   const found: Found[] = []
   for (const leg of b.legItems) {
     const target = leg.value
+    const { currency, scale: legScale } = leg.of.amount
+    // The widest a set's unit can be: its lines only ever make it finer.
+    const slack = unitAt(unitScale(currency, [legScale]))
     const window = within(b.lines, leg.day)
       .filter((l) => l.value <= target + slack)
       .sort(byValueThen(byFileOrder))
@@ -240,7 +262,12 @@ function splitsOf(b: Bucket): Found[] {
     const sets = setsAddingUpTo(values, target, slack, 2, ML_TOLERANCES.splitMax)
     const sumOf = (set: number[]) => set.reduce((s, i) => s + values[i]!, 0)
     const exact = sets.filter((set) => sumOf(set) === target)
-    const kept = exact.length > 0 ? exact : sets
+    const scalesOf = (set: number[]) => set.map((i) => window[i]!.of.amount.scale)
+    const near = sets.filter(
+      (set) =>
+        Math.abs(sumOf(set) - target) <= unitAt(unitScale(currency, [legScale, ...scalesOf(set)])),
+    )
+    const kept = exact.length > 0 ? exact : near
     for (const set of kept) {
       found.push(
         splitOf(
@@ -365,16 +392,40 @@ export function findGroups(lines: readonly GroupLine[], legs: readonly FreeLeg[]
 // ---- M6a: a match whose note names the total of a split it would complete --------------------------
 
 /**
- * The numbers a note names, as decimals: "Shop 30.00", "30,00 €" and "30" name 30. A number with
- * more than two decimals, or with a thousands separator ("1,234.56"), names none.
+ * A word that is a number, with what may stand before it (a sign, a currency sign, a bracket) and
+ * after it: "30", "30.5", "30.00" or "30,00". The rule of T7's `NUMBER_WORD` (notes.ts), which takes
+ * the bank's total out of a split's notes (S7): the two must agree. So "12:30", "2026-11-30",
+ * "Shop30", "#30", "30/40" and "1,980.00" name no number.
  */
-function numbersNamed(note: string | null): { value: number; scale: number }[] {
+const NUMBER_WORD = /^[([{]*[+\-−]?\p{Sc}?(\d+)(?:[.,](\d{1,2}))?\p{Sc}?[)\]}.,;:!?]*$/u
+
+/** `word` without the currency's code written against it ("30.00EUR", "EUR30"), as T7's `withoutCode`. */
+function withoutCode(word: string, code: string): string {
+  const lower = word.toLowerCase()
+  if (
+    lower.length > code.length &&
+    lower.endsWith(code) &&
+    /\d/.test(word[word.length - code.length - 1]!)
+  ) {
+    return word.slice(0, -code.length)
+  }
+  if (lower.length > code.length && lower.startsWith(code) && /\d/.test(word[code.length]!)) {
+    return word.slice(code.length)
+  }
+  return word
+}
+
+/** The numbers a note names, word by word, as decimals ("Shop 30,00 €", "EUR30" and "30" name 30). */
+function numbersNamed(note: string | null, currency: string): { value: number; scale: number }[] {
   if (note === null) return []
+  const code = currency.toLowerCase()
   const out: { value: number; scale: number }[] = []
-  for (const m of note.matchAll(/(?<![\d.,])(\d+)(?:[.,](\d{1,2}))?(?![.,]?\d)/g)) {
-    const digits = m[1]! + (m[2] ?? '')
-    const value = Number(digits)
-    if (Number.isSafeInteger(value)) out.push({ value, scale: (m[2] ?? '').length })
+  for (const word of note.trim().split(/\s+/)) {
+    const m = NUMBER_WORD.exec(withoutCode(word, code))
+    if (m === null) continue
+    const fraction = m[2] ?? ''
+    const value = Number(m[1]! + fraction)
+    if (Number.isSafeInteger(value)) out.push({ value, scale: fraction.length })
   }
   return out
 }
@@ -397,7 +448,7 @@ export function splitHint(
 ): MlGroup | null {
   const key = bucketOf(line.account, line.amount)
   const day = dayNumber(line.day)
-  const named = numbersNamed(line.note)
+  const named = numbersNamed(line.note, line.amount.currency)
   if (key === null || Number.isNaN(day) || named.length === 0) return null
   const targets = legs.filter(
     (leg) =>

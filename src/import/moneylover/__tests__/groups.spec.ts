@@ -13,6 +13,7 @@ const ACC = asShortId('mlGrpAcct001')
 const OTHER = asShortId('mlGrpAcct002')
 const DAY = '2026-11-07'
 const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+const eurAt = (value: number, scale: number) => moneyAmount(value, scale, 'EUR')
 const tid = (n: number): UUID =>
   asUuid(`0194d000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`)
 
@@ -122,7 +123,7 @@ describe('findGroups: splits (M7–M9)', () => {
     expect(findGroups(lines, [legOf(1, -3000)])).toEqual({ groups: [], contested: [] })
   })
 
-  it('MLOVER-05.2 a minor unit is a cent whatever scale the amounts were written at', () => {
+  it('MLOVER-05.2 a euro minor unit is a cent, even for amounts written without decimals', () => {
     // MoneyLover writes "-18" for −18.00, and a typed row may hold "30": scale 0.
     const whole = (units: number) => moneyAmount(units, 0, 'EUR')
     const wholeLines = [
@@ -142,10 +143,79 @@ describe('findGroups: splits (M7–M9)', () => {
     expect(findGroups(off, [legOf(1, 0, { amount: whole(-30) })]).groups).toEqual([
       split(['a', 'b'], 1, true),
     ])
-    // A row typed with three decimals: still a cent, not 0.001.
-    const thousandths = [legOf(1, 0, { amount: moneyAmount(-30000, 3, 'EUR') })]
+  })
+
+  it('MLOVER-05.2 a row typed finer than a cent makes the unit finer: 0.001 against a row of 30.001', () => {
+    const typed = (thousandths: number) => [
+      legOf(1, 0, { amount: moneyAmount(thousandths, 3, 'EUR') }),
+    ]
+    const even = [lineOf('a', -1800, 0), lineOf('b', -1200, 1)]
+    expect(findGroups(even, typed(-30001)).groups).toEqual([split(['a', 'b'], 1, true)])
+    expect(findGroups(even, typed(-30002))).toEqual({ groups: [], contested: [] })
     const cent = [lineOf('a', -1800, 0), lineOf('b', -1201, 1)]
-    expect(findGroups(cent, thousandths).groups).toEqual([split(['a', 'b'], 1, true)])
+    expect(findGroups(cent, typed(-30000))).toEqual({ groups: [], contested: [] })
+  })
+
+  it('MLOVER-05.2 the minor unit is the currency’s: one yen, 0.001 dinar, and for bitcoin the finest written', () => {
+    const yen = (units: number) => moneyAmount(units, 0, 'JPY')
+    const yenLines = (second: number) => [
+      lineOf('a', 0, 0, { amount: yen(-1800) }),
+      lineOf('b', 0, 1, { amount: yen(second) }),
+    ]
+    const yenRow = [legOf(1, 0, { amount: yen(-3000) })]
+    expect(findGroups(yenLines(-1199), yenRow).groups).toEqual([split(['a', 'b'], 1, true)])
+    expect(findGroups(yenLines(-1198), yenRow)).toEqual({ groups: [], contested: [] })
+    // A line written with a decimal makes its set's unit 0.1 yen: 0.5 off is too far, 0.1 is one.
+    const tenths = (second: number) => [
+      lineOf('a', 0, 0, { amount: yen(-1800) }),
+      lineOf('b', 0, 1, { amount: moneyAmount(second, 1, 'JPY') }),
+    ]
+    expect(findGroups(tenths(-11995), yenRow)).toEqual({ groups: [], contested: [] })
+    expect(findGroups(tenths(-11999), yenRow).groups).toEqual([split(['a', 'b'], 1, true)])
+
+    // Kuwaiti dinars: three decimals, so a row typed 30.009 is nine units off 18.00 and 12.00.
+    const kwd = (value: number, scale: number) => moneyAmount(value, scale, 'KWD')
+    const kwdLines = [
+      lineOf('a', 0, 0, { amount: kwd(-1800, 2) }),
+      lineOf('b', 0, 1, { amount: kwd(-1200, 2) }),
+    ]
+    const kwdRow = (thousandths: number) => [legOf(1, 0, { amount: kwd(thousandths, 3) })]
+    expect(findGroups(kwdLines, kwdRow(-30009))).toEqual({ groups: [], contested: [] })
+    expect(findGroups(kwdLines, kwdRow(-30002))).toEqual({ groups: [], contested: [] })
+    expect(findGroups(kwdLines, kwdRow(-30001)).groups).toEqual([split(['a', 'b'], 1, true)])
+
+    // Bitcoin: 0.50 and 0.25 against rows typed at four and at eight decimals.
+    const btc = (value: number, scale: number) => moneyAmount(value, scale, 'BTC')
+    const btcLines = [
+      lineOf('a', 0, 0, { amount: btc(-50, 2) }),
+      lineOf('b', 0, 1, { amount: btc(-25, 2) }),
+    ]
+    const btcRow = (value: number, scale: number) => [legOf(1, 0, { amount: btc(value, scale) })]
+    expect(findGroups(btcLines, btcRow(-7512, 4))).toEqual({ groups: [], contested: [] })
+    expect(findGroups(btcLines, btcRow(-7599, 4))).toEqual({ groups: [], contested: [] })
+    expect(findGroups(btcLines, btcRow(-75_000_002, 8))).toEqual({ groups: [], contested: [] })
+    expect(findGroups(btcLines, btcRow(-75_000_001, 8)).groups).toEqual([
+      split(['a', 'b'], 1, true),
+    ])
+  })
+
+  it('MLOVER-05.4 covers in yen and dinars are exact: one unit off covers nothing', () => {
+    const yen = (units: number) => moneyAmount(units, 0, 'JPY')
+    const line = [lineOf('a', 0, 0, { amount: yen(-3000) })]
+    const rows = (second: number) => [
+      legOf(1, 0, { amount: yen(-1800) }),
+      legOf(2, 0, { amount: yen(second) }),
+    ]
+    expect(findGroups(line, rows(-1200)).groups).toEqual([covers('a', [1, 2], false)])
+    expect(findGroups(line, rows(-1199))).toEqual({ groups: [], contested: [] })
+    const kwd = (thousandths: number) => moneyAmount(thousandths, 3, 'KWD')
+    const kwdLine = [lineOf('a', 0, 0, { amount: moneyAmount(-3000, 2, 'KWD') })]
+    const kwdRows = (second: number) => [
+      legOf(1, 0, { amount: kwd(-18000) }),
+      legOf(2, 0, { amount: kwd(second) }),
+    ]
+    expect(findGroups(kwdLine, kwdRows(-12000)).groups).toEqual([covers('a', [1, 2], false)])
+    expect(findGroups(kwdLine, kwdRows(-12001))).toEqual({ groups: [], contested: [] })
   })
 })
 
@@ -385,7 +455,17 @@ const sameBucket = (
   b.amount.value !== 0 &&
   Math.sign(a.amount.value) === Math.sign(b.amount.value)
 
-/** The groups found by trying every subset (cents only): the search's yardstick. */
+/** A euro amount's size in thousandths (the worlds here write at most three decimals). */
+const milli = (amount: { value: number; scale: number }) => {
+  if (amount.scale > 3) throw new Error(`a world amount at scale ${amount.scale}`)
+  return Math.abs(amount.value) * 10 ** (3 - amount.scale)
+}
+
+/**
+ * The groups of euro amounts found by trying every subset: the search's yardstick. A split one
+ * minor unit off counts that unit at the finest of the euro's 2 decimals and the scales the leg and
+ * the set's lines were written at.
+ */
 function bruteForce(lines: readonly GroupLine[], legs: readonly FreeLeg[]) {
   const out = new Map<string, MlGroup>()
   const byFile = (a: GroupLine, b: GroupLine) => a.file_order - b.file_order
@@ -393,13 +473,16 @@ function bruteForce(lines: readonly GroupLine[], legs: readonly FreeLeg[]) {
     const near = lines.filter(
       (l) => sameBucket(l, leg) && Math.abs(dayNo(l.day) - dayNo(leg.day)) <= 1,
     )
-    const target = Math.abs(leg.amount.value)
+    const target = milli(leg.amount)
     const sums = subsets(near, 2, ML_TOLERANCES.splitMax).map((set) => ({
       set,
-      off: Math.abs(set.reduce((s, l) => s + Math.abs(l.amount.value), 0) - target),
+      off: Math.abs(set.reduce((s, l) => s + milli(l.amount), 0) - target),
+      unit:
+        ML_TOLERANCES.minorUnits *
+        10 ** (3 - Math.max(2, leg.amount.scale, ...set.map((l) => l.amount.scale))),
     }))
     const exact = sums.filter((s) => s.off === 0)
-    const kept = exact.length > 0 ? exact : sums.filter((s) => s.off <= ML_TOLERANCES.minorUnits)
+    const kept = exact.length > 0 ? exact : sums.filter((s) => s.off <= s.unit)
     for (const { set, off } of kept) {
       const g: MlGroup = {
         kind: 'split',
@@ -416,8 +499,7 @@ function bruteForce(lines: readonly GroupLine[], legs: readonly FreeLeg[]) {
       (l) => sameBucket(l, line) && Math.abs(dayNo(l.day) - dayNo(line.day)) <= 1,
     )
     for (const set of subsets(near, 2, ML_TOLERANCES.coverMax)) {
-      if (set.reduce((s, l) => s + Math.abs(l.amount.value), 0) !== Math.abs(line.amount.value))
-        continue
+      if (set.reduce((s, l) => s + milli(l.amount), 0) !== milli(line.amount)) continue
       const merchants = new Set(set.map((l) => l.merchant_id))
       const texts = new Set(set.map((l) => l.bank_text?.trim().toLowerCase() || null))
       const g: MlGroup = {
@@ -533,6 +615,53 @@ describe('findGroups over generated worlds', () => {
     expect(contestedSets).toBeGreaterThan(40)
     expect(offSplits).toBeGreaterThan(50)
     expect(preselected).toBeGreaterThan(20)
+  })
+
+  it('MLOVER-05.1 MLOVER-05.2 MLOVER-05.4 finds what every subset finds in dense worlds of mixed scales', () => {
+    // One account and sign, two days, 8–12 lines (more than a split takes, so the search must
+    // prune), rows mostly sums of lines, some a cent or a thousandth off; amounts written without
+    // decimals, with two, or (rows only, as typed) with three.
+    const cases = distinctCases()
+    const POOL = [100, 200, 300, 500, 700, 800, 1000, 1200, 1500, 2000] // cents
+    let expected = 0
+    let offSplits = 0
+    for (let seed = 1; seed <= 300; seed++) {
+      const r = seededRandom(seed * 7919)
+      const written = (thousandths: number, scales: readonly number[]) => {
+        const scale = r.pick(scales.filter((s) => thousandths % 10 ** (3 - s) === 0))
+        return eurAt(-thousandths / 10 ** (3 - scale), scale)
+      }
+      const lines = Array.from({ length: r.int(8, 12) }, (_, i) =>
+        lineOf(`l${i}`, 0, i, {
+          day: addDays(DAY, r.int(0, 1)),
+          amount: written(r.pick(POOL) * 10, [0, 2]),
+        }),
+      )
+      const legs = Array.from({ length: r.int(3, 8) }, (_, i) => {
+        let thousandths = r.pick(POOL) * 10
+        if (r.next() < 0.7) {
+          const picked = r.shuffle(lines).slice(0, r.int(2, 6))
+          thousandths = picked.reduce((s, l) => s + milli(l.amount), 0)
+          if (r.next() < 0.4) thousandths += r.pick([-10, -1, 1, 10])
+        }
+        return legOf(i + 1, 0, {
+          day: addDays(DAY, r.int(0, 1)),
+          amount: written(thousandths, [0, 2, 3]),
+        })
+      })
+      cases.add(JSON.stringify([lines, legs]))
+
+      const result = findGroups(lines, legs)
+      const all = [...result.groups, ...result.contested.flat()]
+      const want = bruteForce(lines, legs)
+      expect(new Set(all.map(keyOf)), `seed ${seed}`).toEqual(new Set(want.keys()))
+      expect(all).toHaveLength(want.size)
+      expected += want.size
+      offSplits += all.filter((g) => g.kind === 'split' && g.off).length
+    }
+    expect(cases.count).toBe(300)
+    expect(expected).toBeGreaterThan(10_000)
+    expect(offSplits).toBeGreaterThan(100)
   })
 
   it('MLOVER-05.1 MLOVER-05.4 searches 1,500 lines and 1,500 rows of one account and sign in well under 200 ms', () => {
@@ -717,6 +846,42 @@ describe('findGroups and splitHint: days, signs and note numbers (test-writer)',
     const free = [lineOf('f', -1200, 1)]
     expect(splitHint(match, matched, free, [legOf(1, 3000)])).toBeNull()
     expect(splitHint(match, matched, free, [legOf(1, -3000, { account: OTHER })])).toBeNull()
+  })
+
+  it('MLOVER-04.7 a note names a number only as a whole word, with a sign, a currency sign or its code beside it', () => {
+    const free = [lineOf('f', -1200, 1)]
+    const hint = (note: string) =>
+      splitHint({ ref: 'm', transaction_id: tid(9) }, lineOf('m', -1800, 0, { note }), free, [
+        legOf(1, -3000),
+      ])
+    for (const note of [
+      'paid 30',
+      '30€',
+      '€30',
+      '€ 30',
+      '30,00',
+      'rest 30.',
+      '(30)',
+      '-30.00',
+      '30EUR',
+      'eur30',
+      '30 EUR',
+    ]) {
+      expect(hint(note), note).toEqual(split(['m', 'f'], 1))
+    }
+    for (const note of [
+      'Train 12:30',
+      'Dinner 2026-11-30',
+      'Shop30',
+      'Room #30',
+      '30/40',
+      '30x2',
+      '30.-',
+      '30USD',
+      '1,980.30',
+    ]) {
+      expect(hint(note), note).toBeNull()
+    }
   })
 
   it('MLOVER-04.7 the hint never takes the match’s own row as the leg', () => {
