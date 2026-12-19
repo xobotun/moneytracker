@@ -1071,14 +1071,15 @@ export const useImportStore = defineStore('import', () => {
     )
     const isStatement = (l: ImportLine) => (STATEMENT_SOURCES as readonly string[]).includes(l.source)
     const heldByStatement = new Set(legLines.filter(isStatement).map((l) => l.transaction_id))
-    // A MoneyLover line counts only when it added the row itself (`imported`) and no statement
-    // line holds it: a `joined` one augmented a bank-made row, and a statement line that took the
+    // A MoneyLover line counts only when it is a transfer row it added itself (`imported`: a
+    // plain row would meet any bank line of the opposite amount) and no statement line holds it: a `joined` one augmented a bank-made row, and a statement line that took the
     // row over stands instead (MLOVER-07.5, 03.6).
     const loneLegs: LoneLeg[] = legLines
       .filter(
         (l) =>
           isStatement(l) ||
           (l.source === 'moneylover-csv' &&
+            l.kind === 'transfer' &&
             l.state === 'imported' &&
             !heldByStatement.has(l.transaction_id)),
       )

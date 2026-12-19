@@ -46,7 +46,7 @@ async function record(
     replaced_by: null,
     transaction_id: transaction,
     text_match: `ml${n}`,
-    kind: 'card_payment',
+    kind: source === 'moneylover-csv' ? 'transfer' : 'card_payment',
     raw: {},
     written: null,
     decision: [
@@ -70,17 +70,18 @@ async function stageAtm() {
   return h.lineOf(h.store.review!.lines[0]!.ref)
 }
 
-/** A cash income of 100.00 on Cash EUR, 7 Nov 10:30: the other side of the ATM line. */
+/** A cash income of 100.00 on Cash EUR, 7 Nov, a date only (noon): the other side of the ATM line. */
 const cashIncome = () =>
-  h.typed(-10000, '2026-11-07 10:30:00', h.ids.interest, {
+  h.typed(-10000, '2026-11-07 12:00:00', h.ids.interest, {
     account_id__from: null,
     account_id__to: h.ids.cash,
+    transaction_at_source: 'date',
   })
 
 describe('the bank import reads MoneyLover lines', () => {
   it('MLOVER-07.5 an ATM line meets the cash income a MoneyLover line added, and waits', async () => {
     const income = await cashIncome()
-    await record('moneylover-csv', income.id, 'imported', '2026-11-07T09:30:00.000Z')
+    await record('moneylover-csv', income.id, 'imported', '2026-11-07T12:00:00.000Z')
     const line = await stageAtm()
     expect(line).toMatchObject({
       group: 'waits',
@@ -95,17 +96,33 @@ describe('the bank import reads MoneyLover lines', () => {
     expect(line.reason).not.toBe('lone_leg')
   })
 
+  it('MLOVER-07.5 a plain row a MoneyLover line added never turns a bank card payment into a lone leg', async () => {
+    const income = await h.typed(-3120, '2026-11-07 12:00:00', h.ids.interest, {
+      account_id__from: null,
+      account_id__to: h.ids.cash,
+      transaction_at_source: 'date',
+    })
+    await record('moneylover-csv', income.id, 'imported', '2026-11-07T12:00:00.000Z', {
+      kind: 'other',
+    })
+    const file = await h.drop(csv(cardPayment('REWE.de', '2026-11-07 10:00:00', '-31.20')))
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const line = h.lineOf(h.store.review!.lines[0]!.ref)
+    expect(line.reason).not.toBe('lone_leg')
+    expect(line.preselected).not.toMatchObject({ kind: 'link_transfer' })
+  })
+
   it('MLOVER-07.5 a row a MoneyLover line only augmented is never a lone leg', async () => {
     const income = await cashIncome()
-    await record('moneylover-csv', income.id, 'joined', '2026-11-07T09:30:00.000Z')
+    await record('moneylover-csv', income.id, 'joined', '2026-11-07T12:00:00.000Z')
     expect((await stageAtm()).reason).not.toBe('lone_leg')
   })
 
   it('MLOVER-03.6 a MoneyLover row a statement line holds now is taken from the statement line alone', async () => {
     const income = await cashIncome()
-    await record('moneylover-csv', income.id, 'imported', '2026-11-07T09:30:00.000Z')
+    await record('moneylover-csv', income.id, 'imported', '2026-11-07T12:00:00.000Z')
     // A statement line of another account's Import holds the row too: that entry stands.
-    await record('revolut-csv', income.id, 'imported', '2026-11-07T09:30:00.000Z', {
+    await record('revolut-csv', income.id, 'imported', '2026-11-07T12:00:00.000Z', {
       account_id: h.ids.joint,
       kind: 'transfer',
     })
@@ -125,7 +142,7 @@ describe('the bank import reads MoneyLover lines', () => {
       account_id__from: null,
       account_id__to: h.ids.revolut,
     })
-    await record('moneylover-csv', opening.id, 'imported', '2026-11-02T08:00:00.000Z', {
+    await record('moneylover-csv', opening.id, 'imported', '2026-11-02T12:00:00.000Z', {
       account_id: h.ids.revolut,
     })
     h.tick()
@@ -146,7 +163,7 @@ describe('the bank import reads MoneyLover lines', () => {
         month.rows.lidl,
       ].map((t) => t.id)
       for (const [i, row] of typedRows.entries()) {
-        await record('moneylover-csv', row, 'imported', `${days[i]}T09:00:00.000Z`, {
+        await record('moneylover-csv', row, 'imported', `${days[i]}T12:00:00.000Z`, {
           account_id: h.ids.revolut,
           text_match: 'rewe uber lidl',
         })
@@ -171,7 +188,7 @@ describe('the bank import reads MoneyLover lines', () => {
     return { lines, after }
   }
 
-  it('MLOVER-06.2 MoneyLover lines on the typed rows change neither the review, the ranking nor the after-Import lists', async () => {
+  it('MLOVER-06.2 MoneyLover lines on the typed rows change neither the review nor the after-Import lists (the ranking reads statement lines only, `recordedStatements`)', async () => {
     const without = await shown(false)
     await teardownImportHarness(h)
     h = await setupImportHarness()
@@ -181,5 +198,21 @@ describe('the bank import reads MoneyLover lines', () => {
     expect(without.after.some((c) => c.unmatched.length > 0 && !c.unmatched.includes(-1))).toBe(
       true,
     )
+  })
+
+  it("MLOVER-06.2 a MoneyLover line on a transfer row's far leg is no bank line there (farLineOn)", async () => {
+    const run = async (ml: boolean) => {
+      const row = await h.typed(-10000, '2026-11-07 10:30:00', h.ids.interest, {
+        account_id__from: h.ids.revolut,
+        account_id__to: h.ids.cash,
+      })
+      if (ml) await record('moneylover-csv', row.id, 'imported', '2026-11-07T12:00:00.000Z')
+      const line = await stageAtm()
+      return { group: line.group, reason: line.reason, proposal: line.proposal?.action ?? null }
+    }
+    const without = await run(false)
+    await teardownImportHarness(h)
+    h = await setupImportHarness()
+    expect(await run(true)).toEqual(without)
   })
 })
