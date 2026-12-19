@@ -266,6 +266,9 @@ function liveAccountsIn(s: ReviewSnapshot, currency: string): Account[] {
  * gives none, the answer kept on the file when
  * an Import took some of its lines ("kept", `StagedFile.kept_answers`): once those lines left
  * staging, a line naming no pocket may have no pocket line left beside it to be read line by line.
+ * Such a CSV no longer reads its balance, but a Current Pavel answers still vouches for it, and a
+ * rule's answer kept under another Current account (`KeptPartAnswer.via`) then no longer counts:
+ * its parts follow the Current given now, or are asked (MTKR-338, STMT-03.27).
  */
 export function fileParts(
   s: ReviewSnapshot,
@@ -280,14 +283,12 @@ export function fileParts(
     const first = firstBalanceLine(file, lines)
     const reader = readerOf(file.format)
     const own_identity = identity.get(file.id) ?? null
-    const kept_answers = file.kept_answers ?? {}
     // A CSV that does not say whose it is (no PDF of it in the review) is told by its balance;
     // one some of whose lines an Import already took was settled then, and its parts keep the
-    // answering they had (their kept answers, STMT-03.11).
-    const alone =
-      file.format === 'revolut-csv' &&
-      own_identity === null &&
-      Object.keys(kept_answers).length === 0
+    // answering they had (their kept answers, STMT-03.11), until its Current is answered by hand.
+    const unsaid = file.format === 'revolut-csv' && own_identity === null
+    const settled = Object.keys(file.kept_answers ?? {}).length > 0
+    const alone = unsaid && !settled
     const anchor = first && reader ? partKeyOf(first) : null
     const continuing: ShortId[] = []
     const empty: ShortId[] = []
@@ -314,23 +315,42 @@ export function fileParts(
         }
       }
     }
-    // A Current the user answered says whose the CSV is, whatever its balance.
-    const current = alone
-      ? currentPartKey(file.format, [...shapes.map((p) => p.key), ...Object.keys(file.answers)])
+    // A Current the user answered says whose the CSV is, whatever its balance, also once an Import
+    // took some of its lines (STMT-03.27).
+    const current = unsaid
+      ? currentPartKey(file.format, [
+          ...shapes.map((p) => p.key),
+          ...Object.keys(file.answers),
+          ...Object.keys(file.kept_answers ?? {}),
+        ])
       : null
     const givenAnswer = current === null ? undefined : file.answers[current]
     const given =
       current !== null && givenAnswer !== undefined ? { key: current, answer: givenAnswer } : null
-    const lone = alone
-      ? loneCsvVerdict({
-          rules,
-          anchor,
-          continues: continuing,
-          empty,
-          zero,
-          ...(given === null ? {} : { given }),
-        })
-      : undefined
+    // A rule's answer kept under another Current account (`via`) was that account's statement's:
+    // once the Current is answered by hand, only those kept under its account still count.
+    const givenAccount =
+      given !== null && 'account_id' in given.answer ? given.answer.account_id : null
+    const kept_answers = Object.fromEntries(
+      Object.entries(file.kept_answers ?? {}).filter(
+        ([key, k]) =>
+          given === null ||
+          key === current ||
+          k.source !== 'rule' ||
+          (k.via ?? null) === givenAccount,
+      ),
+    )
+    const lone =
+      alone || given !== null
+        ? loneCsvVerdict({
+            rules,
+            anchor,
+            continues: continuing,
+            empty,
+            zero,
+            ...(given === null ? {} : { given }),
+          })
+        : undefined
     const views: PartView[] = []
     const answers: Record<PartKey, PartAnswer> = {}
     for (const part of shapes) {

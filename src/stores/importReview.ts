@@ -1592,7 +1592,9 @@ export const useImportStore = defineStore('import', () => {
    * again about a part already answered. A kept answer stands in only where the part's own
    * answering gives none (`fileParts`). `writeCommit` keeps them with the lines that leave, batch
    * by batch: a batch refused keeps none, and Undo gives the files back the kept answers they had.
-   * A part with no answer stays unanswered.
+   * A part with no answer stays unanswered. A CSV alone's other parts keep the account its Current
+   * has (`via`, `currentAccountOf`), whose statement answered them: a Current answered by hand with
+   * another account later says they were another statement's (MTKR-338, STMT-03.27).
    */
   function partAnswersKept(
     refs: readonly string[],
@@ -1602,9 +1604,15 @@ export const useImportStore = defineStore('import', () => {
     for (const f of files.value) {
       if (!ids.has(f.id)) continue
       const kept: Record<PartKey, KeptPartAnswer> = {}
+      const current = currentKeyOf(f)
+      const via = current === null ? null : currentAccountOf(f, f.answers)
       for (const p of f.parts) {
         if (p.answer === null || p.answer_source === 'asked' || p.answer_source === 'kept') continue
-        const next: KeptPartAnswer = { answer: p.answer, source: p.answer_source }
+        const next: KeptPartAnswer = {
+          answer: p.answer,
+          source: p.answer_source,
+          ...(via === null || p.key === current ? {} : { via }),
+        }
         if (JSON.stringify(f.kept_answers?.[p.key]) === JSON.stringify(next)) continue
         kept[p.key] = next
       }

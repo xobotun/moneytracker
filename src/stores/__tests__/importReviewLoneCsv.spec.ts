@@ -691,3 +691,139 @@ describe('a CSV alone: what an answer and its balance keep (MTKR-330 re-check)',
     expect(partRules(h.store.rules)).toEqual([['revolut|Current|EUR|', null, null, null]])
   })
 })
+
+describe('a CSV alone some of whose lines an Import took: its Current changed by hand (MTKR-338)', () => {
+  const partIn = (fileId: string, key: string): PartView =>
+    h.store.files.find((f) => f.id === fileId)!.parts.find((p) => p.key === key)!
+
+  /** The accounts the Import wrote the live transactions of `cents` on, as [from, to]. */
+  const accountsOfAmount = async (cents: number) =>
+    (
+      await held.db!.exec<{ a: string | null; b: string | null }>(
+        `SELECT account_id__from AS a, account_id__to AS b FROM transactions
+         WHERE deleted_at_utc IS NULL AND abs(amount_value__from) = ?`,
+        [cents],
+      )
+    ).map((r) => [r.a, r.b])
+
+  /** Lidl, the line the file's balance was read from, goes in; the move into the pocket waits. */
+  async function importLidlOnly(fileId: string) {
+    await h.store.setTicked([`${fileId}:1`, `${fileId}:2`], false)
+    await h.store.importSelected()
+    h.store.dismissResult()
+  }
+
+  /** Revolut EUR's statement rules: its Current, and its pocket "Rainy day" kept with it. */
+  async function revolutsRules() {
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    await viaRule(RAINY_FAMILY, h.ids.revolut, { account_id: h.ids.rainy })
+  }
+
+  it("STMT-03.27 the Current changed by hand to another account after a partial Import: the pocket the old account's rule answered is asked, and the lines imported stay", async () => {
+    await knownLidl()
+    await revolutsRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'bea.csv')
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    await importLidlOnly(november.id)
+    // Another file opens the account question, where November's Current shows with "Change".
+    const december = await h.drop(monthCsv(250, '2026-12'), 'december.csv')
+    expect(h.store.phase).toBe('accounts')
+    // November is Bea's after all, Joint EUR's statement.
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    const rainy = partIn(november.id, RAINY_PART)
+    expect(rainy).toMatchObject({ answer: null, answer_source: null })
+    expect(rainy.ranked.find((r) => r.account_id === h.ids.rainy)!.reasons).not.toContain(
+      'Your rule',
+    )
+    // Her pocket is Holiday.
+    await h.store.answerPart(november.id, RAINY_PART, { account_id: h.ids.holiday })
+    await h.store.removeFile(december.id)
+    expect(h.store.phase).toBe('review')
+    await h.store.setTicked([`${november.id}:1`, `${november.id}:2`], true)
+    await h.store.importSelected()
+    h.store.dismissResult()
+    // The move went from Joint EUR into Holiday; Lidl, imported before, stays on Revolut EUR.
+    expect(await accountsOfAmount(20000)).toEqual([[h.ids.joint, h.ids.holiday]])
+    expect(await accountsOfAmount(1234)).toEqual([[h.ids.revolut, null]])
+  })
+
+  it("STMT-03.27 the Current changed by hand after a partial Import: the new account's statement rule answers the pocket", async () => {
+    await knownLidl()
+    await revolutsRules()
+    await viaRule(RAINY_FAMILY, h.ids.joint, { account_id: h.ids.holiday })
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'bea.csv')
+    await importLidlOnly(november.id)
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.holiday },
+      answer_source: 'rule',
+    })
+  })
+
+  it('STMT-03.27 the Current changed to "Ignore these lines" after a partial Import: the pocket is asked', async () => {
+    await knownLidl()
+    await revolutsRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    await importLidlOnly(november.id)
+    await h.store.answerPart(november.id, CURRENT_PART, { ignore: true })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({ answer: null, answer_source: null })
+  })
+
+  it('STMT-03.27 STMT-03.13 a Current picked by hand before a partial Import: the pocket keeps its kept answer only while the Current is the account it was kept under', async () => {
+    await knownLidl()
+    await revolutsRules()
+    // Two accounts hold 1000.00: the balance cannot tell, and the Current is picked by hand.
+    await holds(h.ids.revolut, 1000)
+    await holds(h.ids.joint, 1000)
+    const november = await h.drop(monthCsv(1000), 'anna.csv')
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.revolut })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    await importLidlOnly(november.id)
+    // The pocket's rule removed in the rules list: the pocket falls back on the answer kept then.
+    const rule = h.store.rules.find(
+      (r) => r.pattern.type === 'part' && r.pattern.part === RAINY_FAMILY,
+    )!
+    await h.store.removeRule(rule.id)
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'kept',
+    })
+    // The Current changed to Joint EUR: that answer was Revolut EUR's statement's, and is asked.
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({ answer: null, answer_source: null })
+    // Back to Revolut EUR: it stands again.
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.revolut })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'kept',
+    })
+  })
+
+  it('STMT-03.27 a pocket the user answered stays when the Current changes after a partial Import, its rule kept with the new Current', async () => {
+    await knownLidl()
+    await revolutsRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'bea.csv')
+    // "Change" on the pocket: it is Holiday.
+    await h.store.answerPart(november.id, RAINY_PART, { account_id: h.ids.holiday })
+    await importLidlOnly(november.id)
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.holiday },
+      answer_source: 'asked',
+    })
+    expect(partRules(await stagedRules())).toEqual([
+      ['revolut|Current|EUR|', h.ids.joint, null, null],
+      [RAINY_FAMILY, h.ids.holiday, null, h.ids.joint],
+    ])
+  })
+})

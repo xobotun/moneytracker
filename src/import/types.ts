@@ -149,6 +149,14 @@ export interface StagedFile {
 export interface KeptPartAnswer {
   answer: PartAnswer
   source: 'recorded' | 'balance' | 'identifier' | 'rule' | null
+  /**
+   * For a part other than the Current of a CSV that does not say whose it is: the account its
+   * Current had then, whose statement's rules answered it (as a rule kept from a CSV alone keeps
+   * `via`). A rule's answer kept under another account stops counting once the Current is answered
+   * by hand with another one (MTKR-338, STMT-03.27). Absent: the Current had no account, or the
+   * file is another.
+   */
+  via?: ShortId
 }
 
 export type Decision =
