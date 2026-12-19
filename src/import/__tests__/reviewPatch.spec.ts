@@ -569,6 +569,16 @@ describe("addPatch: a fee on money in, on a transfer of the user's (MTKR-327)", 
         ],
       })
     }
+    // A far side of 0 (no amount there yet, the day had no rate) takes no fee part of 0 → 0.
+    const none = income(
+      10000,
+      [{ category_id: null, amount__from: amd(0), amount__to: eur(10000) }],
+      {
+        account_id__from: IDBANK,
+        amount__from: amd(0),
+      },
+    )
+    expect(addPatch(fee, none, options(FEES)).categories).toBeUndefined()
   })
 
   it("MATCH-10.9 the line sets only its own side's amount: the far side's total stays, only its split between the moved amount and the fee changes", () => {

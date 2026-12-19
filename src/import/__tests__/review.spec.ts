@@ -3914,6 +3914,53 @@ describe('buildReview: a fee on money in, on a row of Pavel’s (MTKR-317)', () 
       [FEES, 50, 0],
     ])
   })
+
+  it('STAGE-08.17 MATCH-07.11 a pair whose incoming leg carries a fee waits for the fee question before it adds to the user’s transfer, then splits the fee off on the paying side', () => {
+    const transferKind = { kind: 'transfer', type: 'Transfer' } as const
+    // Revolut EUR → Joint EUR: 200.00 € left, a 0.01 € fee taken on the way, 199.99 € arrived (a
+    // pair across two banks' lines agrees within a cent, MATCH-09).
+    const out = csv(0, '2026-11-14 10:00:20', -20000, 'Transfer to ****5678', transferKind)
+    const into = csv(0, '2026-11-14 10:00:40', 20000, 'From Pavel', {
+      ...transferKind,
+      fee: eur(1),
+    })
+    const row = expense(-20000, '2026-11-14 10:00:00', {
+      account_id__to: JOINT,
+      categories: [part(HOUSEHOLD, 20000)],
+    })
+    const at = (answers: ReviewSnapshot['answers']) =>
+      lineOf(
+        build({
+          files: [
+            csvFile(),
+            csvFile({
+              id: JOINT_FILE,
+              answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } },
+            }),
+          ],
+          rules: [
+            rule('9', { type: 'identifier', identifier: '****5678' }, { account_id: JOINT }),
+          ],
+          lines: [staged(CSV_FILE, out), staged(JOINT_FILE, into)],
+          transactions: [row],
+          answers,
+        }),
+        refOf(CSV_FILE, out),
+      )
+    expect(at(NO_FEE_CATEGORY)).toMatchObject({
+      refs: [refOf(CSV_FILE, out), refOf(JOINT_FILE, into)],
+      group: 'waits',
+      missing: ['fee_category'],
+      locked: true,
+      proposal: { action: 'add', transaction_id: row.id },
+    })
+    const answered = at(ANSWERED)
+    expect(answered).toMatchObject({ group: 'adds', missing: [] })
+    expect(categoriesOf(answered)).toEqual([
+      [HOUSEHOLD, 19999, 19999],
+      [FEES, 1, 0],
+    ])
+  })
 })
 
 describe('buildReview: a pick, a combined group and a fee part of the user’s own on a row of Pavel’s (MTKR-317, MTKR-326)', () => {
