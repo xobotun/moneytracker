@@ -106,7 +106,7 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
 
 /** A line taken by its review line: what it writes and records, and the legs and rows it holds. */
 interface Planned {
-  l: ReviewLine
+  l: ReviewLine & { ml: MoneyLoverLineView }
   by: Chosen['by']
   unit: CommitUnit
   /** `${transaction}|${account}`: each leg a line of the unit holds by its own decision (§3.3). */
@@ -282,8 +282,9 @@ export function planMoneyLoverCommit(
     })
   const update = (id: UUID, patch: TransactionUpdateInput): BulkWrite[] =>
     isEmptyPatch(patch) ? [] : [{ op: 'update', id, patch }]
+  /** The leg a line's own record holds; none for a skipped line (two skipped sides claim nothing). */
   const legOf = (r: ImportLineWrite): string | null => {
-    if (r.transaction_id === null || r.state === 'skipped' || r.state === 'replaced') return null
+    if (r.transaction_id === null) return null
     const leg = (r.written as WrittenFields | null)?.leg ?? r.account_id
     return `${r.transaction_id}|${leg}`
   }

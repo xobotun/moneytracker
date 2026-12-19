@@ -695,8 +695,10 @@ describe('Task 17 decision table', () => {
       reviewLine(
         [ref],
         new Map(),
-        { outcome, missing_line: line.id, mode: 'add', proposed: 'wait', by: 'pavel' },
-        { group: 'waits', reason: 'ml_missing', recorded: line, account_id: CASH },
+        // The record says what Task 13 reads whatever the review line says: no default was
+        // proposed, the reason is `ml_missing`, the choice is Pavel's.
+        { outcome, missing_line: line.id, mode: 'add', proposed: 'missing', by: 'app' },
+        { group: 'waits', reason: null, recorded: line, account_id: CASH },
       ),
     ])
     return {
@@ -942,6 +944,129 @@ describe('Task 17: the routes from earlier reviews', () => {
     expect(Object.keys(plan.left)).toEqual([e.ref(0)])
   })
 
+  it('MLOVER-04.4 two outcomes on two legs of one row: one row, one unit, the later one stays staged', () => {
+    const send = mlLine({ position: 1, text: 'Rent', amount: eur(-5000) })
+    const receive = mlLine({ position: 2, text: 'Rent share', amount: eur(5000), product: 'Purse' })
+    const e = exportOf([
+      { line: send, account: REVOLUT },
+      { line: receive, account: CASH },
+    ])
+    const transfer = expense(-5000, '2026-11-10 09:00:00', { account_id__to: CASH })
+    const side = (n: number, leg: ShortId): MoneyLoverOutcome => ({
+      kind: 'augment',
+      transaction_id: transfer.id,
+      leg,
+      refs: [e.ref(n)],
+      patch: { description__user: n === 0 ? 'Rent' : 'Rent share' },
+      written: { [e.ref(n)]: { leg } },
+    })
+    const plan = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine([e.ref(0)], e.keyed, { outcome: side(0, REVOLUT) }),
+        reviewLine([e.ref(1)], e.keyed, { outcome: side(1, CASH), by: 'pavel' }),
+      ]),
+      [e.ref(0), e.ref(1)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    expect(plan.units.map((u) => u.refs)).toEqual([[e.ref(0)]])
+  })
+
+  it('MLOVER-04.4 a cover holds every row it covers: a line Pavel picked onto a covered row is refused', () => {
+    const taxi = mlLine({ position: 1, text: 'Taxi', amount: eur(-3000) })
+    const ride = mlLine({ position: 2, text: 'Ride', amount: eur(-1200) })
+    const e = exportOf([
+      { line: taxi, account: REVOLUT },
+      { line: ride, account: REVOLUT },
+    ])
+    const first = expense(-1800, '2026-11-10 08:00:00')
+    const second = expense(-1200, '2026-11-10 08:30:00')
+    const cover: MoneyLoverOutcome = {
+      kind: 'cover',
+      ref: e.ref(0),
+      rows: [
+        { transaction_id: first.id, leg: REVOLUT, patch: { description__user: 'Taxi' } },
+        { transaction_id: second.id, leg: REVOLUT, patch: { description__user: 'Taxi' } },
+      ],
+      written: {
+        leg: REVOLUT,
+        description__user: 'Taxi',
+        covers: [
+          { transaction_id: second.id, leg: REVOLUT, written: { description__user: 'Taxi' } },
+        ],
+      },
+    }
+    const pick: MoneyLoverOutcome = {
+      kind: 'augment',
+      transaction_id: second.id,
+      leg: REVOLUT,
+      refs: [e.ref(1)],
+      patch: {},
+      written: { [e.ref(1)]: { leg: REVOLUT } },
+    }
+    expect(() =>
+      planMoneyLoverCommit(
+        reviewOf([
+          reviewLine([e.ref(0)], e.keyed, { outcome: cover }),
+          reviewLine([e.ref(1)], e.keyed, { outcome: pick, proposed: 'wait', by: 'pavel' }),
+        ]),
+        [e.ref(0), e.ref(1)],
+        'import',
+        e.s,
+        STAMP,
+        'review',
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        refs: [e.ref(0), e.ref(1)].sort(),
+        transactionId: second.id,
+      }) as unknown as Error,
+    )
+  })
+
+  it("MLOVER-03.3 a seen line of an older export, the earlier form of a line replaced since, leaves as that line's id too", () => {
+    const old = mlLine({ position: 1, text: 'Lunch', amount: eur(-1240) })
+    const replaced = recordedAs(old, REVOLUT, {
+      state: 'replaced',
+      replaced_by: asUuid('0194b000-0000-7000-8000-000000000099'),
+      transaction_id: row.id,
+    })
+    const e = exportOf([{ line: old, account: REVOLUT }], [replaced])
+    expect(e.key(0).id).not.toBe(replaced.id)
+    const review = reviewOf([
+      reviewLine(
+        [e.ref(0)],
+        e.keyed,
+        { outcome: null, proposed: 'seen' },
+        { group: 'seen', ticked: false, recorded: replaced },
+      ),
+    ])
+    const plan = planMoneyLoverCommit(review, [], 'import', e.s, STAMP, 'review')
+    expect(plan.leaving).toEqual([e.ref(0)])
+    expect(plan.left).toEqual({ [e.ref(0)]: [e.key(0).id, replaced.id] })
+  })
+
+  it('MLOVER-03.8 a seen line Pavel chose to ignore and then unticked stays in the review; one the app skips leaves', () => {
+    const e = exportOf([{ line: lunch, account: REVOLUT }])
+    const seen = (by: 'app' | 'pavel') =>
+      reviewOf([
+        reviewLine(
+          [e.ref(0)],
+          e.keyed,
+          { outcome: { kind: 'skip', ref: e.ref(0) }, by },
+          { group: 'seen', ticked: false },
+        ),
+      ])
+    expect(planMoneyLoverCommit(seen('pavel'), [], 'import', e.s, STAMP, 'review').leaving).toEqual(
+      [],
+    )
+    expect(planMoneyLoverCommit(seen('app'), [], 'import', e.s, STAMP, 'review').leaving).toEqual([
+      e.ref(0),
+    ])
+  })
+
   it('MLOVER-07.4 both sides of a transfer augmented in one outcome are one unit holding two legs of one row, taken once when two review lines carry it', () => {
     const send = mlLine({
       position: 1,
@@ -977,8 +1102,9 @@ describe('Task 17: the routes from earlier reviews', () => {
     }
     const plan = planMoneyLoverCommit(
       reviewOf([
-        reviewLine([e.ref(0), e.ref(1)], e.keyed, { outcome }),
-        reviewLine([e.ref(1)], e.keyed, { outcome, account: 'Purse' }),
+        // Pavel picked the transfer for both sides: one choice, not two lines on one leg.
+        reviewLine([e.ref(0), e.ref(1)], e.keyed, { outcome, by: 'pavel' }),
+        reviewLine([e.ref(1)], e.keyed, { outcome, account: 'Purse', by: 'pavel' }),
       ]),
       [e.ref(0), e.ref(1)],
       'import',
