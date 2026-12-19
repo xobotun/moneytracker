@@ -35,13 +35,13 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { addPart, startSplit } from '@/transactions/draftSplit'
+import { NO_CATEGORY_KEY, addPart, startSplit } from '@/transactions/draftSplit'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import { ACCOUNTS, id, part, seedStores, txn } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
-import { partInputId } from '../inputIds'
+import { partInputId, partPickerId, type SaveBlock } from '../inputIds'
 import { provideTypedHere } from '../typedHere'
 
 // The split (2c; §6.5, UX13–15) in both layouts: the category turned into parts, each with its
@@ -164,6 +164,7 @@ describe('SplitEditor', () => {
     start: TransactionDraft,
     ctx: DraftContext,
     stored: Transaction | null = null,
+    block: SaveBlock | null = null,
   ) {
     const pinia = createPinia()
     seedStores(pinia, TAGS)
@@ -173,15 +174,15 @@ describe('SplitEditor', () => {
       setup: () => {
         provideTypedHere()
         return () =>
-        h(layoutNow.value, {
-          draft: draft.value!,
-          resolved: resolveDraft(draft.value!, ctx),
-          stored,
-          block: null,
-          onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
-            draft.value = edit(draft.value!)
-          },
-        })
+          h(layoutNow.value, {
+            draft: draft.value!,
+            resolved: resolveDraft(draft.value!, ctx),
+            stored,
+            block,
+            onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
+              draft.value = edit(draft.value!)
+            },
+          })
       },
     })
     wrapper = mount(Host, {
@@ -248,6 +249,106 @@ describe('SplitEditor', () => {
     expect(input('transaction-category').placeholder).toBe('Add a category')
     // The split holds the category now, not the merchant's default.
     expect(pageText()).not.toContain("Amazon's default")
+  })
+
+  it.each([
+    ['the PC', DialogFieldsPc],
+    ['the phone', DialogFieldsPhone],
+  ])(
+    'TXN-06.18 a part that has a category changes it in its own picker, amounts and place kept (%s)',
+    async (_, layout) => {
+      const ctx = context()
+      await mountLayout(layout, splitOver(expense(eur(14000)), ctx, clothing.id, office.id), ctx)
+      await settle()
+      const pickerOf = (key: string) => input(partPickerId(key))
+      // Every part has a picker, its category shown in it.
+      expect(pickerOf(clothing.id).value).toBe('Clothing')
+      expect(pickerOf(office.id).value).toBe('Office')
+
+      const field = pickerOf(clothing.id)
+      field.focus()
+      field.value = 'gro'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      await settle()
+      // The other part's category is not offered; Clothing's own is not a second copy.
+      expect(options()).not.toContain('Office')
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await settle()
+
+      expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([groceries.id, office.id])
+      expect(pickerOf(groceries.id).value).toBe('Groceries')
+      expect(button('Remove Groceries')).toBeTruthy()
+    },
+  )
+
+  it("TXN-06.18 a pick that changes nothing (a category another part holds) leaves the focus where it is", async () => {
+    const ctx = context()
+    await mountLayout(DialogFieldsPc, splitOver(expense(eur(14000)), ctx, clothing.id, office.id), ctx)
+    await settle()
+    input(partPickerId(clothing.id)).focus()
+    // The picker never offers Office; its event is sent as a stale list could.
+    const pickers = wrapper!.findAllComponents({ name: 'TagPicker' })
+    const first = pickers.find((c) => c.props('inputId') === partPickerId(clothing.id))!
+    first.vm.$emit('update:modelValue', office.id)
+    await settle()
+    expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([clothing.id, office.id])
+    expect(document.activeElement).toBe(input(partPickerId(clothing.id)))
+  })
+
+  it.each([
+    ['the PC', DialogFieldsPc],
+    ['the phone', DialogFieldsPhone],
+  ])("TXN-06.19 tabbing onto a part's picker opens no list, and its name tells which part it is (%s)", async (_, layout) => {
+    const ctx = context()
+    await mountLayout(
+      layout,
+      splitOver(expense(eur(14000)), ctx, clothing.id, office.id),
+      ctx,
+    )
+    await settle()
+    const field = input(partPickerId(clothing.id))
+    field.focus()
+    await settle()
+    expect(field.getAttribute('aria-expanded')).not.toBe('true')
+    expect(options()).toEqual([])
+    expect(field.getAttribute('aria-label')).toBe('Pick a category for part 1')
+    expect(input(partPickerId(office.id)).getAttribute('aria-label')).toBe(
+      'Pick a category for part 2',
+    )
+    // Typing still lists the categories.
+    field.value = 'g'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(options()).toContain('Groceries')
+    })
+
+  it.each([
+    ['the PC', DialogFieldsPc],
+    ['the phone', DialogFieldsPhone],
+  ])('TXN-06.20 a refused Save marks the picker of the part with no category (%s)', async (_, layout) => {
+    const ctx = context()
+    const d = splitOver(expense(eur(14000)), ctx, clothing.id, office.id)
+    const bare: TransactionDraft = {
+      ...d,
+      parts: d.parts.map((p) =>
+        p.categoryId === office.id ? { ...p, key: NO_CATEGORY_KEY, categoryId: null } : p,
+      ),
+    }
+    const picker = partPickerId(NO_CATEGORY_KEY)
+    await mountLayout(layout, bare, ctx, null, {
+      inputId: picker,
+      reason: 'Pick a category to save',
+      own: false,
+    })
+    expect(input(picker).getAttribute('aria-invalid')).toBe('true')
+    expect(input(partPickerId(clothing.id)).getAttribute('aria-invalid')).not.toBe('true')
   })
 
   it('a category picked or created in Add a category becomes a part', async () => {

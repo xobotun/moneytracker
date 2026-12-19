@@ -891,7 +891,7 @@ describe('TransactionDialog on the PC', () => {
     ]
     await openImport(line)
     const part = dialogEl().querySelector<HTMLElement>('[data-part-waits]')
-    // Its name is the placeholder of its own category picker (TXN-06.17).
+    // Its name is the placeholder of its own category picker (TXN-06.21).
     expect(part?.querySelector('input')?.placeholder).toBe('Fee, no category yet')
     expect(part?.title).toBe(`Fee, no category yet. ${hint}`)
     expect(part?.classList).toContain(DERIVED_CLASS)
@@ -1546,10 +1546,10 @@ describe('TransactionDialog on the PC', () => {
     await settle()
     expect(pageText()).toContain('No category')
     // On a transfer it is the chosen value, not a derived one: its name, the placeholder of its
-    // own category picker (TXN-06.17), reads in the text's colour, not the theme's muted
+    // own category picker (TXN-06.21), reads in the text's colour, not the theme's muted
     // placeholder one, and is not drawn faint.
     const name = dialogEl().querySelector<HTMLInputElement>(
-      'input[aria-label="Category for No category"]',
+      'input[aria-label^="Pick a category for part"]',
     )!
     expect(name.placeholder).toBe('No category')
     expect(name.classList).toContain('placeholder:text-(--p-inputtext-color)!')
@@ -1564,7 +1564,7 @@ describe('TransactionDialog on the PC', () => {
     ])
   })
 
-  it('TXN-06.17 TXN-06.16 a transfer\'s "No category" part takes a category from its own picker, its amounts kept, and Save writes it', async () => {
+  it('TXN-06.21 TXN-06.16 a transfer\'s "No category" part takes a category from its own picker, its amounts kept, and Save writes it', async () => {
     const fees = await tag('category', 'Bank fees')
     const savings = await tag('category', 'Savings')
     const saved = await transactionsRepo.create({
@@ -1584,15 +1584,15 @@ describe('TransactionDialog on the PC', () => {
       location_id: null,
     })
     await open({ mode: 'edit', id: saved.id })
-    // Only the part with no category has a picker; Bank fees keeps its name.
+    // Every part has a picker; the part with no category shows its name as the placeholder (TXN-06.21).
     expect(
-      dialogEl().querySelector('input[aria-label="Category for No category"]')?.id ?? null,
-    ).toBe('transaction-part-no-category-category')
-    expect(dialogEl().querySelector('input[aria-label="Category for Bank fees"]')).toBeNull()
+      dialogEl().querySelector<HTMLInputElement>('#transaction-part-no-category-category')
+        ?.placeholder,
+    ).toBe('No category')
 
     await pick('transaction-part-no-category-category', 'sav')
 
-    expect(dialogEl().querySelector('input[aria-label^="Category for"]')).toBeNull()
+    expect(dialogEl().querySelector('#transaction-part-no-category-category')).toBeNull()
     expect(activeId()).toBe(`transaction-part-${savings}-remove`)
     button('Save').click()
     await settle()

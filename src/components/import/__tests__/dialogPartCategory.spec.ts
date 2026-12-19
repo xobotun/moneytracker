@@ -20,7 +20,7 @@ vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/d
 // MTKR-323: in the dialog of an import line, a split part with no category — the interest's main
 // part an income still lacks a category for, the tax part waiting on its one-time question, a
 // transfer's "No category" part — takes a category from a category picker of its own, where its
-// name was (TXN-06.17), instead of offering only Remove. Pavel, 2026-12-15: "I cannot change the
+// name was (TXN-06.21), instead of offering only Remove. Pavel, 2026-12-15: "I cannot change the
 // one of the split categories. It says "no category" – and I cannot change it, only delete?"
 // The real dialog over the Import page's harness; every line made up.
 
@@ -93,9 +93,11 @@ const splitNames = () =>
     return name.querySelector('input')?.placeholder ?? name.textContent?.trim()
   })
 
-/** The category picker of the part named `name`; null when the part has none. */
+/** The empty category picker of the part with no category, named `name`; null when the part has one. */
 const pickerOf = (name: string) =>
-  document.querySelector<HTMLInputElement>(`input[aria-label="Category for ${name}"]`)
+  [
+    ...document.querySelectorAll<HTMLInputElement>('input[aria-label^="Pick a category for part"]'),
+  ].find((input) => input.placeholder === name && input.value === '') ?? null
 
 /** Picks a category in the part `name`'s picker by typing `query` and Enter, as the keyboard does. */
 async function pickFor(name: string, query: string): Promise<void> {
@@ -124,7 +126,7 @@ const partsOf = (t: {
 }) => t.categories.map((c) => [c.category_id, c.amount__from.value])
 
 describe('a split part with no category in the dialog of an import line', () => {
-  it('TXN-06.17 STAGE-08.19 the interest\'s "No category" part takes a category from its own picker: kept, the line lacks nothing and goes in as Interest and Taxes', async () => {
+  it('TXN-06.21 STAGE-08.19 the interest\'s "No category" part takes a category from its own picker: kept, the line lacks nothing and goes in as Interest and Taxes', async () => {
     const ref = await dropAnswered(interest)
     expect(h.lineOf(ref).missing).toEqual(['category'])
     await openDialog(ref)
@@ -153,7 +155,7 @@ describe('a split part with no category in the dialog of an import line', () => 
     ])
   })
 
-  it('STAGE-04.16 STAGE-08.17 TXN-06.17 the tax part waiting on its question takes a category from its own picker: it waits no longer and goes in as picked, the question still open', async () => {
+  it('STAGE-04.16 STAGE-08.17 TXN-06.21 the tax part waiting on its question takes a category from its own picker: it waits no longer and goes in as picked, the question still open', async () => {
     await taxQuestionOpen()
     const ref = await dropAnswered(interest)
     expect(h.lineOf(ref).missing).toEqual(['category', 'tax_category'])
@@ -191,7 +193,7 @@ describe('a split part with no category in the dialog of an import line', () => 
     expect(written[0]!.categories.map((c) => c.category_id)).not.toContain(FEE_STAND_IN.tax)
   })
 
-  it("STAGE-04.16 TXN-06.17 a category created in the waiting tax part's picker is made with the line, and the part goes in with it", async () => {
+  it("STAGE-04.16 TXN-06.21 a category created in the waiting tax part's picker is made with the line, and the part goes in with it", async () => {
     await taxQuestionOpen()
     const ref = await dropAnswered(interest)
     await openDialog(ref)
@@ -226,7 +228,7 @@ describe('a split part with no category in the dialog of an import line', () => 
     expect(written[0]!.categories.map((c) => c.category_id)).not.toContain(FEE_STAND_IN.tax)
   })
 
-  it('TXN-06.16 TXN-06.17 a withdrawal\'s "No category" part takes a category from its own picker and goes in with it, the fee part beside it', async () => {
+  it('TXN-06.16 TXN-06.21 a withdrawal\'s "No category" part takes a category from its own picker and goes in with it, the fee part beside it', async () => {
     const ref = await dropAnswered(atm)
     expect(h.lineOf(ref).missing).toEqual([])
     await openDialog(ref)
