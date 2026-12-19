@@ -36,8 +36,10 @@ import { mlFile, mlLine, eur } from './mlFixtures'
 // A failing case is replayed from its seed (`FIXED_SEEDS`).
 
 const CASES = 300
-/** Seeds that fail on `main`: each is its own test, below, until its fix merges. */
-const FAILING = new Set<number>([61])
+/** Seeds that fail on `main`: each is its own test, below, until its fix merges. None now. */
+const FAILING = new Set<number>([])
+/** Seeds that found a defect, fixed since: each also runs alone, below, so a regression names it. */
+const FIXED = [61] // 61: two twin lines a sync left on one row written as a split (T16 fix, T18)
 const FIXED_SEEDS = process.env['MT_PROPERTY_SEEDS']
   ? process.env['MT_PROPERTY_SEEDS'].split(',').map(Number)
   : Array.from({ length: CASES }, (_, i) => i + 1).filter((seed) => !FAILING.has(seed))
@@ -536,8 +538,8 @@ describe('the MoneyLover import over random worlds', () => {
     expect(stats.probes).toBeGreaterThan(0)
   }, 120_000)
 
-  // A seed that found a defect: replayed alone until its fix merges, then moved into the run above.
-  it.each([...FAILING])(
+  // The seeds that found a defect, each replayed alone (they run in the loop above too).
+  it.each([...FAILING, ...FIXED])(
     'MLOVER-04.4 MLOVER-06.1 seed %i: two twin lines never share one row as the parts of a split no line named',
     async (seed) => {
       const stats: Stats = {

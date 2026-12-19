@@ -664,6 +664,11 @@ class Builder {
     this.missingIds = new Set(this.missing.map((l) => l.id))
     this.held = heldLegs(ml.recorded, this.missingIds)
     this.twice = heldTwice(ml.recorded, ml.rows)
+    // `heldTwice` takes joined lines that all hold one leg as one split; they are one only when
+    // they add up to it (a sync can leave two lines of one key on one row, T18 seed 61).
+    for (const [row, lines] of splitsNotAddingUp(ml.recorded, this.rows)) {
+      if (!this.twice.has(row)) this.twice.set(row, lines)
+    }
     for (const lines of this.twice.values()) for (const l of lines) this.twiceLines.add(l.id)
     for (const item of this.items) {
       item.older = this.older.has(item.file.id)
@@ -3185,6 +3190,54 @@ function sameIds(a: readonly string[] | undefined, b: readonly string[]): boolea
   const x = [...a].sort()
   const y = [...b].sort()
   return x.every((v, i) => v === y[i])
+}
+
+/** A recorded MoneyLover line's amount, as its key writes it (`ml|<date>|<amount>|<currency>`), without its sign. */
+function keyAmount(l: ImportLine): Decimal | null {
+  const d = parseDecimal(l.line_key.split('|')[2] ?? '')
+  return d === null ? null : absDecimal(d)
+}
+
+/**
+ * The legs that two or more live joined MoneyLover lines hold as their transaction, which
+ * `heldTwice` reads as one split, though their amounts do not add up to the leg within one minor
+ * unit (the leg as the lines wrote it: the parts they recorded, else the row's amount now). Such
+ * lines are no split (MLOVER-05.1: a split adds up to its row): the row is held twice, a conflict
+ * written through none of them (T13 I5). By row, its lines in id order.
+ */
+function splitsNotAddingUp(
+  recorded: readonly ImportLine[],
+  rows: ReadonlyMap<string, Transaction>,
+): Map<UUID, ImportLine[]> {
+  const byLeg = new Map<string, ImportLine[]>()
+  for (const l of recorded) {
+    if (!isLiveMl(l) || l.state !== 'joined' || l.transaction_id === null) continue
+    if (!rows.has(l.transaction_id)) continue
+    push(byLeg, legKey(l.transaction_id, legOfRecorded(l)), l)
+  }
+  const out = new Map<UUID, ImportLine[]>()
+  for (const lines of byLeg.values()) {
+    if (lines.length < 2) continue
+    const row = rows.get(lines[0]!.transaction_id!)!
+    const leg = legOfRecorded(lines[0]!)
+    const key =
+      row.account_id__to === leg && row.account_id__from !== leg ? 'amount__to' : 'amount__from'
+    const parts = lines.map((l) => writtenOf(l).categories).find((c) => c !== undefined)
+    const total =
+      parts === undefined || parts.length === 0
+        ? absOf(row[key])
+        : sumOf(parts.map((p) => absOf(p[key])))
+    const amounts = lines.map(keyAmount)
+    if (amounts.some((a) => a === null)) continue
+    const sum = sumOf(amounts as Decimal[])
+    const off = absDecimal(minus(sum, total))
+    const unit = minorUnit(row[key].currency, [total.scale, ...amounts.map((a) => a!.scale)])
+    if (compareDecimals(off, unit) <= 0) continue
+    const sorted = [...lines].sort((a, b) => compareText(a.id, b.id))
+    const held = out.get(row.id) ?? []
+    out.set(row.id, [...held, ...sorted])
+  }
+  return out
 }
 
 /** The old lines `items` take the place of (R8, R8a, S2): each with the ref that replaces it. */

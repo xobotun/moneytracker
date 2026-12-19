@@ -2590,4 +2590,69 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       })
     })
   })
+
+  it('MLOVER-04.4 MLOVER-05.1 two lines a sync left on one leg that do not add up to it are a conflict, never a split (T18 seed 61)', () => {
+    const lunch = mlLine({ position: 1, amount: eur(-380), text: 'Lunch' })
+    const tea = mlLine({
+      position: 2,
+      amount: eur(-380),
+      text: 'Tea',
+      ml: extras({ category: 'Health' }),
+    })
+    const row = expense(-380, '2026-11-10 12:00:00')
+    // Two devices each recorded one of the twins on the same row (joined, the leg only).
+    const a = recordedOf(lunch, {
+      transaction_id: row.id,
+      raw: { ...lunch.raw, Note: 'Coffee' },
+      occurrence: 1,
+      written: { leg: REVOLUT },
+    })
+    const b = recordedOf(tea, {
+      transaction_id: row.id,
+      raw: { ...tea.raw, Note: 'Cake' },
+      occurrence: 2,
+      written: { leg: REVOLUT },
+    })
+    const r = review({
+      lines: [lunch, tea],
+      rows: [row],
+      recorded: [a, b],
+      rules: [categoryRule('1', 'Meals', FOOD), categoryRule('2', 'Health', HOUSEHOLD)],
+    })
+    for (const line of [lunch, tea]) {
+      const l = lineOf(r.lines, line)
+      expect(l.group).toBe('seen')
+      expect(l.ticked).toBe(false)
+      expect(l.ml.outcome).toBeNull()
+    }
+    const onRow = r.lines.filter((x) => {
+      const o = x.ml.outcome
+      return o !== null && 'transaction_id' in o && o.transaction_id === row.id
+    })
+    expect(onRow).toEqual([])
+    const conflict = r.lines.find((x) => x.ref === `${ML_FILE}:twice-${row.id}`)!
+    expect(conflict.group).toBe('seen')
+    expect(conflict.ml.compare[0]!.moneylover).toHaveLength(2)
+    // A split that adds up to its row stays one split (MLOVER-06.4's update goes through).
+    const big = expense(-760, '2026-11-10 12:00:00')
+    const parts = [
+      { category_id: FOOD, amount__from: eur(380), amount__to: eur(380) },
+      { category_id: HOUSEHOLD, amount__from: eur(380), amount__to: eur(380) },
+    ]
+    const both = { ...big, categories: parts, description__user: 'Coffee; Cake' }
+    const written = { leg: REVOLUT, description__user: 'Coffee; Cake', categories: parts }
+    const split = review({
+      lines: [lunch, tea],
+      rows: [both],
+      recorded: [
+        { ...a, transaction_id: both.id, written },
+        { ...b, transaction_id: both.id, written },
+      ],
+      rules: [categoryRule('1', 'Meals', FOOD), categoryRule('2', 'Health', HOUSEHOLD)],
+    })
+    expect(lineOf(split.lines, lunch).ml.outcome).toMatchObject({
+      kind: 'update',
+      patch: { description__user: 'Lunch; Tea' },
+    })
+  })
 })
