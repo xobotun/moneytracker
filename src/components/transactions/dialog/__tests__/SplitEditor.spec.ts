@@ -35,13 +35,13 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { addPart, startSplit } from '@/transactions/draftSplit'
+import { NO_CATEGORY_KEY, addPart, startSplit } from '@/transactions/draftSplit'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import { ACCOUNTS, id, part, seedStores, txn } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
-import { partInputId, partPickerId } from '../inputIds'
+import { partInputId, partPickerId, type SaveBlock } from '../inputIds'
 import { provideTypedHere } from '../typedHere'
 
 // The split (2c; §6.5, UX13–15) in both layouts: the category turned into parts, each with its
@@ -164,6 +164,7 @@ describe('SplitEditor', () => {
     start: TransactionDraft,
     ctx: DraftContext,
     stored: Transaction | null = null,
+    block: SaveBlock | null = null,
   ) {
     const pinia = createPinia()
     seedStores(pinia, TAGS)
@@ -177,7 +178,7 @@ describe('SplitEditor', () => {
             draft: draft.value!,
             resolved: resolveDraft(draft.value!, ctx),
             stored,
-            block: null,
+            block,
             onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
               draft.value = edit(draft.value!)
             },
@@ -287,7 +288,27 @@ describe('SplitEditor', () => {
     },
   )
 
-  it("TXN-06.19 tabbing onto a part's picker opens no list, and its name tells which part it is", async () => {
+  it("TXN-06.18 picking the part's own category again changes nothing and leaves the focus in its picker", async () => {
+    const ctx = context()
+    await mountLayout(DialogFieldsPc, splitOver(expense(eur(14000)), ctx, clothing.id, office.id), ctx)
+    await settle()
+    const field = input(partPickerId(clothing.id))
+    field.focus()
+    field.value = 'clo'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }),
+    )
+    await settle()
+    expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([clothing.id, office.id])
+    expect(document.activeElement).not.toBe(button('Remove Clothing'))
+  })
+
+  it.each([
+    ['the PC', DialogFieldsPc],
+    ['the phone', DialogFieldsPhone],
+  ])("TXN-06.19 tabbing onto a part's picker opens no list, and its name tells which part it is (%s)", async (_, layout) => {
     const ctx = context()
     await mountLayout(
       DialogFieldsPc,
@@ -309,6 +330,28 @@ describe('SplitEditor', () => {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await settle()
     expect(options()).toContain('Groceries')
+    })
+
+  it.each([
+    ['the PC', DialogFieldsPc],
+    ['the phone', DialogFieldsPhone],
+  ])('TXN-06.20 a refused Save marks the picker of the part with no category (%s)', async (_, layout) => {
+    const ctx = context()
+    const d = splitOver(expense(eur(14000)), ctx, clothing.id, office.id)
+    const bare: TransactionDraft = {
+      ...d,
+      parts: d.parts.map((p) =>
+        p.categoryId === office.id ? { ...p, key: NO_CATEGORY_KEY, categoryId: null } : p,
+      ),
+    }
+    const picker = partPickerId(NO_CATEGORY_KEY)
+    await mountLayout(layout, bare, ctx, null, {
+      inputId: picker,
+      reason: 'Pick a category to save',
+      own: false,
+    })
+    expect(input(picker).getAttribute('aria-invalid')).toBe('true')
+    expect(input(partPickerId(clothing.id)).getAttribute('aria-invalid')).not.toBe('true')
   })
 
   it('a category picked or created in Add a category becomes a part', async () => {

@@ -333,7 +333,7 @@ describe('the "No category" part of a transfer\'s split', () => {
 })
 
 describe('a category picked for a split part with no category', () => {
-  it('TXN-06.17 the "No category" part of a transfer takes the category, its amounts and its place kept', () => {
+  it('TXN-06.21 the "No category" part of a transfer takes the category, its amounts and its place kept', () => {
     const d = setPartCategory(draftFromInput(ATM), NO_CATEGORY_KEY, savings.id)
     expect(d.parts.map((p) => [p.key, p.categoryId, p.amount.from])).toEqual([
       [savings.id, savings.id, eur(10000)],
@@ -345,7 +345,7 @@ describe('a category picked for a split part with no category', () => {
     ])
   })
 
-  it('TXN-06.17 on an expense, the part that lacks a category takes it, and Save is no longer refused', () => {
+  it('TXN-06.21 on an expense, the part that lacks a category takes it, and Save is no longer refused', () => {
     const d = switchKind(draftFromInput(ATM), 'expense', ctx)
     expect(resolve(d).blocked).toEqual(PICK)
     const picked = setPartCategory(d, NO_CATEGORY_KEY, savings.id)
@@ -353,14 +353,14 @@ describe('a category picked for a split part with no category', () => {
     expect(resolve(picked).blocked).toBeNull()
   })
 
-  it('TXN-06.17 a category another part has is not taken twice, and nothing changes outside a split', () => {
+  it('TXN-06.21 a category another part has is not taken twice, and nothing changes outside a split', () => {
     const d = draftFromInput(ATM)
     expect(setPartCategory(d, NO_CATEGORY_KEY, fees.id)).toBe(d)
     const single = draftFromInput(savedTransfer([none(eur(20000))]))
     expect(setPartCategory(single, NO_CATEGORY_KEY, savings.id)).toBe(single)
   })
 
-  it('TXN-06.17 the last amount edit can no longer be undone once its part has a category', () => {
+  it('TXN-06.21 the last amount edit can no longer be undone once its part has a category', () => {
     let d = newTransfer()
     d = startSplit(d, resolve(d))
     d = typePartAmount(addPart(d, fees.id), fees.id, 'from', eur(200))

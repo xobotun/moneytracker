@@ -41,7 +41,7 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
  * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
  * the draft is split: "Split into 2 categories", a row per part — its category's icon and name;
  * a part with no category of its own has a category picker where its name is, the name as its
- * placeholder in the text's colour, and a category picked there becomes the part's (TXN-06.17):
+ * placeholder in the text's colour, and a category picked there becomes the part's (TXN-06.21):
  * the "No category" part (a transfer's, where it is the value chosen, or one an expense or an
  * income still lacks a category for), and a part held under a stand-in, `PartStandIn`, named by
  * it and drawn as no answer (faint, its question as its title) — its amount (both sides when the second amount shows: two currencies, or a fee), faint while
@@ -225,7 +225,7 @@ function create(name: string): void {
 }
 
 /**
- * The picker of a part with no category of its own (TXN-06.17): the "No category" part, or one
+ * The picker of a part with no category of its own (TXN-06.21): the "No category" part, or one
  * held under a stand-in. Its placeholder is the part's name; its accessible name names the part.
  */
 const pickLabel = (index: number) => `Pick a category for part ${index + 1}`
@@ -254,8 +254,11 @@ function createFor(key: string, name: string): Promise<void> {
 
 async function afterPick(key: string, edit: (d: TransactionDraft) => TransactionDraft) {
   const at = rows.value.findIndex((row) => row.key === key)
+  const before = props.draft
   emit('change', edit)
   await nextTick()
+  // A pick that changed nothing (a category another part holds) leaves the focus where it is.
+  if (props.draft === before) return
   const now = rows.value[at]
   if (now !== undefined) document.getElementById(removeId(now.key))?.focus()
 }
@@ -406,6 +409,7 @@ const MESSAGE_PT = {
             :exclude="inSplit.filter((id) => id !== row.categoryId)"
             :open-on-focus="false"
             :input-id="partPickerId(row.key)"
+            :invalid="marked(partPickerId(row.key))"
             :aria-label="pickLabel(index)"
             :input-class="NAME_PLACEHOLDER"
             :placeholder="row.name"

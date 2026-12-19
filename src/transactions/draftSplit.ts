@@ -142,7 +142,7 @@ export function addPart(d: TransactionDraft, categoryId: ShortId): TransactionDr
 }
 
 /**
- * Gives the part `key` the category `categoryId`, its amounts kept (TXN-06.17): the "No category"
+ * Gives the part `key` the category `categoryId`, its amounts kept (TXN-06.21): the "No category"
  * part (a transfer's, or the one an expense or an income still lacks a category for), or a part
  * held under a stand-in (`PartStandIn`), which then waits on nothing. Its key becomes the
  * category's, as every part's is. Nothing when another part already has that category (the

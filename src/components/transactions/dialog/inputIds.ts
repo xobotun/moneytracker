@@ -53,7 +53,7 @@ export function partInputId(key: string, second = false): string {
   return `${INPUT_IDS.parts}-${key}${second ? '-second' : ''}`
 }
 
-/** The category picker of the split part `key` (TXN-06.17, TXN-06.18). */
+/** The category picker of the split part `key` (TXN-06.21, TXN-06.18). */
 export function partPickerId(key: string): string {
   return `${partInputId(key)}-category`
 }
