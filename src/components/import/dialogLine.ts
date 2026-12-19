@@ -199,7 +199,11 @@ export function dialogLineOf(
     ...input.categories.flatMap((c) => (c.category_id === null ? [] : [c.category_id])),
     ...(input.merchant_id ? [input.merchant_id] : []),
   ])
-  const stagedTags = store.newTags.filter((t) => used.has(t.id)).map((t) => ({ ...t }))
+  // Every merchant the import staged is offered in the merchant picker, used here or not (MTKR-349,
+  // STAGE-04.19); a staged category only where this line uses it.
+  const stagedTags = store.newTags
+    .filter((t) => used.has(t.id) || t.kind === 'merchant')
+    .map((t) => ({ ...t }))
   // A line with no edit of its own may follow another line's choice (MATCH-14.12), which can name
   // a tag that choice makes: the dialog names it, and keeps it with this line's edit too.
   const followed = new Map<string, NewTagInput>()
@@ -209,6 +213,16 @@ export function dialogLineOf(
         if (used.has(t.id) && !followed.has(t.id)) followed.set(t.id, t)
   }
   const newTags = edit?.newTags ?? [...followed.values()]
+  // The merchants other lines' kept edits make, offered here too: picking one makes it with this
+  // line's edit as well, and one tag per id is made at Import.
+  const held = new Set<string>([...newTags.map((t) => t.id), ...stagedTags.map((t) => t.id)])
+  const offeredTags: { id: ShortId; kind: 'merchant'; name: string }[] = []
+  for (const l of staged)
+    for (const t of l.choice?.edit?.newTags ?? [])
+      if (t.input.kind === 'merchant' && !held.has(t.id)) {
+        held.add(t.id)
+        offeredTags.push({ id: t.id, kind: 'merchant', name: t.input.name })
+      }
   const heldRefs = [line.ref, ...line.refs, ...line.merged].filter(
     (r, i, all) => all.indexOf(r) === i,
   )
@@ -260,6 +274,7 @@ export function dialogLineOf(
     input,
     newTags,
     stagedTags,
+    offeredTags,
     ...(waiting.length > 0 ? { waiting } : {}),
     ...(noRate === undefined ? {} : { noRate }),
     ...(feeIds.length > 0 ? { feeIds } : {}),

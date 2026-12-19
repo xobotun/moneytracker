@@ -105,6 +105,11 @@ export interface ImportDialogLine {
    */
   stagedTags: { id: ShortId; kind: 'category' | 'merchant'; name: string }[]
   /**
+   * The merchants other lines' kept edits make: offered in the merchant picker (MTKR-349). Picking
+   * one makes it with this line's edit too, by the same id. Absent: none.
+   */
+  offeredTags?: { id: ShortId; kind: 'merchant'; name: string }[]
+  /**
    * The parts among `input.categories` that wait on a first-time question (the fee's, the
    * interest fee's: MTKR-312, STAGE-08.17), each under its stand-in id: the fee slot it waits for,
    * the words it is named by and its hint, which names the question. The dialog shows each as a
@@ -464,6 +469,7 @@ export function useTransactionDialog(
           newTags: [
             ...next.line.newTags.map((t) => ({ id: t.id, kind: t.input.kind, name: t.input.name })),
             ...next.line.stagedTags,
+            ...(next.line.offeredTags ?? []),
           ],
           // A fee part waiting on its question is a part of its own, named by its stand-in.
           ...(waiting.length > 0

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { effectScope, ref, type EffectScope } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
+import { asShortId } from '@/db/shortId'
 import { primeIcon } from '@/icons/sets'
 import type { Database } from '@/db/Database'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
@@ -542,6 +543,28 @@ describe('useTransactionDialog', () => {
       await expect(dialog.save()).rejects.toThrow('kept for the import')
       await expect(dialog.remove()).rejects.toThrow('Only a saved transaction')
       await expect(transactionsRepo.list()).resolves.toEqual([])
+    })
+
+    it('STAGE-04.19 STAGE-04.20 offers the merchants other lines make; picking one makes it with this edit, an unpicked one is not kept', async () => {
+      const flix = asShortId('newMerchFlix')
+      const staged = asShortId('newMerchStag')
+      await openLine(
+        line({
+          stagedTags: [{ id: staged, kind: 'merchant', name: 'FlixBus' }],
+          offeredTags: [{ id: flix, kind: 'merchant', name: 'Flix Se' }],
+        }),
+      )
+      expect(dialog.draft.value!.newTags.map((t) => t.name)).toEqual(['FlixBus', 'Flix Se'])
+      expect((await dialog.keep()).newTags).toEqual([])
+      dialog.change((d) => setTag(d, 'merchant', flix))
+      const edit = await dialog.keep()
+      expect(edit.input.merchant_id).toBe(flix)
+      expect(edit.newTags.map((t) => t.input.name)).toEqual(['Flix Se'])
+      // A staged merchant is the commit's: named, never put into the edit.
+      dialog.change((d) => setTag(d, 'merchant', staged))
+      const named = await dialog.keep()
+      expect(named.input.merchant_id).toBe(staged)
+      expect(named.newTags).toEqual([])
     })
 
     it('hasChanges compares with the draft it opened with, and markKept takes the baseline', async () => {
