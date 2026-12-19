@@ -55,6 +55,7 @@ vi.mock('@/import/moneylover/review', async (original) => {
 let h: ImportHarness
 /** A second tab's stores, disposed before the harness closes the databases. */
 let other: { dispose(): void } | null = null
+let otherPinia: ReturnType<typeof createPinia> | null = null
 beforeEach(async () => {
   h = await setupImportHarness()
 })
@@ -150,6 +151,7 @@ async function secondTab() {
   setActivePinia(pinia)
   const tab = useImportStore()
   await tab.load()
+  otherPinia = pinia
   other = {
     dispose: () => {
       for (const s of [
@@ -187,7 +189,9 @@ describe('the account question (answerMoneyLoverPart)', () => {
   })
 
   it('MLOVER-02.1 the answer and its rule go in one staging transaction: a rule that cannot be staged leaves the answer out too', async () => {
-    const file = await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    const file = await dropExport(
+      mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')),
+    )
     const before = await stagingNow()
     const write = held.staging!.valueIn.bind(held.staging!)
     vi.spyOn(held.staging!, 'valueIn').mockImplementation((tx, key, value) =>
@@ -232,7 +236,9 @@ describe('the account question (answerMoneyLoverPart)', () => {
   })
 
   it('MLOVER-02.7 a mode change keeps the staged rule and its id', async () => {
-    const file = await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    const file = await dropExport(
+      mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')),
+    )
     await h.store.answerMoneyLoverPart(file.id, partOf('Wallet'), {
       account_id: h.ids.cash,
       mode: 'add',
@@ -251,7 +257,9 @@ describe('the account question (answerMoneyLoverPart)', () => {
   it('MLOVER-02.7 Ignore changed to an account: the staged rule replaces the ignore rule, which the Import retires', async () => {
     const ignore = moneyLoverPartRule(partOf('Wallet'), { ignore: true }, [])
     await rules(ignore, categoryRule('Household', h.ids.household))
-    const file = await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    const file = await dropExport(
+      mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')),
+    )
     expect(mlLine('Bus').ml.fold).toBe('account_ignored')
     await h.store.answerMoneyLoverPart(file.id, partOf('Wallet'), {
       account_id: h.ids.cash,
@@ -269,7 +277,9 @@ describe('the account question (answerMoneyLoverPart)', () => {
 
   it('MLOVER-02.7 an account answered twice before an Import: the rule staged the first time goes, and the Import saves the last answer only', async () => {
     await rules(categoryRule('Household', h.ids.household))
-    const file = await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    const file = await dropExport(
+      mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')),
+    )
     await h.store.answerMoneyLoverPart(file.id, partOf('Wallet'), {
       account_id: h.ids.joint,
       mode: 'add',
@@ -595,7 +605,7 @@ describe("a MoneyLover line's row decisions (decide)", () => {
     expect(mlLine('Bakery').ml.outcome).toMatchObject({ transaction_id: typed.id })
   })
 
-  it('MLOVER-04.2 add onto a row a line of a split waits on, adding up to more than the row: refused in the review\'s words, nothing written', async () => {
+  it("MLOVER-04.2 add onto a row a line of a split waits on, adding up to more than the row: refused in the review's words, nothing written", async () => {
     await answered()
     // Revolut EUR's statement reaches 20 Nov: an unmatched Main card row before it is asked.
     await dropBank(cardPayment('REWE.de', '2026-11-20 10:00:00', '-1.00'))
@@ -646,7 +656,10 @@ describe("a MoneyLover line's row decisions (decide)", () => {
     expect(mlLine('Bread').refs).toEqual([refOf('Bread'), refOf('Soap')])
     await h.store.decide(refOf('Bread'), { kind: 'ignore' })
     for (const note of ['Bread', 'Soap']) {
-      expect(await stagedChoice(refOf(note))).toEqual({ decision: { kind: 'ignore' }, ticked: true })
+      expect(await stagedChoice(refOf(note))).toEqual({
+        decision: { kind: 'ignore' },
+        ticked: true,
+      })
       expect(mlLine(note).ml.outcome).toMatchObject({ kind: 'skip' })
     }
   })
@@ -822,7 +835,11 @@ describe('the dialog of an Add line', () => {
       input: {
         ...base.input,
         categories: [
-          { category_id: id, amount__from: base.input.amount__from, amount__to: base.input.amount__to },
+          {
+            category_id: id,
+            amount__from: base.input.amount__from,
+            amount__to: base.input.amount__to,
+          },
         ],
       },
       newTags: [{ id, input: { kind: 'category', name: 'Commute' } }],
@@ -869,7 +886,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
       new Date(momentFromWallSeconds(wall.slice(0, 10), wall.slice(11), 'Europe/Berlin').local),
     )
 
-  it('MLOVER-08.1 an Import that skipped an adjustment on an Add account whose balance differs offers MoneyLover\'s balance at the end of the export\'s last day; correctToMoneyLover makes it, and Undo leaves it', async () => {
+  it("MLOVER-08.1 an Import that skipped an adjustment on an Add account whose balance differs offers MoneyLover's balance at the end of the export's last day; correctToMoneyLover makes it, and Undo leaves it", async () => {
     await answered()
     await dropExport(
       mlCsv(
@@ -905,7 +922,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
     })
   })
 
-  it('MLOVER-08.1 two MoneyLover accounts answered Add onto one account: MoneyLover\'s balance is the sum over both', async () => {
+  it("MLOVER-08.1 two MoneyLover accounts answered Add onto one account: MoneyLover's balance is the sum over both", async () => {
     await answered()
     await rules(accountRule('Purse', h.ids.cash, 'add'))
     await dropExport(
@@ -926,7 +943,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
     ])
   })
 
-  it('MLOVER-08.1 rows an earlier Import of the export took still count in MoneyLover\'s balance', async () => {
+  it("MLOVER-08.1 rows an earlier Import of the export took still count in MoneyLover's balance", async () => {
     await answered()
     await dropExport(
       mlCsv(
@@ -950,7 +967,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
     ])
   })
 
-  it("MLOVER-08.1 a MoneyLover account answered Add whose rows all left with an earlier Import still counts, by its rule", async () => {
+  it('MLOVER-08.1 a MoneyLover account answered Add whose rows all left with an earlier Import still counts, by its rule', async () => {
     await answered()
     await rules(accountRule('Purse', h.ids.cash, 'add'))
     await dropExport(
@@ -1037,7 +1054,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
     expect(result.ml_corrections).toBeUndefined()
   })
 
-  it('MLOVER-08.1 balances that agree at the end of the export\'s last day offer none', async () => {
+  it("MLOVER-08.1 balances that agree at the end of the export's last day offer none", async () => {
     await answered()
     await h.holds(h.ids.cash, '3.20', '2026-11-01 09:00:00')
     await dropExport(
@@ -1072,5 +1089,184 @@ describe('the rules list (saveRule)', () => {
     expect(h.store.rules.filter((r) => r.source === 'moneylover-csv').map((r) => r.id)).toEqual([
       ruleId(ignore),
     ])
+  })
+})
+
+describe('sequences across the actions (test-writer, task 20)', () => {
+  it('MLOVER-02.1 MLOVER-06.1 MLOVER-09.1 an account and a category answered and an offer taken, the page read again in another tab: the Import in it saves the rules and writes the line; Undo, then the same export again is the one in review and asks nothing', async () => {
+    await rules(accountRule('Main card', h.ids.revolut, 'augment'))
+    const typed = await h.typed(-1240, '2026-11-03 18:00:00', h.ids.groceries, {
+      description__user: 'Bread and milk',
+    })
+    const file = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      ),
+    )
+    await h.store.answerMoneyLoverPart(file.id, partOf('Wallet'), {
+      account_id: h.ids.cash,
+      mode: 'add',
+    })
+    await h.store.answerMoneyLoverCategory('Groceries', h.ids.groceries)
+    await h.store.answerMoneyLoverCategory('Household', h.ids.household)
+    await h.store.decideMoneyLover(
+      mlLine('Bakery').ml.offers.find((o) => o.label === ML_WORDS.keepBoth)!,
+    )
+
+    // Nothing but staging holds it yet; another tab reads it all again.
+    expect(
+      (await held.importRules!.list()).filter((r) => r.pattern.type === 'ml_category'),
+    ).toEqual([])
+    const b = await secondTab()
+    setActivePinia(otherPinia!)
+    expect(b.moneyloverStaged.map((l) => l.line.text).sort()).toEqual(['Bakery', 'Bus'])
+    expect(b.prompts).toEqual([])
+    const result = await b.importAllAsIs()
+    setActivePinia(h.pinia)
+    expect(result.stamp).not.toBeNull()
+    const rowsAfter = await liveRows()
+    expect(rowsAfter.find((t) => t.id === typed.id)?.description__user).toBe(
+      'Bread and milk; Bakery',
+    )
+    expect(rowsAfter.filter((t) => t.account_id__from === h.ids.cash)).toHaveLength(1)
+    const live = (await held.importRules!.list()).filter((r) => r.source === 'moneylover-csv')
+    expect(live.map((r) => r.pattern.type).sort()).toEqual([
+      'ml_category',
+      'ml_category',
+      'part',
+      'part',
+    ])
+
+    setActivePinia(otherPinia!)
+    await b.undoLast(result.stamp!)
+    setActivePinia(h.pinia)
+    const rowsUndone = await liveRows()
+    expect(rowsUndone.filter((t) => t.account_id__from === h.ids.cash)).toEqual([])
+    expect(rowsUndone.find((t) => t.id === typed.id)?.description__user).toBe('Bread and milk')
+
+    // Undo brought the export back into the review with its lines; the same export dropped again
+    // is the one in review, nothing is staged twice, and nothing is asked: the rules stay answered.
+    await h.store.load()
+    expect(h.store.files.map((x) => x.name)).toEqual(['moneylover.csv'])
+    await h.store.addFiles([
+      new File(
+        [
+          mlCsv(
+            mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+            mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+          ),
+        ],
+        'again.csv',
+        { type: 'text/csv' },
+      ),
+    ])
+    expect(h.store.files.map((x) => x.name)).toEqual(['moneylover.csv'])
+    expect(h.store.moneyloverStaged.map((l) => l.line.text).sort()).toEqual(['Bakery', 'Bus'])
+    expect(h.store.prompts).toEqual([])
+    expect(mlLine('Bus').proposal).toMatchObject({ action: 'create' })
+  })
+
+  it('MLOVER-09.1 a category answered, then merged into another in Tags: the saved rule gives the one it was merged into', async () => {
+    await rules(accountRule('Wallet', h.ids.cash, 'add'))
+    await dropExport(mlCsv(mlRow(1, 'Flowers', '-8.00', 'Gifts', 'Wallet', '05/11/2026')))
+    await h.store.answerMoneyLoverCategory('Gifts', h.ids.household)
+    await h.store.importAllAsIs()
+    h.store.dismissResult()
+    const gifts = () =>
+      held.importRules!.list().then((l) => l.find((r) => r.pattern.type === 'ml_category')!)
+    expect((await gifts()).outcome).toEqual({ category_id: h.ids.household })
+
+    await useTagsStore().merge(h.ids.household, h.ids.groceries)
+    expect((await gifts()).outcome).toEqual({ category_id: h.ids.groceries })
+
+    // A later export proposes the category it was merged into.
+    await dropExport(mlCsv(mlRow(2, 'Roses', '-9.00', 'Gifts', 'Wallet', '08/11/2026')), 'next.csv')
+    const roses = mlLine('Roses').proposal
+    if (roses?.action !== 'create') throw new Error('the line proposes no row')
+    expect(roses.input.categories.map((c) => c.category_id)).toEqual([h.ids.groceries])
+  })
+
+  it('MLOVER-09.1 a category answered and merged before any Import: the staged rule is saved with the merged tag too', async () => {
+    await rules(accountRule('Wallet', h.ids.cash, 'add'))
+    await dropExport(mlCsv(mlRow(1, 'Flowers', '-8.00', 'Gifts', 'Wallet', '05/11/2026')))
+    await h.store.answerMoneyLoverCategory('Gifts', h.ids.household)
+    await useTagsStore().merge(h.ids.household, h.ids.groceries)
+    await h.store.importAllAsIs()
+    const rule = (await held.importRules!.list()).find((r) => r.pattern.type === 'ml_category')!
+    expect(rule.outcome).toEqual({ category_id: h.ids.groceries })
+    const row = (await liveRows()).find((t) => t.account_id__from === h.ids.cash)!
+    expect(row.categories.map((c) => c.category_id)).toEqual([h.ids.groceries])
+  })
+
+  it('MLOVER-07.3 G10 Keep for import with "Always" on a MoneyLover line keeps the edit and stages no text rule: the app never learns one from a MoneyLover note; no other line follows it', async () => {
+    await answered()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Bus', '-2.60', 'Household', 'Wallet', '05/11/2026'),
+      ),
+    )
+    const bus = mlLines().find((l) => l.proposal?.action === 'create')!
+    const edit = h.editOf(bus, h.ids.groceries)
+    expect(h.store.followersOf(bus.ref, edit)).toBe(0)
+    await h.store.keep(bus.ref, edit, { always: true })
+    expect((await stagedChoice(bus.ref))?.edit?.input.categories[0]?.category_id).toBe(
+      h.ids.groceries,
+    )
+    expect((await stagedRules()).filter((r) => r.pattern.type === 'text')).toEqual([])
+    const other = mlLines().find((l) => l.ref !== bus.ref)!
+    expect(other.proposal).toMatchObject({
+      action: 'create',
+      input: { categories: [{ category_id: h.ids.household }] },
+    })
+    await h.store.importAllAsIs()
+    expect((await held.importRules!.list()).filter((r) => r.pattern.type === 'text')).toEqual([])
+  })
+
+  it('MLOVER-07.3 G10 Keep for import "Always" on a bank line still stages its text rule: the MoneyLover routing leaves the bank alone', async () => {
+    await answered()
+    await dropBank(cardPayment('Corner Cafe', '2026-11-03 18:00:00', '-4.00'))
+    const line = (h.store.review?.lines ?? []).find(
+      (l) => l.ml === undefined && l.proposal?.action === 'create',
+    )
+    if (line === undefined) throw new Error('no bank line proposes a row')
+    await h.store.keep(line.ref, h.editOf(line, h.ids.groceries), { always: true })
+    expect((await stagedRules()).filter((r) => r.pattern.type === 'text')).toHaveLength(1)
+  })
+
+  it('MLOVER-01.3 Remove file of an export holding answers and offers: its lines and its answers go, the live rules stay, and a later export asks the account again only for what no rule answers', async () => {
+    await rules(
+      accountRule('Main card', h.ids.revolut, 'augment'),
+      categoryRule('Groceries', h.ids.groceries),
+    )
+    await h.typed(-1240, '2026-11-03 18:00:00', h.ids.groceries, { description__user: 'Bread' })
+    const file = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      ),
+    )
+    await h.store.answerMoneyLoverPart(file.id, partOf('Wallet'), {
+      account_id: h.ids.cash,
+      mode: 'add',
+    })
+    await h.store.decideMoneyLover(
+      mlLine('Bakery').ml.offers.find((o) => o.label === ML_WORDS.keepBoth)!,
+    )
+    await h.store.removeFile(file.id)
+    expect(await held.staging!.files()).toEqual([])
+    expect(await held.staging!.lines()).toEqual([])
+    expect(h.store.moneyloverStaged).toEqual([])
+    expect(
+      (await held.importRules!.list()).filter((r) => r.source === 'moneylover-csv'),
+    ).toHaveLength(2)
+    expect(await mlMissing()).toBeNull()
+    // The same export again: the choices went with the file, the offer is back undecided.
+    await dropExport(
+      mlCsv(mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026')),
+      'again.csv',
+    )
+    expect(mlLine('Bakery').ml.offers.some((o) => o.chosen)).toBe(false)
   })
 })
