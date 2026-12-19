@@ -135,8 +135,15 @@ export async function undoBlockedIn(
     }
   }
   const lines = await stampsIn(ex, 'import_lines', [...last.recorded, ...last.rewritten])
-  for (const id of [...last.recorded, ...last.rewritten]) {
+  for (const id of last.recorded) {
     if (!asLeft(lines.get(id))) return UNDO_BLOCKED
+  }
+  // A rewritten line may also be the Import's own tombstone (`forgets`, MLOVER-03.8): deleted at its stamp.
+  for (const id of last.rewritten) {
+    const r = lines.get(id)
+    const tombstoned =
+      r !== undefined && r.deleted_at_utc === last.stamp && r.updated_at_utc === last.stamp
+    if (!tombstoned && !asLeft(r)) return UNDO_BLOCKED
   }
   return null
 }

@@ -117,6 +117,27 @@ export class ImportLinesRepository {
     return rows.map(rowToImportLine)
   }
 
+  /** Every live line of `source`, by moment, then id. */
+  async ofSource(source: string): Promise<ImportLine[]> {
+    const rows = await this.db.exec<ImportLineRow>(
+      `SELECT * FROM import_lines WHERE deleted_at_utc IS NULL AND source = ?
+       ORDER BY line_at_utc, id`,
+      [source],
+    )
+    return rows.map(rowToImportLine)
+  }
+
+  /** Per account, the newest moment among its live statement lines (`STATEMENT_SOURCES`). */
+  async newestStatementLines(): Promise<Map<ShortId, Date>> {
+    const rows = await this.db.exec<{ account_id: string; line_at: string }>(
+      `SELECT account_id, MAX(line_at_utc) AS line_at FROM import_lines
+       WHERE deleted_at_utc IS NULL AND ${IN_LIST('source')}
+       GROUP BY account_id`,
+      [JSON.stringify(STATEMENT_SOURCES)],
+    )
+    return new Map(rows.map((r) => [shortIdFromColumn(r.account_id), instantFromColumn(r.line_at)]))
+  }
+
   /** The live lines of the accounts whose moment is from `from` to `to`, both included, by moment. */
   async inPeriod(accountIds: readonly ShortId[], from: Date, to: Date): Promise<ImportLine[]> {
     if (accountIds.length === 0) return []
@@ -413,6 +434,19 @@ export class ImportLinesRepository {
        FROM json_each(?2) AS f
        WHERE import_lines.id = json_extract(f.value, '$.id')`,
       [stamp, JSON.stringify(forgotten)],
+    )
+  }
+
+  /**
+   * Soft-deletes the live lines among `ids`, stamped `stamp` (`deleted_at_utc`, `updated_at_utc`).
+   * The decision log stays untouched: Undo's `putBackIn` brings the line back as it was.
+   */
+  async tombstoneIn(tx: SqlExecutor, ids: readonly UUID[], stamp: string): Promise<void> {
+    if (ids.length === 0) return
+    await tx.run(
+      `UPDATE import_lines SET deleted_at_utc = ?1, updated_at_utc = ?1
+       WHERE deleted_at_utc IS NULL AND id IN (SELECT value FROM json_each(?2))`,
+      [stamp, JSON.stringify(ids)],
     )
   }
 }

@@ -80,6 +80,8 @@ export interface CommitUnit {
   writes: BulkWrite[]
   records: ImportLineWrite[]
   newTags: NewTagInput[]
+  /** Recorded lines this unit tombstones (MLOVER-03.8): Undo puts them back live. */
+  forgets?: UUID[]
   outcome: 'created' | 'pair' | 'added' | 'completed' | 'ignored' | 'deleted' | 'recorded'
 }
 

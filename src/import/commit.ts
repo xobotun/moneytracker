@@ -352,17 +352,19 @@ export async function writeCommit(
             await deps.rules.saveIn(tx, resolvedRules(extras.rules, tagResolver(links)), stamp)
           }
           const records = kept.flatMap((u) => u.records)
+          const forgets = kept.flatMap((u) => u.forgets ?? [])
           app = {
             ...app!,
             ...(rules.length > 0 ? { rules } : {}),
             ...(await linesIn(
               tx,
               deps.lines,
-              records.map((r) => r.id),
+              [...records.map((r) => r.id), ...forgets],
               record,
             )),
           }
           await deps.lines.recordIn(tx, records, stamp)
+          await deps.lines.tombstoneIn(tx, forgets, stamp)
         },
       )
     } catch (e) {
