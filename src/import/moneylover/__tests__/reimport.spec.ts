@@ -704,6 +704,89 @@ describe('which export judges a line missing', () => {
   })
 })
 
+describe('Task 13 re-import passes, as a whole (test-writer)', () => {
+  /** What the next Import does with `file`'s rows over `recorded`, whose rows are `rows` by id. */
+  function pass(file: StagedFile, staged: StagedLine[], recorded: ImportLine[], rows: Map<UUID, Transaction>) {
+    const keys = keyMoneyLover(
+      staged.map((s) => ({ ref: s.ref, account_id: CASH, line: s.line, file_order: s.line.position })),
+      recorded,
+    )
+    const older = olderExports([file], staged, recorded).has(file.id)
+    const seen = staged.map((s) => {
+      const line = keys.keyed.get(s.ref)!.recorded
+      if (line === null) return { kind: 'new' as const }
+      const t = line.transaction_id === null ? null : (rows.get(line.transaction_id) ?? null)
+      return seenOutcome(s.line, line, t, same, null, older)
+    })
+    const missing = missingLines(keys, recorded, missingWindow([file], staged, recorded))
+    const news = staged.filter((s) => keys.keyed.get(s.ref)!.recorded === null).map((s) => fresh(s))
+    return { keys, older, seen, missing, pairs: editedPairs(news, missing) }
+  }
+
+  /** A line of `line` that made its row, the row as the line wrote it. */
+  function made(line: ParsedLine, cents: number, note: string) {
+    const t = row(cents, note)
+    const rec = recordedOf(line, {
+      transaction_id: t.id,
+      written: { leg: CASH, description__user: note, categories: t.categories },
+    })
+    return { t, rec }
+  }
+
+  it('MLOVER-03.3 the same export imported twice changes nothing: every row seen unchanged, none missing, no pair', () => {
+    const { file, staged } = exportOf([
+      ml('2026-11-01', -300, 'Bus'),
+      ml('2026-11-05', -500, 'Coffee'),
+      ml('2026-11-10', -1250, 'Lunch'),
+    ])
+    const made3 = staged.map((s) => made(s.line, s.line.amount!.value * 1, s.line.text))
+    const rows = new Map(made3.map((m) => [m.t.id, m.t]))
+    const r = pass(file, staged, made3.map((m) => m.rec), rows)
+    expect(r.seen).toEqual([{ kind: 'unchanged' }, { kind: 'unchanged' }, { kind: 'unchanged' }])
+    expect(r.missing).toEqual([])
+    expect(r.pairs.size).toBe(0)
+  })
+
+  it('MLOVER-03.4 an older export staged after a newer one rolls nothing back and judges nothing missing', () => {
+    // The newer export (to 20 Nov) said "Lunch with Ann" and its row holds it; this one, to 10 Nov, says "Lunch".
+    const was = ml('2026-11-10', -1250, 'Lunch with Ann')
+    const { t, rec } = made(was, -1250, 'Lunch with Ann')
+    const later = made(ml('2026-11-20', -600, 'Dinner'), -600, 'Dinner')
+    const gone = made(ml('2026-11-05', -500, 'Coffee'), -500, 'Coffee') // not in the older export either
+    const { file, staged } = exportOf([ml('2026-11-01', -300, 'Bus'), ml('2026-11-10', -1250, 'Lunch')])
+    const bus = made(staged[0]!.line, -300, 'Bus')
+    const rows = new Map([t, later.t, gone.t, bus.t].map((x) => [x.id, x]))
+    const r = pass(file, staged, [bus.rec, rec, later.rec, gone.rec], rows)
+    expect(r.older).toBe(true)
+    expect(r.seen.map((x) => x.kind)).not.toContain('note')
+    expect(r.missing).toEqual([]) // neither Coffee (inside its dates) nor Dinner (after them) is asked about
+  })
+
+  it('MLOVER-03.5 MLOVER-03.6 an amount edited in MoneyLover on a row a bank line holds is never offered (R8, B3)', () => {
+    const old = ml('2026-11-04', -1240, 'Lunch')
+    const t = row(-1240, 'Lunch')
+    const line = recordedOf(old, { transaction_id: t.id })
+    const bank = mlRecorded({ source: 'revolut-csv', state: 'joined', transaction_id: t.id, account: CASH })
+    const { staged } = exportOf([ml('2026-11-04', -1420, 'Lunch')])
+    // The pair is found (the new line takes the row), but the old line's row is the bank's: no update, no delete.
+    expect(editedPairs([fresh(staged[0]!)], [line]).get(staged[0]!.ref)).toBe(line)
+    expect(missingOutcome(line, t, [bank])).toEqual({ kind: 'stays' })
+  })
+
+  it('MLOVER-03.4 a row deleted in MoneyLover asks when its line added it, and stays when its line augmented', () => {
+    const added = made(ml('2026-11-05', -500, 'Coffee'), -500, 'Coffee')
+    const aug = row(-250, 'Tram', GROCERIES, { account_id__from: REVOLUT })
+    const augmented = recordedOf(ml('2026-11-06', -250, 'Tram'), { state: 'joined', transaction_id: aug.id })
+    const { file, staged } = exportOf([ml('2026-11-01', -300, 'Bus'), ml('2026-11-10', -1250, 'Lunch')])
+    const bus = made(staged[0]!.line, -300, 'Bus')
+    const lunch = made(staged[1]!.line, -1250, 'Lunch')
+    const rows = new Map([bus.t, lunch.t, added.t, aug].map((x) => [x.id, x]))
+    const r = pass(file, staged, [bus.rec, lunch.rec, added.rec, augmented], rows)
+    expect(r.missing.map((l) => l.id)).toEqual([added.rec.id, augmented.id])
+    expect(r.missing.map((l) => missingOutcome(l, rows.get(l.transaction_id!) ?? null, []).kind)).toEqual(['ask', 'stays'])
+  })
+})
+
 // ---------- two devices with different histories (Task 6's review, D5; the manager's ruling) ----------
 
 /**
