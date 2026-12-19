@@ -172,6 +172,28 @@ export function keyedOn(k: KeyedLine, account: ShortId): KeyedLine {
 }
 
 /**
+ * The live recorded lines that a line naming no pocket left by completing or reverting a pending
+ * row that named one (`keyedOn`: recorded on that pocket's account, MATCH-12.17), by id: rows whose
+ * own line names no pocket that some live row naming a pocket is `replaced_by`. A later file finds
+ * them on any account (`lookUp`, MATCH-12.18), and they are no evidence of the account of the part
+ * of lines naming no pocket (`fileParts`, MATCH-12.20).
+ */
+export function pocketEnders(recorded: readonly ImportLine[]): Map<string, ImportLine> {
+  const live = recorded.filter((r) => r.deleted_at_utc === null)
+  const ended = new Set<string>()
+  for (const row of live) {
+    if (row.replaced_by !== null && (recordedFieldsOf(row)?.pocket ?? null) !== null)
+      ended.add(row.replaced_by)
+  }
+  const out = new Map<string, ImportLine>()
+  for (const row of live) {
+    const fields = recordedFieldsOf(row)
+    if (ended.has(row.id) && fields !== null && fields.pocket === null) out.set(row.id, row)
+  }
+  return out
+}
+
+/**
  * The id of the transaction lines create (design §6.5): `timedNameBasedId` of the line with the
  * smallest id, at that line's moment, so the two legs of an own transfer or the lines Pavel
  * combined give the same id on every device, whichever line heads them, and the id sorts by time.
@@ -435,10 +457,10 @@ function addDays(day: string, days: number): string {
  *    of a key are occurrences 1…m, as they are unless an import was undone, this is "the first
  *    m lines are seen, the rest are new with occurrences m + 1, …"; a line is never matched to
  *    a row of another occurrence, so a new line's id is never a live row's. A line naming no
- *    pocket (`pocket` null, a Current line's too) is also seen (or `changed`) through a live row
- *    of its source, key and occurrence on any account that ended a hold (some live row is
- *    `replaced_by` it): a completion or a revert recorded on its pending row's account
- *    (`keyedOn`, MATCH-12.18).
+ *    pocket is also seen (or `changed`) through a live row of its source, key and occurrence on
+ *    any account that a line naming no pocket left by completing or reverting a pending row
+ *    naming a pocket (`pocketEnders`, recorded on that pocket's account by `keyedOn`,
+ *    MATCH-12.18); never through any other row of another account (MATCH-12.21).
  * 2. `bridged`: a line whose bridge matches a live row of another statement source of the same
  *    account. Bridges are counted like keys: the n-th line of the account and source with a
  *    bridge (seen ones included) is the n-th row of each other source with it, sources
@@ -527,15 +549,14 @@ export function lookUp(
   for (const row of live) {
     byIdentity.set(identity(row.account_id, row.source, row.line_key, row.occurrence), row)
   }
-  // A line naming no pocket that completed or reverted a pending row on another account it was
-  // looked up under is recorded on that account (MATCH-12.18): a line whose `pocket` is null (a
-  // Current line's too) finds it by its source, key and occurrence on any account, as a row that
-  // ended a hold, also where its file keys it elsewhere.
-  const enders = new Set<string>()
-  for (const row of live) if (row.replaced_by !== null) enders.add(row.replaced_by)
+  // A line naming no pocket that completed or reverted a pending row naming a pocket is recorded
+  // on that pocket's account (MATCH-12.17): a line naming no pocket finds it by its source, key
+  // and occurrence on any account, also where its file keys it elsewhere (MATCH-12.18). Only such
+  // rows: any other completion stays its own account's (an identical line of another account is
+  // its own, MATCH-12.21).
   const byEnder = new Map<string, ImportLine>()
-  for (const row of live) {
-    if (enders.has(row.id)) byEnder.set(identity('', row.source, row.line_key, row.occurrence), row)
+  for (const row of pocketEnders(live).values()) {
+    byEnder.set(identity('', row.source, row.line_key, row.occurrence), row)
   }
   for (const k of keyed) {
     const l = lineOf(k)

@@ -26,6 +26,7 @@ import {
   lineKeyOf,
   lookUpReview,
   pocketAccountsOf,
+  pocketEnders,
   type HoldCandidate,
   type KeyInput,
   type Recorded,
@@ -277,6 +278,9 @@ export function fileParts(
 ): Map<string, FileParts> {
   const out = new Map<string, FileParts>()
   const { identity } = identitiesOf(s)
+  // A line naming no pocket that completed a pocket's pending row is recorded on the pocket's
+  // account (MATCH-12.17): no evidence of the account of the lines naming no pocket (MATCH-12.20).
+  const movedToPocket = pocketEnders(s.recorded)
   for (const file of s.files) {
     const lines = staged.filter((x) => x.file.id === file.id).map((x) => x.line)
     const shapes = partsOf(file.id, lines)
@@ -370,7 +374,8 @@ export function fileParts(
               (r) =>
                 r.deleted_at_utc === null &&
                 r.source === partLines[0]?.source &&
-                keys.has(r.line_key),
+                keys.has(r.line_key) &&
+                (part.pocket !== null || !movedToPocket.has(r.id)),
             )
             .map((r) => r.account_id),
         ),

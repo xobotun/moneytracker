@@ -11,11 +11,20 @@ import { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { HOME_ZONE } from '@/db/SyncedSettingKey'
+import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { REVOLUT_CSV_HEADER } from '@/import/revolutCsv'
 import { closeWorld, newWorld, type World } from '@/import/__tests__/commitWorld'
-import { BERLIN, FEES, HOLIDAY, HOUSEHOLD, RAINY } from '@/import/__tests__/reviewFixtures'
+import {
+  BERLIN,
+  FEES,
+  GROCERIES,
+  HOLIDAY,
+  HOUSEHOLD,
+  JOINT,
+  RAINY,
+} from '@/import/__tests__/reviewFixtures'
 import { useAccountsStore } from '../accounts'
 import { useImportStore } from '../importReview'
 import { useTagsStore } from '../tags'
@@ -102,6 +111,28 @@ async function holidayRule(): Promise<void> {
           account_id: null,
           pattern: { type: 'text', text: 'To savings', prefix: false, kind: null, sign: null },
           outcome: { category_id: HOUSEHOLD },
+        },
+      ],
+      SEEDED,
+    ),
+  )
+  await store.load()
+}
+
+/** A text rule: lines with `text` get `outcome` when they are new. */
+async function textRule(
+  text: string,
+  outcome: { category_id: ShortId } | { other_account_id: ShortId },
+): Promise<void> {
+  await w.db.transaction((tx) =>
+    w.rules.saveIn(
+      tx,
+      [
+        {
+          source: null,
+          account_id: null,
+          pattern: { type: 'text', text, prefix: false, kind: null, sign: null },
+          outcome,
         },
       ],
       SEEDED,
@@ -559,5 +590,154 @@ describe("a pocket's pending row completed by a line naming no pocket (MTKR-362)
     })
     expect((await store.importAllAsIs()).lines).toBe(1)
     expect(await balances()).toEqual([-4500, 4990])
+  })
+
+  it("MATCH-12.17 completing a pending row whose line made the transfer, the far side Holiday follows it while no Holiday line bounds it", async () => {
+    // The pending line's rule names Holiday as the other account: the line made the transfer,
+    // both of its sides from the line.
+    await textRule('To EUR Rainy day', { other_account_id: HOLIDAY })
+    await dropPending()
+    await importOne('importAllAsIs')
+    expect((await transactions()).map(shape)).toEqual([TYPED])
+
+    await dropCompleted()
+    expect(shown()).toEqual([['completes', 'complete', 'rainy']])
+    expect((await importOne('importAllAsIs')).lines).toBe(1)
+
+    expect((await transactions()).map(shape)).toEqual([
+      ['holiday', 'rainy', 4990, 4990, [[null, 4990, 4990]]],
+    ])
+    expect(await balances()).toEqual([-4990, 4990])
+  })
+
+  it('MATCH-12.17 a line of the review that already holds the same key on Rainy day keeps that record: the completing line stays on its own account (a known limit)', async () => {
+    await holidayRule()
+    await typedTransfer()
+    await dropPending()
+    await importOne()
+
+    // Beside the completed line, a twin naming Rainy day at the same seconds and amount.
+    const file = await dropFile(
+      'rainy-done.csv',
+      row(DEPOSIT_DONE),
+      row({ ...DEPOSIT_DONE, Description: 'To EUR Rainy day' }),
+    )
+    await store.answerPart(file.id, RAINY_PART, { account_id: RAINY })
+    await store.answerPart(file.id, NO_POCKET, { account_id: HOLIDAY })
+    expect((await importOne('importAllAsIs')).lines).toBe(1)
+
+    // Two lines never share one record: the twin is still offered, not taken as seen before.
+    expect(await records()).toEqual([
+      'holiday Deposit done joined row',
+      'rainy Deposit pending replaced row',
+    ])
+    const twin = store.review!.lines.find((l) => l.ref === `${file.id}:1`)!
+    expect([twin.group, twin.proposal?.action]).toEqual(['waits', 'create'])
+  })
+
+  it('MATCH-12.18 a line naming another pocket at the completed line\'s seconds and amount is its own, never seen through that record', async () => {
+    await holidayRule()
+    await typedTransfer()
+    await dropPending()
+    await importOne()
+    await dropCompleted()
+    await importOne('importAllAsIs')
+
+    const file = await dropFile(
+      'holiday-pocket.csv',
+      row({ ...DEPOSIT_DONE, Description: 'To EUR Holiday' }),
+    )
+    await store.answerPart(file.id, 'revolut-csv|Deposit|EUR|Holiday', { account_id: HOLIDAY })
+    const line = store.review!.lines[0]!
+    expect([line.group === 'seen', line.proposal?.action, name(line.account_id)]).toEqual([
+      false,
+      'create',
+      'holiday',
+    ])
+  })
+
+  it('MATCH-12.20 a later export whose lines naming no pocket overlap earlier Imports only by the completed line is not answered Rainy day: its new line goes nowhere until the user answers, then to Holiday', async () => {
+    await holidayRule()
+    await textRule('Gross interest', { category_id: HOUSEHOLD })
+    await typedTransfer()
+    await dropPending()
+    await importOne()
+    await dropCompleted()
+    await dropHoliday()
+    await importOne('importAllAsIs')
+    expect(await balances()).toEqual([-5010, 4990])
+
+    // A later export of the pocket alone: the completed line again, and a new line naming no
+    // pocket. Its part is not answered by hand.
+    const later = await dropFile(
+      'rainy-later.csv',
+      row(DEPOSIT_DONE),
+      row({
+        ...DEPOSIT_DONE,
+        Description: 'Gross interest',
+        'Started Date': '2026-11-10 03:00:00',
+        'Completed Date': '2026-11-10 03:00:00',
+        Amount: '1.00',
+      }),
+    )
+    const partOf = () =>
+      store.files.find((f) => f.id === later.id)!.parts.find((p) => p.key === NO_POCKET)!
+    // The completed line recorded on Rainy day vouches for no account of this part.
+    expect(partOf().ranked.find((r) => r.account_id === RAINY)!.score).toBe(0)
+    expect(partOf().answer).toBeNull()
+    await store.importAllAsIs()
+    store.dismissResult()
+    expect(await balances()).toEqual([-5010, 4990])
+
+    await store.answerPart(later.id, NO_POCKET, { account_id: HOLIDAY })
+    const lineAt = (n: number) => store.review!.lines.find((l) => l.ref === `${later.id}:${n}`)!
+    expect(lineAt(0).group).toBe('seen')
+    expect([lineAt(1).proposal?.action, name(lineAt(1).account_id)]).toEqual(['create', 'holiday'])
+    expect((await store.importAllAsIs()).lines).toBe(1)
+    expect(await balances()).toEqual([-4910, 4990])
+  })
+
+  it("MATCH-12.21 another account's line identical to a completion of an ordinary pending row is its own, never seen through that record", async () => {
+    await textRule('Corner Shop', { category_id: GROCERIES })
+    const card = (pending: boolean) =>
+      row({
+        Description: 'Corner Shop',
+        'Started Date': '2026-11-07 12:00:00',
+        'Completed Date': '2026-11-08 08:00:00',
+        Amount: '-12.50',
+        ...(pending ? unsettled : {}),
+      })
+    // Holiday's card payment, pending, then completed in a later Import.
+    for (const [name, pending] of [
+      ['holiday-pending.csv', true],
+      ['holiday-done.csv', false],
+    ] as const) {
+      const file = await dropFile(name, card(pending))
+      await store.answerPart(file.id, CURRENT, { account_id: HOLIDAY })
+      expect((await importOne('importAllAsIs')).lines).toBe(1)
+    }
+    // Joint's export lists a payment at the same seconds and amount (its columns in another order).
+    const columns = REVOLUT_CSV_HEADER.split(',').reverse()
+    const jointLine = row(
+      {
+        Description: 'Corner Shop',
+        'Started Date': '2026-11-07 12:00:00',
+        'Completed Date': '2026-11-08 08:00:00',
+        Amount: '-12.50',
+      },
+      columns,
+    )
+    const text = `${columns.join(',')}\n${jointLine}\n`
+    await store.addFiles([new File([text], 'joint.csv', { type: 'text/csv' })])
+    const joint = store.files.find((f) => f.name === 'joint.csv')!
+    await store.answerPart(joint.id, CURRENT, { account_id: JOINT })
+    expect(shown()).toEqual([['new', 'create', JOINT]])
+    expect((await store.importAllAsIs()).lines).toBe(1)
+
+    const [j] = await w.db.exec<{ v: number }>(
+      'SELECT balance_value AS v FROM accounts WHERE id = ?',
+      [JOINT],
+    )
+    expect(j!.v).toBe(-1250)
   })
 })
