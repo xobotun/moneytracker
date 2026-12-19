@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { momentFromWallSeconds } from '@/db/LocalMoment'
-import { sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import type { SqlExecutor } from '@/db/Database'
+import { assertTransactionRules } from '@/db/repositories/transactionRules'
 import { asShortId, type ShortId } from '@/db/shortId'
 import type { CategoryPart, ImportLine, Transaction } from '@/db/types'
 import type {
@@ -815,5 +817,215 @@ describe('never another field', () => {
     expect(patches.filter((p) => p.description__user !== undefined).length).toBeGreaterThan(5)
     expect(patches.filter((p) => p.categories !== undefined).length).toBeGreaterThan(3)
     for (const patch of patches) expect(patchKeys(patch)).toEqual([])
+  })
+})
+
+// ---------- the test-writer's round (T15) ----------
+
+const usd = (cents: number): MoneyAmount => moneyAmount(cents, 2, 'USD')
+const mlUsd = (cents: number, text: string, category = 'Meals', over: Partial<ParsedLine> = {}) =>
+  line(cents, text, category, { amount: usd(cents), ...over })
+
+/** The tags the app's rules look up: every id is a live category. */
+const categoriesOnly = {
+  exec: async (_sql: string, params: unknown[] = []) =>
+    (JSON.parse(String(params[0])) as string[]).map((id) => ({
+      id,
+      kind: 'category',
+      name: id,
+      deleted_at_utc: null,
+    })),
+} as unknown as SqlExecutor
+
+/** The app's own validator over a row as a patch would leave it. */
+const valid = (t: Transaction, patch: TransactionUpdateInput) =>
+  assertTransactionRules(categoriesOnly, patched(t, patch), t)
+
+/** 30.00 USD paid from Revolut for 27.50 EUR worth, with the bank's 0.50 USD fee part. */
+function twoCurrencies(over: Partial<Transaction> = {}): { t: Transaction; fee: CategoryPart } {
+  const fee = part(FEES, usd(50), eur(46))
+  const t = row(3000, {
+    amount__from: usd(3000),
+    amount__to: eur(2750),
+    categories: [part(GROCERIES, usd(2950), eur(2704)), fee],
+    description__user: 'Lunch',
+    ...over,
+  })
+  return { t, fee }
+}
+
+describe("what every patch leaves is a row the app's own rules accept (two currencies, a fee part)", () => {
+  it('MLOVER-06.6 the category taken, one line: the row with parts of both currencies and the fee part passes assertTransactionRules', async () => {
+    const { t, fee } = twoCurrencies()
+    const r = writes(
+      augmentWrite(
+        t,
+        REVOLUT,
+        [wl(mlUsd(-3000, 'Lunch'), FOOD)],
+        { category: true },
+        ctx({ feePart: fee }),
+      ),
+    )
+    expect(r.patch.categories).toHaveLength(2)
+    await expect(valid(t, r.patch)).resolves.toBeUndefined()
+  })
+
+  it('MLOVER-05.1 a split of 2 lines: parts, note and fee part pass assertTransactionRules', async () => {
+    const { t, fee } = twoCurrencies()
+    const lines = [
+      wl(mlUsd(-1800, 'Shop', 'Household'), HOUSEHOLD),
+      wl(mlUsd(-1200, 'Garden', 'Garden'), GARDEN),
+    ]
+    const r = writes(augmentWrite(t, REVOLUT, lines, {}, ctx({ feePart: fee })))
+    expect(r.patch.categories).toBeDefined()
+    expect(r.patch.categories).toContain(fee)
+    await expect(valid(t, r.patch)).resolves.toBeUndefined()
+  })
+
+  it('MLOVER-03.5 R8 on a row of two currencies: a new amount leaves parts that pass assertTransactionRules', async () => {
+    const t = expense(-3000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      amount__from: usd(3000),
+      amount__to: eur(2750),
+      transaction_at_source: 'date',
+      categories: [part(FOOD, usd(3000), eur(2750))],
+      description__user: 'Lunch',
+    })
+    const was = mlUsd(-3000, 'Lunch', 'Meals', { product: 'Cash' })
+    const written = createWritten(inputOf(t), [{ ref: 'old', leg: CASH }])['old']!
+    const old = recordedOn(was, t, written, CASH)
+    const now = mlUsd(-3300, 'Lunch', 'Meals', { product: 'Cash' })
+    const r = updateWrite(t, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(r.patch.categories).toBeDefined()
+    await expect(valid(t, r.patch)).resolves.toBeUndefined()
+  })
+
+  it('MLOVER-06.3 R5 of a split on a row of two currencies with a fee part passes assertTransactionRules', async () => {
+    const { t, fee } = twoCurrencies()
+    const a = mlUsd(-1800, 'Shop', 'Household')
+    const b = mlUsd(-1200, 'Garden', 'Garden')
+    const first = writes(
+      augmentWrite(t, REVOLUT, [wl(a, HOUSEHOLD), wl(b, GARDEN)], {}, ctx({ feePart: fee })),
+    )
+    const held = patched(t, first.patch)
+    const recA = recordedOn(a, held, first.written[`ml:${a.position}`]!)
+    const recB = recordedOn(b, held, first.written[`ml:${b.position}`]!)
+    const b2 = mlUsd(-1200, 'Garden', 'Tools', { position: b.position })
+    const r = updateWrite(
+      held,
+      [wl(a, HOUSEHOLD, recA), wl(b2, TOOLS, recB)],
+      [recA, recB],
+      ctx({ feePart: fee }),
+    )
+    expect(r.patch.categories).toBeDefined()
+    await expect(valid(held, r.patch)).resolves.toBeUndefined()
+  })
+})
+
+describe('B2: after an update through one line of a group, every line records what the row holds', () => {
+  function threeLines() {
+    const t = row(4000, {
+      categories: [part(HOUSEHOLD, eur(1800)), part(GARDEN, eur(1200)), part(DRINKS, eur(1000))],
+      description__user: 'Shop; Garden; Beer',
+    })
+    const lines = [
+      line(-1800, 'Shop', 'Household'),
+      line(-1200, 'Garden', 'Garden'),
+      line(-1000, 'Beer', 'Drinks'),
+    ]
+    const written: WrittenFields = {
+      leg: REVOLUT,
+      description__user: 'Shop; Garden; Beer',
+      categories: t.categories,
+    }
+    const rec = lines.map((l) => recordedOn(l, t, written))
+    return { t, lines, rec }
+  }
+
+  it('MLOVER-06.4 a note edit through the middle line: all 3 records hold the new note and the parts of the row after the patch', () => {
+    const { t, lines, rec } = threeLines()
+    const b2 = line(-1200, 'Garden tools', 'Garden', { position: lines[1]!.position })
+    const r = updateWrite(t, [wl(b2, GARDEN, rec[1]!)], rec, ctx())
+    const after = patched(t, r.patch)
+    expect(after.description__user).toBe('Shop; Garden tools; Beer')
+    const records = [...Object.values(r.written), ...r.group.map((g) => g.written)]
+    expect(records).toHaveLength(3)
+    for (const w of records) {
+      expect(w.description__user).toBe(after.description__user)
+      expect(w.categories).toEqual(after.categories)
+    }
+  })
+
+  it('MLOVER-06.3 a category edit through the last line: all 3 records hold the rebuilt parts', () => {
+    const { t, lines, rec } = threeLines()
+    const c2 = line(-1000, 'Beer', 'Tools', { position: lines[2]!.position })
+    const r = updateWrite(
+      t,
+      [wl(lines[0]!, HOUSEHOLD, rec[0]!), wl(lines[1]!, GARDEN, rec[1]!), wl(c2, TOOLS, rec[2]!)],
+      rec,
+      ctx(),
+    )
+    const after = patched(t, r.patch)
+    expect(cents(after.categories).map((p) => p[0])).toEqual([HOUSEHOLD, GARDEN, TOOLS])
+    const records = [...Object.values(r.written), ...r.group.map((g) => g.written)]
+    expect(records).toHaveLength(3)
+    for (const w of records) expect(w.categories).toEqual(after.categories)
+  })
+})
+
+describe('a cover writes its note on every covered row', () => {
+  it('MLOVER-05.4 a cover of 3 rows: each patch holds the note and the record names the 2 other rows', () => {
+    const rows = [row(1000), row(1100), row(1200)].map((t) => ({ row: t, leg: REVOLUT }))
+    const r = coverWrite(rows, wl(line(-3300, 'Market'), FOOD), {})
+    expect(r.rows).toHaveLength(3)
+    for (const x of r.rows) expect(x.patch).toEqual({ description__user: 'Market' })
+    expect(r.written.covers).toHaveLength(2)
+    const ids = [r.rows[0]!.transaction_id, ...r.written.covers!.map((c) => c.transaction_id)]
+    expect(new Set(ids)).toEqual(new Set(rows.map((x) => x.row.id)))
+    for (const c of r.written.covers!) expect(c.written.description__user).toBe('Market')
+  })
+
+  it('MLOVER-06.1 "Keep both" on a cover: each row that held a note keeps it and gets the line\'s after it', () => {
+    const rows = [
+      row(1000, { description__user: 'Mine A' }),
+      row(1100, { description__user: 'Mine B' }),
+    ].map((t) => ({ row: t, leg: REVOLUT }))
+    const r = coverWrite(rows, wl(line(-2100, 'Market'), FOOD), { note: 'both' })
+    const byId = new Map(r.rows.map((x) => [x.transaction_id, x.patch.description__user]))
+    expect(byId.get(rows[0]!.row.id)).toBe('Mine A; Market')
+    expect(byId.get(rows[1]!.row.id)).toBe('Mine B; Market')
+  })
+})
+
+describe('"Use MoneyLover\'s category" beside a fee part in two currencies', () => {
+  it('MLOVER-06.6 the fee part stays the same object and its own amounts; the category part takes the rest of both sides', () => {
+    const { t, fee } = twoCurrencies()
+    const r = writes(
+      augmentWrite(
+        t,
+        REVOLUT,
+        [wl(mlUsd(-3000, 'Lunch'), FOOD)],
+        { category: true },
+        ctx({ feePart: fee }),
+      ),
+    )
+    const parts = r.patch.categories!
+    expect(parts.find((p) => p.category_id === FEES)).toBe(t.categories[1])
+    const mine = parts.find((p) => p.category_id === FOOD)!
+    expect(mine.amount__from).toEqual(usd(2950))
+    expect(mine.amount__to).toEqual(eur(2704))
+  })
+
+  it('MLOVER-06.6 a row of only the fee part and nothing beside it waits on the fee', () => {
+    const fee = part(FEES, eur(3000))
+    const t = row(3000, { categories: [fee], description__user: 'Lunch' })
+    const r = augmentWrite(
+      t,
+      REVOLUT,
+      [wl(line(-3000, 'Lunch'), FOOD)],
+      { category: true },
+      ctx({ feePart: fee }),
+    )
+    expect(r).toEqual({ waits: 'waits_fee' })
   })
 })
