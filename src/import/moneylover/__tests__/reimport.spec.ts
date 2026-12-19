@@ -15,6 +15,7 @@ import { distinctCases, seededRandom } from '@/test-utils/seededRandom'
 import { importLineId, importTransactionId } from '../../keys'
 import type { DecisionRecord, ParsedLine, StagedFile, StagedLine, WrittenFields } from '../../types'
 import { keyMoneyLover, mlLineKey, type MlKeys } from '../keys'
+import { heldLegs } from '../match'
 import {
   earlierForms,
   editedCandidates,
@@ -888,6 +889,21 @@ describe('fix round 1: the inputs, an older export, a renamed account, a split m
     // R8 pairs it, so it is no new row; in an older export the pair waits, and nothing is asked.
     expect(editedPairs(news, missing)).toEqual(new Map([[news[0]!.ref, movie]]))
     expect(missingOutcome(movie, movieRow, [], [], true)).toEqual({ kind: 'stays' })
+  })
+
+  it("MLOVER-04.4 an older export's missing lines free their legs for matching too, so its results wait (I2, S2)", () => {
+    const movieRow = row(-1100, 'Movie', GROCERIES, {}, '2026-11-14')
+    const movie = recordedOf(ml('2026-11-14', -1100, 'Movie'), { transaction_id: movieRow.id, written: { leg: CASH } })
+    const bus = recordedOf(ml('2026-11-01', -300, 'Bus'))
+    const recorded = [bus, movie]
+    const { file, staged } = exportOf([ml('2026-11-01', -300, 'Bus'), ml('2026-11-10', -400, 'Tram')])
+    const keys = keysOf(staged, recorded)
+    expect(olderExports([file], staged, recorded, keys)).toEqual(new Set([file.id]))
+    const missing = missingLines(keys, recorded, missingWindow([file], staged, recorded, keys))
+    expect(missing).toEqual([movie])
+    const leg = `${movieRow.id}|${CASH}`
+    expect(heldLegs(recorded, new Set()).has(leg)).toBe(true)
+    expect(heldLegs(recorded, new Set(missing.map((l) => l.id))).has(leg)).toBe(false)
   })
 
   it('MLOVER-03.4 MLOVER-03.5 a renamed MoneyLover account: its deleted rows are asked and an edit pairs (I4)', () => {
