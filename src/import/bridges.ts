@@ -167,6 +167,31 @@ export function isCurrentMove(line: { source: string; product: string; kind: str
   )
 }
 
+/**
+ * The pockets an account statement's Current transfers name and that no pocket of `known` is, in
+ * the order its lines first name them (STMT-02.15): an export that lists a pocket's moves only as
+ * Current transfers names the pocket in no Deposit line (MATCH-08.6). A name counts once a line
+ * brings money in "From <name>", the name whole as such an export writes it: the older exports also
+ * pay people "To <name>", while a person's money comes in as "Transfer from" or "Payment from".
+ * Those exports write a pocket "From EUR <pocket>", and their Deposit lines name it (in `known`).
+ */
+export function pocketsNamedByMoves(
+  lines: readonly ParsedLine[],
+  known: readonly string[],
+): string[] {
+  const named: string[] = []
+  for (const line of lines) {
+    if (!isCurrentMove(line) || line.state === 'reverted') continue
+    const net = netOf(line.source, fieldsOf(line))
+    const m = /^From (.+)$/.exec(line.text.trim())
+    if (net === null || net.value <= 0n || !m) continue
+    if (known.some((p) => pocketMoveNamed(line.text, p, line.currency) !== null)) continue
+    const name = m[1]!.trim()
+    if (!named.includes(name)) named.push(name)
+  }
+  return named
+}
+
 /** The bridge keys of a line's parsed fields, from the source that gave them. */
 function bridgesFrom(source: string, f: LineFields): string[] {
   if (f.state === 'reverted') return [] // a reverted line never matches anything (§7.1)
