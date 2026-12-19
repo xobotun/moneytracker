@@ -671,6 +671,14 @@ describe('MoneyLover keys and occurrences: stability and slots', () => {
       expect(keys.uncertain.size).toBe(0)
     })
 
+    it('MLOVER-03.5 is numbered with the other new rows of its key, in their order', () => {
+      const cab = row(3, { note: 'Cab' })
+      const keys = keyMoneyLover([input(cab), input(bus), input(tram)], [busLine, tramLine])
+      expect(of(keys, tram)).toMatchObject({ occurrence: 2, paired: 'content' })
+      expect(of(keys, bus)).toMatchObject({ occurrence: 3, paired: null })
+      expect(of(keys, cab)).toMatchObject({ occurrence: 4, paired: null })
+    })
+
     it('MLOVER-03.5 a twin of equal content still takes its own live line by content first', () => {
       // Identical twins: one stayed (line 1), the other was edited and back (line 2 replaced).
       const kept = recordedAs(1, row(1))
