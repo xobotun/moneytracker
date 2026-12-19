@@ -7,6 +7,9 @@ import { RowTakenTwiceError } from '@/import/commitPlan'
 import { DecisionRefusedError } from '@/stores/importReview'
 import { useImportStore } from '@/stores/importReview'
 import ImportView from '@/views/ImportView.vue'
+import TagPicker from '@/components/transactions/dialog/TagPicker.vue'
+import AccountPicker from '@/components/transactions/dialog/AccountPicker.vue'
+import BulkEditDialog from '../BulkEditDialog.vue'
 import ImportActionBar from '../ImportActionBar.vue'
 import ReviewHeader from '../ReviewHeader.vue'
 import ReviewList from '../ReviewList.vue'
@@ -597,5 +600,82 @@ describe('ImportActionBar: ticked lines that lack a category (MTKR-291)', () => 
     expect(importN.closest('[title]')!.getAttribute('title')).toBe(
       'The ticked line still lacks a category',
     )
+  })
+})
+
+describe('ImportActionBar: the bulk edit (MTKR-350)', () => {
+  it('STAGE-02.7 Edit selected opens the four fields as Unchanged, with no amount or time, and Apply waits for one', async () => {
+    await monthWith((m) => [m.refs.lidl, m.refs.nahkauf])
+    const wrapper = await h.mount(Page)
+    await click(buttonNamed('Edit selected…', bar()))
+    const text = dialogText()
+    for (const name of ['Account from', 'Account to', 'Merchant', 'Category']) expect(text).toContain(name)
+    expect(text).toContain('Unchanged')
+    expect(text).not.toMatch(/Amount|Time|When/)
+    expect(buttonNamed('Apply').disabled).toBe(true)
+    // Cancel changes nothing.
+    await click(buttonNamed('Cancel'))
+    expect(wrapper.findComponent(BulkEditDialog).exists()).toBe(false)
+  })
+
+  it('STAGE-02.7 a field given goes back to Unchanged by its own button, in each picker', async () => {
+    await monthWith((m) => [m.refs.lidl])
+    const wrapper = await h.mount(Page)
+    await click(buttonNamed('Edit selected…', bar()))
+    const dialog = wrapper.findComponent(BulkEditDialog)
+    const pickers = dialog.findAllComponents(TagPicker)
+    const clear = (name: string) => buttonNamed(`Back to Unchanged for ${name}`)
+    expect(clear('Category').classList.contains('invisible')).toBe(true)
+    for (const [i, name, id] of [
+      [0, 'Merchant', h.ids.rewe],
+      [1, 'Category', h.ids.household],
+    ] as const) {
+      pickers[i]!.vm.$emit('update:modelValue', id)
+      await settle()
+      expect(buttonNamed('Apply').disabled).toBe(false)
+      await click(clear(name))
+      expect(buttonNamed('Apply').disabled).toBe(true)
+      expect(clear(name).classList.contains('invisible')).toBe(true)
+    }
+    const accounts = dialog.findAllComponents(AccountPicker)
+    for (const [i, name] of [[0, 'Account from'], [1, 'Account to']] as const) {
+      accounts[i]!.vm.$emit('update:modelValue', h.ids.holiday)
+      await settle()
+      expect(buttonNamed('Apply').disabled).toBe(false)
+      await click(clear(name))
+      expect(buttonNamed('Apply').disabled).toBe(true)
+    }
+  })
+
+  it('STAGE-02.7 the phone’s ⋯ menu lists Edit selected', async () => {
+    phone.value = true
+    await monthWith((m) => [m.refs.lidl])
+    await h.mount(Page)
+    await click(buttonNamed('More actions', bar()))
+    const items = [...document.querySelectorAll('.p-menu [role=menuitem]')].map((e) =>
+      e.textContent!.trim(),
+    )
+    expect(items).toContain('Edit selected…')
+  })
+
+  it('STAGE-02.8 STAGE-02.10 Apply changes the lines that take it and the bar counts the one left as it was', async () => {
+    const m = await monthWith((x) => [x.refs.lidl, x.refs.nahkauf, x.refs.pocketOut])
+    const wrapper = await h.mount(Page)
+    await click(buttonNamed('Edit selected…', bar()))
+    const dialog = wrapper.findComponent(BulkEditDialog)
+    const category = dialog.findAllComponents(TagPicker).find((p) => p.props('kind') === 'category')!
+    category.vm.$emit('update:modelValue', h.ids.household)
+    await settle()
+    await click(buttonNamed('Apply'))
+    expect(wrapper.findComponent(BulkEditDialog).exists()).toBe(false)
+    const note = bar().querySelector('[data-bulk-note]')!.textContent!
+    expect(note).toContain('Changed 2 lines.')
+    expect(note).toContain('1 line left as it was')
+    expect(note).toContain('not a new transaction of its own')
+    await h.store.settled()
+    for (const ref of [m.refs.lidl, m.refs.nahkauf]) {
+      const input = (h.lineOf(ref).proposal as { input: { categories: { category_id: string }[] } }).input
+      expect(input.categories.map((c) => c.category_id)).toEqual([h.ids.household])
+    }
   })
 })

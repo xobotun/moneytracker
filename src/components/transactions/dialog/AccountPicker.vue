@@ -37,6 +37,8 @@ const props = defineProps<{
   /** The id of what describes the picker (the reason under it). */
   describedby?: string
   canAdd?: boolean
+  /** The empty field's words, in place of "From which account?" (a bulk edit's "Unchanged"). */
+  emptyText?: string
 }>()
 const emit = defineEmits<{ add: [] }>()
 
@@ -89,7 +91,8 @@ const labelOf = (id: ShortId) => {
 
 /** A line with no account still says which side it is: "To which account?". */
 const placeholder = computed(() =>
-  props.prefix ? `${props.prefix === 'from' ? 'From' : 'To'} which account?` : 'Pick an account',
+  props.emptyText ??
+  (props.prefix ? `${props.prefix === 'from' ? 'From' : 'To'} which account?` : 'Pick an account'),
 )
 
 /** The part of the Select's instance that its type-ahead uses (not in its public types). */
@@ -207,7 +210,7 @@ const passThrough = computed(() => {
             >{{ ` · ${source}` }}</span
           >
         </span>
-        <span v-else>{{ placeholder }}</span>
+        <span v-else class="text-(--p-select-placeholder-color)">{{ placeholder }}</span>
       </template>
       <template v-if="canAdd && groups.length === 0" #footer>
         <div class="p-2">

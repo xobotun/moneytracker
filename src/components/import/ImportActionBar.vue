@@ -8,11 +8,13 @@ import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
 import { formatShortDate } from '@/format/date'
 import type { UUID } from '@/db/uuid'
+import { bulkWords } from '@/import/bulkEdit'
 import { RowTakenTwiceError } from '@/import/commitPlan'
 import { allAsIsRefs, tickedRefs } from '@/import/review'
 import type { Review, ReviewGroup, ReviewLine } from '@/import/types'
-import { DecisionRefusedError, useImportStore } from '@/stores/importReview'
+import { DecisionRefusedError, useImportStore, type BulkEditResult } from '@/stores/importReview'
 import ImportAllConfirm from './ImportAllConfirm.vue'
+import BulkEditDialog from './BulkEditDialog.vue'
 import ReviewDiscard from './ReviewDiscard.vue'
 import RowPicker from './RowPicker.vue'
 import { blockingPrompt, cashCurrency, promptWords, tickedLackWords } from './selection'
@@ -30,6 +32,7 @@ import { lineWords } from './waitWords'
  * Both Imports wait while a first-time question the lines they take need is unanswered (`prompts`,
  * the lines' `missing`), naming it. A refused or failed action says why in the bar: a refused
  * Import's lines given one row twice by their texts (`takenTwice`), else the store's `error`.
+ * "Edit selected…" (one or more lines ticked) opens `BulkEditDialog`; the bar says what its Apply did (`bulkNote`, STAGE-02.10).
  * Ignore selected tells the page (`ignored`: the Import's stamp and how many lines), which offers
  * its Undo in its one corner above the bar; the bar reports its height (`height`) for that corner.
  */
@@ -61,6 +64,8 @@ const phone = useIsPhone()
 
 const busy = ref(false)
 const failure = ref<string | null>(null)
+/** What the last bulk Apply did, said under the bar until the next action. */
+const bulkNote = ref<string | null>(null)
 
 // --- the selection ------------------------------------------------------------------------------
 
@@ -181,6 +186,7 @@ function refusal(e: unknown): string {
 async function act(run: () => Promise<unknown>): Promise<boolean> {
   busy.value = true
   failure.value = null
+  bulkNote.value = null
   try {
     await run()
     return true
@@ -272,6 +278,11 @@ async function picked(transactionId: UUID): Promise<void> {
   }
 }
 
+const editing = ref(false)
+function edited(result: BulkEditResult): void {
+  bulkNote.value = bulkWords(result)
+}
+
 const discarding = ref(false)
 
 // --- the phone's ⋯ --------------------------------------------------------------------------------
@@ -305,6 +316,13 @@ const menuItems = computed(() => {
       icon: 'pi pi-list',
       disabled: busy.value || !oneAccount.value,
       command: openPicker,
+    })
+  if (count.value >= 1)
+    items.push({
+      label: 'Edit selected…',
+      icon: 'pi pi-pencil',
+      disabled: busy.value,
+      command: () => (editing.value = true),
     })
   items.push({ label: 'Discard', icon: 'pi pi-times', command: () => (discarding.value = true) })
   return items
@@ -370,6 +388,15 @@ const menuItems = computed(() => {
             />
           </span>
           <Button
+            v-if="count >= 1"
+            label="Edit selected…"
+            icon="pi pi-pencil"
+            outlined
+            severity="secondary"
+            :disabled="busy"
+            @click="editing = true"
+          />
+          <Button
             label="Ignore selected"
             icon="pi pi-eye-slash"
             outlined
@@ -403,6 +430,7 @@ const menuItems = computed(() => {
       <p v-if="blockedWords" class="text-sm text-amber-700 dark:text-amber-400" data-blocked>
         {{ blockedWords }}
       </p>
+      <p v-if="bulkNote" class="text-sm" data-bulk-note>{{ bulkNote }}</p>
       <FormRefusal :text="failure" own-row data-failure />
     </div>
     <ImportAllConfirm
@@ -411,6 +439,12 @@ const menuItems = computed(() => {
       :left="leftByAll"
       :busy="busy"
       @confirm="importAll"
+    />
+    <BulkEditDialog
+      v-if="editing"
+      :refs="ticked.map((l) => l.ref)"
+      @done="edited"
+      @close="editing = false"
     />
     <ReviewDiscard v-model:visible="discarding" :files="store.files" />
     <RowPicker v-if="picking" :refs="pickRefs" @picked="picked" @close="picking = false" />
