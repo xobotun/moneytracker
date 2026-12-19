@@ -52,6 +52,7 @@ export interface MoneyLoverChoice {
   update?: true // R8: "Changed in MoneyLover" taken
   order?: 'take' | 'new' // R12: the survivor takes the earlier line, or is a new row
   partner?: UUID // a transfer line's other side Pavel picked (`partner_unclear`): that line's id, stable across exports
+  update_fields?: ('amount' | 'when')[] // R8 conflict: "Use MoneyLover's" taken over his value (`updateWrite`'s `r8.use`)
 }
 
 export type LineKind =

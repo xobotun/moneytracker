@@ -4,6 +4,8 @@
 
 import type { UUID } from '../../db/uuid'
 import type { ShortId } from '../../db/shortId'
+import type { LocalMoment } from '../../db/LocalMoment'
+import type { MoneyAmount } from '../../db/MoneyAmount'
 import type { ImportLine, Transaction } from '../../db/types'
 import type {
   TransactionCreateInput,
@@ -45,11 +47,22 @@ export interface MoneyLoverSnapshot {
 
 export type MoneyLoverFold = 'account_ignored' | 'account_asked' | 'waits_for_statement'
 
-/** Both apps side by side for one row of the app (MLOVER-06.7). */
+/**
+ * Both apps side by side for one row of the app (MLOVER-06.7): the category and the note, and the
+ * amount and the moment, so an R8 conflict (`UpdateConflict`, outcomes.ts) shows both values.
+ */
 export interface MoneyLoverCompare {
   transaction_id: UUID
-  app: { categories: ShortId[]; note: string | null }
-  moneylover: { ref: string | null; category: string; note: string }[]
+  /** `amount`: on the leg the MoneyLover line holds; `when`: the row's moment. */
+  app: { categories: ShortId[]; note: string | null; amount: MoneyAmount; when: LocalMoment }
+  /** `amount`: signed as the account saw it; `date`: 'YYYY-MM-DD' (MoneyLover has no time). */
+  moneylover: {
+    ref: string | null
+    category: string
+    note: string
+    amount: MoneyAmount
+    date: string
+  }[]
 }
 
 /** A MoneyLover-only choice the panel offers; `decideMoneyLover` writes `set` into `LineChoice.ml` of each of `refs`. */
@@ -75,6 +88,7 @@ export type MoneyLoverOutcome =
       patch: TransactionUpdateInput
       written: Record<string, WrittenFields>
       replaces?: UUID
+      group?: { line_id: UUID; written: WrittenFields }[] // a split's lines missing from the export, rewritten (B2, `augmentWrite`'s `kept`)
     }
   // M10 confirmed: the head first; `written` the head line's, its `covers` the other rows'
   | {
