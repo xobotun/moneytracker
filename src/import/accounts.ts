@@ -55,7 +55,10 @@ export interface RankInput {
   accounts: readonly Account[]
   /** Whose statement the file is (`fileIdentities`); null or absent when it does not say. */
   identity?: FileIdentity | null
-  /** What a CSV alone's balance or its Current's answer says of it (`loneCsvVerdict`); absent for any other file. */
+  /**
+   * What a CSV alone's balance or its Current's answer says of it (`loneCsvVerdict`), also its
+   * Current's answer once an Import took some of its lines (STMT-03.27); absent for any other file.
+   */
   lone?: LoneCsv
 }
 
