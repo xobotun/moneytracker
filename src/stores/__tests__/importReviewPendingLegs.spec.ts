@@ -258,6 +258,50 @@ describe('one transfer, both legs pending, then both completed in one Import (MT
     },
   )
 
+  it.each([
+    ['the paying leg', 'out'],
+    ['the receiving leg', 'in'],
+  ] as const)(
+    'MATCH-12.15 completed in two Imports, %s first: each completes its own side of the one transaction',
+    async (_name, first) => {
+      const typed = await typedTransfer()
+      await firstImport(
+        ['rev-pending.csv', REVOLUT, outLine('0.00', true)],
+        ['joint-pending.csv', JOINT, inLine('0.00', true)],
+      )
+      const done: Record<'out' | 'in', [string, ShortId, string]> = {
+        out: ['rev-done.csv', REVOLUT, outLine('0.10')],
+        in: ['joint-done.csv', JOINT, inLine('0.20')],
+      }
+      const [one, two] = first === 'out' ? [done.out, done.in] : [done.in, done.out]
+
+      await drop(...one)
+      expect(store.review!.lines.map((l) => [l.group, l.proposal?.action])).toEqual([
+        ['completes', 'complete'],
+      ])
+      expect((await store.importSelected()).lines).toBe(1)
+      store.dismissResult()
+      const between = { balances: await balances(), records: await records() }
+      expect(between.balances).toEqual(first === 'out' ? [-5010, 5000] : [-5000, 4980])
+
+      await drop(...two)
+      expect(store.review!.lines.map((l) => [l.group, l.proposal?.action])).toEqual([
+        ['completes', 'complete'],
+      ])
+      const last = await store.importSelected()
+
+      expect(last.lines).toBe(1)
+      const rows = await transactions()
+      expect(rows.map((t) => t.id)).toEqual([typed.id])
+      expect(rows.map((t) => [t.amount__from.value, t.amount__to.value])).toEqual([[5010, 4980]])
+      expect(await balances()).toEqual([-5010, 4980])
+
+      await store.undoLast(last.stamp!)
+
+      expect({ balances: await balances(), records: await records() }).toEqual(between)
+    },
+  )
+
   it("MATCH-12.15 a receiving leg's fee equal to the paying leg's: the fee part stays the paying leg's alone", async () => {
     await typedTransfer()
     await firstImport(
