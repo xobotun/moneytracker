@@ -40,9 +40,11 @@ import { mlFile, mlLine, eur } from './mlFixtures'
 const CASES = 600
 /** Seeds that fail on `main`: each is its own test, below, until its fix merges. None now. */
 /** 385, 832: a line or cover takes a leg another Import's line already holds (MLOVER-04.4). */
-const FAILING = new Set<number>([385, 832])
+const FAILING = new Set<number>([])
 /** Seeds that found a defect, fixed since: each also runs alone, below, so a regression names it. */
-const FIXED = [61] // 61: two twin lines a sync left on one row written as a split (T16 fix, T18)
+// 61: two twin lines a sync left on one row written as a split; 385, 832: a pick or a cover took a
+// leg a missing line still held (T16 fixes, T18)
+const FIXED = [61, 385, 832]
 const FIXED_SEEDS = process.env['MT_PROPERTY_SEEDS']
   ? process.env['MT_PROPERTY_SEEDS'].split(',').map(Number)
   : Array.from({ length: CASES }, (_, i) => i + 1).filter((seed) => !FAILING.has(seed))

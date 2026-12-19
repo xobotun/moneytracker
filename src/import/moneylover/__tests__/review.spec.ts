@@ -2880,4 +2880,64 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(ignored.units.flatMap((u) => u.writes)).toEqual([])
     })
   })
+
+  describe('a leg a missing line holds (T18 seeds 385, 832)', () => {
+    it('MLOVER-04.4 MLOVER-05.4 a cover never takes a leg a missing line holds: not offered, refused when chosen', () => {
+      const taxi = mlLine({ position: 1, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
+      const bus = mlLine({ position: 2, date: '2026-11-07', amount: eur(-300), text: 'Bus' })
+      const a = expense(-1800, '2026-11-08 08:00:00')
+      const b = expense(-1200, '2026-11-08 19:00:00')
+      // An earlier export's line on A, gone from this export (missing): it still holds A's leg.
+      const gone = recordedOf(
+        mlLine({ position: 9, date: '2026-11-07', amount: eur(-1800), text: 'Ride' }),
+        {
+          transaction_id: a.id,
+          written: { leg: REVOLUT, description__user: 'Ride' },
+        },
+      )
+      const w: World = { lines: [taxi, bus], rows: [a, b], recorded: [gone] }
+      const offered = lineOf(review(w).lines, taxi)
+      expect(offered.ml.offers.some((o) => o.set.covers !== undefined)).toBe(false)
+      const r = review({ ...w, choices: { 1: mlChoice({ covers: [a.id, b.id] }) } })
+      expect(moneyLoverRowRefusal(refOf(taxi), r)).toBe(
+        "The row you chose is held by MoneyLover's “Ride” of 7 Nov.",
+      )
+      expect(lineOf(r.lines, taxi).ml.outcome?.kind).not.toBe('cover')
+      expect(r.lines.some((l) => l.ml.outcome?.kind === 'cover')).toBe(false)
+    })
+
+    it("MLOVER-04.4 MLOVER-03.5 a leg R8 keeps for the edited row's line is never picked by another line", () => {
+      const edited = mlLine({ position: 1, date: '2026-11-10', amount: eur(-1240), text: 'Lunch' })
+      const other = mlLine({ position: 2, date: '2026-11-11', amount: eur(-1240), text: 'Coffee' })
+      const bus = mlLine({ position: 3, date: '2026-11-08', amount: eur(-300), text: 'Bus' })
+      const row = expense(-1240, '2026-11-10 12:00:00')
+      // The row's old line: the same note and amount a day earlier (edited in MoneyLover, R8).
+      const old = recordedOf(
+        mlLine({ position: 9, date: '2026-11-09', amount: eur(-1240), text: 'Lunch' }),
+        {
+          transaction_id: row.id,
+          written: { leg: REVOLUT, description__user: 'Lunch' },
+        },
+      )
+      const r = review({
+        lines: [edited, other, bus],
+        rows: [row],
+        recorded: [old],
+        choices: { 2: pickOf(row.id) },
+      })
+      expect(moneyLoverRowRefusal(refOf(other), r)).toBe(
+        "The row you chose is held by MoneyLover's “Lunch” of 9 Nov.",
+      )
+      expect(lineOf(r.lines, edited).ml.outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: row.id,
+        replaces: [{ line_id: old.id, by: refOf(edited) }],
+      })
+      const onRow = r.lines.filter((l) => {
+        const o = l.ml.outcome
+        return o !== null && 'transaction_id' in o && o.transaction_id === row.id
+      })
+      expect(onRow).toHaveLength(1)
+    })
+  })
 })

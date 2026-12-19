@@ -543,6 +543,64 @@ class Builder {
   }
 
   /** The missing lines holding a leg (S2: a new line taking it replaces one of them). */
+  /** By leg, the missing lines (not replaced, not skipped) that hold it: their transaction's leg and their `covers`. */
+  missingHolders(): Map<string, ImportLine[]> {
+    if (this.missingByLeg !== null) return this.missingByLeg
+    const out = new Map<string, ImportLine[]>()
+    for (const l of this.missing) {
+      if (l.state === 'replaced' || l.state === 'skipped') continue
+      if (l.transaction_id !== null) push(out, legKey(l.transaction_id, legOfRecorded(l)), l)
+      for (const c of writtenOf(l).covers ?? []) push(out, legKey(c.transaction_id, c.leg), l)
+    }
+    this.missingByLeg = out
+    return out
+  }
+  private missingByLeg: Map<string, ImportLine[]> | null = null
+
+  /**
+   * The missing line that keeps `item` off a leg held only by missing lines (S2), or null when
+   * the item may take the leg (and replaces its holder). A leg is open to one line, which replaces
+   * its one holder in its own outcome: never to a cover (a cover records no `replaces`), never
+   * when several missing lines hold it (one outcome replaces one of them on the leg), and never
+   * to another line than the one R8 paired its holder with (the edited row's own line, `r8`).
+   * Otherwise the old line would go on holding the leg beside the new one (T18 seeds 385, 832).
+   */
+  missingBlocker(item: Item | null, key: string, cover: boolean): ImportLine | null {
+    const holders = this.missingHolders().get(key) ?? []
+    if (holders.length === 0) return null
+    const holder = holders[0]!
+    if (cover || holders.length > 1) return holder
+    if (item !== null && item.r8?.id === holder.id) return null
+    if (this.takenMissing.has(holder.id) && item?.replaces !== holder.id) return holder
+    return null
+  }
+
+  /**
+   * Whether a split's members may take a leg held only by missing lines: each holder is a member's
+   * own old line (R8), or is free and given to a member that replaces none yet (its `replaces`
+   * set here). Returns the holder that keeps them off, or null.
+   */
+  splitBlocker(members: readonly Item[], key: string): ImportLine | null {
+    const holders = this.missingHolders().get(key) ?? []
+    const free = members.filter((m) => m.replaces === null)
+    const given: [Item, ImportLine][] = []
+    for (const h of holders) {
+      if (members.some((m) => m.r8?.id === h.id || m.replaces === h.id)) continue
+      if (this.takenMissing.has(h.id)) return h
+      const m = free.shift()
+      if (m === undefined) return h
+      given.push([m, h])
+    }
+    for (const [m, h] of given) {
+      m.replaces = h.id
+      this.takenMissing.add(h.id)
+      this.splitGiven.set(m, h.id)
+    }
+    return null
+  }
+  /** The missing lines `splitBlocker` gave split members: given back when the split loses its leg. */
+  private splitGiven = new Map<Item, UUID>()
+
   missingHolderOf(key: string): ImportLine | null {
     for (const l of this.missing) {
       if (l.state === 'replaced' || l.state === 'skipped' || this.takenMissing.has(l.id)) continue
@@ -781,8 +839,9 @@ class Builder {
         if (why === null) {
           for (const l of legs) {
             const key = legKey(l.row.id, l.leg)
-            if (this.held.has(key)) {
-              const holder = this.holderOf(key)
+            const blocker = this.missingBlocker(item, key, true)
+            if (this.held.has(key) || blocker !== null) {
+              const holder = blocker ?? this.holderOf(key)
               why = REFUSAL.heldBy(holder === null ? null : lastSeen(holder))
               break
             }
@@ -815,17 +874,19 @@ class Builder {
         continue
       }
       const key = legKey(row.id, leg)
-      if (this.held.has(key)) {
-        const holder = this.holderOf(key)
-        this.refuse(item, REFUSAL.heldBy(holder === null ? null : lastSeen(holder)))
-        continue
-      }
       const amount = absOf(item.line.amount)
       const total = absOf(legAmount(row, leg))
       const member =
         d.kind === 'add' &&
         compareDecimals(amount, total) < 0 &&
         !withinUnit(amount, total, item.line.amount.currency)
+      // A split's members are checked against the leg's missing holders as one group, below.
+      const blocker = member ? null : this.missingBlocker(item, key, false)
+      if (this.held.has(key) || blocker !== null) {
+        const holder = blocker ?? this.holderOf(key)
+        this.refuse(item, REFUSAL.heldBy(holder === null ? null : lastSeen(holder)))
+        continue
+      }
       item.claim = { kind: member ? 'split' : 'one', row, leg }
       if (member) push(splitMembers, key, item)
       else push(byLeg, key, item)
@@ -846,6 +907,16 @@ class Builder {
             minorUnit(currency, [total.scale, ...scales]),
           ) <= 0)
       if (exact) {
+        // The leg's missing holders: each the old line of a member (R8), or taken by a member that
+        // replaces none yet; a holder another line keeps, or more holders than members, refuses.
+        const blocker = this.splitBlocker(members, key)
+        if (blocker !== null) {
+          for (const m of members) {
+            this.refuse(m, REFUSAL.heldBy(lastSeen(blocker)))
+            m.claim = null
+          }
+          continue
+        }
         for (const m of members) push(byLeg, key, m)
         continue
       }
@@ -871,7 +942,14 @@ class Builder {
         lost.add(c)
       }
     }
-    for (const item of lost) item.claim = null
+    for (const item of lost) {
+      item.claim = null
+      const given = this.splitGiven.get(item)
+      if (given !== undefined) {
+        item.replaces = null
+        this.takenMissing.delete(given)
+      }
+    }
     // What stands: its legs are Pavel's, and a leg held only by a missing line is replaced (S2).
     for (const item of this.items) {
       const c = item.claim
@@ -919,9 +997,21 @@ class Builder {
     }
   }
 
+  /** Legs held only by missing lines that no line but its own R8 line may take (`missingBlocker` for nobody). */
+  blockedLegs(): Set<string> {
+    const out = new Set<string>()
+    for (const key of this.missingHolders().keys()) {
+      if (this.missingBlocker(null, key, false) !== null) out.add(key)
+      // R8 keeps the old line's legs for the edited row's line.
+      for (const h of this.missingHolders().get(key)!) if (this.takenMissing.has(h.id)) out.add(key)
+    }
+    return out
+  }
+
   matching(): void {
     const rows = this.ml.rows
-    const heldForMatch = new Set([...this.held, ...this.claimed, ...this.reserved])
+    const blocked = this.blockedLegs()
+    const heldForMatch = new Set([...this.held, ...this.claimed, ...this.reserved, ...blocked])
     const lines = this.items.filter(
       (i) =>
         this.open(i) &&
@@ -930,12 +1020,32 @@ class Builder {
         i.r8Candidates === null &&
         !this.decidedOtherwise(i),
     )
-    const results = matchMoneyLover(
-      lines.map((i) => this.matchLine(i)),
+    // The lines of rows edited in MoneyLover first, each with its old line's legs open to it alone
+    // ("may take its old leg", R8); then the rest, those legs and what the first took held.
+    const edited = lines.filter((i) => i.r8 !== null)
+    const results = new Map<string, MlMatch>()
+    const takenFirst = new Set<string>()
+    for (const i of edited) {
+      const own = new Set(
+        [...this.missingHolders()].flatMap(([key, hs]) =>
+          hs.length === 1 && hs[0]!.id === i.r8!.id ? [key] : [],
+        ),
+      )
+      const held = new Set([...heldForMatch, ...takenFirst].filter((k) => !own.has(k)))
+      const m = matchMoneyLover([this.matchLine(i)], rows, held, this.mapped).get(i.ref)
+      if (m === undefined) continue
+      results.set(i.ref, m)
+      if (m.kind === 'match') takenFirst.add(legKey(m.transaction_id, m.leg))
+    }
+    const rest = lines.filter((i) => i.r8 === null)
+    for (const [ref, m] of matchMoneyLover(
+      rest.map((i) => this.matchLine(i)),
       rows,
-      heldForMatch,
+      new Set([...heldForMatch, ...takenFirst]),
       this.mapped,
-    )
+    )) {
+      results.set(ref, m)
+    }
     for (const i of lines) {
       i.match = results.get(i.ref) ?? { kind: 'none' }
       i.appMatch = i.match
@@ -998,12 +1108,18 @@ class Builder {
           i.claim?.kind === 'partial'),
     )
     const taken = new Set([...this.held, ...this.claimed, ...this.matchTaken])
+    const lineOld = new Set(lines.flatMap((i) => (i.r8 === null ? [] : [i.r8.id as string])))
+    const blocked = new Set(
+      [...this.blockedLegs()].filter(
+        (key) => !(this.missingHolders().get(key) ?? []).every((h) => lineOld.has(h.id)),
+      ),
+    )
     const legs: FreeLeg[] = []
     for (const row of this.rows.values()) {
       for (const side of ['from', 'to'] as const) {
         const account = side === 'from' ? row.account_id__from : row.account_id__to
         if (account === null || !this.mapped.has(account)) continue
-        if (taken.has(legKey(row.id, account))) continue
+        if (taken.has(legKey(row.id, account)) || blocked.has(legKey(row.id, account))) continue
         const amount = side === 'from' ? row.amount__from : row.amount__to
         legs.push({
           transaction_id: row.id,
@@ -1017,7 +1133,14 @@ class Builder {
     }
     const groupLines = lines.map((i) => this.groupLine(i))
     const found = findGroups(groupLines, legs)
-    const all: MlGroup[] = [...found.groups, ...found.contested.flat()]
+    // A cover records no `replaces`: it never covers a leg a missing line holds (S2).
+    const all: MlGroup[] = [...found.groups, ...found.contested.flat()].filter(
+      (g) =>
+        g.kind !== 'covers' ||
+        g.transaction_ids.every(
+          (id) => !this.missingHolders().has(legKey(id, this.byRef.get(g.ref)!.account!)),
+        ),
+    )
     // M6a: an exact match whose note names the total of another leg a split with it completes.
     // `splitHint` reads only legs within a day of the line and lines within a day of such a leg:
     // each line is given its own account's, by day, so a dense account costs no more per line.
