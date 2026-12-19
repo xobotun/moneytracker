@@ -674,6 +674,23 @@ describe('a single line of a statement on another account', () => {
     expect(await currentRules()).toEqual(['Anna → Main', 'none → Main'])
   })
 
+  it('STMT-03.33 a one-line statement whose PDF words the line longer is still one line: the PDF is asked', async () => {
+    await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
+    const one = await h.drop(lidlCsv(0), 'one.csv')
+    await dropPdf('one.pdf', ANNA, [
+      row('Jan 5, 2026', 'LIDL Dienstleistung', {
+        out: '€12.34',
+        balance: '€456.78',
+        sub: ['Card: ******1234'],
+      }),
+    ])
+    await h.store.answerPart(one.id, CSV_CURRENT, { account_id: h.ids.revolut })
+    expect(partOf('one.pdf', PDF_CURRENT)).toMatchObject({
+      answer: null,
+      conflict: [{ account_id: h.ids.joint }, { account_id: h.ids.revolut }],
+    })
+  })
+
   it('STMT-03.33 one line binds nothing: the account the user answers stands', async () => {
     await currentRule({ identity: whose(ANNA) }, { account_id: h.ids.joint })
     const one = await h.drop(lidlCsv(0), 'one.csv')

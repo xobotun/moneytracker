@@ -229,6 +229,35 @@ describe('STMT-03.33 a single line of a part on another account', () => {
     expect(recordedOn([first!.pdf], byAccount, new Set())).toEqual([])
   })
 
+  it("STMT-03.33 a text that starts with all the words of the other's is the same line's: one format may word it longer", () => {
+    const [first] = days(1, 1)
+    const byAccount = recordedStatements(
+      recorded([{ line: { ...first!.csv, text: 'Lidl' }, account: JOINT }]),
+      live,
+    )
+    expect(matchedOn([{ ...first!.pdf, text: 'LIDL Dienstleistung 4711' }], byAccount)).toEqual([
+      JOINT,
+    ])
+    expect(matchedOn([{ ...first!.pdf, text: 'Rewe Markt' }], byAccount)).toEqual([])
+    // Two people's transfers that share day, amount and balance by chance start alike, no more.
+    const transfer = recordedStatements(
+      recorded([{ line: { ...first!.csv, text: 'Transfer to Anna Example' }, account: JOINT }]),
+      live,
+    )
+    expect(matchedOn([{ ...first!.pdf, text: 'Transfer to Bea Sample' }], transfer)).toEqual([])
+  })
+
+  it('STMT-03.33 a line with no text on one side is compared by day, amount and balance alone', () => {
+    const [first] = days(1, 1)
+    const blank = recordedStatements(
+      recorded([{ line: { ...first!.csv, text: '' }, account: JOINT }]),
+      live,
+    )
+    expect(matchedOn([{ ...first!.pdf, text: 'Lidl' }], blank)).toEqual([JOINT])
+    const named = recordedStatements(recorded([{ line: first!.csv, account: JOINT }]), live)
+    expect(matchedOn([{ ...first!.pdf, text: '' }], named)).toEqual([JOINT])
+  })
+
   it("STMT-03.33 it makes the part asked, naming that account, until the user's answer in every file settles it", () => {
     const main: PartAnswer = { account_id: REVOLUT }
     const joint: PartAnswer = { account_id: JOINT }

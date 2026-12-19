@@ -19,25 +19,47 @@ const STATEMENT_FAMILY: readonly string[] = ['revolut-csv', 'revolut-pdf']
 const stmtOf = (keys: readonly string[]) => keys.filter((k) => k.startsWith('stmt|'))
 
 /**
- * One bank line's mark in either format: its `stmt` bridge (product, day, amount and balance) with
- * its text's match form. The CSV and the PDF of one statement write the same text for a line, and
- * two accounts' lines that share day, amount and balance by chance do not.
+ * One bank line's mark in either format: its `stmt` bridge (product, day, amount and balance) and
+ * its text's match form (`textMatch`). The CSV and the PDF of one statement write the same text for
+ * a line, and two accounts' lines that share day, amount and balance by chance do not. One format
+ * may word a line longer ("Lidl Dienstleistung" against "Lidl"), so a text meets another that
+ * starts with all its words; a line with no text is told by its bridge alone (`marksMeet`). Only
+ * the first word would not do: two people's transfers that share day, amount and balance by chance
+ * start alike ("Transfer to …").
  */
-const twinKeys = (stmt: readonly string[], text: string) =>
-  stmt.map((k) => `${k}|${textMatch(text)}`)
+export interface LineMark {
+  stmt: string
+  /** `textMatch` of its text: its words, one space apart; '' when it has none. */
+  text: string
+}
 
-/** A staged line's marks (`twinKeys`); none for a line of another source than a CSV or an account PDF. */
-export function twinKeysOf(line: ParsedLine): string[] {
+const marksOfText = (stmt: readonly string[], text: string): LineMark[] =>
+  stmt.map((k) => ({ stmt: k, text: textMatch(text) }))
+
+/** Whether a text's words are the first words of another's (an empty text's are of any). */
+const startsWith = (long: string, short: string) =>
+  short === '' || long === short || long.startsWith(`${short} `)
+
+/**
+ * Whether two marks are one bank line's: the same bridge, and one text the start of the other,
+ * word by word (no text at all on one side meets any).
+ */
+export function marksMeet(a: LineMark, b: LineMark): boolean {
+  return a.stmt === b.stmt && (startsWith(a.text, b.text) || startsWith(b.text, a.text))
+}
+
+/** A staged line's marks; none for a line of another source than a CSV or an account PDF. */
+export function marksOf(line: ParsedLine): LineMark[] {
   if (!STATEMENT_FAMILY.includes(line.source)) return []
-  return twinKeys(stmtOf(bridgesOf(line, '')), line.text)
+  return marksOfText(stmtOf(bridgesOf(line, '')), line.text)
 }
 
 /** An account's recorded statement lines that still hold a row, by their `stmt` bridges. */
 export interface RecordedStatement {
   /** Every `stmt` bridge of the account's such lines. */
   bridges: Set<string>
-  /** Every mark (`twinKeys`) of the account's such lines. */
-  twins: Set<string>
+  /** The marks (`marksOf`) of the account's such lines: their texts by bridge. */
+  twins: Map<string, Set<string>>
   /** Each such line's id and bridges. */
   lines: { id: UUID; stmt: string[] }[]
 }
@@ -59,11 +81,12 @@ export function recordedStatements(
     if (stmt.length === 0) continue
     let held = out.get(r.account_id)
     if (held === undefined) {
-      held = { bridges: new Set(), twins: new Set(), lines: [] }
+      held = { bridges: new Set(), twins: new Map(), lines: [] }
       out.set(r.account_id, held)
     }
     for (const k of stmt) held.bridges.add(k)
-    for (const k of twinKeys(stmt, recordedFieldsOf(r)?.text ?? '')) held.twins.add(k)
+    for (const m of marksOfText(stmt, recordedFieldsOf(r)?.text ?? ''))
+      held.twins.set(m.stmt, (held.twins.get(m.stmt) ?? new Set()).add(m.text))
     held.lines.push({ id: r.id, stmt })
   }
   return out
@@ -98,18 +121,21 @@ export function recordedOn(
 
 /**
  * The accounts holding, with its row, a line that is one of a part's lines in either format: the
- * same day, amount, balance and text (`twinKeysOf`). One line binds nothing (`recordedOn` does,
+ * same day, amount, balance and text (`marksMeet`). One line binds nothing (`recordedOn` does,
  * by the majority), but it makes the part asked, naming that account (`disagreeing`). Sorted.
  */
 export function matchedOn(
   lines: readonly ParsedLine[],
   byAccount: ReadonlyMap<ShortId, RecordedStatement>,
 ): ShortId[] {
-  const marks = lines.flatMap(twinKeysOf)
+  const marks = lines.flatMap(marksOf)
   if (marks.length === 0) return []
   const out: ShortId[] = []
-  for (const [account, held] of byAccount)
-    if (marks.some((k) => held.twins.has(k))) out.push(account)
+  for (const [account, held] of byAccount) {
+    const meets = (m: LineMark) =>
+      [...(held.twins.get(m.stmt) ?? [])].some((text) => marksMeet(m, { stmt: m.stmt, text }))
+    if (marks.some(meets)) out.push(account)
+  }
   return out.sort()
 }
 

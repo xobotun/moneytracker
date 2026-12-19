@@ -32,7 +32,15 @@ import {
   type Recorded,
 } from './keys'
 import type { LoneLeg } from './pairs'
-import { disagreeing, matchedOn, recordedOn, recordedStatements, twinKeysOf } from './oneStatement'
+import {
+  disagreeing,
+  marksMeet,
+  marksOf,
+  matchedOn,
+  recordedOn,
+  recordedStatements,
+  type LineMark,
+} from './oneStatement'
 import { foldKeyOf, isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
 import { DEFAULT_TOLERANCES } from './tolerances'
 import { accountSide, feeOf } from './revolutPlan'
@@ -439,7 +447,7 @@ export function fileParts(
         index: views.length - 1,
         recorded_on,
         matched,
-        marks: partLines.flatMap(twinKeysOf),
+        marks: partLines.flatMap(marksOf),
         placed:
           part.key === anchor && placed?.kind === 'vouched' && given === undefined
             ? [placed.account_id]
@@ -472,8 +480,8 @@ interface StatementPart {
   recorded_on: ShortId[]
   /** The accounts holding one of its lines already (`matchedOn`). */
   matched: ShortId[]
-  /** Its lines' marks (`twinKeysOf`), which another file's same lines share. */
-  marks: string[]
+  /** Its lines' marks (`marksOf`), which another file's same lines meet (`marksMeet`). */
+  marks: LineMark[]
   placed: ShortId[]
   ruled: ShortId[]
 }
@@ -483,7 +491,7 @@ interface StatementPart {
  * one account's, and so is a part whose lines are recorded already (MTKR-364): a line and its twin
  * on two accounts would be two rows. A single line of it that another account holds, or that
  * another file of the review answered otherwise has, names that account too (`matchedOn`, the
- * marks of `twinKeysOf`). Answers that disagree (`disagreeing`) answer none of them:
+ * marks of `marksOf`). Answers that disagree (`disagreeing`) answer none of them:
  * the part is asked, naming them (`PartView.conflict`), in every file of the statement; each part
  * whose lines are recorded already names where (`PartView.recorded_on`), which an answer must be
  * one of. A part read line by line is left as it is.
@@ -494,21 +502,26 @@ function oneStatement(
   twins: ReadonlyMap<UUID, UUID[]>,
   statement: ReadonlyMap<string, StatementPart[]>,
 ): void {
-  // The accounts other files of the review gave their same lines (`twinKeysOf`), as each file
+  // The accounts other files of the review gave their same lines (`marksMeet`), as each file
   // answered on its own: one of them answered with another account makes the part asked.
-  const byMark = new Map<string, { fileId: string; account: ShortId }[]>()
+  const byBridge = new Map<string, { fileId: string; account: ShortId; mark: LineMark }[]>()
   for (const [fileId, parts] of statement) {
     for (const part of parts) {
       const answer = out.get(fileId)!.views[part.index]!.answer
       if (answer === null || !('account_id' in answer)) continue
       for (const mark of part.marks)
-        byMark.set(mark, [...(byMark.get(mark) ?? []), { fileId, account: answer.account_id }])
+        byBridge.set(mark.stmt, [
+          ...(byBridge.get(mark.stmt) ?? []),
+          { fileId, account: answer.account_id, mark },
+        ])
     }
   }
   const stagedMatches = (fileId: string, part: StatementPart): ShortId[] => [
     ...new Set(
       part.marks.flatMap((mark) =>
-        (byMark.get(mark) ?? []).filter((m) => m.fileId !== fileId).map((m) => m.account),
+        (byBridge.get(mark.stmt) ?? [])
+          .filter((m) => m.fileId !== fileId && marksMeet(mark, m.mark))
+          .map((m) => m.account),
       ),
     ),
   ]

@@ -8,7 +8,8 @@ import { aligned, compareDecimals, decimalOf, minus, type Decimal } from '../dec
 import { readStatement, type ReadResult } from '../detect'
 import { bridgeInReview, dayOf, pocketsNamedByMoves } from '../bridges'
 import { assignOccurrences, isSyntheticTime, lineAt, lineKeyOf, lookUp } from '../keys'
-import { fileIdentities, identitiesDiffer } from '../identity'
+import { fileIdentities, identitiesDiffer, sharedInCommonDays } from '../identity'
+import { marksMeet, marksOf } from '../oneStatement'
 import { pairTransfers, type PairLine } from '../pairs'
 import type { PdfjsLike } from '../pdfText'
 import { DEFAULT_TOLERANCES, tolerancesFor } from '../tolerances'
@@ -808,6 +809,39 @@ describe.skipIf(!present)('the real statements', () => {
       }
       expect(twins > 0).toBe(true)
       expect(wrong).toBe(0)
+    })
+
+    it('STMT-03.33 a line a CSV and its tied account PDF share meets in both by its text, and no chance match of two untied ones does', () => {
+      // Counts only. A shared line is one `stmt` bridge (day, amount, balance) in both files.
+      const bridges = (s: Sample) => new Set(s.read.lines.flatMap(marksOf).map((m) => m.stmt))
+      let tiedShared = 0
+      let tiedApart = 0
+      let chance = 0
+      let chanceMeet = 0
+      for (const c of samples.filter((s) => s.kind === 'csv')) {
+        for (const p of samples.filter((s) => s.kind === 'pdf')) {
+          const tied = sharedInCommonDays(bridges(c), bridges(p)) !== null
+          const theirs = p.read.lines.flatMap(marksOf)
+          for (const mark of c.read.lines.flatMap(marksOf)) {
+            const same = theirs.filter((m) => m.stmt === mark.stmt)
+            if (same.length === 0) continue
+            const meets = same.some((m) => marksMeet(mark, m))
+            if (tied) {
+              tiedShared += 1
+              if (!meets) tiedApart += 1
+            } else {
+              chance += 1
+              if (meets) chanceMeet += 1
+            }
+          }
+        }
+      }
+      console.log(
+        `one statement: ${tiedShared} shared lines, ${tiedApart} apart; two accounts: ${chance} chance matches, ${chanceMeet} meeting`,
+      )
+      expect(tiedShared > 0).toBe(true)
+      expect(tiedApart).toBe(0)
+      expect(chanceMeet).toBe(0)
     })
   })
 })
