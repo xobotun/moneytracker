@@ -117,6 +117,7 @@ function side(
     account,
     mode,
     match: { kind: 'none' },
+    occurrence: 1,
     outcome: 'unmatched',
     ...over,
   }
@@ -643,15 +644,26 @@ describe('transferOutcomes', () => {
     expect(kindOf(run([send, skipped], [income]), send.ref)).toBe('lone')
   })
 
-  it('MLOVER-07.4 two MoneyLover accounts answered with one account of the app make a transfer from it to itself', async () => {
+  it('MLOVER-07.4 a move between two MoneyLover accounts answered with one account of the app is skipped on both sides, never a transfer to itself', () => {
+    // "Wallet" and "Coin jar" are both Cash EUR in the app.
     const send = side(line('Wallet', eur(-1000), 'Send to Coin jar'), WALLET, 'add')
     const receive = side(line('Coin jar', eur(1000), 'Received from Wallet'), WALLET, 'add')
-    const made = run([send, receive]).get(send.ref)
-    expect(made).toMatchObject({
-      kind: 'new_transfer',
-      input: { account_id__from: WALLET, account_id__to: WALLET, amount__from: eur(1000) },
-    })
-    await assertWritable((made as { input: TransactionCreateInput }).input)
+    const out = run([send, receive])
+    expect(out.get(send.ref)).toEqual({ kind: 'same_account', partner: receive.ref })
+    expect(out.get(receive.ref)).toEqual({ kind: 'same_account', partner: send.ref })
+
+    // The same with one of the two on Augment (no route offers, no transfer to itself).
+    const asked = side(line('Coin jar', eur(1000), 'Received from Wallet'), WALLET, 'augment')
+    const out2 = run([send, asked])
+    expect(out2.get(send.ref)).toEqual({ kind: 'same_account', partner: asked.ref })
+    expect(out2.get(asked.ref)).toEqual({ kind: 'same_account', partner: send.ref })
+
+    // Its partner matched a row of his: that match stands, this side is still skipped.
+    const expense = row(DAY, { account_id__from: WALLET, amount__from: eur(1000), amount__to: eur(1000) })
+    const matchedSend = { ...send, match: { kind: 'match', transaction_id: expense.id, leg: WALLET, how: 'exact' } as MlMatch, outcome: 'matched' as const }
+    const out3 = run([matchedSend, receive], [expense])
+    expect(out3.get(matchedSend.ref)).toEqual({ kind: 'alone' })
+    expect(out3.get(receive.ref)).toEqual({ kind: 'same_account', partner: send.ref })
   })
 
   it('MLOVER-04.3 a chain: the send matched a transfer to a third account, so the receive on Wallet is a row of its own', () => {
@@ -684,6 +696,98 @@ describe('transferOutcomes', () => {
       kind: 'lone',
       input: { account_id__from: null, account_id__to: WALLET, amount__to: eur(5000) },
       category: GIFTS,
+    })
+  })
+
+  it('MLOVER-04.3 a chain whose third account moved money on to this side within 3 days offers that row, never a row of its own', () => {
+    // MoneyLover: Savings → Wallet 200.00 €. The bank: Savings → Main card 200.00 € (matched),
+    // then an ATM Main card → Wallet of 180.00 €. Main card is no MoneyLover account here.
+    const toMain = move(nov(10), SAVINGS, MAIN, 20000)
+    const atm = move(nov(11), MAIN, WALLET, 18000)
+    const send = side(line('Savings', eur(-20000), 'Send to Wallet', { date: nov(10) }), SAVINGS, 'augment')
+    const receive = side(
+      line('Wallet', eur(20000), 'Received from Savings', { date: nov(10) }),
+      WALLET,
+      'add',
+    )
+    const rows = [toMain, atm, move(nov(14), MAIN, WALLET, 18000)] // the last 4 days away
+    const matched = matchMoneyLover([send, receive].map(matchLine), rows, new Set(), new Set([SAVINGS, WALLET]))
+    expect(matched.get(send.ref)).toMatchObject({ kind: 'match', transaction_id: toMain.id })
+    expect(matched.get(receive.ref)).toEqual({ kind: 'none' })
+    const sides = [send, receive].map((s) => ({
+      ...s,
+      match: matched.get(s.ref)!,
+      outcome: outcomeOfMatch(matched.get(s.ref)!),
+    }))
+    const out = run(sides, rows)
+    const offered = out.get(receive.ref) as Extract<MlTransfer, { kind: 'chain_offers' }>
+    expect(offered).toMatchObject({
+      kind: 'chain_offers',
+      transaction_ids: [atm.id],
+      row: {
+        category: GIFTS,
+        input: { account_id__from: null, account_id__to: WALLET, amount__to: eur(20000) },
+      },
+    })
+
+    // That leg held by another MoneyLover row: nothing to offer, a row of its own.
+    const held = heldLegs([mlRecorded({ transaction_id: atm.id, account: WALLET, date: nov(11) })], new Set())
+    expect(kindOf(run(sides, rows, ctxWith(MAPPED, held)), receive.ref)).toBe('lone')
+
+    // The other way: MoneyLover Wallet → Savings 200.00 €; the bank: 190.00 € paid in from the
+    // wallet onto Main card, then Main card → Savings 200.00 € (matched).
+    const toSavings = move(nov(10), MAIN, SAVINGS, 20000)
+    const paidIn = move(nov(9), WALLET, MAIN, 19000)
+    const out_ = side(line('Wallet', eur(-20000), 'Send to Savings', { date: nov(10) }), WALLET, 'add')
+    const in_ = side(line('Savings', eur(20000), 'Received from Wallet', { date: nov(10) }), SAVINGS, 'augment', {
+      match: { kind: 'match', transaction_id: toSavings.id, leg: SAVINGS, how: 'exact' },
+      outcome: 'matched',
+    })
+    expect(run([out_, in_], [toSavings, paidIn]).get(out_.ref)).toMatchObject({
+      kind: 'chain_offers',
+      transaction_ids: [paidIn.id],
+      row: { input: { account_id__from: WALLET, account_id__to: null } },
+    })
+  })
+
+  it('MLOVER-07.6 (T1a) a leg another line of this review matched leaves that side\'s route offers', () => {
+    const atm = move(nov(9), MAIN, WALLET, 3000)
+    // A plain Wallet row of this export took the ATM's Wallet leg.
+    const cash = side(line('Wallet', eur(3000), 'Cash'), WALLET, 'add', {
+      match: { kind: 'match', transaction_id: atm.id, leg: WALLET, how: 'exact' },
+      outcome: 'matched',
+    })
+    const send = side(line('Main card', eur(-4000), 'Send to Wallet'), MAIN, 'augment')
+    const receive = side(line('Wallet', eur(4000), 'Received from Main card'), WALLET, 'add')
+    const out = run([cash, send, receive], [atm])
+    expect(out.get(send.ref)).toMatchObject({ kind: 'route_offers', transaction_ids: [atm.id] })
+    expect(out.get(receive.ref)).toMatchObject({ kind: 'route_offers', transaction_ids: [] })
+  })
+
+  it('MLOVER-04.3 a side whose own leg another line of this review matched is offered it as not free', () => {
+    // The ATM abroad again: another Travel card row of this export, of the exact 50.00 $, took the leg.
+    const atm = move(nov(10), MAIN, TRAVEL, 4600, { amount__to: usd(5000) })
+    atm.categories = [{ category_id: null, amount__from: eur(4600), amount__to: usd(5000) }]
+    const send = side(line('Main card', eur(-4600), 'Send to Travel card', { date: nov(10) }), MAIN, 'augment')
+    const receive = side(
+      line('Travel card', usd(4500), 'Received from Main card', { date: nov(10) }),
+      TRAVEL,
+      'add',
+    )
+    const other = side(line('Travel card', usd(5000), 'Cash', { date: nov(10) }), TRAVEL, 'add')
+    const lines = [send, receive, other]
+    const matched = matchMoneyLover(lines.map(matchLine), [atm], new Set(), new Set([MAIN, TRAVEL]))
+    expect(matched.get(other.ref)).toMatchObject({ kind: 'match', transaction_id: atm.id, leg: TRAVEL })
+    const sides = lines.map((s) => ({
+      ...s,
+      match: matched.get(s.ref)!,
+      outcome: outcomeOfMatch(matched.get(s.ref)!),
+    }))
+    expect(run(sides, [atm]).get(receive.ref)).toEqual({
+      kind: 'partner_leg',
+      transaction_id: atm.id,
+      leg: TRAVEL,
+      free: false,
     })
   })
 
@@ -873,12 +977,77 @@ describe('transferOutcomes', () => {
     })
   })
 
-  it('MLOVER-07.4 a send with two candidate receives has no partner, and neither has it', () => {
+  it('MLOVER-07.4 a send with two candidate receives takes the one its note names; the other is a row of its own', () => {
     const send = side(line('Wallet', eur(-1000), 'Send to Kids wallet'), WALLET, 'add')
     const kids = side(line('Kids wallet', eur(1000), 'Received from Wallet'), KIDS, 'add')
     const piggy = side(oneSided('Piggy bank', eur(1000), 'Saved'), asShortId('mlAcctPigg01'), 'add')
     const out = run([send, kids, piggy])
-    for (const s of [send, kids, piggy]) expect(kindOf(out, s.ref)).toBe('lone')
+    expect(out.get(send.ref)).toMatchObject({ kind: 'new_transfer', refs: [send.ref, kids.ref] })
+    expect(out.get(kids.ref)).toEqual(out.get(send.ref))
+    expect(kindOf(out, piggy.ref)).toBe('lone') // its one candidate went to the side named
+  })
+
+  it('MLOVER-07.4 a side with several candidate partners and no note telling which waits, never a row of its own', () => {
+    // Two one-sided receives of 10.00 € on the day of a one-sided send: nothing tells which.
+    const send = side(oneSided('Wallet', eur(-1000), 'Pocket money'), WALLET, 'add')
+    const kids = side(oneSided('Kids wallet', eur(1000), 'From mum'), KIDS, 'add')
+    const piggy = side(oneSided('Piggy bank', eur(1000), 'Saved'), asShortId('mlAcctPigg01'), 'add')
+    const out = run([piggy, send, kids])
+    expect(out.get(send.ref)).toEqual({
+      kind: 'partner_unclear',
+      candidates: [kids.ref, piggy.ref].sort(),
+    })
+    expect(out.get(kids.ref)).toEqual({ kind: 'partner_unclear', candidates: [send.ref] })
+    expect(out.get(piggy.ref)).toEqual({ kind: 'partner_unclear', candidates: [send.ref] })
+    // On Augment too: it waits with them, not asked as a row alone.
+    const onMain = side(oneSided('Main card', eur(-1000), 'Pocket money'), MAIN, 'augment')
+    expect(run([onMain, kids, piggy]).get(onMain.ref)).toMatchObject({ kind: 'partner_unclear' })
+
+    // Only ignored accounts among the candidates: T6, a row of its own.
+    const old1 = side(oneSided('Old card', eur(1000), 'In'), null, 'ignore')
+    const old2 = side(oneSided('Old savings', eur(1000), 'In'), null, 'ignore')
+    expect(kindOf(run([send, old1, old2]), send.ref)).toBe('lone')
+  })
+
+  it('MLOVER-07.4 a 20.00 € ATM and 20.00 € of pocket money the same day: each pair stays a transfer', () => {
+    // The ATM's two sides matched its two legs; the pocket money's two sides are on Add accounts.
+    // No note names an account, so only the ATM's match tells the pairs apart.
+    const atm = move(nov(9), MAIN, WALLET, 2000)
+    const mainSend = side(oneSided('Main card', eur(-2000), 'ATM'), MAIN, 'augment')
+    const walletReceive = side(oneSided('Wallet', eur(2000), 'Cash'), WALLET, 'add')
+    const walletSend = side(oneSided('Wallet', eur(-2000), 'Pocket money'), WALLET, 'add')
+    const kidsReceive = side(oneSided('Kids wallet', eur(2000), 'From dad'), KIDS, 'add')
+    const lines = [mainSend, walletReceive, walletSend, kidsReceive]
+    const matched = matchMoneyLover(lines.map(matchLine), [atm], new Set(), new Set([MAIN, WALLET, KIDS]))
+    expect(matched.get(mainSend.ref)).toMatchObject({ kind: 'match', leg: MAIN })
+    expect(matched.get(walletReceive.ref)).toMatchObject({ kind: 'match', leg: WALLET })
+    const sides = lines.map((s) => ({
+      ...s,
+      match: matched.get(s.ref)!,
+      outcome: outcomeOfMatch(matched.get(s.ref)!),
+    }))
+    const out = run(sides, [atm])
+    expect(out.get(mainSend.ref)).toEqual({ kind: 'alone' })
+    expect(out.get(walletReceive.ref)).toEqual({ kind: 'alone' })
+    expect(out.get(walletSend.ref)).toMatchObject({
+      kind: 'new_transfer',
+      refs: [walletSend.ref, kidsReceive.ref],
+      input: { account_id__from: WALLET, account_id__to: KIDS, amount__from: eur(2000) },
+    })
+    expect(out.get(kidsReceive.ref)).toEqual(out.get(walletSend.ref))
+
+    // A bank transfer of the same amount, matched on both sides, leaves the pair alone too.
+    const toSavings = move(nov(9), MAIN, SAVINGS, 2000)
+    const toSave = side(oneSided('Main card', eur(-2000), 'To savings'), MAIN, 'augment', {
+      match: { kind: 'match', transaction_id: toSavings.id, leg: MAIN, how: 'exact' },
+      outcome: 'matched',
+    })
+    const atSave = side(oneSided('Savings', eur(2000), 'From the card'), SAVINGS, 'augment', {
+      match: { kind: 'match', transaction_id: toSavings.id, leg: SAVINGS, how: 'exact' },
+      outcome: 'matched',
+    })
+    const out2 = run([toSave, atSave, walletSend, kidsReceive], [toSavings])
+    expect(kindOf(out2, walletSend.ref)).toBe('new_transfer')
   })
 
   it('MLOVER-07.4 only transfer rows pair: a plain income or an adjustment of the same amount is no partner', () => {
@@ -925,6 +1094,16 @@ describe('transferOutcomes', () => {
       side(line('Wallet', eur(-1000), 'Send to Piggy bank'), WALLET, 'add'),
       side(oneSided('Piggy bank', eur(1000), 'Saved'), asShortId('mlAcctPigg01'), 'add'),
       side(oneSided('Travel card', eur(1000), 'Saved too'), TRAVEL, 'add'),
+      // twins, and three one-sided rows that cannot tell their partner
+      ...[1, 2].map((occurrence) =>
+        side(line('Wallet', eur(-500), 'Send to Kids wallet'), WALLET, 'add', { occurrence }),
+      ),
+      ...[1, 2].map((occurrence) =>
+        side(line('Kids wallet', eur(500), 'Received from Wallet'), KIDS, 'add', { occurrence }),
+      ),
+      side(oneSided('Wallet', eur(-700), 'Pocket money'), WALLET, 'add'),
+      side(oneSided('Kids wallet', eur(700), 'From mum'), KIDS, 'add'),
+      side(oneSided('Piggy bank', eur(700), 'Saved'), asShortId('mlAcctPigg01'), 'add'),
     ]
     const asText = (out: Map<string, MlTransfer>) =>
       JSON.stringify([...out.entries()].sort(([a], [b]) => (a < b ? -1 : 1)))
@@ -970,22 +1149,55 @@ describe('transferOutcomes', () => {
     expect(kindOf(differ, d.ref)).toBe('lone')
   })
 
-  it('MLOVER-07.4 twin transfers on one day, the same amount between the same accounts, are sides of their own, never crossed', async () => {
-    const sends = [1, 2].map(() =>
-      side(line('Wallet', eur(-1000), 'Send to Kids wallet'), WALLET, 'add'),
+  it('MLOVER-07.4 twin transfers on one day, the same amount between the same accounts, pair one to one by occurrence', async () => {
+    // Twin pocket money: 2 × Wallet → Kids wallet 5.00 € on one day.
+    const sends = [1, 2].map((occurrence) =>
+      side(line('Wallet', eur(-500), 'Send to Kids wallet'), WALLET, 'add', { occurrence }),
     )
-    const receives = [1, 2].map(() =>
-      side(line('Kids wallet', eur(1000), 'Received from Wallet'), KIDS, 'add'),
+    const receives = [2, 1].map((occurrence) =>
+      side(line('Kids wallet', eur(500), 'Received from Wallet'), KIDS, 'add', { occurrence }),
     )
-    const out = run([...sends, ...receives])
+    const out = run([receives[0]!, sends[1]!, sends[0]!, receives[1]!])
+    // The first send with the first receive, the second with the second.
+    expect(out.get(sends[0]!.ref)).toMatchObject({
+      kind: 'new_transfer',
+      refs: [sends[0]!.ref, receives[1]!.ref],
+    })
+    expect(out.get(sends[1]!.ref)).toMatchObject({
+      kind: 'new_transfer',
+      refs: [sends[1]!.ref, receives[0]!.ref],
+    })
     for (const s of [...sends, ...receives]) {
-      const got = out.get(s.ref)
-      expect(got?.kind).toBe('lone')
-      await assertWritable((got as { input: TransactionCreateInput }).input)
+      await assertWritable((out.get(s.ref) as { input: TransactionCreateInput }).input)
     }
-    // Their own ids: one per line, none shared.
+    // Two transfers with ids of their own.
     const ids = [...sends, ...receives].map((s) => (out.get(s.ref) as { id: UUID }).id)
-    expect(new Set(ids).size).toBe(4)
+    expect(new Set(ids).size).toBe(2)
+
+    // Twins on Augment pair the same way, each pair waiting with its route's offers.
+    const augSends = [1, 2].map((occurrence) =>
+      side(line('Main card', eur(-500), 'Send to Savings'), MAIN, 'augment', { occurrence }),
+    )
+    const augReceives = [1, 2].map((occurrence) =>
+      side(line('Savings', eur(500), 'Received from Main card'), SAVINGS, 'augment', { occurrence }),
+    )
+    const aug = run([...augReceives, ...augSends])
+    augSends.forEach((s, i) =>
+      expect(aug.get(s.ref)).toMatchObject({ kind: 'route_offers', partner: augReceives[i]!.ref }),
+    )
+
+    // Not twins: of the two sends, one waits on a row of its own, so they are not interchangeable.
+    const waiting = side(line('Wallet', eur(-500), 'Send to Kids wallet'), WALLET, 'add', {
+      occurrence: 2,
+      outcome: 'waits',
+      match: { kind: 'proposed', transaction_id: uid(), leg: WALLET, why: 'near_day' },
+    })
+    const mixed = run([sends[0]!, waiting, ...receives])
+    expect(mixed.get(sends[0]!.ref)).toEqual({
+      kind: 'partner_unclear',
+      candidates: receives.map((r) => r.ref).sort(),
+    })
+    expect(mixed.get(receives[0]!.ref)).toMatchObject({ kind: 'partner_unclear' })
 
     // Twins that differ by an amount pair one to one.
     const s1 = side(line('Wallet', eur(-1000), 'Send to Kids wallet'), WALLET, 'add')
@@ -1034,17 +1246,17 @@ describe('transferOutcomes', () => {
       )
     }
 
-    // The same amount all the way: the middle receive has two candidates, so no pair forms
-    // (the ends are rows of their own, the Augment middle is asked as any row).
+    // The same amount all the way: a send has two candidate receives and the Kids receive two
+    // candidate sends, but each note names one, so the pairs are as MoneyLover wrote them.
     const a = side(line('Wallet', eur(-5000), 'Send to Savings'), WALLET, 'add')
     const b = side(line('Savings', eur(5000), 'Received from Wallet'), SAVINGS, 'augment')
     const c = side(line('Savings', eur(-5000), 'Send to Kids wallet'), SAVINGS, 'augment')
     const d = side(line('Kids wallet', eur(5000), 'Received from Savings'), KIDS, 'add')
     const same = run([a, b, c, d])
-    expect(kindOf(same, a.ref)).toBe('lone')
-    expect(kindOf(same, d.ref)).toBe('lone')
-    expect(same.get(b.ref)).toEqual({ kind: 'alone' })
-    expect(same.get(c.ref)).toEqual({ kind: 'alone' })
+    expect(same.get(a.ref)).toMatchObject({ kind: 'route_offers', partner: b.ref })
+    expect(same.get(b.ref)).toMatchObject({ kind: 'route_offers', partner: a.ref })
+    expect(same.get(c.ref)).toMatchObject({ kind: 'route_offers', partner: d.ref })
+    expect(same.get(d.ref)).toMatchObject({ kind: 'route_offers', partner: c.ref })
   })
 
   it('MLOVER-07.4 a pair where both Add sides have a new MoneyLover account answered makes one transfer, whichever side is listed first', async () => {

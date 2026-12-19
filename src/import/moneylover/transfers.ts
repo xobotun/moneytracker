@@ -11,7 +11,7 @@ import type { TransactionCreateInput } from '../../db/repositories/TransactionsR
 import type { ShortId } from '../../db/shortId'
 import type { Transaction } from '../../db/types'
 import type { UUID } from '../../db/uuid'
-import { compareDecimals, decimalOf } from '../decimals'
+import { compareDecimals, decimalOf, keyText } from '../decimals'
 import { importTransactionId } from '../keys'
 import { ML_TOLERANCES } from '../tolerances'
 import type { MoneyLoverMode, ParsedLine } from '../types'
@@ -102,6 +102,8 @@ export interface TransferSide {
   /** null: its MoneyLover account is still asked (MLOVER-02.7). */
   mode: MoneyLoverMode | 'ignore' | null
   match: MlMatch
+  /** Its occurrence among the lines of its app account and key (`MlKeyed.occurrence`): twins pair by it. */
+  occurrence: number
   /**
    * - `matched`: its match is ticked (M1, M2).
    * - `waits`: it waits on its own, on a row of the app (M3–M6, M4, M5a; on Add, an exact
@@ -119,6 +121,18 @@ export interface NewTransfer {
   input: TransactionCreateInput
 }
 
+/**
+ * One side made an expense or an income on its own account (T6). `category` is what goes to
+ * `unmatchedOutcome`: undefined while the transfer category has no category of the app
+ * (unanswered, or answered "No category"), so the line waits for one; `input` then carries none
+ * and is never written as it is.
+ */
+export interface LoneRow {
+  id: UUID // importTransactionId of its line
+  input: TransactionCreateInput
+  category: ShortId | undefined
+}
+
 export type MlTransfer =
   // T1, T2: both sides unmatched on Add accounts; both refs get this one transfer
   | ({ kind: 'new_transfer' } & NewTransfer)
@@ -134,10 +148,19 @@ export type MlTransfer =
   // far amount in another currency). It waits, never added by itself: that row's leg is offered
   // under "Pick one of my rows…" when `free`, nothing chosen; when not, the leg is another line's
   | { kind: 'partner_leg'; transaction_id: UUID; leg: ShortId; free: boolean }
-  // T6: on an Add account, no partner, or one on an ignored account: an expense or an income.
-  // `category` is what goes to `unmatchedOutcome`: undefined while the transfer category has no
-  // category of the app (unanswered, or answered "No category"), so the line waits for one.
-  | { kind: 'lone'; id: UUID; input: TransactionCreateInput; category: ShortId | undefined }
+  // T6: on an Add account, no partner, or one on an ignored account: an expense or an income
+  | ({ kind: 'lone' } & LoneRow)
+  // A chain on an Add side (its partner's row went to a third account) whose account holds a free
+  // transfer leg from (or to) that third account within 3 days: those rows offered under "Pick one
+  // of my rows…", nothing chosen; "Add as a new row" makes `row`. Never added by itself
+  | { kind: 'chain_offers'; transaction_ids: UUID[]; row: LoneRow }
+  // Several sides could be its partner and nothing tells which: it waits, nothing chosen, with
+  // their refs offered; never added by itself (as M4 and M11 wait)
+  | { kind: 'partner_unclear'; candidates: string[] }
+  // Its partner's MoneyLover account is answered with the same account of the app: the move
+  // changes nothing in the app, so the line is skipped by default (Ignore, recorded `skipped`, as
+  // M13); the app refuses a transfer from an account to itself
+  | { kind: 'same_account'; partner: string }
   // as any row: a row that is no transfer (a fee, T7), a side that matched or waits on its own,
   // an ignored or asked side, an Augment side with no partner rule (M15)
   | { kind: 'alone' }
@@ -174,27 +197,139 @@ function arePartners(a: TransferSide, b: TransferSide): boolean {
   )
 }
 
-/** Each transfer row's partner: the one candidate whose one candidate it is too; several candidates, none. */
-function partnersOf(sides: readonly TransferSide[]): Map<string, TransferSide> {
+const byRef = (a: TransferSide, b: TransferSide) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)
+const byOccurrence = (a: TransferSide, b: TransferSide) => a.occurrence - b.occurrence || byRef(a, b)
+
+/** Each side's candidates among `pool`: the sides it could be the other side of (`arePartners`). */
+function candidatesIn(pool: readonly TransferSide[]): Map<string, TransferSide[]> {
   const byDay = new Map<string, TransferSide[]>()
-  for (const side of sides) {
-    if (!isTransferRow(side.line) || side.line.date === null) continue
-    const day = byDay.get(side.line.date)
+  for (const side of pool) {
+    const day = byDay.get(side.line.date!)
     if (day) day.push(side)
-    else byDay.set(side.line.date, [side])
+    else byDay.set(side.line.date!, [side])
   }
-  const only = new Map<string, TransferSide>()
+  const out = new Map<string, TransferSide[]>()
   for (const day of byDay.values()) {
     for (const side of day) {
-      const candidates = day.filter((other) => other !== side && arePartners(side, other))
-      if (candidates.length === 1) only.set(side.ref, candidates[0]!)
+      out.set(side.ref, day.filter((other) => other !== side && arePartners(side, other)).sort(byRef))
     }
   }
-  const partners = new Map<string, TransferSide>()
-  for (const [ref, other] of only) {
-    if (only.get(other.ref)?.ref === ref) partners.set(ref, other)
+  return out
+}
+
+/** What makes twins interchangeable: the MoneyLover account and the amount, exactly. */
+const twinKey = (side: TransferSide) =>
+  `${side.line.product}|${keyText(decimalOf(side.line.amount))}|${side.line.amount.currency}`
+
+/**
+ * Twins (§3.2, as M2 pairs them): k sends and k receives, k ≥ 2, all unmatched, the sends of one
+ * MoneyLover account and amount, the receives too, each send's candidates exactly those receives
+ * and each receive's exactly those sends. They pair one to one by occurrence, which stays the
+ * same from export to export and on every device.
+ */
+function twinPairs(
+  pool: readonly TransferSide[],
+  candidates: ReadonlyMap<string, TransferSide[]>,
+): [TransferSide, TransferSide][] {
+  const groups = new Map<string, TransferSide[]>() // sends by the receives they could take
+  for (const side of pool) {
+    if (side.line.ml!.transfer !== 'send') continue
+    const list = candidates.get(side.ref)!
+    if (list.length < 2) continue
+    const key = list.map((c) => c.ref).join('\n')
+    const group = groups.get(key)
+    if (group) group.push(side)
+    else groups.set(key, [side])
   }
-  return partners
+  const pairs: [TransferSide, TransferSide][] = []
+  for (const sends of groups.values()) {
+    const receives = candidates.get(sends[0]!.ref)!
+    if (sends.length !== receives.length) continue
+    const sendRefs = sends.map((s) => s.ref).sort()
+    const exact = receives.every(
+      (r) => candidates.get(r.ref)!.map((c) => c.ref).join('\n') === sendRefs.join('\n'),
+    )
+    const alike = (list: readonly TransferSide[]) =>
+      list.every((s) => s.outcome === 'unmatched' && twinKey(s) === twinKey(list[0]!))
+    if (!exact || !alike(sends) || !alike(receives)) continue
+    const s = [...sends].sort(byOccurrence)
+    const r = [...receives].sort(byOccurrence)
+    s.forEach((send, i) => pairs.push([send, r[i]!]))
+  }
+  return pairs
+}
+
+/** The candidate a side takes on its own: its only one, else the only one its note names. */
+function choiceOf(side: TransferSide, candidates: readonly TransferSide[]): TransferSide | null {
+  if (candidates.length === 1) return candidates[0]!
+  const named = namedAccount(side.line)
+  if (named === null) return null
+  const picked = candidates.filter((c) => sameAccountName(named, c.line.product))
+  return picked.length === 1 ? picked[0]! : null
+}
+
+interface Partners {
+  partner: Map<string, TransferSide>
+  /** A side left without a partner: the candidates still open to it (none: it has no partner). */
+  left: Map<string, TransferSide[]>
+}
+
+/**
+ * Each transfer row's partner, in this order:
+ * 1. a send and a receive matched to the two legs of one row of the app are each other's, and
+ *    leave every other side's candidates;
+ * 2. twins pair by occurrence (`twinPairs`);
+ * 3. two sides that each take the other (`choiceOf`: the only candidate, else the one the note
+ *    names) pair.
+ * Steps 2 and 3 run again over the sides left until nothing pairs. What is left keeps its
+ * candidates: several, and nothing tells which, it waits (`partner_unclear`); none, it has none.
+ */
+function partnersOf(sides: readonly TransferSide[]): Partners {
+  const transferRows = sides.filter((s) => isTransferRow(s.line) && s.line.date !== null)
+  const partner = new Map<string, TransferSide>()
+  const pairUp = (a: TransferSide, b: TransferSide) => {
+    partner.set(a.ref, b)
+    partner.set(b.ref, a)
+  }
+
+  const onRow = new Map<string, TransferSide[]>()
+  for (const side of transferRows) {
+    if (side.match.kind !== 'match') continue
+    const list = onRow.get(side.match.transaction_id)
+    if (list) list.push(side)
+    else onRow.set(side.match.transaction_id, [side])
+  }
+  for (const list of onRow.values()) {
+    const sends = list.filter((s) => s.line.ml!.transfer === 'send')
+    const receives = list.filter((s) => s.line.ml!.transfer === 'receive')
+    if (sends.length === 1 && receives.length === 1) pairUp(sends[0]!, receives[0]!)
+  }
+
+  let pool = transferRows.filter((s) => !partner.has(s.ref))
+  for (;;) {
+    let candidates = candidatesIn(pool)
+    const twins = twinPairs(pool, candidates)
+    for (const [send, receive] of twins) pairUp(send, receive)
+    if (twins.length > 0) {
+      pool = pool.filter((s) => !partner.has(s.ref))
+      candidates = candidatesIn(pool)
+    }
+    const choice = new Map<string, TransferSide>()
+    for (const side of pool) {
+      const picked = choiceOf(side, candidates.get(side.ref)!)
+      if (picked) choice.set(side.ref, picked)
+    }
+    let paired = twins.length > 0
+    for (const side of pool) {
+      const other = choice.get(side.ref)
+      if (other && !partner.has(side.ref) && choice.get(other.ref) === side) {
+        pairUp(side, other)
+        paired = true
+      }
+    }
+    if (!paired) return { partner, left: candidates }
+    pool = pool.filter((s) => !partner.has(s.ref))
+  }
 }
 
 const legKey = (transaction: string, account: string) => `${transaction}|${account}`
@@ -204,18 +339,23 @@ const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / D
 /**
  * Each MoneyLover line's transfer outcome, by ref; every side gets one (design §7):
  * - a side that is no transfer row, matched, waits on its own, or is ignored or asked: `alone`;
+ * - an unmatched side with several candidate partners and nothing telling which:
+ *   `partner_unclear` (it waits; never added by itself);
  * - an unmatched side whose partner is ignored, or that has none: on Add `lone` (T6), on Augment
  *   `alone` (M15 asks);
+ * - its partner's MoneyLover account answered with the same app account: `same_account`;
  * - its partner's account asked, or its partner waits: `waits_with_partner` (T4);
  * - its partner matched: a one-leg row gives an Add side `other_side` (T5); a transfer whose other
  *   leg is on this side's account, which matching did not give it (held, or its amount out of
  *   reach), gives it `partner_leg` rather than add that money twice (T3); another transfer (a
- *   chain: the bank went through a third account) leaves an Add side `lone`; an Augment side stays
- *   `alone`; a partner matched to a row not in `rows`: `waits_with_partner`;
+ *   chain: the bank went through a third account) gives an Add side `chain_offers` when its
+ *   account holds a free transfer leg from (or to) that third account within 3 days, else `lone`;
+ *   an Augment side stays `alone`; a partner matched to a row not in `rows`: `waits_with_partner`;
  * - both unmatched: on two Add accounts one `new_transfer` (T1, T2); else `route_offers` (T1a).
- * Partners (T1, T2): the send and the receive of the same day on two MoneyLover accounts, of the
- * opposite amount in one currency, or in two currencies with each note naming the other's
- * account. A side with several candidates, or whose candidate has several, has none.
+ * Partners (`partnersOf`): the send and the receive of the same day on two MoneyLover accounts,
+ * of the opposite amount in one currency, or in two currencies with each note naming the other's
+ * account; two sides matched to one row first, then twins by occurrence, then the only candidate
+ * or the one the note names.
  */
 export function transferOutcomes(
   sides: readonly TransferSide[],
@@ -223,7 +363,7 @@ export function transferOutcomes(
   zoneOf: (line: ParsedLine) => string,
   ctx: TransferContext,
 ): Map<string, MlTransfer> {
-  const partners = partnersOf(sides)
+  const { partner: partners, left } = partnersOf(sides)
   const rowById = new Map(rows.map((row) => [row.id, row]))
   const taken = new Set<string>() // legs this review's own matches take
   for (const side of sides) {
@@ -231,16 +371,16 @@ export function transferOutcomes(
   }
   const pairs = new Map<string, NewTransfer>() // by the send's ref
 
-  const lone = (side: TransferSide): MlTransfer => {
+  const loneRow = (side: TransferSide): LoneRow => {
     const answer = ctx.categoryOf(side.line)
     const category = typeof answer === 'string' ? answer : undefined
     return {
-      kind: 'lone',
       id: importTransactionId([{ id: side.id, line_at: mlLineAt(side.line) }]),
       input: addInput(side.line, side.account!, category ?? null, zoneOf(side.line)),
       category,
     }
   }
+  const lone = (side: TransferSide): MlTransfer => ({ kind: 'lone', ...loneRow(side) })
 
   const pairOf = (a: TransferSide, b: TransferSide): NewTransfer => {
     const [send, receive] = a.line.ml!.transfer === 'send' ? [a, b] : [b, a]
@@ -251,16 +391,15 @@ export function transferOutcomes(
     return made
   }
 
-  /** T1a: the bank's transfers from the send's account to the receive's within 3 days whose leg on this side is free. */
-  const routeOffers = (side: TransferSide, partner: TransferSide): UUID[] => {
-    const [send, receive] = side.line.ml!.transfer === 'send' ? [side, partner] : [partner, side]
+  /** The live rows from `from` to `to` within 3 days of the side's day whose leg on its account is free, nearest first. */
+  const legOffers = (side: TransferSide, from: ShortId | null, to: ShortId | null): UUID[] => {
     const day = dayNumber(dayOf(side.line))
     return rows
       .filter(
         (row) =>
           row.deleted_at_utc === null &&
-          row.account_id__from === send.account &&
-          row.account_id__to === receive.account &&
+          row.account_id__from === from &&
+          row.account_id__to === to &&
           !ctx.held.has(legKey(row.id, side.account!)) &&
           !taken.has(legKey(row.id, side.account!)),
       )
@@ -279,6 +418,12 @@ export function transferOutcomes(
       .map(({ row }) => row.id)
   }
 
+  /** T1a: the bank's transfers from the send's account to the receive's. */
+  const routeOffers = (side: TransferSide, partner: TransferSide): UUID[] => {
+    const [send, receive] = side.line.ml!.transfer === 'send' ? [side, partner] : [partner, side]
+    return legOffers(side, send.account, receive.account)
+  }
+
   const partnerMatched = (side: TransferSide, partner: TransferSide): MlTransfer => {
     if (side.mode !== 'add') return ALONE // the bank covers this side's day: it is asked (M15)
     const match = partner.match
@@ -293,7 +438,13 @@ export function transferOutcomes(
       const free = !ctx.held.has(key) && !taken.has(key)
       return { kind: 'partner_leg', transaction_id: row.id, leg: otherLeg, free } // T3
     }
-    return lone(side) // a chain: the partner's row went to a third account
+    // A chain: the partner's row went to a third account, which may have moved the money on.
+    const offers =
+      side.line.ml!.transfer === 'receive'
+        ? legOffers(side, otherLeg, side.account)
+        : legOffers(side, side.account, otherLeg)
+    if (offers.length > 0) return { kind: 'chain_offers', transaction_ids: offers, row: loneRow(side) }
+    return lone(side)
   }
 
   const outcomeOf = (side: TransferSide): MlTransfer => {
@@ -301,9 +452,15 @@ export function transferOutcomes(
     if (side.mode !== 'add' && side.mode !== 'augment') return ALONE
     if (side.account === null || side.outcome !== 'unmatched') return ALONE
     const partner = partners.get(side.ref)
-    if (!partner || partner.mode === 'ignore') {
-      return side.mode === 'add' ? lone(side) : ALONE // T6
+    if (!partner) {
+      const open = left.get(side.ref) ?? []
+      if (open.some((c) => c.mode !== 'ignore')) {
+        return { kind: 'partner_unclear', candidates: open.map((c) => c.ref) }
+      }
+      return side.mode === 'add' ? lone(side) : ALONE // T6: none, or only ignored ones
     }
+    if (partner.mode === 'ignore') return side.mode === 'add' ? lone(side) : ALONE // T6
+    if (partner.account === side.account) return { kind: 'same_account', partner: partner.ref }
     if (partner.mode === null || partner.account === null) return waitsWith(partner) // T4: asked
     if (partner.outcome === 'waits') return waitsWith(partner) // T4
     if (partner.outcome === 'matched') return partnerMatched(side, partner) // T3, T5
