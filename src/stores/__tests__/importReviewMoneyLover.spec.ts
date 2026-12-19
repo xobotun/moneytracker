@@ -325,7 +325,7 @@ describe('Task 19 decision table', () => {
     // One stamp: the bank's line and MoneyLover's two are one Import, the one Undo takes.
     const stamps = (await held.importLines!.ofSource('moneylover-csv'))
       .concat(await held.importLines!.ofSource('revolut-csv'))
-      .map((l) => (l.decision as { records: { at: string }[] }).records.at(-1)!.at)
+      .flatMap((l) => (l.decision as { records: { at: string }[] }).records.map((r) => r.at))
     expect(new Set(stamps)).toEqual(new Set([result.stamp]))
     expect(h.store.undoStamp).toBe(result.stamp)
     expect(h.store.staged).toEqual([])
