@@ -631,7 +631,7 @@ describe('STMT-03.28 STMT-03.29 a savings statement that says not whose it is, a
     expect(identities(hers, savingsCsv()).tied.get(hers.file.id)).toEqual([])
   })
 
-  it('STMT-03.29 is taken for no one when the statements it is tied to differ in whose they are', () => {
+  it('STMT-03.29 is taken for no one when the statements it is tied to differ in whose they are, or one of them does not say', () => {
     const savings = savingsCsv()
     const anna = annaPdf()
     // Bea's statement meets the four moves as well.
@@ -642,5 +642,27 @@ describe('STMT-03.28 STMT-03.29 a savings statement that says not whose it is, a
     const { tied, foldIdentity } = identities(anna, bea, savings)
     expect(tied.get(savings.file.id)).toEqual([anna.file.id, bea.file.id])
     expect(foldIdentity.get(savings.file.id)).toBeNull()
+    // A CSV with no PDF, of other balances, meets the four moves as Anna's PDF does.
+    const alone = file('revolut-csv', {}, [
+      line({ started: `${jan(2)} 12:00:00`, completed: `${jan(2)} 12:00:00`, balance: eur(70000) }),
+      ...[5, 8, 11, 14].map((d) => currentMove(jan(d), 1000 * d, { balance: eur(60000 + d) })),
+      line({ started: `${jan(28)} 12:00:00`, completed: `${jan(28)} 12:00:00`, balance: eur(40000) }),
+    ])
+    const mixed = identities(alone, anna, savings)
+    expect(mixed.tied.get(savings.file.id)).toEqual([alone.file.id, anna.file.id])
+    expect(mixed.foldIdentity.get(savings.file.id)).toBeNull()
+  })
+
+  it('STMT-03.29 a single line in common is too few to tie it to another savings statement, even when it is all of them', () => {
+    // A one-day overlap: of its lines in the common days, one, and that one is the other's.
+    const csvExport = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, [
+      savingsMove(jan(5), 5000),
+      savingsMove(jan(20), 7000),
+    ])
+    const other = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [BEA] }, [
+      savingsMove(jan(1), 1100),
+      savingsMove(jan(5), 5000),
+    ])
+    expect(identities(other, csvExport).tied.get(csvExport.file.id)).toEqual([])
   })
 })

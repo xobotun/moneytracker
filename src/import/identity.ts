@@ -96,7 +96,8 @@ export interface FileIdentities {
   /**
    * Whose statement the account question takes each file for when it folds parts (`foldPartRows`):
    * its identity, or for a savings statement that does not say whose it is (its CSV export) that of
-   * the files it is tied to, when they do not differ (STMT-03.29). Never kept with a rule.
+   * the files it is tied to, when they do not differ and every account statement among them says
+   * whose it is (STMT-03.29); otherwise null. Never kept with a rule.
    */
   foldIdentity: Map<UUID, FileIdentity | null>
 }
@@ -387,7 +388,9 @@ export function fileIdentities(
   const order = new Map(files.map((f, i) => [f.id as string, i]))
   for (const list of tied.values()) list.sort((x, y) => order.get(x)! - order.get(y)!)
   // Whose the account question takes each file for: a savings statement that does not say, that of
-  // the files it is tied to that say, when they do not differ (STMT-03.29).
+  // the files it is tied to that say, when they do not differ and no account statement among them
+  // leaves it unsaid (STMT-03.29); otherwise no one's.
+  const formatOf = new Map(files.map((f) => [f.id as string, f.format]))
   const foldIdentity = new Map<UUID, FileIdentity | null>()
   for (const f of files) {
     const own = whoseOf(f)
@@ -395,11 +398,15 @@ export function fileIdentities(
       foldIdentity.set(f.id, own)
       continue
     }
-    const theirs = (tied.get(f.id) ?? [])
+    const ties = tied.get(f.id) ?? []
+    const unsaid = ties.some(
+      (id) => ACCOUNT_STATEMENT.includes(formatOf.get(id)!) && (identity.get(id) ?? null) === null,
+    )
+    const theirs = ties
       .map((id) => identity.get(id) ?? null)
       .filter((i): i is FileIdentity => i !== null)
     const agree = theirs.every((a, i) => theirs.slice(i + 1).every((b) => !identitiesDiffer(a, b)))
-    foldIdentity.set(f.id, agree ? mergeIdentities(theirs) : null)
+    foldIdentity.set(f.id, agree && !unsaid ? mergeIdentities(theirs) : null)
   }
   return { identity, tied, foldIdentity }
 }

@@ -1333,6 +1333,8 @@ describe('useImportStore', () => {
       // People: paid "To <name>" in the older exports, paying in "Transfer from <name>".
       transfer('To Anna Example', '2026-01-05 09:00:00', '-30.00'),
       transfer('Transfer from Bea Sample', '2026-01-06 09:00:00', '15.00'),
+      // Money going out with "From" names no pocket.
+      transfer('From Car fund', '2026-01-07 09:00:00', '-5.00'),
     )
     expect(file.missing_pockets).toEqual(['Rainy day'])
     expect(store.phase).toBe('review')
@@ -1349,8 +1351,10 @@ describe('useImportStore', () => {
       }),
       transfer('From EUR Holiday', '2026-02-06 09:00:00', '10.00'),
       transfer('From Rainy day', '2026-02-09 09:00:00', '20.00'),
+      // A pocket whose own name starts with a currency code keeps it.
+      transfer('From EUR Reserve', '2026-02-11 09:00:00', '5.00'),
     )
-    expect(both.missing_pockets).toEqual(['Holiday', 'Rainy day'])
+    expect(both.missing_pockets).toEqual(['Holiday', 'Rainy day', 'EUR Reserve'])
     // The savings statement of Rainy day, as its CSV export.
     await store.addFiles([
       fileOf(
@@ -1363,7 +1367,10 @@ describe('useImportStore', () => {
       ),
     ])
     expect(store.files.find((f) => f.name === 'jan.csv')!.missing_pockets).toEqual([])
-    expect(store.files.find((f) => f.name === 'feb.csv')!.missing_pockets).toEqual(['Holiday'])
+    expect(store.files.find((f) => f.name === 'feb.csv')!.missing_pockets).toEqual([
+      'Holiday',
+      'EUR Reserve',
+    ])
   })
 
   it('Discard forgets the review and records nothing', async () => {
