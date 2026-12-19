@@ -30,6 +30,8 @@ import type {
   StagedFile,
   StagedLine,
 } from '../../types'
+import { importLineId, importTransactionId } from '../../keys'
+import { MONEYLOVER_SOURCE } from '../types'
 import { mlLineKey } from '../keys'
 import {
   buildMoneyLoverReview,
@@ -989,5 +991,285 @@ describe('the MoneyLover review, one row of the decision table each', () => {
     // A pick that stands is no refusal.
     const free = review({ lines: [line], rows: [row], choices: { 1: pickOf(row.id) } })
     expect(moneyLoverRowRefusal(refOf(line), free)).toBeNull()
+  })
+
+  describe('the other transfer outcomes (T12\'s contract)', () => {
+    const sendTo = (position: number, product: string, to: string, cents = -5000) =>
+      mlLine({ position, product, amount: eur(cents), text: `Send to ${to}`, ml: { category: 'Money out', transfer: 'send', transfer_category: true } })
+    const receiveFrom = (position: number, product: string, from: string, cents = 5000) =>
+      mlLine({ position, product, amount: eur(cents), text: `Received from ${from}`, ml: { category: 'Money in', transfer: 'receive', transfer_category: true } })
+    const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
+
+    it('MLOVER-07.4 (T4) a side whose partner\'s account is still asked waits with it', () => {
+      const send = sendTo(1, 'Wallet', 'Kids')
+      const receive = receiveFrom(2, 'Kids', 'Wallet')
+      const rules = [
+        ...noCategory,
+        rule('10', { type: 'part', part: PART('Kids') }, { account_id: HOLIDAY, mode: 'add' }),
+        rule('11', { type: 'part', part: PART('Kids') }, { account_id: JOINT, mode: 'add' }),
+      ]
+      const r = review({ lines: [send, receive], answers: { [PART()]: addOn(CASH) }, rules })
+      const l = lineOf(r.lines, send)
+      expect(l.group).toBe('waits')
+      expect(l.ml.outcome).toBeNull()
+      expect(l.why).toContain('Waits with its other side')
+      expect(lineOf(r.lines, receive).ml.fold).toBe('account_asked')
+    })
+
+    it('MLOVER-07.6 (T1a) both sides wait with the route\'s transfers offered; "Add as a new row" on either makes one transfer', () => {
+      const send = sendTo(1, 'Main', 'Wallet')
+      const receive = receiveFrom(2, 'Wallet', 'Main')
+      const route = expense(-4000, '2026-11-11 10:00:00', { account_id__to: CASH, categories: [] })
+      const answers = { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) }
+      const r = review({ lines: [send, receive], rows: [route], answers, rules: noCategory })
+      for (const line of [send, receive]) {
+        const l = lineOf(r.lines, line)
+        expect(l.refs).toEqual([refOf(line)])
+        expect(l.group).toBe('waits')
+        expect(l.preselected).toBeNull()
+        expect(l.choices[0]).toEqual({ kind: 'pick', transaction_id: route.id })
+      }
+      const made = review({ lines: [send, receive], rows: [route], answers, rules: noCategory, choices: { 2: { decision: { kind: 'separate' } } } })
+      const l = lineOf(made.lines, send)
+      expect(lineOf(made.lines, receive)).toBe(l)
+      expect(l.ml.outcome).toMatchObject({ kind: 'create', input: { account_id__from: REVOLUT, account_id__to: CASH } })
+      expect(l.ticked).toBe(true)
+    })
+
+    it('MLOVER-04.3 (T3, leg held) a side whose own leg of its partner\'s transfer another MoneyLover row holds waits', () => {
+      const send = sendTo(1, 'Main', 'Wallet')
+      const receive = receiveFrom(2, 'Wallet', 'Main')
+      const atm = expense(-5000, '2026-11-10 10:00:00', { account_id__to: CASH, categories: [] })
+      const other = recordedOf(mlLine({ position: 9, product: 'Old wallet', text: 'Cash' }), {
+        account: CASH,
+        transaction_id: atm.id,
+        written: { leg: CASH },
+        raw: { ...mlLine({ product: 'Old wallet' }).raw, Account: 'Old wallet' },
+      })
+      const l = lineOf(
+        review({ lines: [send, receive], rows: [atm], recorded: [other], answers: { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) }, rules: noCategory }).lines,
+        receive,
+      )
+      expect(l.group).toBe('waits')
+      expect(l.choices).toEqual([{ kind: 'separate' }, { kind: 'ignore' }])
+      expect(l.ml.outcome).toBeNull()
+    })
+
+    it('MLOVER-07.4 (T6) a side with no partner is an expense on its Add account: ticked when mapped, else it waits', () => {
+      const send = sendTo(1, 'Wallet', 'Old card')
+      const answers = { [PART()]: addOn(CASH) }
+      const mapped = lineOf(review({ lines: [send], answers, rules: [categoryRule('1', 'Money out', FOOD)] }).lines, send)
+      expect(mapped.group).toBe('new')
+      expect(mapped.ticked).toBe(true)
+      expect(mapped.ml.outcome).toMatchObject({ kind: 'create', input: { account_id__from: CASH, account_id__to: null, categories: [{ category_id: FOOD }] } })
+      const unanswered = lineOf(review({ lines: [send], answers }).lines, send)
+      expect(unanswered.group).toBe('waits')
+      expect(unanswered.missing).toEqual(['ml_category'])
+      expect(unanswered.ml.waits_on).toEqual([{ kind: 'ml_category', name: 'Money out' }])
+      // Answered "No category": an expense needs one, so it waits for an edit that gives it one (F27).
+      const none = lineOf(review({ lines: [send], answers, rules: noCategory }).lines, send)
+      expect(none.group).toBe('waits')
+      expect(none.missing).toEqual(['category'])
+      expect(none.ml.waits_on).toEqual([])
+      const edited = lineOf(
+        review({
+          lines: [send],
+          answers,
+          rules: noCategory,
+          choices: {
+            1: {
+              edit: {
+                input: { ...(none.preview as Transaction), categories: [{ category_id: FOOD, amount__from: eur(5000), amount__to: eur(5000) }] },
+                newTags: [],
+              },
+            },
+          },
+        }).lines,
+        send,
+      )
+      expect(edited.group).toBe('new')
+      expect(edited.missing).toEqual([])
+      expect(edited.ml.outcome).toMatchObject({ kind: 'create', input: { categories: [{ category_id: FOOD }] } })
+    })
+
+    it('MLOVER-07.4 a side whose partners are unclear waits, each candidate offered, none chosen', () => {
+      const send = sendTo(1, 'Wallet', 'Box')
+      const kids = receiveFrom(2, 'Kids', 'Wallet')
+      const jar = receiveFrom(3, 'Jar', 'Wallet')
+      const answers = { [PART()]: addOn(CASH), [PART('Kids')]: addOn(HOLIDAY), [PART('Jar')]: addOn(JOINT) }
+      const r = review({ lines: [send, kids, jar], answers, rules: noCategory })
+      const l = lineOf(r.lines, send)
+      expect(l.group).toBe('waits')
+      expect(l.ml.offers.map((o) => o.chosen)).toEqual([false, false])
+      expect(l.ml.offers.map((o) => o.set.partner)).toEqual([lineOf(r.lines, kids).key!.id, lineOf(r.lines, jar).key!.id])
+    })
+
+    it('MLOVER-07.4 two MoneyLover accounts on one account of the app move nothing: skipped by default', () => {
+      const send = sendTo(1, 'Wallet', 'Purse')
+      const receive = receiveFrom(2, 'Purse', 'Wallet')
+      const r = review({ lines: [send, receive], answers: { [PART()]: addOn(CASH), [PART('Purse')]: addOn(CASH) }, rules: noCategory })
+      for (const line of [send, receive]) {
+        const l = lineOf(r.lines, line)
+        expect(l.group).toBe('new')
+        expect(l.ticked).toBe(true)
+        expect(l.ml.outcome).toEqual({ kind: 'skip', ref: refOf(line) })
+      }
+    })
+  })
+
+  describe('what a sync or an older export leaves', () => {
+    it('MLOVER-03.4 offers a row a MoneyLover Add made that no line holds for deletion, unticked', () => {
+      const bus = mlLine({ position: 1, amount: eur(-300), text: 'Bus' })
+      const kept = expense(-1250, '2026-11-10 12:00:00', { account_id__from: CASH })
+      const made = recordedOf(mlLine({ position: 9 }), { account: CASH, state: 'imported', transaction_id: kept.id, written: { leg: CASH } })
+      const stray = expense(-1250, '2026-11-10 12:00:00', {
+        id: importTransactionId([{ id: made.id, line_at: made.line_at_utc }]),
+        account_id__from: CASH,
+      })
+      const r = review({ lines: [bus], rows: [kept, stray], recorded: [made], answers: { [PART()]: addOn(CASH) } })
+      const l = r.lines.find((x) => x.ml.outcome?.kind === 'stray')!
+      expect(l.ref).toBe(`${ML_FILE}:stray-${stray.id}`)
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.proposal).toEqual({ action: 'delete', transaction_id: stray.id })
+      const ticked = buildMoneyLoverReview(
+        world({ lines: [bus], rows: [kept, stray], recorded: [made], answers: { [PART()]: addOn(CASH) }, missingChoices: new Map([[l.ref, { ticked: true }]]) }),
+      ).lines.find((x) => x.ref === l.ref)!
+      expect(ticked.ticked).toBe(true)
+    })
+
+    it('MLOVER-06.4 a row two MoneyLover lines hold is listed as a conflict, and neither writes to it', () => {
+      const line = mlLine({ position: 1, text: 'Lunch with Anna' })
+      const row = expense(-1250, '2026-11-10 13:05:00', { description__user: 'Lunch' })
+      const first = recordedOf(line, { transaction_id: row.id, raw: { ...line.raw, Note: 'Lunch' }, written: { leg: REVOLUT, description__user: 'Lunch' } })
+      const second = recordedOf(mlLine({ position: 9, product: 'Old wallet' }), {
+        state: 'imported',
+        transaction_id: row.id,
+        written: { leg: REVOLUT },
+        raw: { ...line.raw, Account: 'Old wallet', Date: '2026-11-09' },
+        line_key: 'ml|2026-11-09|-12.50|EUR',
+        line_at_utc: new Date('2026-11-09T12:00:00.000Z'),
+      })
+      const r = review({ lines: [line], rows: [row], recorded: [first, second] })
+      const l = lineOf(r.lines, line)
+      expect(l.group).toBe('seen')
+      expect(l.ml.outcome).toBeNull()
+      const twice = r.lines.find((x) => x.ref === `${ML_FILE}:twice-${row.id}`)!
+      expect(twice.group).toBe('seen')
+      expect(twice.ml.outcome).toBeNull()
+      expect(twice.ml.compare[0]!.moneylover).toHaveLength(2)
+    })
+
+    it('MLOVER-03.4 in an older export, a row not seen before waits, its default only preselected', () => {
+      const line = mlLine({ position: 1 })
+      const row = expense(-1250, '2026-11-10 13:05:00')
+      const newer = recordedOf(mlLine({ position: 9, date: '2026-11-20', text: 'Dinner' }), { transaction_id: tid(), written: { leg: REVOLUT } })
+      const l = lineOf(review({ lines: [line], rows: [row], recorded: [newer] }).lines, line)
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.ml.outcome).toBeNull()
+      expect(l.preselected).toEqual({ kind: 'add', transaction_id: row.id, use_bank_amount: false })
+      expect(l.why).toBe(WHY.olderExport)
+    })
+
+    it('MLOVER-03.4 a row deleted by "No longer in MoneyLover" and back in MoneyLover comes in again at its own id', () => {
+      const line = mlLine({ position: 1 })
+      const old = recordedOf(line, {
+        id: importLineId(MONEYLOVER_SOURCE, CASH, mlLineKey(line), 1),
+        account: CASH,
+        state: 'imported',
+        transaction_id: tid(),
+        written: { leg: CASH },
+        decision: {
+          records: [
+            {
+              at: '2026-11-15T10:00:00.000Z',
+              proposed: { outcome: 'wait', reason: 'ml_missing', candidates: [], guesses: [] },
+              chosen: { outcome: 'delete', transaction_id: null, by: 'pavel' },
+            },
+          ],
+        },
+      })
+      const l = lineOf(
+        review({ lines: [line], recorded: [old], answers: { [PART()]: addOn(CASH) }, rules: [categoryRule('1', 'Meals', FOOD)] }).lines,
+        line,
+      )
+      expect(l.group).toBe('new')
+      expect(l.ml.outcome).toMatchObject({ kind: 'create', id: importTransactionId([{ id: old.id, line_at: old.line_at_utc }]) })
+    })
+
+    it('MLOVER-06.3 a covering line updates each covered row that still holds its note, and keeps his on one he edited', () => {
+      const line = mlLine({ position: 1, date: '2026-11-08', amount: eur(-3000), text: 'Taxi home' })
+      const a = expense(-1800, '2026-11-08 08:00:00', { description__user: 'Taxi' })
+      const b = expense(-1200, '2026-11-08 19:00:00', { description__user: 'Taxi to the station' })
+      const [head, other] = a.id < b.id ? [a, b] : [b, a]
+      const rec = recordedOf(line, {
+        transaction_id: head.id,
+        raw: { ...line.raw, Note: 'Taxi' },
+        written: {
+          leg: REVOLUT,
+          description__user: 'Taxi',
+          covers: [{ transaction_id: other.id, leg: REVOLUT, written: { description__user: 'Taxi' } }],
+        },
+      })
+      const l = lineOf(review({ lines: [line], rows: [a, b], recorded: [rec] }).lines, line)
+      expect(l.ml.outcome?.kind).toBe('cover')
+      const rows = (l.ml.outcome as Extract<NonNullable<typeof l.ml.outcome>, { kind: 'cover' }>).rows
+      expect(rows.find((x) => x.transaction_id === a.id)?.patch).toEqual({ description__user: 'Taxi home' })
+      expect(rows.find((x) => x.transaction_id === b.id)?.patch).toEqual({})
+    })
+  })
+
+  describe('proposals beside groups', () => {
+    it('MLOVER-05.1 (I1) a proposal and a group over the same line are both listed, neither preselected', () => {
+      const a = mlLine({ position: 1, date: '2026-11-07', amount: eur(-1800), text: 'Pots' })
+      const p = mlLine({ position: 2, date: '2026-11-06', amount: eur(-1200), text: 'Seeds' })
+      const x = expense(-3000, '2026-11-07 16:00:00')
+      const y = expense(-1200, '2026-11-07 09:00:00')
+      const r = review({ lines: [a, p], rows: [x, y] })
+      const l = lineOf(r.lines, p)
+      expect(l.refs).toEqual([refOf(p)])
+      expect(l.preselected).toBeNull()
+      expect(l.choices).toEqual(
+        expect.arrayContaining([
+          { kind: 'add', transaction_id: x.id, use_bank_amount: false },
+          { kind: 'add', transaction_id: y.id, use_bank_amount: false },
+        ]),
+      )
+      expect(lineOf(r.lines, a).preselected).toBeNull()
+    })
+
+    it('MLOVER-04.2 one row proposed to two lines is preselected for neither', () => {
+      const q1 = mlLine({ position: 1, date: '2026-11-09', amount: eur(-1240) })
+      const q2 = mlLine({ position: 2, date: '2026-11-11', amount: eur(-1240) })
+      const row = expense(-1240, '2026-11-10 10:00:00')
+      const r = review({ lines: [q1, q2], rows: [row] })
+      for (const line of [q1, q2]) {
+        const l = lineOf(r.lines, line)
+        expect(l.group).toBe('waits')
+        expect(l.preselected).toBeNull()
+        expect(l.choices).toContainEqual({ kind: 'add', transaction_id: row.id, use_bank_amount: false })
+      }
+    })
+
+    it('MLOVER-04.7 (M6a) a match whose note names the total of a split it completes waits, the split beside it', () => {
+      const m = mlLine({ position: 1, date: '2026-11-07', amount: eur(-1200), text: 'Seeds 30' })
+      const n = mlLine({ position: 2, date: '2026-11-07', amount: eur(-1800), text: 'Pots' })
+      const z = expense(-1200, '2026-11-07 09:00:00')
+      const x = expense(-3000, '2026-11-07 16:00:00')
+      const r = review({ lines: [m, n], rows: [z, x] })
+      const l = lineOf(r.lines, m)
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.preselected).toBeNull()
+      expect(l.ml.outcome).toBeNull()
+      expect(l.choices).toEqual(
+        expect.arrayContaining([
+          { kind: 'add', transaction_id: z.id, use_bank_amount: false },
+          { kind: 'add', transaction_id: x.id, use_bank_amount: false },
+        ]),
+      )
+      expect(lineOf(r.lines, n).choices).toContainEqual({ kind: 'add', transaction_id: x.id, use_bank_amount: false })
+    })
   })
 })
