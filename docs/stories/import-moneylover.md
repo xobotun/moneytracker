@@ -86,7 +86,7 @@ Where: the Import page, the review (phone and PC)
   Example: Card's −12.40 € on 4 Mar and the one −12.40 € bank row of Revolut EUR that day: the MoneyLover row fills it in. Two −2.50 € rows in MoneyLover and two −2.50 € bank rows that day pair first with first, second with second.
   Source: design M1, M2.
 - **MLOVER-04.2** (data) With no row of the same amount on its date, a row a day away is proposed, then a single row 2 or 3 days away; a row one cent off, or a row on another mapped account, is proposed too; each waits for the user and never goes in by itself, and several candidates wait with none chosen.
-  Example: a −25.00 € dinner typed in MoneyLover on Friday, the bank's −25.00 € row booked on Monday and nothing closer: Monday's row is proposed and the line waits. Two −25.00 € rows within three days: both are listed, none chosen.
+  Example: a −25.00 € dinner typed in MoneyLover on Friday, the bank's −25.00 € row booked on Monday and nothing closer: Monday's row is proposed and the line waits. Two −25.00 € rows 2 or 3 days away: both are listed, none chosen.
   Source: design M3–M6; decisions `ml-date-window-proposal` (Pavel, 2026-12-19, OK: "Yes, the app should propose, but not autoconfirm.").
 - **MLOVER-04.3** (data) Each side of a MoneyLover transfer finds its row on its own account; nothing makes the two sides one transaction.
   Example: MoneyLover has Savings → Joint 100.00 € where the bank went Savings → Current → Joint: the send row fills in the Savings → Current transfer's Savings side, the receive row the Current → Joint transfer's Joint side.
