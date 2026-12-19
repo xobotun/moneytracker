@@ -158,7 +158,7 @@ async function chooseZone(file: StagedFileView, zone: string): Promise<void> {
     <ul
       class="border-gray-200 dark:border-gray-700 divide-gray-200 dark:divide-gray-700 divide-y rounded-xl border px-4"
     >
-      <li v-for="file in files" :key="file.id" class="flex flex-wrap items-center gap-3 py-3">
+      <li v-for="file in files" :key="file.id" class="row-hover flex flex-wrap items-center gap-3 py-3">
         <i class="pi pi-file text-gray-500 dark:text-gray-400 text-xl" aria-hidden="true" />
         <div class="min-w-0 grow">
           <div class="flex flex-wrap items-center gap-2">
