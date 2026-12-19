@@ -72,7 +72,7 @@ import { provideOpenedFields, type DialogFields, type FieldsPosition } from './u
  * holds text not committed or not parsing) and `askDiscard()`, for the page's route guard.
  *
  * A new transaction's switch has a fourth kind, Correction (MTKR-313, ACCT-07.17; `?new=correction`):
- * the body is a balance correction's fields (`CorrectionFields`, the account picked first, as a
+ * the body is a balance correction's fields (`CorrectionFields`, laid out as the other kinds' are, the account picked as a
  * transaction's is pre-filled, or the statement's own, archived too) and Save writes a correction
  * through the corrections store, never a transaction (`useCorrectionEntry`). The transaction
  * draft waits underneath: switching back gives it the account, the moment and the note typed
@@ -1042,7 +1042,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
 
     <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
     <form v-else-if="draft && resolved" novalidate @submit.prevent="submit">
-      <!-- Correction: a balance correction's fields, its account picked first (MTKR-313). -->
+      <!-- Correction: a balance correction's fields, laid out as the other kinds' (MTKR-313, MTKR-336). -->
       <CorrectionFields
         v-if="correcting"
         ref="correctionFields"
@@ -1055,40 +1055,29 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         @change="correction.change"
         @unparsed="correction.onUnparsed"
       >
-        <template #account>
-          <div class="flex flex-col gap-1" data-correction-account>
-            <label
-              :id="`${CORRECTION_IDS.account}-label`"
-              :for="CORRECTION_IDS.account"
-              class="text-sm font-medium"
-              >Account</label
-            >
-            <AccountPicker
-              variant="field"
-              :model-value="correctionAccount.value"
-              :input-id="CORRECTION_IDS.account"
-              :labelledby="`${CORRECTION_IDS.account}-label`"
-              :describedby="
-                correctionSubmitted && correctionAccount.value === null
-                  ? `${CORRECTION_IDS.account}-error`
-                  : undefined
-              "
-              :source="correctionAccount.source"
-              :invalid="correctionSubmitted && correctionAccount.value === null"
-              can-add
-              @add="startAddingAccount('correction')"
-              @update:model-value="correction.pickAccount"
-            />
-            <small
-              v-if="correctionSubmitted && correctionAccount.value === null"
-              :id="`${CORRECTION_IDS.account}-error`"
-              class="text-sm text-red-600 dark:text-red-400"
-              >{{ PICK_ACCOUNT }}</small
-            >
-            <small class="text-sm text-gray-500 dark:text-gray-400"
-              >Type what it holds; the app works out the difference.</small
-            >
-          </div>
+        <template #account="{ variant }">
+          <AccountPicker
+            :variant="variant"
+            :model-value="correctionAccount.value"
+            :input-id="CORRECTION_IDS.account"
+            :labelledby="`${CORRECTION_IDS.account}-label`"
+            :describedby="
+              correctionSubmitted && correctionAccount.value === null
+                ? `${CORRECTION_IDS.account}-error`
+                : undefined
+            "
+            :source="correctionAccount.source"
+            :invalid="correctionSubmitted && correctionAccount.value === null"
+            can-add
+            @add="startAddingAccount('correction')"
+            @update:model-value="correction.pickAccount"
+          />
+          <small
+            v-if="correctionSubmitted && correctionAccount.value === null"
+            :id="`${CORRECTION_IDS.account}-error`"
+            class="text-sm text-red-600 dark:text-red-400"
+            >{{ PICK_ACCOUNT }}</small
+          >
         </template>
       </CorrectionFields>
       <DialogFieldsPhone

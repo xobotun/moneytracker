@@ -3172,7 +3172,7 @@ describe('TransactionDialog on the PC', () => {
       )
     })
 
-    it('ACCT-07.17 a dialog opened on Correction offers no journey until a transaction kind is chosen', async () => {
+    it('ACCT-07.23 a dialog opened on Correction offers no journey until a transaction kind is chosen', async () => {
       await tag('journey', 'Lisbon', { start_date: today })
       target.value = { mode: 'new', kind: 'correction' }
       await vi.waitFor(() => expect(input('correction-amount')).not.toBeNull())
@@ -3185,7 +3185,7 @@ describe('TransactionDialog on the PC', () => {
       expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
     })
 
-    it('ACCT-07.17 a dialog opened on Correction asks for no day rate until a transaction kind is chosen', async () => {
+    it('ACCT-07.23 a dialog opened on Correction asks for no day rate until a transaction kind is chosen', async () => {
       await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
       useLayoutStore().onJourney = true
       rateService.ensure.mockClear()

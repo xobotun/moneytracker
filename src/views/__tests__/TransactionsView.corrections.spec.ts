@@ -479,7 +479,7 @@ describe('TransactionsView: balance corrections', () => {
         )
       )[0]!.n
 
-    it('ACCT-07.17 TXN-03.20 Add offers Correction as the fourth kind; Save writes a correction, never a transaction; an edit offers three kinds', async () => {
+    it('ACCT-07.23 TXN-03.20 Add offers Correction as the fourth kind; Save writes a correction, never a transaction; an edit offers three kinds', async () => {
       await add(yesterday, '09:00', 15000, true)
       await mountView()
       await addNew()
@@ -515,7 +515,84 @@ describe('TransactionsView: balance corrections', () => {
       await vi.waitFor(() => expect(kinds()).toEqual(['Expense', 'Income', 'Transfer']))
     })
 
-    it("ACCT-07.18 the statement's archived account is the correction's, faint; with no account picked, Save is refused", async () => {
+    /** A phone-wide window for the next mount (the dialog reads it as it is set up). */
+    const onPhone = () =>
+      vi.stubGlobal(
+        'matchMedia',
+        (query: string) =>
+          ({
+            matches: query === '(max-width: 767.98px)',
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList,
+      )
+    afterEach(() => stubBrowser())
+    const fieldsRoot = () => document.querySelector<HTMLElement>('[data-correction-fields]')!
+    const labelTexts = () =>
+      [...fieldsRoot().querySelectorAll<HTMLElement>('label, [id$="-label"]')].map((l) =>
+        l.textContent?.trim(),
+      )
+
+    it('ACCT-07.20 on a PC Correction lays out like Expense: the labelled grid, I have first, then Account, Category, When, Note', async () => {
+      await mountView('?new=correction')
+      expect(fieldsRoot().className).toContain('grid-cols-[6rem_minmax(0,1fr)]')
+      expect(labelTexts()).toEqual(['I have', 'Account', 'Category', 'When', 'Note'])
+      expect(fieldsRoot().querySelector('[data-chips]')).toBeNull()
+      // The account's picker is the field variant, beside its label, not above the amount.
+      const order = [
+        'correction-amount',
+        'correction-account',
+        'correction-category',
+        'correction-date',
+        'correction-note',
+      ].map((id) => document.getElementById(id)!)
+      const follows = (a: HTMLElement, b: HTMLElement) =>
+        Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(order.slice(1).map((el, i) => follows(order[i]!, el))).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ])
+    })
+
+    it('ACCT-07.21 on a phone Correction lays out like Expense: the amount, the account and category as lines, When and Note behind chips that open their field', async () => {
+      onPhone()
+      await mountView('?new=correction')
+      const chips = () => [...fieldsRoot().querySelectorAll<HTMLElement>('[data-chips] button')]
+      // No labelled form: no 6rem label column, no date field, the chips ask for them.
+      expect(fieldsRoot().className).not.toContain('6rem')
+      expect(document.getElementById('correction-date')).toBeNull()
+      expect(document.getElementById('correction-note')).toBeNull()
+      expect(chips().map((c) => c.getAttribute('aria-label'))).toEqual([
+        expect.stringMatching(/^When: Now, \d\d:\d\d( [AP]M)?$/),
+        'Add a note',
+      ])
+      expect(document.getElementById('correction-amount')).not.toBeNull()
+      expect(input('correction-amount').getAttribute('aria-label')).toBe('I have')
+      // The account is a line (no field box): its picker is the line variant.
+      expect(
+        fieldsRoot().querySelector('[data-correction-account] .p-select')?.className,
+      ).toContain('border-0!')
+
+      chips()[0]!.click()
+      await settle()
+      expect(document.activeElement?.id).toBe('correction-date')
+      expect(document.getElementById('correction-time')).not.toBeNull()
+      expect(chips().map((c) => c.getAttribute('aria-label'))).toEqual(['Add a note'])
+      chips()[0]!.click()
+      await settle()
+      expect(document.activeElement?.id).toBe('correction-note')
+      expect(chips()).toEqual([])
+      // The amount typed is still saved as a correction.
+      await typeInto('correction-amount', '80')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await settle()
+      expect(document.querySelector('[data-before]')).not.toBeNull()
+    })
+
+    it("ACCT-07.22 the statement's archived account is the correction's, faint; with no account picked, Save is refused", async () => {
       await add(yesterday, '09:00', 15000, true)
       await card()
       await accountsRepo.archive(cash)

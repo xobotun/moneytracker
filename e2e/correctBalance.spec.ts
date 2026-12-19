@@ -1,6 +1,6 @@
 import { addAccount, addIncome, expect, openPage, test } from './helpers'
 
-test('ACCT-07.1 ACCT-07.17 a typed 123.79 € on a wallet holding 150.00 € makes a −26.21 € difference', async ({
+test('ACCT-07.1 ACCT-07.23 a typed 123.79 € on a wallet holding 150.00 € makes a −26.21 € difference', async ({
   page,
 }) => {
   await page.goto('/accounts')

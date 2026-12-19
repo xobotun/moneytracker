@@ -673,7 +673,7 @@ describe('PlaceField in the dialog', () => {
     expect(rows.every((r) => r.location_lat === null && r.location_lon === null)).toBe(true)
   })
 
-  it('ACCT-07.17 a dialog opened on Correction asks for no position until Expense is chosen', async () => {
+  it('ACCT-07.23 a dialog opened on Correction asks for no position until Expense is chosen', async () => {
     stubWidth(true)
     mountDialog()
     target.value = { mode: 'new', kind: 'correction' }

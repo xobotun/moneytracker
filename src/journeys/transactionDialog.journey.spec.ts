@@ -95,7 +95,7 @@ describe('the transaction dialog journeys', { timeout: 20_000 }, () => {
       j.notSee('Discard your changes?')
     })
   })
-  it('TXN-03.21 ACCT-07.17 one Enter in Correction\'s Note confirms the text; the next Enter saves', async () => {
+  it('TXN-03.21 ACCT-07.23 one Enter in Correction\'s Note confirms the text; the next Enter saves', async () => {
     j = await startJourney({ path: '/transactions' })
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     await j.goTo('/accounts')
@@ -137,14 +137,14 @@ describe('the transaction dialog journeys', { timeout: 20_000 }, () => {
       return started
     }
 
-    it('TXN-03.2 ACCT-07.17 a zone picked on the expense is the correction\'s when Correction is chosen', async () => {
+    it('TXN-03.2 ACCT-07.23 a zone picked on the expense is the correction\'s when Correction is chosen', async () => {
       j = await openExpense()
       await pickZone('transaction-date-zone', 'Asia/Tbilisi')
       await j.click('Correction')
       expect(shownZone()).toContain(zoneName('Asia/Tbilisi'))
     })
 
-    it('TXN-03.2 ACCT-07.17 a zone picked on the correction goes back to the expense when it is chosen again', async () => {
+    it('TXN-03.2 ACCT-07.23 a zone picked on the correction goes back to the expense when it is chosen again', async () => {
       j = await openExpense()
       await j.click('Correction')
       await pickZone('correction-zone', 'America/New_York')
@@ -154,7 +154,7 @@ describe('the transaction dialog journeys', { timeout: 20_000 }, () => {
     })
   })
 
-  it('TXN-02.14 ACCT-07.17 an address with ?new=correction opened cold shows the correction with its account and Save writes it', async () => {
+  it('TXN-02.14 ACCT-07.23 an address with ?new=correction opened cold shows the correction with its account and Save writes it', async () => {
     j = await startJourney({ path: '/accounts' })
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     await j.goTo('/accounts') // reads the account seeded after the start
