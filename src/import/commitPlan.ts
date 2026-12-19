@@ -545,6 +545,13 @@ export function planCommit(
     return app.lines.find((a) => a.refs.includes(ref) || a.merged.includes(ref)) ?? l
   }
 
+  /**
+   * The keyed line `ref` of the review line `l` as `l` is recorded: `ReviewLine.key` for its own
+   * ref, which the review moves to the account of a pending row a line naming no pocket completes or
+   * reverts there (MATCH-12.17); `ReviewKeys.keyed` otherwise.
+   */
+  const keyedOf = (l: ReviewLine, ref: string): KeyedLine | undefined =>
+    l.key !== null && l.key.ref === ref ? l.key : keys.keyed.get(ref)
   /** The line `ref` with what the lines shown as it add: its raw fields, the PDF's extras. */
   const parsedOf = (l: ReviewLine, ref: string): ParsedLine => {
     const own = stagedByRef.get(ref)!.line
@@ -595,7 +602,7 @@ export function planCommit(
   const unitRefs = (l: ReviewLine) => [...new Set([...l.refs, ...l.merged])]
 
   function ignoreUnit(l: ReviewLine, by: Chosen['by']): CommitUnit | null {
-    const keyed = l.refs.map((r) => [r, keys.keyed.get(r)] as const)
+    const keyed = l.refs.map((r) => [r, keyedOf(l, r)] as const)
     // A line with no account cannot be recorded: it stays in the review.
     if (keyed.every(([, k]) => k === undefined)) return null
     const records = keyed
@@ -616,7 +623,7 @@ export function planCommit(
   function importUnit(l: ReviewLine, by: Chosen['by']): CommitUnit | null {
     if (!importable(l)) return null
     const p = l.proposal!
-    const keyed = l.refs.map((r) => keys.keyed.get(r))
+    const keyed = l.refs.map((r) => keyedOf(l, r))
     if (keyed.some((k) => k === undefined)) return null
     const members = l.refs.map((r, i) => ({ ref: r, k: keyed[i]!, line: parsedOf(l, r) }))
     const head = members[0]!
@@ -833,7 +840,7 @@ export function planCommit(
       const k = keys.keyed.get(ref)
       if (done === undefined || !l.refs.includes(done) || k === undefined || keys.bridged.has(ref))
         continue
-      const member = u.records.find((r) => r.id === keys.keyed.get(done)?.id)
+      const member = u.records.find((r) => r.id === keyedOf(l, done)?.id)
       if (member === undefined || u.records.some((r) => r.id === k.id)) continue
       const tx = member.transaction_id
       const outcome = member.decision[0]?.chosen.outcome ?? (tx === null ? 'ignore' : 'create')
@@ -870,8 +877,8 @@ export function planCommit(
    */
   const join = (base: Planned, b: Planned, id: UUID): void => {
     const action = base.l.proposal?.action
-    const head = keys.keyed.get(base.l.ref)!
-    const own = keys.keyed.get(b.l.ref)!
+    const head = keyedOf(base.l, base.l.ref)!
+    const own = keyedOf(b.l, b.l.ref)!
     const line = parsedOf(b.l, b.l.ref)
     const pending = base.l.recorded
     const seenRow = b.l.recorded
@@ -918,9 +925,12 @@ export function planCommit(
       if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
   }
 
-  /** The account and side the unit's line writes on its row (`<account>|from`, `<account>|to`). */
+  /**
+   * The account and side the unit's line writes on its row (`<account>|from`, `<account>|to`): a
+   * completion's account is its pending row's (`keyedOf`, MATCH-12.17).
+   */
   const sideKey = (p: Planned): string =>
-    `${keys.keyed.get(p.l.ref)!.account_id}|${sideOf(parsedOf(p.l, p.l.ref))}`
+    `${keyedOf(p.l, p.l.ref)!.account_id}|${sideOf(parsedOf(p.l, p.l.ref))}`
   /** A unit that adds one line to a row of Pavel's as `addPatch` works it out (not a lone leg made a transfer). */
   const plainAdd = (p: Planned): boolean => {
     const pr = p.l.proposal
