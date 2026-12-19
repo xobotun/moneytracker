@@ -11,11 +11,16 @@ import {
   HOUSEHOLD,
   JOINT,
   REVOLUT,
+  CSV_FILE,
+  csv,
   expense,
   rule,
+  snapshot,
+  staged,
   tid,
 } from '@/import/__tests__/reviewFixtures'
 import { otherZone } from '@/test-utils/zones'
+import { buildReview } from '../../review'
 import type { ReviewSnapshot } from '../../reviewSetup'
 import type {
   LineChoice,
@@ -868,5 +873,121 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(answered.ml.outcome).toEqual({ kind: 'missing', line_id: gone.id, delete: true })
       expect(answered.proposal).toEqual({ action: 'delete', transaction_id: row.id })
     })
+  })
+
+  describe('also built here', () => {
+    const food = (position: number, day: string) =>
+      mlLine({ position, date: day, amount: eur(-1000 - position), text: 'Shop', ml: { category: 'Food' } })
+    const rowFor = (line: ParsedLine) =>
+      expense(line.amount.value, `${line.date} 10:00:00`)
+
+    it('MLOVER-09.1 pre-fills "Food" with Groceries when three one-to-one matches agree', () => {
+      const lines = [food(1, '2026-11-03'), food(2, '2026-11-05'), food(3, '2026-11-07')]
+      const r = review({ lines, rows: lines.map(rowFor) })
+      expect(r.suggestions.get('Food')).toBe(GROCERIES)
+    })
+
+    it('MLOVER-09.1 pre-fills nothing when only two agree', () => {
+      const lines = [food(1, '2026-11-03'), food(2, '2026-11-05')]
+      const r = review({ lines, rows: lines.map(rowFor) })
+      expect(r.suggestions.has('Food')).toBe(false)
+    })
+
+    it('MLOVER-09.1 lists the learned transfer categories of the staged lines', () => {
+      const out = mlLine({ position: 1, text: 'Send to Kids', ml: { category: 'Money out', transfer: 'send', transfer_category: true } })
+      const into = mlLine({ position: 2, product: 'Kids', amount: eur(1250), text: 'Received from Wallet', ml: { category: 'Money in', transfer: 'receive', transfer_category: true } })
+      const plain = mlLine({ position: 3 })
+      const r = review({ lines: [out, into, plain], answers: { [PART()]: augmentOn(REVOLUT), [PART('Kids')]: { ignore: true } } })
+      expect([...r.transferCategories].sort()).toEqual(['Money in', 'Money out'])
+    })
+
+    it('MLOVER-02.6 counts the new rows an Add answer creates: three ticked on Wallet', () => {
+      const lines = [food(1, '2026-11-03'), food(2, '2026-11-05'), food(3, '2026-11-07')]
+      const r = review({ lines, answers: { [PART()]: addOn(CASH) }, rules: [categoryRule('1', 'Food', FOOD)] })
+      expect(r.parts.get(ML_FILE)?.find((p) => p.key === PART())?.add_count).toBe(3)
+      // Unticked, a create counts no more.
+      const unticked = review({
+        lines,
+        answers: { [PART()]: addOn(CASH) },
+        rules: [categoryRule('1', 'Food', FOOD)],
+        choices: { 2: { ticked: false } },
+      })
+      expect(unticked.parts.get(ML_FILE)?.find((p) => p.key === PART())?.add_count).toBe(2)
+    })
+
+    it('MLOVER-06.2 no augment names an amount, a time, an account, a merchant, a place, a journey or tags', () => {
+      const line = mlLine({ position: 1 })
+      const household = mlLine({ position: 2, date: '2026-11-07', amount: eur(-1800), text: 'Pots', ml: { category: 'Household' } })
+      const garden = mlLine({ position: 3, date: '2026-11-07', amount: eur(-1200), text: 'Seeds', ml: { category: 'Garden' } })
+      const taxi = mlLine({ position: 4, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
+      const row = expense(-1250, '2026-11-10 13:05:00', { description__user: 'Bread' })
+      const split = expense(-3000, '2026-11-07 16:00:00')
+      const [a, b] = [expense(-1800, '2026-11-08 08:00:00'), expense(-1200, '2026-11-08 19:00:00')]
+      const rules = [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD), categoryRule('3', 'Meals', FOOD)]
+      const patches: object[] = []
+      for (const choice of [{}, { note: 'both' }, { note: 'moneylover' }, { category: true }] as MoneyLoverChoice[]) {
+        const r = review({
+          lines: [line, household, garden, taxi],
+          rows: [row, split, a, b],
+          rules,
+          choices: {
+            1: mlChoice(choice),
+            2: addOf(split.id),
+            3: addOf(split.id),
+            4: mlChoice({ ...choice, covers: [a.id, b.id] }),
+          },
+        })
+        for (const l of r.lines) {
+          const o = l.ml.outcome
+          if (o?.kind === 'augment' || o?.kind === 'update') patches.push(o.patch)
+          if (o?.kind === 'cover') for (const x of o.rows) patches.push(x.patch)
+        }
+      }
+      expect(patches.length).toBeGreaterThanOrEqual(12)
+      for (const patch of patches) {
+        expect(Object.keys(patch).every((k) => PATCH_KEYS.has(k))).toBe(true)
+      }
+      expect(patches.some((p) => 'categories' in p)).toBe(true)
+      expect(patches.some((p) => 'description__user' in p)).toBe(true)
+    })
+  })
+
+  it('MLOVER-06.7 joinReviews keeps every bank line as it was, and counts no folded line', () => {
+    const bankSnapshot = snapshot({
+      lines: [staged(CSV_FILE, csv(1, '2026-11-10 12:00:00', -900, 'Bakery'))],
+    })
+    const bank: Review = buildReview(bankSnapshot)
+    const matched = mlLine({ position: 1 })
+    const quiet = mlLine({ position: 2, date: '2026-11-20', amount: eur(-700), text: 'Late' })
+    const ml = review({
+      lines: [matched, quiet],
+      rows: [expense(-1250, '2026-11-10 13:05:00')],
+      statementDays: new Map([[REVOLUT, '2026-11-15']]),
+    })
+    expect(ml.lines.map((l) => l.ml.fold)).toEqual([null, 'waits_for_statement'])
+    const joined = joinReviews(bank, ml)
+    expect(joined.lines.slice(0, bank.lines.length)).toEqual(bank.lines)
+    joined.lines.slice(0, bank.lines.length).forEach((l, i) => expect(l).toBe(bank.lines[i]))
+    expect(joined.lines.slice(bank.lines.length)).toEqual(ml.lines)
+    expect(joined.counts).toEqual({ ...bank.counts, adds: bank.counts.adds + 1 })
+    expect(joined.before).toBe(bank.before)
+    expect(joined.new_tags).toBe(bank.new_tags)
+  })
+
+  it('MLOVER-04.4 moneyLoverRowRefusal names the line holding a picked leg', () => {
+    const line = mlLine({ position: 1 })
+    const row = expense(-1250, '2026-11-03 09:00:00')
+    const bakery = recordedOf(mlLine({ position: 9, date: '2026-11-03', text: 'Bakery' }), {
+      transaction_id: row.id,
+      written: { leg: REVOLUT },
+    })
+    const r = review({ lines: [line], rows: [row], recorded: [bakery], choices: { 1: pickOf(row.id) } })
+    expect(moneyLoverRowRefusal(refOf(line), r)).toBe(
+      "The row you chose is held by MoneyLover's “Bakery” of 3 Nov.",
+    )
+    expect(lineOf(r.lines, line).ml.outcome).toBeNull()
+    // A pick that stands is no refusal.
+    const free = review({ lines: [line], rows: [row], choices: { 1: pickOf(row.id) } })
+    expect(moneyLoverRowRefusal(refOf(line), free)).toBeNull()
   })
 })
