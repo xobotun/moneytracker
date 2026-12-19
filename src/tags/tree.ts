@@ -18,6 +18,23 @@ export function byName(a: Tag, b: Tag): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1)
 }
 
+/**
+ * Siblings as the user ordered them (`sort_order`, TAGS-16): placed tags by
+ * position, then the tags never placed (a new one, or one moved under another
+ * parent) by name. Equal positions (two devices reordered one level) fall back
+ * to the name, then the id, so every device lists them the same way.
+ */
+export function bySiblingOrder(a: Tag, b: Tag): number {
+  const x = a.sort_order ?? null
+  const y = b.sort_order ?? null
+  if (x !== y) {
+    if (x === null) return 1
+    if (y === null) return -1
+    return x - y
+  }
+  return byName(a, b)
+}
+
 /** The live tags of `kind`, grouped by their live parent of that kind (null: the top level). */
 function liveChildren(tags: readonly Tag[], kind: TagKind) {
   const live = tags.filter((t) => t.kind === kind && t.deleted_at_utc === null)
@@ -31,15 +48,15 @@ function liveChildren(tags: readonly Tag[], kind: TagKind) {
 }
 
 /**
- * The live tags of `kind` as a tree, siblings sorted by name (or by
- * `compare`). A tag whose parent is not a live tag of the kind sits at the
+ * The live tags of `kind` as a tree, siblings in the user's order, never-placed
+ * ones last by name (`bySiblingOrder`; or by `compare`). A tag whose parent is not a live tag of the kind sits at the
  * top level. Tags in a parent loop are reached from nowhere: the first of
  * them by name is lifted to the top level, so each tag shows exactly once.
  */
 export function buildTree(
   tags: readonly Tag[],
   kind: TagKind,
-  compare: (a: Tag, b: Tag) => number = byName,
+  compare: (a: Tag, b: Tag) => number = bySiblingOrder,
 ): TagNode[] {
   const { live, children } = liveChildren(tags, kind)
   const placed = new Set<ShortId>()
@@ -151,8 +168,7 @@ export function placeMatch(
  */
 export function orderByMatch(nodes: readonly TagNode[], rank: (tag: Tag) => number): TagNode[] {
   const ordered = nodes.map((n) => ({ tag: n.tag, children: orderByMatch(n.children, rank) }))
-  const best = (n: TagNode): number =>
-    Math.min(rank(n.tag), ...n.children.map(best))
+  const best = (n: TagNode): number => Math.min(rank(n.tag), ...n.children.map(best))
   return ordered
     .map((n, i) => ({ n, i, r: best(n) }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
@@ -213,7 +229,7 @@ export interface TagOption extends TagLook {
 
 /**
  * The live, active tags of `kind` other than `exclude` for a picker, labelled
- * by their path, sorted by it. Archived tags are not offered; a picker that
+ * by their path, in the order of the Tags page's tree (TAGS-16.3). Archived tags are not offered; a picker that
  * already holds one adds it itself (see `heldOption`).
  */
 export function tagOptions(
@@ -222,6 +238,9 @@ export function tagOptions(
   exclude: ReadonlySet<ShortId> = new Set(),
 ): TagOption[] {
   const byId = new Map(tags.map((t) => [t.id, t]))
+  const place = new Map(
+    flattenTree(buildTree(tags, kind), () => true).map((row, i) => [row.tag.id, i]),
+  )
   return tags
     .filter(
       (t) =>
@@ -230,10 +249,10 @@ export function tagOptions(
         t.archived_at_utc === null &&
         !exclude.has(t.id),
     )
+    .sort((a, b) => place.get(a.id)! - place.get(b.id)!)
     .map((t) => {
       return { id: t.id, label: pathLabel(tagPath(t, byId)), ...effectiveLook(t, byId) }
     })
-    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
 }
 
 /** A tag as a filter lists it within its kind's tree. */
@@ -248,7 +267,7 @@ export interface TagTreeOption extends TagOption {
 
 /**
  * Every live tag of `kind` for a filter, in its tree: depth first, siblings
- * by name. Archived tags are offered too (their history still counts), in
+ * in the user's order (`bySiblingOrder`). Archived tags are offered too (their history still counts), in
  * their place in the tree, their name and path marked "(archived)".
  */
 export function tagTreeOptions(tags: readonly Tag[], kind: TagKind): TagTreeOption[] {
@@ -315,4 +334,25 @@ export function heldOption(id: ShortId | null, byId: ReadonlyMap<ShortId, Tag>):
   const state = tag ? unofferedState(tag) : null
   if (!tag || state === null) return null
   return { id: tag.id, label: `${tag.name} (${state})`, ...effectiveLook(tag, byId) }
+}
+
+/**
+ * The siblings `id` is listed with in `tree` (its whole level, archived ones
+ * included), in order; null for an id not in the tree.
+ */
+export function levelOf(tree: readonly TagNode[], id: ShortId): readonly Tag[] | null {
+  if (tree.some((n) => n.tag.id === id)) return tree.map((n) => n.tag)
+  for (const node of tree) {
+    const found = levelOf(node.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+/** `ids` with `id` taken out and put at `index` of the others (clamped); the same list when it is not there. */
+export function movedTo(ids: readonly ShortId[], id: ShortId, index: number): ShortId[] {
+  if (!ids.includes(id)) return [...ids]
+  const rest = ids.filter((x) => x !== id)
+  rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id)
+  return rest
 }

@@ -7,7 +7,9 @@ import {
   filterTree,
   flattenTree,
   heldOption,
+  levelOf,
   linkFilter,
+  movedTo,
   orderByMatch,
   pathLabel,
   placeMatch,
@@ -76,6 +78,80 @@ describe('buildTree', () => {
   it('shows tags caught in a parent loop once, from the top level', () => {
     const tags = [tag('a', under('b')), tag('b', under('a')), tag('c', under('b'))]
     expect(shape(buildTree(tags, 'category'))).toEqual([{ a: [{ b: ['c'] }] }])
+  })
+})
+
+describe('sibling order', () => {
+  const names = (tags: Tag[], kind: 'category' = 'category') =>
+    flattenTree(buildTree(tags, kind), () => true).map((r) => r.tag.name)
+
+  it('TAGS-16.2 lists placed siblings by position, then the never-placed by name', () => {
+    const tags = [
+      tag('a', { name: 'Apples' }),
+      tag('c', { name: 'Cars', sort_order: 1 }),
+      tag('f', { name: 'Food', sort_order: 0 }),
+      tag('b', { name: 'Bakery' }),
+    ]
+    expect(names(tags)).toEqual(['Food', 'Cars', 'Apples', 'Bakery'])
+  })
+
+  it('TAGS-16.2 orders each level on its own, children under their parent', () => {
+    const tags = [
+      tag('f', { name: 'Food', sort_order: 1 }),
+      tag('s', { name: 'Snacks', sort_order: 1, ...under('f') }),
+      tag('k', { name: 'Bakery', sort_order: 0, ...under('f') }),
+      tag('c', { name: 'Cars', sort_order: 0 }),
+    ]
+    expect(names(tags)).toEqual(['Cars', 'Food', 'Bakery', 'Snacks'])
+  })
+
+  it('TAGS-16.6 settles equal positions by name, then id', () => {
+    const tags = [
+      tag('b', { name: 'Same', sort_order: 0 }),
+      tag('a', { name: 'same', sort_order: 0 }),
+      tag('z', { name: 'Alpha', sort_order: 0 }),
+    ]
+    expect(buildTree(tags, 'category').map((n) => n.tag.id)).toEqual(['z', 'a', 'b'])
+  })
+
+  it('TAGS-16.3 gives the pickers the same order as the page, children after their parent', () => {
+    const tags = [
+      tag('f', { name: 'Food', sort_order: 1 }),
+      tag('k', { name: 'Bakery', ...under('f') }),
+      tag('c', { name: 'Cars', sort_order: 0 }),
+      tag('a', { name: 'Apples' }),
+    ]
+    expect(tagOptions(tags, 'category').map((o) => o.label)).toEqual([
+      'Cars',
+      'Food',
+      'Food › Bakery',
+      'Apples',
+    ])
+    expect(tagTreeOptions(tags, 'category').map((o) => o.label)).toEqual([
+      'Cars',
+      'Food',
+      'Food › Bakery',
+      'Apples',
+    ])
+    expect(tagSuggestions(tags, 'category', 'a', []).map((o) => o.label)).toEqual([
+      'Cars',
+      'Food › Bakery',
+      'Apples',
+    ])
+  })
+
+  it('TAGS-16.1 levelOf finds the whole level of a tag, movedTo puts it at an index', () => {
+    const tags = [
+      tag('f', { name: 'Food' }),
+      tag('k', { name: 'Bakery', ...under('f') }),
+      tag('s', { name: 'Snacks', ...under('f') }),
+    ]
+    const level = levelOf(buildTree(tags, 'category'), asShortId('s'))!
+    expect(level.map((t) => t.name)).toEqual(['Bakery', 'Snacks'])
+    const ids = level.map((t) => t.id)
+    expect(movedTo(ids, asShortId('s'), 0)).toEqual(['s', 'k'].map(asShortId))
+    expect(movedTo(ids, asShortId('k'), 9)).toEqual(['s', 'k'].map(asShortId))
+    expect(movedTo(ids, asShortId('nope'), 0)).toEqual(ids)
   })
 })
 

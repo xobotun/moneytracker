@@ -148,6 +148,34 @@ describe('useTagsStore', () => {
       expect(store.byId.get(food.id)?.synonyms).toEqual(['Lunch'])
     })
 
+    it('TAGS-16.1 reorder moves a tag among its siblings and reads the tags again', async () => {
+      const store = useTagsStore()
+      const food = await store.create({ kind: 'category', name: 'Food' })
+      const cars = await store.create({ kind: 'category', name: 'Cars' })
+      const bakery = await store.create({ kind: 'category', name: 'Bakery', parent_id: food.id })
+      const tea = await store.create({ kind: 'category', name: 'Tea', parent_id: food.id })
+
+      await store.reorder(food.id, 0) // by name Cars came first: Food moves above it
+      expect(store.byId.get(food.id)!.sort_order).toBe(0)
+      expect(store.byId.get(cars.id)!.sort_order).toBe(1)
+
+      await store.reorder(tea.id, 0) // within Food only
+      expect(store.byId.get(tea.id)!.sort_order).toBe(0)
+      expect(store.byId.get(bakery.id)!.sort_order).toBe(1)
+      expect(store.byId.get(cars.id)!.sort_order).toBe(1) // another level: untouched
+    })
+
+    it('TAGS-16.1 a reorder ends the offer to undo a merge', async () => {
+      const store = useTagsStore()
+      const lunch = await store.create({ kind: 'category', name: 'Lunch' })
+      const food = await store.create({ kind: 'category', name: 'Food' })
+      const cars = await store.create({ kind: 'category', name: 'Cars' })
+      await store.merge(lunch.id, food.id)
+      expect(store.mergeUndo).not.toBeNull()
+      await store.reorder(cars.id, 1)
+      expect(store.mergeUndo).toBeNull()
+    })
+
     it('TAGS-15.1 undoMerge brings the source back and reads the tags again', async () => {
       const store = useTagsStore()
       const lunch = await store.create({ kind: 'category', name: 'Lunch' })

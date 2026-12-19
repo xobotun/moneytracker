@@ -5,6 +5,7 @@ import { runMigrations } from '../../migrations'
 import { migration as settingsMigration } from '../../migrations/001_settings'
 import { migration as domainSchemaMigration } from '../../migrations/002_domain_schema'
 import { migration as incomeMigration } from '../../migrations/007_income_categories'
+import { migration as tagOrderMigration } from '../../migrations/014_tag_order'
 import { migration as budgetsMigration } from '../../migrations/008_budgets'
 import { migration as correctionsMigration } from '../../migrations/009_balance_corrections'
 import { migration as refundSwitchMigration } from '../../migrations/012_refund_switch'
@@ -42,6 +43,7 @@ describe('TransactionsRepository', () => {
       settingsMigration,
       domainSchemaMigration,
       incomeMigration,
+      tagOrderMigration,
       budgetsMigration,
       correctionsMigration,
       refundSwitchMigration,

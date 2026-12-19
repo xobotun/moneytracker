@@ -46,6 +46,84 @@ describe('TagsRepository', () => {
     await db.close()
   })
 
+  describe('reorder (TAGS-16)', () => {
+    const orderOf = async (kind: TagKind = 'category') =>
+      (await repo.list(kind))
+        .map((t) => [t.name, t.sort_order] as const)
+        .sort((a, b) => (a[1] ?? 99) - (b[1] ?? 99) || a[0].localeCompare(b[0]))
+
+    it('TAGS-16.1 stores positions and writes only the tags whose position changes', async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const bakery = await repo.create({ kind: 'category', name: 'Bakery' })
+      const cars = await repo.create({ kind: 'category', name: 'Cars' })
+      expect(food.sort_order).toBeNull() // never placed
+
+      await repo.reorder([cars.id, bakery.id, food.id])
+      expect(await orderOf()).toEqual([
+        ['Cars', 0],
+        ['Bakery', 1],
+        ['Food', 2],
+      ])
+
+      // Swapping the first two rewrites only those two.
+      await db.run("UPDATE tags SET updated_at_utc = ? WHERE kind = 'category'", [AT])
+      await repo.reorder([bakery.id, cars.id, food.id])
+      const stamps = Object.fromEntries(
+        (await repo.list('category')).map((t) => [t.name, t.updated_at_utc.toISOString()]),
+      )
+      expect(stamps.Food).toBe(AT)
+      expect(stamps.Cars).not.toBe(AT)
+      expect(stamps.Bakery).not.toBe(AT)
+    })
+
+    it('TAGS-16.1 refuses a deleted tag or two kinds and writes nothing', async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const rewe = await repo.create({ kind: 'merchant', name: 'Rewe' })
+      const gone = await repo.create({ kind: 'category', name: 'Gone' })
+      await repo.softDelete(gone.id)
+      await expect(repo.reorder([food.id, rewe.id])).rejects.toBeInstanceOf(TagKindMismatchError)
+      await expect(repo.reorder([food.id, gone.id])).rejects.toBeInstanceOf(DeletedTagError)
+      expect((await repo.findById(food.id))!.sort_order).toBeNull()
+    })
+
+    it('TAGS-16.4 a moved tag, and the children of a deleted parent, start unplaced', async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const leisure = await repo.create({ kind: 'category', name: 'Leisure' })
+      const a = await repo.create({ kind: 'category', name: 'Cinema', parent_id: leisure.id })
+      const b = await repo.create({ kind: 'category', name: 'Coffee', parent_id: food.id })
+      const c = await repo.create({ kind: 'category', name: 'Tea', parent_id: food.id })
+      await repo.reorder([b.id, c.id])
+      await repo.reorder([a.id])
+      await repo.move(b.id, leisure.id)
+      expect((await repo.findById(b.id))!.sort_order).toBeNull()
+      expect((await repo.findById(a.id))!.sort_order).toBe(0) // the others keep theirs
+
+      await repo.softDelete(food.id) // Tea is lifted to the top level
+      expect((await repo.findById(c.id))!.sort_order).toBeNull()
+      expect((await repo.findById(c.id))!.parent_id).toBeNull()
+    })
+
+    it('TAGS-16.4 merging a tag leaves the other tags in their places', async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const lunch = await repo.create({ kind: 'category', name: 'Lunch' })
+      const cars = await repo.create({ kind: 'category', name: 'Cars' })
+      await repo.reorder([cars.id, lunch.id, food.id])
+      await repo.merge(lunch.id, food.id)
+      expect((await repo.findById(cars.id))!.sort_order).toBe(0)
+      expect((await repo.findById(food.id))!.sort_order).toBe(2)
+    })
+
+    it('TAGS-16.4 an Undo of a merge brings the order back too', async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const lunch = await repo.create({ kind: 'category', name: 'Lunch' })
+      await repo.reorder([lunch.id, food.id])
+      const undo = await repo.merge(lunch.id, food.id)
+      await repo.undoMerge(undo)
+      expect((await repo.findById(lunch.id))!.sort_order).toBe(0)
+      expect((await repo.findById(lunch.id))!.deleted_at_utc).toBeNull()
+    })
+  })
+
   /** Inserts a row the way a sync would: no repository rules. */
   async function insertRaw(row: {
     id: string

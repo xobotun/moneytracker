@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
 import PageTitle from '@/components/PageTitle.vue'
@@ -29,6 +29,7 @@ import UndoToast from '@/components/transactions/UndoToast.vue'
 import { MergeUndoStaleError } from '@/db/errors'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
+import { usePointerDrag } from './usePointerDrag'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { KIND_ICONS, effectiveLook } from '@/tags/look'
@@ -110,6 +111,8 @@ const nouns = computed(() => KIND_PLURALS[kind.value])
 // --- The tree ---
 
 const query = ref('')
+/** Reorder mode (TAGS-16): grips and arrows on every row, archived tags shown, no filter. */
+const reordering = ref(false)
 
 // The dropdown beside the filter on the tabs whose tags link to another one:
 // locations by their merchant, merchants by their default category (or one
@@ -155,6 +158,7 @@ const linkKeeps = computed(() => {
 })
 
 watch(kind, () => {
+  reordering.value = false
   query.value = ''
   linkChoice.value = 'any'
   actionError.value = null
@@ -327,7 +331,9 @@ const matchOf = (t: Tag) =>
     t.kind === 'location' ? (store.detailsById.get(t.id)?.address ?? null) : null,
   )
 const shows = (t: Tag) =>
-  (showArchived.value || t.archived_at_utc === null) && matchOf(t) !== null && linkKeeps.value(t)
+  (showArchived.value || reordering.value || t.archived_at_utc === null) &&
+  matchOf(t) !== null &&
+  linkKeeps.value(t)
 const nothingMatches = computed(() => {
   const chosen = linkChoice.value === 'any' ? null : `the ${linkSpec.value?.noun} chosen`
   if (!typed.value) return `No ${nouns.value} with ${chosen}.`
@@ -346,7 +352,10 @@ const shownTree = computed(() => {
 })
 // While filtering every branch is open, so each match shows.
 const rows = computed(() =>
-  flattenTree(shownTree.value, (id) => filtering.value || !layout.collapsedTagBranches.includes(id)),
+  flattenTree(
+    shownTree.value,
+    (id) => filtering.value || !layout.collapsedTagBranches.includes(id),
+  ),
 )
 
 // The map: every placed location the filter lets through, and a count of the
@@ -354,6 +363,117 @@ const rows = computed(() =>
 const located = computed(() =>
   onMap.value ? mapLocations(store.tags, store.detailsById, shows) : { shown: [], unplaced: 0 },
 )
+
+// --- Reorder (TAGS-16): drag by the grip (a mouse drags the row), or the arrows ---
+
+/** Journeys go by date and a map has no rows: only the other tabs' trees are ordered by hand. */
+const reorderable = computed(
+  () => kind.value !== 'journey' && !onMap.value && !filtering.value && tree.value.length > 0,
+)
+const reorderError = ref<string | null>(null)
+const announcement = ref('')
+const moving = ref(false)
+
+/** Where each tag stands among its siblings: its level (a parent's id, or 'top'), its index there and the level's size. */
+const places = computed(() => {
+  const found = new Map<ShortId, { level: string; index: number; count: number }>()
+  const visit = (nodes: readonly { tag: Tag; children: typeof tree.value }[], level: string) => {
+    nodes.forEach((n, index) => {
+      found.set(n.tag.id, { level, index, count: nodes.length })
+      visit(n.children, n.tag.id)
+    })
+  }
+  visit(tree.value, 'top')
+  return found
+})
+const canStep = (id: ShortId, step: -1 | 1) => {
+  const at = places.value.get(id)
+  return at !== undefined && at.index + step >= 0 && at.index + step < at.count
+}
+
+async function moveTo(tag: Tag, index: number) {
+  if (moving.value) return
+  moving.value = true
+  reorderError.value = null
+  try {
+    await store.reorder(tag.id, index)
+    const at = places.value.get(tag.id)
+    if (at) announcement.value = `${tag.name} moved to position ${at.index + 1} of ${at.count}.`
+  } catch (e) {
+    reorderError.value = `Could not move it. ${(e as Error).message}`
+  } finally {
+    moving.value = false
+  }
+}
+
+async function step(tag: Tag, by: -1 | 1) {
+  const at = places.value.get(tag.id)
+  if (!at) return
+  await moveTo(tag, at.index + by)
+  // The row is re-inserted, which drops keyboard focus: put it back on the same arrow.
+  await nextTick()
+  const dir = by === -1 ? 'up' : 'down'
+  const other = by === -1 ? 'down' : 'up'
+  for (const d of [dir, other]) {
+    const button = document.querySelector<HTMLButtonElement>(`[data-move="${tag.id}:${d}"]`)
+    if (button && !button.disabled) {
+      button.focus()
+      return
+    }
+  }
+}
+
+const dragged = ref<Tag | null>(null)
+const dropKey = ref<string | null>(null)
+// Drop targets are the other rows of the dragged tag's own level: `tag:<id>`.
+function accepts(key: string): boolean {
+  const from = dragged.value && places.value.get(dragged.value.id)
+  const to = places.value.get(key.split(':')[1] as ShortId)
+  return !!from && !!to && from.level === to.level
+}
+function endDrag() {
+  dragged.value = null
+  dropKey.value = null
+}
+async function dropOn(key: string) {
+  const tag = dragged.value
+  endDrag()
+  const to = places.value.get(key.split(':')[1] as ShortId)
+  if (tag && to) await moveTo(tag, to.index)
+}
+const nativeDrag = window.matchMedia?.('(any-pointer: fine)').matches ?? true
+function onDragStart(event: DragEvent, tag: Tag) {
+  dragged.value = tag
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', tag.name) // Firefox starts a drag only with data
+  }
+}
+function onDragOver(event: DragEvent, key: string) {
+  if (!accepts(key)) return
+  event.preventDefault()
+  dropKey.value = key
+}
+function onDrop(event: DragEvent, key: string) {
+  if (!accepts(key)) return
+  event.preventDefault()
+  void dropOn(key)
+}
+const pointerDrag = usePointerDrag({
+  accepts,
+  onOver: (key) => {
+    dropKey.value = key
+  },
+  onEnd: (key) => {
+    if (key) void dropOn(key)
+    else endDrag()
+  },
+})
+// A mouse drags natively; a finger rests on the grip for a moment first.
+function onGripDown(event: PointerEvent, tag: Tag) {
+  const element = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-drag-item]')
+  if (element) pointerDrag.start(event, element, () => (dragged.value = tag))
+}
 
 // A branch's fold is remembered on this device; a failed save puts the old state back (the store reverts).
 const toggle = (id: ShortId) => void layout.toggleTagBranch(id).catch(() => {})
@@ -559,8 +679,25 @@ onBeforeUnmount(() => store.dropMergeUndo())
         <PageTitle>Tags</PageTitle>
         <!-- ml-auto on a wrapper: PrimeVue's Button sets its own margins. With the title in
              the top bar the row has one child, and justify-between would put it on the left. -->
-        <span v-if="tree.length > 0" class="ml-auto">
-          <Button :label="`Add ${noun}`" icon="pi pi-plus" size="small" @click="openAdd(null)" />
+        <span v-if="tree.length > 0" class="ml-auto flex gap-2">
+          <Button
+            v-if="reorderable || reordering"
+            :label="reordering ? 'Done' : 'Reorder'"
+            :icon="reordering ? 'pi pi-check' : 'pi pi-sort-alt'"
+            severity="secondary"
+            outlined
+            size="small"
+            :aria-label="reordering ? 'Done' : `Reorder ${nouns}`"
+            :aria-pressed="reordering"
+            @click="reordering = !reordering"
+          />
+          <Button
+            v-if="!reordering"
+            :label="`Add ${noun}`"
+            icon="pi pi-plus"
+            size="small"
+            @click="openAdd(null)"
+          />
         </span>
       </div>
     </template>
@@ -579,7 +716,7 @@ onBeforeUnmount(() => store.dropMergeUndo())
           </TabList>
 
           <!-- The dropdown takes a line of its own on a narrow screen. -->
-          <div v-if="filterRowShown" class="flex flex-wrap gap-2">
+          <div v-if="filterRowShown && !reordering" class="flex flex-wrap gap-2">
             <IconField class="min-w-0 flex-1">
               <InputIcon class="pi pi-search" />
               <InputText
@@ -708,7 +845,19 @@ onBeforeUnmount(() => store.dropMergeUndo())
           </div>
 
           <template v-else>
-            <label v-if="archivedCount > 0" class="flex items-center gap-2 self-start text-sm">
+            <p v-if="reordering" class="text-sm text-gray-600 dark:text-gray-300">
+              Drag a {{ noun }}, or use its arrows, to move it among the others at its level. The
+              order shows here and in every list of {{ nouns }}, and syncs to your other devices.
+            </p>
+            <Message v-if="reorderError" severity="error" :closable="false">
+              {{ reorderError }}
+            </Message>
+            <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+
+            <label
+              v-if="archivedCount > 0 && !reordering"
+              class="flex items-center gap-2 self-start text-sm"
+            >
               <ToggleSwitch v-model="showArchived" input-id="tags-show-archived" />
               Show archived {{ nouns }} ({{ archivedCount }})
             </label>
@@ -735,7 +884,16 @@ onBeforeUnmount(() => store.dropMergeUndo())
               </p>
             </template>
             <ul v-else-if="rows.length > 0" class="flex flex-col" :aria-label="TAB_LABELS[kind]">
-              <li v-for="row in rows" :key="row.tag.id">
+              <li
+                v-for="row in rows"
+                :key="row.tag.id"
+                :data-drop-key="reordering ? `tag:${row.tag.id}` : undefined"
+                :draggable="reordering && nativeDrag"
+                @dragstart="reordering && onDragStart($event, row.tag)"
+                @dragover="reordering && onDragOver($event, `tag:${row.tag.id}`)"
+                @drop="reordering && onDrop($event, `tag:${row.tag.id}`)"
+                @dragend="endDrag"
+              >
                 <TagTreeRow
                   :row="row"
                   :look="effectiveLook(row.tag, store.byId)"
@@ -745,6 +903,13 @@ onBeforeUnmount(() => store.dropMergeUndo())
                   :detailed="detailed"
                   :duplicate="store.duplicateIds.has(row.tag.id)"
                   :noun="noun"
+                  :reordering="reordering"
+                  :can-up="canStep(row.tag.id, -1)"
+                  :can-down="canStep(row.tag.id, 1)"
+                  :dragging="dragged?.id === row.tag.id"
+                  :drop-target="dropKey === `tag:${row.tag.id}`"
+                  @grip="onGripDown($event, row.tag)"
+                  @step="step(row.tag, $event)"
                   @toggle="toggle(row.tag.id)"
                   @add="openAdd(row.tag.id)"
                   @edit="openEdit(row.tag)"

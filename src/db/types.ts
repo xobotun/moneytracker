@@ -42,6 +42,7 @@ export interface Tag {
   colour: string | null // null = inherited from the parent (see src/tags/look.ts)
   icon: Icon | null // null = inherited from the parent (see src/tags/look.ts)
   is_income: boolean | null // categories only: null = inherited from the parent, top-level null = not income (src/tags/income.ts); other kinds null
+  sort_order?: number | null // (optional only so older test fixtures compile; the repository always sets it) position among its live siblings (same kind and parent), set by reorder() only; null = never placed, after the placed ones, by name (src/tags/tree.ts)
   merged_into_id: ShortId | null // the tag this one was merged into (then also deleted); null = not merged
   archived_at_utc: Date | null // when it was archived: still live (on its transactions, found by name), no longer offered in pickers; null = active
   created_at_utc: Date
