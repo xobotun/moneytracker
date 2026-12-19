@@ -657,6 +657,12 @@ export interface CommitResult {
   /** Of `added`, the rows whose time moved to the bank's (another day or minute; a date-only row given a time). */
   added_time: number
   completed: number
+  /**
+   * Rows of the app a MoneyLover Import deleted: a row Add made that is no longer in MoneyLover
+   * ("Delete the row it made", MLOVER-03.4) and a row Add made that no line holds (a stray row).
+   * Never counted in `completed`, which is the bank's pending rows. Absent: none.
+   */
+  deleted?: number
   ignored: number
   not_again: number
   still_waiting: number

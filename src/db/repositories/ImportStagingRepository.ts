@@ -502,8 +502,13 @@ export class ImportStagingRepository {
   }
 
   /** The files in the review, in the order they were dropped. */
-  async files(): Promise<StagedFile[]> {
-    const rows = await this.db.exec<StagedFileRow>(
+  files(): Promise<StagedFile[]> {
+    return this.filesIn(this.db)
+  }
+
+  /** `files` read in `ex`, a transaction of the staging database (or the database itself). */
+  async filesIn(ex: SqlExecutor): Promise<StagedFile[]> {
+    const rows = await ex.exec<StagedFileRow>(
       `SELECT ${FILE_COLUMNS} FROM import_staged_files f
        WHERE ${IN_REVIEW}
        ORDER BY f.added_at_utc, f.id`,
@@ -512,8 +517,13 @@ export class ImportStagingRepository {
   }
 
   /** The staged lines, by file (in the order dropped), then by place in the file. */
-  async lines(): Promise<StagedLine[]> {
-    const rows = await this.db.exec<StagedLineRow>(
+  lines(): Promise<StagedLine[]> {
+    return this.linesIn(this.db)
+  }
+
+  /** `lines` read in `ex`, a transaction of the staging database (or the database itself). */
+  async linesIn(ex: SqlExecutor): Promise<StagedLine[]> {
+    const rows = await ex.exec<StagedLineRow>(
       `SELECT l.ref, l.file_id, l.line, l.choice FROM import_staged_lines l
        JOIN import_staged_files f ON f.id = l.file_id
        ORDER BY f.added_at_utc, f.id, l.position`,
@@ -706,25 +716,32 @@ export class ImportStagingRepository {
     id: UUID,
     madeWithIt?: (choice: LineChoice | null) => LineChoice | null,
   ): Promise<void> {
-    await this.db.transaction(async (tx) => {
-      if (madeWithIt !== undefined) {
-        // Refs are `<file id>:<position>` (`addFileIn`).
-        const rows = await tx.exec<{ ref: string }>(
-          `SELECT DISTINCT l.ref FROM import_staged_lines l, json_each(l.choice, '$.edit_refs') r
-           WHERE l.file_id <> ? AND substr(r.value, 1, ?) = ?`,
-          [id, id.length + 1, `${id}:`],
-        )
-        await this.updateChoicesIn(
-          tx,
-          rows.map((r) => ({ ref: r.ref, update: madeWithIt })),
-        )
-      }
-      await tx.run('DELETE FROM import_staged_lines WHERE file_id = ?', [id])
-      await forgetKeptWhenEmptyIn(tx)
-      await tx.run('DELETE FROM import_staged_contents WHERE file_id = ?', [id])
-      await tx.run('UPDATE import_staged_files SET linked_to = NULL WHERE linked_to = ?', [id])
-      await tx.run('DELETE FROM import_staged_files WHERE id = ?', [id])
-    })
+    await this.db.transaction((tx) => this.removeFileIn(tx, id, madeWithIt))
+  }
+
+  /** `removeFile` in `tx`, a transaction of the staging database (a newer MoneyLover export's drop). */
+  async removeFileIn(
+    tx: SqlExecutor,
+    id: UUID,
+    madeWithIt?: (choice: LineChoice | null) => LineChoice | null,
+  ): Promise<void> {
+    if (madeWithIt !== undefined) {
+      // Refs are `<file id>:<position>` (`addFileIn`).
+      const rows = await tx.exec<{ ref: string }>(
+        `SELECT DISTINCT l.ref FROM import_staged_lines l, json_each(l.choice, '$.edit_refs') r
+         WHERE l.file_id <> ? AND substr(r.value, 1, ?) = ?`,
+        [id, id.length + 1, `${id}:`],
+      )
+      await this.updateChoicesIn(
+        tx,
+        rows.map((r) => ({ ref: r.ref, update: madeWithIt })),
+      )
+    }
+    await tx.run('DELETE FROM import_staged_lines WHERE file_id = ?', [id])
+    await forgetKeptWhenEmptyIn(tx)
+    await tx.run('DELETE FROM import_staged_contents WHERE file_id = ?', [id])
+    await tx.run('UPDATE import_staged_files SET linked_to = NULL WHERE linked_to = ?', [id])
+    await tx.run('DELETE FROM import_staged_files WHERE id = ?', [id])
   }
 
   /** Writes the lines' choices in one statement; a null choice clears it. A ref given twice keeps its last. */
