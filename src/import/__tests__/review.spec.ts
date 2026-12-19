@@ -4067,7 +4067,7 @@ describe('buildReview: a pick, a combined group and a fee part of the user’s o
     return lineOf(review, head)
   }
 
-  it('MATCH-06.4 MATCH-06.11 a pick of a split row typed at the till’s price, by one line or a combined group, keeps its parts and adds the fee part', () => {
+  it('MATCH-06.4 MATCH-06.13 a pick of a split row typed at the till’s price, by one line or a combined group, keeps its parts and adds the fee part', () => {
     for (const lines of [[shop(0, -4000, 60)], [shop(0, -2000, 30), shop(1, -2000, 30)]]) {
       const l = pickOf(atTill, lines)
       const at = lines.length
@@ -4083,7 +4083,7 @@ describe('buildReview: a pick, a combined group and a fee part of the user’s o
     }
   })
 
-  it('MATCH-06.8 MATCH-06.11 a pick of interest typed at the gross, by one line or a combined group, keeps its parts and adds the tax part', () => {
+  it('MATCH-06.8 MATCH-06.13 a pick of interest typed at the gross, by one line or a combined group, keeps its parts and adds the tax part', () => {
     for (const lines of [
       [interestOf(0, 1200, 300)],
       [interestOf(0, 600, 150), interestOf(1, 600, 150)],

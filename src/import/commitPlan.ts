@@ -10,7 +10,7 @@
 // leg of a pair added to a transfer of Pavel's wrote (`pairOnto`, the same computation as the
 // review's write).
 
-import type { MoneyAmount } from '../db/MoneyAmount'
+import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { CategoryPart, ImportLine, ImportLineState, Transaction } from '../db/types'
@@ -33,6 +33,7 @@ import {
   bridgePatch,
   inTurn,
   isTransfer,
+  lineFeeSlot,
   pairOnto,
   patched,
   sideOf,
@@ -187,6 +188,7 @@ type Chosen = DecisionRecord['chosen']
 type FeePart = NonNullable<WrittenFields['fee_part']>
 
 const sameMoney = (a: MoneyAmount, b: MoneyAmount) => a.currency === b.currency && sameNumber(a, b)
+const negatedMoney = (m: MoneyAmount): MoneyAmount => moneyAmount(-m.value, m.scale, m.currency)
 
 /** A decision of Pavel's on the line, beyond giving it an account: it is his choice then. */
 function decidedByPavel(choice: LineChoice | null): boolean {
@@ -236,8 +238,27 @@ function tagRefs(t: NewTagInput): string[] {
 }
 
 /**
- * The fee part a write put on the line's own side (a part in one of `ids` holding the line's fee),
- * unless the row had it so already: a part Pavel made himself stays his.
+ * Whether a part holds the line's fee as the line's writes shape it: the fee where money leaves
+ * (money going out); minus the tax on the side the money arrives (an interest line's tax withheld);
+ * 0 where the money arrives and the fee paid on the way (any other fee of money in), at the paying
+ * total's rate when that side is in another currency (MATCH-07.12).
+ */
+function holdsFee(c: CategoryPart, line: ParsedLine): boolean {
+  const fee = feeOf(line)
+  if (sideOf(line) === 'from') return sameMoney(c.amount__from, fee)
+  if (lineFeeSlot(line) === 'tax') return sameMoney(c.amount__to, negatedMoney(fee))
+  return (
+    c.amount__to.value === 0 &&
+    (c.amount__from.currency === fee.currency
+      ? sameNumber(c.amount__from, fee)
+      : c.amount__from.value > 0)
+  )
+}
+
+/**
+ * The fee part a write put (a part in one of `ids` holding the line's fee, `holdsFee`), money
+ * going out or coming in (MTKR-325), unless the row had it so already: a part Pavel made himself,
+ * or the other account's line wrote, stays theirs.
  */
 function feePartPut(
   after: readonly CategoryPart[],
@@ -246,11 +267,10 @@ function feePartPut(
   ids: ReadonlySet<string>,
 ): FeePart | undefined {
   const fee = feeOf(line)
-  if (fee.value === 0 || sideOf(line) !== 'from') return undefined
+  if (fee.value === 0) return undefined
   // A part with no category (a transfer's, MTKR-291) is never a fee part.
   const part = after.find(
-    (c): c is FeePart =>
-      c.category_id !== null && ids.has(c.category_id) && sameMoney(c.amount__from, fee),
+    (c): c is FeePart => c.category_id !== null && ids.has(c.category_id) && holdsFee(c, line),
   )
   if (part === undefined) return undefined
   const had = before.find((c) => c.category_id === part.category_id)
@@ -287,7 +307,8 @@ function writtenByInput(
   }
   if (input.merchant_id) w.merchant_id = input.merchant_id
   if (input.description__auto !== undefined) w.description__auto = input.description__auto
-  const fee = feePartPut(input.categories, [], line, feeIds)
+  // A pair's transfer holds only its out leg's fee part (`shapePair`): the in leg wrote none.
+  const fee = ownSide && side === 'to' ? undefined : feePartPut(input.categories, [], line, feeIds)
   if (fee) w.fee_part = fee
   return w
 }
@@ -413,10 +434,15 @@ export function planCommit(
   for (const leg of snapshot.loneLegs) rows.set(leg.transaction.id, leg.transaction)
   for (const [id, t] of snapshot.linked) rows.set(id, t)
 
-  // A fee part is the line's fee in the fee category (MTKR-312, STAGE-08.17), or in the category
-  // a fee part recorded before was written in (`more`).
-  const feeIds = (more: readonly (string | null)[]) =>
-    new Set([answers.fee, ...more].filter((id): id is string => id !== null))
+  // A fee part is the line's fee in the fee category (MTKR-312, STAGE-08.17), an interest line's
+  // tax withheld in the tax category (MTKR-325), or either in the category a fee part recorded
+  // before was written in (`more`).
+  const feeIds = (line: ParsedLine, more: readonly (string | null)[] = []) =>
+    new Set(
+      [lineFeeSlot(line) === 'tax' ? answers.tax : answers.fee, ...more].filter(
+        (id): id is string => id !== null && id !== undefined,
+      ),
+    )
 
   // Tags the units may need made: the review's and the staged ones, and a kept edit's own.
   const tagPool = new Map<string, NewTagInput>()
@@ -612,14 +638,13 @@ export function planCommit(
           )
         )
           throw new Error(`A fee part of ${l.ref} still waits on its question: nothing is written.`)
-        const ids = feeIds([])
         // The legs of a pair are on two accounts; the lines of a combined group, on one.
         const pair = new Set(members.map((m) => m.k.account_id)).size > 1
         const records = members.map((m) =>
           record(l, m.ref, m.k, {
             state: m.line.state === 'pending' ? 'pending' : 'imported',
             transaction_id: p.id,
-            written: json(writtenByInput(p.input, m.line, ids, pair)),
+            written: json(writtenByInput(p.input, m.line, feeIds(m.line), pair)),
             chosen: { outcome: p.action, transaction_id: p.id, by },
           }),
         )
@@ -632,7 +657,6 @@ export function planCommit(
       }
       case 'add': {
         const row = rows.get(p.transaction_id)
-        const ids = feeIds([])
         // The two legs of a pair added to a transfer of Pavel's: each records what it wrote on its
         // own side, worked out as the review worked out the write (`pairOnto`).
         const d = choiceOf(l.ref)?.decision
@@ -666,7 +690,7 @@ export function planCommit(
           const own = legs?.[i]?.patch ?? p.patch
           const before = legs?.[i]?.before ?? row
           const fee = own.categories
-            ? feePartPut(own.categories, before?.categories ?? [], m.line, ids)
+            ? feePartPut(own.categories, before?.categories ?? [], m.line, feeIds(m.line))
             : undefined
           const written = writtenByPatch(own)
           if (fee) written.fee_part = fee
@@ -698,7 +722,7 @@ export function planCommit(
           patch,
           row,
           head.line,
-          feeIds(prior.fee_part ? [resolve(prior.fee_part.category_id)] : []),
+          feeIds(head.line, prior.fee_part ? [resolve(prior.fee_part.category_id)] : []),
           resolve,
         )
         const done = record(l, head.ref, head.k, {
@@ -726,7 +750,7 @@ export function planCommit(
                 p.patch,
                 row,
                 head.line,
-                feeIds(prior.fee_part ? [resolve(prior.fee_part.category_id)] : []),
+                feeIds(head.line, prior.fee_part ? [resolve(prior.fee_part.category_id)] : []),
                 resolve,
               )
         const again = {
@@ -868,7 +892,7 @@ export function planCommit(
     base.unit.writes[at] = { ...write, patch: { ...write.patch, ...patch } }
     const written = writtenByPatch(patch)
     const fee = patch.categories
-      ? feePartPut(patch.categories, before.categories, line, feeIds([]))
+      ? feePartPut(patch.categories, before.categories, line, feeIds(line))
       : undefined
     if (fee) written.fee_part = fee
     base.unit.records.push(
@@ -925,7 +949,7 @@ export function planCommit(
     base.unit.writes[at] = { ...write, patch: joined.patch }
     const written = writtenByPatch(patch)
     const fee = patch.categories
-      ? feePartPut(patch.categories, before.categories, line, feeIds([]))
+      ? feePartPut(patch.categories, before.categories, line, feeIds(line))
       : undefined
     if (fee) written.fee_part = fee
     const [own, ...rest] = o.unit.records
