@@ -22,6 +22,8 @@ function sourceName(line: ParsedLine): string {
       return 'Revolut PDF'
     case 'revolut-savings-pdf':
       return 'Revolut savings statement'
+    case 'moneylover-csv':
+      return 'MoneyLover'
   }
 }
 

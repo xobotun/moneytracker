@@ -185,6 +185,8 @@ export function promptQuestion(prompt: PromptKey): string {
       return 'Which category do fees go to?'
     case 'tax':
       return `Which category does ${INTEREST_FEE} go to?`
+    case 'ml_category':
+      return `Which category is MoneyLover's "${prompt.name}"?`
   }
 }
 

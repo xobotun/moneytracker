@@ -130,3 +130,26 @@ export function tolerancesFor(currencyA: string, currencyB: string): Tolerances 
     score: { ...DEFAULT_TOLERANCES.score, ...override?.score },
   }
 }
+
+/**
+ * The numbers of the MoneyLover import's matching (moneylover design §3, §4), apart from the bank
+ * import's: a MoneyLover line carries a date, not a time, so its windows are in days.
+ */
+export const ML_TOLERANCES = {
+  /** M3a: an exact row 2–3 days away is proposed, never taken (ml-date-window-proposal); also §4's fold window. */
+  proposeDays: 3,
+  /** M5, M8: one minor unit off waits proposed, since an app rounds where another truncates. */
+  minorUnits: 1,
+  /** M5a: a near row is within 5 % of the line… */
+  nearPercent: 5,
+  /** …or 2.00, whichever is more (in the line's currency's units): a small amount's percent is below a coin. */
+  nearMinimum: { value: 200, scale: 2 },
+  /** M16: an Add row with an exact candidate within 3 days is never ticked, so a row of his is not added twice. */
+  addGuardDays: 3,
+  /** M7: up to 5 lines make one charge (a bill split in MoneyLover's own rows). */
+  splitMax: 5,
+  /** M10: one line covers up to 4 rows (a charge Pavel typed in parts). */
+  coverMax: 4,
+  /** §3.4: a category pre-fill needs at least 3 agreeing one-to-one matches, so one odd match is no habit. */
+  suggestAgree: 3,
+} as const

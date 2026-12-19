@@ -266,6 +266,7 @@ const LACKS: Record<Missing, string> = {
   rate: 'the amount that arrived',
   fee_part: 'its fee part shown again',
   fee_fit: 'a fee part that fits its amounts',
+  ml_category: 'the MoneyLover category',
 }
 
 /** "a, b or c". */
@@ -316,6 +317,7 @@ const ANSWERS: Record<PromptKey['kind'], Missing> = {
   cash: 'cash_account',
   fee: 'fee_category',
   tax: 'tax_category',
+  ml_category: 'ml_category',
 }
 
 /** The id of a first-time question's picker above the review (`ImportPrompts`), which a waiting line's "Go to the question" focuses. */
@@ -370,5 +372,7 @@ export function promptWords(p: PromptKey): string {
       return 'Answer the fee question first'
     case 'tax':
       return `Answer the question about ${INTEREST_FEE} first`
+    case 'ml_category':
+      return `Answer which category is MoneyLover's "${p.name}" first`
   }
 }

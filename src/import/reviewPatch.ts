@@ -1139,6 +1139,17 @@ export function created(id: UUID, input: TransactionCreateInput): Transaction {
 
 // ---------- what a recorded line wrote ----------
 
+function isCategoryPart(v: unknown): v is CategoryPart {
+  const p = v as Record<string, unknown> | null
+  return (
+    p !== null &&
+    typeof p === 'object' &&
+    (p.category_id === null || typeof p.category_id === 'string') &&
+    isMoney(p.amount__from) &&
+    isMoney(p.amount__to)
+  )
+}
+
 function isMoney(v: unknown): v is MoneyAmount {
   if (typeof v !== 'object' || v === null) return false
   const m = v as Record<string, unknown>
@@ -1182,6 +1193,27 @@ export function writtenOf(row: ImportLine): WrittenFields {
       amount__from: part.amount__from,
       amount__to: part.amount__to,
     }
+  }
+  if (typeof w.leg === 'string') out.leg = w.leg as ShortId
+  if (typeof w.description__user === 'string') out.description__user = w.description__user
+  if (typeof w.description_kept === 'string') out.description_kept = w.description_kept
+  if (Array.isArray(w.categories) && w.categories.every(isCategoryPart)) {
+    out.categories = w.categories as CategoryPart[]
+  }
+  if (Array.isArray(w.covers)) {
+    const covers = w.covers.flatMap((c: unknown) => {
+      const e = c as Record<string, unknown> | null
+      if (e === null || typeof e !== 'object') return []
+      if (typeof e.transaction_id !== 'string' || typeof e.leg !== 'string') return []
+      return [
+        {
+          transaction_id: e.transaction_id as UUID,
+          leg: e.leg as ShortId,
+          written: writtenOf({ written: e.written } as ImportLine),
+        },
+      ]
+    })
+    if (covers.length > 0) out.covers = covers
   }
   return out
 }

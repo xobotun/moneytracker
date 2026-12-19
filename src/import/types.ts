@@ -7,21 +7,51 @@
 import type { MoneyAmount } from '../db/MoneyAmount'
 import type { UUID } from '../db/uuid'
 import type { ShortId } from '../db/shortId'
-import type { ImportLine, Transaction } from '../db/types'
+import type { LocalMoment } from '../db/LocalMoment'
+import type { CategoryPart, ImportLine, Transaction } from '../db/types'
+import type { MoneyLoverLineView } from './moneylover/types'
 import type {
   NewTagInput,
   TransactionCreateInput,
   TransactionUpdateInput,
 } from '../db/repositories/TransactionsRepository'
 
-export type ImportSource = 'revolut-csv' | 'revolut-pdf' | 'revolut-savings-pdf'
+export type ImportSource = 'revolut-csv' | 'revolut-pdf' | 'revolut-savings-pdf' | 'moneylover-csv'
 export type FileFormat = ImportSource | 'unknown'
-/** The bank-statement sources: one statement family per account (§7). */
+/** The bank-statement sources: one statement family per account (§7). MoneyLover is not one (moneylover design §4). */
 export const STATEMENT_SOURCES: readonly ImportSource[] = [
   'revolut-csv',
   'revolut-pdf',
   'revolut-savings-pdf',
 ]
+/** How a MoneyLover account's rows that match nothing go in (moneylover design §3.1). */
+export type MoneyLoverMode = 'augment' | 'add'
+
+/** What only a MoneyLover row has (moneylover design §2, §4, ruling R-transfer-names). Its event stays in `raw` only (MLOVER-01.4). */
+export interface MoneyLoverExtras {
+  category: string // the Category column as written
+  /**
+   * By the note, trimmed and in any letter case: "Send to …" → `send`, "Received from …" →
+   * `receive`; else, a row in a transfer category its file learned, by its sign (one-sided); else null.
+   */
+  transfer: 'send' | 'receive' | null
+  /** The row's category is one its file learned as a transfer category. */
+  transfer_category: boolean
+  /** The note, trimmed and in any letter case, is "Adjust Balance" (M13). */
+  adjustment: boolean
+}
+
+/** What Pavel chose on a MoneyLover line (moneylover design §3.5); each key is its own choice. */
+export interface MoneyLoverChoice {
+  note?: 'moneylover' | 'both' // W3, R3: absent = his note stays
+  category?: true // W5, R7: "Use MoneyLover's category"
+  split?: 'mine' | 'moneylover' // S5, R6: on the line a group is shown as
+  covers?: UUID[] // M10 confirmed: the rows it covers, the head (smallest id) first
+  missing?: 'delete' | 'keep' // R14, on a missing line's review line
+  update?: true // R8: "Changed in MoneyLover" taken
+  order?: 'take' | 'new' // R12: the survivor takes the earlier line, or is a new row
+}
+
 export type LineKind =
   | 'card_payment'
   | 'card_refund'
@@ -89,6 +119,7 @@ export interface ParsedLine {
   text: string
   pdf: PdfExtras | null
   raw: Record<string, string>
+  ml?: MoneyLoverExtras // absent on every bank line
 }
 
 /** A run of text on a PDF page, as pdf.js places it: what the PDF parsers read (§7.2, §7.3). */
@@ -111,7 +142,10 @@ export interface ParsedFile {
 }
 
 export type PartKey = string // `${source}|${product}|${currency}|${pocket ?? ''}`
-export type PartAnswer = { account_id: ShortId } | { ignore: true } | { line_by_line: true }
+export type PartAnswer =
+  | { account_id: ShortId; mode?: MoneyLoverMode }
+  | { ignore: true }
+  | { line_by_line: true }
 
 /** A file staged for review on this device (`import_staged_files`, §6.3). */
 export interface StagedFile {
@@ -260,6 +294,7 @@ export interface LineChoice {
    * of the line keeps it.
    */
   account_id?: ShortId
+  ml?: MoneyLoverChoice
 }
 
 /** A parsed line staged for review, with the user's choice (`import_staged_lines`, §6.3). */
@@ -280,6 +315,7 @@ export type StagedValueKey =
   | 'failed_import'
   | 'kept_lines'
   | 'undone_rules'
+  | 'ml_missing' // Record<ref, LineChoice>: the choices of the review lines of recorded MoneyLover lines missing from the export, which have no staged line
 export interface StagedAnswers {
   cash: Record<string, ShortId>
   fee: ShortId | null
@@ -322,6 +358,12 @@ export type WaitReason =
   | 'no_rate' // a transfer between currencies with no rate for its day: the far amount is Pavel's to type
   | 'edit_and_row' // Pavel kept an edit of a line that one of his rows is: which one stands is his to say
   | 'pending_completed' // a pending line that one of several completed lines (staged or recorded) may complete: which, Pavel says
+  | 'ml_group' // MoneyLover lines that may be one charge of his (moneylover design §3.2)
+  | 'ml_unmatched' // a MoneyLover line that matches none of his rows
+  | 'ml_his_split' // a MoneyLover line against a split of his
+  | 'ml_update' // a recorded MoneyLover line changed in MoneyLover
+  | 'ml_missing' // a recorded MoneyLover line no longer in the export
+  | 'ml_folded' // a MoneyLover line that waits quietly (account ignored, asked, or waits for the statement)
 export type Missing =
   | 'category' // an expense or an income with a part that has no category; a transfer needs none (MTKR-291)
   | 'fee_category'
@@ -336,6 +378,7 @@ export type Missing =
   // A kept edit with no category whose amounts the plan's fee part does not fit (a price typed in
   // another currency): the line waits until it is opened again and its parts made to add up.
   | 'fee_fit'
+  | 'ml_category' // waits on the MoneyLover category question (MLOVER-09.1)
 
 export type GuessSource =
   | { kind: 'rule'; rule_id: UUID }
@@ -468,6 +511,7 @@ export interface ReviewLine {
   guess: Guess | null
   recorded: ImportLine | null
   transaction_deleted: boolean
+  ml?: MoneyLoverLineView // set on every MoneyLover line
 }
 /**
  * The completed line a `completed_by` choice names (§9.4), as the page words it: staged in this
@@ -492,9 +536,19 @@ export interface PartView {
   pocket: string | null
   lines: number
   answer: PartAnswer | null
+  /** An Add answer: the rows Import creates on it (MLOVER-02.6). */
+  add_count?: number
   // 'kept': the answer kept on the file when an Import took some of its lines (`kept_answers`),
   // given only when the part's own answering gives none
-  answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | 'kept' | null
+  answer_source:
+    | 'asked'
+    | 'recorded'
+    | 'balance'
+    | 'identifier'
+    | 'rule'
+    | 'kept'
+    | 'suggested'
+    | null
   ranked: RankedAccount[]
   /**
    * A part of a CSV alone whose opening balance cannot tell its Current account (it opens at
@@ -530,6 +584,7 @@ export type PromptKey =
   | { kind: 'cash'; currency: string }
   | { kind: 'fee' }
   | { kind: 'tax' }
+  | { kind: 'ml_category'; name: string }
 
 /** A balance compared before or after Import (§11.2). */
 export interface BalanceCheck {
@@ -576,6 +631,12 @@ export interface WrittenFields {
   merchant_id?: ShortId | null
   description__auto?: Record<string, unknown> | null
   fee_part?: { category_id: ShortId; amount__from: MoneyAmount; amount__to: MoneyAmount }
+  // moneylover design §3.5
+  leg?: ShortId // the account of the leg the line holds (§3.3)
+  description__user?: string // the whole note field as written
+  description_kept?: string // Pavel's part kept before MoneyLover's ("Keep both", W3)
+  categories?: CategoryPart[] // the whole parts list as written, when the line wrote parts
+  covers?: { transaction_id: UUID; leg: ShortId; written: WrittenFields }[] // §3.3 option A
 }
 export interface CommitResult {
   stamp: string
@@ -597,4 +658,6 @@ export interface CommitResult {
   not_again: number
   still_waiting: number
   after: BalanceCheck[]
+  /** MLOVER-08.1: the corrections an Import of a MoneyLover file makes (Task 20 fills it). */
+  ml_corrections?: { account_id: ShortId; amount: MoneyAmount; at: LocalMoment }[]
 }

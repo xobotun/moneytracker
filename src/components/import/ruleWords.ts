@@ -79,6 +79,8 @@ export function matchWords(rule: ImportRuleInput, names: RuleNaming): string {
       return 'Fee on interest (tax withheld)'
     case 'card':
       return `Top-ups from card ${p.card}`
+    case 'ml_category':
+      return `MoneyLover category "${p.name}"`
   }
 }
 
@@ -91,6 +93,7 @@ export function outcomeWords(rule: ImportRuleInput, names: RuleNaming): string {
   if (o.merchant_id) parts.push(names.tag(o.merchant_id))
   if (o.category_id) parts.push(names.tag(o.category_id))
   if (o.other_account_id) parts.push(`transfer with ${names.account(o.other_account_id)}`)
+  if (parts.length === 0 && rule.pattern.type === 'ml_category') return 'no category'
   return parts.length > 0 ? parts.join(' · ') : 'nothing set'
 }
 
