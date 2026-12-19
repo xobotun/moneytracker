@@ -5,6 +5,7 @@
 
 import type { MoneyAmount } from '../../db/MoneyAmount'
 import { decimalString, usualDecimals } from '../../format/currency'
+import { unitScale } from './numbers'
 import type { MoneyLoverFold } from './types'
 
 /** The labels of the choices and offers (Global Constraints, "Words"). */
@@ -163,20 +164,29 @@ export const REFUSAL = {
   link: 'The row you chose is no longer one this line can be the other side of.',
 } as const
 
-/** The why of a one-to-one proposal (M3, M3a, M5, M6, M4, M5a). */
+/**
+ * One minor unit of the amounts compared, with its currency: "0.01 EUR", "1 JPY", "0.00000001
+ * BTC" (`unitScale`, numbers.ts: the finest of the currency's decimals and the amounts' own).
+ */
+export function unitWords(currency: string, scales: readonly number[]): string {
+  return `${decimalString(1, unitScale(currency, scales))} ${currency}`
+}
+
+/** The why of a one-to-one proposal (M3, M3a, M5, M6, M4, M5a); `unit` (`unitWords`) for M5. */
 export function proposalWhy(
   kind: 'near_day' | 'days_2_3' | 'minor_unit' | 'other_account' | 'ambiguous' | 'near',
   day: string,
   rowDay: string | null,
   account: string | null,
   count: number,
+  unit = '',
 ): string {
   switch (kind) {
     case 'near_day':
     case 'days_2_3':
       return `Nothing on ${dayWords(day)}; your row of the same amount is on ${dayWords(rowDay!)}.`
     case 'minor_unit':
-      return `Your row of ${dayWords(rowDay!)} is one cent off.`
+      return `Your row of ${dayWords(rowDay!)} is ${unit} off.`
     case 'other_account':
       return `Your row of the same day and amount is on ${account}.`
     case 'ambiguous':

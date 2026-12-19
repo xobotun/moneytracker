@@ -118,6 +118,7 @@ import {
   partnerWords,
   proposalWhy,
   rowWords,
+  unitWords,
   useFieldWords,
 } from './words'
 
@@ -1159,7 +1160,6 @@ class Builder {
       return matched(c.row.id, c.leg)
     }
     if (this.decidedOtherwise(i)) return { ...own, match: { kind: 'none' }, outcome: 'unmatched' }
-    if (i.older) return waits
     if (this.groupsOf.has(i.ref)) return waits
     const m = i.match ?? { kind: 'none' }
     if (m.kind === 'match') return i.m6a !== null ? waits : matched(m.transaction_id, m.leg)
@@ -1470,6 +1470,7 @@ class Builder {
         !this.handled.has(m.ref) &&
         m.seen !== null &&
         m.fold === null &&
+        m.choice?.decision?.kind !== 'ignore' &&
         m.key?.recorded?.transaction_id === row.id &&
         (writtenOf(m.key.recorded).covers ?? []).length === 0,
     )
@@ -1958,12 +1959,25 @@ class Builder {
       )
     }
     const replaces = head.replaces
+    // T5 taken on this row: the line that gives the row its other side goes in with this augment,
+    // one outcome, so the row is written once (one row, one unit) and the link is never lost.
+    const link = this.linkOn(row)
+    let patch = r.patch
+    let written = r.written
+    if (link !== null) {
+      const side = otherSideWrite(patched(row, patch), link.line, link.account!)
+      patch = { ...patch, ...side.patch }
+      written = { ...written, [link.ref]: side.written }
+      compare[0] = this.compareOf(row, leg, [...items, link])
+    }
+    const all = link === null ? items : [...items, link]
+    const allRefs = link === null ? refs : [...refs, link.ref]
     this.add(
       this.base(head, {
-        refs,
-        items,
-        group: 'adds',
-        why: WHY.addsToRow,
+        refs: allRefs,
+        items: all,
+        group: link === null ? 'adds' : 'pair',
+        why: link === null ? WHY.addsToRow : WHY.otherSideTaken,
         offers,
         compare,
         candidates: [this.candidateOf(i, row, [])],
@@ -1972,17 +1986,57 @@ class Builder {
           kind: 'augment',
           transaction_id: row.id,
           leg,
-          refs,
-          patch: r.patch,
-          written: r.written,
+          refs: allRefs,
+          patch,
+          written,
           ...(replaces !== null ? { replaces } : {}),
         },
         proposed: this.appKindOf(i),
-        by: decidedBy,
+        by: link === null ? decidedBy : 'pavel',
         ticks: true,
-        preview: patched(row, r.patch),
+        preview: patched(row, patch),
       }),
     )
+  }
+
+  /** The line of this build that takes "its other side" of `row` (T5, `link_transfer` decided and still standing). */
+  linkOn(row: Transaction): Item | null {
+    if (row.account_id__from !== null && row.account_id__to !== null) return null
+    for (const o of this.items) {
+      if (this.handled.has(o.ref) || o.account === null) continue
+      const d = o.choice?.decision
+      const t = o.transfer
+      if (
+        d?.kind === 'link_transfer' &&
+        d.transaction_id === row.id &&
+        t?.kind === 'other_side' &&
+        t.transaction_id === row.id
+      ) {
+        return o
+      }
+    }
+    return null
+  }
+
+  /** A line of this build that augments `row` one to one (a match or a decision), which a T5 link goes in with. */
+  augmenterOf(row: Transaction): { item: Item; leg: ShortId; by: Shown['by'] } | null {
+    for (const o of this.onRows().get(row.id) ?? []) {
+      if (this.handled.has(o.ref) || o.older || o.fold !== null) continue
+      if (o.claim !== null && (o.claim.kind === 'one' || o.claim.kind === 'forced')) {
+        return { item: o, leg: o.claim.leg, by: o.claim.kind === 'forced' ? 'app' : 'pavel' }
+      }
+      if (
+        o.claim === null &&
+        !this.decidedOtherwise(o) &&
+        o.match?.kind === 'match' &&
+        o.match.transaction_id === row.id &&
+        o.m6a === null &&
+        this.wholeOrNone(o)
+      ) {
+        return { item: o, leg: o.match.leg, by: 'app' }
+      }
+    }
+    return null
   }
 
   /** Whether a matched line is free to join another line's augment (not in a group shown apart). */
@@ -2040,7 +2094,7 @@ class Builder {
               : opts.why,
           missing,
           waits_on,
-          preselected: missing.length > 0 ? null : SEPARATE,
+          preselected: null,
           choices: [SEPARATE, IGNORE],
           preview,
           proposed: opts.proposed,
@@ -2106,7 +2160,7 @@ class Builder {
               label: coversWords(rows.length),
               set: { covers: [...g.transaction_ids] },
               refs: [i.ref],
-              chosen: g.preselected || sameIds(choice.covers, g.transaction_ids),
+              chosen: (g.preselected && !i.older) || sameIds(choice.covers, g.transaction_ids),
             },
           ],
           compare: rows.map((row) => this.compareOf(row, i.account!, [i])),
@@ -2357,10 +2411,18 @@ class Builder {
       return this.add(
         this.base(i, {
           ...base,
-          why: proposalWhy(m.why, i.day, rowDay(row), this.accountName(m.leg), 1),
+          why: proposalWhy(
+            m.why,
+            i.day,
+            rowDay(row),
+            this.accountName(m.leg),
+            1,
+            unitWords(i.line.amount.currency, [i.line.amount.scale, legAmount(row, m.leg).scale]),
+          ),
           candidates: [this.candidateOf(i, row, [])],
           compare: [this.compareOf(row, m.leg, [i])],
-          preselected: contested ? null : ADD(row.id),
+          // An older export preselects nothing (T13 I2 ruling, fix round 1 I3).
+          preselected: contested || i.older ? null : ADD(row.id),
           default_text: null,
           choices: dedupe([ADD(row.id), ...createOffer, ...this.picks(i), IGNORE]),
           waits_on,
@@ -2420,7 +2482,7 @@ class Builder {
         { ref: receive.ref, leg: receive.account! },
       ],
       {
-        ticks: !older,
+        ticks: !older || by === 'pavel',
         by,
         proposed: by === 'app' ? 'create' : 'wait',
         why: older ? WHY.olderExport : WHY.addsAsNew,
@@ -2437,7 +2499,12 @@ class Builder {
       case 'alone':
         return false
       case 'new_transfer':
-        this.pairCreate(t.refs, t.id, t.input, 'app')
+        this.pairCreate(
+          t.refs,
+          t.id,
+          t.input,
+          t.refs.some((r) => this.addsAsNew(partnerOf(r))) ? 'pavel' : 'app',
+        )
         return true
       case 'waits_with_partner': {
         const p = partnerOf(t.partner)
@@ -2474,6 +2541,12 @@ class Builder {
         const d = i.choice?.decision
         const where = otherSideWords(rowDay(row), this.accountName(leg))
         if (d?.kind === 'link_transfer' && d.transaction_id === row.id) {
+          // The partner line that fills in the row in this build takes the link with it (I2).
+          const partner = this.augmenterOf(row)
+          if (partner !== null) {
+            this.augmentLine(partner.item, row, partner.leg, partner.by)
+            if (this.handled.has(i.ref)) return true
+          }
           const w = otherSideWrite(row, i.line, i.account!)
           this.add(
             this.base(i, {
@@ -2501,7 +2574,7 @@ class Builder {
           why: where,
           compare: [this.compareOf(row, leg, [i])],
           candidates: [this.candidateOf(i, row, [])],
-          preselected: link,
+          preselected: i.older ? null : link,
           choices: [link, SEPARATE, IGNORE],
         })
         return true
@@ -2524,7 +2597,7 @@ class Builder {
         // T6: an expense or an income on the Add account; its transfer category answered "No
         // category" waits for an edit that gives it one (F27), unanswered for its question.
         this.createLine([i], t.id, t.input, [{ ref: i.ref, leg: i.account! }], {
-          ticks: !i.older,
+          ticks: !i.older || this.addsAsNew(i),
           by: this.addsAsNew(i) ? 'pavel' : 'app',
           proposed: i.older ? 'wait' : 'create',
           why: i.older ? WHY.olderExport : WHY.addsAsNew,
@@ -2583,7 +2656,7 @@ class Builder {
         }
         // Both MoneyLover accounts are one account of the app: nothing moves, skipped as M13.
         if (i.older) {
-          this.olderLine(i, IGNORE)
+          this.olderLine(i, IGNORE, null, null)
           return true
         }
         this.add(
@@ -2608,11 +2681,16 @@ class Builder {
     if (i.fold === 'account_ignored' || i.fold === 'account_asked') return this.folded(i)
     if (i.fold === 'waits_for_statement') return this.folded(i)
     if (i.earlier !== null) return this.seenNothing(i, WHY.earlierForm, { recorded: i.earlier })
+    const d = i.choice?.decision
+    // Ignore, offered on a seen line and on an R12 line: the line leaves staging, nothing written
+    // (a line recorded already is not recorded again).
+    if ((i.seen !== null || i.uncertain) && d?.kind === 'ignore') {
+      return this.ignoredByYou(i, { proposed: i.seen !== null ? 'seen' : 'wait' })
+    }
     if (i.seen !== null) return this.seenLine(i)
     if (i.uncertain) return this.uncertainLine(i)
     if (i.r8 !== null && i.r8.state === 'skipped') return this.r8bLine(i)
     if (i.r8Update !== null) return this.r8UpdateLine(i)
-    const d = i.choice?.decision
     if (d?.kind === 'ignore') return this.ignoredByYou(i)
     if (i.r8Candidates !== null && !this.decidedOtherwise(i) && i.claim === null)
       return this.severalEditedLine(i)
@@ -2621,7 +2699,7 @@ class Builder {
       switch (c.kind) {
         case 'one':
         case 'forced':
-          if (i.older && c.kind === 'forced') return this.olderLine(i, ADD(c.row.id))
+          if (i.older && c.kind === 'forced') return this.olderLine(i, ADD(c.row.id), c.row, c.leg)
           return this.augmentLine(i, c.row, c.leg, c.kind === 'forced' ? 'app' : 'pavel')
         case 'split': {
           const members = (this.onRows().get(c.row.id) ?? []).filter(
@@ -2643,7 +2721,7 @@ class Builder {
     if (c?.kind === 'partial') return this.contestedLine(i)
     if (i.adjustment) {
       // M13: MoneyLover's balance adjustment is ignored by default, in any mode.
-      if (i.older) return this.olderLine(i, IGNORE)
+      if (i.older) return this.olderLine(i, IGNORE, null, null)
       return this.add(
         this.base(i, {
           group: 'new',
@@ -2666,7 +2744,7 @@ class Builder {
     const m = i.match ?? { kind: 'none' }
     if (m.kind === 'match') {
       const row = this.rows.get(m.transaction_id)!
-      if (i.older) return this.olderLine(i, ADD(row.id))
+      if (i.older) return this.olderLine(i, ADD(row.id), row, m.leg)
       return this.augmentLine(i, row, m.leg, 'app')
     }
     if (m.kind !== 'none') return this.proposalLine(i)
@@ -2693,15 +2771,24 @@ class Builder {
     return this.ownCreate(i, 'app')
   }
 
-  /** A line of an older export that would go in by itself: it waits, its default chosen beside it (R16, T13 I2). */
-  olderLine(i: Item, preselected: Decision): void {
+  /**
+   * A line of an older export that would go in by itself (R16, T13 I2): it waits with nothing
+   * preselected, what it would do offered first; a row it would fill in is shown beside it, both
+   * apps compared (MLOVER-06.7), so Pavel never decides blind.
+   */
+  olderLine(i: Item, offered: Decision, row: Transaction | null, leg: ShortId | null): void {
     this.add(
       this.base(i, {
         group: 'waits',
         reason: 'ml_unmatched',
         why: WHY.olderExport,
-        preselected,
-        choices: dedupe([preselected, SEPARATE, IGNORE]),
+        choices: dedupe([offered, SEPARATE, IGNORE]),
+        ...(row === null || leg === null
+          ? {}
+          : {
+              compare: [this.compareOf(row, leg, [i])],
+              candidates: [this.candidateOf(i, row, [])],
+            }),
         proposed: 'wait',
       }),
     )

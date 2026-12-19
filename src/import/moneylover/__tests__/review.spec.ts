@@ -791,7 +791,28 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       )
       expect(taken.group).toBe('pair')
       expect(taken.ticked).toBe(true)
+      // Its partner fills in the row in this build: one outcome writes both (fix round 1, I2).
       expect(taken.ml.outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: row.id,
+        patch: { account_id__to: CASH },
+        written: { [refOf(into)]: { leg: CASH } },
+      })
+      // Its partner seen before (its line recorded on the row): the other side alone.
+      const seen = recordedOf(out, { transaction_id: row.id, written: { leg: REVOLUT } })
+      const alone = lineOf(
+        review({
+          lines: [out, into],
+          rows: [row],
+          recorded: [seen],
+          answers: { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) },
+          rules: noCategory,
+          choices: { 2: { decision: { kind: 'link_transfer', transaction_id: row.id } } },
+        }).lines,
+        into,
+      )
+      expect(alone.refs).toEqual([refOf(into)])
+      expect(alone.ml.outcome).toMatchObject({
         kind: 'other_side',
         transaction_id: row.id,
         patch: { account_id__to: CASH },
@@ -1486,7 +1507,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(twice.ml.compare[0]!.moneylover).toHaveLength(2)
     })
 
-    it('MLOVER-03.4 in an older export, a row not seen before waits, its default only preselected', () => {
+    it('MLOVER-03.4 MLOVER-06.7 in an older export, a row not seen before waits, nothing preselected, its row compared', () => {
       const line = mlLine({ position: 1 })
       const row = expense(-1250, '2026-11-10 13:05:00')
       const newer = recordedOf(mlLine({ position: 9, date: '2026-11-20', text: 'Dinner' }), {
@@ -1497,8 +1518,17 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(l.group).toBe('waits')
       expect(l.ticked).toBe(false)
       expect(l.ml.outcome).toBeNull()
-      expect(l.preselected).toEqual({ kind: 'add', transaction_id: row.id, use_bank_amount: false })
+      expect(l.preselected).toBeNull()
+      expect(l.choices[0]).toEqual({ kind: 'add', transaction_id: row.id, use_bank_amount: false })
+      expect(l.ml.compare.map((c) => c.transaction_id)).toEqual([row.id])
+      expect(l.candidates.map((c) => c.transaction.id)).toEqual([row.id])
       expect(l.why).toBe(WHY.olderExport)
+      // A row a day away (M3) is not preselected either, and is compared.
+      const dayAway = expense(-1250, '2026-11-11 13:05:00')
+      const m3 = lineOf(review({ lines: [line], rows: [dayAway], recorded: [newer] }).lines, line)
+      expect(m3.group).toBe('waits')
+      expect(m3.preselected).toBeNull()
+      expect(m3.ml.compare.map((c) => c.transaction_id)).toEqual([dayAway.id])
     })
 
     it('MLOVER-03.4 a row deleted by "No longer in MoneyLover" and back in MoneyLover comes in again at its own id', () => {
@@ -2040,5 +2070,203 @@ describe('the MoneyLover review, one row of the decision table each', () => {
     )
     expect(firstMs).toBeLessThan(2000)
     expect(againMs).toBeLessThan(2000)
+  })
+
+  describe('fix round 1', () => {
+    const newer = (account: ShortId) =>
+      recordedOf(mlLine({ position: 99, date: '2026-11-20', text: 'Dinner' }), {
+        account,
+        transaction_id: tid(),
+        written: { leg: account },
+      })
+    const sendTo = (position: number, product: string, to: string) =>
+      mlLine({
+        position,
+        product,
+        amount: eur(-5000),
+        text: `Send to ${to}`,
+        ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
+      })
+    const receiveFrom = (position: number, product: string, from: string) =>
+      mlLine({
+        position,
+        product,
+        amount: eur(5000),
+        text: `Received from ${from}`,
+        ml: extras({ category: 'Money in', transfer: 'receive', transfer_category: true }),
+      })
+    const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
+
+    it("MLOVER-07.4 (T5 taken) the other side goes in with its partner's augment of the row: one outcome, either file order", () => {
+      const atm = expense(-5000, '2026-11-10 11:00:00')
+      for (const [outAt, intoAt] of [
+        [1, 2],
+        [2, 1],
+      ]) {
+        const out = sendTo(outAt!, 'Main', 'Wallet')
+        const into = receiveFrom(intoAt!, 'Wallet', 'Main')
+        const r = review({
+          lines: [out, into],
+          rows: [atm],
+          answers: { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) },
+          rules: noCategory,
+          choices: { [intoAt!]: { decision: { kind: 'link_transfer', transaction_id: atm.id } } },
+        })
+        const l = lineOf(r.lines, into)
+        expect(lineOf(r.lines, out), `${outAt}`).toBe(l)
+        expect(l.group).toBe('pair')
+        expect(l.ticked).toBe(true)
+        expect(l.ml.outcome).toMatchObject({
+          kind: 'augment',
+          transaction_id: atm.id,
+          leg: REVOLUT,
+          patch: { account_id__to: CASH, amount__to: eur(5000) },
+          written: { [refOf(into)]: { leg: CASH } },
+        })
+        expect(Object.keys((l.ml.outcome as { written: object }).written).sort()).toEqual(
+          [refOf(out), refOf(into)].sort(),
+        )
+        // One outcome writes the row, and no line offers it a second time.
+        const onRow = r.lines.filter((x) => {
+          const o = x.ml.outcome
+          return o !== null && 'transaction_id' in o && o.transaction_id === atm.id
+        })
+        expect(onRow).toEqual([l])
+        expect(r.lines.some((x) => x.ml.outcome?.kind === 'create')).toBe(false)
+        expect(moneyLoverRowRefusal(refOf(into), r)).toBeNull()
+      }
+    })
+
+    it('MLOVER-03.4 in an older export, only "Add as a new row" of Pavel\'s goes in: a T1 pair and a T6 side', () => {
+      const send = sendTo(1, 'Wallet', 'Kids')
+      const receive = receiveFrom(2, 'Kids', 'Wallet')
+      const lone = mlLine({
+        ...sendTo(3, 'Wallet', 'Old card'),
+        date: '2026-11-12',
+        raw: undefined,
+      })
+      const answers = { [PART()]: addOn(CASH), [PART('Kids')]: addOn(HOLIDAY) }
+      const rules = [categoryRule('1', 'Money out', FOOD), categoryRule('2', 'Money in', null)]
+      const w: World = { lines: [send, receive, lone], answers, rules, recorded: [newer(CASH)] }
+      const waiting = review(w)
+      for (const line of [send, lone]) {
+        const l = lineOf(waiting.lines, line)
+        expect(l.group).toBe('waits')
+        expect(l.ticked).toBe(false)
+        expect(l.preselected).toBeNull()
+        expect(l.ml.outcome).toBeNull()
+      }
+      const chosen = review({
+        ...w,
+        choices: { 1: { decision: { kind: 'separate' } }, 3: { decision: { kind: 'separate' } } },
+      })
+      const pair = lineOf(chosen.lines, send)
+      expect(pair.refs.sort()).toEqual([refOf(send), refOf(receive)].sort())
+      expect(pair.ticked).toBe(true)
+      expect(pair.ml.outcome).toMatchObject({
+        kind: 'create',
+        input: { account_id__from: CASH, account_id__to: HOLIDAY },
+      })
+      const side = lineOf(chosen.lines, lone)
+      expect(side.ticked).toBe(true)
+      expect(side.ml.outcome).toMatchObject({
+        kind: 'create',
+        input: { account_id__from: CASH, account_id__to: null },
+      })
+    })
+
+    it('MLOVER-03.4 in an older export, a new row of an Add account waits unticked, nothing preselected', () => {
+      const line = mlLine({ position: 1 })
+      const l = lineOf(
+        review({
+          lines: [line],
+          answers: { [PART()]: addOn(CASH) },
+          rules: [categoryRule('1', 'Meals', FOOD)],
+          recorded: [newer(CASH)],
+        }).lines,
+        line,
+      )
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.proposal).toBeNull()
+      expect(l.ml.outcome).toBeNull()
+      expect(l.preselected).toBeNull()
+      expect(l.why).toBe(WHY.olderExport)
+      expect(l.choices).toContainEqual({ kind: 'separate' })
+    })
+
+    it('MLOVER-03.2 MLOVER-06.3 an offered Ignore works on an R12 line and on a seen line that waits', () => {
+      const line = mlLine({ position: 1, text: 'Green tea' })
+      const a = expense(-1250, '2026-11-10 09:00:00')
+      const b = expense(-1250, '2026-11-10 16:00:00')
+      const coffee = recordedOf(line, {
+        transaction_id: a.id,
+        raw: { ...line.raw, Note: 'Coffee' },
+        occurrence: 1,
+        written: { leg: REVOLUT },
+      })
+      const tea = recordedOf(line, {
+        transaction_id: b.id,
+        raw: { ...line.raw, Note: 'Tea' },
+        occurrence: 2,
+        written: { leg: REVOLUT },
+      })
+      const r12 = lineOf(
+        review({ lines: [line], rows: [a, b], recorded: [coffee, tea] }).lines,
+        line,
+      )
+      expect(r12.choices).toContainEqual({ kind: 'ignore' })
+      const ignored = lineOf(
+        review({
+          lines: [line],
+          rows: [a, b],
+          recorded: [coffee, tea],
+          choices: { 1: { decision: { kind: 'ignore' } } },
+        }).lines,
+        line,
+      )
+      expect(ignored.group).toBe('seen')
+      expect(ignored.ticked).toBe(true)
+      expect(ignored.ml.outcome).toEqual({ kind: 'skip', ref: refOf(line) })
+      expect(ignored.ml.by).toBe('pavel')
+      // R6: a seen line waiting on parts he edited.
+      const groceries = mlLine({ position: 1, ml: extras({ category: 'Groceries' }) })
+      const split = expense(-1250, '2026-11-10 13:05:00', {
+        categories: [
+          { category_id: FOOD, amount__from: eur(1000), amount__to: eur(1000) },
+          { category_id: HOUSEHOLD, amount__from: eur(250), amount__to: eur(250) },
+        ],
+      })
+      const rec = recordedOf(groceries, {
+        transaction_id: split.id,
+        raw: { ...groceries.raw, Category: 'Meals' },
+        written: {
+          leg: REVOLUT,
+          categories: [{ category_id: FOOD, amount__from: eur(1250), amount__to: eur(1250) }],
+        },
+      })
+      const w: World = {
+        lines: [groceries],
+        rows: [split],
+        recorded: [rec],
+        rules: [categoryRule('1', 'Groceries', GROCERIES)],
+      }
+      expect(lineOf(review(w).lines, groceries).choices).toContainEqual({ kind: 'ignore' })
+      const r6 = lineOf(
+        review({ ...w, choices: { 1: { decision: { kind: 'ignore' } } } }).lines,
+        groceries,
+      )
+      expect(r6.group).toBe('seen')
+      expect(r6.ml.outcome).toEqual({ kind: 'skip', ref: refOf(groceries) })
+      expect(r6.ml.proposed).toBe('seen')
+    })
+
+    it("MLOVER-04.2 (M5) names one minor unit of the line's currency", () => {
+      const line = mlLine({ position: 1 })
+      const row = expense(-1251, '2026-11-10 09:00:00')
+      expect(lineOf(review({ lines: [line], rows: [row] }).lines, line).why).toBe(
+        'Your row of 10 Nov is 0.01 EUR off.',
+      )
+    })
   })
 })

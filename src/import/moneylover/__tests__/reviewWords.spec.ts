@@ -9,7 +9,9 @@ import {
   changedWords,
   coversWords,
   dayWords,
+  proposalWhy,
   rowWords,
+  unitWords,
 } from '../words'
 
 // The words the MoneyLover review shows (build plan, Global Constraints, "Words"). Made-up values.
@@ -93,5 +95,16 @@ describe('the MoneyLover review words', () => {
     for (const words of shown) {
       expect(words).not.toMatch(/\b(joined|skipped|augment)\b/)
     }
+  })
+
+  it('MLOVER-04.2 names one minor unit of the currency, not a cent', () => {
+    expect(unitWords('EUR', [2])).toBe('0.01 EUR')
+    expect(unitWords('EUR', [1, 2])).toBe('0.01 EUR')
+    expect(unitWords('JPY', [0])).toBe('1 JPY')
+    expect(unitWords('KWD', [3])).toBe('0.001 KWD')
+    expect(unitWords('BTC', [2])).toBe('0.00000001 BTC')
+    expect(
+      proposalWhy('minor_unit', '2026-11-10', '2026-11-11', null, 1, unitWords('JPY', [0])),
+    ).toBe('Your row of 11 Nov is 1 JPY off.')
   })
 })
