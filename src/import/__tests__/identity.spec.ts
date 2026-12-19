@@ -559,6 +559,38 @@ describe('STMT-03.28 STMT-03.29 a savings statement that says not whose it is, a
     expect(foldIdentity.get(savings.file.id)).toEqual(identity.get(anna.file.id))
   })
 
+  it("STMT-03.28 of statements that qualify, one that does not say whose it is and one that does are never both tied by a lesser count", () => {
+    const savings = savingsCsv()
+    const csvEdges = [
+      line({ started: `${jan(2)} 12:00:00`, completed: `${jan(2)} 12:00:00` }),
+      line({ started: `${jan(28)} 12:00:00`, completed: `${jan(28)} 12:00:00` }),
+    ]
+    // Anna's CSV with no PDF meets the four moves; Bea's PDF two of them (half). Their balances
+    // differ, so the CSV is not Bea's statement in another format.
+    const annaAlone = file('revolut-csv', {}, [
+      ...csvEdges.map((l) => ({ ...l, balance: eur(70000) })),
+      ...[5, 8, 11, 14].map((d) => currentMove(jan(d), 1000 * d, { balance: eur(60000 + d) })),
+    ])
+    const bea = file('revolut-pdf', { iban: IBAN_B, holders: [BEA] }, [
+      ...pdfEdges,
+      pdfMove(jan(5), 5000),
+      pdfMove(jan(8), 8000),
+    ])
+    const one = identities(annaAlone, bea, savings)
+    expect(one.tied.get(savings.file.id)).toEqual([annaAlone.file.id])
+    expect(one.foldIdentity.get(savings.file.id)).toBeNull()
+    // Anna's PDF meets the four; a CSV with no PDF of another account meets two.
+    const otherAlone = file('revolut-csv', {}, [
+      ...csvEdges.map((l) => ({ ...l, balance: eur(12300) })),
+      currentMove(jan(5), 5000, { balance: eur(7000) }),
+      currentMove(jan(8), 8000, { balance: eur(4000) }),
+    ])
+    const anna = annaPdf()
+    const two = identities(otherAlone, anna, savings)
+    expect(two.tied.get(savings.file.id)).toEqual([anna.file.id])
+    expect(two.foldIdentity.get(savings.file.id)).toEqual(two.identity.get(anna.file.id))
+  })
+
   it('STMT-03.28 a CSV alone still never ties to a savings statement that names its holder', () => {
     const csv = file('revolut-csv', {}, [
       line({ started: `${jan(2)} 12:00:00`, completed: `${jan(2)} 12:00:00` }),

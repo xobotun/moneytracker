@@ -287,22 +287,29 @@ export function fileIdentities(
     tied.get(b.id)!.push(a.id)
   }
   /**
-   * Ties `file` to those of `qualified` sharing the most lines with it, and to those whose identity
-   * does not differ from one of theirs (two months of one account): never to another holder's that
+   * Ties `file` to those of `qualified` sharing the most lines with it, and to those that `alike`
+   * takes for one of theirs' account (two months of one account): never to another holder's that
    * only shares fewer.
    */
   const tieMost = (
     file: IdentityFile,
     qualified: readonly { other: IdentityFile; count: number }[],
     whose: (f: IdentityFile) => FileIdentity | null,
+    alike: (best: FileIdentity | null, theirs: FileIdentity | null) => boolean,
   ) => {
     const most = Math.max(0, ...qualified.map((m) => m.count))
     const best = qualified.filter((m) => m.count === most).map((m) => whose(m.other))
     for (const { other, count } of qualified) {
       const theirs = whose(other)
-      if (count === most || best.some((b) => !identitiesDiffer(b, theirs))) tie(file, other)
+      if (count === most || best.some((b) => alike(b, theirs))) tie(file, other)
     }
   }
+  /**
+   * One account's for a savings statement's ties: both say whose they are and agree, or neither
+   * says. A statement that says nothing is never kept beside one that does by a lesser count.
+   */
+  const sameStatement = (a: FileIdentity | null, b: FileIdentity | null) =>
+    (a === null) === (b === null) && !identitiesDiffer(a, b)
   // First a CSV and an account PDF: one statement in two formats, the PDF saying whose it is.
   for (const csv of files.filter((f) => f.format === 'revolut-csv')) {
     const qualified = files
@@ -312,7 +319,7 @@ export function fileIdentities(
         count: sharedInCommonDays(keys.get(csv.id)!.stmt, keys.get(other.id)!.stmt),
       }))
       .filter((m): m is { other: IdentityFile; count: number } => m.count !== null)
-    tieMost(csv, qualified, (f) => own.get(f.id) ?? null)
+    tieMost(csv, qualified, (f) => own.get(f.id) ?? null, (b, t) => !identitiesDiffer(b, t))
   }
   const identity = new Map<UUID, FileIdentity | null>()
   for (const f of files) {
@@ -331,7 +338,8 @@ export function fileIdentities(
   // CSV export, STMT-03.28): an account statement that does not say (a CSV alone) is never tied to
   // a savings statement that names a holder by lines in common, which two people's pockets of one
   // name may well have; one that says is tied to a savings statement that does not only by most of
-  // its lines, and of two people's statements that qualify, to the one meeting the most.
+  // its lines, and of statements that qualify and are not one account's (two people's, or one that
+  // says and one that does not), to those meeting the most.
   const whoseOf = (f: IdentityFile) => identity.get(f.id) ?? null
   const savingsFiles = files.filter((f) => f.format === 'revolut-savings-pdf')
   for (const savings of savingsFiles) {
@@ -357,7 +365,7 @@ export function fileIdentities(
         ),
       }))
       .filter((m): m is { other: IdentityFile; count: number } => m.count !== null)
-    tieMost(savings, qualified, whoseOf)
+    tieMost(savings, qualified, whoseOf, sameStatement)
   }
   // A savings statement that does not say whose it is and another statement of its pocket holding
   // most of its lines: its CSV export and its PDF (STMT-03.29).
@@ -374,7 +382,7 @@ export function fileIdentities(
         count: savingsLinesShared(keys.get(savings.id)!.lines, keys.get(other.id)!.lines),
       }))
       .filter((m): m is { other: IdentityFile; count: number } => m.count !== null)
-    tieMost(savings, qualified, whoseOf)
+    tieMost(savings, qualified, whoseOf, sameStatement)
   }
   const order = new Map(files.map((f, i) => [f.id as string, i]))
   for (const list of tied.values()) list.sort((x, y) => order.get(x)! - order.get(y)!)
