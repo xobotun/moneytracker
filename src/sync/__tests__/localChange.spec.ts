@@ -89,6 +89,18 @@ describe('the write hook over a real database (SYNC-13.9)', () => {
     stop()
   })
 
+  it('SYNC-13.9 a write that changes no row is not a local change', async () => {
+    const heard = vi.fn()
+    const stop = watchLocalChanges(db, heard)
+
+    await db.run('UPDATE tags SET name = ? WHERE id = ?', ['Night market', 'tag00000none'])
+    expect(heard).not.toHaveBeenCalled()
+    await seedTag(db, { id: 'tag000000002', name: 'Night market', created: AT, updated: AT })
+    await db.run('UPDATE tags SET name = ? WHERE id = ?', ['Night bazaar', 'tag000000002'])
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it('SYNC-13.9 rebuilding the balance caches is not a local change', async () => {
     await db.run(
       `INSERT INTO accounts (id, name, balance_currency, balance_value, balance_scale, colour, icon,
@@ -111,9 +123,7 @@ describe('the write hook over a real database (SYNC-13.9)', () => {
     let idle!: () => void
     let settled = new Promise<void>((resolve) => (idle = resolve))
     const scheduler = startAutoSyncScheduler({
-      sync: async () => {
-        await runOneSync({ db, backend }, { wait: true })
-      },
+      sync: async () => (await runOneSync({ db, backend }, { wait: true })).kind !== 'failed',
       hasProvider: () => true,
       watchChanges: (onChange) => watchLocalChanges(db, onChange),
       onBusy: (busy) => {

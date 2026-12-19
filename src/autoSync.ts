@@ -12,15 +12,25 @@ import { autoSyncBusy, readLastSyncedAgain } from './sync/syncStatus'
 
 let scheduler: AutoSyncScheduler | null = null
 
-/** One automatic sync: waits for any other sync, this tab's or another's, then runs (SYNC-13.7). */
-async function syncOnce(): Promise<void> {
+/**
+ * One automatic sync: waits for any other sync, this tab's or another's, then runs (SYNC-13.7).
+ * The stores are read again only after a merge (SYNC-13.13). False when it failed, so the
+ * scheduler runs it again once the network comes back.
+ */
+async function syncOnce(): Promise<boolean> {
   // Loaded when a sync runs: the merge engine stays out of the first bundle.
   const { runOneSync } = await import('./sync/syncRunner')
   try {
-    await runOneSync(
-      { db: getDatabase(), backend: getSyncBackend, afterSync: readAgainAfterSync },
+    const result = await runOneSync(
+      {
+        db: getDatabase(),
+        backend: getSyncBackend,
+        afterSync: readAgainAfterSync,
+        afterMergeOnly: true,
+      },
       { wait: true },
     )
+    return result.kind !== 'failed'
   } finally {
     // Every sync that ends, also one whose upload failed after it seeded a home zone (TZ-16.5),
     // reads the home zone again, as Settings does after Sync now.

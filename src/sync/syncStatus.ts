@@ -1,5 +1,10 @@
 import { ref } from 'vue'
-import { loadLastSyncOutcome, type LastSyncOutcome, type SyncError } from './localState'
+import {
+  loadLastKnownRemoteState,
+  loadLastSyncOutcome,
+  type LastSyncOutcome,
+  type SyncError,
+} from './localState'
 
 // The sync's state in this tab, shared by Sync now (Settings), the automatic
 // sync (`src/autoSync.ts`) and the navigation's warning chip. Small on purpose:
@@ -20,9 +25,14 @@ export const syncing = ref(false)
  */
 export const autoSyncBusy = ref(false)
 
+/**
+ * The stored summary's time. A device that synced before the summary was stored (MTKR-354) has
+ * only the remote state it last agreed on: it synced at that upload's time or later, so that time
+ * stands in until its next sync, rather than "never".
+ */
 function storedAt(): string | null {
   try {
-    return loadLastSyncOutcome()?.atUtc ?? null
+    return loadLastSyncOutcome()?.atUtc ?? loadLastKnownRemoteState()?.uploadedAtUtc ?? null
   } catch {
     return null
   }

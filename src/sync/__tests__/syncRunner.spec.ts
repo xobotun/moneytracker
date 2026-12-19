@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../../db/Database'
 import { FakeSyncBackend } from './fakes'
-import { newMigratedDb } from './helpers'
+import { newMigratedDb, seedTag } from './helpers'
+import { readSchemaVersion } from '../schemaVersion'
 import type { SyncBackend } from '../SyncBackend'
 
 // One sync at a time across tabs when the app syncs on its own (SYNC-13.7): every tab is a script
@@ -174,5 +175,48 @@ describe('two tabs syncing on their own (SYNC-13.7)', () => {
     release()
     await Promise.all([first, second])
     expect(log).toEqual(['read remote', 'upload', 'read remote'])
+  })
+})
+
+describe('reading the stores again after an automatic sync (SYNC-13.13)', () => {
+  it('SYNC-13.13 an automatic sync reads the stores again only when it merged rows in; Sync now after every sync', async () => {
+    localStorage.clear()
+    const tab = await openTab()
+    const db = await newMigratedDb()
+    const backend = new FakeSyncBackend()
+    const afterSync = vi.fn(async () => {})
+
+    const first = await tab.runner.runOneSync(
+      { db, backend, afterSync, afterMergeOnly: true },
+      { wait: true },
+    )
+    expect(first.kind === 'synced' && first.outcome.decision).toBe('first-sync-upload')
+    expect(afterSync).not.toHaveBeenCalled() // an upload changes nothing here
+    await tab.runner.runOneSync({ db, backend, afterSync, afterMergeOnly: true }, { wait: true })
+    expect(afterSync).not.toHaveBeenCalled() // nothing to do
+
+    // Another device uploads a tag: the next automatic sync merges it, and reads again.
+    const remote = await newMigratedDb()
+    const at = '2026-12-02T09:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Corner bakery', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'Phone',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    const merged = await tab.runner.runOneSync(
+      { db, backend, afterSync, afterMergeOnly: true },
+      { wait: true },
+    )
+    expect(merged.kind === 'synced' && merged.outcome.decision).toBe('merge')
+    expect(afterSync).toHaveBeenCalledOnce()
+
+    // Sync now keeps reading again after a sync that only uploads (SYNC-03.8).
+    await seedTag(db, { id: 'tag000000002', name: 'Night market', created: at, updated: at })
+    await tab.runner.runOneSync({ db, backend, afterSync })
+    expect(afterSync).toHaveBeenCalledTimes(2)
+    await db.close()
+    await backend.close()
   })
 })

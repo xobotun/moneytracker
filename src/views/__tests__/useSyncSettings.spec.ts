@@ -1578,6 +1578,18 @@ describe('useSyncSettings — SYNC-13.10 an automatic sync is recorded as Sync n
     await backend.close()
   })
 
+  it('SYNC-13.11 a device that synced before the summary was kept counts from the remote state it last agreed on, not from never', () => {
+    saveLastKnownRemoteState({
+      device: 'Office laptop',
+      uploadedAtUtc: '2026-12-15T18:00:00.000Z',
+      hash: 'sha256:abc',
+    })
+    readLastSyncedAgain()
+
+    expect(lastSyncedAt.value).toBe('2026-12-15T18:00:00.000Z')
+    expect(useSyncSettings({ db: NO_DB, backend: null }).lastSyncOutcome.value).toBeNull()
+  })
+
   it('SYNC-13.10 another tab’s sync that merged nothing replaces the summary through the storage event', async () => {
     const scope = effectScope()
     const page = scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))!

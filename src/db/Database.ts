@@ -85,9 +85,9 @@ export class Database {
 
   /**
    * Calls `listener` with the text of each write statement (those that bump
-   * `mutationCounter`) as it runs, except inside a transaction started with
-   * `{ silent: true }`. A statement that then fails, or a unit rolled back,
-   * has still been told. A listener that throws is logged; the write goes on.
+   * `mutationCounter`) once it has changed at least one row, except inside a
+   * transaction started with `{ silent: true }`. A unit rolled back afterwards
+   * has still been told. A listener that throws is logged; the write stands.
    * Returns what stops it.
    */
   onWrite(listener: (sql: string) => void): () => void {
@@ -269,6 +269,7 @@ export class Database {
     // without one of these leading keywords are reads (or no-ops like PRAGMA
     // reads) and do not invalidate cached hashes.
     const leading = sql.trimStart().slice(0, 8).toUpperCase()
+    let tell = false
     if (
       leading.startsWith('INSERT') ||
       leading.startsWith('UPDATE') ||
@@ -279,7 +280,7 @@ export class Database {
       leading.startsWith('DROP')
     ) {
       this.mutationCounter++
-      if (!this.silent) this.tellWrite(sql)
+      tell = !this.silent
     }
     for await (const stmt of this.sqlite3!.statements(this.db!, sql)) {
       if (params) {
@@ -288,6 +289,8 @@ export class Database {
       await this.sqlite3!.step(stmt)
     }
     const changes = this.sqlite3!.changes(this.db!)
+    // A write that changed no row (an UPDATE that matched none, an INSERT … DO NOTHING) is not told.
+    if (tell && changes > 0) this.tellWrite(sql)
     // wa-sqlite doesn't expose sqlite3_last_insert_rowid as a method,
     // so we query it via SQL instead.
     let lastInsertRowId = 0

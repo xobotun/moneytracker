@@ -30,8 +30,11 @@ export function isMetered(connection: NetworkConnection | null | undefined): boo
 type Listening = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>
 
 export interface AutoSyncEnv {
-  /** Runs one sync and resolves once it has ended, whatever its outcome; waits for another tab's first. */
-  sync: () => Promise<void>
+  /**
+   * Runs one sync and resolves once it has ended, waiting for another tab's first: false when it
+   * failed (it is then due again once the browser is online), else true.
+   */
+  sync: () => Promise<boolean>
   /** True while a sync provider is set. */
   hasProvider: () => boolean
   /** Calls `onChange` after each local change (`watchLocalChanges`); returns what stops it. */
@@ -59,7 +62,8 @@ export interface AutoSyncScheduler {
  * - nothing runs while no provider is set (SYNC-13.6); offline or on a metered connection the
  *   sync is due and runs once the browser is online on a connection that is not metered
  *   (SYNC-13.4, SYNC-13.5);
- * - one sync at a time: a trigger while one runs makes one more run right after it (SYNC-13.8).
+ * - one sync at a time: a trigger while one runs makes one more run right after it (SYNC-13.8);
+ *   one that fails is due again, and runs when the browser comes online or the connection changes.
  *
  * Busy (`onBusy`) from the start until the sync `opened()` asks for has ended, and while a sync
  * waits or runs.
@@ -131,8 +135,11 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
         due = false
         lastStart = now()
         try {
-          await env.sync()
+          // A sync that failed (the network dropped meanwhile) is due again: the changes it was
+          // to take, whose wait it ended, go once the browser is back online.
+          due = !(await env.sync())
         } catch (e) {
+          due = true
           console.warn('The automatic sync failed.', e)
         }
       } while (again && !stopped)
@@ -158,8 +165,12 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
     request()
   }
 
+  // A sync that failed is due as well, and a phone's connection tells `change` often: one that
+  // keeps failing (a revoked token) is tried at most once per `SYNC_ON_RETURN_EVERY_MS` this way.
   function onNetwork(): void {
-    if (due) request()
+    if (!due) return
+    if (lastStart !== null && now() - lastStart < SYNC_ON_RETURN_EVERY_MS) return
+    request()
   }
 
   const stopChanges = env.watchChanges(onChange)

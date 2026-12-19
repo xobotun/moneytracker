@@ -39,18 +39,18 @@ function harness(options: Options = {}) {
   let provider = options.provider ?? true
   let tell: () => void = () => {}
   /** Each sync's start, in seconds after START. */
-  const syncs: { at: number; end: () => void }[] = []
+  const syncs: { at: number; end: (worked?: boolean) => void }[] = []
   let active = 0
   let mostAtOnce = 0
   const busy: boolean[] = []
   const scheduler: AutoSyncScheduler = startAutoSyncScheduler({
     sync: () =>
-      new Promise<void>((resolve) => {
+      new Promise<boolean>((resolve) => {
         active++
         mostAtOnce = Math.max(mostAtOnce, active)
-        const end = () => {
+        const end = (worked = true) => {
           active--
-          resolve()
+          resolve(worked)
         }
         // In whole seconds: each event dispatched moves a faked clock on by 1 ms (frozenClockEvents).
         syncs.push({ at: Math.floor((Date.now() - START) / 1000), end })
@@ -310,6 +310,7 @@ describe('the automatic sync scheduler (SYNC-13)', () => {
       sync: async () => {
         calls++
         if (calls === 1) throw new Error('network')
+        return true
       },
       hasProvider: () => true,
       watchChanges: () => () => {},
@@ -325,6 +326,27 @@ describe('the automatic sync scheduler (SYNC-13)', () => {
     expect(calls).toBe(2)
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it('SYNC-13.8 a sync that fails is due again: it runs once the browser is back online, at most once per 30 s', async () => {
+    const h = start({ hold: true })
+    h.change()
+    await wait(SYNC_AFTER_CHANGE_MS) // 60 s: the change's sync starts, and the network drops
+    h.syncs[0]!.end(false)
+    await wait(10_000)
+    h.online() // 10 s after it began: too soon
+    await wait(0)
+    expect(h.syncs).toHaveLength(1)
+
+    await wait(20_000)
+    h.online() // 30 s after it began
+    await wait(0)
+    expect(h.syncs.map((s) => s.at)).toEqual([60, 90])
+    h.syncs[1]!.end(true)
+    await wait(60_000)
+    h.online() // nothing is due any more
+    await wait(0)
+    expect(h.syncs).toHaveLength(2)
   })
 
   it('SYNC-13.1 stop drops a pending change and every listener', async () => {

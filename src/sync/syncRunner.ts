@@ -48,6 +48,12 @@ export interface SyncRunDeps {
    * what the merge changed. Its own failure is logged, not recorded as a sync error.
    */
   afterSync?: () => Promise<void>
+  /**
+   * Call `afterSync` only after a sync that merged rows in. The automatic sync's choice: an upload
+   * or a sync with nothing to do changes nothing on this device, and reading every store again
+   * would make an open edit read its row again (TXN-12.8) a minute after each save (SYNC-13.13).
+   */
+  afterMergeOnly?: boolean
 }
 
 /** The browser's Web Locks, or undefined where there are none (jsdom, old browsers, insecure origins). */
@@ -161,6 +167,7 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
   const readAgain = async () => {
     const hadMerged = merged
     merged = false
+    if (!hadMerged && deps.afterMergeOnly) return
     // A tab hidden for good while the re-read runs (closed, reloaded) never reaches the
     // announcement below: tell the others then, since the merge is in the shared database.
     const tellOnLeaving = () => {
