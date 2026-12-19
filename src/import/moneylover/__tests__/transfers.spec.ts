@@ -506,7 +506,7 @@ describe('transferOutcomes', () => {
     expect(out.get(receive.ref)).toEqual({ kind: 'alone' }) // never a new transfer or a lone row
   })
 
-  it('MLOVER-04.3 a side whose own leg of that transfer is not free waits with its partner, never added', () => {
+  it('MLOVER-04.3 a side whose own leg of that transfer another MoneyLover row holds waits on it, never added', () => {
     const atm = move(nov(10), MAIN, WALLET, 5000)
     const send = side(line('Main card', eur(-5000), 'Send to Wallet', { date: nov(10) }), MAIN, 'augment')
     const receive = side(
@@ -524,7 +524,75 @@ describe('transferOutcomes', () => {
       outcome: outcomeOfMatch(matched.get(s.ref)!),
     }))
     const out = run(sides, [atm], ctxWith(MAPPED, held))
-    expect(out.get(receive.ref)).toEqual({ kind: 'waits_with_partner', partner: send.ref })
+    expect(out.get(receive.ref)).toEqual({
+      kind: 'partner_leg',
+      transaction_id: atm.id,
+      leg: WALLET,
+      free: false,
+    })
+  })
+
+  it('MLOVER-04.3 a side whose own leg of that transfer is out of reach is offered that leg, never added', () => {
+    // An ATM abroad: 46.00 € off Main card, 50.00 $ onto Travel card; MoneyLover wrote 45.00 $.
+    const atm = move(nov(10), MAIN, TRAVEL, 4600, { amount__to: usd(5000) })
+    atm.categories = [{ category_id: null, amount__from: eur(4600), amount__to: usd(5000) }]
+    const send = side(line('Main card', eur(-4600), 'Send to Travel card', { date: nov(10) }), MAIN, 'augment')
+    const receive = side(
+      line('Travel card', usd(4500), 'Received from Main card', { date: nov(10) }),
+      TRAVEL,
+      'add',
+    )
+    const matched = matchMoneyLover([send, receive].map(matchLine), [atm], new Set(), new Set([MAIN, TRAVEL]))
+    expect(matched.get(send.ref)).toMatchObject({ kind: 'match', transaction_id: atm.id })
+    expect(matched.get(receive.ref)).toEqual({ kind: 'none' })
+    const sides = [send, receive].map((s) => ({
+      ...s,
+      match: matched.get(s.ref)!,
+      outcome: outcomeOfMatch(matched.get(s.ref)!),
+    }))
+    const out = run(sides, [atm])
+    expect(out.get(receive.ref)).toEqual({
+      kind: 'partner_leg',
+      transaction_id: atm.id,
+      leg: TRAVEL,
+      free: true,
+    })
+    expect(out.get(send.ref)).toEqual({ kind: 'alone' })
+  })
+
+  it('MLOVER-07.4 a partner an earlier Import recorded counts as matched to its row; one it skipped, as ignored', () => {
+    // The receive on Wallet came in before as an income MoneyLover added (Main card was ignored
+    // then); now Main card's send comes in on an Add account: it gives that income its from side.
+    const income = row(nov(9), {
+      account_id__from: null,
+      account_id__to: WALLET,
+      amount__from: eur(2500),
+      amount__to: eur(2500),
+      transaction_at_source: 'date',
+    })
+    const send = side(line('Main card', eur(-2500), 'Send to Wallet'), MAIN, 'add')
+    const seen = side(line('Wallet', eur(2500), 'Received from Main card'), WALLET, 'add', {
+      match: { kind: 'match', transaction_id: income.id, leg: WALLET, how: 'exact' }, // its recorded row and leg
+      outcome: 'matched',
+    })
+    expect(run([send, seen], [income]).get(send.ref)).toEqual({
+      kind: 'other_side',
+      transaction_id: income.id,
+    })
+    // A recorded line that holds no row (Pavel ignored it) is passed as on an ignored account.
+    const skipped = { ...seen, account: null, mode: 'ignore' as const, match: { kind: 'none' as const } }
+    expect(kindOf(run([send, skipped], [income]), send.ref)).toBe('lone')
+  })
+
+  it('MLOVER-07.4 two MoneyLover accounts answered with one account of the app make a transfer from it to itself', async () => {
+    const send = side(line('Wallet', eur(-1000), 'Send to Coin jar'), WALLET, 'add')
+    const receive = side(line('Coin jar', eur(1000), 'Received from Wallet'), WALLET, 'add')
+    const made = run([send, receive]).get(send.ref)
+    expect(made).toMatchObject({
+      kind: 'new_transfer',
+      input: { account_id__from: WALLET, account_id__to: WALLET, amount__from: eur(1000) },
+    })
+    await assertWritable((made as { input: TransactionCreateInput }).input)
   })
 
   it('MLOVER-04.3 a chain: the send matched a transfer to a third account, so the receive on Wallet is a row of its own', () => {

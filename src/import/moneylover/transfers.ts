@@ -129,6 +129,11 @@ export type MlTransfer =
   | { kind: 'route_offers'; partner: string; transaction_ids: UUID[]; transfer: NewTransfer }
   // T5: its partner filled in a one-leg row of his (an expense or an income); proposed as its other side
   | { kind: 'other_side'; transaction_id: UUID }
+  // T3: its partner filled in a transfer whose other leg is on this side's account, which matching
+  // did not give it (another MoneyLover line holds it, or its amount is out of reach: MoneyLover's
+  // far amount in another currency). It waits, never added by itself: that row's leg is offered
+  // under "Pick one of my rows…" when `free`, nothing chosen; when not, the leg is another line's
+  | { kind: 'partner_leg'; transaction_id: UUID; leg: ShortId; free: boolean }
   // T6: on an Add account, no partner, or one on an ignored account: an expense or an income.
   // `category` is what goes to `unmatchedOutcome`: undefined while the transfer category has no
   // category of the app (unanswered, or answered "No category"), so the line waits for one.
@@ -203,9 +208,10 @@ const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / D
  *   `alone` (M15 asks);
  * - its partner's account asked, or its partner waits: `waits_with_partner` (T4);
  * - its partner matched: a one-leg row gives an Add side `other_side` (T5); a transfer whose other
- *   leg is on this side's account, which it could not take (held, or too far off), makes it wait
- *   with its partner rather than add that money twice (T3); another transfer (a chain: the bank
- *   went through a third account) leaves an Add side `lone`; an Augment side stays `alone`;
+ *   leg is on this side's account, which matching did not give it (held, or its amount out of
+ *   reach), gives it `partner_leg` rather than add that money twice (T3); another transfer (a
+ *   chain: the bank went through a third account) leaves an Add side `lone`; an Augment side stays
+ *   `alone`; a partner matched to a row not in `rows`: `waits_with_partner`;
  * - both unmatched: on two Add accounts one `new_transfer` (T1, T2); else `route_offers` (T1a).
  * Partners (T1, T2): the send and the receive of the same day on two MoneyLover accounts, of the
  * opposite amount in one currency, or in two currencies with each note naming the other's
@@ -282,7 +288,11 @@ export function transferOutcomes(
       return { kind: 'other_side', transaction_id: row.id } // T5
     }
     const otherLeg = row.account_id__from === match.leg ? row.account_id__to : row.account_id__from
-    if (otherLeg === side.account) return waitsWith(partner) // T3, its leg not free
+    if (otherLeg === side.account) {
+      const key = legKey(row.id, otherLeg)
+      const free = !ctx.held.has(key) && !taken.has(key)
+      return { kind: 'partner_leg', transaction_id: row.id, leg: otherLeg, free } // T3
+    }
     return lone(side) // a chain: the partner's row went to a third account
   }
 
