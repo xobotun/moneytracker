@@ -31,7 +31,8 @@ import { aligned, compareDecimals, decimalOf, minus, parseDecimal, type Decimal 
 import { keptEditFor } from '../keptEdit'
 import { importLineId, importTransactionId } from '../keys'
 import { partKeyOf } from '../parts'
-import { created, patched, writtenOf } from '../reviewPatch'
+import { PICK_DAYS } from '../review'
+import { created, isTransfer, patched, writtenOf } from '../reviewPatch'
 import { resolvedAnswers, tagResolver, type ReviewSnapshot } from '../reviewSetup'
 import { DEFAULT_TOLERANCES, ML_TOLERANCES } from '../tolerances'
 import {
@@ -1011,13 +1012,26 @@ class Builder {
     const found = findGroups(groupLines, legs)
     const all: MlGroup[] = [...found.groups, ...found.contested.flat()]
     // M6a: an exact match whose note names the total of another leg a split with it completes.
+    // `splitHint` reads only legs within a day of the line and lines within a day of such a leg:
+    // each line is given its own account's, by day, so a dense account costs no more per line.
+    const legsByDay = new Map<string, FreeLeg[]>()
+    for (const leg of legs) push(legsByDay, `${leg.account}|${dayNumber(leg.day)}`, leg)
+    const linesByDay = new Map<string, GroupLine[]>()
+    for (const l of groupLines) push(linesByDay, `${l.account}|${dayNumber(l.day)}`, l)
+    const around = <T>(map: Map<string, T[]>, account: ShortId, day: number, reach: number) => {
+      const out: T[] = []
+      for (let d = day - reach; d <= day + reach; d++)
+        out.push(...(map.get(`${account}|${d}`) ?? []))
+      return out
+    }
     for (const i of this.items) {
       if (i.match?.kind !== 'match' || i.claim !== null) continue
+      const day = dayNumber(i.day)
       const hint = splitHint(
         { ref: i.ref, transaction_id: i.match.transaction_id },
         this.groupLine(i),
-        groupLines,
-        legs,
+        around(linesByDay, i.account!, day, 2),
+        around(legsByDay, i.account!, day, 1),
       )
       if (hint !== null) {
         i.m6a = hint
@@ -1245,24 +1259,57 @@ class Builder {
   /** "Pick one of my rows…": Pavel's rows of the line's account and side within `PICK_DAYS`, legs no other MoneyLover row holds; `first` lead. */
   picks(i: Item, first: readonly UUID[] = []): Decision[] {
     const out: Decision[] = first.map(PICK)
-    if (i.account === null) return out
+    const side = sideOf(i.line.amount)
+    if (i.account === null || side === null) return out
     const day = dayNumber(i.day)
     const seen = new Set<string>(first)
-    const near = [...this.rows.values()]
-      .filter(
-        (row) =>
-          !seen.has(row.id) &&
-          hasLeg(row, i.account!, i.line.amount) &&
-          !this.held.has(legKey(row.id, i.account!)) &&
-          Math.abs(dayNumber(rowDay(row)) - day) <= PICK_DAYS,
-      )
-      .sort(
-        (a, b) =>
-          Math.abs(dayNumber(rowDay(a)) - day) - Math.abs(dayNumber(rowDay(b)) - day) ||
-          compareText(a.id, b.id),
-      )
-    for (const row of near) out.push(PICK(row.id))
+    const near: { row: Transaction; away: number }[] = []
+    for (let d = day - PICK_DAYS; d <= day + PICK_DAYS; d++) {
+      for (const row of this.legIndex().get(
+        `${i.account}|${side}|${i.line.amount.currency}|${d}`,
+      ) ?? []) {
+        if (seen.has(row.id) || this.held.has(legKey(row.id, i.account))) continue
+        near.push({ row, away: Math.abs(d - day) })
+      }
+    }
+    near.sort((a, b) => a.away - b.away || compareText(a.row.id, b.row.id))
+    for (const { row } of near) out.push(PICK(row.id))
     return out
+  }
+
+  /** The lines by the row a decision, a match or a seen line's record gives them: built once. */
+  private byRow: Map<string, Item[]> | null = null
+  onRows(): Map<string, Item[]> {
+    if (this.byRow !== null) return this.byRow
+    const index = new Map<string, Item[]>()
+    for (const i of this.items) {
+      const rows = new Set<string>()
+      if (i.claim !== null) rows.add(i.claim.row.id)
+      if (i.match?.kind === 'match') rows.add(i.match.transaction_id)
+      const rec = i.key?.recorded?.transaction_id
+      if (rec != null) rows.add(rec)
+      for (const id of rows) push(index, id, i)
+    }
+    this.byRow = index
+    return index
+  }
+
+  /** The live rows by `${account}|${side}|${currency}|${day number}`: built once, for the pick lists. */
+  private legsByDay: Map<string, Transaction[]> | null = null
+  legIndex(): Map<string, Transaction[]> {
+    if (this.legsByDay !== null) return this.legsByDay
+    const index = new Map<string, Transaction[]>()
+    for (const row of this.rows.values()) {
+      const day = dayNumber(rowDay(row))
+      if (row.account_id__from !== null) {
+        push(index, `${row.account_id__from}|from|${row.amount__from.currency}|${day}`, row)
+      }
+      if (row.account_id__to !== null) {
+        push(index, `${row.account_id__to}|to|${row.amount__to.currency}|${day}`, row)
+      }
+    }
+    this.legsByDay = index
+    return index
   }
 
   /** The ml_category questions `items`' categories wait for: unanswered (or deleted since). */
@@ -1360,7 +1407,7 @@ class Builder {
         // Unmapped or deleted since: the question. "No category" where a part needs one: the
         // question again, so an answer can give it one (T7 concern 3).
         const asked = this.promptsFor(items)
-        const none = items.filter((i) => i.category === null && !isTransferRow(row))
+        const none = items.filter((i) => i.category === null && !isTransfer(row))
         for (const i of none) {
           const name = i.line.ml?.category ?? ''
           if (!asked.some((p) => p.kind === 'ml_category' && p.name === name)) {
@@ -1417,7 +1464,8 @@ class Builder {
     }
     // Every line of the export on the row, on any leg (B2, I3): a change of one is written
     // through all of them, and an unchanged member is still a member.
-    const members = this.items.filter(
+    const onRow = this.onRows().get(row.id) ?? []
+    const members = onRow.filter(
       (m) =>
         !this.handled.has(m.ref) &&
         m.seen !== null &&
@@ -1430,7 +1478,7 @@ class Builder {
     )
     // A member of the row that waits quietly (a fold) keeps the row as it is for now.
     const memberIds = new Set(members.map((m) => m.key!.recorded!.id as string))
-    const foldedHolder = this.items.some(
+    const foldedHolder = onRow.some(
       (m) =>
         m.fold !== null &&
         m.key?.recorded != null &&
@@ -1847,7 +1895,7 @@ class Builder {
 
   augmentLine(i: Item, row: Transaction, leg: ShortId, by: Shown['by']): void {
     // Lines of this build that augment the row's other leg are one note group with it (I3).
-    const others = this.items.filter((o) => {
+    const others = (this.onRows().get(row.id) ?? []).filter((o) => {
       if (o === i || this.handled.has(o.ref) || o.older) return false
       const target =
         o.claim !== null && (o.claim.kind === 'one' || o.claim.kind === 'forced')
@@ -1958,10 +2006,16 @@ class Builder {
   ): void {
     const head = items.find((x) => x.replaces !== null) ?? items[0]!
     const refs = [head.ref, ...items.filter((x) => x !== head).map((x) => x.ref)]
-    const edit = keptEditFor(head.choice, head.ref, refs)
+    // A kept edit is the row Pavel typed, as long as each line still holds a leg of it: an edit
+    // that moved the row off a line's account is not this line's row (its record would name no
+    // leg), so the line goes in as derived.
+    const kept = keptEditFor(head.choice, head.ref, refs)
+    const fits = (e: TransactionCreateInput) =>
+      legs.every((l) => e.account_id__from === l.leg || e.account_id__to === l.leg)
+    const edit = kept !== undefined && fits(kept.input) ? kept : undefined
     const made = edit?.input ?? input
-    const isTransfer = made.account_id__from !== null && made.account_id__to !== null
-    const noCategory = !isTransfer && made.categories.some((c) => c.category_id === null)
+    const transfer = made.account_id__from !== null && made.account_id__to !== null
+    const noCategory = !transfer && made.categories.some((c) => c.category_id === null)
     // The category question, unless a kept edit gave one (F27: "No category" on an expense waits
     // for an edit; an unanswered category for its question).
     const waits_on =
@@ -1987,7 +2041,7 @@ class Builder {
           missing,
           waits_on,
           preselected: missing.length > 0 ? null : SEPARATE,
-          choices: [SEPARATE, ...this.picks(head), IGNORE],
+          choices: [SEPARATE, IGNORE],
           preview,
           proposed: opts.proposed,
           by: opts.by,
@@ -2570,7 +2624,7 @@ class Builder {
           if (i.older && c.kind === 'forced') return this.olderLine(i, ADD(c.row.id))
           return this.augmentLine(i, c.row, c.leg, c.kind === 'forced' ? 'app' : 'pavel')
         case 'split': {
-          const members = this.items.filter(
+          const members = (this.onRows().get(c.row.id) ?? []).filter(
             (m) =>
               m.claim?.kind === 'split' &&
               legKey(m.claim.row.id, m.claim.leg) === legKey(c.row.id, c.leg),
@@ -3006,19 +3060,17 @@ class Builder {
 
 // ---------- module helpers ----------
 
-/** How far "Pick one of my rows…" looks around a line's day, as the bank's review does. */
-const PICK_DAYS = 14
-
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key)
   if (list) list.push(value)
   else map.set(key, [value])
 }
 
+/** The choices, each kind and row once (the first kept). */
 function dedupe(choices: Decision[]): Decision[] {
   const seen = new Set<string>()
   return choices.filter((c) => {
-    const k = JSON.stringify(c)
+    const k = `${c.kind}|${'transaction_id' in c ? (c.transaction_id ?? '') : ''}`
     if (seen.has(k)) return false
     seen.add(k)
     return true
@@ -3031,9 +3083,6 @@ function sameIds(a: readonly string[] | undefined, b: readonly string[]): boolea
   const y = [...b].sort()
   return x.every((v, i) => v === y[i])
 }
-
-const isTransferRow = (row: Transaction) =>
-  row.account_id__from !== null && row.account_id__to !== null
 
 function refsOfGroup(g: MlGroup): string[] {
   return g.kind === 'split' ? [...g.refs] : [g.ref]
