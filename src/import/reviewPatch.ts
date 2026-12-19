@@ -1261,6 +1261,35 @@ export function completePatch(
 }
 
 /**
+ * A completion (`completePatch`) worked out again over `row`, the transfer as the far account's
+ * line of the same Import leaves it (`inTurn`, MATCH-12.15, MATCH-12.16): that side bounded
+ * (`farBound`), and a fee part there stays, whoever's it is (`farFee` left out), so the line's own
+ * side alone ends at what moved. The fee part the pending line wrote is told on `read`, the row as
+ * the review read it, so the far line's write never reads as Pavel's edit. For a completion that
+ * changes the amounts; one that keeps Pavel's (`keepAmount`) writes its summary alone wherever.
+ */
+export function completionOver(
+  line: ParsedLine,
+  row: Transaction,
+  read: Transaction,
+  pending: ImportLine,
+  feeCategory: ShortId | null,
+  resolve: (id: ShortId) => ShortId | null,
+): TransactionUpdateInput {
+  const written = writtenOf(pending)
+  return completePatch(
+    line,
+    row,
+    feeCategory,
+    false,
+    heldFeePart(written, read, line, resolve),
+    written,
+    true,
+    recordedFeeOf(pending, line),
+  )
+}
+
+/**
  * The amounts a completed line (`completePatch`) or a seen line whose fee changed
  * (`feeChangePatch`) sets on its row: the line's side at what moved and its fee in a part of its
  * own (design §9.3, §9.4).

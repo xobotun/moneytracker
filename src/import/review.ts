@@ -76,6 +76,7 @@ import {
   bankOptionsOf,
   bridgePatch,
   completePatch,
+  completionOver,
   created,
   editedSince,
   farBelowFee,
@@ -1072,16 +1073,18 @@ export function reviewWithHolds(
   }
   const claimedBy = (account: ShortId, id: string) =>
     s.claimed.get(account)?.has(id as UUID) ?? false
-  const takenPending = new Map<string, string>() // a pending row's transaction → the ref that takes it
   /**
-   * A pending row's transaction taken by its completing (or reverted) line holds it only on that
-   * line's account: on a transfer the other account's own line may still add to its side
-   * (2026-12-01, R1 fix round 1).
+   * The pending rows' transactions taken by their completing (or reverted) lines, by the taking
+   * line's account (`<account>|<transaction>`). A transaction taken so is held only on that
+   * account: on a transfer the other account's own line may still add to its side (2026-12-01, R1
+   * fix round 1), or complete its own pending row there (MATCH-12.15).
    */
-  const pendingTakenOn = (account: ShortId, id: string) => {
-    const ref = takenPending.get(id)
-    return ref !== undefined && keyOf(ref).account_id === account
-  }
+  const takenPending = new Map<string, { id: string; ref: string }>()
+  const takePending = (id: string, ref: string) =>
+    takenPending.set(`${keyOf(ref).account_id}|${id}`, { id, ref })
+  /** The line that takes the pending row's transaction `id` on `account`, if any. */
+  const pendingTakerOn = (account: ShortId, id: string) => takenPending.get(`${account}|${id}`)?.ref
+  const pendingTakenOn = (account: ShortId, id: string) => pendingTakerOn(account, id) !== undefined
   /**
    * A line of the far account recorded on the transaction (live, on the side opposite `account`):
    * it holds its own bank line, so it bounds that side (2026-12-01, R1 fix round 1).
@@ -1123,6 +1126,12 @@ export function reviewWithHolds(
    * transfer too, the bounded one is the line's (`boundByFar`, below).
    */
   const bounded = new Map<string, TransactionUpdateInput | null>()
+  /**
+   * How each single line that adds to a row of Pavel's, or completes its pending row there, would
+   * write that row as other lines leave it: the sides of one transfer one Import joins preview what
+   * they write together (`joinedPreviews`).
+   */
+  const readd = new Map<string, (row: Transaction) => TransactionUpdateInput>()
 
   const out: { order: number; line: ReviewLine }[] = []
   const orderOf = (ref: string) => stagedByRef.get(ref)?.order ?? Number.MAX_SAFE_INTEGER
@@ -1624,7 +1633,7 @@ export function reviewWithHolds(
           completeDeleted(ref, pending)
           break
         }
-        takenPending.set(tid, ref)
+        takePending(tid, ref)
         completion(ref, pending, s.linked.get(tid)!)
         break
       }
@@ -1641,7 +1650,7 @@ export function reviewWithHolds(
           )
           break
         }
-        takenPending.set(tid, ref)
+        takePending(tid, ref)
         reverted(ref, pending, s.linked.get(tid)!, [tid])
         break
       }
@@ -1854,6 +1863,16 @@ export function reviewWithHolds(
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
       : completed(farLineOn(t, keyOf(ref).account_id), farFeeOn(t, keyOf(ref).account_id))
     if (!feeMoved) bounded.set(ref, completed(true).patch)
+    // Over the transfer as the far account's line of this Import leaves it (MATCH-12.15,
+    // MATCH-12.16).
+    readd.set(ref, (row) =>
+      keepAmount
+        ? patch
+        : withFeePart(
+            (fee) => completionOver(line, row, t, pending, fee, resolve),
+            lineFeeSlot(line),
+          ).patch,
+    )
     // A transfer whose far side is smaller than the line's fee (MATCH-07.14): nothing splits and
     // the line waits, highlighted, until Pavel corrects that side or decides.
     const short = !decided && !feeMoved && farBelowFee(line, patched(t, patch))
@@ -1969,7 +1988,9 @@ export function reviewWithHolds(
   type Ambiguous = (typeof ambiguous)[number]
   const optionsOf = ({ ref, found }: Ambiguous) =>
     found.pending.filter(
-      (p) => live(p.transaction_id) && (takenPending.get(p.transaction_id) ?? ref) === ref,
+      (p) =>
+        live(p.transaction_id) &&
+        (pendingTakerOn(keyOf(ref).account_id, p.transaction_id) ?? ref) === ref,
     )
   const waitingAmbiguous: Ambiguous[] = []
   for (const item of [...ambiguous].sort((a, b) => orderOf(a.ref) - orderOf(b.ref))) {
@@ -2020,7 +2041,7 @@ export function reviewWithHolds(
         : undefined
     if (named) {
       const ids = options.map((p) => p.transaction_id!)
-      takenPending.set(named.transaction_id!, ref)
+      takePending(named.transaction_id!, ref)
       const t = s.linked.get(named.transaction_id!)!
       if (found.reverted) reverted(ref, named, t, ids)
       else completion(ref, named, t, ids)
@@ -2028,10 +2049,15 @@ export function reviewWithHolds(
     }
     waitingAmbiguous.push(item)
   }
+  // A transaction wanted on one account: on a transfer each account's line wants its own side's
+  // pending row (MATCH-12.15).
+  const wantedKey = (ref: string, p: ImportLine) => `${keyOf(ref).account_id}|${p.transaction_id}`
   const wanted = new Map<string, number>()
   for (const item of waitingAmbiguous) {
-    for (const p of optionsOf(item))
-      wanted.set(p.transaction_id!, (wanted.get(p.transaction_id!) ?? 0) + 1)
+    for (const p of optionsOf(item)) {
+      const key = wantedKey(item.ref, p)
+      wanted.set(key, (wanted.get(key) ?? 0) + 1)
+    }
   }
   for (const item of waitingAmbiguous) {
     const { ref, found } = item
@@ -2070,9 +2096,9 @@ export function reviewWithHolds(
       continue
     }
     // A row other waiting lines want too is no line's default.
-    const sole = options.length === 1 && wanted.get(options[0]!.transaction_id!) === 1
+    const sole = options.length === 1 && wanted.get(wantedKey(ref, options[0]!)) === 1
     const one = sole ? options[0]! : null
-    if (one) takenPending.set(one.transaction_id!, ref)
+    if (one) takePending(one.transaction_id!, ref)
     const t = one ? s.linked.get(one.transaction_id!)! : null
     // A pending row whose fee part Pavel moved is completed keeping his row (`completion`).
     const pendingChoices: Decision[] = options.map((p) =>
@@ -2124,6 +2150,17 @@ export function reviewWithHolds(
       )
     }
     const patch = completed?.patch ?? null
+    // Over the transfer as the far account's line of this Import leaves it (MATCH-12.15,
+    // MATCH-12.16).
+    if (t && !found.reverted)
+      readd.set(ref, (row) =>
+        feeMovedOn(one!, t, line)
+          ? (patch ?? {})
+          : withFeePart(
+              (fee) => completionOver(line, row, t, one!, fee, resolve),
+              lineFeeSlot(line),
+            ).patch,
+      )
     // A transfer whose far side is smaller than the line's fee (MATCH-07.14): nothing splits and
     // the line waits, highlighted, until Pavel corrects that side or decides.
     const short =
@@ -2622,11 +2659,6 @@ export function reviewWithHolds(
       o.decided === true || made.edited,
     )
   }
-  /**
-   * How each single line that adds to a row of Pavel's would add to that row as other lines leave
-   * it: the sides of one transfer one Import joins preview what they write together (below).
-   */
-  const readd = new Map<string, (row: Transaction) => TransactionUpdateInput>()
   /**
    * What a line adds to a row of Pavel's (`addPatch`), the fee in its own part (`withFeePart`), and
    * the note of an edit Pavel kept of the line when he chose to add it to his row instead.
@@ -3362,8 +3394,9 @@ export function reviewWithHolds(
 
   /**
    * Lines Import selected takes together that write the sides of one transfer of Pavel's (his
-   * typed transfer's two legs, which did not pair): one Import joins them into one write, the side
-   * money leaves first, each later side's add worked out over the row as the sides before leave it
+   * typed transfer's two legs, which did not pair, or each account's completed line of its own
+   * pending leg, MATCH-12.15): one Import joins them into one write, the side money leaves first,
+   * each later side's add or completion worked out over the row as the sides before leave it
    * (`planCommit`). Each of them previews that joined write (2026-12-01, R1), so a leg never shows
    * the row as if the other leg's write were not there. Lines taken alone keep their own preview.
    */
@@ -3487,7 +3520,7 @@ export function reviewWithHolds(
     }
   }
   const heldRows = new Map([...takenRows].map(([account, byRow]) => [account, new Map(byRow)]))
-  for (const [id, ref] of takenPending) {
+  for (const { id, ref } of takenPending.values()) {
     const account = keyOf(ref).account_id
     const byRow = heldRows.get(account) ?? new Map<string, string>()
     if (!byRow.has(id)) byRow.set(id, ref)
