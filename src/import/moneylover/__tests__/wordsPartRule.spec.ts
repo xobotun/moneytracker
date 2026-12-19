@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { asShortId } from '@/db/shortId'
-import type { ImportRuleInput } from '@/db/types'
+import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { matchWords } from '@/components/import/ruleWords'
 import { fileTypeOf } from '../../fileType'
 
