@@ -194,7 +194,10 @@ describe('Task 19 decision table', () => {
     // Three days after the REWE line: folded, though its row is there.
     expect(mlLine('Ink').ml).toMatchObject({ fold: 'waits_for_statement', outcome: null })
     expect(mlLine('Paper').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: far.id })
-    expect(mlLine('Stamps').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: dropped.id })
+    expect(mlLine('Stamps').ml.outcome).toMatchObject({
+      kind: 'augment',
+      transaction_id: dropped.id,
+    })
     expect(mlLine('Pens').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: joint.id })
   })
 
@@ -223,7 +226,9 @@ describe('Task 19 decision table', () => {
       ),
     )
     await h.store.answerPart(bank.id, CURRENT_PART, { account_id: h.ids.revolut })
-    await h.store.answerPart(bank.id, 'revolut-csv|Deposit|EUR|Rainy day', { account_id: h.ids.rainy })
+    await h.store.answerPart(bank.id, 'revolut-csv|Deposit|EUR|Rainy day', {
+      account_id: h.ids.rainy,
+    })
     expect(bankLines().find((l) => l.refs.length === 2)).toBeDefined() // the pocket move, one pair
     await dropExport(
       mlCsv(
@@ -250,8 +255,14 @@ describe('Task 19 decision table', () => {
       cardPayment('REWE.de', '2026-11-09 10:00:00', '-31.20'),
       cardPayment('Lidl', '2026-11-30 10:00:00', '-12.34'),
     )
-    expect(bankLines().map((l) => l.group).sort()).toEqual(['seen', 'waits'])
-    await dropExport(mlCsv(mlRow(1, 'Weekly shop', '-31.20', 'Groceries', 'Main card', '09/11/2026')))
+    expect(
+      bankLines()
+        .map((l) => l.group)
+        .sort(),
+    ).toEqual(['seen', 'waits'])
+    await dropExport(
+      mlCsv(mlRow(1, 'Weekly shop', '-31.20', 'Groceries', 'Main card', '09/11/2026')),
+    )
     expect(mlLine('Weekly shop').ml).toMatchObject({
       fold: null,
       outcome: { kind: 'augment', transaction_id: made.id },
@@ -478,7 +489,12 @@ describe('the store contract gaps', () => {
     )
     const shop = mlLine('Weekly shop')
     const snacks = mlLine('Snacks')
-    expect(shop).toMatchObject({ group: 'waits', reason: 'ml_folded', ticked: false, proposal: null })
+    expect(shop).toMatchObject({
+      group: 'waits',
+      reason: 'ml_folded',
+      ticked: false,
+      proposal: null,
+    })
     expect([shop.ml.fold, snacks.ml.fold]).toEqual(['waits_for_statement', 'waits_for_statement'])
     expect([...h.store.foldedRefs].sort()).toEqual([...shop.refs, ...snacks.refs].sort())
     // A folded line counts as waiting nowhere (G3): only nahkauf, which lacks a category, is left.
@@ -572,7 +588,9 @@ describe('missing lines (ml_missing)', () => {
   it('MLOVER-03.4 a missing line choice kept in ml_missing reaches its review line', async () => {
     const { ref } = await missingWorld()
     expect(lineOf(ref).ml.outcome).toBeNull() // asked, nothing chosen
-    await held.staging!.setValue('ml_missing', { [ref]: { ml: { missing: 'delete' }, ticked: true } })
+    await held.staging!.setValue('ml_missing', {
+      [ref]: { ml: { missing: 'delete' }, ticked: true },
+    })
     await h.store.load()
     expect(lineOf(ref)).toMatchObject({ ticked: true, proposal: { action: 'delete' } })
     expect(lineOf(ref).ml.outcome).toMatchObject({ kind: 'missing', delete: true })
@@ -595,7 +613,9 @@ describe('missing lines (ml_missing)', () => {
 
   it('MLOVER-10.1 Undo of the Import that deleted a missing line row brings the row back and asks about the line again, nothing chosen', async () => {
     const { tram, ref } = await missingWorld()
-    await held.staging!.setValue('ml_missing', { [ref]: { ml: { missing: 'delete' }, ticked: true } })
+    await held.staging!.setValue('ml_missing', {
+      [ref]: { ml: { missing: 'delete' }, ticked: true },
+    })
     await h.store.load()
     const result = await h.store.importAllAsIs()
     expect(await held.transactions!.findById(tram.id)).toBeNull()
@@ -609,7 +629,9 @@ describe('missing lines (ml_missing)', () => {
     const { ref } = await missingWorld()
     expect(lineOf(ref).proposal).toBeNull()
     // Another tab chooses "Delete the row it made" while this tab shows the line undecided.
-    await held.staging!.setValue('ml_missing', { [ref]: { ml: { missing: 'delete' }, ticked: true } })
+    await held.staging!.setValue('ml_missing', {
+      [ref]: { ml: { missing: 'delete' }, ticked: true },
+    })
     await h.store.importAllAsIs()
     expect(h.store.changedSince).toContain(ref)
     h.store.dismissResult()
@@ -659,7 +681,9 @@ describe('both import orders', () => {
     )
     for (const l of mlLines()) {
       const o = l.ml.outcome
-      expect(o?.kind === 'update' || o?.kind === 'augment' ? o.patch.amount__from : undefined).toBeUndefined()
+      expect(
+        o?.kind === 'update' || o?.kind === 'augment' ? o.patch.amount__from : undefined,
+      ).toBeUndefined()
       expect(l.ml.offers.some((x) => x.set.update_fields?.includes('amount'))).toBe(false)
     }
     await h.store.importAllAsIs()
@@ -741,7 +765,13 @@ describe('Undo', () => {
       )
     }
     for (const c of Object.values(ML_CATEGORIES)) {
-      await seedTag(held.db!, { id: c.id, kind: 'category', name: c.name, created: SEEDED, updated: SEEDED })
+      await seedTag(held.db!, {
+        id: c.id,
+        kind: 'category',
+        name: c.name,
+        created: SEEDED,
+        updated: SEEDED,
+      })
     }
     const main = ML_ACCOUNTS.main.id
     const eur = (cents: number) => moneyAmount(Math.abs(cents), 2, 'EUR')
@@ -761,12 +791,17 @@ describe('Undo', () => {
           tags: [],
           categories: atm
             ? []
-            : [{ category_id: ML_CATEGORIES.household.id, amount__from: eur(b.amount), amount__to: eur(b.amount) }],
+            : [
+                {
+                  category_id: ML_CATEGORIES.household.id,
+                  amount__from: eur(b.amount),
+                  amount__to: eur(b.amount),
+                },
+              ],
           location_lat: null,
           location_lon: null,
           location_id: null,
-          description__user:
-            b.day === '2026-11-02' && b.amount === -700 ? 'Bread and milk' : null,
+          description__user: b.day === '2026-11-02' && b.amount === -700 ? 'Bread and milk' : null,
         }),
       )
     }
@@ -825,5 +860,176 @@ describe('Undo', () => {
     expect(await held.importLines!.ofSource('moneylover-csv')).toEqual([])
     expect(h.store.moneyloverStaged).toHaveLength(staged)
     expect(h.store.phase).toBe('review')
+  })
+})
+
+describe('Task 19 test-writer: store-level journeys', () => {
+  /** A fresh tab's store, as after a reload: it reads staging again. */
+  async function reload() {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const tab = useImportStore()
+    await tab.load()
+    other = {
+      dispose: () => {
+        for (const s of [
+          tab,
+          useTransactionsStore(pinia),
+          useAccountsStore(pinia),
+          useTagsStore(pinia),
+        ])
+          s.$dispose()
+      },
+    }
+    return tab
+  }
+
+  it('MLOVER-06.2 Import selected takes the ticked bank line and leaves an unticked MoneyLover line staged', async () => {
+    await answered()
+    await dropBank(cardPayment('REWE.de', '2026-11-20 10:00:00', '-31.20'))
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    const bank = h.store.staged.map((l) => l.ref)
+    await h.store.setTicked(bank, true)
+    await h.store.setTicked([mlLine('Bus').ref], false)
+    await h.store.importSelected()
+    expect(h.store.staged).toEqual([])
+    expect(h.store.moneyloverStaged.map((l) => l.line.text)).toEqual(['Bus'])
+    expect((await liveRows()).filter((t) => t.account_id__from === h.ids.cash)).toEqual([])
+  })
+
+  it('MLOVER-06.2 G3 a folded MoneyLover line is counted as waiting nowhere: not in the Import all counts, not left over after it', async () => {
+    await answered()
+    await dropBank(cardPayment('REWE.de', '2026-11-09 10:00:00', '-31.20'))
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Weekly shop', '-31.20', 'Groceries', 'Main card', '09/11/2026'),
+        mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      ),
+    )
+    expect(mlLine('Weekly shop').ml.fold).toBe('waits_for_statement')
+    const folded = mlLine('Weekly shop').ref
+    expect(h.store.foldedRefs.has(folded)).toBe(true)
+    expect(h.store.foldedRefs.size).toBe(1)
+    expect(h.store.allAsIsCounts.waitingLeft).toBe(0)
+    // Take only the Wallet add: the statement line stays staged, the folded line is not "still waiting".
+    await h.store.setTicked(
+      h.store.staged.map((l) => l.ref),
+      false,
+    )
+    const result = await h.store.importSelected()
+    expect(result.still_waiting).toBe(1)
+    expect(h.store.moneyloverStaged.map((l) => l.line.text)).toEqual(['Weekly shop'])
+  })
+
+  it('MLOVER-06.2 G3 the unfinished-import count over the bank lines never includes MoneyLover lines, folded or not', async () => {
+    await answered()
+    await dropBank(cardPayment('REWE.de', '2026-11-09 10:00:00', '-31.20'))
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Weekly shop', '-31.20', 'Groceries', 'Main card', '09/11/2026'),
+        mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      ),
+    )
+    const { resumeOf } = await import('@/components/import/resume')
+    expect(resumeOf(h.store.staged, '2026-11-28').waiting).toBe(1)
+    const tab = await reload()
+    expect(resumeOf(tab.staged, '2026-11-28').waiting).toBe(1)
+    expect(tab.foldedRefs.size).toBe(1)
+    expect(tab.allAsIsCounts.waitingLeft).toBe(0)
+  })
+
+  it('MLOVER-06.2 G14 a reload mid-review keeps every choice on a MoneyLover line, a tick and a decision', async () => {
+    await answered()
+    await h.typed(-1240, '2026-11-03 18:00:00', h.ids.household)
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        mlRow(3, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      ),
+    )
+    const bakery = mlLine('Bakery').ref
+    const bus = mlLine('Bus').ref
+    const tram = mlLine('Tram').ref
+    await h.store.decide(bakery, { kind: 'ignore' })
+    await h.store.setTicked([bus], false)
+    const ticks = (r: typeof h.store) =>
+      Object.fromEntries(
+        r.moneyloverStaged.map((l) => [
+          l.line.text,
+          r.review!.lines.find((x) => x.ref === l.ref)!.ticked,
+        ]),
+      )
+    const decisions = async () =>
+      Object.fromEntries(
+        (await held.staging!.lines()).map((l) => [l.ref, l.choice?.decision ?? null]),
+      )
+    const before = { ticks: ticks(h.store), decisions: await decisions() }
+    const tab = await reload()
+    expect(ticks(tab)).toEqual(before.ticks)
+    expect(await decisions()).toEqual(before.decisions)
+    expect(tab.review!.lines.find((l) => l.ref === bakery)!.ml!.outcome).toMatchObject({
+      kind: 'skip',
+    })
+    expect(tab.review!.lines.find((l) => l.ref === bus)!.ticked).toBe(false)
+    expect(tab.review!.lines.find((l) => l.ref === tram)!.ticked).toBe(true)
+    expect(tab.files.map((f) => f.parts)).toEqual([[]])
+  })
+
+  it('MLOVER-10.1 Import, then Undo, then the same export again: its lines come back and import once more with the same result', async () => {
+    await answered()
+    const text = mlCsv(
+      mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+    )
+    await dropExport(text)
+    const first = await h.store.importAllAsIs()
+    h.store.dismissResult()
+    await h.store.undoLast(first.stamp)
+    expect(await liveRows()).toEqual([])
+    expect(h.store.moneyloverStaged).toHaveLength(2)
+    // The same export dropped again adds nothing twice: the lines are the ones Undo restored.
+    await dropExport(text)
+    expect(h.store.moneyloverStaged).toHaveLength(2)
+    expect(
+      h.store.files.filter((f) => f.parts.length === 0 && f.lines > 0).length,
+    ).toBeLessThanOrEqual(2)
+    const again = await h.store.importAllAsIs()
+    expect(again).toMatchObject({ created: 2 })
+    expect((await liveRows()).filter((t) => t.account_id__from === h.ids.cash)).toHaveLength(2)
+    expect(await held.importLines!.ofSource('moneylover-csv')).toHaveLength(2)
+  })
+
+  it('MLOVER-06.2 Remove file on a MoneyLover export takes its lines and its ml_missing, and the review has none left', async () => {
+    await answered()
+    await h.typed(-1240, '2026-11-03 18:00:00', h.ids.household)
+    await dropBank(cardPayment('Lidl', '2026-11-20 10:00:00', '-12.34'))
+    const ml = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      ),
+    )
+    const bankBefore = bankLines().map((l) => l.ref)
+    await h.store.removeFile(ml.id)
+    expect(h.store.moneyloverStaged).toEqual([])
+    expect(h.store.files.map((f) => f.id)).not.toContain(ml.id)
+    expect(mlLines()).toEqual([])
+    expect(bankLines().map((l) => l.ref)).toEqual(bankBefore)
+    expect((await held.staging!.lines()).filter((l) => l.file_id === ml.id)).toEqual([])
+    const tab = await reload()
+    expect(tab.moneyloverStaged).toEqual([])
+    expect(tab.files).toHaveLength(1)
+  })
+
+  it('MLOVER-01.1 a Revolut CSV beside a MoneyLover export stays a Revolut file with its parts, never a MoneyLover one', async () => {
+    await answered()
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    const bank = await dropBank(cardPayment('Lidl', '2026-11-20 10:00:00', '-12.34'))
+    const view = h.store.files.find((f) => f.id === bank.id)!
+    expect(view.parts.map((p) => p.key)).toEqual([CURRENT_PART])
+    expect(h.store.staged.map((l) => l.line.source)).toEqual(['revolut-csv'])
+    expect(h.store.moneyloverStaged.map((l) => l.line.source)).toEqual(['moneylover-csv'])
+    expect(h.store.moneyloverParts.map((p) => p.key)).toEqual([partOf('Wallet')])
   })
 })
