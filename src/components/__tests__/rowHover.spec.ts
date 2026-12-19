@@ -45,6 +45,7 @@ describe('wide rows with buttons at their right end', () => {
     'components/budgets/MoveRowItem.vue',
     'components/import/ImportRulesList.vue',
     'components/import/ImportDeviceFiles.vue',
+    'components/import/ImportFileList.vue',
   ])('APP-11.1 %s marks its rows with row-hover', (file) => {
     expect(src(file)).toMatch(/class="row-hover /)
   })
