@@ -158,9 +158,10 @@ async function writesIn(
 }
 
 /**
- * The import lines a batch records, read in its transaction before they are written: those the
- * table does not hold live are new to it (`recorded`: Undo forgets them), the others are written
- * over (`rewritten`: Undo puts them back as they are now). A line `done` already holds stays.
+ * The import lines a batch records or tombstones (`forgets`, MLOVER-03.8), read in its transaction
+ * before they are written: those the table does not hold live are new to it (`recorded`: Undo
+ * forgets them), the others are written over or tombstoned (`rewritten`: Undo puts them back as
+ * they are now). The caller passes only live ids for a tombstone. A line `done` already holds stays.
  */
 async function linesIn(
   tx: SqlExecutor,
@@ -261,7 +262,7 @@ export type CommitScope = 'review' | 'lines' | 'ignored'
  *
  * For Undo (design §9.6, `undo.ts`), each batch reads, in its own transactions before it writes,
  * what it changes (the rows it creates, the fields it changes as they are, a row it deletes, the
- * import lines it records new or writes over, the staged lines it takes out with their choices,
+ * import lines it records new, writes over or tombstones, the staged lines it takes out with their choices,
  * the files' markers with the kept answers they replace, the ids it adds to their `left_lines`),
  * and its staging step adds that as
  * its part of `last_commit` (`addToLastCommitIn`), for either scope. The first batch's part (or its
@@ -352,7 +353,12 @@ export async function writeCommit(
             await deps.rules.saveIn(tx, resolvedRules(extras.rules, tagResolver(links)), stamp)
           }
           const records = kept.flatMap((u) => u.records)
-          const forgets = kept.flatMap((u) => u.forgets ?? [])
+          // A forgotten line that is no longer live here (a sync or another tab's Import got there
+          // first) is already forgotten: it stays out of the record and out of the write.
+          const wanted = kept.flatMap((u) => u.forgets ?? [])
+          const forgets = (await deps.lines.storedIn(tx, wanted))
+            .filter((l) => l.deleted_at_utc === null)
+            .map((l) => l.id)
           app = {
             ...app!,
             ...(rules.length > 0 ? { rules } : {}),

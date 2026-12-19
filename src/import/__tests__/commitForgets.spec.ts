@@ -147,7 +147,53 @@ describe('a unit that forgets recorded lines', () => {
     expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
     await undoImport(w.deps, last.stamp, UNDONE)
     const log = JSON.parse(String((await lineRow(line!.id)).decision)) as DecisionLog
-    expect(log.records.at(-1)!.undone_at).toBe(UNDONE)
+    expect(log.records[log.records.length - 1]!.undone_at).toBe(UNDONE)
     expect((await lineRow(line!.id)).deleted_at_utc).toBe(UNDONE)
+  })
+
+  it('a forgotten line already deleted when the batch runs stays out of the record and keeps its stamp', async () => {
+    await stage(w, csvFile(), [csv(0, '2026-11-07 18:30:20', -3120, 'Corner Shop')])
+    await importNow(w)
+    const [line] = await allLines(w)
+    const SYNCED = '2026-11-30T10:00:00.000Z'
+    await w.db.run(
+      'UPDATE import_lines SET deleted_at_utc = ?1, updated_at_utc = ?1 WHERE id = ?2',
+      [SYNCED, line!.id],
+    )
+    const out = await writeCommit(
+      w.deps,
+      [forgetting([line!.id])],
+      { rules: [], leaving: [], left: {} },
+      TOMBSTONE_AT,
+      'review',
+    )
+    expect(out.error).toBeNull()
+    expect(await lineRow(line!.id)).toMatchObject({
+      deleted_at_utc: SYNCED,
+      updated_at_utc: SYNCED,
+    })
+    const last = (await w.staging.lastCommit())!
+    expect(last.recorded).toEqual([])
+    expect(last.rewritten).toEqual([])
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
+    await undoImport(w.deps, TOMBSTONE_AT, UNDONE)
+    expect(await lineRow(line!.id)).toMatchObject({ deleted_at_utc: SYNCED })
+  })
+
+  it('a forgotten id the table never held stays out of the record, and Undo does not throw', async () => {
+    const ghost = '00000000-0000-4000-8000-000000000001' as UUID
+    const out = await writeCommit(
+      w.deps,
+      [forgetting([ghost])],
+      { rules: [], leaving: [], left: {} },
+      TOMBSTONE_AT,
+      'review',
+    )
+    expect(out.error).toBeNull()
+    const last = (await w.staging.lastCommit())!
+    expect(last.recorded).toEqual([])
+    expect(last.rewritten).toEqual([])
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
+    await expect(undoImport(w.deps, TOMBSTONE_AT, UNDONE)).resolves.toBeDefined()
   })
 })

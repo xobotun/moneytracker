@@ -124,7 +124,7 @@ export type FormerLine = Omit<ImportLineWrite, 'decision'>
  * In the app's database: the transactions it created or revived (`created`), the rows it changed
  * with the values its fields had (`added`: rows it added to or completed), the rows it deleted
  * (`deleted`), the import lines the table did not hold live before it (`recorded`), and the ones
- * it wrote over, as they were (`rewritten`: the pending rows it replaced, a line recorded again).
+ * it wrote over, as they were (`rewritten`: the pending rows it replaced, a line recorded again, a line it tombstoned).
  * In staging: the lines it took out of the review, with their choices (`lines`), each file's
  * imported marker before it (`files`), and the import lines it added to each file's `left_lines`
  * (`left`). Each batch's staging step adds its own part (`addToLastCommitIn`), so a batch refused
