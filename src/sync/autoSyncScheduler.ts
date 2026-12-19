@@ -63,7 +63,9 @@ export interface AutoSyncScheduler {
  *   sync is due and runs once the browser is online on a connection that is not metered
  *   (SYNC-13.4, SYNC-13.5);
  * - one sync at a time: a trigger while one runs makes one more run right after it (SYNC-13.8);
- *   one that fails is due again, and runs when the browser comes online or the connection changes.
+ *   one that fails is due again, and runs when the browser comes online or the connection changes,
+ *   postponed to `SYNC_ON_RETURN_EVERY_MS` after its start when that comes sooner;
+ * - nothing runs before `opened()`: a trigger before it waits for the sync `opened()` runs.
  *
  * Busy (`onBusy`) from the start until the sync `opened()` asks for has ended, and while a sync
  * waits or runs.
@@ -79,7 +81,11 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
   const now = env.now ?? (() => Date.now())
 
   let stopped = false
+  /** Until `opened()`: the first page has not shown its content yet (SYNC-13.2). */
+  let ready = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** A due sync the network asked for too soon after the last one began, postponed. */
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
   let running = false
   /** A trigger came while a sync ran: run one more after it. */
   let again = false
@@ -98,9 +104,11 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
     env.onBusy?.(next)
   }
 
-  function cancelTimer(): void {
+  function cancelTimers(): void {
     clearTimeout(timer)
     timer = undefined
+    clearTimeout(retryTimer)
+    retryTimer = undefined
   }
 
   /** Why a sync may not run now: `never` with no provider, `later` offline or metered. */
@@ -111,9 +119,10 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
   }
 
   function request(): void {
-    if (stopped) return
+    // Before the first page has shown, `opened()` runs the one sync every earlier trigger asked for.
+    if (stopped || !ready) return
     // The sync about to run takes every change written so far: their writes come before its reads.
-    cancelTimer()
+    cancelTimers()
     if (running) {
       again = true
       return
@@ -152,7 +161,7 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
 
   function onChange(): void {
     if (stopped || !env.hasProvider()) return
-    cancelTimer()
+    clearTimeout(timer)
     timer = setTimeout(() => {
       timer = undefined
       request()
@@ -167,10 +176,20 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
 
   // A sync that failed is due as well, and a phone's connection tells `change` often: one that
   // keeps failing (a revoked token) is tried at most once per `SYNC_ON_RETURN_EVERY_MS` this way.
+  // Asked for sooner, it is postponed to the end of that time, not dropped: the browser, online
+  // again, may tell nothing more.
   function onNetwork(): void {
     if (!due) return
-    if (lastStart !== null && now() - lastStart < SYNC_ON_RETURN_EVERY_MS) return
-    request()
+    const wait = lastStart === null ? 0 : lastStart + SYNC_ON_RETURN_EVERY_MS - now()
+    if (wait <= 0) {
+      request()
+      return
+    }
+    if (retryTimer !== undefined) return
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      if (due) request()
+    }, wait)
   }
 
   const stopChanges = env.watchChanges(onChange)
@@ -182,12 +201,13 @@ export function startAutoSyncScheduler(env: AutoSyncEnv): AutoSyncScheduler {
   return {
     opened(): void {
       if (stopped) return
+      ready = true
       request()
     },
     stop(): void {
       if (stopped) return
       stopped = true
-      cancelTimer()
+      cancelTimers()
       stopChanges()
       doc.removeEventListener('visibilitychange', onVisibility)
       win.removeEventListener('online', onNetwork)

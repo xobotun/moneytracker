@@ -18,6 +18,7 @@ import {
   loadLastKnownRemoteState,
   loadLastFetchedRemoteSnapshot,
   loadLastSyncOutcome,
+  resetLastSyncOutcome,
   LAST_SYNC_OUTCOME_STORAGE_KEY,
   loadProviderConfig,
   saveProviderConfig,
@@ -150,6 +151,9 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   const syncNotice = ref<string | null>(null)
   const backendAvailable = computed(() => toValue(deps.backend) !== null)
 
+  /** True while this page's Sync now runs: it shows the result and recomputes the hash itself. */
+  let pressing = false
+
   /** Shows how a sync of this tab ended: its outcome or its error, and what it stored. */
   function showResult(result: SyncRunResult): void {
     if (result.kind !== 'synced' && result.kind !== 'failed') return
@@ -189,7 +193,8 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     window.addEventListener('storage', onStorage)
     const stopFinished = onSyncFinished((result) => {
       showResult(result)
-      if (result.kind === 'synced') void recomputeAfterSync()
+      // Sync now recomputes it itself, once.
+      if (result.kind === 'synced' && !pressing) void recomputeAfterSync()
     })
     onScopeDispose(() => {
       stop()
@@ -254,10 +259,24 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     }
     providerConfigError.value = null
     githubBranchInUse.value = loadProviderConfig().github.branch
+    const remoteBefore = toValue(deps.backend)?.remoteId ?? null
     // Pass a fresh copy of what was stored, never the form's reactive object:
     // transports keep the config they are built with, so sharing it would let
     // unsaved keystrokes (a half-typed token) reach a running sync.
     deps.onProviderConfigSaved?.(loadProviderConfig())
+    // Another provider, repository, branch or bucket has not synced yet: "Last synced" and the
+    // summary told of the old one (SYNC-13.11). A new token for the same remote keeps them.
+    if ((toValue(deps.backend)?.remoteId ?? null) !== remoteBefore) forgetLastSync()
+  }
+
+  function forgetLastSync(): void {
+    try {
+      resetLastSyncOutcome()
+    } catch {
+      // The browser refuses storage: this page forgets it all the same.
+    }
+    lastSyncOutcome.value = null
+    lastSyncedAt.value = null
   }
 
   async function recomputeLocalHash(): Promise<void> {
@@ -295,7 +314,13 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     const db = deps.db
     if (!db || !toValue(deps.backend) || syncing.value) return
     syncNotice.value = null
-    const result = await runOneSync({ db, backend: deps.backend, afterSync: deps.afterSync })
+    pressing = true
+    let result: SyncRunResult
+    try {
+      result = await runOneSync({ db, backend: deps.backend, afterSync: deps.afterSync })
+    } finally {
+      pressing = false
+    }
     if (result.kind === 'another-tab') syncNotice.value = ANOTHER_TAB_SYNCING
     showResult(result)
     if (result.kind === 'synced') await recomputeAfterSync()

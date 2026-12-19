@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import {
+  hasLastSyncRecord,
   loadLastKnownRemoteState,
   loadLastSyncOutcome,
   type LastSyncOutcome,
@@ -28,11 +29,15 @@ export const autoSyncBusy = ref(false)
 /**
  * The stored summary's time. A device that synced before the summary was stored (MTKR-354) has
  * only the remote state it last agreed on: it synced at that upload's time or later, so that time
- * stands in until its next sync, rather than "never".
+ * stands in until its next sync, rather than "never"; not once the provider changed
+ * (`resetLastSyncOutcome`), as that state is the old remote's.
  */
 function storedAt(): string | null {
   try {
-    return loadLastSyncOutcome()?.atUtc ?? loadLastKnownRemoteState()?.uploadedAtUtc ?? null
+    const outcome = loadLastSyncOutcome()
+    if (outcome) return outcome.atUtc
+    if (hasLastSyncRecord()) return null
+    return loadLastKnownRemoteState()?.uploadedAtUtc ?? null
   } catch {
     return null
   }

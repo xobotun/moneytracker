@@ -116,18 +116,20 @@ describe('the automatic sync scheduler (SYNC-13)', () => {
 
   it('SYNC-13.1 a change syncs 60 s after the last write: each write within the 60 s starts the wait again', async () => {
     const h = start()
+    h.scheduler.opened() // the sync at the app open: 10:00:00
+    await wait(0)
     h.change() // 10:00:00
     await wait(20_000)
     h.change() // 10:00:20
     await wait(20_000)
     h.change() // 10:00:40
     await wait(SYNC_AFTER_CHANGE_MS - 1)
-    expect(h.syncs).toHaveLength(0)
+    expect(h.syncs).toHaveLength(1)
 
     await wait(1)
-    expect(h.syncs.map((s) => s.at)).toEqual([100]) // 10:01:40, once
+    expect(h.syncs.map((s) => s.at)).toEqual([0, 100]) // then 10:01:40, once
     await wait(10 * 60_000)
-    expect(h.syncs).toHaveLength(1)
+    expect(h.syncs).toHaveLength(2)
   })
 
   it('SYNC-13.1 a sync started meanwhile takes the changes along: the 60 s wait is dropped', async () => {
@@ -157,6 +159,19 @@ describe('the automatic sync scheduler (SYNC-13)', () => {
     expect(h.busy).toEqual([true, false])
     await wait(10 * 60_000)
     expect(h.syncs).toHaveLength(1)
+  })
+
+  it('SYNC-13.2 a trigger before the first page has shown waits for it: the app open runs one sync for all', async () => {
+    const h = start()
+    h.show('hidden')
+    h.show('visible') // the app opened in a background tab, brought to the front while it loads
+    h.change()
+    await wait(2_000)
+    expect(h.syncs).toHaveLength(0)
+
+    h.scheduler.opened() // 2 s: the first page has shown its content
+    await wait(10 * 60_000)
+    expect(h.syncs.map((s) => s.at)).toEqual([2])
   })
 
   it('SYNC-13.3 the tab returning syncs, at most once every 30 s since the last automatic sync began', async () => {
@@ -328,25 +343,42 @@ describe('the automatic sync scheduler (SYNC-13)', () => {
     warn.mockRestore()
   })
 
-  it('SYNC-13.8 a sync that fails is due again: it runs once the browser is back online, at most once per 30 s', async () => {
+  it('SYNC-13.8 a sync that fails is due again: it runs once the browser is back online, 30 s after it began at the earliest', async () => {
     const h = start({ hold: true })
+    h.scheduler.opened()
+    await wait(0)
+    h.syncs[0]!.end(true) // the sync at the app open
     h.change()
     await wait(SYNC_AFTER_CHANGE_MS) // 60 s: the change's sync starts, and the network drops
-    h.syncs[0]!.end(false)
+    h.syncs[1]!.end(false)
     await wait(10_000)
-    h.online() // 10 s after it began: too soon
-    await wait(0)
-    expect(h.syncs).toHaveLength(1)
+    h.online() // 70 s, 10 s after it began: postponed
+    h.online() // told twice: still one retry
+    await wait(19_900) // (each event moves the faked clock on by 1 ms)
+    expect(h.syncs).toHaveLength(2)
 
-    await wait(20_000)
-    h.online() // 30 s after it began
-    await wait(0)
-    expect(h.syncs.map((s) => s.at)).toEqual([60, 90])
-    h.syncs[1]!.end(true)
+    await wait(100) // 90 s, 30 s after it began: no further event needed
+    expect(h.syncs.map((s) => s.at)).toEqual([0, 60, 90])
+    h.syncs[2]!.end(true)
     await wait(60_000)
     h.online() // nothing is due any more
+    await wait(10 * 60_000)
+    expect(h.syncs).toHaveLength(3)
+  })
+
+  it('SYNC-13.8 a sync that fails as the network drops is retried when the network is back 20 s later, then nothing more', async () => {
+    const h = start({ hold: true })
+    h.scheduler.opened()
     await wait(0)
-    expect(h.syncs).toHaveLength(2)
+    h.syncs[0]!.end(true)
+    h.change() // 0 s
+    await wait(SYNC_AFTER_CHANGE_MS)
+    h.nav.onLine = false // 60 s: the Wi-Fi drops during the change's sync
+    h.syncs[1]!.end(false)
+    await wait(20_000)
+    h.online() // 80 s: back
+    await wait(10 * 60_000) // left alone, the tab in front
+    expect(h.syncs.map((s) => s.at)).toEqual([0, 60, 90])
   })
 
   it('SYNC-13.1 stop drops a pending change and every listener', async () => {

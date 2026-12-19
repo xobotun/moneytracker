@@ -4,6 +4,8 @@ import { FakeSyncBackend } from './fakes'
 import { newMigratedDb, seedTag } from './helpers'
 import { readSchemaVersion } from '../schemaVersion'
 import type { SyncBackend } from '../SyncBackend'
+// Loaded with the file, before any reset: it shares the hash cache with the fake backend.
+import { runOneSync } from '../syncRunner'
 
 // One sync at a time across tabs when the app syncs on its own (SYNC-13.7): every tab is a script
 // of its own, with its own in-tab flag, and only the browser's Web Lock is shared. Two tabs are
@@ -216,6 +218,34 @@ describe('reading the stores again after an automatic sync (SYNC-13.13)', () => 
     await seedTag(db, { id: 'tag000000002', name: 'Night market', created: at, updated: at })
     await tab.runner.runOneSync({ db, backend, afterSync })
     expect(afterSync).toHaveBeenCalledTimes(2)
+    await db.close()
+    await backend.close()
+  })
+})
+
+describe("another tab's writes (SYNC-13.14)", () => {
+  it("SYNC-13.14 a change another tab wrote is uploaded by this tab's sync, though this tab's cached hash never saw it", async () => {
+    localStorage.clear()
+    const tab = { runner: { runOneSync } }
+    const db = await newMigratedDb()
+    const backend = new FakeSyncBackend()
+    await tab.runner.runOneSync({ db, backend }, { wait: true }) // the first upload
+    const none = await tab.runner.runOneSync({ db, backend }, { wait: true })
+    expect(none.kind === 'synced' && none.outcome.decision).toBe('none') // the hash is cached now
+
+    // The other tab writes through its own connection: this connection counts no write.
+    const writes = db.mutationCounter
+    await db.exec(
+      `INSERT INTO tags (id, kind, name, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES ('tag000000002', 'category', 'Groceries', ?, ?, ?)`,
+      ['2026-12-01T09:00:00.000Z', '2026-12-01T09:00:00.000Z', '2026-12-01T09:00:00.000Z'],
+    )
+    expect(db.mutationCounter).toBe(writes)
+
+    const result = await tab.runner.runOneSync({ db, backend }, { wait: true })
+
+    expect(result.kind === 'synced' && result.outcome.decision).toBe('upload-local')
+    expect(backend.peekMeta()?.hash).toBe(await backend.hashDatabase(db))
     await db.close()
     await backend.close()
   })

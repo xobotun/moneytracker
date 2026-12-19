@@ -19,6 +19,7 @@ import {
 import { seedHomeZone } from './seedSettings'
 import { GitHubEmptyRepositoryError } from './GitHubTransport'
 import { runSync } from './syncOrchestrator'
+import { forgetHash } from './hashDatabase'
 import { announceMerge } from '../syncRefresh'
 import { lastSyncedAt, syncing, tellSyncFinished, type SyncRunResult } from './syncStatus'
 import type { SyncMetadata } from './types'
@@ -201,6 +202,9 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
     },
   }
   let result: SyncRunResult
+  // Hash the rows as they are: another tab's writes, through its own connection, never reached
+  // this connection's cached hash, and a stale one would find nothing to upload (SYNC-13.14).
+  forgetHash(db)
   try {
     const outcome = await runSync(db, {
       backend: watched,

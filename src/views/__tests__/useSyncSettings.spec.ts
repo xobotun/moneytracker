@@ -1590,6 +1590,59 @@ describe('useSyncSettings — SYNC-13.10 an automatic sync is recorded as Sync n
     expect(useSyncSettings({ db: NO_DB, backend: null }).lastSyncOutcome.value).toBeNull()
   })
 
+  it('SYNC-13.11 a change of the provider or its remote forgets "Last synced" and the summary; a new token for the same remote keeps them', () => {
+    const stored = {
+      atUtc: '2026-12-18T08:00:00.000Z',
+      decision: 'upload-local' as const,
+      conflicts: 0,
+      uploaded: true,
+      nameClash: false,
+    }
+    saveLastSyncOutcome(stored)
+    saveLastKnownRemoteState({ device: 'Office laptop', uploadedAtUtc: AT, hash: 'sha256:abc' })
+    readLastSyncedAgain()
+    const remote = (remoteId: string) => ({ ...fakeBackend('sha256:x'), remoteId })
+    let current: SyncBackend = remote('github:acme-co/budget-data@main')
+    let next = current
+    const page = useSyncSettings({
+      db: NO_DB,
+      backend: () => current,
+      onProviderConfigSaved: () => {
+        current = next
+      },
+    })
+
+    next = remote('github:acme-co/budget-data@main') // a new token, the same remote
+    page.saveProviderConfig()
+    expect(page.lastSyncedAt.value).toBe(stored.atUtc)
+    expect(page.lastSyncOutcome.value).toEqual(stored)
+
+    next = remote('github:acme-co/money@main') // another repository
+    page.saveProviderConfig()
+    expect(page.lastSyncedAt.value).toBeNull()
+    expect(page.lastSyncOutcome.value).toBeNull()
+    expect(loadLastSyncOutcome()).toBeNull()
+    readLastSyncedAgain() // the last-known state is the old remote's: it does not stand in
+    expect(lastSyncedAt.value).toBeNull()
+  })
+
+  it('SYNC-04.1 Sync now on an open Settings page hashes the database once after the sync', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const hashes = vi.spyOn(backend, 'hashDatabase')
+    const scope = effectScope()
+    const page = scope.run(() => useSyncSettings({ db, backend }))!
+
+    await page.syncNow()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(hashes).toHaveBeenCalledTimes(2) // the sync's own, and the row's after it
+    expect(page.localHash.value).toBe(page.lastKnownRemoteState.value?.hash)
+    scope.stop()
+    await db.close()
+    await backend.close()
+  })
+
   it('SYNC-13.10 another tab’s sync that merged nothing replaces the summary through the storage event', async () => {
     const scope = effectScope()
     const page = scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))!

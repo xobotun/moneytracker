@@ -10,7 +10,13 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { SyncedSettingsRepository } from '@/db/repositories/SyncedSettingsRepository'
 import { HOME_ZONE } from '@/db/SyncedSettingKey'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
-import { announceMerge, listenForMerges, readAgainAfterSync } from '../syncRefresh'
+import {
+  announceLocalChange,
+  announceMerge,
+  listenForLocalChanges,
+  listenForMerges,
+  readAgainAfterSync,
+} from '../syncRefresh'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -191,6 +197,41 @@ describe('syncRefresh', () => {
     await drain()
 
     expect(onMerge).toHaveBeenCalledOnce()
+    stop()
+  })
+
+  it('SYNC-13.14 a local change announced in one tab reaches the change listeners of another, not its merge listeners', async () => {
+    const onMerge = vi.fn(async () => {})
+    const onChange = vi.fn()
+    const stopMerges = listenForMerges(onMerge)
+    const stopChanges = listenForLocalChanges(onChange)
+    const otherTab = new FakeChannel('moneytracker-sync')
+
+    otherTab.postMessage({ changed: true })
+    await drain()
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(onMerge).not.toHaveBeenCalled()
+
+    otherTab.postMessage({ merged: true })
+    await drain()
+    expect(onMerge).toHaveBeenCalledOnce()
+    expect(onChange).toHaveBeenCalledOnce()
+    stopMerges()
+    stopChanges()
+  })
+
+  it('SYNC-13.14 announceLocalChange tells the other tabs, and a tab is not told of its own', async () => {
+    const heard = vi.fn()
+    const otherTab = new FakeChannel('moneytracker-sync')
+    otherTab.addEventListener('message', heard)
+    const own = vi.fn()
+    const stop = listenForLocalChanges(own)
+
+    announceLocalChange()
+    await drain()
+
+    expect(heard.mock.calls.map((c) => c[0].data)).toEqual([{ changed: true }])
+    expect(own).not.toHaveBeenCalled()
     stop()
   })
 

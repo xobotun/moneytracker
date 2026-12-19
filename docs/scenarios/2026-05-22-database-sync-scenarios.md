@@ -25,7 +25,8 @@ and 60 s after the last local change (a write to a synced table by the user; the
 and the derived rows do not count). It skips offline and on a connection the browser reports as
 metered (Data Saver, or cellular), and runs the sync that was due once the browser is online on
 an unmetered connection. Speed and roaming are not checked, and there is no "use the local
-database" overlay yet. One sync at a time across tabs, through the Web Lock `moneytracker-sync`.
+database" overlay yet. One sync at a time across tabs, through the Web Lock `moneytracker-sync`;
+a change in one tab arms the other tabs' 60 s too, so it goes even if its tab is closed first.
 
 ## 1. No sync needed
 

@@ -119,7 +119,8 @@ describe('startAppWide', () => {
     try {
       const first = startAppWide()
       const second = startAppWide()
-      expect(added).toHaveBeenCalledTimes(2)
+      // Two per install: merges (TXLIST-17.4) and other tabs' local changes (SYNC-13.14).
+      expect(added).toHaveBeenCalledTimes(4)
       first()
       first() // again: must not close the second's channel
       expect(closed).not.toHaveBeenCalled()

@@ -51,3 +51,18 @@ export function loadLastSyncOutcome(): LastSyncOutcome | null {
 export function saveLastSyncOutcome(outcome: LastSyncOutcome): void {
   slot.save(outcome)
 }
+
+/**
+ * Forgets the summary when the provider or its remote changes: it told of another remote, and the
+ * new one has not synced yet (SYNC-13.11). A mark stays in its place, so the last-known remote
+ * state's time no longer stands in for it either (`hasLastSyncRecord`). Throws when the browser
+ * refuses to store it.
+ */
+export function resetLastSyncOutcome(): void {
+  slot.save({ reset: true })
+}
+
+/** True when a summary, or the mark of a reset, is stored. */
+export function hasLastSyncRecord(): boolean {
+  return slot.load() !== null
+}

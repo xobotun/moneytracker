@@ -4,7 +4,9 @@
 // (`announceMerge`), who read again as well (`listenForMerges`). The message
 // carries no data: a tab reads what it needs from the database itself. The
 // merging tab tells the others only once its own re-read has settled, the
-// budget counts it rewrites included (`useSyncSettings`), so they read settled rows.
+// budget counts it rewrites included (`runOneSync`'s `readAgain`, `src/sync/syncRunner.ts`), so
+// they read settled rows. The same channel tells the other tabs of a local change
+// (`announceLocalChange`), so each arms its automatic sync (SYNC-13.14).
 
 const CHANNEL_NAME = 'moneytracker-sync'
 
@@ -74,27 +76,37 @@ function closeIfUnused(): void {
   shared = null
 }
 
-/** Tells the app's other open tabs that a merge committed into the database they share. */
-export function announceMerge(): void {
+/** Posts `message` to the app's other open tabs, if the browser lets it. */
+function post(message: { merged: true } | { changed: true }): void {
   try {
-    channel()?.postMessage({ merged: true })
+    channel()?.postMessage(message)
   } catch {
     // A closed channel or a browser that refuses: the other tabs read again when next shown.
   }
   closeIfUnused()
 }
 
+/** Tells the app's other open tabs that a merge committed into the database they share. */
+export function announceMerge(): void {
+  post({ merged: true })
+}
+
 /**
- * Reads again (`onMerge`, by default `readAgainAfterSync`) when another tab
- * announces a merge. Does nothing without BroadcastChannel. The returned
- * function stops this listener and closes the channel once none is left.
+ * Tells the app's other open tabs that this tab wrote a local change to the database they share,
+ * so each arms its automatic sync: the change still goes if this tab is closed before its own
+ * sync (SYNC-13.14).
  */
-export function listenForMerges(onMerge: () => Promise<void> = readAgainAfterSync): () => void {
+export function announceLocalChange(): void {
+  post({ changed: true })
+}
+
+/** Calls `heard` on each message of `kind` another tab posts; see `listenForMerges`. */
+function listen(kind: 'merged' | 'changed', heard: () => void): () => void {
   const bc = channel()
   if (bc === null) return () => {}
   listeners++
-  const handler = () => {
-    onMerge().catch((e) => console.warn('Could not read again after a merge in another tab.', e))
+  const handler = (e: MessageEvent) => {
+    if ((e.data as Record<string, unknown> | null)?.[kind] === true) heard()
   }
   bc.addEventListener('message', handler)
   let active = true
@@ -105,4 +117,20 @@ export function listenForMerges(onMerge: () => Promise<void> = readAgainAfterSyn
     listeners--
     closeIfUnused()
   }
+}
+
+/**
+ * Reads again (`onMerge`, by default `readAgainAfterSync`) when another tab
+ * announces a merge. Does nothing without BroadcastChannel. The returned
+ * function stops this listener and closes the channel once none is left.
+ */
+export function listenForMerges(onMerge: () => Promise<void> = readAgainAfterSync): () => void {
+  return listen('merged', () => {
+    onMerge().catch((e) => console.warn('Could not read again after a merge in another tab.', e))
+  })
+}
+
+/** Calls `onChange` when another tab announces a local change (`announceLocalChange`). */
+export function listenForLocalChanges(onChange: () => void): () => void {
+  return listen('changed', onChange)
 }
