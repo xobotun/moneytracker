@@ -265,6 +265,30 @@ describe('planTransaction', () => {
     expectPartsAdd(i)
   })
 
+  it("MATCH-06.17 a pair whose incoming leg in another currency carries a fee: the fee part's paying side is the paying total times the fee over what was paid, the totals unchanged", () => {
+    // 30.00 € leave; 11,800.00 AMD are sent and a 100.00 AMD fee is taken on the way: 11,700.00 AMD arrive.
+    const out = line({ kind: 'transfer', type: 'Transfer', amount: eur(-3000) })
+    const into = line({
+      kind: 'transfer',
+      type: 'Transfer',
+      product: 'Deposit',
+      amount: amd(1180000),
+      currency: 'AMD',
+      fee: amd(10000),
+    })
+    const i = planTransaction(
+      { kind: 'pair', out, in: into, from: ACCOUNT, to: OTHER, at: AT, timed: true },
+      guess({ category: null }),
+      { ...ctx, fee: FEE },
+    ).input!
+    expect(i.amount__from).toEqual(eur(3000))
+    expect(i.amount__to).toEqual(amd(1170000))
+    expect(i.categories).toEqual([
+      { category_id: null, amount__from: eur(2975), amount__to: amd(1170000) },
+      { category_id: FEE, amount__from: eur(25), amount__to: amd(0) },
+    ])
+  })
+
   it("a line with evidence and no leg is a transfer at the day's rate", () => {
     const l = line({ kind: 'transfer', type: 'Transfer', amount: eur(-20000) })
     const i = planTransaction(

@@ -484,4 +484,34 @@ describe("a transfer's fee part: the user's own follows the bank's fee, and a pa
     expect(await writtenFeeOf(REVOLUT, out.text)).toEqual([part(FEES, eur(10), eur(0))])
     expect(await writtenFeeOf(RAINY, into.text)).toEqual([null])
   })
+
+  it("MATCH-06.17 a pair whose incoming leg carries a fee and the outgoing none: the fee is its own part, the incoming leg records it, both balances are as the bank says; Undo removes the transfer", async () => {
+    const at = '2026-11-07 13:00:00'
+    const transferKind = { kind: 'transfer', type: 'Transfer', completed: at } as const
+    // 50.00 € leaves Revolut; Rainy day is sent 50.20 € and 0.20 € is taken on the way: 50.00 € arrives.
+    const out = csv(0, at, -5000, 'To EUR Rainy day', transferKind)
+    const into = csv(1, at, 5020, 'To EUR Rainy day', {
+      ...transferKind,
+      product: 'Deposit',
+      pocket: 'Rainy day',
+      fee: eur(20),
+    })
+    const file = exportOf(CSV_FILE, 'pair.csv')
+    await stage(w, file, [out, into])
+    await importAt(FIRST, [refOf(file.id, out), refOf(file.id, into)])
+    expect([await balance(REVOLUT), await balance(RAINY)]).toEqual([-5000, 5000])
+    const row = (await w.transactions.list()).find((t) => t.account_id__from === REVOLUT)!
+    expect(await partsOf(row.id)).toEqual({
+      from: 5000,
+      to: 5000,
+      parts: [
+        [null, 4980, 5000],
+        [FEES, 20, 0],
+      ],
+    })
+    expect(await writtenFeeOf(REVOLUT, out.text)).toEqual([null])
+    expect(await writtenFeeOf(RAINY, into.text)).toEqual([part(FEES, eur(20), eur(0))])
+    await undoImport(w.deps, FIRST, UNDONE)
+    expect([await balance(REVOLUT), await balance(RAINY)]).toEqual([0, 0])
+  })
 })
