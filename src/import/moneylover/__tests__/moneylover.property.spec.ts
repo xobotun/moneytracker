@@ -535,4 +535,25 @@ describe('the MoneyLover import over random worlds', () => {
     expect(stats.undos).toBeGreaterThan(0)
     expect(stats.probes).toBeGreaterThan(0)
   }, 120_000)
+
+  // A seed that found a defect: replayed alone until its fix merges, then moved into the run above.
+  it.each([...FAILING])(
+    'MLOVER-04.4 MLOVER-06.1 seed %i: two twin lines never share one row as the parts of a split no line named',
+    async (seed) => {
+      const stats: Stats = {
+        imports: 0,
+        undos: 0,
+        probes: 0,
+        splits: 0,
+        covers: 0,
+        twins: 0,
+        writes: 0,
+        creates: 0,
+        notes: 0,
+        probeRefs: 0,
+      }
+      expect(await runCase(seed, stats)).toContain(`${seed}|`)
+    },
+    60_000,
+  )
 })
