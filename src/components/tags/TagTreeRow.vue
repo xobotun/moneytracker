@@ -28,6 +28,12 @@ defineProps<{
   detailed: boolean
   duplicate: boolean
   noun: string
+  /** Reorder mode: a grip and two arrows instead of Add and Edit (TAGS-16). */
+  reordering?: boolean
+  canUp?: boolean
+  canDown?: boolean
+  dragging?: boolean
+  dropTarget?: boolean
 }>()
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -35,15 +41,36 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 // the parent of active tags.
 const FAINT = 'opacity-60'
 
-const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
+const emit = defineEmits<{
+  toggle: []
+  add: []
+  edit: []
+  grip: [event: PointerEvent]
+  step: [by: -1 | 1]
+}>()
 </script>
 
 <template>
   <div
+    data-drag-item
     class="row-hover flex items-center gap-2 rounded-md py-1 pr-1"
-    :class="duplicate ? 'outline-2 outline-amber-400 dark:outline-amber-500' : undefined"
+    :class="[
+      duplicate ? 'outline-2 outline-amber-400 dark:outline-amber-500' : undefined,
+      dragging ? 'opacity-50' : undefined,
+      dropTarget ? 'outline-2 outline-(--p-primary-color)' : undefined,
+    ]"
     :style="{ paddingLeft: `${Math.min(row.depth, 6) * 1.25}rem` }"
   >
+    <!-- The grip drags with a finger too; touching it never scrolls the page. -->
+    <span
+      v-if="reordering"
+      class="inline-flex size-8 shrink-0 cursor-grab touch-none items-center justify-center text-gray-400 select-none"
+      aria-hidden="true"
+      @pointerdown="emit('grip', $event)"
+      @contextmenu.prevent
+    >
+      <span class="pi pi-bars" />
+    </span>
     <Button
       v-if="row.hasChildren"
       type="button"
@@ -132,27 +159,53 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
     </div>
     <PrimeTag v-if="row.tag.archived_at_utc" severity="secondary" value="Archived" />
     <PrimeTag v-if="duplicate" severity="warn" value="Duplicate" />
-    <Button
-      type="button"
-      label="Add"
-      icon="pi pi-plus"
-      severity="secondary"
-      text
-      size="small"
-      :aria-label="`Add a ${noun} under ${row.tag.name}`"
-      :pt="{ label: { class: 'hidden md:inline' } }"
-      @click="emit('add')"
-    />
-    <Button
-      type="button"
-      label="Edit"
-      icon="pi pi-pencil"
-      severity="secondary"
-      text
-      size="small"
-      :aria-label="`Edit ${row.tag.name}`"
-      :pt="{ label: { class: 'hidden md:inline' } }"
-      @click="emit('edit')"
-    />
+    <template v-if="reordering">
+      <Button
+        type="button"
+        icon="pi pi-arrow-up"
+        severity="secondary"
+        text
+        rounded
+        :aria-label="`Move ${row.tag.name} up`"
+        :disabled="!canUp"
+        :data-move="`${row.tag.id}:up`"
+        @click="emit('step', -1)"
+      />
+      <Button
+        type="button"
+        icon="pi pi-arrow-down"
+        severity="secondary"
+        text
+        rounded
+        :aria-label="`Move ${row.tag.name} down`"
+        :disabled="!canDown"
+        :data-move="`${row.tag.id}:down`"
+        @click="emit('step', 1)"
+      />
+    </template>
+    <template v-else>
+      <Button
+        type="button"
+        label="Add"
+        icon="pi pi-plus"
+        severity="secondary"
+        text
+        size="small"
+        :aria-label="`Add a ${noun} under ${row.tag.name}`"
+        :pt="{ label: { class: 'hidden md:inline' } }"
+        @click="emit('add')"
+      />
+      <Button
+        type="button"
+        label="Edit"
+        icon="pi pi-pencil"
+        severity="secondary"
+        text
+        size="small"
+        :aria-label="`Edit ${row.tag.name}`"
+        :pt="{ label: { class: 'hidden md:inline' } }"
+        @click="emit('edit')"
+      />
+    </template>
   </div>
 </template>

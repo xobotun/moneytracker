@@ -477,6 +477,29 @@ Where: the Tags page (phone and PC)
   Example: the user merges, then taps Sync in Settings and returns to the Tags page: no Undo is offered.
   Source: MTKR-106; docs/scenarios/2026-05-22-database-sync-scenarios.md ("Tag repairs").
 
+## TAGS-16 Put my tags in my own order
+The user moves the tags he uses most to the top of their list ("Food is the most frequently used category for me right now, so I'd like to move it to the very top", Pavel, 2026-12-18). The order is among siblings: the live tags of one kind under one parent.
+Where: the Tags page (phone and PC); every list of tags follows it
+
+- **TAGS-16.1** (data) Reordering a level stores each tag's position among its siblings (0, 1, 2 …) in the tag's own row, and writes only the tags whose position changes. A tag that is not live, or tags of two kinds, are refused and nothing is written. A reorder ends the offer to undo a merge (TAGS-15.2).
+  Example: Food, Bakery and Cars sit at the top of Categories; moving Cars to the top stores Cars 0, Bakery 1, Food 2, and the three rows are written. Moving it back and forth to the same place writes nothing.
+  Source: MTKR-352.
+- **TAGS-16.2** (screen) The Tags page lists the siblings of a level in the user's order: placed tags by position, then tags never placed (a new tag, one moved under another parent, a child lifted by its parent's deletion, any tag before the first reorder) by name. So a new tag lands last once its level has been ordered. Journeys keep going by date, newest first, and cannot be reordered.
+  Example: with Food placed before Cars, a new category "Gifts" shows after Cars; before any reorder all categories show by name, as before.
+  Source: MTKR-352; tree.ts `bySiblingOrder`.
+- **TAGS-16.3** (screen) Every list of tags follows the page's order: the tag pickers of the transaction dialog and the tag dialog (a parent, a merge target, a merchant's category), the suggestions while a name is typed, and the Transactions filter. A list that is its own thing keeps its own order: journeys by date, and the Locations map and a search typed on the Locations tab by how they match.
+  Example: with Food moved to the top of the categories, the category picker offers Food first, then its sub-categories, then the next top-level category, as the page does.
+  Source: MTKR-352 ("shown in their lists in the same order they appear on this page").
+- **TAGS-16.4** (data) A tag moved under another parent starts unplaced there (after the placed tags, by name), as do the children lifted when their parent is deleted. Merging, archiving and deleting a tag leave the other tags' positions alone; gaps and equal positions are fine: ties go by name, then id.
+  Example: Cars is placed 0 under Transport; moved under Leisure it shows last there, by name among Leisure's unplaced tags.
+  Source: MTKR-352.
+- **TAGS-16.5** (screen) The Reorder button on the Tags page (not on Journeys, not on the map, not while a filter is typed) shows a grip and Up and Down arrows on every row, archived tags included. Dragging works with a mouse (the row), with a finger (rest on the grip a moment) or with the arrows; a tag can only be dropped on a tag of its own level. Done leaves the mode.
+  Example: on a phone, the user rests a finger on Cars' grip and drags it above Food: Cars is first, and a screen reader hears "Cars moved to position 1 of 3."
+  Source: MTKR-352; the same means as the Accounts page (ACCT-05, MTKR-285).
+- **TAGS-16.6** (sync) The order syncs as a column of the tag's row: when two devices reorder, each tag takes the position of its latest-updated copy, and the levels may then hold equal or gapped positions, which show by name, then id, the same on every device.
+  Example: the phone moves Cars to the top at 10:00; the laptop moves Cars to the bottom at 10:05: after the sync Cars is at the bottom's position on both.
+  Source: MTKR-352; CLAUDE.md "Sync tables".
+
 ## Decided, not built yet
 
 - Probable duplicates, not only exact ones: names equal after folding case, accents and punctuation at any level, nearby places with similar names. Source: ideas decisions (Pavel, 2026-10-28, must-have 6: "later, after real data"); TASKS To Do "Later".

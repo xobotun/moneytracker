@@ -146,6 +146,8 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
     // Added by migration 007, so it comes last in the table.
     { name: 'is_income', sqlType: 'INTEGER', nullable: true },
+    // Added by migration 014 (MTKR-352), last in the table: NULL = never placed among its siblings.
+    { name: 'sort_order', sqlType: 'INTEGER', nullable: true },
   ],
 
   location_details: [

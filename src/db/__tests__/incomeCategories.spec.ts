@@ -30,7 +30,8 @@ describe('migration 007: income categories', () => {
     const columns = await db.exec<{ name: string; type: string; notnull: number }>(
       'PRAGMA table_info(tags)',
     )
-    const last = columns[columns.length - 1]!
+    // Later migrations append their columns after it (014: sort_order).
+    const last = columns.find((c) => c.name === 'is_income')!
     expect({ name: last.name, type: last.type, notnull: last.notnull }).toEqual({
       name: 'is_income',
       type: 'INTEGER',

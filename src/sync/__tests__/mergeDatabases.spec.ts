@@ -220,6 +220,44 @@ describe('mergeDatabases', () => {
     expect(c.resolution).toBe('latest-update-wins')
   })
 
+  it('TAGS-16.6 keeps each tag’s position from its latest-updated copy', async () => {
+    local = await newMigratedDb()
+    remote = await newMigratedDb()
+    const LATER = '2026-05-06T00:00:00.000Z'
+    const EARLIER = '2026-05-03T00:00:00.000Z'
+    for (const [db, rows] of [
+      [
+        local,
+        [
+          ['cars', 0, LATER],
+          ['food', 1, CUTOFF],
+          ['tea', null, CUTOFF],
+        ],
+      ],
+      [
+        remote,
+        [
+          ['cars', 2, EARLIER],
+          ['food', 0, LATER],
+          ['tea', null, CUTOFF],
+        ],
+      ],
+    ] as const) {
+      for (const [id, order, updated] of rows) {
+        await seedTag(db, { id, kind: 'category', name: id, created: CUTOFF, updated })
+        await db.run('UPDATE tags SET sort_order = ? WHERE id = ?', [order, id])
+      }
+    }
+
+    await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+    const order = Object.fromEntries(
+      (await readRows(local, 'tags')).map((r) => [r.id, r.sort_order]),
+    )
+    // Cars: the local copy is newer, so it stays first. Food: the remote copy is newer.
+    expect(order).toEqual({ cars: 0, food: 0, tea: null })
+  })
+
   it('rolls back the local database when a merge step fails', async () => {
     local = await newMigratedDb()
     remote = await newMigratedDb()

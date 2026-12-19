@@ -12,6 +12,7 @@ import { migration as importMigration } from './010_import'
 import { migration as syncedSettingsMigration } from './011_synced_settings'
 import { migration as refundSwitchMigration } from './012_refund_switch'
 import { migration as rateLibraryFilesMigration } from './013_rate_library_files'
+import { migration as tagOrderMigration } from './014_tag_order'
 
 export interface Migration {
   version: number
@@ -39,6 +40,7 @@ export const ALL_MIGRATIONS: Migration[] = [
   syncedSettingsMigration,
   refundSwitchMigration,
   rateLibraryFilesMigration,
+  tagOrderMigration,
 ]
 
 export async function runMigrations(db: Database, migrations: Migration[]): Promise<void> {

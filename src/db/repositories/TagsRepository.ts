@@ -72,6 +72,7 @@ export type TagRow = {
   colour: string | null
   icon: string | null
   is_income: number | null
+  sort_order: number | null
   merged_into_id: string | null
   archived_at_utc: string | null
   created_at_utc: string
@@ -141,6 +142,7 @@ export function rowToTag(row: TagRow): Tag {
     colour: row.colour,
     icon: iconFromNullableColumn(row.icon),
     is_income: booleanFromNullableColumn(row.is_income),
+    sort_order: row.sort_order,
     merged_into_id: shortIdFromNullableColumn(row.merged_into_id),
     archived_at_utc: instantFromNullableColumn(row.archived_at_utc),
     created_at_utc: instantFromColumn(row.created_at_utc),
@@ -543,6 +545,7 @@ export class TagsRepository {
       if (moves) {
         set('parent_id', parentId)
         set('moved_at_utc', now)
+        if (tag.sort_order != null) set('sort_order', null) // a new level: unplaced there (TAGS-16.4)
       }
       if (sets.length > 0) {
         set('updated_at_utc', now)
@@ -740,9 +743,34 @@ export class TagsRepository {
       }
       await assertNamesFree(tx, tag.kind, parentId, namesOf(tag), id)
       await tx.run(
-        'UPDATE tags SET parent_id = ?, moved_at_utc = ?, updated_at_utc = ? WHERE id = ?',
+        'UPDATE tags SET parent_id = ?, moved_at_utc = ?, sort_order = NULL, updated_at_utc = ? WHERE id = ?',
         [parentId, now, now, id],
       )
+    })
+  }
+
+  /**
+   * Stores `ids` as the order of one level (first = position 0): the live tags
+   * of one kind under one parent, as the page lists them (TAGS-16.1). Writes
+   * only the tags whose position changes, so two devices that reorder
+   * different tags write different rows. Refuses (nothing is written) an id
+   * that is not a live tag, or tags of two kinds.
+   */
+  async reorder(ids: readonly ShortId[]): Promise<void> {
+    if (ids.length === 0) return
+    const now = instantToColumn(new Date())
+    await this.db.transaction(async (tx) => {
+      const kinds = new Set<string>()
+      for (const id of ids) kinds.add((await liveTagOrThrow(tx, id, 'Tag')).kind)
+      if (kinds.size > 1)
+        throw new TagKindMismatchError('Tags of two kinds cannot be ordered together')
+      for (const [position, id] of ids.entries()) {
+        await tx.run(
+          `UPDATE tags SET sort_order = ?, updated_at_utc = ?
+           WHERE id = ? AND (sort_order IS NULL OR sort_order <> ?)`,
+          [position, now, id, position],
+        )
+      }
     })
   }
 
@@ -780,7 +808,9 @@ export class TagsRepository {
     resolved: Partial<TagDetailValues> = {},
   ): Promise<MergeUndo> {
     const now = instantToColumn(new Date())
-    return this.db.transaction((tx) => recordMerge(tx, () => this.mergeIn(tx, now, sourceId, targetId, resolved)))
+    return this.db.transaction((tx) =>
+      recordMerge(tx, () => this.mergeIn(tx, now, sourceId, targetId, resolved)),
+    )
   }
 
   /**
@@ -982,7 +1012,7 @@ export class TagsRepository {
         }
       }
       await tx.run(
-        `UPDATE tags SET parent_id = ?, updated_at_utc = ?
+        `UPDATE tags SET parent_id = ?, sort_order = NULL, updated_at_utc = ?
          WHERE parent_id = ? AND deleted_at_utc IS NULL`,
         [tag.parent_id, now, id],
       )

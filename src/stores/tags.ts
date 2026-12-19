@@ -10,6 +10,7 @@ import type { JourneyDates } from '@/db/repositories/TagDetailsRepository'
 import { newTagLook } from '@/tags/look'
 import { foldCase } from '@/tags/otherNames'
 import { subtreesOf } from '@/tags/subtrees'
+import { buildTree, levelOf, movedTo } from '@/tags/tree'
 
 /**
  * Tags of every kind, read from SQLite (the source of truth) and re-read after
@@ -205,6 +206,25 @@ export const useTagsStore = defineStore('tags', () => {
     await load()
   }
 
+  /**
+   * Puts the tag at `index` among its siblings (the live tags of its kind under
+   * its parent, archived ones included, as the page lists them) and stores the
+   * whole level's order (`TagsRepository.reorder`). Does nothing when it
+   * already stands there. It writes tag rows, so it ends the merge Undo like any save.
+   */
+  async function reorder(id: ShortId, index: number): Promise<void> {
+    const tag = byId.value.get(id)
+    if (!tag) return
+    const level = levelOf(buildTree(tags.value, tag.kind), id)
+    if (!level) return
+    const ids = level.map((t) => t.id)
+    const next = movedTo(ids, id, index)
+    if (next.every((x, i) => x === ids[i])) return
+    dropMergeUndo()
+    await getTagsRepository().reorder(next)
+    await load()
+  }
+
   function usageCount(id: ShortId): Promise<number> {
     return getTagsRepository().usageCount(id)
   }
@@ -251,6 +271,7 @@ export const useTagsStore = defineStore('tags', () => {
     restore,
     archive,
     unarchive,
+    reorder,
     usageCount,
     expenseIncomeUseCount,
     detailConflicts,

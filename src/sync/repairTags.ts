@@ -214,7 +214,7 @@ export async function repairTags(
   }
   if (Object.keys(lifted).length > 0) {
     await tx.run(
-      `UPDATE tags SET parent_id = lift.value
+      `UPDATE tags SET parent_id = lift.value, sort_order = NULL
        FROM json_each(?) AS lift
        WHERE tags.id = lift.key`,
       [JSON.stringify(lifted)],
@@ -247,7 +247,7 @@ export async function repairTags(
       // Not stored: moved_at_utc records the user's moves only. Within this
       // repair the undo is the latest move, so a loop it closes undoes it again.
       node.movedAt = later(node.movedAt, now)
-      await tx.run('UPDATE tags SET parent_id = ?, updated_at_utc = ? WHERE id = ?', [
+      await tx.run('UPDATE tags SET parent_id = ?, sort_order = NULL, updated_at_utc = ? WHERE id = ?', [
         parent,
         node.updatedAt,
         node.id,

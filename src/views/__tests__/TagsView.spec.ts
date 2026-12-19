@@ -1464,4 +1464,81 @@ describe('TagsView', () => {
     expect(treeRows()).toEqual(['cars', 'Food', '  Bakery', '  snacks'])
     expect(pageText()).toContain('Lunch')
   })
+  describe('reorder mode (TAGS-16)', () => {
+    it('TAGS-16.5 moves a tag with its arrows within its level, and the tree keeps the order', async () => {
+      await foodTree()
+      await mountView('/tags?kind=category')
+      expect(treeRows()).toEqual(['cars', 'Food', '  Bakery', '  snacks'])
+
+      button('Reorder categories').click()
+      await settle()
+      // Archived tags show too, and the filter is out of the way.
+      expect(document.querySelector('input[type=search]')).toBeNull()
+      expect(button('Move Food up').disabled).toBe(false)
+      expect(button('Move cars up').disabled).toBe(true)
+      expect(button('Move snacks down').disabled).toBe(true)
+
+      button('Move Food up').click()
+      await settle()
+      expect(treeRows()).toEqual(['Food', '  Bakery', '  snacks', 'cars'])
+      button('Move snacks up').click()
+      await settle()
+      expect(treeRows()).toEqual(['Food', '  snacks', '  Bakery', 'cars'])
+      expect(pageText()).toContain('snacks moved to position 1 of 2.')
+
+      button('Done').click()
+      await settle()
+      expect(treeRows()).toEqual(['Food', '  snacks', '  Bakery', 'cars'])
+      expect(document.querySelector('[data-move]')).toBeNull()
+    })
+
+    it('TAGS-16.5 drops a dragged tag on a tag of its own level only', async () => {
+      await foodTree()
+      await mountView('/tags?kind=category')
+      button('Reorder categories').click()
+      await settle()
+      const items = () => [...document.querySelectorAll<HTMLElement>('[data-drop-key]')]
+      const drag = async (from: string, to: string) => {
+        const src = items().find((li) => li.textContent!.includes(from))!
+        const dst = items().find((li) => li.textContent!.includes(to))!
+        src.dispatchEvent(new Event('dragstart', { bubbles: true }))
+        dst.dispatchEvent(new Event('dragover', { bubbles: true, cancelable: true }))
+        dst.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }))
+        src.dispatchEvent(new Event('dragend', { bubbles: true }))
+        await settle()
+      }
+      await drag('Bakery', 'snacks') // children of Food: swap
+      expect(treeRows()).toEqual(['cars', 'Food', '  snacks', '  Bakery'])
+      await drag('cars', 'snacks') // another level: nothing happens
+      expect(treeRows()).toEqual(['cars', 'Food', '  snacks', '  Bakery'])
+      await drag('Food', 'cars')
+      expect(treeRows()).toEqual(['Food', '  snacks', '  Bakery', 'cars'])
+    })
+
+    it('TAGS-16.5 offers no Reorder on Journeys, and not while a filter is typed', async () => {
+      await foodTree()
+      await tagsRepo.create({ kind: 'journey', name: 'Lisbon' })
+      await mountView('/tags?kind=journey')
+      expect(document.querySelector('[aria-label="Reorder journeys"]')).toBeNull()
+      await router.push('/tags?kind=category')
+      await settle()
+      expect(document.querySelector('[aria-label="Reorder categories"]')).not.toBeNull()
+      const filter = document.querySelector<HTMLInputElement>('input[type=search]')!
+      filter.value = 'foo'
+      filter.dispatchEvent(new Event('input'))
+      await settle()
+      expect(document.querySelector('[aria-label="Reorder categories"]')).toBeNull()
+    })
+
+    it('TAGS-16.2 shows a new tag last once its level is ordered', async () => {
+      const food = await foodTree()
+      await tagsRepo.reorder([
+        food.id,
+        ...(await tagsRepo.list('category')).filter((t) => t.name === 'cars').map((t) => t.id),
+      ])
+      await tagsRepo.create({ kind: 'category', name: 'Apples' })
+      await mountView('/tags?kind=category')
+      expect(treeRows()).toEqual(['Food', '  Bakery', '  snacks', 'cars', 'Apples'])
+    })
+  })
 })
