@@ -11,8 +11,8 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { addPart, startSplit, typePartAmount } from '@/transactions/draftSplit'
-import { INPUT_IDS, blockedInputId, firstInOrder, partInputId } from '../inputIds'
+import { NO_CATEGORY_KEY, addPart, startSplit, typePartAmount } from '@/transactions/draftSplit'
+import { INPUT_IDS, blockedInputId, firstInOrder, partInputId, partPickerId } from '../inputIds'
 
 describe('firstInOrder', () => {
   it('takes the field that comes first in the form, whatever order they were reported in', () => {
@@ -94,5 +94,17 @@ describe('blockedInputId', () => {
     )
     const empty = typeAmount(setAccount(d, 'from', id('Revolut')), 'to', eur(1250))
     expect(blockOf(empty)).toBe(INPUT_IDS.category)
+  })
+
+  it("TXN-06.20 a split part with no category is asked for at that part's own picker", () => {
+    const d = amazon()
+    const bare: TransactionDraft = {
+      ...d,
+      parts: d.parts.map((p) =>
+        p.categoryId === office.id ? { ...p, key: NO_CATEGORY_KEY, categoryId: null } : p,
+      ),
+    }
+    expect(resolveDraft(bare, ctx).blocked?.field).toBe('category')
+    expect(blockOf(bare)).toBe(partPickerId(NO_CATEGORY_KEY))
   })
 })

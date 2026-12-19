@@ -53,6 +53,11 @@ export function partInputId(key: string, second = false): string {
   return `${INPUT_IDS.parts}-${key}${second ? '-second' : ''}`
 }
 
+/** The category picker of the split part `key` (TXN-06.17, TXN-06.18). */
+export function partPickerId(key: string): string {
+  return `${partInputId(key)}-category`
+}
+
 const isPartInput = (id: string) => id.startsWith(`${INPUT_IDS.parts}-`)
 
 /**
@@ -119,8 +124,11 @@ export function blockedInputId(
       return blocked.side === null || blocked.side === mainSide(kind)
         ? INPUT_IDS.amount
         : INPUT_IDS.secondAmount
-    case 'category':
-      return INPUT_IDS.category
+    case 'category': {
+      // A split asks at the picker of the first part with no category; else at "Add a category".
+      const bare = split?.parts.find((p) => p.categoryId === null)
+      return bare ? partPickerId(bare.key) : INPUT_IDS.category
+    }
     case 'parts': {
       const fix = split?.fixes.find((f) => f.side === blocked.side)
       return fix ? partInputId(fix.key, fix.side !== mainSide(kind)) : null

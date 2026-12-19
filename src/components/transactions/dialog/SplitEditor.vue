@@ -33,7 +33,7 @@ import {
 } from '@/transactions/draftSplit'
 import AmountInput from './AmountInput.vue'
 import TagPicker from './TagPicker.vue'
-import { INPUT_IDS, partInputId, type SaveBlock } from './inputIds'
+import { INPUT_IDS, partInputId, partPickerId, type SaveBlock } from './inputIds'
 import { useTypedHere } from './typedHere'
 import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
 
@@ -108,8 +108,8 @@ const rows = computed(() =>
     // On a transfer a part's category can be cleared: it becomes (or joins) the "No category" part.
     clearable:
       props.draft.kind === 'transfer' && part.categoryId !== null && !standsIn(part.categoryId),
-    // A part with no category of its own takes one from a picker where its name is (TXN-06.17).
-    picks: part.categoryId === null || standsIn(part.categoryId),
+    // A part with no category of its own (null, or held under a stand-in) shows none in its picker.
+    ownsNone: part.categoryId === null || standsIn(part.categoryId),
   })),
 )
 type Row = (typeof rows.value)[number]
@@ -228,8 +228,7 @@ function create(name: string): void {
  * The picker of a part with no category of its own (TXN-06.17): the "No category" part, or one
  * held under a stand-in. Its placeholder is the part's name; its accessible name names the part.
  */
-const pickId = (key: string) => `${partInputId(key)}-category`
-const pickLabel = (row: Row) => `Category for ${row.name}`
+const pickLabel = (index: number) => `Pick a category for part ${index + 1}`
 /**
  * The part's name, its picker's placeholder, reads in the text's colour, as the name did before it
  * had a picker: a transfer's "No category" is the value chosen. The theme draws placeholders muted.
@@ -369,7 +368,7 @@ const MESSAGE_PT = {
 
     <!-- One column per amount, so the rows and the totals line up; the name takes the rest. -->
     <div :class="['grid items-start gap-x-2 gap-y-1.5', gridClass]">
-      <template v-for="row in rows" :key="row.key">
+      <template v-for="(row, index) in rows" :key="row.key">
         <span
           :data-part-icon="row.key"
           aria-hidden="true"
@@ -383,39 +382,37 @@ const MESSAGE_PT = {
             :fallback="row.look.fallback"
           />
         </span>
-        <!-- A part with no category of its own: a category picker where its name is, the name as its placeholder. -->
+        <!-- Every part: a category picker where its name is; a part with none shows its name as the placeholder. -->
         <div
-          v-if="row.picks"
-          :class="['min-w-0', stacked && NAME_SPAN, row.waits !== null && DERIVED_CLASS]"
+          :class="[
+            'min-w-0',
+            stacked && NAME_SPAN,
+            (row.waits !== null || guessed?.categoryId === row.categoryId) && DERIVED_CLASS,
+          ]"
           :data-part-waits="row.waits === null ? undefined : row.key"
-          :title="row.waits !== null ? `${row.name}. ${row.waits}` : row.name"
+          :title="
+            row.waits !== null
+              ? `${row.name}. ${row.waits}`
+              : guessed?.categoryId === row.categoryId
+                ? `${row.name}, ${guessed.source}`
+                : row.name
+          "
         >
           <TagPicker
             kind="category"
             :for-kind="draft.kind"
-            :model-value="null"
+            :model-value="row.ownsNone ? null : row.categoryId"
             :pending="draft.newTags"
-            :exclude="inSplit"
-            :input-id="pickId(row.key)"
-            :aria-label="pickLabel(row)"
+            :exclude="inSplit.filter((id) => id !== row.categoryId)"
+            :open-on-focus="false"
+            :input-id="partPickerId(row.key)"
+            :aria-label="pickLabel(index)"
             :input-class="NAME_PLACEHOLDER"
             :placeholder="row.name"
             @update:model-value="pickFor(row.key, $event)"
             @create="createFor(row.key, $event)"
           />
         </div>
-        <span
-          v-else
-          :class="[
-            'truncate pt-2',
-            stacked && NAME_SPAN,
-            guessed?.categoryId === row.categoryId && DERIVED_CLASS,
-          ]"
-          :title="
-            guessed?.categoryId === row.categoryId ? `${row.name}, ${guessed.source}` : row.name
-          "
-          >{{ row.name }}</span
-        >
         <span v-if="stacked" class="flex justify-end">
           <Button v-if="row.clearable" v-bind="clearButton(row)" @click="clear(row.key)" />
           <Button v-bind="removeButton(row)" @click="remove(row.key)" />

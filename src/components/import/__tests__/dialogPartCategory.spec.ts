@@ -93,9 +93,11 @@ const splitNames = () =>
     return name.querySelector('input')?.placeholder ?? name.textContent?.trim()
   })
 
-/** The category picker of the part named `name`; null when the part has none. */
+/** The empty category picker of the part with no category, named `name`; null when the part has one. */
 const pickerOf = (name: string) =>
-  document.querySelector<HTMLInputElement>(`input[aria-label="Category for ${name}"]`)
+  [
+    ...document.querySelectorAll<HTMLInputElement>('input[aria-label^="Pick a category for part"]'),
+  ].find((input) => input.placeholder === name && input.value === '') ?? null
 
 /** Picks a category in the part `name`'s picker by typing `query` and Enter, as the keyboard does. */
 async function pickFor(name: string, query: string): Promise<void> {
