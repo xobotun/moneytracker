@@ -426,7 +426,7 @@ describe('the paying line completes on a transfer whose fee part the receiving l
   })
 })
 
-describe("a transfer's fee part: the user's own follows the bank's fee, and a pair's incoming leg records none (MTKR-325)", () => {
+describe("a transfer's fee part: the user's own follows the bank's fee; a pair's incoming leg records one only when it put it (MTKR-325, MTKR-357)", () => {
   it("MATCH-06.16 a pending withdrawal on the user's transfer to Cash with his own fee part completes at another fee: his part takes the bank's fee; Undo puts it back", async () => {
     // Revolut EUR → Cash typed 61.00 € → 60.00 €, his fee part Bank fees 1.00 € → 0.
     const row = await typed({

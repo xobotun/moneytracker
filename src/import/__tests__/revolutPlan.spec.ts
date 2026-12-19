@@ -289,6 +289,47 @@ describe('planTransaction', () => {
     ])
   })
 
+  const pairWith = (outAmount: ReturnType<typeof eur>, over: Partial<ParsedLine>) =>
+    planTransaction(
+      {
+        kind: 'pair',
+        out: line({ kind: 'transfer', type: 'Transfer', amount: outAmount }),
+        in: line({ kind: 'transfer', type: 'Transfer', product: 'Deposit', ...over }),
+        from: ACCOUNT,
+        to: OTHER,
+        at: AT,
+        timed: true,
+      },
+      guess({ category: null }),
+      { ...ctx, fee: FEE },
+    ).input!
+
+  it('MATCH-06.17 a pair whose incoming amount is at scale 2 and its fee at scale 0 (two currencies) converts the fee by the same units', () => {
+    // 10.00 € leave; 1,500 JPY-like units: the account side is 1,500.00 AMD with a fee of 100 whole AMD.
+    const i = pairWith(eur(-1000), {
+      amount: amd(160000),
+      currency: 'AMD',
+      fee: moneyAmount(100, 0, 'AMD'),
+    })
+    // The fee is 100 of 1,600 AMD sent: 1000 * 100 / 1600 = 62.5 -> 63 cents.
+    expect(i.amount__to).toEqual(amd(150000))
+    expect(i.categories[1]).toEqual({ category_id: FEE, amount__from: eur(63), amount__to: amd(0) })
+  })
+
+  it('MATCH-06.17 a pair whose incoming fee is not smaller than the outgoing total keeps it inside the main part', () => {
+    // A fee of 20.00 € on a 10.00 € total cannot come out of the paying side.
+    const i = pairWith(eur(-1000), {
+      amount: eur(1000),
+      fee: eur(2000),
+    })
+    expect(i.categories).toHaveLength(1)
+  })
+
+  it("MATCH-06.17 a pair whose incoming leg is an interest line splits no fee part: its tax is left alone", () => {
+    const i = pairWith(eur(-1000), { kind: 'interest', amount: eur(1020), fee: eur(20) })
+    expect(i.categories).toHaveLength(1)
+  })
+
   it("a line with evidence and no leg is a transfer at the day's rate", () => {
     const l = line({ kind: 'transfer', type: 'Transfer', amount: eur(-20000) })
     const i = planTransaction(

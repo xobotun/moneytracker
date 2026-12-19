@@ -283,13 +283,17 @@ function shapePair(unit: Extract<PlanUnit, { kind: 'pair' }>): Shape {
     // does (MATCH-07.10, MATCH-06.17). Its paying side is the fee, at the outgoing total's rate
     // between two currencies (MATCH-07.12: the total times the fee over what was paid).
     const inFee = unit.in.kind === 'interest' ? zeroLike(into) : feeOf(unit.in)
+    // The amount and the fee may be written at different scales: bring both to one before the ratio.
+    const common = Math.max(into.scale, inFee.scale)
+    const arrived = into.value * 10 ** (common - into.scale)
+    const feeUnits = inFee.value * 10 ** (common - inFee.scale)
     const onPaying =
       inFee.value === 0
         ? zeroLike(out)
         : inFee.currency === out.currency
           ? inFee
           : moneyAmount(
-              Math.round((out.value * inFee.value) / (into.value + inFee.value)),
+              Math.round((out.value * feeUnits) / (arrived + feeUnits)),
               out.scale,
               out.currency,
             )
