@@ -93,6 +93,12 @@ function writes(r: ReturnType<typeof augmentWrite>) {
   return r
 }
 
+/** A cover that writes (not one that waits). */
+function covered(r: ReturnType<typeof coverWrite>) {
+  if ('waits' in r) throw new Error(`expected a write, got ${r.waits}`)
+  return r
+}
+
 /** Parts each side of which adds up exactly to the row's total (`assertParts`' rule). */
 function addsUp(
   parts: readonly CategoryPart[] | undefined,
@@ -263,6 +269,7 @@ describe('coverWrite: one line over several rows (S7)', () => {
       ],
       wl(l, FOOD),
       {},
+      ctx(),
     )
     expect(r).toEqual({
       rows: [
@@ -289,13 +296,16 @@ describe('coverWrite: one line over several rows (S7)', () => {
       ],
     })
     const now = line(-3000, 'Farmers market', 'Meals', { position: was.position })
-    const r = coverWrite(
-      [
-        { row: head, leg: REVOLUT },
-        { row: other, leg: REVOLUT },
-      ],
-      wl(now, FOOD, recorded),
-      {},
+    const r = covered(
+      coverWrite(
+        [
+          { row: head, leg: REVOLUT },
+          { row: other, leg: REVOLUT },
+        ],
+        wl(now, FOOD, recorded),
+        {},
+        ctx(),
+      ),
     )
     expect(r.rows.map((x) => x.patch)).toEqual([{ description__user: 'Farmers market' }, {}])
     expect(r.written).toEqual({
@@ -786,13 +796,16 @@ describe('never another field', () => {
       patches.push(writes(augmentWrite(split, REVOLUT, lines, choice, ctx())).patch)
       const head = row(1800)
       const other = row(1200)
-      const cover = coverWrite(
-        [
-          { row: head, leg: REVOLUT },
-          { row: other, leg: REVOLUT },
-        ],
-        wl(line(-3000, 'Market'), FOOD),
-        choice,
+      const cover = covered(
+        coverWrite(
+          [
+            { row: head, leg: REVOLUT },
+            { row: other, leg: REVOLUT },
+          ],
+          wl(line(-3000, 'Market'), FOOD),
+          choice,
+          ctx(),
+        ),
       )
       patches.push(...cover.rows.map((x) => x.patch))
     }
@@ -977,7 +990,7 @@ describe('B2: after an update through one line of a group, every line records wh
 describe('a cover writes its note on every covered row', () => {
   it('MLOVER-05.4 a cover of 3 rows: each patch holds the note and the record names the 2 other rows', () => {
     const rows = [row(1000), row(1100), row(1200)].map((t) => ({ row: t, leg: REVOLUT }))
-    const r = coverWrite(rows, wl(line(-3300, 'Market'), FOOD), {})
+    const r = covered(coverWrite(rows, wl(line(-3300, 'Market'), FOOD), {}, ctx()))
     expect(r.rows).toHaveLength(3)
     for (const x of r.rows) expect(x.patch).toEqual({ description__user: 'Market' })
     expect(r.written.covers).toHaveLength(2)
@@ -991,7 +1004,7 @@ describe('a cover writes its note on every covered row', () => {
       row(1000, { description__user: 'Mine A' }),
       row(1100, { description__user: 'Mine B' }),
     ].map((t) => ({ row: t, leg: REVOLUT }))
-    const r = coverWrite(rows, wl(line(-2100, 'Market'), FOOD), { note: 'both' })
+    const r = covered(coverWrite(rows, wl(line(-2100, 'Market'), FOOD), { note: 'both' }, ctx()))
     const byId = new Map(r.rows.map((x) => [x.transaction_id, x.patch.description__user]))
     expect(byId.get(rows[0]!.row.id)).toBe('Mine A; Market')
     expect(byId.get(rows[1]!.row.id)).toBe('Mine B; Market')
@@ -1045,7 +1058,7 @@ describe("a value Pavel typed, then changed in MoneyLover: a conflict with both 
     return { added, was, old: recordedOn(was, added, written, CASH) }
   }
 
-  it("MLOVER-03.5 failing: R8 taken when Pavel typed another amount since does not write MoneyLover's amount over his", () => {
+  it("MLOVER-03.5 R8 taken when Pavel typed another amount since does not write MoneyLover's amount over his", () => {
     const { added, old } = typedSince()
     const his = {
       ...added,
@@ -1059,7 +1072,7 @@ describe("a value Pavel typed, then changed in MoneyLover: a conflict with both 
     expect(r.patch.amount__to).toBeUndefined()
   })
 
-  it("MLOVER-03.5 failing: R8 taken when Pavel typed another time since does not write MoneyLover's day over his", () => {
+  it("MLOVER-03.5 R8 taken when Pavel typed another time since does not write MoneyLover's day over his", () => {
     const { added, old } = typedSince()
     const his = {
       ...added,
@@ -1070,5 +1083,394 @@ describe("a value Pavel typed, then changed in MoneyLover: a conflict with both 
     const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
     expect(r.patch.transaction_at).toBeUndefined()
     expect(r.patch.transaction_at_source).toBeUndefined()
+  })
+})
+
+describe('R8 over a value Pavel typed: the conflict, "Use MoneyLover\'s", and the row already at it (fix round 1, I2, M1)', () => {
+  /** A row Add made from 12.40 on 10 Nov, its line recorded as a create records it. */
+  function addedRow(over: Partial<Transaction> = {}) {
+    const added = expense(-1240, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      transaction_at_source: 'date',
+      categories: [part(FOOD, eur(1240))],
+      description__user: 'Lunch',
+    })
+    const was = line(-1240, 'Lunch', 'Meals', { product: 'Cash' })
+    const written = createWritten(inputOf(added), [{ ref: 'old', leg: CASH }])['old']!
+    return {
+      added,
+      row: { ...added, ...over },
+      was,
+      written,
+      old: recordedOn(was, added, written, CASH),
+    }
+  }
+  const typedAmount = {
+    amount__from: eur(1300),
+    amount__to: eur(1300),
+    categories: [part(FOOD, eur(1300))],
+  }
+  const typedTime = {
+    transaction_at: wall('2026-11-10 18:30:00'),
+    transaction_at_source: 'typed' as const,
+  }
+
+  it('MLOVER-03.5 a typed amount and a typed time are conflicts with both values; his stay, and the record keeps what the old line wrote', () => {
+    const { row: his, written, old } = addedRow({ ...typedAmount, ...typedTime })
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(r.patch).toEqual({})
+    expect(r.conflicts).toEqual([
+      { field: 'amount', app: eur(1300), moneylover: eur(1420) },
+      {
+        field: 'when',
+        app: his.transaction_at,
+        moneylover: momentFromWallSeconds('2026-11-12', '12:00:00', BERLIN),
+      },
+    ])
+    expect(r.written[`ml:${now.position}`]).toEqual({ ...written, leg: CASH })
+  })
+
+  it("MLOVER-03.5 a conflict on one field leaves the other field's update to go through", () => {
+    const { row: his, old } = addedRow(typedTime)
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(r.patch).toEqual({
+      amount__from: eur(1420),
+      amount__to: eur(1420),
+      categories: [part(FOOD, eur(1420))],
+    })
+    expect(r.conflicts.map((c) => c.field)).toEqual(['when'])
+  })
+
+  it('MLOVER-03.5 "Use MoneyLover\'s" on a conflict writes MoneyLover\'s value over his', () => {
+    const { row: his, old } = addedRow({ ...typedAmount, ...typedTime })
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), {
+      line: now,
+      use: ['amount', 'when'],
+    })
+    const noon = momentFromWallSeconds('2026-11-12', '12:00:00', BERLIN)
+    expect(r.conflicts).toEqual([])
+    expect(r.patch).toEqual({
+      amount__from: eur(1420),
+      amount__to: eur(1420),
+      categories: [part(FOOD, eur(1420))],
+      transaction_at: noon,
+      transaction_at_source: 'date',
+    })
+    expect(r.written[`ml:${now.position}`]!.amount__from).toEqual(eur(1420))
+  })
+
+  it('MLOVER-03.5 a later change in MoneyLover does not offer again an amount it did not change since the conflict', () => {
+    const { row: his, old } = addedRow(typedAmount)
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash' })
+    const first = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(first.conflicts.map((c) => c.field)).toEqual(['amount'])
+    const kept = recordedOn(now, his, first.written[`ml:${now.position}`]!, CASH)
+    const later = line(-1420, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-11' })
+    const r = updateWrite(his, [wl(later, FOOD, kept)], [kept], ctx(), { line: later })
+    expect(r.conflicts).toEqual([])
+    expect(Object.keys(r.patch).sort()).toEqual(['transaction_at', 'transaction_at_source'])
+  })
+
+  it("MLOVER-03.5 a row already at MoneyLover's new amount and day writes nothing and records them (M1)", () => {
+    const { row: his, old } = addedRow({
+      amount__from: eur(1420),
+      amount__to: eur(1420),
+      categories: [part(FOOD, eur(1420))],
+      transaction_at: wall('2026-11-12 18:30:00'),
+      transaction_at_source: 'typed',
+    })
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(r.patch).toEqual({})
+    expect(r.conflicts).toEqual([])
+    const noon = momentFromWallSeconds('2026-11-12', '12:00:00', BERLIN)
+    const record = r.written[`ml:${now.position}`]!
+    expect(record.amount__from).toEqual(eur(1420))
+    expect(record.amount__to).toEqual(eur(1420))
+    expect(record.transaction_at).toEqual({ local: noon.local, zone: BERLIN })
+  })
+
+  it("MLOVER-03.5 R8 on a transfer with his typed time: the other side's record keeps its moment", () => {
+    const t = expense(-5000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      account_id__to: JOINT,
+      transaction_at_source: 'date',
+      categories: [part(null, eur(5000))],
+    })
+    const send = line(-5000, 'Send to Joint', 'Money out', { product: 'Cash' })
+    const receive = line(5000, 'Received from Cash', 'Money in', { product: 'Joint' })
+    const made = createWritten(inputOf(t), [
+      { ref: 'send', leg: CASH },
+      { ref: 'receive', leg: JOINT },
+    ])
+    const oldSend = recordedOn(send, t, made['send']!, CASH)
+    const oldReceive = recordedOn(receive, t, made['receive']!, JOINT)
+    const his = { ...t, ...typedTime }
+    const now = line(-5000, 'Send to Joint', 'Money out', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(his, [wl(now, null, oldSend)], [oldSend, oldReceive], ctx(), {
+      line: now,
+    })
+    expect(r.patch).toEqual({})
+    expect(r.conflicts.map((c) => c.field)).toEqual(['when'])
+    expect(r.group).toEqual([{ line_id: oldReceive.id, written: made['receive'] }])
+  })
+})
+
+describe("a cover's category (fix round 1, I1)", () => {
+  it('MLOVER-06.6 "Use MoneyLover\'s category" on a cover goes on each covered row and in each row\'s record', () => {
+    const head = row(1800)
+    const other = row(1200)
+    const r = covered(
+      coverWrite(
+        [
+          { row: head, leg: REVOLUT },
+          { row: other, leg: REVOLUT },
+        ],
+        wl(line(-3000, 'Market'), FOOD),
+        { category: true },
+        ctx(),
+      ),
+    )
+    expect(r.rows.map((x) => x.patch.categories)).toEqual([
+      [part(FOOD, eur(1800))],
+      [part(FOOD, eur(1200))],
+    ])
+    expect(r.written.categories).toEqual([part(FOOD, eur(1800))])
+    expect(r.written.covers![0]!.written.categories).toEqual([part(FOOD, eur(1200))])
+  })
+
+  it('MLOVER-06.6 a covered row that cannot take it keeps its own category, and the cover does not wait', () => {
+    const fee = part(FEES, eur(50))
+    const withFee = row(1800, { categories: [part(GROCERIES, eur(1750)), fee] })
+    const feeOnly = row(50, { categories: [fee] })
+    const plain = row(1150)
+    const rows = [
+      { row: withFee, leg: REVOLUT, feePart: fee },
+      { row: feeOnly, leg: REVOLUT, feePart: fee },
+      { row: plain, leg: REVOLUT },
+    ]
+    const take = (category: ShortId | null) =>
+      covered(coverWrite(rows, wl(line(-3000, 'Market'), category), { category: true }, ctx()))
+    const food = take(FOOD)
+    expect(food.rows.map((x) => x.patch.categories)).toEqual([
+      [part(FOOD, eur(1750)), fee],
+      undefined, // a fee-only row: nothing beside the fee
+      [part(FOOD, eur(1150))],
+    ])
+    expect(food.rows.every((x) => x.patch.description__user === 'Market')).toBe(true)
+    const fees = take(FEES) // the bank fee part's own category: those rows keep theirs
+    expect(fees.rows.map((x) => x.patch.categories)).toEqual([
+      undefined,
+      undefined,
+      [part(FEES, eur(1150))],
+    ])
+    const none = take(null) // "No category" on an expense: every row keeps its own
+    expect(none.rows.map((x) => x.patch.categories)).toEqual([undefined, undefined, undefined])
+  })
+
+  it("MLOVER-06.6 a cover waits only while MoneyLover's category has no answer and a row would take it", () => {
+    const rows = [row(1800), row(1200)].map((t) => ({ row: t, leg: REVOLUT }))
+    const l = line(-3000, 'Market')
+    expect(coverWrite(rows, wl(l, undefined), { category: true }, ctx())).toEqual({
+      waits: 'waits_category',
+    })
+    expect(coverWrite(rows, wl(l, FOOD), { category: true }, ctx({ resolve: () => null }))).toEqual(
+      {
+        waits: 'waits_category',
+      },
+    )
+    expect(covered(coverWrite(rows, wl(l, undefined), {}, ctx())).rows.map((x) => x.patch)).toEqual(
+      [{ description__user: 'Market' }, { description__user: 'Market' }],
+    )
+  })
+
+  it("MLOVER-06.3 a cover's category changed in MoneyLover goes on each covered row that holds it; a row he edited keeps his", () => {
+    const head = row(1800, { categories: [part(FOOD, eur(1800))], description__user: 'Market' })
+    const other = row(1200, {
+      categories: [part(HOUSEHOLD, eur(1200))],
+      description__user: 'Market',
+    })
+    const was = line(-3000, 'Market', 'Meals')
+    const recorded = recordedOn(was, head, {
+      leg: REVOLUT,
+      description__user: 'Market',
+      categories: [part(FOOD, eur(1800))],
+      covers: [
+        {
+          transaction_id: other.id,
+          leg: REVOLUT,
+          written: { description__user: 'Market', categories: [part(FOOD, eur(1200))] },
+        },
+      ],
+    })
+    const now = line(-3000, 'Market', 'Drinks', { position: was.position })
+    const r = covered(
+      coverWrite(
+        [
+          { row: head, leg: REVOLUT },
+          { row: other, leg: REVOLUT },
+        ],
+        wl(now, DRINKS, recorded),
+        {},
+        ctx(),
+      ),
+    )
+    expect(r.rows.map((x) => x.patch)).toEqual([{ categories: [part(DRINKS, eur(1800))] }, {}])
+    expect(r.written.categories).toEqual([part(DRINKS, eur(1800))])
+    expect(r.written.covers![0]!.written.categories).toEqual([part(FOOD, eur(1200))])
+  })
+})
+
+describe("a transfer row's note across its two legs (fix round 1, I3)", () => {
+  /** A transfer Add made from a send row "Rent" on Cash and a receive row "Utilities" on Joint. */
+  function addedTransfer() {
+    const t = expense(-5000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      account_id__to: JOINT,
+      transaction_at_source: 'date',
+      categories: [part(null, eur(5000))],
+      description__user: 'Rent; Utilities',
+    })
+    const send = line(-5000, 'Rent', 'Money out', { product: 'Cash' })
+    const receive = line(5000, 'Utilities', 'Money in', { product: 'Joint' })
+    const made = createWritten(inputOf(t), [
+      { ref: 'send', leg: CASH },
+      { ref: 'receive', leg: JOINT },
+    ])
+    return {
+      t,
+      send,
+      receive,
+      made,
+      recS: recordedOn(send, t, made['send']!, CASH),
+      recR: recordedOn(receive, t, made['receive']!, JOINT),
+    }
+  }
+
+  it("MLOVER-06.4 an update through either side writes one joined note, and rewrites the other side's record", () => {
+    const { t, send, receive, made, recS, recR } = addedTransfer()
+    const send2 = line(-5000, 'Rent December', 'Money out', {
+      product: 'Cash',
+      position: send.position,
+    })
+    const viaSend = updateWrite(t, [wl(send2, null, recS)], [recS, recR], ctx())
+    const note = 'Rent December; Utilities'
+    expect(viaSend.patch).toEqual({ description__user: note })
+    expect(viaSend.written[`ml:${send2.position}`]).toEqual({
+      ...made['send'],
+      description__user: note,
+    })
+    expect(viaSend.group).toEqual([
+      { line_id: recR.id, written: { ...made['receive'], description__user: note } },
+    ])
+    expect(viaSend.conflicts).toEqual([])
+
+    const after = patched(t, viaSend.patch)
+    const recS2 = recordedOn(send2, after, viaSend.written[`ml:${send2.position}`]!, CASH)
+    const recR2 = recordedOn(receive, after, viaSend.group[0]!.written, JOINT)
+    const receive2 = line(5000, 'Utilities December', 'Money in', {
+      product: 'Joint',
+      position: receive.position,
+    })
+    const viaReceive = updateWrite(after, [wl(receive2, null, recR2)], [recS2, recR2], ctx())
+    const both = 'Rent December; Utilities December'
+    expect(viaReceive.patch).toEqual({ description__user: both })
+    expect(viaReceive.group).toEqual([
+      { line_id: recS2.id, written: { ...made['send'], description__user: both } },
+    ])
+  })
+
+  it('MLOVER-06.1 two noted lines augmenting both legs of a transfer in one build write the joined note once and record it on both', () => {
+    const t = expense(-5000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      account_id__to: JOINT,
+      categories: [part(null, eur(5000))],
+    })
+    const send = line(-5000, 'Rent', 'Money out', { product: 'Cash' })
+    const receive = line(5000, 'Utilities', 'Money in', { product: 'Joint' })
+    const r = writes(
+      augmentWrite(t, CASH, [wl(send, null), { ...wl(receive, null), leg: JOINT }], {}, ctx()),
+    )
+    expect(r).toEqual({
+      patch: { description__user: 'Rent; Utilities' },
+      written: {
+        [`ml:${send.position}`]: { leg: CASH, description__user: 'Rent; Utilities' },
+        [`ml:${receive.position}`]: { leg: JOINT, description__user: 'Rent; Utilities' },
+      },
+    })
+  })
+
+  it("MLOVER-06.3 a category changed through one side rewrites the other side's parts record where it held them", () => {
+    const { t, send, made, recS, recR } = addedTransfer()
+    const send2 = line(-5000, 'Rent', 'Savings', { product: 'Cash', position: send.position })
+    const r = updateWrite(t, [wl(send2, HOUSEHOLD, recS)], [recS, recR], ctx())
+    expect(r.patch).toEqual({ categories: [part(HOUSEHOLD, eur(5000))] })
+    expect(r.group).toEqual([
+      { line_id: recR.id, written: { ...made['receive'], categories: r.patch.categories } },
+    ])
+  })
+
+  it("MLOVER-06.3 Pavel's choice on one side's changed note, with the other side passed by its leg, rewrites both records", () => {
+    const { t, send, receive, made, recS, recR } = addedTransfer()
+    const his = { ...t, description__user: 'Flat costs' } // his edit since
+    const send2 = line(-5000, 'Rent December', 'Money out', {
+      product: 'Cash',
+      position: send.position,
+    })
+    const lines = [wl(send2, null, recS), { ...wl(receive, null, recR), leg: JOINT }]
+    const r = writes(augmentWrite(his, CASH, lines, { note: 'moneylover' }, ctx()))
+    const note = 'Rent December; Utilities'
+    expect(r.patch).toEqual({ description__user: note })
+    expect(r.written).toEqual({
+      [`ml:${send2.position}`]: { ...made['send'], description__user: note },
+      [`ml:${receive.position}`]: { ...made['receive'], description__user: note },
+    })
+  })
+})
+
+describe('createWritten and a split missing a member (fix round 1, M2, M3)', () => {
+  it('MLOVER-07.4 a create with no category records one part with no category, as the row stores it', () => {
+    const input: TransactionCreateInput = {
+      ...inputOf(expense(-5000, '2026-11-10 12:00:00', { account_id__to: JOINT })),
+      categories: [],
+    }
+    const w = createWritten(input, [{ ref: 'a', leg: REVOLUT }])['a']!
+    expect(w.categories).toEqual([part(null, eur(5000))])
+  })
+
+  it('MLOVER-05.1 "Use MoneyLover\'s split" with a member missing from the export keeps that member\'s part (R13)', () => {
+    const parts = [part(HOUSEHOLD, eur(1800)), part(GARDEN, eur(1200))]
+    const written: WrittenFields = {
+      leg: REVOLUT,
+      description__user: 'Shop; Garden things',
+      categories: parts,
+    }
+    const t = row(3000, {
+      categories: [part(HOUSEHOLD, eur(2000)), part(GARDEN, eur(1000))], // his edit since
+      description__user: 'Shop; Garden things',
+    })
+    const a = line(-1800, 'Shop', 'Household')
+    const b = line(-1200, 'Garden things', 'Garden')
+    const recA = recordedOn(a, t, written)
+    const recB = recordedOn(b, t, written) // gone from the export
+    const a2 = line(-1800, 'Shop', 'Tools', { position: a.position })
+    const kept = [{ recorded: recB, category: GARDEN }]
+    expect(augmentWrite(t, REVOLUT, [wl(a2, TOOLS, recA)], {}, ctx(), kept)).toEqual({
+      waits: 'waits_his_split',
+    })
+    const r = writes(
+      augmentWrite(t, REVOLUT, [wl(a2, TOOLS, recA)], { split: 'moneylover' }, ctx(), kept),
+    )
+    expect(cents(addsUp(r.patch.categories, t))).toEqual([
+      [TOOLS, 1800, 1800],
+      [GARDEN, 1200, 1200],
+    ])
+    expect(r.patch.description__user).toBeUndefined()
+    const a3 = line(-1800, 'Shop and bakery', 'Household', { position: a.position })
+    const noted = writes(augmentWrite(t, REVOLUT, [wl(a3, HOUSEHOLD, recA)], {}, ctx(), kept))
+    expect(noted.patch).toEqual({ description__user: 'Shop and bakery; Garden things' })
   })
 })
