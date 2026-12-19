@@ -696,6 +696,8 @@ export const useImportStore = defineStore('import', () => {
    * gone (its toast, its result screen); a failed Import is said by the action bar or the dialog.
    */
   const undoError = ref<string | null>(null)
+  /** What an Undo that went through has to tell (not a failure): shown as an ordinary note. */
+  const undoNote = ref<string | null>(null)
   /**
    * How many saved rules the staged answers retire when the Import goes in (a CSV alone's Current
    * changed by hand, MTKR-358): the page says so beside the question.
@@ -704,6 +706,7 @@ export const useImportStore = defineStore('import', () => {
   /** Sets `error`, and `undoError` with it when an Undo says it. */
   function say(words: string | null, ofUndo = false): void {
     error.value = words
+    undoNote.value = null
     undoError.value = ofUndo ? words : null
     failureReason.value = null // only the commit that failed sets it again, after its words
   }
@@ -2518,7 +2521,9 @@ export const useImportStore = defineStore('import', () => {
       r.from?.includes(stagedFrom(file.id, currentKeyOf(file)!)),
     )
     const was = new Set(stagedCurrent.flatMap((r) => r.retires ?? []))
-    const old = stagedCurrent.length === 0 ? before : null
+    // A Current answered by hand already (here or before an Import) is not a vouched one: what it
+    // showed before is no old account, and its own rules are not contaminated (M2 of the review).
+    const old = file.answers[currentKeyOf(file)!] === undefined ? before : null
     return live
       .filter(
         (r) =>
@@ -2572,8 +2577,13 @@ export const useImportStore = defineStore('import', () => {
     live: readonly ImportRule[],
   ): Promise<StagedPartRule[]> {
     const rules = balanceRules(fileIds, live)
-    const deleted = await getImportRulesRepository().deletedAmong(rules.map((r) => ruleId(r)))
-    return rules.filter((r) => !deleted.has(ruleId(r)))
+    const stamps = await getImportRulesRepository().deletedStampsAmong(rules.map((r) => ruleId(r)))
+    // A tombstone an Undo wrote (remembered with its stamp) is not Pavel's deletion (MTKR-337).
+    const undone = (await staging().value<Record<string, string>>('undone_rules')) ?? {}
+    return rules.filter((r) => {
+      const stamp = stamps.get(ruleId(r))
+      return stamp === undefined || undone[ruleId(r)] === stamp
+    })
   }
 
   /**
@@ -3577,14 +3587,16 @@ export const useImportStore = defineStore('import', () => {
           note = `The import is undone, but ${gone} ${gone === 1 ? 'line' : 'lines'} could not be put back into the review, since ${gone === 1 ? 'its file was' : 'their files were'} removed: drop ${gone === 1 ? 'that file' : 'those files'} again to review ${gone === 1 ? 'its' : 'their'} ${gone === 1 ? 'line' : 'lines'}.`
         }
       }
+      let news: string | null = null
       if (note === null && outcome.rulesRemoved > 0) {
         const n = outcome.rulesRemoved
-        note = `The import is undone. ${n === 1 ? 'The rule' : `${n} rules`} it kept from a CSV's balance ${n === 1 ? 'was' : 'were'} removed too; the answers you gave stay.`
+        news = `The import is undone. ${n === 1 ? 'The rule' : `${n} rules`} it kept from a CSV's balance ${n === 1 ? 'was' : 'were'} removed too; the answers you gave stay.`
       }
       try {
         await refreshAll()
       } finally {
         if (note !== null) say(note, true)
+        else if (news !== null) undoNote.value = news
       }
     })
   }
@@ -3711,5 +3723,6 @@ export const useImportStore = defineStore('import', () => {
     saveRule,
     removeRule,
     retiringRules,
+    undoNote,
   }
 })

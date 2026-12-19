@@ -158,28 +158,39 @@ export class ImportRulesRepository {
   /**
    * Removes (a soft delete, stamped `stamp`, so the tombstone syncs) those of the rules `ids` that
    * are live and still carry the stamp `wrote` they were saved with: a rule edited, saved again or
-   * deleted since is not this Import's any more and stays as it is (MTKR-337). Returns how many.
+   * deleted since is not this Import's any more and stays as it is (MTKR-337). Returns the ids removed.
    */
   async removeWrittenIn(
     tx: SqlExecutor,
     ids: readonly UUID[],
     wrote: string,
     stamp: string,
-  ): Promise<number> {
-    if (ids.length === 0) return 0
+  ): Promise<UUID[]> {
+    if (ids.length === 0) return []
     const rows = await tx.exec<{ id: string }>(
       `SELECT id FROM import_rules
        WHERE deleted_at_utc IS NULL AND updated_at_utc = ?1
          AND id IN (SELECT value FROM json_each(?2))`,
       [wrote, JSON.stringify(ids)],
     )
-    if (rows.length === 0) return 0
+    if (rows.length === 0) return []
     await tx.run(
       `UPDATE import_rules SET deleted_at_utc = ?1, updated_at_utc = ?1
        WHERE id IN (SELECT value FROM json_each(?2))`,
       [stamp, JSON.stringify(rows.map((r) => r.id))],
     )
-    return rows.length
+    return rows.map((r) => uuidFromColumn(r.id))
+  }
+
+  /** Of `ids`, the deleted rules' delete stamps (a rule still live, or unknown, is left out). */
+  async deletedStampsAmong(ids: readonly UUID[]): Promise<Map<UUID, string>> {
+    if (ids.length === 0) return new Map()
+    const rows = await this.db.exec<{ id: string; deleted_at_utc: string }>(
+      `SELECT id, deleted_at_utc FROM import_rules
+       WHERE deleted_at_utc IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    )
+    return new Map(rows.map((r) => [uuidFromColumn(r.id), r.deleted_at_utc]))
   }
 
   /** Forgets the rule (a soft delete); saving it again brings it back. */

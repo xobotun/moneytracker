@@ -223,7 +223,7 @@ export async function undoImport(
   if (last === null) throw new NothingToUndoError()
   if (last.stamp !== importStamp) throw new UndoSupersededError()
   let redirects: TagRedirects = new Map()
-  let rulesRemoved = 0
+  let removedRules: UUID[] = []
   await deps.transactions.writePlannedBatch(
     async (tx) => {
       const why = await undoBlockedIn(tx, summaryOf(last))
@@ -260,12 +260,23 @@ export async function undoImport(
       // The rules it kept from a CSV's balance go, each only while it is as the Import left it
       // (live, with its stamp): a rule edited, answered again or deleted since is not touched, and
       // none is ever brought back (MTKR-337).
-      rulesRemoved = await deps.rules.removeWrittenIn(tx, last.rules ?? [], last.stamp, stamp)
+      removedRules = await deps.rules.removeWrittenIn(tx, last.rules ?? [], last.stamp, stamp)
     },
   )
 
+  const rulesRemoved = removedRules.length
   try {
     await deps.staging.transaction(async (tx) => {
+      // Remembered on this device: these tombstones are not the user's deletions, so the balance
+      // keeps the rules again (`UNDONE_RULES`, MTKR-337).
+      if (removedRules.length > 0) {
+        const was =
+          (await deps.staging.readValueIn<Record<string, string>>(tx, 'undone_rules')) ?? {}
+        await deps.staging.valueIn(tx, 'undone_rules', {
+          ...was,
+          ...Object.fromEntries(removedRules.map((id) => [id, stamp])),
+        })
+      }
       const kept = await deps.staging.lastCommitIn(tx)
       // Another Import or Undo since (another tab): its record is not this one's to clear.
       if (kept === null || kept.stamp !== last.stamp) return

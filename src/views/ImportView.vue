@@ -423,6 +423,13 @@ async function undoSaved(): Promise<void> {
         <Message v-if="sharedError" severity="error">{{ sharedError }}</Message>
         <Message v-if="actionError" severity="error">{{ actionError }}</Message>
         <FormRefusal :text="storeNote" own-row />
+        <p
+          v-if="store.undoNote !== null"
+          class="text-sm text-gray-600 dark:text-gray-400"
+          data-undo-note
+        >
+          {{ store.undoNote }}
+        </p>
         <p v-if="store.refreshing" class="text-gray-500 dark:text-gray-400 text-sm" data-refreshing>
           Updating…
         </p>

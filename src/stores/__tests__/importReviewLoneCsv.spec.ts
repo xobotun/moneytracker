@@ -952,6 +952,87 @@ describe('Undo of an Import takes back the rules it kept from a CSV’s balance 
     expect(partRules(h.store.rules)).toEqual([])
   })
 
+  it('STMT-03.30 Undo says what it removed as a note, not as an error', async () => {
+    await knownLidl()
+    const imported = await importLidlAlone('2026-11', '987.66')
+    later()
+    await h.store.undoLast(imported.stamp!)
+    expect(h.store.error).toBeNull()
+    expect(h.store.undoError).toBeNull()
+    expect(h.store.undoNote).toMatch(/removed too; the answers you gave stay/)
+  })
+
+  it('STMT-03.30 a rule an Undo removed is kept from the balance again by the next Import, unlike one the user deleted', async () => {
+    await knownLidl()
+    const imported = await importLidlAlone('2026-11', '987.66')
+    later()
+    await h.store.undoLast(imported.stamp!)
+    expect(partRules(h.store.rules)).toEqual([])
+    // The lines are back in the review: importing them again keeps the rule again.
+    later()
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(partRules(h.store.rules)).toEqual([['revolut|Current|EUR|', h.ids.revolut, null, null]])
+    // Deleted by the user, it stays deleted (STMT-03.23).
+    const kept = h.store.rules.find((r) => r.pattern.type === 'part')!
+    later()
+    await h.store.removeRule(kept.id as never)
+    later()
+    await h.drop(
+      csv(cardPayment('Lidl', '2026-12-03 18:41:07', '-12.34', { Balance: '975.32' })),
+      'dec.csv',
+    )
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(partRules(h.store.rules)).toEqual([])
+  })
+
+  it('STMT-03.30 a balance rule that turned live before the Import is not the Import’s to take back', async () => {
+    await knownLidl()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'nov.csv')
+    await h.store.answerParts([
+      { parts: [{ fileId: november.id, part: RAINY_PART }], answer: { account_id: h.ids.rainy } },
+    ])
+    // The Current's rule is staged from the balance; the same rule then arrives live (a sync).
+    expect((await stagedRules()).some((r) => (r as { balance?: true }).balance === true)).toBe(true)
+    later()
+    await bareRule('revolut|Current|EUR|', { account_id: h.ids.revolut })
+    later()
+    const imported = await h.store.importSelected()
+    h.store.dismissResult()
+    later()
+    await h.store.undoLast(imported.stamp!)
+    expect(partRules(h.store.rules).some((r) => r[0] === 'revolut|Current|EUR|')).toBe(true)
+  })
+
+  it('STMT-03.30 a balance rule the user then answered himself is his: Undo keeps it', async () => {
+    await knownLidl()
+    await holds(h.ids.revolut, 1000)
+    const nov = await h.drop(monthCsv(1000), 'nov.csv')
+    // Another CSV of the same account, whose opening the app does not know: asked.
+    const oct = await h.drop(
+      csv(cardPayment('Lidl', '2026-10-03 18:41:07', '-12.34', { Balance: '5.00' })),
+      'oct.csv',
+    )
+    await h.store.answerParts([
+      { parts: [{ fileId: nov.id, part: RAINY_PART }], answer: { account_id: h.ids.rainy } },
+    ])
+    // One staged Current rule now serves both files: from the balance and from his answer.
+    await h.store.answerParts([
+      { parts: [{ fileId: oct.id, part: CURRENT_PART }], answer: { account_id: h.ids.revolut } },
+    ])
+    const current = (await stagedRules()).filter(
+      (r) => r.pattern.type === 'part' && r.pattern.part.includes('Current'),
+    )
+    expect(current.map((r) => (r as { balance?: true }).balance ?? null)).toEqual([null])
+    const imported = await h.store.importSelected()
+    h.store.dismissResult()
+    later()
+    await h.store.undoLast(imported.stamp!)
+    expect(partRules(h.store.rules).some((r) => r[0] === 'revolut|Current|EUR|')).toBe(true)
+  })
+
   it('STMT-03.30 Undo keeps a rule the user answered, and removes only the balance’s', async () => {
     await knownLidl()
     await holds(h.ids.revolut, 1000)
@@ -1064,6 +1145,24 @@ describe('a CSV alone’s Current changed by hand retires the rules saved under 
     await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.revolut })
     expect(h.store.retiringRules).toBe(0)
     void liveVia
+  })
+
+  it('STMT-03.31 a Current answered by hand, an Import between, then changed again retires the rules of no account it was only given', async () => {
+    await knownLidl()
+    await revolutsRules()
+    // Joint EUR's own pocket rule, kept from Bea's real statements.
+    await viaRule(RAINY_FAMILY, h.ids.joint, { account_id: h.ids.holiday })
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'file.csv')
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    await h.store.setTicked([`${november.id}:1`, `${november.id}:2`], false)
+    await h.store.importSelected()
+    h.store.dismissResult()
+    const joints = h.store.rules.find(
+      (r) => r.pattern.type === 'part' && r.pattern.via === h.ids.joint,
+    )!
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.cash })
+    expect(await retiringIds()).not.toContain(joints.id)
   })
 
   it('STMT-03.31 a Current changed twice still retires the rules of the account it started as', async () => {
