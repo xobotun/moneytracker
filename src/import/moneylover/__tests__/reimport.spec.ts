@@ -974,8 +974,8 @@ describe('fix round 1: the inputs, an older export, a renamed account, a split m
       description__user: 'Bread; Soap',
       categories: [part(GROCERIES, 1800), part(HOUSEHOLD, 1200)],
     }
-    const bread = recordedOf(ml('2026-11-04', -1800, 'Bread'), { state: 'joined', transaction_id: t.id, written: whole })
-    const soap = recordedOf(ml('2026-11-04', -1200, 'Soap', 'Home'), { state: 'joined', transaction_id: t.id, written: whole })
+    const bread = recordedOf(ml('2026-11-04', -1800, 'Bread'), { state: 'joined', transaction_id: t.id, written: { ...whole } })
+    const soap = recordedOf(ml('2026-11-04', -1200, 'Soap', 'Home'), { state: 'joined', transaction_id: t.id, written: { ...whole } })
     // The first row's note changes: the row still holds the group's note, so it is updated (R2).
     expect(seenOutcome(ml('2026-11-04', -1800, 'Rye bread'), bread, t, same, null, false)).toEqual({
       kind: 'note',
@@ -1205,7 +1205,7 @@ describe('two devices with different histories', () => {
     tally.conflicts += twice.size
     const touch = (line: ImportLine, over: Partial<ImportLine>) =>
       d.lines.set(line.id, { ...line, ...over, updated_at_utc: at(stamp) })
-    const writtenOf = (s: StagedLine, r: MlRow): WrittenFields => ({
+    const writtenOf = (s: StagedLine, r: MlRow): Record<string, unknown> => ({
       leg: CASH,
       description__user: s.line.text,
       categories: [part(CATEGORY[r.category]!, Math.abs(r.cents))],
