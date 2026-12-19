@@ -808,6 +808,29 @@ describe('a CSV alone some of whose lines an Import took: its Current changed by
     })
   })
 
+  it("STMT-03.27 a rule's answer kept with no Current account on it is asked once the Current is answered by hand", async () => {
+    await knownLidl()
+    await revolutsRules()
+    await holds(h.ids.revolut, 1000)
+    const november = await h.drop(monthCsv(1000), 'november.csv')
+    await importLidlOnly(november.id)
+    const kept = h.store.files.find((f) => f.id === november.id)!.kept_answers!
+    // The Import kept the pocket's answer with the account its Current had.
+    expect(kept[RAINY_PART]).toEqual({
+      answer: { account_id: h.ids.rainy },
+      source: 'rule',
+      via: h.ids.revolut,
+    })
+    // One kept with none (while the CSV's PDF was in the review, or before answers kept it).
+    await held.staging!.updateFile(november.id, {
+      kept_answers: { ...kept, [RAINY_PART]: { answer: { account_id: h.ids.rainy }, source: 'rule' } },
+    })
+    await h.store.answerPart(november.id, CURRENT_PART, { ignore: true })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({ answer: null, answer_source: null })
+    await h.store.answerPart(november.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(partIn(november.id, RAINY_PART)).toMatchObject({ answer: null, answer_source: null })
+  })
+
   it('STMT-03.27 a pocket the user answered stays when the Current changes after a partial Import, its rule kept with the new Current', async () => {
     await knownLidl()
     await revolutsRules()
