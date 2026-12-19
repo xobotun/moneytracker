@@ -60,9 +60,14 @@ interface Item<T> {
   value: number // the magnitude, at the bucket's scale
 }
 
+/**
+ * MoneyLover writes at most two decimals (design §2; the reader refuses more), so a minor unit of
+ * M8 is 0.01, whatever scale a line or a row was written at: "12" and "30" (typed) are scale 0.
+ */
+const MONEYLOVER_DECIMALS = 2
+
 interface Bucket {
-  scale: number // the largest scale of its lines and legs: every magnitude is a whole number at it
-  lineScale: number // the largest scale of its lines: MoneyLover's last written digit
+  scale: number // the largest scale of its lines and legs, at least 2: every magnitude is a whole number at it
   lines: Map<number, Item<GroupLine>[]>
   legs: Map<number, Item<FreeLeg>[]>
   lineItems: Item<GroupLine>[]
@@ -74,7 +79,13 @@ function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<s
   const bucket = (key: string): Bucket => {
     let b = buckets.get(key)
     if (b === undefined) {
-      b = { scale: 0, lineScale: 0, lines: new Map(), legs: new Map(), lineItems: [], legItems: [] }
+      b = {
+        scale: MONEYLOVER_DECIMALS,
+        lines: new Map(),
+        legs: new Map(),
+        lineItems: [],
+        legItems: [],
+      }
       buckets.set(key, b)
     }
     return b
@@ -89,12 +100,7 @@ function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<s
     })
   const keyedLines = keyed(lines)
   const keyedLegs = keyed(legs)
-  for (const { x, key } of keyedLines) {
-    const b = bucket(key)
-    b.scale = Math.max(b.scale, x.amount.scale)
-    b.lineScale = Math.max(b.lineScale, x.amount.scale)
-  }
-  for (const { x, key } of keyedLegs) {
+  for (const { x, key } of [...keyedLines, ...keyedLegs]) {
     const b = bucket(key)
     b.scale = Math.max(b.scale, x.amount.scale)
   }
@@ -221,9 +227,9 @@ function splitOf(lines: GroupLine[], leg: FreeLeg, off: boolean): Found {
   }
 }
 
-/** M7, M8, M9: for each leg, its exact splits, or with none, its splits one minor unit off. */
+/** M7, M8, M9: for each leg, its exact splits, or with none, its splits one minor unit (0.01) off. */
 function splitsOf(b: Bucket): Found[] {
-  const slack = ML_TOLERANCES.minorUnits * 10 ** (b.scale - b.lineScale)
+  const slack = ML_TOLERANCES.minorUnits * 10 ** (b.scale - MONEYLOVER_DECIMALS)
   const found: Found[] = []
   for (const leg of b.legItems) {
     const target = leg.value

@@ -121,6 +121,32 @@ describe('findGroups: splits (M7–M9)', () => {
     const lines = [lineOf('a', -1800, 0), lineOf('b', -1202, 1)]
     expect(findGroups(lines, [legOf(1, -3000)])).toEqual({ groups: [], contested: [] })
   })
+
+  it('MLOVER-05.2 a minor unit is a cent whatever scale the amounts were written at', () => {
+    // MoneyLover writes "-18" for −18.00, and a typed row may hold "30": scale 0.
+    const whole = (units: number) => moneyAmount(units, 0, 'EUR')
+    const wholeLines = [
+      lineOf('a', 0, 0, { amount: whole(-18) }),
+      lineOf('b', 0, 1, { amount: whole(-13) }),
+    ]
+    expect(findGroups(wholeLines, [legOf(1, 0, { amount: whole(-30) })])).toEqual({
+      groups: [],
+      contested: [],
+    })
+    const exact = [
+      lineOf('a', 0, 0, { amount: whole(-18) }),
+      lineOf('b', 0, 1, { amount: whole(-12) }),
+    ]
+    expect(findGroups(exact, [legOf(1, -3000)]).groups).toEqual([split(['a', 'b'], 1)])
+    const off = [lineOf('a', 0, 0, { amount: whole(-18) }), lineOf('b', -1199, 1)]
+    expect(findGroups(off, [legOf(1, 0, { amount: whole(-30) })]).groups).toEqual([
+      split(['a', 'b'], 1, true),
+    ])
+    // A row typed with three decimals: still a cent, not 0.001.
+    const thousandths = [legOf(1, 0, { amount: moneyAmount(-30000, 3, 'EUR') })]
+    const cent = [lineOf('a', -1800, 0), lineOf('b', -1201, 1)]
+    expect(findGroups(cent, thousandths).groups).toEqual([split(['a', 'b'], 1, true)])
+  })
 })
 
 describe('findGroups: covers (M10)', () => {
