@@ -2261,6 +2261,83 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(r6.ml.proposed).toBe('seen')
     })
 
+    it('MLOVER-03.4 in an older export, a T5 side, an adjustment and a split member Pavel ignores', () => {
+      // T5: the Augment side's match waits, and the other side is preselected for nothing.
+      const out = sendTo(1, 'Main', 'Wallet')
+      const into = receiveFrom(2, 'Wallet', 'Main')
+      const atm = expense(-5000, '2026-11-10 11:00:00')
+      const r = review({
+        lines: [out, into],
+        rows: [atm],
+        answers: { [PART('Main')]: augmentOn(REVOLUT), [PART()]: addOn(CASH) },
+        rules: noCategory,
+        recorded: [newer(REVOLUT)],
+      })
+      expect(lineOf(r.lines, out).group).toBe('waits')
+      const other = lineOf(r.lines, into)
+      expect(other.group).toBe('waits')
+      expect(other.preselected).toBeNull()
+      expect(other.choices[0]).toEqual({ kind: 'link_transfer', transaction_id: atm.id })
+      // M13: the adjustment waits, Ignore offered, nothing preselected.
+      const adjust = mlLine({
+        position: 3,
+        text: 'Adjust Balance',
+        ml: extras({ adjustment: true }),
+      })
+      const a = lineOf(review({ lines: [adjust], recorded: [newer(REVOLUT)] }).lines, adjust)
+      expect(a.group).toBe('waits')
+      expect(a.preselected).toBeNull()
+      expect(a.choices[0]).toEqual({ kind: 'ignore' })
+      expect(a.ml.outcome).toBeNull()
+    })
+
+    it("MLOVER-06.4 a member of a split Pavel ignores leaves the group; the other member's change still goes in", () => {
+      const pots = mlLine({
+        position: 1,
+        date: '2026-11-07',
+        amount: eur(-1800),
+        text: 'Big pots',
+        ml: extras({ category: 'Household' }),
+      })
+      const seeds = mlLine({
+        position: 2,
+        date: '2026-11-07',
+        amount: eur(-1200),
+        text: 'Seeds',
+        ml: extras({ category: 'Garden' }),
+      })
+      const parts = [
+        { category_id: HOUSEHOLD, amount__from: eur(1800), amount__to: eur(1800) },
+        { category_id: FOOD, amount__from: eur(1200), amount__to: eur(1200) },
+      ]
+      const row = expense(-3000, '2026-11-07 16:00:00', {
+        description__user: 'Pots; Seeds',
+        categories: parts,
+      })
+      const written = { leg: REVOLUT, description__user: 'Pots; Seeds', categories: parts }
+      const a = recordedOf(pots, {
+        transaction_id: row.id,
+        raw: { ...pots.raw, Note: 'Pots' },
+        written,
+      })
+      const b = recordedOf(seeds, { transaction_id: row.id, written })
+      const r = review({
+        lines: [pots, seeds],
+        rows: [row],
+        recorded: [a, b],
+        rules: [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)],
+        choices: { 2: { decision: { kind: 'ignore' } } },
+      })
+      const ignored = lineOf(r.lines, seeds)
+      expect(ignored.refs).toEqual([refOf(seeds)])
+      expect(ignored.ml.outcome).toEqual({ kind: 'skip', ref: refOf(seeds) })
+      const l = lineOf(r.lines, pots)
+      expect(l.refs).toEqual([refOf(pots)])
+      expect(l.ml.outcome).toMatchObject({ patch: { description__user: 'Big pots; Seeds' } })
+      // The ignored member's part stays a member: the parts are not rewritten as one category.
+      expect((l.ml.outcome as { patch: object }).patch).not.toHaveProperty('categories')
+    })
+
     it("MLOVER-04.2 (M5) names one minor unit of the line's currency", () => {
       const line = mlLine({ position: 1 })
       const row = expense(-1251, '2026-11-10 09:00:00')
