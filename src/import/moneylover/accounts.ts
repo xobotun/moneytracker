@@ -42,49 +42,89 @@ const lower = (s: string) => s.trim().toLowerCase()
 const usable = (a: Account, currency: string) =>
   a.deleted_at_utc === null && a.archived_at_utc === null && a.balance.currency === currency
 
+/** The live MoneyLover lines that hold a live row, by key and content and by account. */
+interface RecordedIndex {
+  /** By `${line_key}\n${contentAside(raw)}`. */
+  byContent: Map<string, ImportLine[]>
+  /** By `${raw.Account}\n${account_id}`: the MoneyLover account they came from and the app account. */
+  byAccount: Map<string, ImportLine[]>
+}
+
+const pairOf = (was: string, account: ShortId) => `${was}\n${account}`
+
+/** A recorded line's day ('YYYY-MM-DD'): its moment is that day at 12:00 UTC (design §3.2). */
+const dayOf = (r: ImportLine) => r.line_at_utc.toISOString().slice(0, 10)
+
 /**
- * The live MoneyLover lines that hold a live row (`rows`), by their key and content with the
- * MoneyLover account aside. A `replaced` line is left out: the line that replaced it holds its row
- * now (R8, R8a). A line recorded as ignored, or whose row was deleted since, holds no row its rows
- * could come in again beside.
+ * The live MoneyLover lines that hold a live row (`rows`). A `replaced` line is left out: the line
+ * that replaced it holds its row now (R8, R8a). A line recorded as ignored, or whose row was
+ * deleted since, holds no row its rows could come in again beside.
  */
 function recordedIndex(
   recorded: readonly ImportLine[],
   liveRows: ReadonlySet<UUID>,
-): Map<string, ImportLine[]> {
-  const index = new Map<string, ImportLine[]>()
+): RecordedIndex {
+  const byContent = new Map<string, ImportLine[]>()
+  const byAccount = new Map<string, ImportLine[]>()
+  const push = (map: Map<string, ImportLine[]>, at: string, r: ImportLine) => {
+    const held = map.get(at)
+    if (held) held.push(r)
+    else map.set(at, [r])
+  }
   for (const r of recorded) {
     if (r.deleted_at_utc !== null || r.source !== MONEYLOVER_SOURCE) continue
     if (r.state === 'replaced' || r.transaction_id === null || !liveRows.has(r.transaction_id))
       continue
-    const at = `${r.line_key}\n${contentAside(r.raw)}`
-    const held = index.get(at)
-    if (held) held.push(r)
-    else index.set(at, [r])
+    push(byContent, `${r.line_key}\n${contentAside(r.raw)}`, r)
+    push(byAccount, pairOf(accountIn(r.raw), r.account_id), r)
   }
-  return index
+  return { byContent, byAccount }
 }
 
 /**
  * The app accounts a part's rows are recorded under already (MLOVER-02.4, MLOVER-02.5): those of
- * the lines (`recordedIndex`) of one of its rows' key and content, the MoneyLover account aside, so
- * a renamed account's rows are recognised. A line recorded from a MoneyLover account this file still
- * holds as another part is that part's, never this one's: an identical row on two MoneyLover
- * accounts, or a row moved from one to the other (R8a). One such line binds the part. Sorted.
+ * the lines (`recordedIndex`) of one of its rows' key and content, the MoneyLover account aside.
+ * - Lines recorded from the part's own MoneyLover account bind it by one row.
+ * - Lines recorded from another MoneyLover account bind it as a rename of that account: when at
+ *   least half of that account's lines on the app account, within the part's first and last day,
+ *   are among its rows. One row of another account that happens to be identical (no note, the same
+ *   day, amount and category: his and his wife's exports) binds nothing.
+ * - Lines recorded from a MoneyLover account a staged export still holds (`others`) are that
+ *   account's, never this part's: an identical row on two accounts, or a row moved between them
+ *   (R8a).
+ * Sorted.
  */
 function recordedOnOf(
   lines: readonly ParsedLine[],
   product: string,
   others: ReadonlySet<string>,
-  index: ReadonlyMap<string, readonly ImportLine[]>,
+  index: RecordedIndex,
 ): ShortId[] {
-  const out = new Set<ShortId>()
+  const days = lines.flatMap((l) => (l.date === null ? [] : [l.date])).sort()
+  const first = days[0] ?? ''
+  const last = days[days.length - 1] ?? ''
+  const found = new Map<string, { was: string; account: ShortId; ids: Set<UUID> }>()
   for (const line of lines) {
-    for (const r of index.get(`${mlLineKey(line)}\n${contentAside(line.raw)}`) ?? []) {
+    for (const r of index.byContent.get(`${mlLineKey(line)}\n${contentAside(line.raw)}`) ?? []) {
       const was = accountIn(r.raw)
       if (was !== product && others.has(was)) continue
-      out.add(r.account_id)
+      const pair = pairOf(was, r.account_id)
+      const held = found.get(pair) ?? { was, account: r.account_id, ids: new Set<UUID>() }
+      held.ids.add(r.id)
+      found.set(pair, held)
     }
+  }
+  const out = new Set<ShortId>()
+  for (const [pair, { was, account, ids }] of found) {
+    if (was === product) {
+      out.add(account)
+      continue
+    }
+    const inDays = (index.byAccount.get(pair) ?? []).filter((r) => {
+      const day = dayOf(r)
+      return day >= first && day <= last
+    })
+    if (ids.size * 2 >= inDays.length) out.add(account)
   }
   return [...out].sort()
 }
@@ -224,10 +264,11 @@ export function moneyLoverParts(s: ReviewSnapshot): Map<UUID, PartView[]> {
   if (ml === undefined) return out
   const index = recordedIndex(ml.recorded, new Set(ml.rows.map((r) => r.id)))
   const byId = new Map(s.accounts.map((a) => [a.id, a]))
+  // The MoneyLover accounts the staged exports hold: a line recorded from one of them is its own.
+  const products = new Set(ml.lines.map((l) => l.line.product))
   for (const file of ml.files) {
     const lines = ml.lines.filter((l) => l.file_id === file.id).map((l) => l.line)
     const shapes = partsOf(file.id, lines)
-    const products = new Set(shapes.map((p) => p.product))
     const views: PartView[] = []
     for (const part of shapes) {
       const partLines = lines.filter((l) => partKeyOf(l) === part.key)

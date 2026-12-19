@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { asShortId, type ShortId } from '@/db/shortId'
+import { asUuid } from '@/db/uuid'
 import type { Account, ImportLine, ImportRule, Transaction } from '@/db/types'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { expense } from '@/import/__tests__/reviewFixtures'
@@ -49,6 +50,7 @@ function recordedOf(
 ): { line: ImportLine; row: Transaction } {
   const row = expense(l.amount.value, '2026-11-10 12:00:00', { account_id__from: account })
   const line = mlRecorded({
+    ...(l.date === null ? {} : { date: l.date }),
     account,
     line_key: mlLineKey(l),
     raw: { ...l.raw, Account: asAccount, ID: '999' },
@@ -78,9 +80,13 @@ function rule(product: string, outcome: ImportRule['outcome'], currency = 'EUR')
   }
 }
 
-/** The review's snapshot with one MoneyLover file holding `lines`. */
+/** Another export staged beside the first one (his wife's, say). */
+const OTHER_FILE = asUuid('0194a000-0000-7000-8000-0000000000b2')
+
+/** The review's snapshot with one MoneyLover file holding `lines`, and `otherLines` in another. */
 function world(o: {
   lines: ParsedLine[]
+  otherLines?: ParsedLine[]
   recorded?: { line: ImportLine; row: Transaction | null }[]
   statementDays?: [ShortId, string][]
   rules?: ImportRule[]
@@ -88,12 +94,19 @@ function world(o: {
   accounts?: Account[]
 }): ReviewSnapshot {
   const recorded = o.recorded ?? []
+  const other = o.otherLines ?? []
   return mlSnapshot({
     accounts: o.accounts ?? ACCOUNTS,
     rules: o.rules ?? [],
     moneylover: {
-      files: [mlFile({ answers: o.answers ?? {} })],
-      lines: o.lines.map((l) => mlStaged(ML_FILE, l)),
+      files: [
+        mlFile({ answers: o.answers ?? {} }),
+        ...(other.length > 0 ? [mlFile({ id: OTHER_FILE, name: 'other.csv' })] : []),
+      ],
+      lines: [
+        ...o.lines.map((l) => mlStaged(ML_FILE, l)),
+        ...other.map((l) => mlStaged(OTHER_FILE, l)),
+      ],
       missingChoices: new Map(),
       recorded: recorded.map((r) => r.line),
       rows: recorded.flatMap((r) => (r.row === null ? [] : [r.row])),
@@ -294,6 +307,92 @@ describe('moneyLoverParts: the calls the table leaves open', () => {
     expect(wallet.recorded_on).toBeUndefined()
     expect(wallet.answer).toEqual({ account_id: WALLET, mode: 'add' })
     expect(wallet.ranked.map((r) => r.account_id)).toEqual([WALLET])
+  })
+
+  it('MLOVER-02.4 binds no part by a row of an account another staged export holds', () => {
+    // His export holds Wallet; hers, staged beside it, has the same lunch on Her wallet.
+    const his = line('Wallet')
+    const hers = line('Her wallet')
+    const s = world({
+      lines: [hers],
+      otherLines: [his],
+      recorded: [recordedOf(his, WALLET)],
+      rules: [rule('Her wallet', { account_id: KIDS, mode: 'add' })],
+    })
+    const part = partOf(s, 'Her wallet')
+    expect(part.recorded_on).toBeUndefined()
+    expect(part.answer).toEqual({ account_id: KIDS, mode: 'add' })
+    expect(part.answer_source).toBe('rule')
+  })
+
+  it('MLOVER-02.4 binds no part by one identical row of an account the review does not hold, among many of its rows', () => {
+    // Her export alone: one row with no note matches, by chance, a row of his Wallet recorded
+    // earlier; his Wallet has three rows recorded in her export's days.
+    const twin = line('Her wallet', { text: '' })
+    const later = line('Her wallet', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const bus = mlLine({ product: 'Wallet', date: '2026-11-11', text: 'Bus', amount: eur(-300) })
+    const bread = mlLine({
+      product: 'Wallet',
+      date: '2026-11-12',
+      text: 'Bread',
+      amount: eur(-250),
+    })
+    const s = world({
+      lines: [twin, later],
+      recorded: [
+        recordedOf(twin, WALLET, 'Wallet'),
+        recordedOf(bus, WALLET),
+        recordedOf(bread, WALLET),
+      ],
+      rules: [rule('Her wallet', { account_id: KIDS, mode: 'add' })],
+    })
+    const part = partOf(s, 'Her wallet')
+    expect(part.recorded_on).toBeUndefined()
+    expect(part.answer).toEqual({ account_id: KIDS, mode: 'add' })
+    expect(part.answer_source).toBe('rule')
+  })
+
+  it('MLOVER-02.4 binds Wallet by one of its own rows recorded, however many of its other rows are gone', () => {
+    // Wallet's rows recorded: Lunch (in the export), Bus and Bread (deleted in MoneyLover since).
+    const lunch = line('Wallet')
+    const cinema = line('Wallet', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const bus = mlLine({ product: 'Wallet', date: '2026-11-11', text: 'Bus', amount: eur(-300) })
+    const bread = mlLine({
+      product: 'Wallet',
+      date: '2026-11-12',
+      text: 'Bread',
+      amount: eur(-250),
+    })
+    const s = world({
+      lines: [lunch, cinema],
+      recorded: [recordedOf(lunch, WALLET), recordedOf(bus, WALLET), recordedOf(bread, WALLET)],
+    })
+    expect(partOf(s, 'Wallet').recorded_on).toEqual([WALLET])
+  })
+
+  it('MLOVER-02.5 takes Wallet 2 for Wallet renamed when half of Wallet’s rows in its days are among its rows', () => {
+    // Wallet's rows recorded: Lunch (10 Nov, in the export as Wallet 2), Bus (11 Nov, deleted in
+    // MoneyLover since) and Rent (20 Nov, after the export's last day): one of two in its days.
+    const lunch = line('Wallet 2')
+    const cinema = line('Wallet 2', { date: '2026-11-12', text: 'Cinema', amount: eur(-900) })
+    const bus = mlLine({ product: 'Wallet', date: '2026-11-11', text: 'Bus', amount: eur(-300) })
+    const rent = mlLine({
+      product: 'Wallet',
+      date: '2026-11-20',
+      text: 'Rent',
+      amount: eur(-40000),
+    })
+    const s = world({
+      lines: [lunch, cinema],
+      recorded: [
+        recordedOf(lunch, WALLET, 'Wallet'),
+        recordedOf(bus, WALLET),
+        recordedOf(rent, WALLET),
+      ],
+    })
+    const part = partOf(s, 'Wallet 2')
+    expect(part.recorded_on).toEqual([WALLET])
+    expect(part.answer).toEqual({ account_id: WALLET, mode: 'add' })
   })
 
   it('MLOVER-02.4 asks, naming both, when the rule names an account other than where its rows are recorded', () => {
