@@ -167,6 +167,17 @@ describe('repairTags', () => {
     expect(await tagRow('deadChild')).toMatchObject({ parent_id: 'gone1' })
   })
 
+  it('TAGS-16.4 a lifted tag loses its stale position', async () => {
+    await tag('root')
+    await tag('gone', { parent: 'root', deleted: T1 })
+    await tag('deep', { parent: 'gone', updated: T2 })
+    await db.run("UPDATE tags SET sort_order = 3 WHERE id = 'deep'")
+
+    expect(await repair(await side(), await side())).toEqual([])
+
+    expect(await tagRow('deep')).toMatchObject({ parent_id: 'root', sort_order: null, updated_at_utc: T2 })
+  })
+
   it('undoes a three-tag loop at its latest move', async () => {
     await tag('p')
     await tag('a', { parent: 'b', updated: T1 })

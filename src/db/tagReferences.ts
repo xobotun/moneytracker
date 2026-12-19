@@ -247,13 +247,14 @@ export async function redirectTagReferencesByMap(
     )
   }
 
-  // The children move to the target. The target itself is left alone: sync can
+  // The children move to the target, unplaced there: their old positions belong to the
+  // source's level (TAGS-16.4). The target itself is left alone: sync can
   // make it a child of the source (one device moves Y under X, another merges
   // X into Y), and a tag cannot be its own parent. It keeps the merged source
   // as its parent, which the sync repair has to lift.
   const children = stamp('tags', ['updated_at_utc', 'moved_at_utc'])
   await tx.run(
-    `UPDATE tags SET parent_id = redirect.value${children.sql}
+    `UPDATE tags SET parent_id = redirect.value, sort_order = NULL${children.sql}
      FROM json_each(?) AS redirect
      WHERE tags.parent_id = redirect.key AND tags.id <> redirect.value`,
     [...children.params, redirectsJson],

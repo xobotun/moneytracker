@@ -113,6 +113,23 @@ describe('TagsRepository', () => {
       expect((await repo.findById(food.id))!.sort_order).toBe(2)
     })
 
+    it('TAGS-16.4 the children of a merged tag go last under the target, unplaced', async () => {
+      const src = await repo.create({ kind: 'category', name: 'Src' })
+      const dst = await repo.create({ kind: 'category', name: 'Dst' })
+      const yak = await repo.create({ kind: 'category', name: 'Yak', parent_id: src.id })
+      const zed = await repo.create({ kind: 'category', name: 'Zed', parent_id: src.id })
+      const bee = await repo.create({ kind: 'category', name: 'Bee', parent_id: dst.id })
+      const cat = await repo.create({ kind: 'category', name: 'Cat', parent_id: dst.id })
+      await repo.reorder([yak.id, zed.id])
+      await repo.reorder([bee.id, cat.id])
+      await repo.merge(src.id, dst.id)
+      const all = await repo.list('category')
+      const level = all.filter((t) => t.parent_id === dst.id)
+      expect(level.map((t) => [t.name, t.sort_order])).toEqual(
+        expect.arrayContaining([['Yak', null], ['Zed', null], ['Bee', 0], ['Cat', 1]]),
+      )
+    })
+
     it('TAGS-16.4 an Undo of a merge brings the order back too', async () => {
       const food = await repo.create({ kind: 'category', name: 'Food' })
       const lunch = await repo.create({ kind: 'category', name: 'Lunch' })
