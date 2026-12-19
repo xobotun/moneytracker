@@ -69,6 +69,7 @@ import {
   onSide,
   withNote,
   heldFeePart,
+  recordedFeeOf,
   sideOf,
   addOptionsFor,
   addPatch,
@@ -1054,6 +1055,13 @@ export function reviewWithHolds(
     return { patch, missing: ownPart ? [slot === 'tax' ? 'tax_category' : 'fee_category'] : [] }
   }
 
+  /**
+   * Why a line of money in waits on a transfer whose far side is smaller than its fee (MATCH-07.13,
+   * MATCH-07.14): what that side holds against the fee, then what Pavel can do (`then`).
+   */
+  const farShortWords = (after: Transaction, line: ParsedLine, then: string): string =>
+    ` Your transfer's other side holds ${money(after.amount__from)}, less than the bank's fee of ${money(feeOf(line))}, which cannot come out of it: ${then}`
+
   // ---- rows given to a line, one line per row ----
   const takenRows = new Map<string, Map<string, string>>() // account → row → the ref it went to
   const holderOf = (account: ShortId, id: string) => takenRows.get(account)?.get(id) ?? null
@@ -1478,8 +1486,14 @@ export function reviewWithHolds(
         const t = s.linked.get(row.transaction_id)!
         const written = writtenOf(row)
         const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
+        // The question the fee waits on is the line's own: an interest line's tax withheld waits
+        // on the tax category (MTKR-325).
         const changedFee = (farBound: boolean) =>
-          withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve, farBound))
+          withFeePart(
+            (fee) =>
+              feeChangePatch(line, t, written, fee, resolve, farBound, recordedFeeOf(row, line)),
+            lineFeeSlot(line),
+          )
         const { patch, missing } =
           found.fields.includes('fee') && !keep
             ? changedFee(farLineOn(t, k.account_id))
@@ -1491,26 +1505,35 @@ export function reviewWithHolds(
           line,
           resolve,
         ).amount
+        // A transfer whose far side is smaller than the new fee (MATCH-07.14): nothing splits and
+        // the line waits, highlighted, until Pavel corrects that side or decides.
+        const short =
+          choice?.decision?.kind !== 'update_pending' &&
+          patch !== null &&
+          farBelowFee(line, patched(t, patch))
+        const locked = missing.length > 0 || short
         const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
         push(
           make(ref, {
             group: 'waits',
-            reason: off ? 'amount_differs' : 'changed',
-            highlight: off,
+            reason: off || short ? 'amount_differs' : 'changed',
+            highlight: off || short,
             missing,
-            locked: missing.length > 0,
+            locked,
             recorded: row,
             why:
               (off
                 ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
                 : `Seen before; the bank changed its ${what}.`) +
+              (short
+                ? farShortWords(patched(t, patch), line, 'correct that side, or decide.')
+                : '') +
               lackingWords(missing),
-            default_text:
-              missing.length > 0
-                ? null
-                : patch === null
-                  ? 'Default: records the line again; your row stays'
-                  : "Default: records the bank's new fee",
+            default_text: locked
+              ? null
+              : patch === null
+                ? 'Default: records the line again; your row stays'
+                : "Default: records the bank's new fee",
             choices: [
               { kind: 'update_pending', overwrite: true },
               { kind: 'update_pending', overwrite: false },
@@ -1777,13 +1800,27 @@ export function reviewWithHolds(
     const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
     const completed = (farBound: boolean) =>
-      withFeePart((fee) =>
-        completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound),
+      withFeePart(
+        (fee) =>
+          completePatch(
+            line,
+            t,
+            fee,
+            keepAmount,
+            writtenFee,
+            writtenOf(pending),
+            farBound,
+            recordedFeeOf(pending, line),
+          ),
+        lineFeeSlot(line),
       )
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
       : completed(farLineOn(t, keyOf(ref).account_id))
     if (!feeMoved) bounded.set(ref, completed(true).patch)
+    // A transfer whose far side is smaller than the line's fee (MATCH-07.14): nothing splits and
+    // the line waits, highlighted, until Pavel corrects that side or decides.
+    const short = !decided && !feeMoved && farBelowFee(line, patched(t, patch))
     const update: Decision = {
       kind: 'update_pending',
       overwrite: true,
@@ -1798,11 +1835,17 @@ export function reviewWithHolds(
     const lacking = missing.length > 0
     push(
       make(ref, {
-        group: edited || lacking ? 'waits' : 'completes',
-        reason: edited ? 'pending_edited' : lacking ? 'incomplete' : null,
+        group: edited || lacking || short ? 'waits' : 'completes',
+        reason: edited
+          ? 'pending_edited'
+          : lacking
+            ? 'incomplete'
+            : short
+              ? 'amount_differs'
+              : null,
         missing,
-        locked: lacking,
-        highlight: e.amount,
+        locked: lacking || short,
+        highlight: e.amount || short,
         recorded: pending,
         why:
           (feeMoved
@@ -1810,14 +1853,16 @@ export function reviewWithHolds(
             : edited
               ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
               : `Completes your pending row of ${dayText(rowDay(t))}.`) +
+          (short ? farShortWords(patched(t, patch), line, 'correct that side, or decide.') : '') +
           lackingWords(missing),
-        default_text: lacking
-          ? null
-          : feeMoved
-            ? "Default: keeps your row as you have it, with the bank's details"
-            : edited
-              ? "Default: updates your row with the bank's amount"
-              : "Default: completes your pending row with the bank's amount",
+        default_text:
+          lacking || short
+            ? null
+            : feeMoved
+              ? "Default: keeps your row as you have it, with the bank's details"
+              : edited
+                ? "Default: updates your row with the bank's amount"
+                : "Default: completes your pending row with the bank's amount",
         preselected: edited ? (feeMoved ? keep : update) : null,
         choices: choicesOf(ref, keyOf(ref).account_id, {
           separate: true,
@@ -2007,23 +2052,37 @@ export function reviewWithHolds(
       t && !found.reverted
         ? feeMovedOn(one!, t, line)
           ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-          : withFeePart((fee) =>
-              completePatch(
-                line,
-                t,
-                fee,
-                false,
-                writtenFeeOf(one!, t, line),
-                writtenOf(one!),
-                farLineOn(t, keyOf(ref).account_id),
-              ),
+          : withFeePart(
+              (fee) =>
+                completePatch(
+                  line,
+                  t,
+                  fee,
+                  false,
+                  writtenFeeOf(one!, t, line),
+                  writtenOf(one!),
+                  farLineOn(t, keyOf(ref).account_id),
+                  recordedFeeOf(one!, line),
+                ),
+              lineFeeSlot(line),
             )
         : null
     if (t && !found.reverted && !feeMovedOn(one!, t, line)) {
       bounded.set(
         ref,
-        withFeePart((fee) =>
-          completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true),
+        withFeePart(
+          (fee) =>
+            completePatch(
+              line,
+              t,
+              fee,
+              false,
+              writtenFeeOf(one!, t, line),
+              writtenOf(one!),
+              true,
+              recordedFeeOf(one!, line),
+            ),
+          lineFeeSlot(line),
         ).patch,
       )
     }
@@ -2591,7 +2650,11 @@ export function reviewWithHolds(
     const lacking = missing.length > 0
     const waiting = lacking || short
     const shortWords = short
-      ? ` Your transfer's other side holds ${money(after.amount__from)}, less than the bank's fee of ${money(feeOf(line))}, which cannot come out of it: correct that side, or pick your row to take the bank's amounts.`
+      ? farShortWords(
+          after,
+          line,
+          "correct that side, or pick your row to take the bank's amounts.",
+        )
       : ''
     push(
       make(ref, {
