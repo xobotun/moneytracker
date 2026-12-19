@@ -4,7 +4,7 @@ import type { UUID } from '@/db/uuid'
 import { writeCommit } from '../commit'
 import type { CommitUnit } from '../commitPlan'
 import type { DecisionLog } from '../types'
-import { undoBlockedIn, undoImport } from '../undo'
+import { UNDO_BLOCKED, undoBlockedIn, undoImport } from '../undo'
 import { allLines, closeWorld, importNow, newWorld, stage, type World } from './commitWorld'
 import { csv, csvFile, GROCERIES } from './reviewFixtures'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
@@ -91,5 +91,63 @@ describe('a unit that forgets recorded lines', () => {
     const last = await w.staging.lastCommit()
     expect(last!.rewritten).toEqual([])
     expect(last!.recorded).toHaveLength(1)
+  })
+  it('MLOVER-10.1 undoBlockedIn blocks once the tombstoned line was edited since, deleted still', async () => {
+    const { id } = await importThenForget()
+    await w.db.run('UPDATE import_lines SET updated_at_utc = ? WHERE id = ?', [UNDONE, id])
+    expect(await undoBlockedIn(w.db, summaryOf((await w.staging.lastCommit())!))).toBe(UNDO_BLOCKED)
+  })
+
+  it('MLOVER-10.1 undoBlockedIn blocks once the tombstoned line was revived by a later edit', async () => {
+    const { id } = await importThenForget()
+    await w.db.run(
+      'UPDATE import_lines SET deleted_at_utc = NULL, updated_at_utc = ? WHERE id = ?',
+      [UNDONE, id],
+    )
+    expect(await undoBlockedIn(w.db, summaryOf((await w.staging.lastCommit())!))).toBe(UNDO_BLOCKED)
+  })
+
+  it('a second commit forgetting the same line keeps the first tombstone stamp', async () => {
+    const { id } = await importThenForget()
+    const out = await writeCommit(
+      w.deps,
+      [forgetting([id])],
+      { rules: [], leaving: [], left: {} },
+      UNDONE,
+      'review',
+    )
+    expect(out.error).toBeNull()
+    const row = await lineRow(id)
+    expect([row.deleted_at_utc, row.updated_at_utc]).toEqual([TOMBSTONE_AT, TOMBSTONE_AT])
+  })
+
+  it('a unit forgetting one line leaves the other recorded lines live', async () => {
+    await stage(w, csvFile(), [
+      csv(0, '2026-11-07 18:30:20', -3120, 'Corner Shop'),
+      csv(1, '2026-11-08 18:30:20', -500, 'Corner Shop'),
+    ])
+    await importNow(w)
+    const [a, b] = await allLines(w)
+    await writeCommit(
+      w.deps,
+      [forgetting([a!.id])],
+      { rules: [], leaving: [], left: {} },
+      TOMBSTONE_AT,
+      'review',
+    )
+    expect((await lineRow(a!.id)).deleted_at_utc).toBe(TOMBSTONE_AT)
+    expect((await lineRow(b!.id)).deleted_at_utc).toBeNull()
+  })
+
+  it('a bank Import with no forgets undoes as before: its recorded line is forgotten, marked undone', async () => {
+    await stage(w, csvFile(), [csv(0, '2026-11-07 18:30:20', -3120, 'Corner Shop')])
+    await importNow(w)
+    const [line] = await allLines(w)
+    const last = (await w.staging.lastCommit())!
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
+    await undoImport(w.deps, last.stamp, UNDONE)
+    const log = JSON.parse(String((await lineRow(line!.id)).decision)) as DecisionLog
+    expect(log.records.at(-1)!.undone_at).toBe(UNDONE)
+    expect((await lineRow(line!.id)).deleted_at_utc).toBe(UNDONE)
   })
 })
