@@ -90,6 +90,14 @@ import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
 import { DEFAULT_TOLERANCES } from '@/import/tolerances'
 import { loadZoneLookup } from '@/import/zones'
+import { planMoneyLoverCommit } from '@/import/moneylover/commitPlan'
+import {
+  buildMoneyLoverReview,
+  joinReviews,
+  type MoneyLoverReviewBuilt,
+} from '@/import/moneylover/review'
+import { readMoneyLoverSnapshot } from '@/import/moneylover/snapshot'
+import { isMoneyLoverFile, type MoneyLoverCommit } from '@/import/moneylover/types'
 import {
   STATEMENT_SOURCES,
   type CommitResult,
@@ -218,6 +226,11 @@ export interface StagedFileView extends StagedFile {
    * for telling two people's files apart on screen (`fileLabels`); null when unknown.
    */
   holder: string | null
+  /**
+   * A MoneyLover export's MoneyLover accounts among its lines in review ("6 accounts"); absent on
+   * a bank statement. Its `parts` are empty: its account question is `moneyloverParts`.
+   */
+  ml_accounts?: number
 }
 
 /**
@@ -330,6 +343,16 @@ interface StagingRead {
   newTags: readonly StagedTag[]
   /** The lines this review's Imports took with a choice of Pavel's (`kept_lines`); absent: none. */
   kept?: readonly KeptLineChoice[]
+  /**
+   * The MoneyLover exports in review, their staged lines and the choices of the review lines of
+   * recorded MoneyLover lines with no staged line (`ml_missing`), kept apart from `files` and
+   * `lines`, which the bank's review reads (MLOVER-06.2); absent with no MoneyLover export staged.
+   */
+  moneylover?: {
+    files: readonly StagedFile[]
+    lines: readonly StagedLine[]
+    missingChoices: ReadonlyMap<string, LineChoice>
+  }
 }
 
 /**
@@ -357,6 +380,55 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** The file a staged line's ref names: refs are `<file id>:<position>`. */
 const fileOf = (ref: string) => ref.slice(0, ref.lastIndexOf(':'))
+
+/** Why Combine and Split up refuse a MoneyLover line: its splits and covers are the review's own. */
+export const ML_NOT_COMBINED =
+  'Lines of a MoneyLover export are split and covered by the review itself.'
+
+/**
+ * The refs of the MoneyLover lines among `lines` that wait quietly (`MoneyLoverLineView.fold`:
+ * account ignored, account asked, waits for the bank's statement): they count as waiting nowhere
+ * (MLOVER-07.1).
+ */
+export function foldedRefsOf(lines: readonly ReviewLine[]): Set<string> {
+  return new Set(lines.flatMap((l) => (l.ml !== undefined && l.ml.fold !== null ? l.refs : [])))
+}
+
+/** The bank's half of a review: its lines without the MoneyLover ones (`joinReviews`). */
+function bankHalf(r: Review): Review {
+  return r.lines.some((l) => l.ml !== undefined)
+    ? { ...r, lines: r.lines.filter((l) => l.ml === undefined) }
+    : r
+}
+
+/**
+ * `${account}|${day}` of each staged statement line of the bank review `bank` not recorded and not
+ * dropped, its day read in `homeZone` (`MoneyLoverSnapshot.stagedStatement`): a MoneyLover line of
+ * that account within the review's fold window of such a day waits for the statement's Import
+ * (moneylover design §4 "One review", `waitsForStagedStatement`). Each line by its own keyed
+ * account, so both sides of a pair count.
+ */
+function stagedStatementOf(s: ReviewSnapshot, bank: Review, homeZone: string): Set<string> {
+  const { keys } = setupOf(s)
+  const out = new Set<string>()
+  for (const l of bank.lines) {
+    if (l.recorded !== null || l.group === 'dropped') continue
+    for (const ref of [...l.refs, ...l.merged]) {
+      const k = l.key !== null && l.key.ref === ref ? l.key : keys.keyed.get(ref)
+      if (k === undefined) continue
+      out.add(`${k.account_id}|${wallOf(momentAt(k.line_at, homeZone)).day}`)
+    }
+  }
+  return out
+}
+
+/** `rowsOf` with the rows the MoneyLover slice read (`MoneyLoverSnapshot.rows`): every row a line of either may write on. */
+function rowsIn(s: ReviewSnapshot): Map<string, Transaction> {
+  const rows = rowsOf(s)
+  for (const t of s.moneylover?.rows ?? [])
+    if (t.deleted_at_utc === null && !rows.has(t.id)) rows.set(t.id, t)
+  return rows
+}
 
 function atOrNull(line: ParsedLine, zone: string): Date | null {
   try {
@@ -729,8 +801,17 @@ export const useImportStore = defineStore('import', () => {
   const review = shallowRef<Review | null>(null)
   /** The files in review: not imported yet, or with lines still staged. */
   const files = shallowRef<readonly StagedFileView[]>([])
-  /** The staged lines as parsed, with Pavel's choices. */
+  /** The staged lines as parsed, with Pavel's choices: the bank statements' (a MoneyLover export's are `moneyloverStaged`). */
   const staged = shallowRef<readonly StagedLine[]>([])
+  /** The MoneyLover exports' staged lines as parsed, with Pavel's choices (store contract G1). */
+  const moneyloverStaged = shallowRef<readonly StagedLine[]>([])
+  /**
+   * The MoneyLover half of the held review as `buildMoneyLoverReview` gave it (its lines are in
+   * `review`, after the bank's): its parts, its category suggestions, its learned transfer
+   * categories, and why Pavel's stored row decisions did not stand (`refused`); null with no
+   * MoneyLover export in review.
+   */
+  const mlReview = shallowRef<MoneyLoverReviewBuilt | null>(null)
   /** What the last Import did; set until dismissed. */
   const result = shallowRef<CommitResult | null>(null)
   /** Per account, what has been imported so far. */
@@ -800,9 +881,17 @@ export const useImportStore = defineStore('import', () => {
    */
   const lastImport = shallowRef<{ stamp: string; blocked: string | null } | null>(null)
 
-  /** Each staged line by ref, and the review line each ref is shown in. */
+  /** Each staged line by ref (a MoneyLover export's too), and the review line each ref is shown in. */
   let stagedByRef = new Map<string, StagedLine>()
   let lineOfRef = new Map<string, ReviewLine>()
+  /**
+   * The refs the held review shows of recorded MoneyLover lines with no staged line (a line
+   * missing from the export, a stray row, a row held twice), with their choices (`ml_missing`):
+   * shown, so a mark on one stays and a choice another tab made on one is told (store contract G13).
+   */
+  let unstagedChoices = new Map<string, LineChoice | null>()
+  /** Every ref of a MoneyLover line: its staged lines' and its review lines'. */
+  let mlRefs = new Set<string>()
   /** How the held review gives Pavel's rows to its lines (`reviewWithHolds`); a tick changes none of it. */
   let holds: ReviewHolds | null = null
   /** The recorded lines the held review was built over, by id. */
@@ -825,7 +914,10 @@ export const useImportStore = defineStore('import', () => {
   }
 
   const staging = () => getImportStagingRepository()
-  const choiceOf = (ref: string): LineChoice | null => stagedByRef.get(ref)?.choice ?? null
+  const choiceOf = (ref: string): LineChoice | null =>
+    stagedByRef.get(ref)?.choice ?? unstagedChoices.get(ref) ?? null
+  /** The line `ref` is in the held review: a staged line, or a MoneyLover review line with no staged line. */
+  const isShown = (ref: string) => stagedByRef.has(ref) || unstagedChoices.has(ref)
   /** The ref of the review line `ref` is shown in (a combined group's first line, the line a copy shows as); `ref` itself when none. */
   const lineRef = (ref: string) => lineOfRef.get(ref)?.ref ?? ref
   /** The group the staged line `ref` is in as this tab read staging (`StagedGroup`). */
@@ -869,12 +961,27 @@ export const useImportStore = defineStore('import', () => {
     retiringRules.value = new Set(
       ((stagedRules ?? []) as StagedPartRule[]).flatMap((r) => r.retires ?? []),
     ).size
-    return {
+    const read: StagingRead = {
       files: stagedFiles,
       lines,
       rules: stagedRules ?? [],
       newTags: newTags ?? [],
       kept: kept ?? [],
+    }
+    // A MoneyLover export's lines are no bank statement's: the bank's review never reads them
+    // (MLOVER-06.2). Their slice is read only while such an export is in review.
+    const ml = new Set<string>(stagedFiles.filter(isMoneyLoverFile).map((f) => f.id))
+    if (ml.size === 0) return read
+    const missing = (await repo.value<Record<string, LineChoice>>('ml_missing')) ?? {}
+    return {
+      ...read,
+      files: stagedFiles.filter((f) => !ml.has(f.id)),
+      lines: lines.filter((l) => !ml.has(l.file_id)),
+      moneylover: {
+        files: stagedFiles.filter((f) => ml.has(f.id)),
+        lines: lines.filter((l) => ml.has(l.file_id)),
+        missingChoices: new Map(Object.entries(missing)),
+      },
     }
   }
 
@@ -899,7 +1006,8 @@ export const useImportStore = defineStore('import', () => {
    * over the live), the lines recorded with the staged keys and around the files' period, the
    * balances the checks and the account ranking read, the rows around the period, the memory's
    * examples, the lone legs, the rows each line may pick, and the transactions the recorded
-   * lines point to. Reads the app's database only, each read on its own.
+   * lines point to; with a MoneyLover export in review, its slice (`readMoneyLoverSnapshot`), its
+   * `stagedStatement` still empty. Reads the app's database only, each read on its own.
    */
   async function readSnapshot(
     st: StagingRead,
@@ -1105,7 +1213,18 @@ export const useImportStore = defineStore('import', () => {
       if (t) linked.set(id, t)
     }
 
-    return { ...partial, examples, loneLegs, linked, pickable }
+    const full: ReviewSnapshot = { ...partial, examples, loneLegs, linked, pickable }
+    if (st.moneylover === undefined) return full
+    // The MoneyLover slice (moneylover design §4): its own reads, the home zone read now (another
+    // tab or a sync may have changed it). `stagedStatement` needs the bank's review: `rebuild`
+    // fills it once that is built.
+    const time = useTimeSettingsStore()
+    await time.hydrate()
+    const slice = await readMoneyLoverSnapshot(
+      { importLines, transactions },
+      { ...st.moneylover, accounts, homeZone: time.effectiveHomeZone },
+    )
+    return { ...full, moneylover: { ...slice, stagedStatement: new Set() } }
   }
 
   // ---------- the held review ----------
@@ -1150,7 +1269,7 @@ export const useImportStore = defineStore('import', () => {
       ]
     }
     const device = deviceZone()
-    return s.files.map((f) => {
+    const bank = s.files.map((f): StagedFileView => {
       const own = linesOf.get(f.id) ?? []
       const statement = f.format === 'revolut-csv' || f.format === 'revolut-pdf'
       return {
@@ -1173,26 +1292,105 @@ export const useImportStore = defineStore('import', () => {
         holder: holderOf(f),
       }
     })
+    const ml = s.moneylover
+    if (ml === undefined || ml.files.length === 0) return bank
+    // A MoneyLover export: its lines and accounts; none of a statement's answering, pockets or
+    // identity (its account question is `moneyloverParts`).
+    const mlLinesOf = new Map<string, StagedLine[]>()
+    for (const l of ml.lines) mlLinesOf.set(l.file_id, [...(mlLinesOf.get(l.file_id) ?? []), l])
+    const exports = ml.files.map((f): StagedFileView => {
+      const own = mlLinesOf.get(f.id) ?? []
+      return {
+        ...f,
+        lines: own.length,
+        parts: [],
+        ml_accounts: new Set(own.map((l) => l.line.product)).size,
+        zone_note: null,
+        missing_pockets: [],
+        error: readErrors.get(f.id) ?? null,
+        identity: null,
+        fold_identity: null,
+        tied: [],
+        twins: [],
+        holder: null,
+      }
+    })
+    // In the order they were dropped, as staging lists them.
+    return [...bank, ...exports].sort(
+      (a, b) => a.added_at.getTime() - b.added_at.getTime() || compareText(a.id, b.id),
+    )
   }
 
-  function holdReview(s: ReviewSnapshot, r: Review, h: ReviewHolds | null = holds): void {
+  /**
+   * Holds the snapshot and the review built over it: `r` the bank's review joined with the
+   * MoneyLover one (`ml`, null with no MoneyLover export in review), `h` how the bank's review gives
+   * Pavel's rows to its lines (the bank's `rowRefusal` reads it; the MoneyLover review holds its own
+   * legs).
+   */
+  function holdReview(
+    s: ReviewSnapshot,
+    r: Review,
+    h: ReviewHolds | null = holds,
+    ml: MoneyLoverReviewBuilt | null = mlReview.value,
+  ): void {
     snapshot.value = s
     review.value = r
     holds = h
+    mlReview.value = ml
     staged.value = s.lines
-    stagedByRef = new Map(s.lines.map((l) => [l.ref, l]))
+    const mlLines = s.moneylover?.lines ?? []
+    moneyloverStaged.value = mlLines
+    stagedByRef = new Map([...s.lines, ...mlLines].map((l) => [l.ref, l]))
     const index = new Map<string, ReviewLine>()
     for (const l of r.lines)
       for (const ref of [l.ref, ...l.refs, ...l.merged]) if (!index.has(ref)) index.set(ref, l)
     lineOfRef = index
+    // The review lines of recorded MoneyLover lines with no staged line: their choices are kept in
+    // `ml_missing`, by ref.
+    const unstaged = new Map<string, LineChoice | null>()
+    const own = new Set<string>(mlLines.map((l) => l.ref))
+    const missing = s.moneylover?.missingChoices
+    for (const l of r.lines) {
+      if (l.ml === undefined) continue
+      for (const ref of [l.ref, ...l.refs]) {
+        own.add(ref)
+        if (!stagedByRef.has(ref)) unstaged.set(ref, missing?.get(ref) ?? null)
+      }
+    }
+    unstagedChoices = unstaged
+    mlRefs = own
     recordedById = new Map(s.recorded.map((l) => [l.id as string, l]))
-    // A line named as changed or refused stays named while it is staged (a commit that writes it,
-    // such as Ignore selected, which keeps it staged, drops its mark: `commit`).
-    const staysStaged = (list: readonly string[]) => list.filter((ref) => stagedByRef.has(ref))
-    if (changedSince.value.some((ref) => !stagedByRef.has(ref)))
+    // A line named as changed or refused stays named while it is in the review (a commit that
+    // writes it, such as Ignore selected, which keeps it staged, drops its mark: `commit`).
+    const staysStaged = (list: readonly string[]) => list.filter(isShown)
+    if (changedSince.value.some((ref) => !isShown(ref)))
       changedSince.value = staysStaged(changedSince.value)
-    if (refused.value.some((ref) => !stagedByRef.has(ref)))
-      refused.value = staysStaged(refused.value)
+    if (refused.value.some((ref) => !isShown(ref))) refused.value = staysStaged(refused.value)
+  }
+
+  /**
+   * The review over `s`: the bank's (`reviewWithHolds`, its lines and holds as they are with no
+   * MoneyLover export) and, with a MoneyLover export in review, the MoneyLover review after it
+   * (`buildMoneyLoverReview`, `joinReviews`) over the snapshot with the staged statement lines the
+   * bank's review shows (`stagedStatementOf`), which it gives back as the snapshot to hold.
+   */
+  async function built(s: ReviewSnapshot): Promise<{
+    snapshot: ReviewSnapshot
+    review: Review
+    holds: ReviewHolds
+    ml: MoneyLoverReviewBuilt | null
+  }> {
+    const { review: bank, holds: h } = reviewWithHolds(s)
+    await yieldNow()
+    const slice = s.moneylover
+    if (slice === undefined) return { snapshot: s, review: bank, holds: h, ml: null }
+    const full: ReviewSnapshot = {
+      ...s,
+      moneylover: { ...slice, stagedStatement: stagedStatementOf(s, bank, slice.homeZone) },
+    }
+    const ml = buildMoneyLoverReview(full)
+    await yieldNow()
+    return { snapshot: full, review: joinReviews(bank, ml), holds: h, ml }
   }
 
   /** Reads a fresh snapshot, builds the review over it and holds both. */
@@ -1202,16 +1400,15 @@ export const useImportStore = defineStore('import', () => {
     // that failed leaves the request standing, for the next `settled` to try again.
     rebuildWanted = false
     const misses = new Map<string, RateMiss>()
-    const s = await readSnapshot(st, misses)
+    const read = await readSnapshot(st, misses)
     await yieldNow()
-    const { review: r, holds: h } = reviewWithHolds(s)
-    await yieldNow()
+    const { snapshot: s, review: r, holds: h, ml } = await built(read)
     // The tags the proposals name (a merchant Pavel ticked) are staged, so their ids
     // stay the same in every rebuild until the Import makes them.
     const held = new Set<string>(st.newTags.map((t) => t.id))
     const fresh = r.new_tags.filter((t) => !held.has(t.id))
     if (fresh.length > 0) await staging().setValue('new_tags', [...st.newTags, ...fresh])
-    holdReview(s, r, h)
+    holdReview(s, r, h, ml)
     files.value = fileViews(s)
     askForRates(misses)
   }
@@ -1275,18 +1472,21 @@ export const useImportStore = defineStore('import', () => {
     const r = review.value
     if (s === null || r === null) return true
     if (r.lines.some((l) => changes.has(l.ref) && l.group === 'seen')) return false
-    const lines = s.lines.map((l) =>
-      changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l,
-    )
+    // A MoneyLover line takes a tick only while it does not wait (folded, or no outcome yet).
+    const takes = (l: ReviewLine) =>
+      l.ml !== undefined
+        ? l.ml.fold === null && l.ml.outcome !== null
+        : !l.locked && l.group !== 'dropped'
     const next: Review = {
       ...r,
       lines: r.lines.map((l) =>
-        changes.has(l.ref)
-          ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked }
-          : l,
+        changes.has(l.ref) ? { ...l, ticked: takes(l) ? ticked : false } : l,
       ),
     }
-    holdReview({ ...s, lines }, next)
+    holdReview(withChoices(s, changes), next)
+    // A tick on a MoneyLover line changes what its account's Add answer counts (`PartView.add_count`),
+    // which only a build works out.
+    if (r.lines.some((l) => changes.has(l.ref) && l.ml !== undefined)) rebuildLater()
     return true
   }
 
@@ -1394,9 +1594,29 @@ export const useImportStore = defineStore('import', () => {
 
   // ---------- derived state ----------
 
+  /** Every MoneyLover export's parts, its accounts each answered or asked (MLOVER-02), in file order. */
+  const moneyloverParts = computed<readonly PartView[]>(() => {
+    const ml = mlReview.value
+    if (ml === null) return []
+    return (snapshot.value?.moneylover?.files ?? []).flatMap((f) => ml.parts.get(f.id) ?? [])
+  })
+  /** MoneyLover category → the app category the review pre-fills for it (MLOVER-09.1). */
+  const mlCategorySuggestions = computed<ReadonlyMap<string, ShortId>>(
+    () => mlReview.value?.suggestions ?? new Map(),
+  )
+  /** The transfer categories the staged MoneyLover exports learned: "No category" may answer these. */
+  const mlTransferCategories = computed<ReadonlySet<string>>(
+    () => mlReview.value?.transferCategories ?? new Set(),
+  )
+  /** The refs of the MoneyLover lines that wait quietly (`foldedRefsOf`): counted as waiting nowhere. */
+  const foldedRefs = computed<ReadonlySet<string>>(() => foldedRefsOf(review.value?.lines ?? []))
+
   const phase = computed<ImportPhase>(() => {
     if (result.value !== null) return 'result'
     if (files.value.some((f) => f.parts.some((p) => p.answer === null))) return 'accounts'
+    // A MoneyLover account with no answer (two answers that disagree): its lines wait folded until
+    // it is answered (store contract G2).
+    if (moneyloverParts.value.some((p) => p.answer === null)) return 'accounts'
     if (files.value.length > 0) return 'review'
     return 'empty'
   })
@@ -1439,7 +1659,8 @@ export const useImportStore = defineStore('import', () => {
     const taken = new Set(allAsIsRefs(r))
     const takes = (l: ReviewLine) => l.refs.some((ref) => taken.has(ref))
     const went = r.lines.filter(takes)
-    const left = r.lines.filter((l) => l.group === 'waits' && !takes(l))
+    // A folded MoneyLover line waits quietly: no Import is said to leave it (MLOVER-07.1).
+    const left = r.lines.filter((l) => l.group === 'waits' && !takes(l) && l.ml?.fold == null)
     return {
       total: went.length,
       waitingTicked: went.filter((l) => l.group === 'waits').length,
@@ -1709,7 +1930,9 @@ export const useImportStore = defineStore('import', () => {
     const targets = new Map<string, ReviewLine>()
     for (const ref of refs) {
       const l = lineOfRef.get(ref)
-      if (l) targets.set(l.ref, l)
+      // A MoneyLover review line with no staged line keeps its choice in `ml_missing`, which this
+      // write does not reach.
+      if (l && !unstagedChoices.has(l.ref)) targets.set(l.ref, l)
     }
     if (targets.size === 0) return
     // Staging ticks the choice as staged now (a decision another tab staged since stays); the held
@@ -1773,9 +1996,36 @@ export const useImportStore = defineStore('import', () => {
       changedSince.value = [...new Set([...changedSince.value, ...unseen])]
       await writeTicks(unseen, false)
     }
+    // The bank's lines are planned by the bank's planner over the bank's half of the review, the
+    // MoneyLover lines by their own (MLOVER-06.2), into one Import. Ignore selected leaves the
+    // MoneyLover lines out: a MoneyLover line is ignored by its own offer (store contract G4).
+    const bankReview = bankHalf(r)
+    const mlOf = new Set<string>([
+      ...(s.moneylover?.lines ?? []).map((l) => l.ref),
+      ...r.lines.flatMap((l) => (l.ml === undefined ? [] : [l.ref, ...l.refs])),
+    ])
+    const isMl = (ref: string) => mlOf.has(ref)
     let units: CommitUnit[]
+    let ml: MoneyLoverCommit = { units: [], left: {}, leaving: [] }
     try {
-      units = planCommit(r, picked, mode, s, stamp)
+      units = planCommit(
+        bankReview,
+        picked.filter((ref) => !isMl(ref)),
+        mode,
+        s,
+        stamp,
+      )
+      if (mode === 'import' && s.moneylover !== undefined) {
+        // A row a bank unit writes or records a line on is left to the next review, which meets it
+        // as the bank left it: neither planner sees the other's patch (T17's review, I1).
+        const bankRows = new Set<string>(
+          units.flatMap((u) => [
+            ...u.writes.map((w) => w.id as string),
+            ...u.records.flatMap((rec) => (rec.transaction_id === null ? [] : [rec.transaction_id])),
+          ]),
+        )
+        ml = planMoneyLoverCommit(r, picked.filter(isMl), 'import', s, stamp, o.scope, bankRows)
+      }
     } catch (e) {
       if (e instanceof RowTakenTwiceError)
         takenTwice.value = { transaction_id: e.transactionId, refs: e.refs }
@@ -1783,22 +2033,28 @@ export const useImportStore = defineStore('import', () => {
     }
     // A line ignored already records nothing more: Ignore selected leaves it out, so a commit of
     // nothing new never replaces the Undo of the Ignore before. Its tick goes all the same (a
-    // staging write, no Undo record), so the next Import selected never takes it.
+    // staging write, no Undo record), so the next Import selected never takes it. A unit that
+    // only forgets lines (MLOVER-03.8) writes something all the same.
     if (mode === 'ignore') {
-      const records = (u: CommitUnit) => u.records.length > 0 || u.writes.length > 0
+      const records = (u: CommitUnit) =>
+        u.records.length > 0 || u.writes.length > 0 || (u.forgets?.length ?? 0) > 0
       const already = units.filter((u) => !records(u)).flatMap((u) => u.refs)
       units = units.filter(records)
       if (already.length > 0) await writeTicks(already, false)
     }
+    units = [...units, ...ml.units]
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
     if (units.length === 0 && o.scope !== 'review') return { summary: null, stamp: null }
     const committed = units.flatMap((u) => u.refs)
+    const bankCommitted = committed.filter((ref) => !isMl(ref))
     // Import selected and Import all as is take the lines not offered out too; Save now takes only
     // the lines it commits out of staging, and Ignore selected commits its lines but keeps them
-    // staged as ignored earlier (a unit's refs hold the lines shown as it).
-    const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
-    const left = leftAs(s, [...committed, ...leaving])
+    // staged as ignored earlier (a unit's refs hold the lines shown as it). The MoneyLover planner
+    // gives its own (`MoneyLoverCommit.leaving`, `left`: a missing line's ref leaves as nothing).
+    const bankLeaving = o.scope === 'review' ? leavingRefs(bankReview, s, bankCommitted) : []
+    const leaving = [...bankLeaving, ...ml.leaving]
+    const left = { ...leftAs(s, [...bankCommitted, ...bankLeaving]), ...ml.left }
     const kept = partAnswersKept([...committed, ...leaving])
     // Every commit saves the staged rules: `writeCommit` clears them in its last step. With them go
     // the rules of the Currents their balance answered in the files it takes lines from, where
@@ -1843,6 +2099,20 @@ export const useImportStore = defineStore('import', () => {
     // What the batches wrote is in the database, also when a later batch failed.
     if (written.length > 0)
       await transactionsStore.wroteMany(written.some((u) => u.newTags.length > 0))
+    // The choices of the MoneyLover review lines written that have no staged line (a missing line
+    // kept or its row deleted) are done with (MLOVER-03.4); one left behind names a line no longer
+    // shown, which nothing reads, so a failure here is only reported.
+    const mlStaged = new Set((s.moneylover?.lines ?? []).map((l) => l.ref))
+    const unstagedDone = written
+      .flatMap((u) => u.refs)
+      .filter((ref) => isMl(ref) && !mlStaged.has(ref))
+    if (unstagedDone.length > 0) {
+      try {
+        await forgetMissingChoices(unstagedDone)
+      } catch (e) {
+        console.warn('Could not forget the choices of the MoneyLover lines the import took.', e)
+      }
+    }
     // A commit that wrote is the last one Undo takes: it replaces the failed Import kept for its Undo,
     // with itself when it is an Import (Import selected, Import all as is) that failed. Save now says
     // its failure in the dialog, and Ignore selected imported nothing. One that wrote nothing leaves
@@ -1913,7 +2183,7 @@ export const useImportStore = defineStore('import', () => {
       const counted = (...outcomes: CommitUnit['outcome'][]) =>
         written.filter((u) => outcomes.includes(u.outcome)).length
       // What each add changed of Pavel's own amounts on his row (the rows as the review read them).
-      const before = rowsOf(s)
+      const before = rowsIn(s)
       const changeOf = (u: CommitUnit): RowChange => {
         const changes = u.writes.flatMap((w) => {
           const row = w.op === 'update' ? before.get(w.id) : undefined
@@ -1976,7 +2246,10 @@ export const useImportStore = defineStore('import', () => {
     }
     await refreshAll()
     if (summary !== null) {
-      summary.still_waiting = staged.value.length
+      // A folded MoneyLover line waits quietly: it is not counted as waiting (store contract G3).
+      const folded = foldedRefs.value
+      summary.still_waiting =
+        staged.value.length + moneyloverStaged.value.filter((l) => !folded.has(l.ref)).length
       // A commit that kept the failed Import's record shows no result: the review stays, with the
       // lines held back named, and the failed Import's Undo beside its error.
       if (!keepsRecord) result.value = summary
@@ -1993,6 +2266,22 @@ export const useImportStore = defineStore('import', () => {
    */
   async function writeChoices(updates: readonly ChoiceUpdate[]): Promise<void> {
     await staging().updateChoices(updates)
+  }
+
+  /**
+   * Takes the choices of `refs` (MoneyLover review lines with no staged line) out of `ml_missing`,
+   * read and written in one transaction of the staging database: another tab's choices of other
+   * lines stay.
+   */
+  async function forgetMissingChoices(refs: readonly string[]): Promise<void> {
+    const gone = new Set(refs)
+    const repo = staging()
+    await repo.transaction(async (tx) => {
+      const now = await repo.readValueIn<Record<string, LineChoice>>(tx, 'ml_missing')
+      if (now === null || !Object.keys(now).some((ref) => gone.has(ref))) return
+      const left = Object.fromEntries(Object.entries(now).filter(([ref]) => !gone.has(ref)))
+      await repo.valueIn(tx, 'ml_missing', Object.keys(left).length === 0 ? null : left)
+    })
   }
 
   /** Changes the staged rules in `tx`, a transaction of the staging database. */
@@ -2167,7 +2456,8 @@ export const useImportStore = defineStore('import', () => {
   function choiceAtOf(ref: string): (ChoiceAt & { like: { amount: MoneyAmount } }) | null {
     const k = lineOfRef.get(ref)?.key ?? null
     const line = stagedByRef.get(ref)?.line
-    if (k === null || line === undefined) return null
+    // A MoneyLover line's note is no bank text: no line follows its choices.
+    if (k === null || line === undefined || mlRefs.has(ref)) return null
     return {
       ref,
       like: {
@@ -2279,7 +2569,8 @@ export const useImportStore = defineStore('import', () => {
   function alwaysRule(ref: string, edit: KeptEdit): ImportRuleInput | null {
     const s = snapshot.value
     const line = stagedByRef.get(ref)?.line
-    if (s === null || line === undefined) return null
+    // The app never learns a text rule from a MoneyLover note.
+    if (s === null || line === undefined || mlRefs.has(ref)) return null
     const resolve = tagResolver(s.tags)
     const { category, merchant } = ruleGivenBy(edit)
     if (category === null && merchant === null) return null
@@ -2936,15 +3227,28 @@ export const useImportStore = defineStore('import', () => {
     return true
   }
 
-  /** The snapshot `s` with `changes` (ref → choice) in place of those staged lines' choices. */
+  /**
+   * The snapshot `s` with `changes` (ref → choice) in place of those staged lines' choices: a bank
+   * statement's or a MoneyLover export's line, and a MoneyLover review line with no staged line
+   * (its choice in `MoneyLoverSnapshot.missingChoices`).
+   */
   function withChoices(
     s: ReviewSnapshot,
     changes: ReadonlyMap<string, LineChoice | null>,
   ): ReviewSnapshot {
-    const lines = s.lines.map((l) =>
-      changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l,
-    )
-    return { ...s, lines }
+    const patch = (l: StagedLine) =>
+      changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l
+    const lines = s.lines.map(patch)
+    const ml = s.moneylover
+    if (ml === undefined) return { ...s, lines }
+    const staged = new Set([...s.lines, ...ml.lines].map((l) => l.ref))
+    const missingChoices = new Map(ml.missingChoices)
+    for (const [ref, choice] of changes) {
+      if (staged.has(ref)) continue
+      if (choice === null) missingChoices.delete(ref)
+      else missingChoices.set(ref, choice)
+    }
+    return { ...s, lines, moneylover: { ...ml, lines: ml.lines.map(patch), missingChoices } }
   }
 
   /** Every ref the review lines show: their own, their members, the lines merged into them. */
@@ -3037,8 +3341,10 @@ export const useImportStore = defineStore('import', () => {
       const plans = new Map<string, { edit: KeptEdit; group: StagedGroup }>()
       for (const ref of new Set(refs.map(lineRef))) {
         const l = lineOfRef.get(ref)
+        // A MoneyLover line is no new transaction of a statement's: never edited in bulk (G12).
         const own =
           l !== undefined &&
+          l.ml === undefined &&
           (l.group === 'new' ||
             (l.group === 'waits' && (l.reason === null || l.reason === 'incomplete'))) &&
           !l.locked &&
@@ -3180,9 +3486,11 @@ export const useImportStore = defineStore('import', () => {
   /**
    * "Combine into one" (design §9.8): lines of one account, the group named by the first. The
    * kept edits of the lines it regroups go (`regrouped`): the group is proposed as one of their sum.
+   * A MoneyLover line is refused, writing nothing (`ML_NOT_COMBINED`).
    */
   function combine(refs: readonly string[]): Promise<void> {
     return exclusive(async () => {
+      if (refs.some((ref) => mlRefs.has(ref))) throw new Error(ML_NOT_COMBINED)
       const { head, changes } = combination(refs)
       await writeChoices(
         [...changes.keys()].map((ref) => ({
@@ -3197,10 +3505,12 @@ export const useImportStore = defineStore('import', () => {
   /**
    * "Split up": the group's lines are lines of their own again; a row the group was given goes with
    * it, and so does an edit kept for the group (`regrouped`): each line is proposed on its own. A
-   * line another tab took out of the group since is left as it is.
+   * line another tab took out of the group since is left as it is. A MoneyLover line is refused,
+   * writing nothing (`ML_NOT_COMBINED`).
    */
   function uncombine(ref: string): Promise<void> {
     return exclusive(async () => {
+      if (mlRefs.has(ref)) throw new Error(ML_NOT_COMBINED)
       const head = choiceOf(ref)?.combine ?? lineRef(ref)
       const members = staged.value.filter((l) => l.choice?.combine === head).map((l) => l.ref)
       if (members.length === 0) return
@@ -3325,8 +3635,11 @@ export const useImportStore = defineStore('import', () => {
     const s = snapshot.value
     const l = lineOfRef.get(ref)
     if (s === null || l === undefined) return null
-    const edit = keptEditOf(l.ref)
     const own = ownProposal(l)
+    // A MoneyLover line is planned by its own review: only the row its Add makes is a transaction
+    // of its own (the bank's planner never reads a MoneyLover line).
+    if (l.ml !== undefined && own === null) return null
+    const edit = keptEditOf(l.ref)
     if (own !== null) {
       const feeSlots = [...(own.fee_slots ?? [])]
       const proposed = withFeeParts(own.input, own.waiting ?? [])
@@ -3366,9 +3679,9 @@ export const useImportStore = defineStore('import', () => {
     }
   }
 
-  /** Pavel's rows the review was built over, by id (`rowsOf`). */
+  /** Pavel's rows the review was built over, by id (`rowsOf`, and the rows the MoneyLover slice read). */
   const rowsNow = computed(() =>
-    snapshot.value === null ? new Map<string, Transaction>() : rowsOf(snapshot.value),
+    snapshot.value === null ? new Map<string, Transaction>() : rowsIn(snapshot.value),
   )
   /**
    * What the review line `line` changes of Pavel's own row it adds to (`rowChange`): its total,
@@ -3525,6 +3838,7 @@ export const useImportStore = defineStore('import', () => {
     }
     const choices = new Map<string, string>()
     for (const [ref, l] of stagedByRef) choices.set(ref, choiceKey(l.choice))
+    for (const [ref, choice] of unstagedChoices) choices.set(ref, choiceKey(choice))
     return { proposals, choices, taken: new Set(held === null ? [] : pick(held)) }
   }
 
@@ -3539,9 +3853,7 @@ export const useImportStore = defineStore('import', () => {
     const now = proposalKey(l.proposal)
     return (
       l.refs.some((ref) => shown.proposals.get(ref) !== now) ||
-      [...l.refs, ...l.merged].some(
-        (ref) => shown.choices.get(ref) !== choiceKey(stagedByRef.get(ref)?.choice ?? null),
-      )
+      [...l.refs, ...l.merged].some((ref) => shown.choices.get(ref) !== choiceKey(choiceOf(ref)))
     )
   }
 
@@ -3615,7 +3927,10 @@ export const useImportStore = defineStore('import', () => {
   function ignoreSelected(): Promise<string | null> {
     return exclusive(async () => {
       say(null)
-      const pick = (r: Review) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs)
+      // A MoneyLover line is ignored by its own offer, never by Ignore selected (store contract
+      // G4): it stays staged and ticked.
+      const pick = (r: Review) =>
+        r.lines.filter((l) => l.ticked && l.ml === undefined).flatMap((l) => l.refs)
       const shown = shownFor(pick)
       await rebuild()
       return (await commit('ignore', asShown(pick, shown), { scope: 'ignored', withResult: false }))
@@ -3776,6 +4091,11 @@ export const useImportStore = defineStore('import', () => {
     prompts,
     answers,
     staged,
+    moneyloverStaged,
+    moneyloverParts,
+    mlCategorySuggestions,
+    mlTransferCategories,
+    foldedRefs,
     result,
     importedSoFar,
     rules,

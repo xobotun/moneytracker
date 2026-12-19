@@ -3,6 +3,7 @@ import { extractRuns, loadPdfjs, type PdfjsLike } from './pdfText'
 import { revolutCsv } from './revolutCsv'
 import { revolutPdf } from './revolutPdf'
 import { revolutSavings } from './revolutSavings'
+import { moneyloverCsv } from './moneylover/reader'
 
 /** A file as the page read it: its name and bytes. */
 export interface ReadFile {
@@ -26,8 +27,8 @@ export interface FormatReader {
   read(file: ReadFile, text: string | null, runs: readonly TextRun[] | null): Promise<ParsedFile>
 }
 
-/** The readers in the order they are tried. */
-export const READERS: FormatReader[] = [revolutCsv, revolutPdf, revolutSavings]
+/** The readers in the order they are tried. A MoneyLover export needs its own nine columns, a Revolut CSV Revolut's: neither takes the other's file. */
+export const READERS: FormatReader[] = [revolutCsv, revolutPdf, revolutSavings, moneyloverCsv]
 
 /** The reader of a staged file's format; null for a file no reader knows. */
 export function readerOf(format: string): FormatReader | null {
