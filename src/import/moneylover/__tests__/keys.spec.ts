@@ -563,7 +563,7 @@ describe('MoneyLover keys and occurrences: stability and slots', () => {
     expect(new Set(base.values()).size).toBe(4)
   })
 
-  it('MLOVER-03.2 two devices keying the same new twins number them alike: with no lines, and with some recorded', () => {
+  it('MLOVER-03.2 two devices keying the same new twins number them alike: with no lines, and with the first twin recorded at the occurrence a fresh keying gives it', () => {
     const bus = row(1, { note: 'Bus' })
     const tram = row(2, { note: 'Tram' })
     const none = idsByNote(keyMoneyLover([input(bus), input(tram)], []))
@@ -576,7 +576,7 @@ describe('MoneyLover keys and occurrences: stability and slots', () => {
     expect(some).toEqual(none)
   })
 
-  it('MLOVER-03.2 two devices: a device holding the lines and one holding none end with the same ids for the same rows', () => {
+  it('MLOVER-03.2 two devices: one holding the lines recorded from this same export and one holding none give the same rows the same ids', () => {
     const lines = [row(1, { note: 'Bus' }), row(2, { note: 'Cab' }), row(3, { note: 'Tram' })]
     const fresh = keyMoneyLover(
       lines.map((l) => input(l)),
@@ -638,6 +638,52 @@ describe('MoneyLover keys and occurrences: stability and slots', () => {
     const gone = keyMoneyLover([input(tram)], [replaced, live])
     expect(gone.unpaired).toEqual([])
     expect(gone.uncertain.size).toBe(0)
+  })
+
+  describe('a row edited in MoneyLover and edited back (R8)', () => {
+    // Bus and Tram, both −3.80 on one day: Bus took 1, Tram 2. Bus was edited to −4.20 and that
+    // edit imported, so its line at −3.80 is `replaced`. Now Bus is back at −3.80.
+    const bus = row(1, { note: 'Bus' })
+    const tram = row(2, { note: 'Tram' })
+    const busLine = recordedAs(1, bus, MAIN, {
+      state: 'replaced',
+      replaced_by: recordedAs(1, row(1, { note: 'Bus', cents: -420 })).id,
+    })
+    const tramLine = recordedAs(2, tram)
+
+    it("MLOVER-03.5 comes in new, not on its twin's line, when the twin's note was edited meanwhile", () => {
+      const tramEdited = row(2, { note: 'Tram to work' })
+      const keys = keyMoneyLover([input(bus), input(tramEdited)], [busLine, tramLine])
+      expect(of(keys, bus)).toMatchObject({ occurrence: 3, paired: null, recorded: null })
+      expect(of(keys, tramEdited)).toMatchObject({
+        occurrence: 2,
+        paired: 'order',
+        recorded: tramLine,
+      })
+      expect(keys.unpaired).toEqual([])
+      expect(keys.uncertain.size).toBe(0)
+    })
+
+    it("MLOVER-03.5 comes in new, not on its twin's line, when the twin was deleted meanwhile", () => {
+      const keys = keyMoneyLover([input(bus)], [busLine, tramLine])
+      expect(of(keys, bus)).toMatchObject({ occurrence: 3, paired: null, recorded: null })
+      expect(keys.unpaired).toEqual([tramLine])
+      expect(keys.uncertain.size).toBe(0)
+    })
+
+    it('MLOVER-03.5 a twin of equal content still takes its own live line by content first', () => {
+      // Identical twins: one stayed (line 1), the other was edited and back (line 2 replaced).
+      const kept = recordedAs(1, row(1))
+      const replaced = recordedAs(2, row(2), MAIN, {
+        state: 'replaced',
+        replaced_by: recordedAs(1, row(2, { cents: -420 })).id,
+      })
+      const first = row(1)
+      const second = row(2)
+      const keys = keyMoneyLover([input(first), input(second)], [kept, replaced])
+      expect(of(keys, first)).toMatchObject({ occurrence: 1, paired: 'content', recorded: kept })
+      expect(of(keys, second)).toMatchObject({ occurrence: 3, paired: null, recorded: null })
+    })
   })
 
   it('MLOVER-03.2 a tombstoned line frees its slot: the next new row may take it, a live line elsewhere still holds its own', () => {

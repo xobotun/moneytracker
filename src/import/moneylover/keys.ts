@@ -142,12 +142,51 @@ function compareRows(a: Row, b: Row): number {
   return a.input.file_order - b.input.file_order || compareText(a.input.ref, b.input.ref)
 }
 
+function countByContent(lines: readonly ImportLine[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const line of lines) {
+    const content = mlContent(line.raw)
+    counts.set(content, (counts.get(content) ?? 0) + 1)
+  }
+  return counts
+}
+
+/**
+ * The rows of `rows` (in rank order) that came back to the key of a `replaced` line: a row of a
+ * replaced line's content that no live line of that content takes in step 1. Such a row was
+ * edited in MoneyLover and edited back (R8); it comes in new, for R8 to pair it with the line
+ * that replaced its own, and never takes a twin's line by order in step 2.
+ */
+function backFromEdit(
+  rows: readonly Row[],
+  pairable: readonly ImportLine[],
+  replaced: readonly ImportLine[],
+): Set<Row> {
+  const free = countByContent(pairable)
+  const left = countByContent(replaced)
+  const back = new Set<Row>()
+  for (const row of rows) {
+    const n = free.get(row.content) ?? 0
+    if (n > 0) {
+      free.set(row.content, n - 1)
+      continue
+    }
+    const m = left.get(row.content) ?? 0
+    if (m > 0) {
+      left.set(row.content, m - 1)
+      back.add(row)
+    }
+  }
+  return back
+}
+
 /**
  * Keys the rows and gives each its occurrence among the rows of its app account and key (§3.2):
  * a row paired with a live recorded line (by content, then by order) takes that line's
  * occurrence; the rows left take the smallest occurrences no live line of the key holds, in the
  * order of their content (Exclude Report last), then of their place in the file. A `replaced`
  * line holds its occurrence but pairs with no row: it already names the line that replaced it.
+ * A row that came back to its content (`backFromEdit`) skips step 2 and comes in new.
  */
 export function keyMoneyLover(
   inputs: readonly MlKeyInput[],
@@ -209,9 +248,15 @@ export function keyMoneyLover(
     rows.sort(compareRows)
     rows.forEach((row, i) => (row.rank = i))
     const live = lines.get(group) ?? []
-    const { pairs, leftA, leftB } = pairByContent(
+    const pairable = live.filter((line) => line.state !== 'replaced')
+    const back = backFromEdit(
       rows,
-      live.filter((line) => line.state !== 'replaced'),
+      pairable,
+      live.filter((line) => line.state === 'replaced'),
+    )
+    const { pairs, leftA, leftB } = pairByContent(
+      rows.filter((row) => !back.has(row)),
+      pairable,
       (row) => row.content,
       (line) => mlContent(line.raw),
       (row) => row.rank,
@@ -222,7 +267,7 @@ export function keyMoneyLover(
     }
     const held = new Set(live.map((line) => line.occurrence))
     let next = 1
-    for (const row of leftA) {
+    for (const row of [...leftA, ...back].sort((a, b) => a.rank - b.rank)) {
       while (held.has(next)) next++
       held.add(next)
       found.set(row.input.ref, keyedOf(row, key, next, null, null))
