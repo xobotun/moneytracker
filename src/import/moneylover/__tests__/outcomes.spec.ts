@@ -19,6 +19,7 @@ import {
   HOUSEHOLD,
   JOINT,
   REVOLUT,
+  wall,
 } from '@/import/__tests__/reviewFixtures'
 import { rawOf } from '../../keys'
 import { loneLegPatch, patched } from '../../reviewPatch'
@@ -1027,5 +1028,47 @@ describe('"Use MoneyLover\'s category" beside a fee part in two currencies', () 
       ctx({ feePart: fee }),
     )
     expect(r).toEqual({ waits: 'waits_fee' })
+  })
+})
+
+describe("a value Pavel typed, then changed in MoneyLover: a conflict with both values, never an overwrite (Pavel's ruling)", () => {
+  /** A row Add made from 12.40 on 10 Nov; Pavel typed 13.00 and the evening of 10 Nov since. */
+  function typedSince() {
+    const added = expense(-1240, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      transaction_at_source: 'date',
+      categories: [part(FOOD, eur(1240))],
+      description__user: 'Lunch',
+    })
+    const was = line(-1240, 'Lunch', 'Meals', { product: 'Cash' })
+    const written = createWritten(inputOf(added), [{ ref: 'old', leg: CASH }])['old']!
+    return { added, was, old: recordedOn(was, added, written, CASH) }
+  }
+
+  it("MLOVER-03.5 failing: R8 taken when Pavel typed another amount since does not write MoneyLover's amount over his", () => {
+    const { added, old } = typedSince()
+    const his = {
+      ...added,
+      amount__from: eur(1300),
+      amount__to: eur(1300),
+      categories: [part(FOOD, eur(1300))],
+    }
+    const now = line(-1420, 'Lunch', 'Meals', { product: 'Cash' })
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(r.patch.amount__from).toBeUndefined()
+    expect(r.patch.amount__to).toBeUndefined()
+  })
+
+  it("MLOVER-03.5 failing: R8 taken when Pavel typed another time since does not write MoneyLover's day over his", () => {
+    const { added, old } = typedSince()
+    const his = {
+      ...added,
+      transaction_at: wall('2026-11-10 18:30:00'),
+      transaction_at_source: 'typed' as const,
+    }
+    const now = line(-1240, 'Lunch', 'Meals', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(his, [wl(now, FOOD, old)], [old], ctx(), { line: now })
+    expect(r.patch.transaction_at).toBeUndefined()
+    expect(r.patch.transaction_at_source).toBeUndefined()
   })
 })
