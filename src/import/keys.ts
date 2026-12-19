@@ -350,9 +350,9 @@ export type Recorded =
    * The line may be the completed version of a recorded pending row (or, `reverted`, its reverted
    * version), but not surely, so it waits for Pavel with that proposed; it is never `new`.
    * `several`: it has more than one candidate, or its one candidate is wanted by another line too
-   * (`pending` holds one row per transaction). `text`: its one candidate was found by its day,
-   * and the texts differ. `moment`: its one candidate has a Started time near the line's, within
-   * `sameMomentSeconds` but not the same second (MATCH-12.14); whatever the texts, it never
+   * (`pending` holds one row per transaction and account). `text`: its one candidate was found by
+   * its day, and the texts differ. `moment`: its one candidate has a Started time near the line's,
+   * within `sameMomentSeconds` but not the same second (MATCH-12.14); whatever the texts, it never
    * completes by itself.
    */
   | {
@@ -445,14 +445,15 @@ function addDays(day: string, days: number): string {
  *      found by its day is, except that it never
  *      completes by itself: a line whose one candidate it is, wanted by no other line, waits
  *      (`pending_ambiguous`, `moment`) and takes no row; a row of one transaction found so counts
- *      for the whole transaction. A `dayBlocked` row pairs only at its own second;
+ *      for the whole transaction on its account. A `dayBlocked` row pairs only at its own second;
  *    - else by day: a line with a Started time against a PDF pending row, its Started day is
  *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
  *      day to `pendingDays` after it; a reverted PDF line, dated by its start, on the start day.
  *      Reverted lines claim their rows first. A line with one candidate that no other line
  *      wants completes it when the texts agree, and only then takes it; else it waits
  *      (`pending_ambiguous`, `text`) and leaves the row to a line whose text agrees. Any other
- *      line with candidates waits (`several`). Rows of one transaction are one candidate.
+ *      line with candidates waits (`several`). Rows of one transaction on one account are one
+ *      candidate: a transfer's two legs are two (MATCH-12.15).
  *    The lesser line of a bridge within the review (`bridgeInReview`) does not search: it is
  *    the same bank line as the one it bridges to. A statement lists each payment once
  *    (MATCH-12.9): a row is never found near a line of a file that still lists its hold as
@@ -607,7 +608,12 @@ export function lookUp(
     fields: LineFields
     startDay: string
     net: Decimal
-    group: string // its transaction: rows of one transaction are one candidate
+    /**
+     * Its transaction and account: rows of one transaction on one account are one candidate. A
+     * transfer's two legs are two: each account's completed line completes its own side
+     * (MATCH-12.15, MTKR-359).
+     */
+    group: string
     /**
      * A reverted line known only by its day (the PDF's) is recorded for a hold like this one:
      * it may be this hold's or a twin's, so only a completed line at the row's own Started
@@ -661,7 +667,7 @@ export function lookUp(
       fields,
       startDay: hold.day,
       net: hold.net,
-      group: row.transaction_id ?? row.id,
+      group: row.transaction_id === null ? row.id : `${row.transaction_id}|${row.account_id}`,
       dayBlocked: dayReverted.some((h) => sameHold(h, hold)),
     })
   }

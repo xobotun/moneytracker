@@ -31,6 +31,7 @@ import {
   addPatch,
   bankOptionsOf,
   bridgePatch,
+  completionOver,
   inTurn,
   isTransfer,
   lineFeeSlot,
@@ -406,9 +407,11 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
  * own; any other has its patch worked out again over the row as the other line leaves it
  * (`bridgePatch`), so no field either sets is lost; over a row the other line deletes it stays
  * staged. Lines adding to other sides of one transfer (the two legs of one Pavel typed, which did
- * not pair) are one unit too, the side money leaves first, each later side's add worked out
- * again over the row as the sides before leave it (`inTurn`, `addPatch`, `addOptionsFor`). Throws
- * `RowTakenTwiceError` when two lines write one side of one row: only Pavel's own choices do that.
+ * not pair), or completing each account's own pending leg there, are one unit too, the side money
+ * leaves first, each later side's add or completion worked out again over the row as the sides
+ * before leave it (`inTurn`, `addPatch`, `addOptionsFor`, `completionOver`; MATCH-12.15,
+ * MATCH-12.16). Throws `RowTakenTwiceError` when two lines write one side of one row: only
+ * Pavel's own choices do that.
  */
 export function planCommit(
   review: Review,
@@ -966,6 +969,60 @@ export function planCommit(
       if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
     return true
   }
+  /** A unit that completes one line's pending row (`importUnit`'s `complete`). */
+  const completes = (p: Planned): boolean =>
+    p.l.proposal?.action === 'complete' && p.l.refs.length === 1 && p.l.recorded !== null
+  /**
+   * The other side of a transfer completed by its own line (MATCH-12.15, MATCH-12.16): `o`'s
+   * completion worked out again over the row as `base` leaves it (`completionOver`), and what it
+   * wrote recorded over that row, so `base`'s write is neither undone nor read as `o`'s. A
+   * completion that keeps Pavel's amounts writes its summary alone, as the review proposed. False
+   * when `base` deletes or creates the row: `o` has nothing to complete.
+   */
+  const completeSide = (base: Planned, o: Planned, id: UUID): boolean => {
+    const at = base.unit.writes.findIndex((w) => w.id === id)
+    const write = base.unit.writes[at]
+    const row = rows.get(id)
+    const pending = o.l.recorded
+    const p = o.l.proposal
+    if (write?.op !== 'update' || row === undefined || pending === null || p?.action !== 'complete')
+      return false
+    const line = parsedOf(o.l, o.l.ref)
+    const before = patched(row, write.patch)
+    const proposed = p.patch ?? {}
+    const keeps = !(
+      'categories' in proposed ||
+      'amount__from' in proposed ||
+      'amount__to' in proposed
+    )
+    const prior = writtenOf(pending)
+    const patch = keeps
+      ? proposed
+      : completionOver(
+          line,
+          before,
+          row,
+          pending,
+          lineFeeSlot(line) === 'tax' ? answers.tax : answers.fee,
+          resolve,
+        )
+    base.unit.writes[at] = { ...write, patch: { ...write.patch, ...patch } }
+    const written = writtenOver(
+      json(prior),
+      prior.fee_part,
+      patch,
+      before,
+      line,
+      feeIds(line, prior.fee_part ? [resolve(prior.fee_part.category_id)] : []),
+      resolve,
+    )
+    const [own, ...rest] = o.unit.records
+    base.unit.records.push({ ...own!, written }, ...rest)
+    base.unit.refs.push(...o.unit.refs.filter((r) => !base.unit.refs.includes(r)))
+    for (const t of o.unit.newTags)
+      if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
+    return true
+  }
 
   const byRow = new Map<string, Planned[]>()
   for (const p of planned) {
@@ -983,15 +1040,17 @@ export function planCommit(
       .filter((p) => !seenThroughBridge(p))
       .sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
     const base = others[0] ?? group[0]!
-    // Lines adding to other sides of one transfer (the two legs of a transfer Pavel typed) are one
-    // unit. Two units on one side come only from Pavel's own choices: those are refused.
+    // Lines adding to or completing other sides of one transfer (the two legs of a transfer Pavel
+    // typed, each account's own line) are one unit. Two units on one side come only from Pavel's
+    // own choices: those are refused.
     const sides = new Set([sideKey(base)])
     for (const o of others.slice(1)) {
-      if (!plainAdd(o) || sides.has(sideKey(o))) {
+      if (!(plainAdd(o) || completes(o)) || sides.has(sideKey(o))) {
         throw new RowTakenTwiceError(id as UUID, [base.l.ref, o.l.ref].sort(compareText))
       }
       sides.add(sideKey(o))
-      joinSide(base, o, id as UUID)
+      if (plainAdd(o)) joinSide(base, o, id as UUID)
+      else completeSide(base, o, id as UUID)
       gone.add(o) // joined, or held back: its lines stay staged for the next review
     }
     for (const b of group) {
