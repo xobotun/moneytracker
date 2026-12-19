@@ -173,6 +173,17 @@ describe('the bank import reads MoneyLover lines', () => {
     }
   })
 
+  it('MLOVER-07.5 once the first ATM line is decided as a transaction of its own, the second meets the cash income the first was given', async () => {
+    const { lines } = await twinsAndTwoAtms()
+    const given = (lines[0]!.preselected as { transaction_id: string }).transaction_id
+    expect((lines[1]!.preselected as { transaction_id: string }).transaction_id).not.toBe(given)
+    h.tick()
+    await h.store.decide(lines[0]!.ref, { kind: 'separate' })
+    const second = h.lineOf(lines[1]!.ref)
+    expect(second).toMatchObject({ group: 'waits', reason: 'lone_leg' })
+    expect((second.preselected as { transaction_id: string }).transaction_id).toBe(given)
+  })
+
   it('MLOVER-03.6 a MoneyLover row a statement line holds now is taken from the statement line alone', async () => {
     const income = await cashIncome()
     await record('moneylover-csv', income.id, 'imported', '2026-11-07T12:00:00.000Z')

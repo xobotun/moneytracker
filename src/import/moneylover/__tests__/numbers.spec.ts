@@ -314,6 +314,53 @@ describe('one minor unit across the matching, the groups and the split (BTC)', (
   })
 })
 
+describe('other paths the minor unit reaches', () => {
+  it('MLOVER-05.4 a bitcoin line covers rows exactly at the finest decimals: 0.50 covers 0.30 and 0.20, not 0.20000001', () => {
+    const line = linesOf([btc(-50, 2)])
+    const a = row(btc(30, 2))
+    const b = row(btc(20, 2))
+    expect(findGroups(line, [legOf(a), legOf(b)]).groups).toMatchObject([
+      { kind: 'covers', ref: 'p0' },
+    ])
+    const sat = row(btc(20_000_001, 8))
+    expect(findGroups(line, [legOf(a), legOf(sat)])).toEqual({ groups: [], contested: [] })
+  })
+
+  it('MLOVER-06.3 a re-import onto a row the bank moved by a whole euro spreads it in proportion: a euro written whole is no minor unit', () => {
+    const whole = (n: number) => moneyAmount(n, 0, 'EUR')
+    const before = row(whole(15))
+    before.categories = [
+      { category_id: CATS[0]!, amount__from: whole(10), amount__to: whole(10) },
+      { category_id: CATS[1]!, amount__from: whole(5), amount__to: whole(5) },
+    ]
+    const written = { leg: ACC, categories: before.categories }
+    // The bank's new total, its change on the largest part.
+    const t: Transaction = {
+      ...before,
+      amount__from: whole(16),
+      amount__to: whole(16),
+      categories: [
+        { category_id: CATS[0]!, amount__from: whole(11), amount__to: whole(11) },
+        { category_id: CATS[1]!, amount__from: whole(5), amount__to: whole(5) },
+      ],
+    }
+    const out = splitOutcome(
+      {
+        row: t,
+        leg: ACC,
+        members: membersOf(linesOf([whole(-10), whole(-5)])),
+        feePart: null,
+        feeCategory: null,
+        written,
+        resolve: (id) => id,
+      },
+      undefined,
+    )
+    // R5, not S3: the parts follow the row's total, and nothing is highlighted as a cent off.
+    expect(out).toMatchObject({ kind: 'parts', highlight: false })
+  })
+})
+
 describe('every split the groups propose goes through the split writer', () => {
   it('MLOVER-05.1 MLOVER-05.2 on a first import, T7 takes every T9 split without a throw, and highlights exactly the ones T9 found off', () => {
     const codes = CURRENCY_FORMAT_SEED.map((f) => f.currency).filter((c) => c !== '*')
