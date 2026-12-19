@@ -517,3 +517,145 @@ describe('the calls made beside the table', () => {
     expect(partsHold(written, moved, same, null)).toBe(false)
   })
 })
+
+describe('two currencies, fees, merges and odd cents (test-writer)', () => {
+  const USD_GAP = (cs: number) => usd(cs)
+
+  it('MLOVER-05.2 S2 S4: the far side of a row with a fee part adds up exactly, odd cents on both sides', () => {
+    // 30.51 EUR paid = 33.47 USD at the shop; the bank's part holds 0.51 EUR / 0.56 USD.
+    const fee = part(FEES, eur(51), USD_GAP(56))
+    const t = row(3051, [part(GROCERIES, eur(3000), USD_GAP(3291)), fee], { amount__to: USD_GAP(3347) })
+    const members = [member(-1800, HOUSEHOLD), member(-701, GARDEN), member(-550, TOOLS)]
+    const outcome = splitOutcome(input(t, members, { feePart: fee }), undefined)
+    const parts = partsOf(outcome, t)
+    expect(parts[parts.length - 1]).toBe(fee)
+    expect(cents(parts.slice(0, 3)).map((p) => p[1])).toEqual([1749, 701, 550])
+    // The far parts other than the fee part add up to the far total less the fee's far amount.
+    const far = sumMoney(
+      parts.slice(0, 3).map((p) => p.amount__to),
+      'USD',
+    )
+    expect(far.value * 10 ** (2 - far.scale)).toBe(3291)
+  })
+
+  it('MLOVER-05.2 S2 S3: a cent off on a row with two currencies keeps both totals', () => {
+    const t = row(1000, [part(GROCERIES, eur(1000), usd(3333))], { amount__to: usd(3333) })
+    const outcome = splitOutcome(
+      input(t, [member(-333, HOUSEHOLD), member(-333, GARDEN), member(-335, TOOLS)]),
+      undefined,
+    )
+    partsOf(outcome, t)
+    expect(outcome).toMatchObject({ highlight: true })
+  })
+
+  it('MLOVER-05.2 S2 S4: a member paying the fee in the fee category still leaves each side whole, far side included', () => {
+    const fee = part(FEES, eur(51), usd(56))
+    const t = row(3051, [part(GROCERIES, eur(3000), usd(3291)), fee], { amount__to: usd(3347) })
+    const outcome = splitOutcome(
+      input(t, [member(-1800, HOUSEHOLD), member(-1200, GARDEN), member(-51, FEES)], { feePart: fee }),
+      undefined,
+    )
+    const parts = partsOf(outcome, t)
+    expect(parts).toHaveLength(3)
+    expect(parts.filter((p) => p.category_id === FEES)).toHaveLength(1)
+  })
+
+  it('MLOVER-05.2 S4: a fee that leaves exactly one cent on the largest part still builds, and sums', () => {
+    const fee = part(FEES, eur(119))
+    const t = row(200, [part(GROCERIES, eur(81)), fee])
+    const outcome = splitOutcome(
+      input(t, [member(-120, HOUSEHOLD), member(-80, GARDEN)], { feePart: fee }),
+      undefined,
+    )
+    expect(cents(partsOf(outcome, t)).map((p) => p[1])).toEqual([1, 80, 119])
+  })
+
+  it('MLOVER-05.5 a split collapsing to one part through a merge is that one category, never a second part', () => {
+    const resolve = tagResolver([
+      { id: SNACKS, merged_into_id: FOOD, deleted_at_utc: new Date('2026-11-12T10:00:00.000Z') },
+      { id: FOOD, merged_into_id: null, deleted_at_utc: null },
+    ])
+    const t = row(3000, [part(GROCERIES, eur(3000))])
+    expect(
+      splitOutcome(input(t, [member(-1800, SNACKS), member(-1200, FOOD)], { resolve }), undefined),
+    ).toEqual({ kind: 'single', category_id: FOOD })
+  })
+
+  it('MLOVER-06.5 a held split whose members now merge into one category writes one part of the whole total', () => {
+    const resolve = tagResolver([
+      { id: SNACKS, merged_into_id: FOOD, deleted_at_utc: new Date('2026-11-12T10:00:00.000Z') },
+      { id: FOOD, merged_into_id: null, deleted_at_utc: null },
+    ])
+    const t = row(3000, [part(HOUSEHOLD, eur(1800), usd(1800)), part(GARDEN, eur(1200), usd(1200))], {
+      amount__to: usd(3000),
+    })
+    const written: WrittenFields = { leg: REVOLUT, categories: t.categories }
+    const outcome = splitOutcome(
+      input(t, [member(-1800, SNACKS), member(-1200, FOOD)], { written, resolve }),
+      undefined,
+    )
+    expect(cents(partsOf(outcome, t))).toEqual([[FOOD, 3000, 3000]])
+  })
+
+  it('MLOVER-06.5 a merge chain Snacks → Food → Meals is followed to its end on both sides of "still holds"', () => {
+    const MEALS = asShortId('catMeals0001')
+    const gone = new Date('2026-11-12T10:00:00.000Z')
+    const resolve = tagResolver([
+      { id: SNACKS, merged_into_id: FOOD, deleted_at_utc: gone },
+      { id: FOOD, merged_into_id: MEALS, deleted_at_utc: gone },
+      { id: MEALS, merged_into_id: null, deleted_at_utc: null },
+    ])
+    const written: WrittenFields = {
+      leg: REVOLUT,
+      categories: [part(SNACKS, eur(1800)), part(GARDEN, eur(1200))],
+    }
+    expect(partsHold(written, row(3000, [part(MEALS, eur(1800)), part(GARDEN, eur(1200))]), resolve, null)).toBe(true)
+    expect(partsHold(written, row(3000, [part(FOOD, eur(1800)), part(GARDEN, eur(1200))]), resolve, null)).toBe(true)
+    // Moved by 2.00 onto the other part: not held, merged or not.
+    expect(partsHold(written, row(3000, [part(MEALS, eur(2000)), part(GARDEN, eur(1000))]), resolve, null)).toBe(false)
+  })
+
+  it('MLOVER-06.5 the bank’s fee part in a category merged since is still left out of the comparison', () => {
+    const OLD_FEES = asShortId('catOldFees01')
+    const gone = new Date('2026-11-12T10:00:00.000Z')
+    const resolve = tagResolver([
+      { id: OLD_FEES, merged_into_id: FEES, deleted_at_utc: gone },
+      { id: FEES, merged_into_id: null, deleted_at_utc: null },
+    ])
+    const written: WrittenFields = {
+      leg: REVOLUT,
+      categories: [part(HOUSEHOLD, eur(1800)), part(GARDEN, eur(1250))],
+    }
+    const t = row(3100, [part(HOUSEHOLD, eur(1800)), part(GARDEN, eur(1250)), part(FEES, eur(50))])
+    expect(partsHold(written, t, resolve, part(OLD_FEES, eur(50)))).toBe(true)
+    expect(partsHold(written, t, resolve, null)).toBe(false)
+  })
+
+  it('MLOVER-06.3 a rescale of a row of two currencies holds on both sides; one far part moved does not', () => {
+    const before = row(3000, [part(HOUSEHOLD, eur(1800), usd(1980)), part(GARDEN, eur(1200), usd(1320))], {
+      amount__to: usd(3300),
+    })
+    const written: WrittenFields = { leg: REVOLUT, categories: before.categories }
+    expect(partsHold(written, before, same, null)).toBe(true)
+    const moved = row(3000, [part(HOUSEHOLD, eur(1800), usd(2180)), part(GARDEN, eur(1200), usd(1120))], {
+      amount__to: usd(3300),
+    })
+    expect(partsHold(written, moved, same, null)).toBe(false)
+  })
+
+  it('MLOVER-05.2 S4: a member in the fee category through a merge that is not exactly the fee waits', () => {
+    const OLD_FEES = asShortId('catOldFees01')
+    const resolve = tagResolver([
+      { id: OLD_FEES, merged_into_id: FEES, deleted_at_utc: new Date('2026-11-12T10:00:00.000Z') },
+      { id: FEES, merged_into_id: null, deleted_at_utc: null },
+    ])
+    const fee = part(OLD_FEES, eur(50))
+    const t = row(3050, [part(GROCERIES, eur(3000)), fee])
+    expect(
+      splitOutcome(
+        input(t, [member(-3000, HOUSEHOLD), member(-60, FEES)], { feePart: fee, feeCategory: null, resolve }),
+        undefined,
+      ),
+    ).toEqual({ kind: 'waits_fee' })
+  })
+})

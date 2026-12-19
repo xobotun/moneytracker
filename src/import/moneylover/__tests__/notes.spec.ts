@@ -273,3 +273,71 @@ describe('the calls made beside the tables', () => {
     expect(mlNote(mlLine({ text: 'Sending flowers' }))).toBe('Sending flowers')
   })
 })
+
+describe('the notes of a group and the wording, further edges (test-writer)', () => {
+  it('MLOVER-05.6 one note repeated, in any case and spacing, is written once, the first as typed', () => {
+    expect(joinedNote(['Rewe  groceries', 'rewe groceries', 'REWE GROCERIES'], eur(-900))).toBe(
+      'Rewe  groceries',
+    )
+    expect(joinedNote(['Taxi', 'Taxi', 'Taxi'], eur(-900))).toBe('Taxi')
+  })
+
+  it('MLOVER-05.6 a note contained in another is dropped in either order and any case, the longer one keeps its case', () => {
+    expect(joinedNote(['coffee', 'COFFEE and Cake', 'Coffee'], eur(-900))).toBe('COFFEE and Cake')
+    expect(joinedNote(['Coffee and cake', 'coffee'], eur(-900))).toBe('Coffee and cake')
+    expect(joinedNote(['Coffee', 'Coffee, cake'], eur(-900))).toBe('Coffee, cake')
+  })
+
+  it('MLOVER-05.6 a note contained only once the total is taken out of the other is dropped too', () => {
+    expect(joinedNote(['Shop', 'Shop 18.00 and cake'], eur(-1800))).toBe('Shop and cake')
+  })
+
+  it('MLOVER-05.6 the total in any shape goes: 18, 18.0, 18,00, (18.00), a currency sign, either sign of the row', () => {
+    for (const note of ['Shop 18', 'Shop 18.0', 'Shop 18,00', 'Shop (18.00)', 'Shop €18', 'Shop -18.00']) {
+      expect(joinedNote([note], eur(-1800)), note).toBe('Shop')
+      expect(joinedNote([note], eur(1800)), `${note} on money in`).toBe('Shop')
+    }
+    expect(joinedNote(['Shop 18', 'Shop 18.00', 'shop 18,00'], eur(-1800))).toBe('Shop')
+  })
+
+  it('MLOVER-05.6 a note of nothing but the total twice leaves none; another amount stays', () => {
+    expect(joinedNote(['18.00 18,00', '€18'], eur(-1800))).toBeNull()
+    expect(joinedNote(['Shop 18.01'], eur(-1800))).toBe('Shop 18.01')
+  })
+
+  it('MLOVER-05.6 a total in a currency of three decimals counts by value', () => {
+    expect(joinedNote(['Fee 0.5'], moneyAmount(500, 3, 'KWD'))).toBe('Fee')
+  })
+
+  it("MLOVER-06.1 wording that only looks like MoneyLover's is a note: no trailing space, other words, a later position", () => {
+    for (const text of ['Send to', 'Sent to Anna', 'Send tomorrow', 'Received fromage', 'Gift: send to Anna']) {
+      expect(mlNote(mlLine({ text })), text).toBe(text)
+    }
+    expect(mlNote(mlLine({ text: '\tSEND TO Kids wallet ' }))).toBeNull()
+    expect(mlNote(mlLine({ text: '  Received From Anna' }))).toBeNull()
+  })
+
+  it('MLOVER-06.3 after "Keep both" he edited the row: MoneyLover’s changed note is offered, not written, and his edit is the kept part', () => {
+    const written = { description__user: 'Bread; Bakery', description_kept: 'Bread' }
+    const idle = noteWrite(row('Mine'), 'Bakery 2', written, undefined)
+    expect(idle).toEqual({ description__user: undefined, written: {}, offers: OFFERS, ticked: true })
+    const both = noteWrite(row('Mine'), 'Bakery 2', written, 'both')
+    expect(both.description__user).toBe('Mine; Bakery 2')
+    expect(both.written).toEqual({ description__user: 'Mine; Bakery 2', description_kept: 'Mine' })
+  })
+
+  it('MLOVER-06.1 his note is never replaced without the choice, whatever the wording of the difference', () => {
+    for (const his of ['bakery', 'Bakery.', 'Bread and milk', 'Bakery; bread']) {
+      const w = noteWrite(row(his), 'Bakery', null, undefined)
+      expect(w.description__user, his).toBeUndefined()
+      expect(w.written, his).toEqual({})
+      expect(w.offers, his).toEqual(OFFERS)
+    }
+  })
+
+  it('MLOVER-06.1 a note with spaces around his equal one is left alone: nothing written, no offers', () => {
+    const w = noteWrite(row('  Bakery '), 'Bakery', null, 'both')
+    expect(w.description__user).toBeUndefined()
+    expect(w.offers).toEqual([])
+  })
+})
