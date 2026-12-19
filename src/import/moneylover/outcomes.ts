@@ -268,7 +268,8 @@ function partsWrite(
   const changed = lines.some((l) => changedSince(l, row.id, leg))
   const taken = choice.category === true
 
-  if (lines.length + others === 1) {
+  /** One category, of one line or of a group that is no split (S1a). */
+  const one = (category: ShortId | null | undefined): PartsWrite => {
     if (!taken) {
       if (!wrote || !changed) return carried // W4, W5 offered, R7; R1
       if (!partsHold(baseline!, row, ctx.resolve, ctx.feePart)) {
@@ -276,8 +277,9 @@ function partsWrite(
         if (choice.split !== 'moneylover') return { waits: 'waits_his_split' } // R6
       }
     }
-    return asParts(categoryParts(row, side, lines[0]!.category, ctx), wrote)
+    return asParts(categoryParts(row, side, category, ctx), wrote)
   }
+  if (lines.length + others === 1) return one(lines[0]!.category)
 
   if (others > 0 || (baseline !== null && !changed && !taken)) return carried
   const outcome = splitOutcome(
@@ -298,7 +300,7 @@ function partsWrite(
         ? { record: outcome.categories }
         : { patch: outcome.categories, record: outcome.categories }
     case 'single':
-      return taken ? asParts(categoryParts(row, side, outcome.category_id, ctx), wrote) : carried
+      return one(outcome.category_id)
     case 'waits_his_split':
       return choice.split === 'mine' ? carried : { waits: outcome.kind }
     default:
@@ -313,29 +315,33 @@ function noteOf(row: Transaction, leg: ShortId, notes: readonly (string | null)[
   return notes.length === 1 ? notes[0]! : joinedNote(notes, totalOf(row, leg))
 }
 
+/** A member of a group: a staged line, or a line known only as recorded. */
+type Member = WriteLine | ImportLine
+const isStaged = (m: Member): m is WriteLine => 'ref' in m
+
 /**
  * What the lines' note does on the row (W1–W3, R1–R4): worked out (`noteWrite`) on a first write,
  * on Pavel's choice, or when MoneyLover changed a line's note or a line is new to the row; else
  * the record's note is carried and nothing is written, so a changed category or amount, or rows
- * only reordered in the export, never rewrite the note. `ordered`: the staged lines in file order;
- * `others`: the group's lines known only as recorded, their notes as last seen, after them.
+ * only reordered in the export, never rewrite the note. `members`: in file order; a line known
+ * only as recorded gives its note as last seen.
  */
 function noteFor(
   row: Transaction,
   leg: ShortId,
-  ordered: readonly WriteLine[],
-  others: readonly ImportLine[],
+  members: readonly Member[],
   baseline: WrittenFields | null,
   choice: MoneyLoverChoice['note'],
 ): NoteWrite {
   const changed =
     baseline === null ||
     choice !== undefined ||
-    ordered.some(
+    members.some(
       (l) =>
-        l.recorded === null ||
-        baselineOn(l.recorded, row.id, leg) === null ||
-        mlNote(l.line) !== noteLastSeen(l.recorded),
+        isStaged(l) &&
+        (l.recorded === null ||
+          baselineOn(l.recorded, row.id, leg) === null ||
+          mlNote(l.line) !== noteLastSeen(l.recorded)),
     )
   if (!changed) {
     const { description__user, description_kept } = baseline
@@ -349,7 +355,7 @@ function noteFor(
       ticked: true,
     }
   }
-  const notes = [...ordered.map((l) => mlNote(l.line)), ...others.map(noteLastSeen)]
+  const notes = members.map((m) => (isStaged(m) ? mlNote(m.line) : noteLastSeen(m)))
   return noteWrite(row, noteOf(row, leg, notes), baseline, choice)
 }
 
@@ -406,11 +412,13 @@ export function augmentWrite(
   )
   const parts = partsWrite(row, leg, ordered, 0, baseline, choice, ctx)
   if ('waits' in parts) return { waits: parts.waits }
-  const note = noteFor(row, leg, ordered, [], baseline, choice.note)
+  const note = noteFor(row, leg, ordered, baseline, choice.note)
   const shared = sharedOf(note, parts)
+  // A line's own record keeps the rest of what it wrote there (a row Add made: amounts, moment).
+  const own = (l: WriteLine) => baselineOn(l.recorded, row.id, leg) ?? {}
   return {
     patch: patchOf(note, parts),
-    written: Object.fromEntries(ordered.map((l) => [l.ref, { leg, ...shared }])),
+    written: Object.fromEntries(ordered.map((l) => [l.ref, rewritten(own(l), leg, shared)])),
   }
 }
 
@@ -516,17 +524,21 @@ export function otherSideWrite(
  * leg Pavel moved): the review makes such a line wait first (`augmentWrite` with the same lines
  * says why). Nothing but `description__user` and `categories` is patched, except by R8.
  * - `lines`: the staged lines written through (their record by ref). For a group, pass every
- *   member the export holds, each with its category: the joined note keeps file order, and a
- *   category change rebuilds the parts only when every member is here.
- * - `group`: the group's recorded lines (every line recorded on this leg of the row). A line here
- *   that is no `lines[i].recorded` gets its record rewritten (B2, MLOVER-06.4): the whole new note
- *   and parts, the rest of its record kept. Its note counts as last seen (`raw.Note`).
+ *   member the export holds, each with its category: a category change rebuilds the parts only
+ *   when every member is here.
+ * - `group`: the row's recorded lines, in file order (each in the place of its staged line in the
+ *   export, the lines missing from it last): a recorded line keeps no file position, so this order
+ *   is the joined note's, a staged line taking its recorded line's place and a staged line new to
+ *   the group following by position. A line here on this leg that is no `lines[i].recorded` gets
+ *   its record rewritten (B2, MLOVER-06.4): the whole new note and parts, the rest of its record
+ *   kept; its note counts as last seen (`raw.Note`).
  * - `r8`: the line edited in MoneyLover (date or amount), whose `WriteLine.recorded` is the line it
  *   replaces. What changed in MoneyLover is written: the amount on the leg's side (an expense or
  *   income in one currency both sides, a transfer its own side), the parts in proportion
  *   (`withSideAmount`); a new day at noon in the row's zone, a date only. The new line's record is
- *   the old one's with those values (as on a create); the group's records take the new moment, and
- *   the new parts where they held the old ones.
+ *   the old one's with those values (as on a create). Every other line of `group` on the row, on
+ *   any leg (a transfer's other side), takes the new moment where it recorded one and the new
+ *   parts where it held the old ones; its own amount stays.
  */
 export function updateWrite(
   row: Transaction,
@@ -545,17 +557,28 @@ export function updateWrite(
   )
   if (onRow === undefined) throw new Error(`An update of ${row.id} needs a line recorded on it`)
   const leg = legOf(onRow)
-  const ordered = [...lines].sort(byPosition)
-  const others = group
-    .filter(
-      (g) => !lines.some((l) => l.recorded?.id === g.id) && baselineOn(g, row.id, leg) !== null,
-    )
-    .sort(
-      (a, b) =>
-        Number(rawText(a.raw, 'ID')) - Number(rawText(b.raw, 'ID')) || compareText(a.id, b.id),
-    )
-  const baseline = firstBaseline([...ordered.map((l) => l.recorded), ...others], row.id, leg)
-  if (r8 !== undefined) return r8Write(row, leg, ordered, others, ctx, r8.line)
+  const stagedFor = (g: ImportLine) => lines.find((l) => l.recorded?.id === g.id)
+  if (r8 !== undefined) {
+    const rest = group.filter((g) => stagedFor(g) === undefined && g.transaction_id === row.id)
+    return r8Write(row, leg, [...lines].sort(byPosition), rest, ctx, r8.line)
+  }
+
+  // The members in file order: `group` as given, each staged line in its recorded line's place,
+  // then the staged lines new to the group by position.
+  const members: Member[] = []
+  for (const g of group) {
+    const staged = stagedFor(g)
+    if (staged !== undefined) members.push(staged)
+    else if (baselineOn(g, row.id, leg) !== null) members.push(g)
+  }
+  members.push(...[...lines].sort(byPosition).filter((l) => !members.includes(l)))
+  const ordered = members.filter(isStaged)
+  const others = members.filter((m): m is ImportLine => !isStaged(m))
+  const baseline = firstBaseline(
+    members.map((m) => (isStaged(m) ? m.recorded : m)),
+    row.id,
+    leg,
+  )
 
   const ownOf = (l: WriteLine) => baselineOn(l.recorded, row.id, leg) ?? {}
   const parts0 = partsWrite(row, leg, ordered, others.length, baseline, {}, ctx)
@@ -565,7 +588,7 @@ export function updateWrite(
         ? {}
         : { record: baseline.categories }
       : parts0
-  const note = noteFor(row, leg, ordered, others, baseline, undefined)
+  const note = noteFor(row, leg, members, baseline, undefined)
   const shared = sharedOf(note, parts)
   return {
     patch: patchOf(note, parts),

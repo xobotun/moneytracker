@@ -439,6 +439,17 @@ describe('updateWrite: R2, R5 and the group rewrite (B2)', () => {
     expect(r.written[`ml:${b2.position}`]!.categories).toEqual(parts)
     expect(r.group.map((g) => g.written.categories)).toEqual([parts])
   })
+
+  it("MLOVER-05.6 an update through a group's second line keeps the joined note in file order, taken from `group`", () => {
+    const { t, b, recA, recB, parts } = splitRow()
+    const b2 = line(-1200, 'Garden tools', 'Garden', { position: b.position })
+    const r = updateWrite(t, [wl(b2, GARDEN, recB)], [recA, recB], ctx())
+    const note = 'Shop; Garden tools'
+    expect(r.patch).toEqual({ description__user: note })
+    expect(r.group).toEqual([
+      { line_id: recA.id, written: { leg: REVOLUT, description__user: note, categories: parts } },
+    ])
+  })
 })
 
 describe('the routed checks before a split (T7 review)', () => {
@@ -561,6 +572,21 @@ describe('the routed checks before a split (T7 review)', () => {
       written: { [`ml:${again.position}`]: written },
     })
   })
+
+  it('MLOVER-06.3 a group of one category whose category he edited waits once MoneyLover changes it, as one line does (R6)', () => {
+    const written: WrittenFields = { leg: REVOLUT, categories: [part(FOOD, eur(3000))] }
+    const edited = row(3000, { categories: [part(HOUSEHOLD, eur(3000))] })
+    const a = line(-1800, 'Bread', 'Meals')
+    const b = line(-1200, 'Cheese', 'Meals')
+    const a2 = line(-1800, 'Bread', 'Drinks', { position: a.position })
+    const b2 = line(-1200, 'Cheese', 'Drinks', { position: b.position })
+    const lines = [
+      wl(a2, DRINKS, recordedOn(a, edited, written)),
+      wl(b2, DRINKS, recordedOn(b, edited, written)),
+    ]
+    expect(augmentWrite(edited, REVOLUT, lines, {}, ctx())).toEqual({ waits: 'waits_his_split' })
+    expect(writes(augmentWrite(edited, REVOLUT, lines, { split: 'mine' }, ctx())).patch).toEqual({})
+  })
 })
 
 describe('"Use MoneyLover\'s category" beside the bank\'s fee part (T7 review)', () => {
@@ -675,6 +701,56 @@ describe("updateWrite: R8 taken on the line's own Add row", () => {
       const r = updateWrite(moved, [wl(now, FOOD, old)], [], ctx(), { line: now })
       expect(r.patch).toEqual({})
     }
+  })
+
+  it("MLOVER-03.5 R8 on a transfer Add made from two rows: the other side's record takes the new moment and parts, its own amount stays", () => {
+    const t = expense(-5000, '2026-11-10 12:00:00', {
+      account_id__from: CASH,
+      account_id__to: JOINT,
+      transaction_at_source: 'date',
+      categories: [part(null, eur(5000))],
+    })
+    const send = line(-5000, 'Send to Joint', 'Money out', { product: 'Cash' })
+    const receive = line(5000, 'Received from Cash', 'Money in', { product: 'Joint' })
+    const made = createWritten(inputOf(t), [
+      { ref: 'send', leg: CASH },
+      { ref: 'receive', leg: JOINT },
+    ])
+    const oldSend = recordedOn(send, t, made['send']!, CASH)
+    const oldReceive = recordedOn(receive, t, made['receive']!, JOINT)
+    const now = line(-5500, 'Send to Joint', 'Money out', { product: 'Cash', date: '2026-11-12' })
+    const r = updateWrite(t, [wl(now, null, oldSend)], [oldSend, oldReceive], ctx(), { line: now })
+    const noon = momentFromWallSeconds('2026-11-12', '12:00:00', BERLIN)
+    expect(r.patch).toEqual({
+      amount__from: eur(5500),
+      categories: [part(null, eur(5500), eur(5000))],
+      transaction_at: noon,
+      transaction_at_source: 'date',
+    })
+    expect(r.group).toEqual([
+      {
+        line_id: oldReceive.id,
+        written: {
+          leg: JOINT,
+          amount__to: eur(5000),
+          transaction_at: { local: noon.local, zone: BERLIN },
+          categories: r.patch.categories,
+        },
+      },
+    ])
+  })
+
+  it('MLOVER-06.3 a line re-decided on its Add row keeps the amounts and the moment it recorded', () => {
+    const { t, was, old } = added()
+    const his = { ...t, description__user: 'Lunch with Ann' } // his edit since
+    const now = line(-1240, 'Lunch at work', 'Meals', { product: 'Cash', position: was.position })
+    const r = writes(augmentWrite(his, CASH, [wl(now, FOOD, old)], { note: 'moneylover' }, ctx()))
+    expect(r.patch).toEqual({ description__user: 'Lunch at work' })
+    const before = createWritten(inputOf(t), [{ ref: 'old', leg: CASH }])['old']!
+    expect(r.written[`ml:${now.position}`]).toEqual({
+      ...before,
+      description__user: 'Lunch at work',
+    })
   })
 
   it('MLOVER-03.5 an update needs a line recorded on its row', () => {
