@@ -314,6 +314,22 @@ describe('one minor unit across the matching, the groups and the split (BTC)', (
   })
 })
 
+describe('one minor unit across the groups and the split: a line written finer than its row', () => {
+  it('MLOVER-05.2 yen: a line written to a tenth makes the unit 0.1 yen in both steps, so 1800 + 1199.5 is no split of 3000 and 1800 + 1199.9 is one off', () => {
+    const yen = (value: number, scale = 0) => moneyAmount(value, scale, 'JPY')
+    const t = row(yen(3000))
+    const half = linesOf([yen(-1800), yen(-11995, 1)])
+    expect(findGroups(half, [legOf(t)])).toEqual({ groups: [], contested: [] })
+    expect(() => firstImport(t, half)).toThrow(/off its leg on a first import/)
+
+    const tenth = linesOf([yen(-1800), yen(-11999, 1)])
+    expect(findGroups(tenth, [legOf(t)]).groups).toEqual([
+      { kind: 'split', refs: ['p0', 'p1'], transaction_id: t.id, leg: ACC, off: true },
+    ])
+    expect(firstImport(t, tenth)).toMatchObject({ kind: 'parts', highlight: true })
+  })
+})
+
 describe('other paths the minor unit reaches', () => {
   it('MLOVER-05.4 a bitcoin line covers rows exactly at the finest decimals: 0.50 covers 0.30 and 0.20, not 0.20000001', () => {
     const line = linesOf([btc(-50, 2)])
