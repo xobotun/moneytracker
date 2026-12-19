@@ -2,7 +2,7 @@
 
 > **Synthetic data.** Every amount, name, note, category, account name and other value in this file is synthetic (invented or generalised), never copied from a real export. Use only synthetic data in this file (MTKR-281). Counts of Pavel's real export are given as counts only.
 
-**Status:** design for review, 2026-12-19 (MTKR-366). Not approved. Revised the same day after import-fixer-1's review of the merge rules (its findings B1–B6 and S1–S9 are applied; the coordinator checked B6, S1 and S4 in the code). The calls in §15 go to Pavel next.
+**Status:** approved, 2026-12-19 (MTKR-366). Revised the same day after import-fixer-1's review of the merge rules (its findings B1–B6 and S1–S9 are applied; the coordinator checked B6, S1 and S4 in the code). Pavel answered the calls the same day: all as recommended except events, which are ignored (§15; his words in [2026-12-19-moneylover-decisions.md](2026-12-19-moneylover-decisions.md)). The rules are in [docs/stories/import-moneylover.md](../stories/import-moneylover.md) (prefix MLOVER).
 **Scope:** reading MoneyLover's CSV export and merging it into the app's rows: augment, add, ignore, per MoneyLover account. It reuses the Import page, the staging database, the commit, Undo and the synced import tables of the bank import ([2026-11-28-import-design.md](2026-11-28-import-design.md), map in [docs/import-map.md](../import-map.md)).
 **Sources:**
 - MTKR-366, written by an earlier session, so its technical claims were checked here, each with a `path:line`.
@@ -28,6 +28,7 @@ Checked on the real export:
 - One file holds every account; each account has one currency. `ID` is the export's order and renumbers on every export: never a key.
 - **A transfer row is a row in one of MoneyLover's two transfer categories** (about 490 rows); that is the one classifier. `Exclude Report` is not one. The ticket's "Exclude Report is True on transfers" holds for all but about 15 of them, and the reverse fails: about 530 rows are excluded, about 70 of which are not transfers (balance adjustments and others). Most transfer rows (about 460) carry MoneyLover's own note "Send to <account>" or "Received from <account>"; fewer than half of those notes name an account of the file exactly.
 - **Balance adjustments** are told by the note, exactly MoneyLover's "Adjust Balance" (about 105 rows), not by a category; fewer than half are excluded from reports.
+- `Event` (a trip name) is kept in the line's `raw` and nowhere else: Pavel asked for events to be ignored (§15, `ml-events-to-journeys`).
 - The category names, the transfer notes and the adjustment note are the export's language. The reader knows the English ones; another language reads as plain rows, asked (§4).
 
 ---
@@ -101,7 +102,7 @@ Counts behind this: 19 key groups hold twins, 16 of them on mapped accounts. In 
 
 **A claim is a leg, not a transaction** (B1). A MoneyLover line holds the leg it took: the transaction and the account. Each line records that account in `written.leg`, and each `covers` entry its own. So once a transfer's send side has joined, its receive side still finds its own leg (T3). An M6 line needs it too, since its own `account_id` is not a leg of its row.
 
-### 3.4 Where the category map and the event map live
+### 3.4 Where the category map lives
 
 **Category map (recommended): a rule per MoneyLover category.** The rule is `pattern { type: 'ml_category', name }` → `outcome { category_id }` in `import_rules`, source `moneylover-csv`. It is synced, one rule per question (a non-part rule's id is its source and pattern, `ImportRulesRepository.ts:67`), so the newer answer replaces the older. A tag merge already redirects an outcome's `category_id` (`src/db/tagReferences.ts:75`).
 
@@ -109,7 +110,7 @@ It is asked once in a "MoneyLover categories" question, which lists only the cat
 
 Not the memory. The import design said another app's categories are "mapped by rules and the memory" (§10 and §15 there). But the memory counts a transaction's biggest part only (`mainCategory`, `src/import/memory.ts:458-466`), so it cannot learn the category of a split's smaller rows. This is a departure (§12).
 
-**Event map** (call `ml-events-to-journeys`, §15): `pattern { type: 'ml_event', name }` → `outcome { journey_id }` or `{ ignore: true }`. `journey_id` joins `OUTCOME_TAG_FIELDS` (`tagReferences.ts:75`), so a journey merge redirects it.
+**No event map.** Pavel picked "events are ignored" (`ml-events-to-journeys`, §15). There is no event question and no event rule, nothing writes a journey, and `OUTCOME_TAG_FIELDS` (`tagReferences.ts:75`) stays as it is. The Event column stays in `raw` only, where pairing twins by content still reads it (§3.2).
 
 ### 3.5 The baseline: "still holds what the line wrote"
 
@@ -119,15 +120,14 @@ The baseline is `import_lines.written` (`010_import.ts:41`). It is synced with t
 - `description_kept`: the part of that field that was Pavel's before ("Keep both", W3). An update never replaces it: it writes his kept part, "; ", then the new note;
 - `amount__from`, `amount__to`, `transaction_at` (already there): only on a row Add created, which the line is the source of;
 - `categories`: the whole parts list as written, only when the line wrote parts;
-- `journey_id`;
 - `covers`: `{ transaction_id, leg, written }[]` (§3.3).
 
 `writtenOf` (`src/import/reviewPatch.ts:1160-1185`) drops keys it does not know, so it must learn the new ones.
 
 **"Still holds"** compares field by field:
-- The note and the journey must be equal.
+- The note must be equal.
 - The parts must hold the same categories, each at its written amount scaled by the row's total now over the total then, within one minor unit. The bank's own fee part (the one a statement line's `written.fee_part` names) is left out of the comparison. So a bank line that later rescales the parts in proportion (import design §9.3) or splits off its fee does not read as Pavel's edit.
-- Tag ids on both sides go through `merged_into_id` first, as `editedSince` resolves the fee part's category (`reviewPatch.ts:1202-1216`), because a tag merge never rewrites `import_lines` (S1). So a category or journey merged since is not Pavel's edit.
+- Tag ids on both sides go through `merged_into_id` first, as `editedSince` resolves the fee part's category (`reviewPatch.ts:1202-1216`), because a tag merge never rewrites `import_lines` (S1). So a category merged since is not Pavel's edit.
 
 **A group is rewritten whole** (B2). Every line of a split, and a covers line's `covers` entries, records the whole note and parts list it wrote. An update made through any one of them (R2, R5) rewrites `written` on every line of the group, and in each `covers` entry, in the same Import. Otherwise the other lines' next change would read as Pavel's edit. Undo puts the rewritten lines back, as it does for any line an Import wrote over.
 
@@ -148,7 +148,7 @@ The types widen in TypeScript only: `ImportSource`, `ImportRulePattern`, `Import
 
 - **The reader.** `moneyloverCsv` joins `READERS` (`src/import/detect.ts:30`).
   - It recognises the nine column names in any order and letter case. `readStatement` already decodes a non-PDF as UTF-8, and `TextDecoder` drops the BOM (`detect.ts:89`). Revolut's reader needs Revolut's own columns (STMT-04.12), so neither reader takes the other's file.
-  - Each row becomes a `ParsedLine`: `product` = account, `currency`, `date` as `YYYY-MM-DD`, the signed `amount`, `fee` 0, no balance, state `completed`, `text` = note, and `raw` = the nine fields. It gains an `ml` extra with the category, the event and the transfer flag.
+  - Each row becomes a `ParsedLine`: `product` = account, `currency`, `date` as `YYYY-MM-DD`, the signed `amount`, `fee` 0, no balance, state `completed`, `text` = note, and `raw` = the nine fields. It gains an `ml` extra with the category and the transfer flag; the event stays in `raw` only.
   - A row whose date or amount cannot be read is left out and named in the file's note, as Revolut's unread rows are (STMT-04.13). The file's balance model is `none`.
 - **Its own classification.** A module of its own does it, not `lookUp`, `matchLines` or `pairTransfers`: those carry a statement's rules (holds, bridges, pending lines, one family per account). It produces review lines with the same groups, choices, kept edits and commit units, so the page, staging, `planCommit`, `writeCommit`, Undo and the decision log are reused.
 - **Not a statement source.** `moneylover-csv` stays out of `STATEMENT_SOURCES` (`src/import/types.ts:20-24`). So a MoneyLover line never claims a row against a bank line (`claimedTransactionIds`, `src/db/repositories/ImportLinesRepository.ts:133-147`), and a bank line can still add to a row that a MoneyLover line wrote or augmented, as a receipt would (import design §7).
@@ -205,7 +205,7 @@ The day is the row's local day in its own zone. Counts below are of the augment 
 
 ## 6. What a matched line writes, and conflicts
 
-The tables give the outcome when Pavel picks each call's recommendation (§15); the call's slug marks the rows it decides.
+The tables give the outcomes Pavel's answers set (§15); a call's slug marks the rows it decided.
 
 ### 6.1 Augment, one line on one row
 
@@ -218,8 +218,9 @@ The tables give the outcome when Pavel picks each call's recommendation (§15); 
 
   Each line of the group records that whole text as its baseline (§3.5). Counts: 19 of 52 splits have notes that repeat each other, and 26 name the bank total.
 - **Category** (`ml-category-on-augment`): MoneyLover's category is offered, never written by default.
-- **Journey** (`ml-events-to-journeys`): written only when the row has none.
-- **Nothing else.** Never the amount, the time, the account, the merchant, the place or the tags (§4).
+- **No journey** (`ml-events-to-journeys`: events are ignored).
+- **Nothing else.** Never the amount, the time, the account, the merchant, the place, the journey or the tags (§4).
+- **Both apps side by side** (Pavel's remark on `ml-category-on-augment`: "show the category name and the note from both apps, for the user to not make the decision blindly"). Wherever a MoneyLover line sits beside an existing row, the review shows both apps' category name and note side by side, the app row's and MoneyLover's, also when they agree. That holds on a 1-to-1 match, on each covered row, on a conflict, and on every proposal: a row a day or a few days away, a near row, a row on another account, a split and a covers group. Where a split proposes parts, each MoneyLover row's category and note stand beside the row's own.
 
 | # | The row now | Outcome |
 |---|---|---|
@@ -250,8 +251,8 @@ The rules (`assertParts`, `src/db/repositories/transactionRules.ts:78-107`, and 
 
 **What Add creates.** An unmatched row on an Add account becomes a new row:
 - its moment is noon of its date in the zone `zoneFor` gives (`src/import/zones.ts`), with `transaction_at_source` = `date` (import design §6.6);
-- its category comes from the map; the note goes to `description__user`; the journey from the event map (`ml-events-to-journeys`); no merchant is guessed;
-- `description__auto` gets a short summary: "MoneyLover", the category and the event, so the dialog's Auto note says where the row came from.
+- its category comes from the map; the note goes to `description__user`; no merchant and no journey are set;
+- `description__auto` gets a short summary: "MoneyLover" and the category, so the dialog's Auto note says where the row came from.
 
 **Transfers: each side on its own account.** This is import-fixer-1's advice, and it replaces item 6 of the ticket's model ("send, receive and fee join one app transaction"). Each send or receive row is matched on its own account. The counts behind it: of the send and receive pairs with both sides on mapped accounts, 125 land on one app transfer and 35 on two separate app rows. Most of those 35 are chains: MoneyLover wrote A→C where the bank went A→B→C through the current account (about 25 to the joint account, 2 from a pocket to cash), and 2 name the wrong one of two pockets. Matched side by side, each leg of a chain augments its own row.
 
@@ -312,7 +313,7 @@ Every case compares four things: the file's row now, the row as last seen (`impo
 ## 10. Undo, two tabs, arrival
 
 - **Undo.** A MoneyLover Import goes through `writeCommit`, whose record keeps every field each update changes, whatever the field (`commit.ts:113-158`). So Undo:
-  - puts back notes, parts and journeys;
+  - puts back notes and parts;
   - deletes the rows Add created, and brings back a row deleted under R14;
   - forgets the lines it recorded, brings back an R8b line it deleted, and puts back the lines it wrote over (a group's rewritten baselines, R14's "Keep it").
 
@@ -326,8 +327,8 @@ Every case compares four things: the file's row now, the row as last seen (`impo
 
 1. **Where each piece of data lives.**
    - The file and its staged lines and choices: the staging database, device-local.
-   - Recorded lines, their baselines and legs, the decision log, the account rules with their modes, the category rules and the event rules: `import_lines` and `import_rules`, synced.
-   - Notes, parts and journeys: `transactions`, synced.
+   - Recorded lines, their baselines and legs, the decision log, the account rules with their modes and the category rules: `import_lines` and `import_rules`, synced.
+   - Notes and parts: `transactions`, synced.
 2. **Sync, and leaks.** No new table. The two import tables are in `SYNC_TABLES` already (`src/sync/syncTables.ts:57-58`) and described in `SYNC_COLUMNS`. Staging is another database, never uploaded or hashed. Two devices write equal rows with different stamps (§3.5).
 3. **A reload.** Staged lines and choices survive, as today. A crash mid-Import is the bank import's case: batches written stay, their lines are found again by their ids, and an incomplete record is never undone. An app update with a review in progress: the staged lines are JSON in staging; a reader change that changes a key would read them as new lines, so keys are frozen once written, as the bank keys are (`keys.ts:44`).
 4. **Two tabs, two devices.** Two tabs: §10. Two devices: §3.5, R18, and two different answers for one account (§3.1, rule ids).
@@ -335,9 +336,9 @@ Every case compares four things: the file's row now, the row as last seen (`impo
 6. **Offline.** Everything. The reader uses PapaParse, which the Revolut reader already loads; there is no new lazy chunk to precache.
 7. **Existing features touched.**
    - Balances: Augment changes no amounts and splits keep the totals; Add creates rows, and `writeBatch` rebuilds the touched accounts.
-   - Budgets: a split changes the categories, and a journey changes which journey period a row counts in. `writeBatch` writes `budget_counts` through the counter.
+   - Budgets: a split changes the categories, so the budgets it counts in. `writeBatch` writes `budget_counts` through the counter. No journey is written, so no journey period changes.
    - Corrections: none. Adjustments are skipped, and after Import one correction is suggested (§14).
-   - Tags: journeys; a merge redirecting `journey_id` in rules (§3.4); merged ids resolved when baselines are compared (§3.5).
+   - Tags: the category rules, which a merge redirects already (§3.4); merged ids resolved when baselines are compared (§3.5). No tag is created.
    - The bank import: claims are unchanged, and the memory leaves MoneyLover lines out (§4). The lone-leg search widens (O4). Two readers of `import_lines` that take every source must leave MoneyLover lines out where they mean statement lines (§4).
    - Undo: §10.
 8. **Departures from CLAUDE.md:** none. Departures from the import design: §12. On migrations: none is needed; the coordinator asked for a new migration rather than an in-place edit, should one be needed. This design does not assume whether the app holds real data.
@@ -346,23 +347,24 @@ Every case compares four things: the file's row now, the row as last seen (`impo
 
 ## 12. Departures from the import design
 
-- **"One entry in a report must match to one transaction exactly"** (§2 there, a non-goal, "no summing of small lines"). Here several MoneyLover rows can make one row (a split), and one MoneyLover row can cover several rows. Pavel's rule was about bank statement lines; MoneyLover rows are another app's own grouping, and Pavel asked for the splits. Covering several rows is the call `ml-one-row-several-charges`.
+- **"One entry in a report must match to one transaction exactly"** (§2 there, a non-goal, "no summing of small lines"). Here several MoneyLover rows can make one row (a split), and one MoneyLover row can cover several rows. Pavel's rule was about bank statement lines; MoneyLover rows are another app's own grouping, and Pavel asked for the splits. Covering several rows was the call `ml-one-row-several-charges`, which Pavel confirmed on 2026-12-19 (§15).
 - **"Nothing combines lines by itself: there is no automatic matching of sums"** (§9.8 there). Groups are found by their sums, but they are only proposed and always wait for confirmation (M7, M10).
 - **"It never overwrites … categories, … note"** (§9.3 there). A confirmed split replaces the row's single part (S1). A note a MoneyLover line wrote is updated when MoneyLover changes it while the row still holds it (R2), as a completed line updates what its pending line wrote (§9.4 there).
 - **"Mapped by rules and the memory"** (§10 and §15 there). By rules only (§3.4).
-- **Pavel's date window** ("use the exact date, please. If there's no candidate, only then expand to ±1 day", §8.2 there, about a bank line with a date only). A MoneyLover row, typed by hand, is also offered a row 2 or 3 days away (M3a). Only when nothing is within a day, and only as a proposal that waits; what goes in by itself is still the exact date (M1). It goes on Pavel's page as call 6, `ml-date-window-proposal` (§15).
+- **Pavel's date window** ("use the exact date, please. If there's no candidate, only then expand to ±1 day", §8.2 there, about a bank line with a date only). A MoneyLover row, typed by hand, is also offered a row 2 or 3 days away (M3a). Only when nothing is within a day, and only as a proposal that waits; what goes in by itself is still the exact date (M1). Pavel confirmed it on 2026-12-19 (`ml-date-window-proposal`, §15).
 
 ---
 
 ## 13. Stories
 
-A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-behaviour-change.mjs:77`), file `docs/stories/import-moneylover.md`, registered in `docs/stories/README.md`'s areas table. The README says a different concept gets its own prefix even on the same page, as receipt photos would get RECEIPT. MoneyLover's export is another app's history merged into rows, not a bank statement, and its rules (augment, modes, splits, missing rows) are its own. What it shares stays in its area and is cited by ID: the review and Undo (STAGE), the account question (STMT-03), the date-only matching of a bank line (MATCH). The rules go into `docs/stories/` once Pavel has approved. Rules marked with a call's slug hold its recommendation and change if Pavel picks otherwise.
+A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-behaviour-change.mjs:77`), file `docs/stories/import-moneylover.md`, registered in `docs/stories/README.md`'s areas table. The README says a different concept gets its own prefix even on the same page, as receipt photos would get RECEIPT. MoneyLover's export is another app's history merged into rows, not a bank statement, and its rules (augment, modes, splits, missing rows) are its own. What it shares stays in its area and is cited by ID: the review and Undo (STAGE), the account question (STMT-03), the date-only matching of a bank line (MATCH). The rules were written into [docs/stories/import-moneylover.md](../stories/import-moneylover.md) on 2026-12-19, after Pavel's answers; that file is the one to keep current, and this table is the design's copy of it. A rule marked with a call's slug holds Pavel's answer to it.
 
 | ID | Rule |
 |---|---|
 | MLOVER-01.1 | A CSV with MoneyLover's nine columns, in any order and case, BOM and CRLF included, is read as a MoneyLover export; another app's file is not taken for it, nor it for Revolut's. |
 | MLOVER-01.2 | A row whose date or amount cannot be read is left out and named in the file's note; the rest is staged. |
 | MLOVER-01.3 | A newer MoneyLover export takes out of the review the older ones' lines of the accounts it holds; each choice moves to the same line; an older export left with no line that no Import read leaves the device. |
+| MLOVER-01.4 | A row's event is kept with its line as read and written nowhere (`ml-events-to-journeys`). |
 | MLOVER-02.1 | Each MoneyLover account is asked once: an app account with Augment or Add, or Ignore; the answer is kept as a rule. |
 | MLOVER-02.2 | The question pre-picks Augment for an account with bank statement lines recorded, Add for a cash account, and Ignore otherwise. |
 | MLOVER-02.3 | An ignored account records nothing; its rows come in once it is answered. |
@@ -379,7 +381,7 @@ A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-be
 | MLOVER-03.7 | A row moved in MoneyLover to an account mapped to another app account finds the row its old line held. |
 | MLOVER-03.8 | A row ignored before and edited in MoneyLover stays ignored. |
 | MLOVER-04.1 | A row adds to the one row of its account, date and exact amount (M1, M2). |
-| MLOVER-04.2 | With no row on its date, one a day away, then one 2 or 3 days away, one minor unit off, or one on another account is proposed and the row waits (M3–M6). |
+| MLOVER-04.2 | With no row on its date, one a day away, then one 2 or 3 days away, one minor unit off, or one on another account is proposed and the row waits (M3–M6; `ml-date-window-proposal`). |
 | MLOVER-04.3 | Each side of a transfer matches on its own account; nothing forces two sides onto one transaction. |
 | MLOVER-04.4 | A leg (a transaction on one account) another MoneyLover row holds is no candidate, unless only rows missing from the export hold it; a bank line's hold is no obstacle. |
 | MLOVER-04.5 | A row near a MoneyLover row (same account and sign, within a day, more than a minor unit off) is never matched, and in either mode the MoneyLover row waits with it offered. |
@@ -395,8 +397,9 @@ A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-be
 | MLOVER-06.2 | A MoneyLover line never changes the amount, time, account, merchant, place or tags of a row it matched. |
 | MLOVER-06.3 | A re-import updates what the line wrote while the row still holds it, else offers or waits as on a first import; a bank line's rescale or fee split is not counted as an edit. |
 | MLOVER-06.4 | An update made through one line of a group rewrites the baseline of every line of the group. |
-| MLOVER-06.5 | A category or journey merged since is not counted as an edit. |
+| MLOVER-06.5 | A category merged since is not counted as an edit. |
 | MLOVER-06.6 | On a row matched one to one, MoneyLover's category is offered, never written by default (`ml-category-on-augment`). |
+| MLOVER-06.7 | Wherever a MoneyLover row sits beside a row of the app (a match, a covered row, a conflict, a proposal), the review shows both apps' category name and note side by side, also when they agree (`ml-category-on-augment`). |
 | MLOVER-07.1 | An unmatched Augment row on or after the day of the account's newest statement line, or on an account with none, waits quietly, and nothing synced is written. |
 | MLOVER-07.2 | An unmatched Augment row before that day waits with Add, Pick and Ignore. |
 | MLOVER-07.3 | An unmatched Add row becomes a row with a date only, its category from the map, its note as its description. |
@@ -405,8 +408,7 @@ A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-be
 | MLOVER-07.6 | A transfer missing from the app waits with the bank's same-route transfers of 3 days around offered, no default. |
 | MLOVER-08.1 | A balance adjustment is ignored by default and the skip is remembered; on an Add account, one correction is suggested after Import. |
 | MLOVER-09.1 | Each MoneyLover category a line would write is asked once, pre-filled from strict one-to-one matches when three agree, and kept as a rule. |
-| MLOVER-09.2 | Each MoneyLover event is asked once as a journey and kept as a rule; matched and added rows with no journey get it (`ml-events-to-journeys`). |
-| MLOVER-10.1 | Undo of a MoneyLover Import puts back notes, parts, journeys and the lines' baselines, deletes the rows it added and brings back the rows it deleted. |
+| MLOVER-10.1 | Undo of a MoneyLover Import puts back notes, parts and the lines' baselines, deletes the rows it added and brings back the rows it deleted. |
 
 ---
 
@@ -428,23 +430,31 @@ A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-be
 
 ---
 
-## 15. Calls for Pavel
+## 15. Calls for Pavel, and his answers
 
 The calls page: [docs/artifacts/2026-12-19-moneylover-calls](../artifacts/2026-12-19-moneylover-calls/index.html) (claude.ai: https://claude.ai/artifact/Ba3ajAUnB8E6dW9MtKZ1rP).
 
-import-fixer-1's texts. Each heading carries the call's slug, which the calls page uses as the answer id. Call 2 ("Adjust Balance") became a call made (§14).
+The call texts are as the page asked them (import-fixer-1's texts; call 6 the coordinator's). Each heading carries the call's slug, which the calls page used as the answer id. Call 2 ("Adjust Balance") became a call made (§14). Under each call, Pavel's pick and his words, verbatim, answered on the page on 2026-12-19; the record is [2026-12-19-moneylover-decisions.md](2026-12-19-moneylover-decisions.md), and the saved answers are in the page's `db/answers.json`.
 
 ### Call 1. Categories on rows you already have. `ml-category-on-augment`
 When a MoneyLover row fills in an existing row (not a split), the app keeps the row's category and shows MoneyLover's beside it as "Use MoneyLover's category", one click away; the row does not wait for an answer. The alternative: replace the row's category with MoneyLover's (through your category map) whenever they differ. Example: the bank row is in Groceries and MoneyLover says Household for the same 12.40. With the recommendation it stays Groceries, with Household offered. Recommendation: keep yours and offer. The two apps' categories agree only about three times in four, so replacing would put about one matched row in four into the wrong category. A wrong guess costs fixing those rows by hand (if it replaces), or one click per row you would rather take from MoneyLover (if it offers). Splits are not affected: a split you confirm always takes MoneyLover's categories as its parts.
 
+**Pavel, 2026-12-19: OK.** "Yup. And most of all, show the category name and the note from both apps, for the user to not make the decision blindly." Built as recommended, with both apps' category name and note shown side by side (§6.1, MLOVER-06.7).
+
 ### Call 3. Trips (MoneyLover events) to journeys. `ml-events-to-journeys`
 A MoneyLover row can carry an event, a trip name. The app would ask once per event which journey it is (one you have, a new one, or none), remember the answer, and set that journey on matched and added rows that have no journey yet; a row with a journey keeps it. The alternative: events are ignored, and journeys stay only what you set in this app. Example: rows with the event "Lisbon trip" get your journey "Lisbon". Recommendation: map them; the export holds only five events, so it is five answers, once. A wrong guess either puts rows into a trip they don't belong to, which changes what that trip's period counts in budgets, or leaves trip rows without their journey until you set it by hand.
+
+**Pavel, 2026-12-19: Change.** "Never used that feature in MoneyLover to its fullest, please ignore." Events are ignored: no event question, no event rule, no journey written; the Event column stays in `raw` only (§3.4, MLOVER-01.4).
 
 ### Call 4. One MoneyLover row for several bank charges. `ml-one-row-several-charges`
 Sometimes one MoneyLover row stands for several bank charges, for example "Taxi to the airport" for 30.00 against two charges of 18.00 and 12.00. The app proposes such a group and you confirm it. Once confirmed, the app copies the note to each charge (and offers the category, as for any row). The alternatives: only the first charge gets the note and the others are just marked as covered; or such groups are never proposed and the row waits for you to pick one charge by hand. Recommendation: copy the note to each charge, so every row says what it was. A wrong guess costs the same note repeated on rows it didn't belong to (copy), rows left without a note (first only), or about 60 rows of today's export to handle by hand (never proposed). Your rule for bank statements, "one entry must match one transaction exactly", stays as it is for statements; this is MoneyLover's own grouping, which is why each group waits for your confirmation.
 
+**Pavel, 2026-12-19: OK.** "Yeah, MoneyLover stuff is logged manually, so the user sometimes groups data together, and sometimes not. And sometimes spreads by categories." Built as recommended (S7, MLOVER-05.4).
+
 ### Call 5. Your own note against MoneyLover's. `ml-your-note-vs-moneylover`
 If you type the same purchase in both apps, the two notes will often differ in wording. When a MoneyLover row matches a row whose note you typed in this app, the app would keep your note, tick the row, and show MoneyLover's note beside it as "Use MoneyLover's" or "Keep both"; the row does not wait. The alternative: such a row waits until you choose Keep mine, Use MoneyLover's or Keep both. Example: you typed "Bread and milk" here and "Bakery" in MoneyLover for the same 3.80. With the recommendation the row keeps "Bread and milk", ticked, with "Bakery" one click away. Recommendation: keep yours ticked and offer MoneyLover's. Your note is never overwritten either way, and waiting would stop every import on such rows. A wrong guess costs a click per such row at every import (wait), or MoneyLover notes you wanted staying unused unless you look (offer). The same applies when you edit a note here after MoneyLover gave it, and MoneyLover's note then changes too.
+
+**Pavel, 2026-12-19: OK**, no comment. Built as recommended (W3, R3, MLOVER-06.1).
 
 ### Call 6. A MoneyLover row a few days away from its bank row. `ml-date-window-proposal`
 
@@ -460,14 +470,16 @@ Example that matches: you typed a 25.00 dinner in MoneyLover on Friday, and the 
 
 Recommendation: propose them, waiting. Count: 19 rows of today's export are in this position: 17 would get a proposal, and 2 have several such rows to pick from. A wrong guess costs a few proposals you turn down (if it proposes), or about 17 rows to pick by hand at the first import, and later the same for every purchase typed a few days apart in the two apps (if it stops at ±1 day).
 
-### What the plan starts from
+**Pavel, 2026-12-19: OK.** "Yes, the app should propose, but not autoconfirm. Stuff in MoneyLover is logged by hand, so there will eventually be an error, unlike in official Revolut statements." Built as recommended (M3a, M16, MLOVER-04.2, MLOVER-04.6).
 
-The plan builds each call's recommendation; the alternative is the change if Pavel picks it.
+### What the plan builds
 
-| Call | Built as (the recommendation) | If Pavel picks the alternative |
+Every call is built as Pavel answered it.
+
+| Call | Pavel's pick | Built as |
 |---|---|---|
-| `ml-category-on-augment` | W5, R7, S7, MLOVER-06.6: MoneyLover's category offered on a 1-to-1 or covered row, never written by default; the line does not wait. Splits write their parts (S1). | W5 writes the mapped category (the line still does not wait); R7 updates it while the row still holds it, so `written.categories` is recorded on 1-to-1 lines too. |
-| `ml-events-to-journeys` | §3.4 event rules, MLOVER-09.2: an event question; the journey written on matched and added rows with none. | No event question, no event rules; `journey_id` never written. |
-| `ml-one-row-several-charges` | S7, MLOVER-05.4: the note written on every covered row, each with its own baseline in `covers`. | First only: the note on the head row only, the others listed in `covers` with no fields written. Never proposed: M10 is dropped, and such lines fall to M15 or M16 (option C of §3.3). |
-| `ml-your-note-vs-moneylover` | W3, R3, MLOVER-06.1: his note stays, the line ticked, "Use MoneyLover's" and "Keep both" offered. | W3 and R3 wait with "Keep mine" as the default. |
-| `ml-date-window-proposal` | M3a, B4: one exact row 2–3 days away is proposed, waiting; on an Add account a row with an exact candidate within 3 days is never ticked. | M3a is dropped: such rows fall to M15 (augment) or wait unticked (Add); the no-tick guard stays. |
+| `ml-category-on-augment` | OK, with both apps shown | W5, R7, S7, MLOVER-06.6: MoneyLover's category offered on a 1-to-1 or covered row, never written by default; the line does not wait. Splits write their parts (S1). Both apps' category name and note side by side wherever a MoneyLover row sits beside a row of the app (§6.1, MLOVER-06.7). |
+| `ml-events-to-journeys` | Change: ignore events | No event question, no `ml_event` rule, no `journey_id` in `written`, `OUTCOME_TAG_FIELDS` untouched; the Event column in `raw` only (§3.4, MLOVER-01.4). |
+| `ml-one-row-several-charges` | OK | S7, MLOVER-05.4: the group proposed and confirmed by Pavel; the note written on every covered row, each with its own baseline in `covers`. |
+| `ml-your-note-vs-moneylover` | OK | W3, R3, MLOVER-06.1: his note stays, the line ticked, "Use MoneyLover's" and "Keep both" offered. |
+| `ml-date-window-proposal` | OK | M3a, M16, MLOVER-04.2, MLOVER-04.6: one exact row 2–3 days away is proposed, waiting; on an Add account a row with an exact candidate within 3 days is never ticked. |

@@ -1,1 +1,47 @@
-[]
+[
+  {
+    "id": "ml-category-on-augment",
+    "data": {
+      "at": "2026-12-19T11:37:50.415Z",
+      "note": "Yup. And most of all, show the category name and the note from both apps, for the user to not make the decision blindly.",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-19T11:37:50.628782Z"
+  },
+  {
+    "id": "ml-date-window-proposal",
+    "data": {
+      "at": "2026-12-19T11:35:41.770Z",
+      "note": "Yes, the app should propose, but not autoconfirm.\n\nStuff in MoneyLover is logged by hand, so there will eventually be an error, unlike in official Revolut statements.",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-19T11:35:41.969561Z"
+  },
+  {
+    "id": "ml-events-to-journeys",
+    "data": {
+      "at": "2026-12-19T11:38:51.850Z",
+      "note": "Never used that feature in MoneyLover to its fullest, please ignore.",
+      "pick": "change"
+    },
+    "updatedAt": "2026-12-19T11:38:52.050982Z"
+  },
+  {
+    "id": "ml-one-row-several-charges",
+    "data": {
+      "at": "2026-12-19T11:36:40.981Z",
+      "note": "Yeah, MoneyLover stuff is logged manually, so the user sometimes groups data together, and sometimes not. And sometimes spreads by categories.",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-19T11:36:41.18965Z"
+  },
+  {
+    "id": "ml-your-note-vs-moneylover",
+    "data": {
+      "at": "2026-12-19T11:38:11.554Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-19T11:38:11.748017Z"
+  }
+]
