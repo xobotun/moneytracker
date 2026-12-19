@@ -32,7 +32,8 @@ export interface MoneyLoverExtras {
   category: string // the Category column as written
   /**
    * By the note, trimmed and in any letter case: "Send to …" → `send`, "Received from …" →
-   * `receive`; else, a row in a transfer category its file learned, by its sign (one-sided); else null.
+   * `receive`; else, a row in a transfer category its file learned, by its sign (one-sided), unless
+   * it is a balance adjustment (`adjustment`), which is never a transfer side; else null.
    */
   transfer: 'send' | 'receive' | null
   /** The row's category is one its file learned as a transfer category. */

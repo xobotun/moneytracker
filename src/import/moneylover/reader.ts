@@ -155,6 +155,8 @@ export const moneyloverCsv: FormatReader = {
       }
     })
     // Pass 2: the transfer categories this file's own transfer rows share, and the rows in them.
+    // A balance adjustment in such a category stays an adjustment, never a transfer side (seam
+    // review m3, narrowing R-transfer-names point 2): every step then reads one flag.
     const categories = new Set(
       [learned(rows, 'send'), learned(rows, 'receive')].filter((c): c is string => c !== null),
     )
@@ -162,7 +164,7 @@ export const moneyloverCsv: FormatReader = {
       const ml = line.ml!
       if (categories.has(ml.category)) {
         ml.transfer_category = true
-        if (ml.transfer === null && line.amount.value !== 0) {
+        if (ml.transfer === null && !ml.adjustment && line.amount.value !== 0) {
           ml.transfer = line.amount.value < 0 ? 'send' : 'receive'
         }
       }

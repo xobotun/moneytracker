@@ -190,6 +190,26 @@ describe('moneyloverCsv edges', () => {
     expect(f.lines.map((l) => l.ml!.adjustment)).toEqual([true, true, true, false, false])
   })
 
+  it('MLOVER-08.1 MLOVER-04.3 an Adjust Balance row in a learned transfer category is never a transfer side', async () => {
+    const f = await read(
+      csv(
+        row('Send to Wallet', '-50.00', 'Money out'),
+        row('Received from Main card', '50.00', 'Money in'),
+        row('Adjust Balance', '-1.00', 'Money out'),
+        row('adjust balance', '2.00', 'Money in'),
+        row('Top-up', '-3.00', 'Money out'),
+      ),
+    )
+    const l = f.lines
+    for (const adjust of [l[2]!, l[3]!]) {
+      expect(adjust.ml).toMatchObject({ adjustment: true, transfer_category: true, transfer: null })
+      expect(adjust.kind).toBe('other')
+    }
+    // A row of the category without the note is still one-sided.
+    expect(l[4]!.ml).toMatchObject({ adjustment: false, transfer: 'send' })
+    expect(l[4]!.kind).toBe('transfer')
+  })
+
   it('MLOVER-01.4 Exclude Report True, true and False stay in raw as written and change nothing else', async () => {
     const f = await read(
       csv(
