@@ -36,7 +36,7 @@ import type {
   StagedLine,
   WrittenFields,
 } from '../types'
-import type { MoneyLoverCommit, MoneyLoverLineView } from './types'
+import type { MoneyLoverCommit, MoneyLoverLineView, MoneyLoverReplace } from './types'
 
 type Chosen = DecisionRecord['chosen']
 type Proposed = DecisionRecord['proposed']['outcome']
@@ -104,6 +104,12 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
   }
 }
 
+/** An old line a `replaces` names, live, and the ref of the line that takes its place. */
+interface Replaced {
+  line: ImportLine
+  by: string
+}
+
 /** A line taken by its review line: what it writes and records, and the legs and rows it holds. */
 interface Planned {
   l: ReviewLine & { ml: MoneyLoverLineView }
@@ -128,22 +134,27 @@ interface Planned {
  *   its id, a missing line's or a stray row's delete a `delete`. Each line is recorded with the
  *   `written` the outcome gives it and one decision record (`decisionFor`): proposed as `ml.proposed`
  *   says, chosen by `ml.by` (always Pavel's with `mode` 'ignore', and for a missing line).
- * - A line that takes over a recorded line's place on its row (its own recorded line, or the line
- *   it `replaces`, R8) keeps `imported` when that line made the row (Add), so R14 and the bank's
+ * - A line that takes over a recorded line's place on its row (its own recorded line, or a line
+ *   it replaces, R8) keeps `imported` when that line made the row (Add), so R14 and the bank's
  *   lone-leg search (O4) still read it as the row's maker; any other line on a row is `joined`.
- * - `replaces`: the old line `replaced` by the head's line (`ReviewLine.key`), in the same unit.
+ * - `replaces`: each old line `replaced` by the line its `by` is recorded as, in the same unit.
  *   `group`: those recorded lines written again with their new `written`, with no record of their
  *   own (B2). `forgets` (R8b): carried on the unit for `writeCommit` to tombstone.
- * - A missing line (R14) is written again as it is, with a record whose reason is `ml_missing`,
- *   chosen `delete` (its row deleted) or `record` ("Keep it").
+ * - A missing row's lines (R14, every one of `line_ids`) are each written again as they are, with
+ *   a record whose reason is `ml_missing`, chosen `delete` (their row deleted) or `record` ("Keep
+ *   it"), so none of them is asked again.
  * - Ignore never records a line again that is recorded already.
  * - An outcome is committed whole once one line of its review line is among `refs`: its every
  *   line is recorded and leaves staging (both sides of one transfer are one write). Two review
- *   lines carrying one outcome make one unit. A line recorded by one unit and forgotten by another
- *   is refused (an `Error`): Undo could not tell which to put back.
+ *   lines carrying one outcome make one unit. A line two units write, or one unit records and
+ *   another forgets, is refused (an `Error`): Undo could not tell which to put back.
+ * - `bankRows`: the rows the bank's units of the same Import write. A MoneyLover unit that touches
+ *   one is held back, its lines left staged: neither planner sees the other's patch (a category
+ *   against the bank's amount, a delete against the bank's add), and the next review meets the row
+ *   as the bank left it.
  *
  * `left` (as `leftAs` does for the bank, design §9.4): each staged ref the import lines it leaves
- * staging as: its keyed line's id, the recorded line it is seen as, the line it replaces or
+ * staging as: its keyed line's id, the recorded line it is seen as, the lines it replaces or
  * forgets; a missing line's or a stray row's ref `[]` (no staged line: no id goes to its host
  * file's `left_lines`, store contract GAP-6). `leaving`, with `scope` 'review' only: the staged
  * lines seen before that are not ticked, unless Pavel ignored one and then unticked it, and those
@@ -156,6 +167,7 @@ export function planMoneyLoverCommit(
   s: ReviewSnapshot,
   stamp: string,
   scope: CommitScope,
+  bankRows: ReadonlySet<string>,
 ): MoneyLoverCommit {
   const ml = s.moneylover
   const wanted = new Set(refs)
@@ -247,31 +259,46 @@ export function planMoneyLoverCommit(
   }
   /**
    * `joined`, or `imported` when the line takes over the place of a line that made `transaction`
-   * (Add): its own recorded line, or the one it replaces (R8: the O4 and R14 readers read it).
+   * (Add): its own recorded line, or a line it replaces (R8: the O4 and R14 readers read it).
    */
   const stateOn = (
     l: ReviewLine & { ml: MoneyLoverLineView },
     ref: string,
     transaction: UUID,
-    replaced?: ImportLine,
+    replaced: readonly Replaced[] = [],
   ): ImportLineState => {
     const own = recorded.get(keyOf(l, ref).id)
-    const made = [own, replaced].some(
+    const made = [own, ...replaced.filter((r) => r.by === ref).map((r) => r.line)].some(
       (r) => r !== undefined && r.state === 'imported' && r.transaction_id === transaction,
     )
     return made ? 'imported' : 'joined'
   }
-  /** The live recorded line `id` a `replaces` names; a skipped line is forgotten instead (R8b). */
-  const replacedLine = (id: UUID | undefined): ImportLine | undefined => {
-    if (id === undefined) return undefined
-    const old = recorded.get(id)
-    if (old?.state === 'skipped') {
-      throw new Error(`The skipped line ${id} is forgotten, never replaced (R8b)`)
+  /**
+   * The live old lines a `replaces` names, each with the ref that takes its place; one gone since
+   * (a sync) is passed over. Refused: a `by` that is no line of the outcome, an old line named twice,
+   * and a skipped line, which R8b forgets instead (a `replaced` line holds a transaction).
+   */
+  const replacedOf = (
+    replaces: readonly MoneyLoverReplace[] | undefined,
+    outcomeRefs: readonly string[],
+  ): Replaced[] => {
+    const named = new Set<string>()
+    const out: Replaced[] = []
+    for (const r of replaces ?? []) {
+      if (!outcomeRefs.includes(r.by)) {
+        throw new Error(`Line ${r.line_id} is replaced by ${r.by}, which is no line of its outcome`)
+      }
+      if (named.has(r.line_id)) throw new Error(`Line ${r.line_id} is replaced twice`)
+      named.add(r.line_id)
+      const old = recorded.get(r.line_id)
+      if (old === undefined) continue
+      if (old.state === 'skipped') {
+        throw new Error(`The skipped line ${r.line_id} is forgotten, never replaced (R8b)`)
+      }
+      out.push({ line: old, by: r.by })
     }
-    return old
+    return out
   }
-  const headRef = (l: ReviewLine, refsOf: readonly string[]) =>
-    l.key !== null && refsOf.includes(l.key.ref) ? l.key.ref : refsOf[0]!
   /** The `group` lines written again with their new `written`, no record of their own (B2). */
   const regrouped = (
     group: readonly { line_id: UUID; written: WrittenFields }[] | undefined,
@@ -303,16 +330,14 @@ export function planMoneyLoverCommit(
     writes: BulkWrite[],
     outcome: CommitUnit['outcome'],
     more: {
-      replaces?: UUID
-      replacedBy?: UUID
+      replaced?: readonly Replaced[]
       group?: { line_id: UUID; written: WrittenFields }[]
       forgets?: UUID
     } = {},
   ): Planned => {
     const records = [...own]
-    const old = replacedLine(more.replaces)
-    if (old !== undefined && more.replacedBy !== undefined) {
-      records.push(rowWrite(old, { state: 'replaced', replaced_by: more.replacedBy }))
+    for (const r of more.replaced ?? []) {
+      records.push(rowWrite(r.line, { state: 'replaced', replaced_by: keyOf(l, r.by).id }))
     }
     records.push(...regrouped(more.group, new Set(records.map((r) => r.id as string))))
     const legs = new Set<string>()
@@ -367,20 +392,18 @@ export function planMoneyLoverCommit(
     switch (o.kind) {
       case 'augment':
       case 'update': {
-        const head = headRef(l, o.refs)
-        const old = replacedLine(o.replaces)
+        const replaced = replacedOf(o.replaces, o.refs)
         const outcome = o.kind === 'augment' ? 'add' : 'record'
         const own = o.refs.map((ref) =>
           record(l, ref, {
-            state: stateOn(l, ref, o.transaction_id, ref === head ? old : undefined),
+            state: stateOn(l, ref, o.transaction_id, replaced),
             transaction_id: o.transaction_id,
             written: writtenFor(o.written, ref),
             chosen: { outcome, transaction_id: o.transaction_id, by },
           }),
         )
         return planned(l, by, own, update(o.transaction_id, o.patch), ML_UNIT_OUTCOME[o.kind], {
-          replaces: o.replaces,
-          replacedBy: keyOf(l, head).id,
+          replaced,
           group: o.group,
         })
       }
@@ -399,7 +422,7 @@ export function planMoneyLoverCommit(
         return planned(l, by, own, writes, ML_UNIT_OUTCOME.cover)
       }
       case 'create': {
-        const head = headRef(l, o.refs)
+        const replaced = replacedOf(o.replaces, o.refs)
         const own = o.refs.map((ref) =>
           record(l, ref, {
             state: 'imported',
@@ -415,7 +438,7 @@ export function planMoneyLoverCommit(
           own,
           [{ op: 'create', id: o.id, input: o.input }],
           legs.size > 1 ? ML_UNIT_OUTCOME.create_transfer : ML_UNIT_OUTCOME.create,
-          { replaces: o.replaces, replacedBy: keyOf(l, head).id },
+          { replaced },
         )
       }
       case 'other_side': {
@@ -444,25 +467,33 @@ export function planMoneyLoverCommit(
         return planned(l, by, own, [], ML_UNIT_OUTCOME.skip, { forgets: o.forgets })
       }
       case 'missing': {
-        const line = recorded.get(o.line_id)
-        // Gone since (a sync, another tab): nothing is left to decide.
-        if (line === undefined) return null
-        const tx = line.transaction_id
-        const chosen: Chosen = {
-          outcome: o.delete ? 'delete' : 'record',
-          transaction_id: tx,
-          by: 'pavel',
-        }
-        const again = rowWrite(line, { decision: [decisionOf(l, chosen, true)] })
-        const writes: BulkWrite[] = o.delete && tx !== null ? [{ op: 'delete', id: tx }] : []
-        const p = planned(
+        // Each line of the row, the head first; one gone since (a sync, another tab) is passed over.
+        const lines = [...new Set(o.line_ids)].flatMap((id) => recorded.get(id) ?? [])
+        if (lines.length === 0) return null
+        const again = lines.map((line) =>
+          rowWrite(line, {
+            decision: [
+              decisionOf(
+                l,
+                {
+                  outcome: o.delete ? 'delete' : 'record',
+                  transaction_id: line.transaction_id,
+                  by: 'pavel',
+                },
+                true,
+              ),
+            ],
+          }),
+        )
+        const rows = [...new Set(lines.flatMap((line) => line.transaction_id ?? []))]
+        const writes: BulkWrite[] = o.delete ? rows.map((id) => ({ op: 'delete', id })) : []
+        return planned(
           l,
           'pavel',
-          [again],
+          again,
           writes,
           o.delete ? ML_UNIT_OUTCOME.missing_delete : ML_UNIT_OUTCOME.missing_keep,
         )
-        return p
       }
       case 'stray':
         return planned(l, by, [], [{ op: 'delete', id: o.transaction_id }], ML_UNIT_OUTCOME.stray)
@@ -481,6 +512,8 @@ export function planMoneyLoverCommit(
     if (unitRefsOf(l).some((r) => takenRefs.has(r))) continue
     const p = mode === 'ignore' ? ignoreUnit(l) : importUnit(l)
     if (p === null) continue
+    // A row the bank writes in this Import: the line meets it again once the bank has written it.
+    if ([...p.rows].some((r) => bankRows.has(r))) continue
     const clash = [...p.legs].find((leg) => legOwner.has(leg))
     if (clash !== undefined) {
       const other = legOwner.get(clash)!
@@ -500,10 +533,19 @@ export function planMoneyLoverCommit(
     for (const r of p.rows) rowOwner.add(r)
   }
 
-  // ---- never recorded and forgotten in one Import ----
-  const recordedIds = new Set(taken.flatMap((p) => p.unit.records.map((r) => r.id as string)))
+  // ---- each line written once, never recorded and forgotten in one Import ----
+  const writer = new Map<string, Planned>()
   for (const p of taken) {
-    const both = (p.unit.forgets ?? []).find((id) => recordedIds.has(id))
+    for (const r of p.unit.records) {
+      const other = writer.get(r.id)
+      if (other !== undefined && other !== p) {
+        throw new Error(`Line ${r.id} would be written by two units of one Import`)
+      }
+      writer.set(r.id, p)
+    }
+  }
+  for (const p of taken) {
+    const both = (p.unit.forgets ?? []).find((id) => writer.has(id))
     if (both !== undefined) {
       throw new Error(`Line ${both} would be recorded and forgotten in one Import`)
     }
@@ -551,7 +593,7 @@ export function planMoneyLoverCommit(
     // A line shown as another (a copy) leaves as that line too.
     if (l.merged.includes(ref)) add(l.ref)
     if (o !== null && (o.kind === 'augment' || o.kind === 'update' || o.kind === 'create')) {
-      if (ref === headRef(l, o.refs)) ids.push(o.replaces)
+      for (const r of o.replaces ?? []) if (r.by === ref) ids.push(r.line_id)
     }
     if (o?.kind === 'skip' && o.ref === ref) ids.push(o.forgets)
     left[ref] = [...new Set(ids.filter((id): id is UUID => id !== undefined))]

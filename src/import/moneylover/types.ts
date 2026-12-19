@@ -75,6 +75,16 @@ export interface MoneyLoverOffer {
 }
 
 /**
+ * A recorded line that gives way to a staged line of the outcome (R8, R8a: a row edited in
+ * MoneyLover): recorded `replaced`, `replaced_by` the line `by` (a ref among the outcome's refs) is
+ * recorded as. Each old line once; one staged line may take the place of several.
+ */
+export interface MoneyLoverReplace {
+  line_id: UUID
+  by: string
+}
+
+/**
  * What Import writes for a MoneyLover review line. Task 15 works out each write (the patch of each
  * row, `{}` writing nothing, and the `written` of each line, by ref); Task 16 puts it on the line;
  * Task 17 only wraps it into units and records, so no write is worked out twice.
@@ -88,7 +98,7 @@ export type MoneyLoverOutcome =
       refs: string[]
       patch: TransactionUpdateInput
       written: Record<string, WrittenFields>
-      replaces?: UUID
+      replaces?: MoneyLoverReplace[]
       group?: { line_id: UUID; written: WrittenFields }[] // a split's lines missing from the export, rewritten (B2, `augmentWrite`'s `kept`)
     }
   // M10 confirmed: the head first; `written` the head line's, its `covers` the other rows'
@@ -105,7 +115,7 @@ export type MoneyLoverOutcome =
       id: UUID
       input: TransactionCreateInput
       written: Record<string, WrittenFields>
-      replaces?: UUID
+      replaces?: MoneyLoverReplace[]
     }
   // T5: a lone leg given its other side
   | {
@@ -123,12 +133,13 @@ export type MoneyLoverOutcome =
       patch: TransactionUpdateInput
       written: Record<string, WrittenFields>
       group: { line_id: UUID; written: WrittenFields }[]
-      replaces?: UUID
+      replaces?: MoneyLoverReplace[]
     }
   // Ignore, M13, R8b (`forgets` the old skipped line)
   | { kind: 'skip'; ref: string; forgets?: UUID }
-  // R14: the row deleted, or kept and remembered
-  | { kind: 'missing'; line_id: UUID; delete: boolean }
+  // R14: the row deleted, or kept and remembered; `line_ids` every missing line of the row (a
+  // transfer Add made from two lines has two), the head (`missing_line`) first
+  | { kind: 'missing'; line_ids: UUID[]; delete: boolean }
   // A row an Add made that no line holds (`strayRows`, after a sync): deleted, unticked by default
   | { kind: 'stray'; transaction_id: UUID }
 

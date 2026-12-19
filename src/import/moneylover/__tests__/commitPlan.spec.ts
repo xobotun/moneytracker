@@ -3,7 +3,8 @@ import type { ShortId } from '@/db/shortId'
 import { asUuid, type UUID } from '@/db/uuid'
 import type { CategoryPart, ImportLine, Transaction } from '@/db/types'
 import type { ImportLineWrite } from '@/db/repositories/ImportLinesRepository'
-import { writeCommit } from '../../commit'
+import { writeCommit, type CommitScope } from '../../commit'
+import type { ReviewSnapshot } from '../../reviewSetup'
 import { RowTakenTwiceError, type CommitUnit } from '../../commitPlan'
 import { importTransactionId, rawOf } from '../../keys'
 import { writtenOf } from '../../reviewPatch'
@@ -29,7 +30,7 @@ import {
   REVOLUT,
   wall,
 } from '../../__tests__/reviewFixtures'
-import { ML_UNIT_OUTCOME, planMoneyLoverCommit } from '../commitPlan'
+import { ML_UNIT_OUTCOME, planMoneyLoverCommit as planWithBank } from '../commitPlan'
 import { keyMoneyLover } from '../keys'
 import { noteHolds } from '../notes'
 import {
@@ -55,6 +56,17 @@ import { eur, mlFile, mlLine, mlRecorded, mlSnapshot, mlStaged, ML_FILE } from '
 const STAMP = '2026-11-20T10:00:00.000Z'
 const ZONE = 'Europe/Berlin'
 const CTX: WriteContext = { resolve: (id) => id, feeCategory: null, feePart: null }
+
+/** The planner in an Import with no bank unit, unless `bankRows` names the rows the bank writes. */
+const planMoneyLoverCommit = (
+  review: Review,
+  refs: readonly string[],
+  mode: 'import' | 'ignore',
+  s: ReviewSnapshot,
+  stamp: string,
+  scope: CommitScope,
+  bankRows: ReadonlySet<string> = new Set(),
+) => planWithBank(review, refs, mode, s, stamp, scope, bankRows)
 
 /** A MoneyLover slice of a snapshot. */
 function slice(over: Partial<MoneyLoverSnapshot> = {}): MoneyLoverSnapshot {
@@ -546,7 +558,7 @@ describe('Task 17 decision table', () => {
       patch: { amount__from: eur(1420), amount__to: eur(1420) },
       written: { [e.ref(0)]: written },
       group: [],
-      replaces: oldRec.id,
+      replaces: [{ line_id: oldRec.id, by: e.ref(0) }],
     }
     const line = reviewLine([e.ref(0)], e.keyed, { outcome, proposed: 'wait', by: 'pavel' })
     const plan = planMoneyLoverCommit(reviewOf([line]), [e.ref(0)], 'import', e.s, STAMP, 'review')
@@ -584,7 +596,7 @@ describe('Task 17 decision table', () => {
       refs: [e.ref(0)],
       patch: {},
       written: { [e.ref(0)]: { leg: REVOLUT, description__user: 'Lunch' } },
-      replaces: oldRec.id,
+      replaces: [{ line_id: oldRec.id, by: e.ref(0) }],
     }
     const plan = planMoneyLoverCommit(
       reviewOf([reviewLine([e.ref(0)], e.keyed, { outcome })]),
@@ -694,7 +706,7 @@ describe('Task 17 decision table', () => {
     })
     const s = mlSnapshot({ moneylover: slice({ recorded: [line] }) })
     const ref = `${ML_FILE}:missing-${line.id}`
-    const outcome: MoneyLoverOutcome = { kind: 'missing', line_id: line.id, delete: remove }
+    const outcome: MoneyLoverOutcome = { kind: 'missing', line_ids: [line.id], delete: remove }
     const review = reviewOf([
       reviewLine(
         [ref],
@@ -1645,7 +1657,7 @@ describe('Task 17 end to end', () => {
         [missingRef],
         new Map(),
         {
-          outcome: { kind: 'missing', line_id: mRec.id, delete: true },
+          outcome: { kind: 'missing', line_ids: [mRec.id], delete: true },
           missing_line: mRec.id,
           by: 'pavel',
         },
@@ -2117,7 +2129,7 @@ describe('Task 17 end to end, journeys, each undone', () => {
               patch: write.patch,
               written: write.written,
               group: write.group,
-              replaces: oldRec.id,
+              replaces: [{ line_id: oldRec.id, by: line.ref }],
             },
             by: 'pavel',
           },
