@@ -72,6 +72,26 @@ Where: the Import page, the review and its action bar (phone and PC)
 - **STAGE-02.6** (screen) On a phone, the bottom bar shows the count, a ⋯ menu and "Import <n>". The menu holds Import all as is, Ignore selected and Discard, and Combine into one and Pick one of my rows… when they apply.
   Example: at 390 px, with 12 lines of one account ticked, the bar reads "12 selected" and "Import 12", and its ⋯ menu lists Import all as is, Ignore selected, Discard, Combine into one and Pick one of my rows….
   Source: page plan Task P4 (board 6); page call 80.
+  Note (2026-12-19, MTKR-350): with a line ticked the menu also holds Edit selected… (STAGE-02.7).
+
+- **STAGE-02.7** (screen) With a line ticked, the action bar offers "Edit selected…" (the phone's ⋯ menu lists it too). It opens one dialog with the fields Account from, Account to, Merchant and Category, each empty and reading "Unchanged"; amount and time are not offered. "Apply" waits until a field is given.
+  Example: 40 lines of Revolut EUR are ticked. "Edit selected…" opens with all four fields "Unchanged"; the user picks the category Groceries and the other three stay as they are.
+  Source: MTKR-350 (Pavel: "there needs to be a bulk edit dialog … what account from/to, what merchant, what categories – but not value and time … for each editable field there should be an “Unchanged” option").
+- **STAGE-02.8** (data) Apply gives each ticked line that is a new transaction of its own (under New, or under Waits for you for a category alone) the fields that were given, kept as that line's edit exactly as the dialog's "Keep for import" keeps one: the line's own proposal with the fields changed, ticked. A field left "Unchanged" is never written. The category goes to the line's main part only: a split's other parts and a fee part keep theirs.
+  Example: Lidl −12.34 (Groceries) and nahkauf −11.99 (no category yet) are ticked; Apply with Household gives both Household, nahkauf leaves Waits for you for New, and neither amount nor time changed. A Yerevan City line with a 0.15 fee part keeps the fee part in its category.
+  Source: MTKR-350; builder's call: the category of a split goes to the main part only (plan, MTKR-350).
+- **STAGE-02.9** (data) The account fields change only the other side of a transfer: the side that is not the line's own statement account, and only to an account of the same currency as that side's amount. Any other line cannot take an account field.
+  Example: a transfer out of Revolut EUR to "Rainy day" can be sent to Holiday (EUR) with Account to; Account from would be the statement's own account and is refused; an account in AMD is refused too.
+  Source: MTKR-350; builder's call (the statement's account decides the line's key and matching, so it is never moved; amounts are not converted).
+- **STAGE-02.10** (data) A ticked line that cannot take every field given is left exactly as it is, never half-edited and never forced: transfer pairs, lines adding to a row of the user's, pending completions, lines seen before, combined groups, locked lines and lines waiting for a choice are not edited at all; a transfer takes no category or merchant. The dialog says how many changed and how many were left, with why.
+  Example: with 12 ticked lines, 9 new and 3 pairs, a category Apply says "Changed 9 lines. 3 left as they were: not a new transaction of its own (…)".
+  Source: MTKR-350; builder's call (counted in a short message).
+- **STAGE-02.11** (data) A bulk Apply writes every line's choice in one staging transaction and builds the review once for the whole batch (STAGE-20.2), whatever the number of lines. A line another tab regrouped since the page read it is left as it is and counted.
+  Example: 200 ticked lines get one category: staging is written once and the review is built once, not 200 times.
+  Source: MTKR-350; MTKR-351 (STAGE-20.2).
+- **STAGE-02.12** (data) A line a bulk edit changed counts as the user's own choice, like a dialog's Keep for import: it is kept as the user’s own choice (MATCH-14.12: the other lines of its text follow its category and merchant as guesses), and it no longer waits for a category it was given.
+  Example: after Apply gives two "Alpha Mart" lines Household, an untouched third "Alpha Mart" line shows Household as its guess.
+  Source: MTKR-350; MATCH-14.12.
 
 ## STAGE-03 Decide a line that waits
 A line under "Waits for you" needs the user: they open it in place, see why it waits, and pick what it should do. Why a line waits, and what each choice makes of it, is MATCH's.

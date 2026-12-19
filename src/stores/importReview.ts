@@ -42,6 +42,7 @@ import {
 import { type SameEntry } from '@/import/alreadyNote'
 import { readStatement, type ReadResult } from '@/import/detect'
 import { dataFingerprint } from '@/import/fingerprint'
+import { applyBulk, editWith, type BulkFields, type BulkSkip } from '@/import/bulkEdit'
 import { FEE_STAND_IN, keptEditFor, mainCategoryOf, withoutKeptEdit } from '@/import/keptEdit'
 import { deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
@@ -458,6 +459,12 @@ function promptRule(prompt: PromptKey, id: ShortId): ImportRuleInput {
     case 'tax':
       return { ...base, pattern: { type: 'tax' }, outcome: { category_id: id } }
   }
+}
+
+/** What a bulk edit did: the lines it changed, and the lines it left as they were, by reason (`bulkEdit`). */
+export interface BulkEditResult {
+  changed: number
+  skipped: Record<BulkSkip, number>
 }
 
 /**
@@ -2749,6 +2756,77 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * The bulk edit (MTKR-350, STAGE-02.7 to 02.12): `fields` set on every line of `refs` that is a
+   * new transaction of its own and can take all of them, each kept as the edit the dialog's Keep
+   * for import keeps (`keepEdit`: the line's own draft with the fields changed, ticked). Any other
+   * line is left as it is and counted by reason. One transaction of the staging database writes
+   * every line's choice; the held review is patched and built again once (STAGE-20.2), at once
+   * unless `later`. A line another tab regrouped since the page read it is left as it is too.
+   */
+  function bulkEdit(
+    refs: readonly string[],
+    fields: BulkFields,
+    options: SettleOption = {},
+  ): Promise<BulkEditResult> {
+    return exclusive(async () => {
+      const result: BulkEditResult = {
+        changed: 0,
+        skipped: { not_own: 0, category: 0, merchant: 0, account: 0 },
+      }
+      const skip = feeAndTax()
+      const currencyOf = (id: ShortId) => accountsStore.byId.get(id)?.balance.currency ?? null
+      const plans = new Map<string, { edit: KeptEdit; group: StagedGroup }>()
+      for (const ref of new Set(refs.map(lineRef))) {
+        const l = lineOfRef.get(ref)
+        const own =
+          l !== undefined &&
+          (l.group === 'new' || (l.group === 'waits' && (l.reason === null || l.reason === 'incomplete'))) &&
+          !l.locked &&
+          l.refs.length === 1 &&
+          l.merged.length === 0
+        const draft = own ? dialogInputOf(l.ref) : null
+        if (l === undefined || draft === null) {
+          result.skipped.not_own++
+          continue
+        }
+        const made = applyBulk(draft.input, fields, { own: l.account_id, skip, currencyOf })
+        if ('skip' in made) {
+          result.skipped[made.skip]++
+          continue
+        }
+        const edit = withFollows(l.ref, editWith(keptEditOf(l.ref), made.input, draft.feeSlots), l.refs)
+        plans.set(l.ref, { edit, group: heldGroupOf(l.ref) })
+      }
+      if (plans.size === 0) return result
+      const repo = staging()
+      const written = await repo.transaction(async (tx) => {
+        const now = await repo.groupsIn(tx, [...plans.keys()])
+        const taken = [...plans].filter(([ref, p]) => sameGroup(now.get(ref), p.group))
+        await repo.updateChoicesIn(
+          tx,
+          taken.map(([ref, p]) => ({
+            ref,
+            update: patchOf({ edit: p.edit, edit_refs: [ref], ticked: true }),
+          })),
+        )
+        return taken.map(([ref]) => ref)
+      })
+      result.changed = written.length
+      result.skipped.not_own += plans.size - written.length
+      if (written.length === 0) return result
+      const changes = new Map(
+        written.map((ref) => [
+          ref,
+          withChoice(choiceOf(ref), { edit: plans.get(ref)!.edit, edit_refs: [ref], ticked: true }),
+        ]),
+      )
+      if (options.later === true && patchHeld(changes, true)) rebuildLater()
+      else await rebuild()
+      return result
+    })
+  }
+
+  /**
    * "Save now": keeps the edit (none: the line's own proposal goes in, nothing kept), then imports
    * this line at once through the same commit path. Gives the commit's stamp, which its Undo takes
    * (`undoLast`); null when nothing was written. A line that cannot go in yet is refused: "Kept for
@@ -3467,6 +3545,7 @@ export const useImportStore = defineStore('import', () => {
     rowChangeOf,
     draftInputOf,
     feeSlotsOf,
+    bulkEdit,
     followersOf,
     ruleGivenBy,
     uncombine,
