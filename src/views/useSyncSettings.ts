@@ -10,33 +10,35 @@ import {
   type Ref,
 } from 'vue'
 import type { Database } from '@/db/Database'
-import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import type { SyncBackend } from '@/sync/SyncBackend'
 import {
   getDeviceName,
   isDeviceNameUnsaved,
   setDeviceName,
   loadLastKnownRemoteState,
-  saveLastKnownRemoteState,
   loadLastFetchedRemoteSnapshot,
-  saveLastFetchedRemoteSnapshot,
+  loadLastSyncOutcome,
+  resetLastSyncOutcome,
+  LAST_SYNC_OUTCOME_STORAGE_KEY,
   loadProviderConfig,
   saveProviderConfig,
   loadSyncError,
   SYNC_ERROR_STORAGE_KEY,
-  type SyncErrorKind,
-  saveSyncError,
-  clearSyncError,
   githubBranch,
+  type LastSyncOutcome,
   type ProviderConfig,
   type SyncError,
 } from '@/sync/localState'
-import { seedHomeZone } from '@/sync/seedSettings'
 import { githubBranchProblem } from '@/sync/githubBranchName'
-import { GitHubEmptyRepositoryError } from '@/sync/GitHubTransport'
-import { runSync } from '@/sync/syncOrchestrator'
-import { announceMerge, listenForMerges } from '@/syncRefresh'
-import type { RemoteState, SyncMetadata, SyncOutcome } from '@/sync/types'
+import { lastSyncedAt, onSyncFinished, syncing, type SyncRunResult } from '@/sync/syncStatus'
+import {
+  ANOTHER_TAB_SYNCING,
+  STORAGE_REFUSED,
+  SYNC_LOCK_NAME,
+  runOneSync,
+} from '@/sync/syncRunner'
+import { listenForMerges } from '@/syncRefresh'
+import type { RemoteState, SyncMetadata } from '@/sync/types'
 
 // Composable for the Sync sections of the Settings page. Owns the reactive
 // state and the localStorage writes; the .vue file is presentation-only.
@@ -67,41 +69,20 @@ export interface SyncSettingsDeps {
   afterSync?: () => Promise<void>
 }
 
-/** What the last successful "Sync now" did, for display. */
-export interface LastSyncOutcome {
-  atUtc: string
-  decision: SyncOutcome['decision']
-  conflicts: number
-  uploaded: boolean
-  /** The remote was last written under this device's name by another device (SYNC-02.4). */
-  nameClash: boolean
-}
-
-/** The Web Lock a sync holds, so only one tab of the browser syncs at a time (SYNC-03.2). */
-export const SYNC_LOCK_NAME = 'moneytracker-sync'
-
-/** Shown when Sync now is pressed while another tab holds the sync lock (SYNC-03.2). */
-export const ANOTHER_TAB_SYNCING = 'Another tab is syncing. Try again when it finishes.'
-
-/** Shown beside a setting the browser refused to store (SYNC-01.11). */
-export const STORAGE_REFUSED = 'Could not save: this browser does not let the app store settings.'
+export type { LastSyncOutcome }
+export { ANOTHER_TAB_SYNCING, STORAGE_REFUSED, SYNC_LOCK_NAME }
 
 /** Shown after a sync that merged a remote written under this device's name by another device (SYNC-02.4). */
 export const NAME_CLASH_NOTE =
   "The remote was last written under this device's name by another device. Give each device its own name."
 
-// Module scope, not per composable instance: navigating away from Settings
-// and back creates a new instance while the old sync may still be running.
-// A per-instance flag would let the new instance start a second, parallel
-// sync against the same database. Another tab is a separate script with a
-// flag of its own: the Web Lock `SYNC_LOCK_NAME` covers that, where the
-// browser has Web Locks.
-const syncing = ref(false)
-
-/** The browser's Web Locks, or undefined where there are none (jsdom, old browsers, insecure origins). */
-function webLocks(): LockManager | undefined {
-  return typeof navigator === 'undefined' ? undefined : navigator.locks
-}
+// The sync itself is `runOneSync` (`src/sync/syncRunner.ts`), shared with the
+// automatic sync and loaded only when a sync runs. Its in-progress flag,
+// `syncing`, is module scope (`src/sync/syncStatus.ts`), not per composable
+// instance: navigating away from Settings and back creates a new instance
+// while the old sync may still be running. Another tab is a separate script
+// with a flag of its own: the Web Lock `SYNC_LOCK_NAME` covers that, where
+// the browser has Web Locks.
 
 export interface SyncSettings {
   // Device name — editable. A name empty after trimming is not saved: the
@@ -136,7 +117,10 @@ export interface SyncSettings {
   backendAvailable: ComputedRef<boolean>
   syncing: Ref<boolean>
   lastSyncError: Ref<SyncError | null>
+  /** What this device's last successful sync did, Sync now's or an automatic one's (SYNC-13.10). */
   lastSyncOutcome: Ref<LastSyncOutcome | null>
+  /** When this device last completed a sync, any tab's, or null: the "Last synced" line (SYNC-13.11). */
+  lastSyncedAt: Ref<string | null>
   /** Why the last press of Sync now did not sync, though nothing failed (`ANOTHER_TAB_SYNCING`), else null. Never stored. */
   syncNotice: Ref<string | null>
   syncNow: () => Promise<void>
@@ -161,30 +145,60 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   const localHashComputedAt = ref<Date | null>(null)
 
   const lastSyncError = ref<SyncError | null>(loadSyncError())
-  const lastSyncOutcome = ref<LastSyncOutcome | null>(null)
+  // The last successful sync's summary is kept on the device, so one an automatic sync made
+  // before this page opened, or before a reload, shows too (SYNC-13.10).
+  const lastSyncOutcome = ref<LastSyncOutcome | null>(loadLastSyncOutcome())
   const syncNotice = ref<string | null>(null)
   const backendAvailable = computed(() => toValue(deps.backend) !== null)
 
+  /** True while this page's Sync now runs: it shows the result and recomputes the hash itself. */
+  let pressing = false
+
+  /** Shows how a sync of this tab ended: its outcome or its error, and what it stored. */
+  function showResult(result: SyncRunResult): void {
+    if (result.kind !== 'synced' && result.kind !== 'failed') return
+    lastKnownRemoteState.value = loadLastKnownRemoteState()
+    lastFetchedRemoteSnapshot.value = loadLastFetchedRemoteSnapshot()
+    if (result.kind === 'failed') {
+      lastSyncError.value = result.error
+      return
+    }
+    lastSyncError.value = null
+    lastSyncOutcome.value = result.outcome
+  }
+
   // Another tab's sync (announced once it has merged and read again) leaves
-  // this tab's displays stale: read the last-known remote state and the last
-  // sync error again from storage. Its sync is newer than the one this tab ran,
-  // so this tab's own "last sync" line goes (TXLIST-17.4). Not while this tab
-  // syncs itself; the Web Lock keeps the two apart anyway.
+  // this tab's displays stale: read the last-known remote state, the last
+  // sync error and the last sync's summary again from storage. Its sync is
+  // newer than the one this tab ran, so its summary replaces this tab's own
+  // (TXLIST-17.4). Not while this tab syncs itself; the Web Lock keeps the two
+  // apart anyway. A sync of this tab that this page did not start (an
+  // automatic one, SYNC-13.10) is shown as it ends, its hash recomputed.
   if (getCurrentScope()) {
     const stop = listenForMerges(async () => {
       lastKnownRemoteState.value = loadLastKnownRemoteState()
       lastFetchedRemoteSnapshot.value = loadLastFetchedRemoteSnapshot()
       lastSyncError.value = loadSyncError()
-      if (!syncing.value) lastSyncOutcome.value = null
+      if (!syncing.value) lastSyncOutcome.value = loadLastSyncOutcome()
     })
     // A sync that merged nothing (an empty repository, a failure, a no-op) announces nothing, but
-    // writes or clears the stored error: the browser tells every other tab of that write.
+    // writes or clears the stored error and writes its summary: the browser tells every other tab
+    // of that write.
     const onStorage = (e: StorageEvent) => {
       if (e.key === SYNC_ERROR_STORAGE_KEY || e.key === null) lastSyncError.value = loadSyncError()
+      if ((e.key === LAST_SYNC_OUTCOME_STORAGE_KEY || e.key === null) && !syncing.value) {
+        lastSyncOutcome.value = loadLastSyncOutcome()
+      }
     }
     window.addEventListener('storage', onStorage)
+    const stopFinished = onSyncFinished((result) => {
+      showResult(result)
+      // Sync now recomputes it itself, once.
+      if (result.kind === 'synced' && !pressing) void recomputeAfterSync()
+    })
     onScopeDispose(() => {
       stop()
+      stopFinished()
       window.removeEventListener('storage', onStorage)
     })
   }
@@ -245,29 +259,24 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     }
     providerConfigError.value = null
     githubBranchInUse.value = loadProviderConfig().github.branch
+    const remoteBefore = toValue(deps.backend)?.remoteId ?? null
     // Pass a fresh copy of what was stored, never the form's reactive object:
     // transports keep the config they are built with, so sharing it would let
     // unsaved keystrokes (a half-typed token) reach a running sync.
     deps.onProviderConfigSaved?.(loadProviderConfig())
+    // Another provider, repository, branch or bucket has not synced yet: "Last synced" and the
+    // summary told of the old one (SYNC-13.11). A new token for the same remote keeps them.
+    if ((toValue(deps.backend)?.remoteId ?? null) !== remoteBefore) forgetLastSync()
   }
 
-  function recordSyncError(
-    message: string,
-    kind?: SyncErrorKind,
-    target?: { repo: string; branch: string },
-  ): void {
-    const err: SyncError = { atUtc: new Date().toISOString(), message }
-    if (kind && target) {
-      err.kind = kind
-      err.repo = target.repo
-      err.branch = target.branch
-    }
-    lastSyncError.value = err
+  function forgetLastSync(): void {
     try {
-      saveSyncError(err)
+      resetLastSyncOutcome()
     } catch {
-      // The browser refuses to store it: shown now, only not kept for the next visit.
+      // The browser refuses storage: this page forgets it all the same.
     }
+    lastSyncOutcome.value = null
+    lastSyncedAt.value = null
   }
 
   async function recomputeLocalHash(): Promise<void> {
@@ -286,160 +295,35 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     localHashComputedAt.value = new Date()
   }
 
-  /**
-   * Sync now. One sync at a time: the module-scope flag covers this tab
-   * (checked and set before anything is awaited, so a second press here
-   * starts nothing), and the Web Lock `SYNC_LOCK_NAME` the other tabs. When
-   * another tab holds the lock this tab does not wait for it: it says so in
-   * `syncNotice`. The browser releases the lock of a tab that closes or
-   * reloads mid-sync. Without Web Locks the flag alone applies.
-   */
-  async function syncNow(): Promise<void> {
-    const backend = toValue(deps.backend)
-    const db = deps.db
-    if (!db || !backend) return
-    if (syncing.value) return
-    syncing.value = true
-    syncNotice.value = null
+  /** Recomputes the local hash after a sync; a failure leaves the row as it was. */
+  async function recomputeAfterSync(): Promise<void> {
     try {
-      const locks = webLocks()
-      if (!locks) {
-        await syncWith(db, backend)
-        return
-      }
-      await locks.request(SYNC_LOCK_NAME, { ifAvailable: true }, async (lock) => {
-        if (lock === null) {
-          syncNotice.value = ANOTHER_TAB_SYNCING
-          return
-        }
-        // Held until the whole sync is done, the reload after it included.
-        await syncWith(db, backend)
-      })
-    } catch (e) {
-      // The lock could not be requested at all; syncWith records its own errors.
-      recordSyncError(e instanceof Error ? e.message : String(e))
-    } finally {
-      syncing.value = false
-    }
-  }
-
-  /**
-   * Caches what a successful sync saw of the remote for the "Last seen remote"
-   * row (SYNC-04.9). A refused store leaves the row as it was and never fails
-   * the sync that has already succeeded.
-   */
-  function cacheRemoteSnapshot(snapshot: SyncMetadata | null): void {
-    if (!snapshot) return
-    try {
-      saveLastFetchedRemoteSnapshot(snapshot)
-      lastFetchedRemoteSnapshot.value = snapshot
-    } catch {
-      // The browser refuses to store it: keep the row as it was.
-    }
-  }
-
-  /** One sync of `db` through `backend`, with its outcome or error recorded for display. */
-  async function syncWith(db: Database, backend: SyncBackend): Promise<void> {
-    // The repository and branch this sync runs against: the stored ones, taken now, since the
-    // fields stay editable while it runs.
-    const github = loadProviderConfig().github
-    const target = { repo: github.repo.trim(), branch: githubBranch(github.branch) }
-    // Set when a merge is in the database, cleared once afterSync has run.
-    let merged = false
-    const readAgain = async () => {
-      const hadMerged = merged
-      merged = false
-      // A tab hidden for good while the re-read runs (closed, reloaded) never reaches the
-      // announcement below: tell the others then, since the merge is in the shared database.
-      const tellOnLeaving = () => {
-        if (hadMerged) announceMerge()
-      }
-      window.addEventListener('pagehide', tellOnLeaving)
-      try {
-        await deps.afterSync?.()
-      } catch (e) {
-        console.warn('Could not reload after the sync.', e)
-      } finally {
-        window.removeEventListener('pagehide', tellOnLeaving)
-      }
-      // Every other open tab reads the merged rows again (TXLIST-17.4), told
-      // only now: this tab's re-read, the budget counts it rewrites included,
-      // is done, so they read rows already settled. An upload alone changed nothing here.
-      if (hadMerged) announceMerge()
-    }
-    // What the sync saw of the remote: the metadata it read, or the upload it
-    // made (SYNC-04.9). Recorded as the sync goes, so no extra request is made.
-    let seenRemote: SyncMetadata | null = null
-    const watched: SyncBackend = {
-      remoteId: backend.remoteId,
-      getMetadata: async () => (seenRemote = await backend.getMetadata()),
-      downloadDatabase: () => backend.downloadDatabase(),
-      hashDatabase: (d) => backend.hashDatabase(d),
-      tryUpload: async (local, metadata, expected) => {
-        const ok = await backend.tryUpload(local, metadata, expected)
-        if (ok) seenRemote = metadata
-        return ok
-      },
-    }
-    try {
-      const outcome = await runSync(db, {
-        backend: watched,
-        // The stored name, never a half-typed one still in the field.
-        deviceName: nameInUse,
-        now: () => new Date(),
-        migrate: (remote) => runMigrations(remote, ALL_MIGRATIONS),
-        loadLastKnown: loadLastKnownRemoteState,
-        saveLastKnown: (state) => {
-          try {
-            saveLastKnownRemoteState(state)
-          } catch {
-            // The upload landed, but this device cannot record it (SYNC-01.11);
-            // its next sync merges the remote it does not know as its own.
-            throw new Error(STORAGE_REFUSED)
-          }
-        },
-        onMerged: () => {
-          merged = true
-        },
-        // A remote with no home zone gets this device's zone (design §8.1).
-        seedSettings: seedHomeZone,
-      })
-      if (outcome.decision === 'aborted-app-outdated') {
-        // runSync returns normally here, but nothing was uploaded.
-        recordSyncError(
-          'Sync stopped: the remote database was written by a newer version of the app. Update this app (reload the page) and sync again.',
-        )
-        return
-      }
-      try {
-        clearSyncError()
-      } catch {
-        // The browser refuses storage: nothing it holds can be cleared either.
-      }
-      lastSyncError.value = null
-      lastSyncOutcome.value = {
-        atUtc: new Date().toISOString(),
-        decision: outcome.decision,
-        conflicts: outcome.conflicts.length,
-        uploaded: outcome.uploaded,
-        nameClash: outcome.nameClash === true,
-      }
-      // Refresh displayed snapshots on success.
-      lastKnownRemoteState.value = loadLastKnownRemoteState()
-      cacheRemoteSnapshot(seenRemote)
-      await readAgain()
       await recomputeLocalHash()
     } catch (e) {
-      recordSyncError(
-        e instanceof Error ? e.message : String(e),
-        e instanceof GitHubEmptyRepositoryError ? 'github-empty-repository' : undefined,
-        target,
-      )
-    } finally {
-      // A sync that stopped after its merge (the upload failed, or an upload
-      // by a newer app came in between) has still changed the database.
-      if (merged) await readAgain()
+      console.warn('Could not hash the database after the sync.', e)
     }
+  }
+
+  /**
+   * Sync now: `runOneSync` (`src/sync/syncRunner.ts`), which runs one sync at a
+   * time in this tab and, through the Web Lock `SYNC_LOCK_NAME`, in the
+   * browser. When another tab holds the lock this tab does not wait for it: it
+   * says so in `syncNotice` (SYNC-03.2).
+   */
+  async function syncNow(): Promise<void> {
+    const db = deps.db
+    if (!db || !toValue(deps.backend) || syncing.value) return
+    syncNotice.value = null
+    pressing = true
+    let result: SyncRunResult
+    try {
+      result = await runOneSync({ db, backend: deps.backend, afterSync: deps.afterSync })
+    } finally {
+      pressing = false
+    }
+    if (result.kind === 'another-tab') syncNotice.value = ANOTHER_TAB_SYNCING
+    showResult(result)
+    if (result.kind === 'synced') await recomputeAfterSync()
   }
 
   return {
@@ -460,6 +344,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     syncing,
     lastSyncError,
     lastSyncOutcome,
+    lastSyncedAt,
     syncNotice,
     syncNow,
   }

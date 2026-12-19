@@ -26,6 +26,7 @@ import { HOME_ZONE, deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
 import SettingsView from '../SettingsView.vue'
+import { lastSyncedAt, readLastSyncedAgain } from '@/sync/syncStatus'
 
 // The Settings page's "Sync now" over the real composable and an in-memory
 // remote; the stores it reads again afterwards are spied on.
@@ -124,6 +125,39 @@ describe('SettingsView', () => {
     expect(backend!.peekMeta()).not.toBeNull() // it synced: the first upload
     expect(loadFormats).toHaveBeenCalledOnce()
     expect(loadBudgets).toHaveBeenCalledOnce()
+  })
+
+  it('SYNC-13.11 Settings says how long ago this device last synced, kept current while it is open, and says when it syncs on its own', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-19T10:00:00.000Z'))
+      readLastSyncedAgain()
+      wrapper = mount(SettingsView, {
+        global: {
+          plugins: [PrimeVue],
+          stubs: { BaseCurrencySetting: true, BudgetSettingsSection: true },
+        },
+      })
+      expect(wrapper.find('[data-testid="last-synced"]').exists()).toBe(false) // never synced
+      expect(wrapper.text()).toContain(
+        'The app syncs on its own when it opens, when you come back to it and a minute after each change, except offline or on a metered connection.',
+      )
+
+      lastSyncedAt.value = '2026-12-19T09:55:00.000Z'
+      await flushPromises()
+      expect(wrapper.find('[data-testid="last-synced"]').text()).toBe('Last synced 5 minutes ago.')
+
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000)
+      expect(wrapper.find('[data-testid="last-synced"]').text()).toBe('Last synced 2 hours ago.')
+
+      const syncNow = wrapper.findAll('button').find((b) => b.text() === 'Sync now')!
+      await syncNow.trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper!.find('[data-testid="last-synced"]').text()).toBe('Last synced just now.'),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Dates without a year is its own setting', async () => {

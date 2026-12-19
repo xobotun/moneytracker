@@ -4,6 +4,7 @@ import Menu from 'primevue/menu'
 import Button from 'primevue/button'
 import { useRoute } from 'vue-router'
 import { useLayoutStore } from '@/stores/layout'
+import SyncStaleChip from './SyncStaleChip.vue'
 
 const layoutStore = useLayoutStore()
 const route = useRoute()
@@ -99,6 +100,8 @@ function toggleSidebar() {
       </template>
     </Menu>
     <div class="flex flex-col gap-1 p-2">
+      <!-- This device has not synced for days (SYNC-13.12): opens Settings. -->
+      <SyncStaleChip :label="isExpanded ? 'always' : 'never'" />
       <Button
         as="router-link"
         to="/settings"

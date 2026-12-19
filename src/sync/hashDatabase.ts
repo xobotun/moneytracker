@@ -33,6 +33,15 @@ export function __resetHashCache(): void {
 }
 
 /**
+ * Drops `db`'s cached hash, so the next `hashDatabase(db)` reads its rows again. The cache follows
+ * this connection's own writes only: another tab writes the same database through its own
+ * connection (SYNC-13.14), so a sync, and a tab told of another's change, drop it first.
+ */
+export function forgetHash(db: Database): void {
+  cache.delete(db)
+}
+
+/**
  * The line `hashDatabase` hashes for one row (it adds the trailing newline).
  *
  * Canonical JSON: keys sorted alphabetically, no whitespace, undefined

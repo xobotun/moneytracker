@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { afterFirstPage, holdStartupWork, startAppWide } from '../startupWork'
 
+// The automatic sync `startAppWide` installs (SYNC-13) hears the app's database: a stand-in here.
+const app = vi.hoisted(() => {
+  const stopWrites = vi.fn()
+  return { stopWrites, db: { onWrite: vi.fn(() => stopWrites) } }
+})
+vi.mock('../db/init', () => ({ getDatabase: () => app.db, getSyncBackend: () => null }))
+
 const ready = { isReady: () => Promise.resolve() }
 
 /** Lets every queued task run. */
@@ -112,7 +119,8 @@ describe('startAppWide', () => {
     try {
       const first = startAppWide()
       const second = startAppWide()
-      expect(added).toHaveBeenCalledTimes(2)
+      // Two per install: merges (TXLIST-17.4) and other tabs' local changes (SYNC-13.14).
+      expect(added).toHaveBeenCalledTimes(4)
       first()
       first() // again: must not close the second's channel
       expect(closed).not.toHaveBeenCalled()
@@ -143,6 +151,15 @@ describe('startAppWide', () => {
       vi.resetModules()
       warn.mockRestore()
     }
+  })
+
+  it('SYNC-13.1 startAppWide installs the automatic sync over the app database, and its stop removes it', () => {
+    app.db.onWrite.mockClear()
+    app.stopWrites.mockClear()
+    const stop = startAppWide()
+    expect(app.db.onWrite).toHaveBeenCalledOnce()
+    stop()
+    expect(app.stopWrites).toHaveBeenCalledOnce()
   })
 
   it('TXLIST-17.4 startAppWide installs when BroadcastChannel refuses to open', () => {

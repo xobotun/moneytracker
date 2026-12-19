@@ -168,7 +168,9 @@ export async function mergeDatabases(
   // `transaction` holds the local connection's lock for the whole merge, so an
   // app write made meanwhile waits instead of landing inside (and being rolled
   // back with) a failed merge, and cannot change rows between read and upsert.
-  return local.transaction(async (tx) => {
+  // Silent: what the merge writes is not a local change, so it starts no sync
+  // of its own (SYNC-13.9).
+  const merge = async (tx: SqlExecutor): Promise<SyncConflict[]> => {
     // A child tag can come before its parent, and a replaced pending import
     // line before the line that replaced it (no table order settles a table's
     // references to itself): check foreign keys at COMMIT only.
@@ -195,5 +197,6 @@ export async function mergeDatabases(
     await recalculateBalances(tx)
     if (source && base) await writeSyncBase(tx, base, source)
     return conflicts.map(withoutDerivedColumns)
-  })
+  }
+  return local.transaction(merge, { silent: true })
 }

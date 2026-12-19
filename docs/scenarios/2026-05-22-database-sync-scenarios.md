@@ -19,6 +19,15 @@ On app open, check network state:
 A **manual "Sync now" button is always present in Settings**, regardless of
 network state, so the user can force a sync. E.g. after interrupting the sync when on slow network.
 
+**As built (2026-12-19, MTKR-354; stories SYNC-13).** The app syncs on its own once at app open
+(after the first page has shown), when its tab returns to the foreground (at most once per 30 s),
+and 60 s after the last local change (a write to a synced table by the user; the sync's own merge
+and the derived rows do not count). It skips offline and on a connection the browser reports as
+metered (Data Saver, or cellular), and runs the sync that was due once the browser is online on
+an unmetered connection. Speed and roaming are not checked, and there is no "use the local
+database" overlay yet. One sync at a time across tabs, through the Web Lock `moneytracker-sync`;
+a change in one tab arms the other tabs' 60 s too, so it goes even if its tab is closed first.
+
 ## 1. No sync needed
 
 A device opens the app and the remote database hash equals the local database hash. Nothing is merged. The sync uploads only when neither this device nor the remote holds a home time zone: it then sets this device's zone as the home zone and uploads it (unless the device cannot tell its zone, or a newer app wrote the remote); Settings then says "Synced at {time}: set the home time zone to this device's ({zone}) and uploaded it." (2026-12-11, stories build part 2, S1 and Z2.)

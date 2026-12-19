@@ -115,4 +115,6 @@ export const dbInit = {
   // The pickers' looks in use: always the repository over `held.db`, which every harness fills.
   getLooksRepository: () => new LooksRepository(need(held.db, 'getLooksRepository')),
   getRateService: () => need(held.rateService, 'getRateService'),
+  // No sync provider: the automatic sync that `startAppWide` installs (SYNC-13) never runs here.
+  getSyncBackend: () => null,
 }

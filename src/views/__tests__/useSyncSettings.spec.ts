@@ -25,7 +25,11 @@ import {
   loadSyncError,
   loadLastKnownRemoteState as loadLastKnownRemoteStateForTest,
   loadLastFetchedRemoteSnapshot as loadLastFetchedRemoteSnapshotForTest,
+  loadLastSyncOutcome,
+  saveLastSyncOutcome,
 } from '../../sync/localState'
+import { runOneSync } from '../../sync/syncRunner'
+import { lastSyncedAt, readLastSyncedAgain } from '../../sync/syncStatus'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -1469,5 +1473,191 @@ describe('useSyncSettings — the home zone seed (TZ-16.5)', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+// An automatic sync (SYNC-13) runs the same sync as Sync now, outside the Settings page: an open
+// page shows how it ended, and its summary is kept on the device.
+describe('useSyncSettings — SYNC-13.10 an automatic sync is recorded as Sync now is', () => {
+  const AT = '2026-12-01T09:00:00.000Z'
+
+  beforeEach(() => {
+    localStorage.clear()
+    readLastSyncedAgain()
+    vi.mocked(listenForMerges).mockReset()
+    vi.mocked(listenForMerges).mockReturnValue(() => {})
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** A remote another device uploaded, whose tag `tag000000001` is named `name`, edited at `updated`. */
+  async function remoteWithTag(name: string, updated: string): Promise<FakeSyncBackend> {
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    await seedTag(remote, { id: 'tag000000001', name, created: AT, updated })
+    await backend.setRemote(remote, {
+      device: 'Phone',
+      uploadedAtUtc: updated,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    return backend
+  }
+
+  it('SYNC-13.10 an automatic sync that meets a conflict shows its summary, with the count, on the open Settings page', async () => {
+    const db = await migratedDb()
+    await seedTag(db, { id: 'tag000000001', name: 'Bakery', created: AT, updated: '2026-12-02T09:00:00.000Z' })
+    const backend = await remoteWithTag('Corner bakery', '2026-12-03T09:00:00.000Z')
+    const scope = effectScope()
+    const page = scope.run(() => useSyncSettings({ db, backend }))!
+    expect(page.lastSyncOutcome.value).toBeNull()
+
+    const result = await runOneSync({ db, backend }, { wait: true }) // not pressed on the page
+
+    expect(result.kind).toBe('synced')
+    expect(page.lastSyncOutcome.value).toMatchObject({ decision: 'merge', conflicts: 1, uploaded: true })
+    expect(page.lastSyncError.value).toBeNull()
+    expect(page.lastKnownRemoteState.value?.device).toBe(getDeviceName())
+    await vi.waitFor(() => expect(page.localHash.value).toBe(page.lastKnownRemoteState.value?.hash))
+    scope.stop()
+    await db.close()
+    await backend.close()
+  })
+
+  it('SYNC-13.10 an automatic sync that fails shows its error in the sync error line', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    backend.getMetadata = async () => {
+      throw new Error('Failed to fetch')
+    }
+    const scope = effectScope()
+    const page = scope.run(() => useSyncSettings({ db, backend }))!
+
+    await runOneSync({ db, backend }, { wait: true })
+
+    expect(page.lastSyncError.value?.message).toBe('Failed to fetch')
+    expect(loadSyncError()?.message).toBe('Failed to fetch')
+    expect(page.lastSyncOutcome.value).toBeNull()
+    scope.stop()
+    await db.close()
+    await backend.close()
+  })
+
+  it('SYNC-13.10 the last sync’s summary is kept on the device: a page opened after it, or after a reload, shows it', async () => {
+    const db = await migratedDb()
+    await seedTag(db, { id: 'tag000000001', name: 'Bakery', created: AT, updated: '2026-12-02T09:00:00.000Z' })
+    const backend = await remoteWithTag('Corner bakery', '2026-12-03T09:00:00.000Z')
+    await runOneSync({ db, backend }, { wait: true }) // no page open
+
+    const opened = useSyncSettings({ db, backend })
+
+    expect(opened.lastSyncOutcome.value).toMatchObject({ decision: 'merge', conflicts: 1 })
+    await db.close()
+    await backend.close()
+  })
+
+  it("SYNC-13.11 the last sync's time is when this device last synced, also when it found nothing to do, not the remote's upload time", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:00.000Z'))
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const page = useSyncSettings({ db, backend })
+    await page.syncNow() // uploads
+    expect(page.lastSyncedAt.value).toBe('2026-12-10T08:00:00.000Z')
+
+    vi.setSystemTime(new Date('2026-12-13T08:00:00.000Z'))
+    await runOneSync({ db, backend }, { wait: true }) // nothing to do
+
+    expect(lastSyncedAt.value).toBe('2026-12-13T08:00:00.000Z')
+    expect(page.lastSyncedAt.value).toBe('2026-12-13T08:00:00.000Z')
+    expect(loadLastSyncOutcome()?.atUtc).toBe('2026-12-13T08:00:00.000Z')
+    expect(loadLastKnownRemoteStateForTest()?.uploadedAtUtc).toBe('2026-12-10T08:00:00.000Z')
+    await db.close()
+    await backend.close()
+  })
+
+  it('SYNC-13.11 a device that synced before the summary was kept counts from the remote state it last agreed on, not from never', () => {
+    saveLastKnownRemoteState({
+      device: 'Office laptop',
+      uploadedAtUtc: '2026-12-15T18:00:00.000Z',
+      hash: 'sha256:abc',
+    })
+    readLastSyncedAgain()
+
+    expect(lastSyncedAt.value).toBe('2026-12-15T18:00:00.000Z')
+    expect(useSyncSettings({ db: NO_DB, backend: null }).lastSyncOutcome.value).toBeNull()
+  })
+
+  it('SYNC-13.11 a change of the provider or its remote forgets "Last synced" and the summary; a new token for the same remote keeps them', () => {
+    const stored = {
+      atUtc: '2026-12-18T08:00:00.000Z',
+      decision: 'upload-local' as const,
+      conflicts: 0,
+      uploaded: true,
+      nameClash: false,
+    }
+    saveLastSyncOutcome(stored)
+    saveLastKnownRemoteState({ device: 'Office laptop', uploadedAtUtc: AT, hash: 'sha256:abc' })
+    readLastSyncedAgain()
+    const remote = (remoteId: string) => ({ ...fakeBackend('sha256:x'), remoteId })
+    let current: SyncBackend = remote('github:acme-co/budget-data@main')
+    let next = current
+    const page = useSyncSettings({
+      db: NO_DB,
+      backend: () => current,
+      onProviderConfigSaved: () => {
+        current = next
+      },
+    })
+
+    next = remote('github:acme-co/budget-data@main') // a new token, the same remote
+    page.saveProviderConfig()
+    expect(page.lastSyncedAt.value).toBe(stored.atUtc)
+    expect(page.lastSyncOutcome.value).toEqual(stored)
+
+    next = remote('github:acme-co/money@main') // another repository
+    page.saveProviderConfig()
+    expect(page.lastSyncedAt.value).toBeNull()
+    expect(page.lastSyncOutcome.value).toBeNull()
+    expect(loadLastSyncOutcome()).toBeNull()
+    readLastSyncedAgain() // the last-known state is the old remote's: it does not stand in
+    expect(lastSyncedAt.value).toBeNull()
+  })
+
+  it('SYNC-04.1 Sync now on an open Settings page hashes the database once after the sync', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const hashes = vi.spyOn(backend, 'hashDatabase')
+    const scope = effectScope()
+    const page = scope.run(() => useSyncSettings({ db, backend }))!
+
+    await page.syncNow()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(hashes).toHaveBeenCalledTimes(2) // the sync's own, and the row's after it
+    expect(page.localHash.value).toBe(page.lastKnownRemoteState.value?.hash)
+    scope.stop()
+    await db.close()
+    await backend.close()
+  })
+
+  it('SYNC-13.10 another tab’s sync that merged nothing replaces the summary through the storage event', async () => {
+    const scope = effectScope()
+    const page = scope.run(() => useSyncSettings({ db: NO_DB, backend: null }))!
+    const stored = {
+      atUtc: '2026-12-13T08:00:00.000Z',
+      decision: 'none' as const,
+      conflicts: 0,
+      uploaded: false,
+      nameClash: false,
+    }
+    saveLastSyncOutcome(stored)
+
+    window.dispatchEvent(new StorageEvent('storage', { key: 'moneytracker.sync.lastSyncOutcome' }))
+
+    expect(page.lastSyncOutcome.value).toEqual(stored)
+    scope.stop()
   })
 })
