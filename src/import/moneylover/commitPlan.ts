@@ -524,7 +524,9 @@ export function planMoneyLoverCommit(
   }
 
   // ---- what each line leaves staging as (`left_lines`) ----
+  // Each ref by the line whose unit took it, else the first review line showing it.
   const lineOf = new Map<string, ReviewLine & { ml: MoneyLoverLineView }>()
+  for (const p of taken) for (const r of p.unit.refs) if (!lineOf.has(r)) lineOf.set(r, p.l)
   for (const l of lines)
     for (const r of [...l.refs, ...l.merged]) if (!lineOf.has(r)) lineOf.set(r, l)
   const left: Record<string, UUID[]> = {}
@@ -537,7 +539,7 @@ export function planMoneyLoverCommit(
     const o = l.ml.outcome
     const ids: (UUID | undefined)[] = []
     const add = (r: string) => {
-      ids.push(l.ml.keys[r]?.id ?? (l.key?.ref === r ? l.key.id : undefined))
+      ids.push(l.ml.keys[r]?.id ?? keyed.get(r)?.id)
       if (r === l.ref) ids.push(l.recorded?.id)
     }
     add(ref)

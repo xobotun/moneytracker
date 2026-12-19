@@ -660,6 +660,23 @@ describe('Task 17 decision table', () => {
       transaction_id: null,
       by: 'app',
     })
+    // Skipped by an earlier Import: never recorded again, it only leaves the review.
+    const before = recordedAs(adjust, CASH, { state: 'skipped', transaction_id: null })
+    const again = exportOf([{ line: adjust, account: CASH }], [before])
+    const second = planMoneyLoverCommit(
+      reviewOf([
+        reviewLine([again.ref(0)], again.keyed, {
+          outcome: { kind: 'skip', ref: again.ref(0) },
+        }),
+      ]),
+      [again.ref(0)],
+      'import',
+      again.s,
+      STAMP,
+      'review',
+    )
+    expect(second.units.map((x) => [x.refs, x.records])).toEqual([[[again.ref(0)], []]])
+    expect(second.left).toEqual({ [again.ref(0)]: [before.id] })
   })
 
   /** A recorded Add line missing from the export, and its review line under the export. */
@@ -741,11 +758,14 @@ describe('Task 17 decision table', () => {
 
   it('MLOVER-07.1 a folded or a waiting line among the refs makes no unit and never leaves', () => {
     const later = mlLine({ position: 2, text: 'Dinner', amount: eur(-2200), date: '2026-11-14' })
+    const tea = mlLine({ position: 3, text: 'Tea', amount: eur(-450), date: '2026-11-14' })
     const e = exportOf([
       { line: lunch, account: REVOLUT },
       { line: later, account: REVOLUT },
+      { line: tea, account: REVOLUT },
     ])
-    // A folded line, and one that waits, both carrying an outcome as if Pavel had ticked them.
+    // A folded line, one that waits with no outcome, and one that waits on its category question
+    // with an outcome, each ticked as if Pavel had ticked it.
     const outcome = (n: number): MoneyLoverOutcome => ({
       kind: 'augment',
       transaction_id: row.id,
@@ -767,11 +787,18 @@ describe('Task 17 decision table', () => {
         { outcome: null },
         { group: 'waits', reason: 'ml_unmatched', missing: ['ml_category'] },
       ),
+      reviewLine(
+        [e.ref(2)],
+        e.keyed,
+        { outcome: outcome(2) },
+        { group: 'waits', reason: 'ml_group', missing: ['ml_category'] },
+      ),
     ])
+    const all = [e.ref(0), e.ref(1), e.ref(2)]
     for (const mode of ['import', 'ignore'] as const) {
       const plan = planMoneyLoverCommit(
         review,
-        [e.ref(0), e.ref(1)],
+        all,
         mode,
         e.s,
         STAMP,
@@ -780,7 +807,7 @@ describe('Task 17 decision table', () => {
       expect(plan.units.filter((u) => u.refs.includes(e.ref(0)))).toEqual([])
       expect(plan.leaving).toEqual([])
     }
-    const plan = planMoneyLoverCommit(review, [e.ref(0), e.ref(1)], 'import', e.s, STAMP, 'review')
+    const plan = planMoneyLoverCommit(review, all, 'import', e.s, STAMP, 'review')
     expect(plan).toEqual({ units: [], left: {}, leaving: [] })
   })
 
@@ -968,6 +995,7 @@ describe('Task 17: the routes from earlier reviews', () => {
       [REVOLUT, transfer.id, REVOLUT],
       [CASH, transfer.id, CASH],
     ])
+    expect(plan.left).toEqual({ [e.ref(0)]: [e.key(0).id], [e.ref(1)]: [e.key(1).id] })
   })
 
   it('MLOVER-07.4 a transfer made from a send and a receive row is counted as a transfer made, each line imported on it', () => {
