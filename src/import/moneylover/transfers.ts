@@ -17,7 +17,7 @@ import { ML_TOLERANCES } from '../tolerances'
 import type { MoneyLoverMode, ParsedLine } from '../types'
 import { mlLineAt } from './keys'
 import { legKey, type MlMatch } from './match'
-import { mlNote } from './notes'
+import { joinedNote, mlNote } from './notes'
 import { sideOfNote } from './reader'
 
 /** The length of MoneyLover's transfer wording on each side, as the reader reads it (`sideOfNote`). */
@@ -38,7 +38,9 @@ const sameAccountName = (named: string | null, product: string) =>
 /** The line's 'YYYY-MM-DD' (the Date column). */
 function dayOf(line: ParsedLine): string {
   if (line.date === null || !/^\d{4}-\d{2}-\d{2}$/.test(line.date)) {
-    throw new Error(`A MoneyLover line at position ${line.position} has no date: ${String(line.date)}`)
+    throw new Error(
+      `A MoneyLover line at position ${line.position} has no date: ${String(line.date)}`,
+    )
   }
   return line.date
 }
@@ -48,7 +50,8 @@ function noonOf(line: ParsedLine, zone: string): LocalMoment {
   return momentFromWallSeconds(dayOf(line), '12:00:00', zone)
 }
 
-const unsigned = (m: MoneyAmount): MoneyAmount => moneyAmount(Math.abs(m.value), m.scale, m.currency)
+const unsigned = (m: MoneyAmount): MoneyAmount =>
+  moneyAmount(Math.abs(m.value), m.scale, m.currency)
 
 /** The Auto note of a row MoneyLover made (§7): where it came from and MoneyLover's category; the event never (MLOVER-01.4). */
 function autoOf(line: ParsedLine): Record<string, unknown> {
@@ -201,7 +204,8 @@ function arePartners(a: TransferSide, b: TransferSide): boolean {
 }
 
 const byRef = (a: TransferSide, b: TransferSide) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)
-const byOccurrence = (a: TransferSide, b: TransferSide) => a.occurrence - b.occurrence || byRef(a, b)
+const byOccurrence = (a: TransferSide, b: TransferSide) =>
+  a.occurrence - b.occurrence || byRef(a, b)
 
 /** Each side's candidates among `pool`: the sides it could be the other side of (`arePartners`). */
 function candidatesIn(pool: readonly TransferSide[]): Map<string, TransferSide[]> {
@@ -214,7 +218,10 @@ function candidatesIn(pool: readonly TransferSide[]): Map<string, TransferSide[]
   const out = new Map<string, TransferSide[]>()
   for (const day of byDay.values()) {
     for (const side of day) {
-      out.set(side.ref, day.filter((other) => other !== side && arePartners(side, other)).sort(byRef))
+      out.set(
+        side.ref,
+        day.filter((other) => other !== side && arePartners(side, other)).sort(byRef),
+      )
     }
   }
   return out
@@ -250,7 +257,11 @@ function twinPairs(
     if (sends.length !== receives.length) continue
     const sendRefs = sends.map((s) => s.ref).sort()
     const exact = receives.every(
-      (r) => candidates.get(r.ref)!.map((c) => c.ref).join('\n') === sendRefs.join('\n'),
+      (r) =>
+        candidates
+          .get(r.ref)!
+          .map((c) => c.ref)
+          .join('\n') === sendRefs.join('\n'),
     )
     const alike = (list: readonly TransferSide[]) =>
       list.every((s) => s.outcome === 'unmatched' && twinKey(s) === twinKey(list[0]!))
@@ -289,10 +300,7 @@ interface Partners {
  * Steps 2 and 3 run again over the sides left until nothing pairs. What is left keeps its
  * candidates: while it has any, it waits (`partner_unclear`); none, it has none.
  */
-function partnersOf(
-  sides: readonly TransferSide[],
-  chosen: ReadonlyMap<UUID, UUID>,
-): Partners {
+function partnersOf(sides: readonly TransferSide[], chosen: ReadonlyMap<UUID, UUID>): Partners {
   const transferRows = sides.filter((s) => isTransferRow(s.line) && s.line.date !== null)
   const partner = new Map<string, TransferSide>()
   const pairUp = (a: TransferSide, b: TransferSide) => {
@@ -462,7 +470,8 @@ export function transferOutcomes(
       side.line.ml!.transfer === 'receive'
         ? legOffers(side, otherLeg, side.account)
         : legOffers(side, side.account, otherLeg)
-    if (offers.length > 0) return { kind: 'chain_offers', transaction_ids: offers, row: loneRow(side) }
+    if (offers.length > 0)
+      return { kind: 'chain_offers', transaction_ids: offers, row: loneRow(side) }
     return lone(side)
   }
 
@@ -510,11 +519,13 @@ function transferCategory(send: ParsedLine, receive: ParsedLine, ctx: TransferCo
   return typeof fromReceive === 'string' ? fromReceive : null
 }
 
-/** The two notes as one text: each once (in any letter case), the send's first. */
+/**
+ * The two notes as one text, as S7 joins a row's note group (`joinedNote`, read against the send's
+ * amount, in file order), so the record of the transfer and its first update give the same text.
+ */
 function transferNote(send: ParsedLine, receive: ParsedLine): string | null {
-  const notes = [mlNote(send), mlNote(receive)].filter((n): n is string => n !== null)
-  if (notes.length === 2 && notes[0]!.toLowerCase() === notes[1]!.toLowerCase()) return notes[0]!
-  return notes.length === 0 ? null : notes.join('; ')
+  const [first, second] = send.position <= receive.position ? [send, receive] : [receive, send]
+  return joinedNote([mlNote(first), mlNote(second)], unsigned(send.amount))
 }
 
 /**
