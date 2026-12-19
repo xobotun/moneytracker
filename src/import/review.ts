@@ -40,6 +40,7 @@ import {
   givenRow,
   matchLines,
   matchPair,
+  rowIndex,
   type MatchContext,
   type MatchLine,
   type MatchResult,
@@ -66,6 +67,7 @@ import {
   isTransfer,
   pairOnto,
   onLineSide,
+  onSide,
   withNote,
   heldFeePart,
   sideOf,
@@ -1124,11 +1126,27 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const pickChoices = (ref: string, account: ShortId | null): Decision[] => {
     if (account === null) return []
     const line = lines.get(ref)
-    return (s.pickable.get(ref) ?? [])
-      .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
-      .filter((t) => line === undefined || onLineSide(t, line, account))
-      .filter((t) => (holderOf(account, t.id) ?? ref) === ref)
-      .map((t): Decision => ({ kind: 'pick', transaction_id: t.id }))
+    const pickable = s.pickable.get(ref) ?? []
+    if (!rowIndex.on)
+      return pickable
+        .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
+        .filter((t) => line === undefined || onLineSide(t, line, account))
+        .filter((t) => (holderOf(account, t.id) ?? ref) === ref)
+        .map((t): Decision => ({ kind: 'pick', transaction_id: t.id }))
+    if (pickable.length === 0) return []
+    // What each row is checked against is worked out once, not per row (MTKR-356): the account's
+    // claims and holds, and the side the line is on.
+    const claims = s.claimed.get(account)
+    const holds = takenRows.get(account)
+    const side = line === undefined ? null : sideOf(line)
+    const picks: Decision[] = []
+    for (const t of pickable) {
+      if (t.deleted_at_utc !== null || claims?.has(t.id as UUID)) continue
+      if (side !== null && !onSide(t, side, account)) continue
+      if ((holds?.get(t.id) ?? ref) !== ref) continue
+      picks.push({ kind: 'pick', transaction_id: t.id })
+    }
+    return picks
   }
   const candidateChoices = (ref: string, account: ShortId, candidates: readonly Candidate[]) => {
     const free = candidates.filter((c) => (holderOf(account, c.transaction.id) ?? ref) === ref)
