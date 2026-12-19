@@ -260,6 +260,10 @@ describe('Task 13 decision table: rows edited in MoneyLover (R8)', () => {
     expect(editedPairs([fresh(staged[0]!, REVOLUT)], [old]).size).toBe(0)
     // On the same app account, a row moved between two MoneyLover accounts is no edit either.
     expect(editedPairs([fresh(staged[0]!, CASH)], [old]).size).toBe(0)
+    // Nor is a row of the same MoneyLover account recorded under another app account.
+    const { staged: wallet } = exportOf([ml('2026-11-04', -2100, 'Shoes')])
+    expect(editedPairs([fresh(wallet[0]!, REVOLUT)], [old]).size).toBe(0)
+    expect(editedPairs([fresh(wallet[0]!, CASH)], [old]).size).toBe(1)
   })
 })
 
@@ -419,6 +423,31 @@ describe('the calls made beside the table', () => {
     expect(missingOutcome(line, null, [])).toEqual({ kind: 'stays' })
     const t = row(-800, 'Market', GROCERIES, { deleted_at_utc: new Date('2026-11-21T10:00:00.000Z') })
     expect(missingOutcome(line, t, [])).toEqual({ kind: 'stays' })
+  })
+
+  it('MLOVER-03.4 a missing Add line whose row a line still in the export holds stays, nothing asked', () => {
+    // Wallet → Card made one transfer from its two rows; the export lost the send row only.
+    const t = row(-5000, null, GROCERIES, { account_id__to: REVOLUT })
+    const send = recordedOf(ml('2026-11-04', -5000, 'Send to Card', 'Money out'), { transaction_id: t.id })
+    const receive = recordedOf(
+      ml('2026-11-04', 5000, 'Received from Wallet', 'Money in', { product: 'Card' }),
+      { account_id: REVOLUT, transaction_id: t.id },
+    )
+    expect(missingOutcome(send, t, [], [receive])).toEqual({ kind: 'stays' })
+    expect(missingOutcome(send, t, [])).toEqual({ kind: 'ask' })
+    // A line holding another row, a replaced one, a tombstone, or the line itself holds nothing here.
+    const coffee = recordedOf(ml('2026-11-06', -300, 'Coffee'), { transaction_id: row(-300, 'Coffee').id })
+    const replaced = { ...receive, state: 'replaced' as const, replaced_by: coffee.id }
+    const gone = { ...receive, deleted_at_utc: new Date('2026-11-21T10:00:00.000Z') }
+    expect(missingOutcome(send, t, [], [coffee, replaced, gone, send])).toEqual({ kind: 'ask' })
+    // A line covering the row (M10) holds it.
+    const covering = recordedOf(ml('2026-11-04', -7000, 'Shop', 'Meals', { product: 'Card' }), {
+      account_id: REVOLUT,
+      state: 'joined',
+      transaction_id: coffee.transaction_id,
+      written: { leg: REVOLUT, covers: [{ transaction_id: t.id, leg: CASH, written: {} }] },
+    })
+    expect(missingOutcome(send, t, [], [covering])).toEqual({ kind: 'stays' })
   })
 
   it('MLOVER-03.4 a missing line that was ignored stays, nothing asked', () => {
@@ -652,8 +681,12 @@ describe('which export judges a line missing', () => {
   it('MLOVER-03.4 a bank file in review judges nothing, and another source\'s line is never missing', () => {
     const tea = recordedOf(ml('2026-11-04', -200, 'Tea'))
     const bankFile: StagedFile = { ...mlFile({ id: OLD_FILE }), format: 'revolut-csv' }
-    const staged = [mlStaged(OLD_FILE, { ...ml('2026-11-01', -100, 'Gum'), position: 1 })]
+    const staged = [
+      mlStaged(OLD_FILE, { ...ml('2026-11-01', -100, 'Gum'), position: 1 }),
+      mlStaged(OLD_FILE, { ...ml('2026-11-10', -300, 'Coffee'), position: 2 }),
+    ]
     expect(missingWindow([bankFile], staged, [tea])(tea)).toBe(false)
+    expect(missingWindow([{ ...bankFile, format: MONEYLOVER_SOURCE }], staged, [tea])(tea)).toBe(true)
     const { file, staged: ml1 } = exportOf([ml('2026-11-01', -100, 'Gum'), ml('2026-11-10', -300, 'Coffee')])
     const bankLine = { ...tea, source: 'revolut-csv' }
     expect(missingWindow([file], ml1, [tea])(bankLine)).toBe(false)
@@ -806,10 +839,11 @@ describe('two devices with different histories', () => {
       })
     }
 
+    const present = [...keys.keyed.values()].flatMap((k) => (k.recorded === null ? [] : [k.recorded]))
     for (const line of missing) {
       if (waitingKeys.has(line.line_key)) continue
       const t = line.transaction_id === null ? null : (d.rows.get(line.transaction_id) ?? null)
-      const outcome = missingOutcome(line, t !== null && t.deleted_at_utc === null ? t : null, [])
+      const outcome = missingOutcome(line, t !== null && t.deleted_at_utc === null ? t : null, [], present)
       if (outcome.kind === 'stays') continue
       if (outcome.kind !== 'ask') {
         problems.push(`${outcome.kind} on ${line.id}`)

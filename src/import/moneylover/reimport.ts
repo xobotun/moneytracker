@@ -364,19 +364,32 @@ export function missingLines(
 
 export type MlMissing = { kind: 'stays' } | { kind: 'ask' } | { kind: 'kept' } // R13, R14, R14 kept
 
+/** Whether a live MoneyLover line other than `line` holds `row`: its transaction, or a row it covers. */
+function holdsRow(other: ImportLine, line: ImportLine, row: UUID): boolean {
+  if (other.id === line.id || !isLive(other) || other.state === 'replaced') return false
+  if (other.transaction_id === row) return true
+  const covers = ((other.written ?? {}) as WrittenFields).covers
+  return Array.isArray(covers) && covers.some((c) => c?.transaction_id === row)
+}
+
 /**
  * What a line missing from the export does (R13, R14, O5), `row` its live transaction (null when
- * there is none) and `statementLines` the statement-source lines that hold it:
+ * there is none), `statementLines` the statement-source lines that hold it, and `present` the
+ * recorded lines a staged row of this export was paired with (`MlKeyed.recorded`; any of them,
+ * those that name another row are passed over):
  * - a line that augmented (`joined`), or holds no row of its own (`skipped`, `replaced`): `stays`,
  *   nothing asked (R13);
  * - a line that made its row (`imported`): `stays` when a live statement line holds the row (O5,
- *   the bank's row) or the row is gone already; `kept` when its log keeps R14's "Keep it", not
- *   undone; else `ask` ("No longer in MoneyLover: delete the row it made" or "Keep it").
+ *   the bank's row), when a line still in the export holds it too (the other side of a transfer Add
+ *   made, or a line two devices recorded for it), or when the row is gone already; `kept` when its
+ *   log keeps R14's "Keep it", not undone; else `ask` ("No longer in MoneyLover: delete the row it
+ *   made" or "Keep it").
  */
 export function missingOutcome(
   line: ImportLine,
   row: Transaction | null,
   statementLines: readonly ImportLine[],
+  present: readonly ImportLine[] = [],
 ): MlMissing {
   if (line.state !== 'imported') return { kind: 'stays' }
   if (row === null || row.deleted_at_utc !== null) return { kind: 'stays' }
@@ -386,6 +399,6 @@ export function missingOutcome(
       (STATEMENT_SOURCES as readonly string[]).includes(l.source) &&
       l.transaction_id === row.id,
   )
-  if (bank) return { kind: 'stays' }
+  if (bank || present.some((other) => holdsRow(other, line, row.id))) return { kind: 'stays' }
   return keptByPavel(line) ? { kind: 'kept' } : { kind: 'ask' }
 }
