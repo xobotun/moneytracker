@@ -460,6 +460,14 @@ function promptRule(prompt: PromptKey, id: ShortId): ImportRuleInput {
   }
 }
 
+/**
+ * `later`: the action hands the page back once its choice is written and patched into the held
+ * review; the review is built again soon after, once for a burst of actions (STAGE-20.2).
+ */
+export interface SettleOption {
+  later?: boolean
+}
+
 /** A choice with `patch` applied, `undefined` values taking keys out; null when nothing is left. */
 function withChoice(choice: LineChoice | null, patch: Partial<LineChoice>): LineChoice | null {
   const next: Record<string, unknown> = { ...choice }
@@ -1113,6 +1121,9 @@ export const useImportStore = defineStore('import', () => {
   /** Reads a fresh snapshot, builds the review over it and holds both. */
   async function rebuild(): Promise<void> {
     const st = await readStaging()
+    // Whatever was asked to be built later is built by this one, which has read staging: a read
+    // that failed leaves the request standing, for the next `settled` to try again.
+    rebuildWanted = false
     const misses = new Map<string, RateMiss>()
     const s = await readSnapshot(st, misses)
     await yieldNow()
@@ -1126,6 +1137,73 @@ export const useImportStore = defineStore('import', () => {
     holdReview(s, r, h)
     files.value = fileViews(s)
     askForRates(misses)
+  }
+
+  // ---------- building the review later (STAGE-20.2, STAGE-20.3) ----------
+
+  /** How long the page is quiet before a review asked for later is built, and the longest a burst of actions delays it. */
+  const REBUILD_QUIET_MS = 300
+  const REBUILD_MAX_WAIT_MS = 3000
+  let rebuildWanted = false
+  let rebuildTimer: ReturnType<typeof setTimeout> | null = null
+  let rebuildWantedSince = 0
+
+  /**
+   * Asks for the review to be built again soon instead of now: an action that has written its
+   * choice and patched the held review (`patchHeld`) hands the page back at once, and the build,
+   * which reads everything again and takes most of a second on a big import, runs once the actions
+   * after it have been taken, in the queue (`exclusive`), one build for a burst of them. Every
+   * build made meanwhile satisfies the request (`rebuild` clears it); `settled` runs it at once.
+   */
+  function rebuildLater(): void {
+    const now = performance.now()
+    if (!rebuildWanted) rebuildWantedSince = now
+    rebuildWanted = true
+    if (rebuildTimer !== null) clearTimeout(rebuildTimer)
+    const wait = Math.max(0, Math.min(REBUILD_QUIET_MS, rebuildWantedSince + REBUILD_MAX_WAIT_MS - now))
+    rebuildTimer = setTimeout(() => {
+      rebuildTimer = null
+      settled().catch((e: unknown) => {
+        console.warn('Could not build the import review again.', e)
+        say(
+          `Could not update the review after your last change (${reasonOf(e)}). It tries again with the next change.`,
+        )
+      })
+    }, wait)
+  }
+
+  /** Resolves once the review asked for later (`rebuildLater`) is built, and every action before it is done. */
+  function settled(): Promise<void> {
+    if (rebuildTimer !== null) {
+      clearTimeout(rebuildTimer)
+      rebuildTimer = null
+    }
+    return exclusive(async () => {
+      if (rebuildWanted) await rebuild()
+    })
+  }
+
+  /**
+   * Gives the review lines holding the staged lines in `changes` their new choices in the held
+   * snapshot, and ticks or unticks the review lines as the review does for a choice that ticks
+   * (`ticked`): the first of the patch a full build would make over them, which `rebuildLater`
+   * completes. False when a line seen before is among them, whose proposal a tick can change:
+   * nothing is patched then and the caller builds the review now.
+   */
+  function patchHeld(changes: ReadonlyMap<string, LineChoice | null>, ticked: boolean): boolean {
+    const s = snapshot.value
+    const r = review.value
+    if (s === null || r === null) return true
+    if (r.lines.some((l) => changes.has(l.ref) && l.group === 'seen')) return false
+    const lines = s.lines.map((l) => (changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l))
+    const next: Review = {
+      ...r,
+      lines: r.lines.map((l) =>
+        changes.has(l.ref) ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked } : l,
+      ),
+    }
+    holdReview({ ...s, lines }, next)
+    return true
   }
 
   async function readRules(): Promise<void> {
@@ -1547,17 +1625,7 @@ export const useImportStore = defineStore('import', () => {
       await rebuild()
       return
     }
-    const byRef = new Map(changes.map((c) => [c.ref, c.choice]))
-    const lines = s.lines.map((l) => (byRef.has(l.ref) ? { ...l, choice: byRef.get(l.ref)! } : l))
-    const next: Review = {
-      ...r,
-      lines: r.lines.map((l) =>
-        targets.has(l.ref)
-          ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked }
-          : l,
-      ),
-    }
-    holdReview({ ...s, lines }, next)
+    patchHeld(new Map(changes.map((c) => [c.ref, c.choice])), ticked)
   }
 
   /**
@@ -1844,6 +1912,7 @@ export const useImportStore = defineStore('import', () => {
     edit: KeptEdit,
     also: KeepAlso,
     on: MadeOn = madeOn(ref),
+    later = false,
   ): Promise<string> {
     const target = lineRef(ref)
     const rule = also.always ? alwaysRule(target, edit) : null
@@ -1862,6 +1931,15 @@ export const useImportStore = defineStore('import', () => {
       }
       return true
     })
+    // `later`: the choice is in the held review at once and the build follows (STAGE-20.2); a rule
+    // staged with it, a line seen before or a refusal, which show in the review, build it now.
+    if (done && later && rule === null) {
+      const held = withChoice(choiceOf(target), { edit: kept, edit_refs: on.refs, ticked: true })
+      if (patchHeld(new Map([[target, held]]), true)) {
+        rebuildLater()
+        return target
+      }
+    }
     await rebuild()
     if (!done) throw new Error(NOT_KEPT_REGROUPED)
     return target
@@ -2517,7 +2595,7 @@ export const useImportStore = defineStore('import', () => {
    * holds the row, else `DecisionRefusedError` with the review's reason. Never `takenTwice` or
    * `error`: those speak of the last Import.
    */
-  function decide(ref: string, decision: Decision): Promise<void> {
+  function decide(ref: string, decision: Decision, options: SettleOption = {}): Promise<void> {
     return exclusive(async () => {
       if (decision.kind === 'pocket' || decision.kind === 'account') {
         await setAccountOf(ref, decision.account_id)
@@ -2539,6 +2617,14 @@ export const useImportStore = defineStore('import', () => {
         if (refusal !== null) throw refusal
       }
       await writeChoices([{ ref: target, update: patchOf({ decision, ticked: true }) }])
+      // `later`: a decision that is no row decision is in the held review at once, the build follows.
+      if (options.later === true && !isRowDecision(decision)) {
+        const held = withChoice(choiceOf(target), { decision, ticked: true })
+        if (patchHeld(new Map([[target, held]]), true)) {
+          rebuildLater()
+          return
+        }
+      }
       await rebuild()
     })
   }
@@ -2650,9 +2736,15 @@ export const useImportStore = defineStore('import', () => {
    * "Keep for import": the edit is kept for the line, ticked, until the Import. `on`: the grouping
    * the dialog opened on (`MadeOn`); absent, the line as this tab holds it when pressed.
    */
-  function keep(ref: string, edit: KeptEdit, also: KeepAlso, on?: MadeOn): Promise<void> {
+  function keep(
+    ref: string,
+    edit: KeptEdit,
+    also: KeepAlso,
+    on?: MadeOn,
+    options: SettleOption = {},
+  ): Promise<void> {
     return exclusive(async () => {
-      await keepEdit(ref, edit, also, on)
+      await keepEdit(ref, edit, also, on, options.later === true)
     })
   }
 
@@ -3365,6 +3457,7 @@ export const useImportStore = defineStore('import', () => {
     setLineAccount,
     keep,
     saveNow,
+    settled,
     madeOn,
     setCreateMerchant,
     combine,

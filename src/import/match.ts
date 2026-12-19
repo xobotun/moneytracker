@@ -211,13 +211,18 @@ function matchAccount(
   )
   const rank = new Map(sorted.map((line, index) => [line.ref, index]))
   const taken = new Set<UUID>() // rows given to a line of this account in this run
+  // The rows a line may be, in time and on its side: both fixed for the run (MTKR-351), where
+  // which rows are taken or claimed changes. Every rule skips a row with no leg of the line's
+  // (`ownLeg`), so this only saves each step looking at it again.
   const nearby = new Map(
-    sorted.map((line) => [line.ref, around(line, rows, tolerancesOf(line, ctx))]),
+    sorted.map((line) => [
+      line.ref,
+      around(line, rows, tolerancesOf(line, ctx)).filter((row) => ownLeg(line, row) !== null),
+    ]),
   )
   const free = (line: MatchLine) =>
     (nearby.get(line.ref) ?? []).filter(
-      (row) =>
-        !taken.has(row.id) && !ctx.claimed(line.account_id, row.id) && ownLeg(line, row) !== null,
+      (row) => !taken.has(row.id) && !ctx.claimed(line.account_id, row.id),
     )
   // Rows a waiting line is still choosing among (it waits with no default): listed to other lines,
   // never given to one, so nothing decides by itself what Pavel is asked to decide.
@@ -459,6 +464,16 @@ const bothTimed = (line: MatchLine, row: Transaction) => line.timed && !dateOnly
 
 /** The row's time was typed to the minute: its seconds ":00", typed or saved before the source was kept. */
 function typedToMinute(row: Transaction): boolean {
+  let known = typedMinutes.get(row)
+  if (known === undefined) {
+    known = typedToMinuteNow(row)
+    typedMinutes.set(row, known)
+  }
+  return known
+}
+// Held per row object: valid only while rows are never mutated (they are replaced, not edited).
+const typedMinutes = new WeakMap<Transaction, boolean>()
+function typedToMinuteNow(row: Transaction): boolean {
   const source = row.transaction_at_source
   if (source !== 'typed' && source !== null) return false
   const seconds = /T\d{2}:\d{2}:(\d{2})(?:\.(\d+))?/.exec(row.transaction_at.local)
@@ -487,6 +502,10 @@ const abs = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.curren
 
 /** |a − b| in one currency, exactly, at the finer of the two scales. */
 function difference(a: MoneyAmount, b: MoneyAmount): MoneyAmount {
+  if (a.scale === b.scale) {
+    const d = Math.abs(a.value - b.value)
+    if (Number.isSafeInteger(d)) return moneyAmount(d, a.scale, a.currency)
+  }
   const scale = Math.max(a.scale, b.scale)
   const units = (m: MoneyAmount) => BigInt(m.value) * 10n ** BigInt(scale - m.scale)
   const d = units(a) - units(b)
@@ -508,17 +527,33 @@ interface AmountFit {
  * `minorUnits` of the last digit the bank writes (Revolut always writes cents, so ±0.01 €, design
  * §8.1). Null when it does not fit.
  */
+// Held per line object: valid only while lines are never mutated (the review builds new ones).
+const paid = new WeakMap<
+  MatchLine,
+  { bank: MoneyAmount; price: MoneyAmount | null; fee: MoneyAmount | null }
+>()
+/** The line's |Amount|, and its price and fee when the bank took one in that currency: worked out once per line. */
+function paidAmounts(line: MatchLine) {
+  let known = paid.get(line)
+  if (known === undefined) {
+    const bank = abs(line.amount)
+    const withFee = line.fee.value !== 0 && line.fee.currency === bank.currency
+    known = {
+      bank,
+      price: withFee ? abs(sumMoney([line.amount, line.fee], bank.currency)) : null,
+      fee: withFee ? abs(line.fee) : null,
+    }
+    paid.set(line, known)
+  }
+  return known
+}
 function fitAmount(line: MatchLine, leg: MoneyAmount, t: Tolerances): AmountFit | null {
-  const bank = abs(line.amount)
+  const { bank, price, fee } = paidAmounts(line)
   if (leg.currency !== bank.currency) return null
   if (sameNumber(leg, bank)) return { exact: true, text: 'exact amount' }
-  if (line.fee.value !== 0 && line.fee.currency === bank.currency) {
-    const price = abs(sumMoney([line.amount, line.fee], bank.currency))
-    const fee = abs(line.fee)
-    // A charge (Amount 0.00, the whole charge in Fee) has no price to find.
-    if (price.value !== 0 && sameNumber(leg, price)) {
-      return { exact: true, text: `the fee explains ${decimalString(fee.value, fee.scale)}` }
-    }
+  // A charge (Amount 0.00, the whole charge in Fee) has no price to find.
+  if (price !== null && price.value !== 0 && sameNumber(leg, price)) {
+    return { exact: true, text: `the fee explains ${decimalString(fee!.value, fee!.scale)}` }
   }
   const off = difference(leg, bank)
   const scale = Math.max(off.scale, bank.scale)
@@ -661,18 +696,21 @@ function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: Matc
   const timed: Edge[] = []
   const onDate: Edge[] = []
   for (const row of rows) {
+    // The time conditions first: they are cheap and the amount's check is not (the same rows
+    // are skipped either way).
+    const both = bothTimed(line, row)
+    const d = both ? distance(line, row, t) : 0
+    if (both ? d > S : line.booking_dated || dayOf(row) !== line.day) continue
     const evidence = amountEvidence(line, row, t)
     if (!evidence) continue
-    if (bothTimed(line, row)) {
-      const d = distance(line, row, t)
-      if (d > S) continue
+    if (both) {
       const when = {
         score: (t.score.time * (S - d)) / S,
         texts: timeTexts(line, row, t),
         gap: gapOf(line, row),
       }
       timed.push(edge(line, row, ctx, t, evidence, when))
-    } else if (!line.booking_dated && dayOf(row) === line.day) {
+    } else {
       // A row on the line's own date counts as no gap in time.
       const when = { score: t.score.time, texts: dayTexts(0, line, row), gap: null }
       onDate.push(edge(line, row, ctx, t, evidence, when))
@@ -789,12 +827,13 @@ function fallbackRules(ctx: MatchContext): Rule[] {
       const t = tolerancesOf(line, ctx)
       const edges: Edge[] = []
       for (const row of rows) {
-        const evidence = amountEvidence(line, row, t)
-        if (!evidence || evidence.foreign) continue
         // A row of a date only has no time to be an hour off, typed as now or far apart.
         if (!bothTimed(line, row)) continue
         const when = accept(line, row, t)
-        if (when) edges.push(edge(line, row, ctx, t, evidence, { ...when, gap: gapOf(line, row) }))
+        if (!when) continue
+        const evidence = amountEvidence(line, row, t)
+        if (!evidence || evidence.foreign) continue
+        edges.push(edge(line, row, ctx, t, evidence, { ...when, gap: gapOf(line, row) }))
       }
       return edges
     }

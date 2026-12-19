@@ -36,6 +36,7 @@ function amountOn(x: { amount__from: MoneyAmount; amount__to: MoneyAmount }, sid
 
 /** Whether two amounts are the same number, whatever their scales (2.01 = 2.010000). */
 export function sameNumber(a: MoneyAmount, b: MoneyAmount): boolean {
+  if (a.scale === b.scale) return a.value === b.value
   const scale = Math.max(a.scale, b.scale)
   const units = (m: MoneyAmount) => BigInt(m.value) * 10n ** BigInt(scale - m.scale)
   return units(a) === units(b)

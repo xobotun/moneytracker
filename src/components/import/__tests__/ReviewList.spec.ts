@@ -791,6 +791,7 @@ describe('ReviewList: Decide where a transfer of Pavel’s fits by default', () 
     b.click()
     await vi.waitFor(() => expect(decisionOf(ref)).toBeDefined())
     await settle()
+    await h.store.settled()
   }
 
   it('a pair that adds to his transfer by default shows Decide; its panel offers both choices', async () => {

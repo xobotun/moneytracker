@@ -60,6 +60,8 @@ function buttonIn(el: VueWrapper | DOMWrapper<Element>, label: string) {
 async function click(el: VueWrapper | DOMWrapper<Element>, label: string) {
   await buttonIn(el, label).trigger('click')
   await settle()
+  // The review a decision asks for later (STAGE-20.2) is built once it settles.
+  await h.store.settled()
 }
 /** What an element says: its text, and every title and accessible name inside it. */
 const sayings = (el: Element) =>

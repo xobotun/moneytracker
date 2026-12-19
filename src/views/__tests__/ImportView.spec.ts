@@ -409,7 +409,7 @@ describe('ImportView', () => {
     dialog.vm.$emit('kept', m.refs.nahkauf, kept, also)
     await settle()
     // A line built by hand carries no grouping it opened on: the store takes the line as it is.
-    expect(keep).toHaveBeenCalledWith(m.refs.nahkauf, kept, also, undefined)
+    expect(keep).toHaveBeenCalledWith(m.refs.nahkauf, kept, also, undefined, { later: true })
     expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toEqual(kept)
     expect(dialog.props('target')).toBeNull()
 
@@ -677,6 +677,7 @@ describe('ImportView', () => {
   const click = async (label: string) => {
     button(label).click()
     await settle()
+    await h.store.settled()
   }
   const dialogOpen = () => document.querySelector('[role=dialog]') !== null
   const live = () => held.transactions!.list()
@@ -1113,6 +1114,7 @@ describe('ImportView', () => {
       expect.anything(),
       { always: false },
       { ref: m.refs.lidl, group: { combine: null, refs: [m.refs.lidl] }, refs: [m.refs.lidl] },
+      { later: true },
     )
     w.unmount()
   })
