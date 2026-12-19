@@ -71,9 +71,11 @@ The ticket put the MoneyLover account in the key. This design leaves it out, for
 
 **Occurrence: pair by content, then by order.** This is not the bank import's "count, don't test" (`assignOccurrences`, `keys.ts:238`), because MoneyLover rows carry content that tells twins apart. Per key, the file's rows are paired with the live recorded lines of that key:
 1. first a row with a recorded line whose `raw` holds the same MoneyLover account, note, category, event and Exclude Report;
-2. then the rest in order: recorded lines by occurrence, the file's rows by their content (account, note, category, event), then by their place in the file.
+2. then the rest in order: recorded lines by occurrence, the file's rows by their content (account, note, category, event, compared field by field as text in code units, so "Coffee" comes before "Coffee shop"), then by Exclude Report, then by their place in the file.
 
-A paired row takes its recorded line's occurrence, and so its id. The rows left over are new and take the smallest occurrences no recorded line of the key holds, in the order of their content, then their place, so two exports, or two devices, number new twins alike. A recorded line left over is missing from this export (§8).
+A paired row takes its recorded line's occurrence, and so its id. The rows left over are new and take the smallest occurrences no recorded line of the key holds, in step 2's order, so two exports, or two devices with the same lines recorded, number new twins alike. Exclude Report comes before the place so that two new rows differing only in it are numbered alike whatever their place. A recorded line left over is missing from this export (§8). The order is frozen once lines are recorded.
+
+**A `replaced` line** (R8) keeps its occurrence, so no new row takes its id, but no row pairs with it and it is never missing: it already names the line that replaced it. A row of a replaced line's content that no live line of that content takes in step 1 was edited in MoneyLover and edited back: it skips step 2 and comes in new, for R8 to pair it with the line that replaced its own, instead of taking a twin's line by order. (Task 6 of the build, upheld in its review: paired with the replaced line, such a row would read as unchanged against a line no longer in use, and R14 would offer to delete the row the replacing line holds.)
 
 The NOT NULL columns of a recorded line:
 - `line_at_utc`: the date at 12:00 UTC. It feeds the time bits of the id of a row Add creates (`importTransactionId`, `keys.ts:202-206`), so it must not depend on the device's or the home zone, or two devices would make two ids.
