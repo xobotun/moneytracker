@@ -666,3 +666,112 @@ describe('STMT-03.28 STMT-03.29 a savings statement that says not whose it is, a
     expect(identities(other, csvExport).tied.get(csvExport.file.id)).toEqual([])
   })
 })
+
+describe('STMT-03.32 the files that are one statement in two formats', () => {
+  it('STMT-03.32 a CSV and its PDF are, a savings statement tied to them is not', () => {
+    const csv = file('revolut-csv', { pockets: ['Rainy day'] }, [
+      csvLidl,
+      csvAldi,
+      csvPocket,
+      csvPocket2,
+    ])
+    const pdf = file('revolut-pdf', { iban: IBAN_A, holders: [ANNA] }, [pdfLidl, pdfAldi])
+    const savings = file('revolut-savings-pdf', { pockets: ['Rainy day'], holders: [ANNA] }, [
+      savingsPocket,
+      savingsPocket2,
+    ])
+    const { tied, twins } = identities(csv, pdf, savings)
+    expect(tied.get(savings.file.id)).toEqual([csv.file.id])
+    expect(twins.get(csv.file.id)).toEqual([pdf.file.id])
+    expect(twins.get(pdf.file.id)).toEqual([csv.file.id])
+    expect(twins.get(savings.file.id)).toEqual([])
+  })
+
+  it("STMT-03.32 a CSV and two months' PDFs of its account are, and so are a savings statement's CSV export and its PDF", () => {
+    const lidl = (d: number) =>
+      [
+        line({
+          started: `${jan(d)} 10:00:00`,
+          completed: `${jan(d)} 12:00:00`,
+          amount: eur(-100 - d),
+          balance: eur(90000 + d),
+        }),
+        line({
+          source: 'revolut-pdf',
+          started: null,
+          completed: null,
+          date: jan(d),
+          amount: eur(-100 - d),
+          balance: eur(90000 + d),
+        }),
+      ] as const
+    const all = [1, 2, 3, 4].map(lidl)
+    const csv = file(
+      'revolut-csv',
+      {},
+      all.map(([c]) => c),
+    )
+    const first = file(
+      'revolut-pdf',
+      { iban: IBAN_A, holders: [ANNA] },
+      all.slice(0, 2).map(([, p]) => p),
+    )
+    const second = file(
+      'revolut-pdf',
+      { iban: IBAN_A, holders: [ANNA] },
+      all.slice(2).map(([, p]) => p),
+    )
+    expect(identities(csv, first, second).twins.get(first.file.id)).toEqual([
+      csv.file.id,
+      second.file.id,
+    ])
+    const moves = [5, 8, 11].map((d) => savingsMove(jan(d), 1000 * d))
+    const savingsPdf = file(
+      'revolut-savings-pdf',
+      { pockets: ['Rainy day'], holders: [ANNA] },
+      moves,
+    )
+    const csvExport = file('revolut-savings-pdf', { pockets: ['Rainy day'] }, moves)
+    expect(identities(savingsPdf, csvExport).twins.get(csvExport.file.id)).toEqual([
+      savingsPdf.file.id,
+    ])
+  })
+
+  it("STMT-03.32 a CSV tied to two people's PDFs by equal counts is the twin of neither", () => {
+    const lines = [1, 2].map((d) => ({
+      c: line({
+        started: `${jan(d)} 10:00:00`,
+        completed: `${jan(d)} 12:00:00`,
+        amount: eur(-100 - d),
+        balance: eur(90000 + d),
+      }),
+      p: line({
+        source: 'revolut-pdf',
+        started: null,
+        completed: null,
+        date: jan(d),
+        amount: eur(-100 - d),
+        balance: eur(90000 + d),
+      }),
+    }))
+    const csv = file(
+      'revolut-csv',
+      {},
+      lines.map((l) => l.c),
+    )
+    const mine = file(
+      'revolut-pdf',
+      { iban: IBAN_A, holders: [ANNA] },
+      lines.map((l) => l.p),
+    )
+    const hers = file(
+      'revolut-pdf',
+      { iban: IBAN_B, holders: [BEA] },
+      lines.map((l) => l.p),
+    )
+    const { tied, twins } = identities(csv, mine, hers)
+    expect(tied.get(csv.file.id)).toEqual([mine.file.id, hers.file.id])
+    expect(twins.get(csv.file.id)).toEqual([])
+    expect(twins.get(mine.file.id)).toEqual([])
+  })
+})

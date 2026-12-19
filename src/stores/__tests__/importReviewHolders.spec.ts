@@ -487,7 +487,7 @@ describe("a part's answer and whose statement it is", () => {
     ).toHaveLength(0)
   })
 
-  it('STMT-03.19 STMT-03.23 "Different accounts" with an account on one file and Ignore on the other keeps both rules; the next statement asks', async () => {
+  it('STMT-03.32 STMT-03.23 an account on one file of a statement, then Ignore on the other, ignores both: one rule is kept, and it answers the next statement', async () => {
     await h.drop(csvWithPocket('Rainy day'), 'mine.csv')
     const pdf = await dropPdfOfPocketCsv('mine.pdf', ANNA, 'Rainy day')
     const csvFile = h.store.files.find((f) => f.name === 'mine.csv')!
@@ -497,17 +497,17 @@ describe("a part's answer and whose statement it is", () => {
     await h.store.answerParts([
       { parts: [{ fileId: csvFile.id, part: CSV_CURRENT }], answer: { ignore: true } },
     ])
-    expect((await stagedPartRules()).map((r) => r.outcome)).toEqual([
-      { account_id: h.ids.revolut },
-      { ignore: true },
-    ])
+    expect((await stagedPartRules()).map((r) => r.outcome)).toEqual([{ ignore: true }])
+    expect(partOf('mine.pdf', PDF_CURRENT).answer).toEqual({ ignore: true })
     await answerRows((r) =>
       r.members.some((m) => m.part.pocket === 'Rainy day') ? h.ids.rainy : null,
     )
     await importAll()
     await dropPdf('feb.pdf', ANNA, 'Feb 5, 2026', '€400.00')
-    expect(h.store.phase).toBe('accounts')
-    expect(partOf('feb.pdf', PDF_CURRENT).answer).toBeNull()
+    expect(partOf('feb.pdf', PDF_CURRENT)).toMatchObject({
+      answer: { ignore: true },
+      answer_source: 'rule',
+    })
   })
 
   it('STMT-03.15 old rules of one question that disagree, one ignoring and one naming an account, ask', async () => {

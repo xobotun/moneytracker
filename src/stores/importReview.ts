@@ -81,7 +81,8 @@ import {
   tagResolver,
 } from '@/import/reviewSetup'
 import { sameIdentity, type FileIdentity } from '@/import/identity'
-import { ruleKeyOf } from '@/import/parts'
+import { partWords, recordedRefusal, splitOf } from '@/import/oneStatement'
+import { foldKeyOf, memberKey, ruleKeyOf, sameAnswer } from '@/import/parts'
 import { isTransfer, patched, rowChange, sideOf, type RowChange } from '@/import/reviewPatch'
 import { accountSide, planTransaction, type Planned } from '@/import/revolutPlan'
 import { fileTypeOf } from '@/import/fileType'
@@ -207,6 +208,11 @@ export interface StagedFileView extends StagedFile {
   fold_identity: FileIdentity | null
   /** The files of the review that show the same account's lines (`fileIdentities`), in file order. */
   tied: UUID[]
+  /**
+   * The files of the review that are the same statement in another format (`FileIdentities.twins`,
+   * MTKR-364): their same part is one account's. In file order.
+   */
+  twins: UUID[]
   /**
    * Its holders' names as the statement writes them, joined by " & " (a CSV: its account PDF's),
    * for telling two people's files apart on screen (`fileLabels`); null when unknown.
@@ -1084,7 +1090,7 @@ export const useImportStore = defineStore('import', () => {
   /** Each file in review as the file list shows it. */
   function fileViews(s: ReviewSnapshot): StagedFileView[] {
     const parts = partViews(s, s.rules)
-    const { identity, tied, foldIdentity } = identitiesOf(s)
+    const { identity, tied, foldIdentity, twins } = identitiesOf(s)
     const holdersOf = (f: StagedFile): string[] => f.hints.holders ?? []
     const holderOf = (f: StagedFile): string | null => {
       const own = holdersOf(f)
@@ -1140,6 +1146,7 @@ export const useImportStore = defineStore('import', () => {
         identity: identity.get(f.id) ?? null,
         fold_identity: foldIdentity.get(f.id) ?? null,
         tied: tied.get(f.id) ?? [],
+        twins: twins.get(f.id) ?? [],
         holder: holderOf(f),
       }
     })
@@ -1711,6 +1718,20 @@ export const useImportStore = defineStore('import', () => {
     const s = snapshot.value
     const r = review.value
     if (s === null || r === null) throw new Error('The import is not loaded yet.')
+    // Never one statement's lines on two accounts (MTKR-364): the account question asks before it
+    // comes to this, so this only stops answers it never saw, such as the user's answers in
+    // staging that disagree (the question shows them open: its answers count here too).
+    const split =
+      mode === 'import'
+        ? splitOf(
+            files.value.map((f) => ({
+              ...f,
+              parts: f.parts.map((p) => ({ ...p, answer: p.answer ?? f.answers[p.key] ?? null })),
+            })),
+            accountName,
+          )
+        : null
+    if (split !== null) throw new Error(split)
     takenTwice.value = null
     // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
     // They are named, and unticked (in staging and in the held review) whatever their new default
@@ -2586,6 +2607,63 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
+  /** An account's name for the words of a refusal. */
+  const accountName = (id: ShortId): string => accountsStore.byId.get(id)?.name ?? id
+
+  /**
+   * The answers `answerParts` is given, each also for the same part of the files that are its
+   * file's statement in another format (`StagedFileView.twins`, MTKR-364): a CSV's Current
+   * answered moves its PDF's too, so one statement's lines never go to two accounts. Throws,
+   * writing nothing, when one statement's part is given two answers, or an account other than the
+   * ones its lines are recorded under already (`recordedRefusal`), in plain words.
+   */
+  function oneStatementAnswers(groups: readonly PartAnswerGroup[]): PartAnswerGroup[] {
+    const fileOfId = (id: UUID) => files.value.find((f) => f.id === id)
+    // Each part answered, with the file whose answer brought it (itself, or its twin's).
+    const given = new Map<string, { answer: PartAnswer; from: UUID }>()
+    const out = groups.map((g) => {
+      const parts: { fileId: UUID; part: PartKey; from: UUID }[] = g.parts.map((p) => ({
+        ...p,
+        from: p.fileId,
+      }))
+      for (const { fileId, part } of g.parts) {
+        for (const twinId of fileOfId(fileId)?.twins ?? []) {
+          const same = fileOfId(twinId)?.parts.find(
+            (p) =>
+              foldKeyOf(p.key) === foldKeyOf(part) &&
+              !(p.answer !== null && 'line_by_line' in p.answer),
+          )
+          if (same && !parts.some((x) => x.fileId === twinId && x.part === same.key))
+            parts.push({ fileId: twinId, part: same.key, from: fileId })
+        }
+      }
+      for (const { fileId, part, from } of parts) {
+        const key = memberKey(fileId, part)
+        const was = given.get(key)
+        if (was !== undefined && !sameAnswer(was.answer, g.answer)) {
+          const names = [...new Set([was.from, from])].map((id) => fileOfId(id)?.name ?? id)
+          throw new Error(
+            names.length > 1
+              ? `${names.join(' and ')} are one statement: its ${partWords(part)} lines go to one account, not two.`
+              : `${names[0]}'s ${partWords(part)} lines go to one account, not two.`,
+          )
+        }
+        given.set(key, { answer: g.answer, from })
+      }
+      return { ...g, parts: parts.map(({ fileId, part }) => ({ fileId, part })) }
+    })
+    for (const g of out) {
+      for (const { fileId, part } of g.parts) {
+        const file = fileOfId(fileId)
+        const view = file?.parts.find((p) => p.key === part)
+        const words =
+          file && view ? recordedRefusal(file.name, view, g.answer, accountName) : null
+        if (words !== null) throw new Error(words)
+      }
+    }
+    return out
+  }
+
   /**
    * Answers the account question for many parts at once ("Review <n> lines"), each staged as its
    * part rule saved with the Import: every file's answers and the rules in one staging
@@ -2612,8 +2690,9 @@ export const useImportStore = defineStore('import', () => {
    * in the same step, where the balance fills a gap (`keptBalanceRules`, MTKR-330, STMT-03.23): a
    * CSV alone is then vouched for by it the month after (STMT-03.22).
    */
-  function answerParts(groups: readonly PartAnswerGroup[]): Promise<void> {
+  function answerParts(asked: readonly PartAnswerGroup[]): Promise<void> {
     return exclusive(async () => {
+      const groups = oneStatementAnswers(asked)
       const live = await getImportRulesRepository().list()
       const answersOf = new Map<UUID, Record<PartKey, PartAnswer>>()
       const answered = new Set<string>()

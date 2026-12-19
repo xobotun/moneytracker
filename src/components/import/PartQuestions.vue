@@ -26,7 +26,10 @@ import { countOf, fileLabels, filePeriods } from './fileLabels'
  * The files the review ties together (a CSV and its PDF, a pocket's savings statement) show under
  * one heading, and the same part of them is one row with one picker (`foldPartRows`, MTKR-324),
  * listing the files it covers; its answer goes to each file's part. "Different accounts" splits a
- * row into one per file, for this visit of the question.
+ * row into one per file, for this visit of the question, except the files of one statement in two
+ * formats, whose part is one account's (MTKR-364): a row of only those offers no such button. A
+ * row whose files, rules or lines imported before name different accounts says so and pre-picks
+ * none (`PartView.conflict`).
  *
  * A pick in a row that has no answer yet is kept here until "Review <n> lines" (the top ranked
  * account is pre-picked, drawn derived); a row the evidence answered shows its answer and source,
@@ -134,6 +137,29 @@ const editable = (row: PartRow) => answerOf(row) === null || changing.value.has(
 const CANNOT_TELL =
   'This file does not say whose it is, and its opening balance cannot tell which account it is: pick each account yourself.'
 
+/**
+ * Why a row is asked although its files or its lines imported before answered it: they name
+ * different accounts, and one statement's lines go to one account (MTKR-364). Null otherwise.
+ */
+function conflictOf(row: PartRow): string | null {
+  const answers = row.members.find((m) => m.part.conflict)?.part.conflict
+  if (answers === undefined) return null
+  const names = answers.map((a) =>
+    'account_id' in a ? accountName(a.account_id) : '"Ignore these lines"',
+  )
+  const listed =
+    names.length <= 2
+      ? names.join(' and ')
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `${listed} are ${names.length === 2 ? 'both ' : ''}answers for these lines. One statement goes to one account: pick which.`
+}
+
+/** Whether every file of a row is the same statement in another format: their part is one account's. */
+const oneStatement = (row: PartRow) =>
+  row.members.every((m) =>
+    row.members.every((o) => o === m || fileOf(m.file_id).twins.includes(o.file_id)),
+  )
+
 /** Whether a section shows a file whose opening balance cannot tell its account. */
 const cannotTell = (section: { rows: PartRow[] }) =>
   section.rows.some((row) => row.members.some((m) => m.part.cannot_tell))
@@ -155,8 +181,10 @@ function pickOf(row: PartRow): { id: ShortId | null; derived: boolean } {
   const given = row.members.find((m) => m.part.answer !== null && 'account_id' in m.part.answer)
   if (given && given.part.answer && 'account_id' in given.part.answer)
     return { id: given.part.answer.account_id, derived: given.part.answer_source !== 'asked' }
-  // A CSV alone whose balance cannot tell its account (STMT-03.22): Pavel picks it himself.
-  if (row.members.some((m) => m.part.cannot_tell)) return { id: null, derived: false }
+  // A CSV alone whose balance cannot tell its account (STMT-03.22), or a statement named for two
+  // accounts (MTKR-364): Pavel picks it himself.
+  if (row.members.some((m) => m.part.cannot_tell || m.part.conflict))
+    return { id: null, derived: false }
   const top = leadOf(row).part.ranked[0]
   return top && top.score > 0 ? { id: top.account_id, derived: true } : { id: null, derived: false }
 }
@@ -420,6 +448,7 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
         <div class="flex min-w-0 flex-col gap-2">
           <p v-if="lineByLine(row)" data-answer>Decided line by line in the review</p>
           <template v-else-if="editable(row)">
+            <p v-if="conflictOf(row)" class="text-sm" data-conflict>{{ conflictOf(row) }}</p>
             <label :for="`part-account-${s}-${r}`" class="text-sm md:hidden">
               Account in the app
             </label>
@@ -467,7 +496,7 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
               @click="change(row)"
             />
           </div>
-          <div v-if="row.members.length > 1 && !lineByLine(row)">
+          <div v-if="row.members.length > 1 && !lineByLine(row) && !oneStatement(row)">
             <Button
               label="Different accounts"
               size="small"

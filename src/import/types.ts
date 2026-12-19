@@ -508,6 +508,18 @@ export interface PartView {
    * Absent otherwise.
    */
   zero_opening?: true
+  /**
+   * The accounts this part's lines are recorded under already, in either format of its statement
+   * (`recordedOn`, MTKR-364): an account answer must be one of them, or its lines would come in
+   * twice. Absent when none.
+   */
+  recorded_on?: ShortId[]
+  /**
+   * The answers that disagree for this part of one statement (MTKR-364): its files', where its
+   * lines are recorded already, the rules that answer it. It is asked, naming them, with no account
+   * pre-picked. Absent otherwise.
+   */
+  conflict?: PartAnswer[]
 }
 export interface RankedAccount {
   account_id: ShortId

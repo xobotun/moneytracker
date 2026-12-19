@@ -16,7 +16,7 @@ import type {
 } from '../db/types'
 import type { ImportExample } from '../db/repositories/ImportLinesRepository'
 import type { JourneyDates } from '../db/repositories/TagDetailsRepository'
-import { answerPart, loneCsvVerdict, openingBalance, rankAccounts } from './accounts'
+import { answerPart, loneCsvVerdict, openingBalance, partRulesFor, rankAccounts } from './accounts'
 import { bridgeInReview, bridgesOf, compareText } from './bridges'
 import { readerOf } from './detect'
 import { fileIdentities, type FileIdentities } from './identity'
@@ -32,7 +32,16 @@ import {
   type Recorded,
 } from './keys'
 import type { LoneLeg } from './pairs'
-import { isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
+import {
+  disagreeing,
+  marksMeet,
+  marksOf,
+  matchedOn,
+  recordedOn,
+  recordedStatements,
+  type LineMark,
+} from './oneStatement'
+import { foldKeyOf, isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
 import { DEFAULT_TOLERANCES } from './tolerances'
 import { accountSide, feeOf } from './revolutPlan'
 import type {
@@ -277,10 +286,19 @@ export function fileParts(
   rules: readonly ImportRule[],
 ): Map<string, FileParts> {
   const out = new Map<string, FileParts>()
-  const { identity } = identitiesOf(s)
+  const { identity, twins } = identitiesOf(s)
+  // One statement, one account (MTKR-364): where the lines of each part are recorded already, in
+  // either format, and what each part's answering says of its statement, for `oneStatement` below.
+  const byId = new Map(s.files.map((f) => [f.id as string, f]))
+  const statement = new Map<string, StatementPart[]>()
   // A line naming no pocket that completed a pocket's pending row is recorded on the pocket's
   // account (MATCH-12.17): no evidence of the account of the lines naming no pocket (MATCH-12.20).
   const movedToPocket = pocketEnders(s.recorded)
+  const byAccount = recordedStatements(s.recorded, (id) => s.linked.has(id))
+  const byAccountNoPocket = recordedStatements(
+    s.recorded.filter((r) => !movedToPocket.has(r.id)),
+    (id) => s.linked.has(id),
+  )
   for (const file of s.files) {
     const lines = staged.filter((x) => x.file.id === file.id).map((x) => x.line)
     const shapes = partsOf(file.id, lines)
@@ -362,6 +380,16 @@ export function fileParts(
         : undefined
     const views: PartView[] = []
     const answers: Record<PartKey, PartAnswer> = {}
+    // The lines its statement's other files left staging at an Import of this review: its own
+    // are other bank lines, even a twin of the same key.
+    const left = new Set((twins.get(file.id) ?? []).flatMap((id) => byId.get(id)?.left_lines ?? []))
+    // A CSV with its PDF that its opening and a rule place on an account, as if it were alone
+    // (STMT-03.22): where its rules for its statement name another, the rules disagree.
+    const placed =
+      file.format === 'revolut-csv' && own_identity !== null && anchor !== null
+        ? loneCsvVerdict({ rules, anchor, continues: continuing, empty: [], zero })
+        : null
+    const parts: StatementPart[] = []
     for (const part of shapes) {
       const partLines = lines.filter((l) => partKeyOf(l) === part.key)
       const keys = new Set(
@@ -380,10 +408,15 @@ export function fileParts(
             .map((r) => r.account_id),
         ),
       ]
+      // Its lines recorded already in either format of its statement (`recordedOn`), and the
+      // accounts holding any one of its lines (`matchedOn`).
+      const held = part.pocket === null ? byAccountNoPocket : byAccount
+      const recorded_on = recordedOn(partLines, held, left)
+      const matched = matchedOn(partLines, held)
       const ranked = rankAccounts({
         hints: file.hints,
         part,
-        recorded,
+        recorded: [...new Set([...recorded, ...recorded_on, ...matched])],
         continues: part.key === anchor ? continuing : [],
         rules,
         accounts: s.accounts,
@@ -410,7 +443,21 @@ export function fileParts(
         ...(cannot_tell ? { cannot_tell } : {}),
         ...(zero_opening ? { zero_opening } : {}),
       })
+      parts.push({
+        index: views.length - 1,
+        recorded_on,
+        matched,
+        marks: partLines.flatMap(marksOf),
+        placed:
+          part.key === anchor && placed?.kind === 'vouched' && given === undefined
+            ? [placed.account_id]
+            : [],
+        ruled: partRulesFor(rules, part.key, own_identity, lone).answering.flatMap(
+          (r) => r.outcome.account_id ?? [],
+        ),
+      })
     }
+    statement.set(file.id, parts)
     // A part whose lines all left staging keeps the answer the file holds for it, Pavel's, else the
     // one kept when an Import took its lines: a line of the file naming no pocket is still looked
     // up under, and offered, the pockets the file answered. It has no view: the account question
@@ -423,7 +470,104 @@ export function fileParts(
     }
     out.set(file.id, { shapes, views, answers })
   }
+  oneStatement(out, s.files, twins, statement)
   return out
+}
+
+/** What `fileParts` keeps of a part for `oneStatement`: its view's place, and `disagreeing`'s inputs. */
+interface StatementPart {
+  index: number
+  recorded_on: ShortId[]
+  /** The accounts holding one of its lines already (`matchedOn`). */
+  matched: ShortId[]
+  /** Its lines' marks (`marksOf`), which another file's same lines meet (`marksMeet`). */
+  marks: LineMark[]
+  placed: ShortId[]
+  ruled: ShortId[]
+}
+
+/**
+ * The same part of the files that are one statement in two formats (`FileIdentities.twins`) is
+ * one account's, and so is a part whose lines are recorded already (MTKR-364): a line and its twin
+ * on two accounts would be two rows. A single line of it that another account holds, or that
+ * another file of the review answered otherwise has, names that account too (`matchedOn`, the
+ * marks of `marksOf`). Answers that disagree (`disagreeing`) answer none of them:
+ * the part is asked, naming them (`PartView.conflict`), in every file of the statement; each part
+ * whose lines are recorded already names where (`PartView.recorded_on`), which an answer must be
+ * one of. A part read line by line is left as it is.
+ */
+function oneStatement(
+  out: Map<string, FileParts>,
+  files: readonly StagedFile[],
+  twins: ReadonlyMap<UUID, UUID[]>,
+  statement: ReadonlyMap<string, StatementPart[]>,
+): void {
+  // The accounts other files of the review gave their same lines (`marksMeet`), as each file
+  // answered on its own: one of them answered with another account makes the part asked.
+  const byBridge = new Map<string, { fileId: string; account: ShortId; mark: LineMark }[]>()
+  for (const [fileId, parts] of statement) {
+    for (const part of parts) {
+      const answer = out.get(fileId)!.views[part.index]!.answer
+      if (answer === null || !('account_id' in answer)) continue
+      for (const mark of part.marks)
+        byBridge.set(mark.stmt, [
+          ...(byBridge.get(mark.stmt) ?? []),
+          { fileId, account: answer.account_id, mark },
+        ])
+    }
+  }
+  const stagedMatches = (fileId: string, part: StatementPart): ShortId[] => [
+    ...new Set(
+      part.marks.flatMap((mark) =>
+        (byBridge.get(mark.stmt) ?? [])
+          .filter((m) => m.fileId !== fileId && marksMeet(mark, m.mark))
+          .map((m) => m.account),
+      ),
+    ),
+  ]
+  const matchedOf = new Map<StatementPart, ShortId[]>()
+  for (const [fileId, parts] of statement)
+    for (const part of parts)
+      matchedOf.set(part, [...new Set([...part.matched, ...stagedMatches(fileId, part)])])
+  const done = new Set<string>()
+  for (const file of files) {
+    if (done.has(file.id)) continue
+    const group = [file.id, ...(twins.get(file.id) ?? [])].filter((id) => out.has(id))
+    for (const id of group) done.add(id)
+    const byFold = new Map<string, { fileId: string; part: StatementPart }[]>()
+    for (const fileId of group) {
+      for (const part of statement.get(fileId) ?? []) {
+        const view = out.get(fileId)!.views[part.index]!
+        if (view.answer !== null && 'line_by_line' in view.answer) continue
+        const fold = foldKeyOf(view.key)
+        byFold.set(fold, [...(byFold.get(fold) ?? []), { fileId, part }])
+      }
+    }
+    for (const members of byFold.values()) {
+      const views = members.map((m) => out.get(m.fileId)!.views[m.part.index]!)
+      const all = (pick: (p: StatementPart) => ShortId[]) => [
+        ...new Set(members.flatMap((m) => pick(m.part))),
+      ]
+      const recorded = all((p) => p.recorded_on).sort()
+      const conflict = disagreeing(
+        views,
+        recorded,
+        all((p) => p.placed),
+        all((p) => p.ruled),
+        all((p) => matchedOf.get(p) ?? []),
+      )
+      members.forEach((m, i) => {
+        const parts = out.get(m.fileId)!
+        const view = views[i]!
+        let next: PartView = recorded.length > 0 ? { ...view, recorded_on: recorded } : view
+        if (conflict !== null) {
+          next = { ...next, answer: null, answer_source: null, conflict }
+          delete parts.answers[view.key]
+        }
+        parts.views[m.part.index] = next
+      })
+    }
+  }
 }
 
 // ---------- each line's account ----------
