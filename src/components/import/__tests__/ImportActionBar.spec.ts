@@ -8,6 +8,7 @@ import { DecisionRefusedError } from '@/stores/importReview'
 import { useImportStore } from '@/stores/importReview'
 import ImportView from '@/views/ImportView.vue'
 import TagPicker from '@/components/transactions/dialog/TagPicker.vue'
+import AccountPicker from '@/components/transactions/dialog/AccountPicker.vue'
 import BulkEditDialog from '../BulkEditDialog.vue'
 import ImportActionBar from '../ImportActionBar.vue'
 import ReviewHeader from '../ReviewHeader.vue'
@@ -615,6 +616,35 @@ describe('ImportActionBar: the bulk edit (MTKR-350)', () => {
     // Cancel changes nothing.
     await click(buttonNamed('Cancel'))
     expect(wrapper.findComponent(BulkEditDialog).exists()).toBe(false)
+  })
+
+  it('STAGE-02.7 a field given goes back to Unchanged by its own button, in each picker', async () => {
+    await monthWith((m) => [m.refs.lidl])
+    const wrapper = await h.mount(Page)
+    await click(buttonNamed('Edit selected…', bar()))
+    const dialog = wrapper.findComponent(BulkEditDialog)
+    const pickers = dialog.findAllComponents(TagPicker)
+    const clear = (name: string) => buttonNamed(`Back to Unchanged for ${name}`)
+    expect(clear('Category').classList.contains('invisible')).toBe(true)
+    for (const [i, name, id] of [
+      [0, 'Merchant', h.ids.rewe],
+      [1, 'Category', h.ids.household],
+    ] as const) {
+      pickers[i]!.vm.$emit('update:modelValue', id)
+      await settle()
+      expect(buttonNamed('Apply').disabled).toBe(false)
+      await click(clear(name))
+      expect(buttonNamed('Apply').disabled).toBe(true)
+      expect(clear(name).classList.contains('invisible')).toBe(true)
+    }
+    const accounts = dialog.findAllComponents(AccountPicker)
+    for (const [i, name] of [[0, 'Account from'], [1, 'Account to']] as const) {
+      accounts[i]!.vm.$emit('update:modelValue', h.ids.holiday)
+      await settle()
+      expect(buttonNamed('Apply').disabled).toBe(false)
+      await click(clear(name))
+      expect(buttonNamed('Apply').disabled).toBe(true)
+    }
   })
 
   it('STAGE-02.7 the phone’s ⋯ menu lists Edit selected', async () => {

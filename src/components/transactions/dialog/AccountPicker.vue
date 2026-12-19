@@ -210,7 +210,7 @@ const passThrough = computed(() => {
             >{{ ` · ${source}` }}</span
           >
         </span>
-        <span v-else>{{ placeholder }}</span>
+        <span v-else class="text-(--p-select-placeholder-color)">{{ placeholder }}</span>
       </template>
       <template v-if="canAdd && groups.length === 0" #footer>
         <div class="p-2">

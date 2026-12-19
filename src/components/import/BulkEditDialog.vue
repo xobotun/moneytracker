@@ -36,6 +36,8 @@ const fields = computed<BulkFields>(() => ({
 const given = computed(() => hasBulkFields(fields.value))
 const UNCHANGED = 'Unchanged'
 const LABEL = 'text-sm font-medium'
+/** The empty picker's words read as a placeholder, not as a value. */
+const FAINT = 'placeholder:text-(--p-inputtext-placeholder-color)'
 const IDS = { from: 'bulk-from', to: 'bulk-to', merchant: 'bulk-merchant', category: 'bulk-category' }
 
 function hide(open: boolean): void {
@@ -77,45 +79,99 @@ async function apply(): Promise<void> {
       </p>
       <div class="flex flex-col gap-1">
         <label :id="`${IDS.from}-label`" :for="IDS.from" :class="LABEL">Account from</label>
-        <AccountPicker
-          v-model="from"
-          variant="field"
-          :input-id="IDS.from"
-          :labelledby="`${IDS.from}-label`"
-          :empty-text="UNCHANGED"
-        />
+        <div class="flex items-center gap-1">
+          <AccountPicker
+            class="min-w-0 flex-1"
+            v-model="from"
+            variant="field"
+            :input-id="IDS.from"
+            :labelledby="`${IDS.from}-label`"
+            :empty-text="UNCHANGED"
+          />
+          <Button
+            icon="pi pi-times"
+            text
+            severity="secondary"
+            aria-label="Back to Unchanged for Account from"
+            title="Back to Unchanged"
+            :class="{ invisible: from === null }"
+            :tabindex="from === null ? -1 : undefined"
+            @click="from = null"
+          />
+        </div>
       </div>
       <div class="flex flex-col gap-1">
         <label :id="`${IDS.to}-label`" :for="IDS.to" :class="LABEL">Account to</label>
-        <AccountPicker
-          v-model="to"
-          variant="field"
-          :input-id="IDS.to"
-          :labelledby="`${IDS.to}-label`"
-          :empty-text="UNCHANGED"
-        />
+        <div class="flex items-center gap-1">
+          <AccountPicker
+            class="min-w-0 flex-1"
+            v-model="to"
+            variant="field"
+            :input-id="IDS.to"
+            :labelledby="`${IDS.to}-label`"
+            :empty-text="UNCHANGED"
+          />
+          <Button
+            icon="pi pi-times"
+            text
+            severity="secondary"
+            aria-label="Back to Unchanged for Account to"
+            title="Back to Unchanged"
+            :class="{ invisible: to === null }"
+            :tabindex="to === null ? -1 : undefined"
+            @click="to = null"
+          />
+        </div>
       </div>
       <div class="flex flex-col gap-1">
         <label :for="IDS.merchant" :class="LABEL">Merchant</label>
-        <TagPicker
-          v-model="merchant"
-          kind="merchant"
-          :pending="[]"
-          no-create
-          :input-id="IDS.merchant"
-          :placeholder="UNCHANGED"
-        />
+        <div class="flex items-center gap-1">
+          <TagPicker
+            class="min-w-0 flex-1"
+            v-model="merchant"
+            kind="merchant"
+            :pending="[]"
+            no-create
+            :input-id="IDS.merchant"
+            :placeholder="UNCHANGED"
+            :input-class="FAINT"
+          />
+          <Button
+            icon="pi pi-times"
+            text
+            severity="secondary"
+            aria-label="Back to Unchanged for Merchant"
+            title="Back to Unchanged"
+            :class="{ invisible: merchant === null }"
+            :tabindex="merchant === null ? -1 : undefined"
+            @click="merchant = null"
+          />
+        </div>
       </div>
       <div class="flex flex-col gap-1">
         <label :for="IDS.category" :class="LABEL">Category</label>
-        <TagPicker
-          v-model="category"
-          kind="category"
-          :pending="[]"
-          no-create
-          :input-id="IDS.category"
-          :placeholder="UNCHANGED"
-        />
+        <div class="flex items-center gap-1">
+          <TagPicker
+            class="min-w-0 flex-1"
+            v-model="category"
+            kind="category"
+            :pending="[]"
+            no-create
+            :input-id="IDS.category"
+            :placeholder="UNCHANGED"
+            :input-class="FAINT"
+          />
+          <Button
+            icon="pi pi-times"
+            text
+            severity="secondary"
+            aria-label="Back to Unchanged for Category"
+            title="Back to Unchanged"
+            :class="{ invisible: category === null }"
+            :tabindex="category === null ? -1 : undefined"
+            @click="category = null"
+          />
+        </div>
       </div>
       <FormRefusal :text="failure" own-row />
     </div>

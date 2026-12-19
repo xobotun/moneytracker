@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
+import { csv, row } from '@/import/__tests__/csvFixtures'
 import {
+  CURRENT_PART,
   setupImportHarness,
   teardownImportHarness,
   type ImportHarness,
@@ -60,7 +62,8 @@ describe('bulk edit of the selected lines', () => {
 
   it('STAGE-02.10 leaves a line that is no new transaction of its own as it is, and counts it', async () => {
     const m = await h.month()
-    const others = [m.refs.pocketOut, m.refs.rewe, m.refs.uber, m.refs.revPayment]
+    // uber is locked and ambiguous, revPayment locked, lidlFar waits on a far row.
+    const others = [m.refs.pocketOut, m.refs.rewe, m.refs.uber, m.refs.revPayment, m.refs.lidlFar]
     const before = JSON.stringify(others.map((r) => h.lineOf(r)))
     const result = await h.store.bulkEdit([m.refs.lidl, ...others], { category: h.ids.household })
     expect(result.changed).toBe(1)
@@ -95,5 +98,129 @@ describe('bulk edit of the selected lines', () => {
     const kept = h.store.staged.find((l) => l.ref === m.refs.lidl)!.choice!
     expect(kept.edit?.follows).toBeUndefined()
     expect(kept.ticked).toBe(true)
+  })
+
+  const keptOf = (ref: string) => h.store.staged.find((l) => l.ref === ref)!.choice!
+
+  it('STAGE-02.8 keeps what an edit kept before has: its note and its exception, and only changes the field given', async () => {
+    const m = await h.month()
+    const line = h.lineOf(m.refs.lidl)
+    const before = h.editOf(line, h.ids.groceries, { description__user: 'MYNOTE' })
+    await h.store.keep(m.refs.lidl, { ...before, exception: true }, { always: false })
+    await h.store.bulkEdit([m.refs.lidl], { merchant: h.ids.rewe })
+    const edit = keptOf(m.refs.lidl).edit!
+    expect(edit.input.description__user).toBe('MYNOTE')
+    expect(edit.exception).toBe(true)
+    expect(edit.input.categories.map((c) => c.category_id)).toEqual([h.ids.groceries])
+    expect(edit.input.merchant_id).toBe(h.ids.rewe)
+  })
+
+  it('STAGE-02.11 leaves a line another tab regrouped since the review was read, and counts it', async () => {
+    const m = await h.month()
+    const was = JSON.stringify(keptOf(m.refs.lidl))
+    vi.spyOn(held.staging!, 'groupsIn').mockImplementationOnce(
+      async () => new Map([[m.refs.lidl, { combine: m.refs.lidl, refs: [m.refs.lidl, 'other'] }]]),
+    )
+    const result = await h.store.bulkEdit([m.refs.lidl], { category: h.ids.household })
+    expect(result.changed).toBe(0)
+    expect(result.skipped.not_own).toBe(1)
+    expect(JSON.stringify(h.store.staged.find((l) => l.ref === m.refs.lidl)!.choice)).toBe(was)
+  })
+
+  it('STAGE-02.10 a combined group is left as it is', async () => {
+    const m = await h.month()
+    await h.store.combine([m.refs.lidl, m.refs.yerevan])
+    const result = await h.store.bulkEdit([m.refs.lidl], { category: h.ids.household })
+    expect(result).toMatchObject({ changed: 0, skipped: { not_own: 1 } })
+  })
+
+  it('STAGE-02.10 a line shown for a copy of it in another file is left as it is, its neighbour is edited', async () => {
+    const at = (d: string, desc: string, amount: string, balance: string) =>
+      row({ Description: desc, 'Started Date': `${d} 10:00:00`, 'Completed Date': `${d} 10:00:30`, Amount: amount, Balance: balance })
+    const one = at('2026-03-05', 'Zeta Shop', '-3.00', '10.00')
+    const two = at('2026-03-06', 'Eta Shop', '-4.00', '6.00')
+    for (const [name, text] of [['a.csv', csv(one)], ['b.csv', csv(one, two)]] as const) {
+      const file = await h.drop(text, name)
+      await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    }
+    const lines = h.store.review!.lines
+    const copied = lines.find((l) => l.merged.length > 0)!
+    const other = lines.find((l) => l.merged.length === 0)!
+    expect(copied.reason).toBe('incomplete')
+    const result = await h.store.bulkEdit([copied.ref, other.ref], { category: h.ids.household })
+    expect(result).toMatchObject({ changed: 1, skipped: { not_own: 1 } })
+    expect(keptOf(other.ref).edit).toBeDefined()
+    expect(h.store.staged.find((l) => l.ref === copied.ref)!.choice?.edit).toBeUndefined()
+  })
+
+  it('STAGE-02.12 a field left Unchanged goes on following another line’s choice', async () => {
+    const at = (d: string, amount: string) =>
+      row({ Description: 'Omega Mart', 'Started Date': `${d} 10:00:00`, 'Completed Date': `${d} 10:00:30`, Amount: amount, Balance: '50.00' })
+    const file = await h.drop(csv(at('2026-03-05', '-3.00'), at('2026-03-07', '-4.00')), 'follow.csv')
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [first, second] = h.store.review!.lines.map((l) => l.ref)
+    await h.store.keep(first!, h.editOf(h.lineOf(first!), h.ids.groceries), { always: false })
+    expect(h.lineOf(second!).guess?.category?.source.kind).toBe('staged_choice')
+    await h.store.bulkEdit([second!], { merchant: h.ids.rewe })
+    expect(keptOf(second!).edit!.follows).toEqual({ category: h.ids.groceries })
+    // Giving the category itself makes it the user's own: nothing is followed then.
+    await h.store.bulkEdit([second!], { category: h.ids.household })
+    expect(keptOf(second!).edit!.follows).toBeUndefined()
+  })
+
+  describe('the account fields', () => {
+    /** A line kept as a transfer from Revolut EUR to Rainy day. */
+    async function transferLine() {
+      const m = await h.month()
+      const line = h.lineOf(m.refs.lidl)
+      const base = h.editOf(line, h.ids.groceries)
+      const edit = {
+        ...base,
+        input: {
+          ...base.input,
+          account_id__to: h.ids.rainy,
+          amount__to: { ...base.input.amount__from, value: -base.input.amount__from.value },
+          categories: [
+            {
+              category_id: null,
+              amount__from: base.input.amount__from,
+              amount__to: { ...base.input.amount__from, value: -base.input.amount__from.value },
+            },
+          ],
+        },
+      }
+      await h.store.keep(m.refs.lidl, edit, { always: false })
+      return { ref: m.refs.lidl, yerevan: m.refs.yerevan }
+    }
+
+    it('STAGE-02.9 writes the far side of a transfer, and nothing else', async () => {
+      const { ref } = await transferLine()
+      const was = keptOf(ref).edit!.input
+      const result = await h.store.bulkEdit([ref], { to: h.ids.holiday })
+      expect(result.changed).toBe(1)
+      const input = keptOf(ref).edit!.input
+      expect(input.account_id__to).toBe(h.ids.holiday)
+      expect(input.account_id__from).toBe(was.account_id__from)
+      expect(input.amount__from).toEqual(was.amount__from)
+      expect(input.amount__to).toEqual(was.amount__to)
+    })
+
+    it('STAGE-02.9 refuses the statement’s own account, an account of another currency, and an expense', async () => {
+      const { ref, yerevan } = await transferLine()
+      const was = JSON.stringify(keptOf(ref))
+      expect(await h.store.bulkEdit([ref], { from: h.ids.holiday })).toMatchObject({
+        changed: 0,
+        skipped: { account: 1 },
+      })
+      expect(await h.store.bulkEdit([ref], { to: h.ids.idbank })).toMatchObject({
+        changed: 0,
+        skipped: { account: 1 },
+      })
+      expect(JSON.stringify(keptOf(ref))).toBe(was)
+      expect(await h.store.bulkEdit([yerevan], { to: h.ids.holiday })).toMatchObject({
+        changed: 0,
+        skipped: { account: 1 },
+      })
+    })
   })
 })
