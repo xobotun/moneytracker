@@ -279,6 +279,7 @@ export type StagedValueKey =
   | 'last_commit'
   | 'failed_import'
   | 'kept_lines'
+  | 'undone_rules'
 export interface StagedAnswers {
   cash: Record<string, ShortId>
   fee: ShortId | null

@@ -144,6 +144,55 @@ export class ImportRulesRepository {
     return new Set(rows.map((r) => uuidFromColumn(r.id)))
   }
 
+  /** The ids among `ids` of live rules, read in `tx` (MTKR-337: what an Import saved is new). */
+  async liveAmongIn(tx: SqlExecutor, ids: readonly UUID[]): Promise<Set<UUID>> {
+    if (ids.length === 0) return new Set()
+    const rows = await tx.exec<{ id: string }>(
+      `SELECT id FROM import_rules
+       WHERE deleted_at_utc IS NULL AND id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    )
+    return new Set(rows.map((r) => uuidFromColumn(r.id)))
+  }
+
+  /**
+   * Removes (a soft delete, stamped `stamp`, so the tombstone syncs) those of the rules `ids` that
+   * are live and still carry the stamp `wrote` they were saved with: a rule edited, saved again or
+   * deleted since is not this Import's any more and stays as it is (MTKR-337). Returns the ids removed.
+   */
+  async removeWrittenIn(
+    tx: SqlExecutor,
+    ids: readonly UUID[],
+    wrote: string,
+    stamp: string,
+  ): Promise<UUID[]> {
+    if (ids.length === 0) return []
+    const rows = await tx.exec<{ id: string }>(
+      `SELECT id FROM import_rules
+       WHERE deleted_at_utc IS NULL AND updated_at_utc = ?1
+         AND id IN (SELECT value FROM json_each(?2))`,
+      [wrote, JSON.stringify(ids)],
+    )
+    if (rows.length === 0) return []
+    await tx.run(
+      `UPDATE import_rules SET deleted_at_utc = ?1, updated_at_utc = ?1
+       WHERE id IN (SELECT value FROM json_each(?2))`,
+      [stamp, JSON.stringify(rows.map((r) => r.id))],
+    )
+    return rows.map((r) => uuidFromColumn(r.id))
+  }
+
+  /** Of `ids`, the deleted rules' delete stamps (a rule still live, or unknown, is left out). */
+  async deletedStampsAmong(ids: readonly UUID[]): Promise<Map<UUID, string>> {
+    if (ids.length === 0) return new Map()
+    const rows = await this.db.exec<{ id: string; deleted_at_utc: string }>(
+      `SELECT id, deleted_at_utc FROM import_rules
+       WHERE deleted_at_utc IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    )
+    return new Map(rows.map((r) => [uuidFromColumn(r.id), r.deleted_at_utc]))
+  }
+
   /** Forgets the rule (a soft delete); saving it again brings it back. */
   async remove(id: UUID): Promise<void> {
     const now = instantToColumn(new Date())

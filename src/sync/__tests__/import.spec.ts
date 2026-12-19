@@ -326,6 +326,36 @@ describe.each(['memory', 'github'] as const)('the import synced through %s', (ki
     }
   })
 
+  it('STMT-03.30 the rule an Undo took back is a tombstone the other device merges', async () => {
+    const line = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    await stage(a.w, csvFile(), [line])
+    const p = await planned(a.w, tickedRefs, minute(10))
+    const balanceRule = {
+      source: 'revolut',
+      account_id: null,
+      pattern: { type: 'part', part: 'revolut|Current|EUR|' },
+      outcome: { ignore: true },
+      balance: true,
+    } as const
+    const extras = { ...p.extras, rules: [...p.extras.rules, balanceRule] }
+    expect((await writeCommit(a.w.deps, p.units, extras, p.stamp, 'review')).error).toBeNull()
+    await settle(devices, 11)
+    const partRules = (d: Device) =>
+      rows<{ deleted_at_utc: string | null }>(
+        d,
+        `SELECT deleted_at_utc FROM import_rules WHERE pattern LIKE '%revolut|Current%'`,
+      )
+    expect(await partRules(b)).toEqual([{ deleted_at_utc: null }])
+
+    at(minute(20))
+    const undone = await undoImport(a.w.deps, minute(10), minute(20))
+    expect(undone.rulesRemoved).toBe(1)
+    await settle(devices, 21)
+    for (const d of devices) {
+      expect(await partRules(d), d.name).toEqual([{ deleted_at_utc: minute(20) }])
+    }
+  })
+
   it('the decision logs of one line on two devices: the newer row wins', async () => {
     const line = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
     await importOn(a, [line], minute(1))
