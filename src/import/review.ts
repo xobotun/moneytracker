@@ -33,6 +33,7 @@ import {
   endsWithHold,
   importTransactionId,
   isSyntheticTime,
+  keyedOn,
   type HoldCandidate,
   type Recorded,
 } from './keys'
@@ -1074,17 +1075,46 @@ export function reviewWithHolds(
   const claimedBy = (account: ShortId, id: string) =>
     s.claimed.get(account)?.has(id as UUID) ?? false
   /**
-   * The pending rows' transactions taken by their completing (or reverted) lines, by the taking
-   * line's account (`<account>|<transaction>`). A transaction taken so is held only on that
-   * account: on a transfer the other account's own line may still add to its side (2026-12-01, R1
-   * fix round 1), or complete its own pending row there (MATCH-12.15).
+   * The pending rows' transactions taken by their completing (or reverted) lines, by the pending
+   * row's account (`<account>|<transaction>`), the side the completion writes: a line naming no
+   * pocket may complete a pending row on another pocket account it is looked up under (MATCH-12.17,
+   * MTKR-362). A transaction taken so is held only on that account: on a transfer the other
+   * account's own line may still add to its side (2026-12-01, R1 fix round 1), or complete its own
+   * pending row there (MATCH-12.15).
    */
-  const takenPending = new Map<string, { id: string; ref: string }>()
-  const takePending = (id: string, ref: string) =>
-    takenPending.set(`${keyOf(ref).account_id}|${id}`, { id, ref })
+  const takenPending = new Map<string, { id: string; ref: string; account: ShortId }>()
+  const takePending = (pending: ImportLine, ref: string) =>
+    takenPending.set(`${pending.account_id}|${pending.transaction_id}`, {
+      id: pending.transaction_id!,
+      ref,
+      account: pending.account_id,
+    })
   /** The line that takes the pending row's transaction `id` on `account`, if any. */
   const pendingTakerOn = (account: ShortId, id: string) => takenPending.get(`${account}|${id}`)?.ref
+  /**
+   * Whether a line takes the pending row's transaction `id` on `account`. Since the hold is on the
+   * pending row's own account, whose record claims the transaction there, this repeats `claimedBy`
+   * over the snapshot's claims (MTKR-362); it stays as the hold the review itself makes.
+   */
   const pendingTakenOn = (account: ShortId, id: string) => pendingTakerOn(account, id) !== undefined
+  /**
+   * The line `ref` as a line of `row`'s account (`keyedOn`): the pending row it completes or
+   * reverts, or the row it was recorded as, which a line naming no pocket may find on another
+   * account (`lookUp`). Its account and key on the review line, so it is shown, held and recorded
+   * on that account (MATCH-12.17, MATCH-12.18). A line of the review keyed there with the same key
+   * and occurrence keeps that id: the line stays keyed under its own account then, so two lines
+   * never share one record.
+   */
+  let keyedIds: Set<string> | null = null
+  const onRowOf = (ref: string, row: ImportLine) => {
+    const own = keyOf(ref)
+    const key = keyedOn(own, row.account_id)
+    if (key === own) return { account_id: own.account_id, key: own }
+    keyedIds ??= new Set([...keys.keyed.values()].map((o) => o.id))
+    return keyedIds.has(key.id)
+      ? { account_id: own.account_id, key: own }
+      : { account_id: key.account_id, key }
+  }
   /**
    * A line of the far account recorded on the transaction (live, on the side opposite `account`):
    * it holds its own bank line, so it bounds that side (2026-12-01, R1 fix round 1).
@@ -1539,7 +1569,7 @@ export function reviewWithHolds(
           )
         const { patch, missing } =
           found.fields.includes('fee') && !keep
-            ? changedFee(farLineOn(t, k.account_id), farFeeOn(t, k.account_id))
+            ? changedFee(farLineOn(t, row.account_id), farFeeOn(t, row.account_id))
             : { patch: null, missing: [] as Missing[] }
         if (found.fields.includes('fee') && !keep) bounded.set(ref, changedFee(true).patch)
         const off = editedSince(
@@ -1558,6 +1588,7 @@ export function reviewWithHolds(
         const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
         push(
           make(ref, {
+            ...onRowOf(ref, row),
             group: 'waits',
             reason: off || short ? 'amount_differs' : 'changed',
             highlight: off || short,
@@ -1566,7 +1597,7 @@ export function reviewWithHolds(
             recorded: row,
             why:
               (off
-                ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
+                ? `Seen before; your row holds ${money(legOn(t, row.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
                 : `Seen before; the bank changed its ${what}.`) +
               (short
                 ? farShortWords(patched(t, patch), line, 'correct that side, or decide.')
@@ -1633,7 +1664,7 @@ export function reviewWithHolds(
           completeDeleted(ref, pending)
           break
         }
-        takePending(tid, ref)
+        takePending(pending, ref)
         completion(ref, pending, s.linked.get(tid)!)
         break
       }
@@ -1650,7 +1681,7 @@ export function reviewWithHolds(
           )
           break
         }
-        takePending(tid, ref)
+        takePending(pending, ref)
         reverted(ref, pending, s.linked.get(tid)!, [tid])
         break
       }
@@ -1828,9 +1859,14 @@ export function reviewWithHolds(
     })
   }
 
-  /** A completed line of a pending row (design §9.4): it completes it, or waits when Pavel edited what it wrote. */
+  /**
+   * A completed line of a pending row (design §9.4): it completes it, or waits when Pavel edited
+   * what it wrote. It writes the pending row's account's side, as that account's line
+   * (`onRowOf`, MATCH-12.17).
+   */
   function completion(ref: string, pending: ImportLine, t: Transaction, candidates: UUID[] = []) {
     const line = lineOf(ref)
+    const account = pending.account_id
     const choice = choiceOf(ref)
     const decision = choice?.decision
     const e = editedSince(writtenOf(pending), t, line, resolve)
@@ -1861,7 +1897,7 @@ export function reviewWithHolds(
       )
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-      : completed(farLineOn(t, keyOf(ref).account_id), farFeeOn(t, keyOf(ref).account_id))
+      : completed(farLineOn(t, account), farFeeOn(t, account))
     if (!feeMoved) bounded.set(ref, completed(true).patch)
     // Over the transfer as the far account's line of this Import leaves it (MATCH-12.15,
     // MATCH-12.16).
@@ -1890,6 +1926,7 @@ export function reviewWithHolds(
     const lacking = missing.length > 0
     push(
       make(ref, {
+        ...onRowOf(ref, pending),
         group: edited || lacking || short ? 'waits' : 'completes',
         reason: edited
           ? 'pending_edited'
@@ -1906,7 +1943,7 @@ export function reviewWithHolds(
           (feeMoved
             ? `Completed now at ${money(accountSide(line))}; you moved or changed the fee part, so your row stays as you have it.`
             : edited
-              ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
+              ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, account))})` : ''}.`
               : `Completes your pending row of ${dayText(rowDay(t))}.`) +
           (short ? farShortWords(patched(t, patch), line, 'correct that side, or decide.') : '') +
           lackingWords(missing),
@@ -1941,6 +1978,7 @@ export function reviewWithHolds(
     if (decision?.kind === 'ignore') {
       push(
         make(ref, {
+          ...onRowOf(ref, pending),
           group: 'seen',
           why: 'Ignored by you: your pending row stays.',
           recorded: pending,
@@ -1954,10 +1992,11 @@ export function reviewWithHolds(
     const decided = decision?.kind === 'delete_pending'
     push(
       make(ref, {
+        ...onRowOf(ref, pending),
         group: decided ? 'completes' : 'waits',
         reason: decided ? null : 'pending_reverted',
         recorded: pending,
-        why: `Reverted at the bank: your pending row ${money(legOn(t, keyOf(ref).account_id))} of ${dayText(rowDay(t))} is not a payment.`,
+        why: `Reverted at the bank: your pending row ${money(legOn(t, pending.account_id))} of ${dayText(rowDay(t))} is not a payment.`,
         default_text: 'Default: deletes your pending row',
         preselected: decided ? null : del,
         choices: [del, { kind: 'ignore' }],
@@ -1988,9 +2027,7 @@ export function reviewWithHolds(
   type Ambiguous = (typeof ambiguous)[number]
   const optionsOf = ({ ref, found }: Ambiguous) =>
     found.pending.filter(
-      (p) =>
-        live(p.transaction_id) &&
-        (pendingTakerOn(keyOf(ref).account_id, p.transaction_id) ?? ref) === ref,
+      (p) => live(p.transaction_id) && (pendingTakerOn(p.account_id, p.transaction_id) ?? ref) === ref,
     )
   const waitingAmbiguous: Ambiguous[] = []
   for (const item of [...ambiguous].sort((a, b) => orderOf(a.ref) - orderOf(b.ref))) {
@@ -2041,7 +2078,7 @@ export function reviewWithHolds(
         : undefined
     if (named) {
       const ids = options.map((p) => p.transaction_id!)
-      takePending(named.transaction_id!, ref)
+      takePending(named, ref)
       const t = s.linked.get(named.transaction_id!)!
       if (found.reverted) reverted(ref, named, t, ids)
       else completion(ref, named, t, ids)
@@ -2049,13 +2086,14 @@ export function reviewWithHolds(
     }
     waitingAmbiguous.push(item)
   }
-  // A transaction wanted on one account: on a transfer each account's line wants its own side's
-  // pending row (MATCH-12.15).
-  const wantedKey = (ref: string, p: ImportLine) => `${keyOf(ref).account_id}|${p.transaction_id}`
+  // A transaction wanted on the pending row's account: on a transfer each account's line wants its
+  // own side's pending row (MATCH-12.15), the pending row's account whatever the line is keyed
+  // under (MATCH-12.17).
+  const wantedKey = (p: ImportLine) => `${p.account_id}|${p.transaction_id}`
   const wanted = new Map<string, number>()
   for (const item of waitingAmbiguous) {
     for (const p of optionsOf(item)) {
-      const key = wantedKey(item.ref, p)
+      const key = wantedKey(p)
       wanted.set(key, (wanted.get(key) ?? 0) + 1)
     }
   }
@@ -2096,9 +2134,9 @@ export function reviewWithHolds(
       continue
     }
     // A row other waiting lines want too is no line's default.
-    const sole = options.length === 1 && wanted.get(wantedKey(ref, options[0]!)) === 1
+    const sole = options.length === 1 && wanted.get(wantedKey(options[0]!)) === 1
     const one = sole ? options[0]! : null
-    if (one) takePending(one.transaction_id!, ref)
+    if (one) takePending(one, ref)
     const t = one ? s.linked.get(one.transaction_id!)! : null
     // A pending row whose fee part Pavel moved is completed keeping his row (`completion`).
     const pendingChoices: Decision[] = options.map((p) =>
@@ -2123,9 +2161,9 @@ export function reviewWithHolds(
                   false,
                   writtenFeeOf(one!, t, line),
                   writtenOf(one!),
-                  farLineOn(t, keyOf(ref).account_id),
+                  farLineOn(t, one!.account_id),
                   recordedFeeOf(one!, line),
-                  farFeeOn(t, keyOf(ref).account_id),
+                  farFeeOn(t, one!.account_id),
                 ),
               lineFeeSlot(line),
             )
@@ -2180,6 +2218,7 @@ export function reviewWithHolds(
           : `your pending row of that day may be it${found.reverted || contested ? also : ', but its text differs'}`
     push(
       make(ref, {
+        ...(one ? onRowOf(ref, one) : {}),
         group: 'waits',
         reason: 'ambiguous',
         missing: completed?.missing ?? [],
@@ -3412,7 +3451,9 @@ export function reviewWithHolds(
     }
     const previews = new Map<string, Transaction>()
     const leaves = (l: ReviewLine) => sideOf(lineOf(l.ref)) === 'from'
-    const sideKey = (l: ReviewLine) => `${keyOf(l.ref).account_id}|${sideOf(lineOf(l.ref))}`
+    // The account each writes on: a completion's is its pending row's (`onRowOf`, MATCH-12.17).
+    const sideKey = (l: ReviewLine) =>
+      `${(l.key ?? keyOf(l.ref)).account_id}|${sideOf(lineOf(l.ref))}`
     for (const [id, group] of writers) {
       const row = rows.get(id)
       if (row === undefined || group.length < 2 || !isTransfer(row)) continue
@@ -3453,7 +3494,8 @@ export function reviewWithHolds(
       if (p.action !== 'add' && p.action !== 'complete' && p.action !== 'record') return l
       const t = p.transaction_id === null ? undefined : rows.get(p.transaction_id)
       if (t === undefined || !isTransfer(t)) return l
-      const account = keyOf(l.ref).account_id
+      // The account the line writes on: a completion's is its pending row's (MATCH-12.17).
+      const account = (l.key ?? keyOf(l.ref)).account_id
       const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
       const farLine = shown.some(
         (o) => o !== l && o.account_id === far && o.group !== 'waits' && writes(o, t.id),
@@ -3520,8 +3562,7 @@ export function reviewWithHolds(
     }
   }
   const heldRows = new Map([...takenRows].map(([account, byRow]) => [account, new Map(byRow)]))
-  for (const { id, ref } of takenPending.values()) {
-    const account = keyOf(ref).account_id
+  for (const { id, ref, account } of takenPending.values()) {
     const byRow = heldRows.get(account) ?? new Map<string, string>()
     if (!byRow.has(id)) byRow.set(id, ref)
     heldRows.set(account, byRow)

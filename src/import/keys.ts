@@ -157,6 +157,43 @@ export function importLineId(
 }
 
 /**
+ * The keyed line `k` as a line of `account`: its key and occurrence, that account's id
+ * (`importLineId`). A line naming no pocket is looked up under the pocket accounts its file
+ * answered too (`lookUp`); one that completes or reverts a pending row recorded on such an account
+ * is that account's line, held and recorded there (MATCH-12.17, MTKR-362).
+ */
+export function keyedOn(k: KeyedLine, account: ShortId): KeyedLine {
+  if (account === k.account_id) return k
+  return {
+    ...k,
+    account_id: account,
+    id: importLineId(k.source, account, k.line_key, k.occurrence),
+  }
+}
+
+/**
+ * The live recorded lines that a line naming no pocket left by completing or reverting a pending
+ * row that named one (`keyedOn`: recorded on that pocket's account, MATCH-12.17), by id: rows whose
+ * own line names no pocket that some live row naming a pocket is `replaced_by`. A later file finds
+ * them on any account (`lookUp`, MATCH-12.18), and they are no evidence of the account of the part
+ * of lines naming no pocket (`fileParts`, MATCH-12.20).
+ */
+export function pocketEnders(recorded: readonly ImportLine[]): Map<string, ImportLine> {
+  const live = recorded.filter((r) => r.deleted_at_utc === null)
+  const ended = new Set<string>()
+  for (const row of live) {
+    if (row.replaced_by !== null && (recordedFieldsOf(row)?.pocket ?? null) !== null)
+      ended.add(row.replaced_by)
+  }
+  const out = new Map<string, ImportLine>()
+  for (const row of live) {
+    const fields = recordedFieldsOf(row)
+    if (ended.has(row.id) && fields !== null && fields.pocket === null) out.set(row.id, row)
+  }
+  return out
+}
+
+/**
  * The id of the transaction lines create (design §6.5): `timedNameBasedId` of the line with the
  * smallest id, at that line's moment, so the two legs of an own transfer or the lines Pavel
  * combined give the same id on every device, whichever line heads them, and the id sorts by time.
@@ -419,7 +456,11 @@ function addDays(day: string, days: number): string {
  *    `raw.parsed` holds another Fee or Balance (other text is no change). While the live rows
  *    of a key are occurrences 1…m, as they are unless an import was undone, this is "the first
  *    m lines are seen, the rest are new with occurrences m + 1, …"; a line is never matched to
- *    a row of another occurrence, so a new line's id is never a live row's.
+ *    a row of another occurrence, so a new line's id is never a live row's. A line naming no
+ *    pocket is also seen (or `changed`) through a live row of its source, key and occurrence on
+ *    any account that a line naming no pocket left by completing or reverting a pending row
+ *    naming a pocket (`pocketEnders`, recorded on that pocket's account by `keyedOn`,
+ *    MATCH-12.18); never through any other row of another account (MATCH-12.21).
  * 2. `bridged`: a line whose bridge matches a live row of another statement source of the same
  *    account. Bridges are counted like keys: the n-th line of the account and source with a
  *    bridge (seen ones included) is the n-th row of each other source with it, sources
@@ -508,23 +549,36 @@ export function lookUp(
   for (const row of live) {
     byIdentity.set(identity(row.account_id, row.source, row.line_key, row.occurrence), row)
   }
+  // A line naming no pocket that completed or reverted a pending row naming a pocket is recorded
+  // on that pocket's account (MATCH-12.17): a line naming no pocket finds it by its source, key
+  // and occurrence on any account, also where its file keys it elsewhere (MATCH-12.18). Only such
+  // rows: any other completion stays its own account's (an identical line of another account is
+  // its own, MATCH-12.21).
+  const byEnder = new Map<string, ImportLine>()
+  for (const row of pocketEnders(live).values()) {
+    byEnder.set(identity('', row.source, row.line_key, row.occurrence), row)
+  }
   for (const k of keyed) {
-    for (const account of accountsOf.get(k.ref)!) {
-      const row = byIdentity.get(identity(account, k.source, k.line_key, k.occurrence))
-      if (!row) continue
-      const l = lineOf(k)
-      const parsed = recordedFieldsOf(row)
-      const fields: ('fee' | 'balance')[] = []
-      if (parsed !== null) {
-        if (!sameValue(decimalOf(l.fee), parseDecimal(parsed.fee))) fields.push('fee')
-        const balance = parsed.balance === null ? null : parseDecimal(parsed.balance)
-        if (!sameValue(l.balance === null ? null : decimalOf(l.balance), balance)) {
-          fields.push('balance')
-        }
+    const l = lineOf(k)
+    const row =
+      accountsOf
+        .get(k.ref)!
+        .map((account) => byIdentity.get(identity(account, k.source, k.line_key, k.occurrence)))
+        .find((r) => r !== undefined) ??
+      (l.pocket === null
+        ? byEnder.get(identity('', k.source, k.line_key, k.occurrence))
+        : undefined)
+    if (!row) continue
+    const parsed = recordedFieldsOf(row)
+    const fields: ('fee' | 'balance')[] = []
+    if (parsed !== null) {
+      if (!sameValue(decimalOf(l.fee), parseDecimal(parsed.fee))) fields.push('fee')
+      const balance = parsed.balance === null ? null : parseDecimal(parsed.balance)
+      if (!sameValue(l.balance === null ? null : decimalOf(l.balance), balance)) {
+        fields.push('balance')
       }
-      found.set(k.ref, fields.length > 0 ? { kind: 'changed', row, fields } : { kind: 'seen', row })
-      break
     }
+    found.set(k.ref, fields.length > 0 ? { kind: 'changed', row, fields } : { kind: 'seen', row })
   }
 
   // 2. Seen through a bridge.
