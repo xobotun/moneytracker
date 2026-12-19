@@ -38,14 +38,9 @@ export function mlLineAt(line: ParsedLine): Date {
   return new Date(`${dateOf(line)}T12:00:00.000Z`)
 }
 
-/** A field of `raw` by its column name; a header in another letter case or spacing reads too. */
+/** A field of `raw` by its column name, as the reader writes it (`MONEYLOVER_COLUMNS`). */
 function field(raw: Record<string, unknown>, name: string): string {
-  let value = raw[name]
-  if (value === undefined) {
-    const wanted = name.toLowerCase()
-    const key = Object.keys(raw).find((k) => k.trim().toLowerCase() === wanted)
-    value = key === undefined ? undefined : raw[key]
-  }
+  const value = raw[name]
   return typeof value === 'string' ? value : ''
 }
 

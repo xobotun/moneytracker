@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId, type ShortId } from '@/db/shortId'
@@ -14,11 +16,20 @@ import {
   type MlKeyInput,
   type MlKeys,
 } from '../keys'
+import { moneyloverCsv } from '../reader'
 import { MONEYLOVER_SOURCE } from '../types'
 import { eur, mlLine, mlRecorded } from './mlFixtures'
+import { ML_ACCOUNTS } from './mlWorld'
 
 // Keys and occurrences of MoneyLover rows (moneylover design §3.2, R11, R12, R15). Every value is
 // made up.
+
+const dir = join(__dirname, 'fixtures')
+async function readFixture(name: string) {
+  const b = readFileSync(join(dir, name))
+  const bytes = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+  return moneyloverCsv.read({ name, bytes }, new TextDecoder('utf-8').decode(bytes), null)
+}
 
 const MAIN = asShortId('mlAcctMain01')
 const WALLET = asShortId('mlAcctWalt01')
@@ -303,7 +314,7 @@ describe('MoneyLover keys and occurrences', () => {
     },
   )
 
-  it("MLOVER-03.2 export-1 keyed, then export-2's unchanged rows keyed against its lines: each pairs by content with its own line", () => {
+  it('MLOVER-03.2 a later export renumbered and reordered: twins and rows told apart by event or Exclude Report alone pair by content with their own lines', () => {
     // export-1: twins, rows of one key told apart by note or by Exclude Report only, a row of
     // another app account. Its lines are recorded as keyed.
     const export1: [string, RowOver, ShortId][] = [
@@ -357,6 +368,54 @@ describe('MoneyLover keys and occurrences', () => {
     expect(keys2.uncertain.size).toBe(0)
   })
 
+  it('MLOVER-03.2 export-1.csv recorded, then export-2.csv keyed against its lines: every unchanged row pairs by content with its own line', async () => {
+    // The MoneyLover accounts the app has; "Old card" is not one of them, so its rows stay out.
+    const appAccount: Record<string, ShortId> = {
+      'Main card': ML_ACCOUNTS.main.id,
+      Wallet: ML_ACCOUNTS.wallet.id,
+      'Kids wallet': ML_ACCOUNTS.kids.id,
+      'Travel card': ML_ACCOUNTS.travel.id,
+    }
+    const read = async (name: string, tag: string) =>
+      (await readFixture(name)).lines
+        .filter((line) => appAccount[line.product] !== undefined)
+        .map((line) => input(line, appAccount[line.product]!, `${tag}:${line.position}`))
+    const inputs1 = await read('export-1.csv', 'e1')
+    const keys1 = keyMoneyLover(inputs1, [])
+    const recorded = inputs1.map(({ ref, account_id, line }) =>
+      recordedAs(keys1.keyed.get(ref)!.occurrence, line, account_id),
+    )
+    const inputs2 = await read('export-2.csv', 'e2')
+    const keys2 = keyMoneyLover(inputs2, recorded)
+
+    // A row is unchanged when export-1 holds one with its app account, key and content.
+    const sig = ({ account_id, line }: MlKeyInput) =>
+      JSON.stringify([account_id, mlLineKey(line), mlContent(line.raw)])
+    const left = new Map<string, number>()
+    for (const i of inputs1) left.set(sig(i), (left.get(sig(i)) ?? 0) + 1)
+    const unchanged = inputs2.filter((i) => {
+      const n = left.get(sig(i)) ?? 0
+      left.set(sig(i), n - 1)
+      return n > 0
+    })
+    // Changed in export-2: a note, a category, an amount; and one row is new.
+    expect(unchanged).toHaveLength(inputs2.length - 4)
+    expect(unchanged.length).toBeGreaterThan(20)
+    for (const i of unchanged) {
+      const k = keys2.keyed.get(i.ref)!
+      expect(k.paired, i.line.text).toBe('content')
+      expect(k.recorded!.id, i.line.text).toBe(k.id)
+      expect(mlContent(k.recorded!.raw), i.line.text).toBe(mlContent(i.line.raw))
+    }
+    // "Bakery" became "Bakery, rye bread": the line recorded as "Bakery", by order.
+    const bakery = inputs2.find((i) => i.line.text === 'Bakery, rye bread')!
+    expect(keys2.keyed.get(bakery.ref)!.paired).toBe('order')
+    expect(keys2.keyed.get(bakery.ref)!.recorded!.raw['Note']).toBe('Bakery')
+    // One of the identical "Coffee" twins is gone: the higher occurrence is the one left over.
+    expect(keys2.unpaired.map((r) => [r.raw['Note'], r.occurrence])).toEqual([['Coffee', 2]])
+    expect(keys2.uncertain.size).toBe(0)
+  })
+
   it.each([
     ['Event', { event: 'Weekend trip' }],
     ['Exclude Report', { exclude: 'true' }],
@@ -402,8 +461,6 @@ describe('MoneyLover keys and occurrences', () => {
     expect(mlContent({ ...raw, 'Exclude Report': ' TRUE ' })).toBe(
       mlContent({ ...raw, 'Exclude Report': 'true' }),
     )
-    const lower = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.toLowerCase(), v]))
-    expect(mlContent(lower)).toBe(mlContent(raw))
   })
 
   it('MLOVER-03.2 pairByContent pairs equal content first, each side in its order, then the rest in order', () => {
