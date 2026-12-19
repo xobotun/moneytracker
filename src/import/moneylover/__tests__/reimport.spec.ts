@@ -718,8 +718,11 @@ describe('which export judges a line missing', () => {
  * (R12), no row is added twice, and the rows say what the export says once the updates the review
  * proposes (R2, R5, a re-add) are taken.
  *
- * Not modelled: amount or date edits (R8), which this model shows can leave a second row behind
- * (see the report); augment accounts; Pavel's own edits.
+ * Not modelled: amount or date edits (R8): a variant of this model with them, kept beside Task 13's
+ * report as `t13-probe-r8.spec.ts.txt`, leaves a second row behind (escalated there as E1);
+ * augment accounts; Pavel's own edits. Every export here keeps a row on its first day: with its
+ * earliest rows deleted, a full export's first date moves past them, and R17 judges their lines
+ * missing no more (reported as C5).
  */
 describe('two devices with different histories', () => {
   interface MlRow {
