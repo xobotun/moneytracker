@@ -167,7 +167,7 @@ The types widen in TypeScript only: `ImportSource`, `ImportRulePattern`, `Import
   - the review's reads of a row's recorded lines (`linked`, fee parts, pending rows);
   - "the account's newest statement line" that M14 reads.
 
-  Two readers keep MoneyLover lines on purpose: `newestPerAccount` ("Imported so far", `ImportLinesRepository.ts:214-220`), for an account with no statement line only (§16, the final review's m5), and the "From the import of …" chip (`TransactionsRepository.ts:926-931`).
+  One reader keeps MoneyLover lines on purpose: the "From the import of …" chip (`TransactionsRepository.ts:926-931`). `newestPerAccount` ("Imported so far", `ImportLinesRepository.ts:214-220`) kept them too until the final fix round, and reads statement lines only since (§16, the final review's m5).
 
 ---
 
@@ -546,7 +546,7 @@ Built as MTKR-366's tasks 1–28 (2026-12-19 and 20), on the design above and Pa
   - *The fixer's call (may be controversial):* once the change is ignored, nothing more is asked about that row: a later edit stays ignored (R8b, as for any ignored row), and if MoneyLover later deletes the row, nothing is asked (the row stays, as R13). Asking again would need R8 to pair a new line with a `replaced` line.
   - *The fixer's call (sensible):* Ignore selected never takes a MoneyLover line (store contract G4), so only the line's own Ignore records the replacement.
 - **The Add count** (MLOVER-02.6, the final review's m4) is what Import creates once the categories are answered: a line counts as waiting for its category only when it is a new row that waits for nothing else (`MoneyLoverLineView.waits_to_create`). A proposal onto a row of the app (M3–M6, M5a) waits for its category too but is no new row: export-1 counts 6 rows on Wallet, not 7 (Market is proposed onto Main card's Fresh Market, M6).
-- **"Imported so far"** (STMT-09.6, the final review's m5) reads an account's statement lines when it has any, and MoneyLover's lines only for an account with none (§4).
+- **"Imported so far"** (STMT-09.6, the final review's m5) reads statement lines only: a MoneyLover line never moves an account's "up to", and an account with only MoneyLover lines reads "never imported" (§4). The panel lists no cash account, so keeping MoneyLover's lines served few Add accounts, and on a bank account it said a day no statement reached.
 - **Transfers keep their category** (the final review's m1 and the browser pass). A cover of the app's transfers offers no category and writes none, whatever a stored choice says (`coverWrite`), so the two covers of one move never write over each other; a cover's line is drawn at MoneyLover's whole amount. m1's conflict has no case left after this ruling: nothing is written over, so nothing conflicts.
   - *The fixer's call (may be controversial):* §6.1 stands for covers: a transfer row's note that is only MoneyLover's own wording ("Send to Savings") writes nothing on the transfers it covers; a note of its own (a one-sided transfer row's "Rent pot") is written on each. The browser pass expected "Send to Savings" written; that would be the transfer wording §6.1 leaves out, on covers and one-to-one sides alike.
   - *The fixer's call (sensible):* only covers were changed; a one-to-one MoneyLover transfer side still offers "Use MoneyLover's category" on an app transfer (W5).

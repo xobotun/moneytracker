@@ -401,7 +401,7 @@ Where: the Import page ("Files on this device", "Imported so far"), phone and PC
 - **STMT-09.5** (screen) The list says the files stay on this device only and are never synced or uploaded; with no file it says there are none yet.
   Example: with no kept file, the list says there are no files on this device yet.
   Source: page plan P2.
-- **STMT-09.6** (screen) "Imported so far" lists every live account that is not archived and not cash with "up to <day, time>" of its newest recorded statement line (the time only for a source that has times, so a CSV makes it show a time) and its sources ("Revolut CSV + PDF"), else "never imported"; the newest line counts ignored lines too. A MoneyLover export's lines count only for an account with no statement line ("MoneyLover CSV").
+- **STMT-09.6** (screen) "Imported so far" lists every live account that is not archived and not cash with "up to <day, time>" of its newest recorded statement line (the time only for a source that has times, so a CSV makes it show a time) and its sources ("Revolut CSV + PDF"), else "never imported"; the newest line counts ignored lines too. A MoneyLover export's lines never count: an account with only those reads "never imported".
   Example: "Revolut EUR", whose newest statement line is the 28 Nov 14:02 CSV line, reads "up to 28 Nov, 14:02" and "Revolut CSV + PDF", though a MoneyLover row of 30 Nov filled in one of its rows; a new "Wallet EUR" (cash) is not listed; "Joint EUR" with no recorded line reads "never imported".
   Source: page plan P2 (board 1), "Calls made" 26, 29, 107 (may be controversial); MoneyLover design §4 and §16 (the final review's m5).
 
