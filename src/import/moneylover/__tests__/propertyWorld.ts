@@ -467,7 +467,8 @@ const CATEGORY_CHOICE = (c: LineChoice | null) =>
   c?.ml?.covers !== undefined ||
   c?.ml?.update === true ||
   c?.ml?.update_fields !== undefined ||
-  c?.ml?.order !== undefined
+  c?.ml?.order !== undefined ||
+  c?.ml?.join !== undefined
 
 export async function importLines(
   m: Model,

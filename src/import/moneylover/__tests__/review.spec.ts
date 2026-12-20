@@ -3090,4 +3090,97 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(o.patch).not.toHaveProperty('categories')
     })
   })
+
+  describe('groups on the acceptance run', () => {
+    const pots = mlLine({
+      position: 1,
+      date: '2026-11-07',
+      amount: eur(-1800),
+      text: 'Pots',
+      ml: extras({ category: 'Household' }),
+    })
+    const seeds = mlLine({
+      position: 2,
+      date: '2026-11-07',
+      amount: eur(-1200),
+      text: 'Seeds',
+      ml: extras({ category: 'Garden' }),
+    })
+    const rules = [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)]
+
+    it('MLOVER-05.1 a MoneyLover transfer row next to a split is no part of it and does not contest it', () => {
+      const send = mlLine({
+        position: 3,
+        date: '2026-11-07',
+        amount: eur(-1200),
+        text: 'Send to Kids',
+        ml: extras({ category: 'Money out', transfer: 'send', transfer_category: true }),
+      })
+      const row = expense(-3000, '2026-11-07 16:00:00')
+      const r = review({ lines: [pots, seeds, send], rows: [row], rules })
+      const l = lineOf(r.lines, pots)
+      expect(l.refs).toEqual([refOf(pots), refOf(seeds)])
+      expect(l.why).toBe(WHY.oneCharge)
+      expect(lineOf(r.lines, send).reason).not.toBe('ml_group')
+      expect(lineOf(r.lines, send).refs).toEqual([refOf(send)])
+    })
+
+    it('MLOVER-05.1 (M11) a contested pair offers both groupings; taking one settles both lines', () => {
+      const x = expense(-3000, '2026-11-07 09:00:00')
+      const y = expense(-3000, '2026-11-07 17:00:00')
+      const r = review({ lines: [pots, seeds], rows: [x, y], rules })
+      for (const line of [pots, seeds]) {
+        const l = lineOf(r.lines, line)
+        expect(l.why).toBe(WHY.contested)
+        expect(l.ml.offers.map((o) => [o.set, o.refs, o.chosen])).toEqual([
+          [{ join: x.id }, [refOf(pots), refOf(seeds)], false],
+          [{ join: y.id }, [refOf(pots), refOf(seeds)], false],
+        ])
+      }
+      // Pavel takes the first grouping on one line: the store writes its `set` on every ref.
+      const offer = lineOf(r.lines, pots).ml.offers[0]!
+      const choices = Object.fromEntries(
+        offer.refs.map((ref) => [Number(ref.split(':')[1]), mlChoice(offer.set)]),
+      )
+      const settled = review({ lines: [pots, seeds], rows: [x, y], rules, choices })
+      const l = lineOf(settled.lines, pots)
+      expect(lineOf(settled.lines, seeds)).toBe(l)
+      expect(l.group).toBe('adds')
+      expect(l.ticked).toBe(true)
+      expect(l.ml.outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: x.id,
+        refs: [refOf(pots), refOf(seeds)],
+      })
+      expect(settled.lines.filter((z) => z.why === WHY.contested)).toEqual([])
+    })
+
+    it("MLOVER-04.4 an edited row's line never takes its old row while another line of the export still holds it (property seed 172)", () => {
+      const parts = [
+        { category_id: HOUSEHOLD, amount__from: eur(1800), amount__to: eur(1800) },
+        { category_id: FOOD, amount__from: eur(1200), amount__to: eur(1200) },
+      ]
+      const row = expense(-3000, '2026-11-07 16:00:00', {
+        categories: parts,
+        description__user: 'Pots; Seeds',
+      })
+      const written = { leg: REVOLUT, description__user: 'Pots; Seeds', categories: parts }
+      const oldPots = recordedOf(pots, { transaction_id: row.id, written })
+      const seedsRec = recordedOf(seeds, { transaction_id: row.id, written })
+      // Pots now reads 30.00 in MoneyLover (R8 pairs it with its old line); Seeds is unchanged.
+      const bigPots = mlLine({ ...pots, amount: eur(-3000), raw: undefined })
+      const r = review({
+        lines: [bigPots, seeds],
+        rows: [row],
+        recorded: [oldPots, seedsRec],
+        rules,
+      })
+      const onRow = r.lines.filter((l) => {
+        const o = l.ml.outcome
+        return o !== null && 'transaction_id' in o && o.transaction_id === row.id
+      })
+      expect(onRow).toEqual([])
+      expect(lineOf(r.lines, bigPots).ml.outcome).toBeNull()
+    })
+  })
 })

@@ -44,7 +44,7 @@ const FAILING = new Set<number>([])
 /** Seeds that found a defect, fixed since: each also runs alone, below, so a regression names it. */
 // 61: two twin lines a sync left on one row written as a split; 385, 832: a pick or a cover took a
 // leg a missing line still held (T16 fixes, T18)
-const FIXED = [61, 385, 832]
+const FIXED = [61, 172, 385, 832] // 172: an edited row's line took a row a present line still held
 const FIXED_SEEDS = process.env['MT_PROPERTY_SEEDS']
   ? process.env['MT_PROPERTY_SEEDS'].split(',').map(Number)
   : Array.from({ length: CASES }, (_, i) => i + 1).filter((seed) => !FAILING.has(seed))
