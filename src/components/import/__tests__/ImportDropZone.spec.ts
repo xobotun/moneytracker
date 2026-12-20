@@ -9,7 +9,7 @@ describe('ImportDropZone', () => {
     const w = mount(ImportDropZone)
     expect(w.text()).toContain('Drop statements here')
     expect(w.text()).toContain('or click to choose files: one file or many at once')
-    expect(w.text()).toContain('Reads now: Revolut CSV, PDF and savings statements.')
+    expect(w.text()).toContain('Reads now: Revolut CSV, PDF and savings statements, MoneyLover CSV.')
     expect(w.find('button').text()).toBe('Choose files')
     const compact = mount(ImportDropZone, { props: { compact: true } })
     expect(compact.text()).toContain('Drop more files here, or click to add')

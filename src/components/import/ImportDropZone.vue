@@ -101,7 +101,7 @@ function picked(): void {
           >or click to choose files: one file or many at once</span
         >
         <span class="text-gray-500 dark:text-gray-400 text-xs"
-          >Reads now: Revolut CSV, PDF and savings statements.</span
+          >Reads now: Revolut CSV, PDF and savings statements, MoneyLover CSV.</span
         >
         <Button label="Choose files" icon="pi pi-folder-open" class="mt-2" @click.stop="open" />
       </template>

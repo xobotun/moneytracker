@@ -12,6 +12,7 @@ import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatDay } from '@/format/date'
 import { UNDO_SUPERSEDED } from '@/import/undo'
+import type { MoneyLoverCorrection } from '@/import/moneylover/types'
 import type { BalanceCheck, CommitResult, StagedLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
@@ -56,9 +57,13 @@ const transactions = useTransactionsStore()
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-/** Lines staged now that wait for nothing: recorded as ignored (the result counted every staged line). */
+/**
+ * Lines staged now that wait for nothing: recorded as ignored (the result counted every staged
+ * line; its count already leaves out MoneyLover lines that wait quietly, MLOVER-07.1).
+ */
 const waitingNow = computed(() => {
-  const ignored = ignoredRefsOf(store.review?.lines ?? [])
+  const lines = store.review?.lines ?? []
+  const ignored = ignoredRefsOf(lines)
   const n = store.staged.filter((l) => ignored.has(l.ref)).length
   return Math.max(0, props.result.still_waiting - n)
 })
@@ -92,6 +97,14 @@ const outcomes = computed(() => {
       }`,
     ],
     [r.completed, plural(r.completed, 'pending row updated', 'pending rows updated')],
+    [
+      r.deleted ?? 0,
+      plural(
+        r.deleted ?? 0,
+        'row deleted that is no longer in MoneyLover',
+        'rows deleted that are no longer in MoneyLover',
+      ),
+    ],
     [r.ignored, `${r.ignored} ignored`],
     [r.not_again, `${r.not_again} not imported again`],
     [
@@ -103,6 +116,37 @@ const outcomes = computed(() => {
   ]
   return lines.filter(([n]) => n > 0).map(([, text]) => text)
 })
+
+// --- The corrections MoneyLover's balance offers (MLOVER-08.1) ---------------------------------------
+
+/** The offers of this Import: the store's copy marks the made ones `done`, the prop's has none. */
+const mlOffers = computed<readonly MoneyLoverCorrection[]>(() =>
+  store.result?.stamp === props.result.stamp
+    ? (store.result.ml_corrections ?? [])
+    : (props.result.ml_corrections ?? []),
+)
+const mlRows = computed(() =>
+  mlOffers.value.map((c) => ({
+    ...c,
+    name: accounts.byId.get(c.account_id)?.name ?? 'the account',
+    day: formatDay(c.at.local.slice(0, 10)),
+    done: c.done === true,
+  })),
+)
+const correcting = ref<ShortId | null>(null)
+const correctionFailure = ref<{ id: ShortId; text: string } | null>(null)
+
+async function correct(id: ShortId): Promise<void> {
+  correcting.value = id
+  correctionFailure.value = null
+  try {
+    await store.correctToMoneyLover(id)
+  } catch (e) {
+    correctionFailure.value = { id, text: e instanceof Error ? e.message : String(e) }
+  } finally {
+    correcting.value = null
+  }
+}
 
 /** The transactions the Import wrote or added to: what "Show these" lists. */
 const touched = computed(() => {
@@ -381,6 +425,38 @@ function openRow(id: UUID): void {
       />
       <Button label="Import more files" outlined severity="secondary" @click="emit('more')" />
     </div>
+
+    <section
+      v-if="mlRows.length > 0"
+      class="flex flex-col gap-2"
+      aria-label="MoneyLover's balances"
+      data-ml-corrections
+    >
+      <h3 class="font-semibold">MoneyLover's balances</h3>
+      <div v-for="c in mlRows" :key="c.account_id" class="flex flex-col gap-1" data-ml-correction>
+        <p v-if="c.done" data-ml-correction-done>
+          ✓ {{ c.name }} set to <MoneyText :amount="c.amount" /> at {{ c.day }}, as in MoneyLover
+        </p>
+        <Button
+          v-else
+          type="button"
+          outlined
+          severity="secondary"
+          class="self-start !h-auto !whitespace-normal !text-left"
+          :loading="correcting === c.account_id"
+          @click="correct(c.account_id)"
+        >
+          <span
+            >Set {{ c.name }} to <MoneyText :amount="c.amount" /> at {{ c.day }}, as in
+            MoneyLover</span
+          >
+        </Button>
+        <FormRefusal
+          :text="correctionFailure?.id === c.account_id ? correctionFailure.text : null"
+          own-row
+        />
+      </div>
+    </section>
 
     <section class="flex flex-col gap-2" aria-label="Undo">
       <div>
