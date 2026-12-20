@@ -1,4 +1,4 @@
-# Claude setup for this repo (copy taken 2026-12-17)
+# Claude setup for this repo (copy taken 2026-12-20)
 
 A copy of everything outside the repo that shapes how Claude works here, so the work can move to another laptop or Claude account. The live files are the source of truth until the move; re-copy before you rely on this.
 
@@ -7,7 +7,7 @@ A copy of everything outside the repo that shapes how Claude works here, so the 
 | Copy here | Live location | Restore to |
 |---|---|---|
 | `global-CLAUDE.md` | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (all of it applies: delegation, calls page, web search before profiling) |
-| `memory/` (31 notes + `MEMORY.md`) | `~/.claude/projects/<path-slug>/memory/` | the same folder on the new machine. The slug is the project's absolute path with `/` and `.` turned into `-`, so a different checkout path means a different slug: rename the folder to match |
+| `memory/` (29 notes + `MEMORY.md`) | `~/.claude/projects/<path-slug>/memory/` | the same folder on the new machine. The slug is the project's absolute path with `/` and `.` turned into `-`, so a different checkout path means a different slug: rename the folder to match |
 | `skills/feature-build-playbook/` | `~/.claude/skills/` | `~/.claude/skills/` (the global CLAUDE.md names it) |
 | `scripts/ctx-usage.sh` | `~/.claude/scripts/` | `~/.claude/scripts/` (memory and the playbook call it) |
 | `hooks/` (`root-guard.sh`, `segments.awk`, `test-root-guard.sh`) | `~/.claude/hooks/` | `~/.claude/hooks/`, then register `root-guard.sh` as a `PreToolUse` hook with matcher `Bash` in `~/.claude/settings.json`; run `test-root-guard.sh`. Needs `jq` and `awk` |

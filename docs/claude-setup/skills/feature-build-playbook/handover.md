@@ -8,7 +8,9 @@ Part of feature-build-playbook. A manager writes `<workspace>/handover-<n>.md` a
 2. **No route is left only in the ledger.** A docs pass has written every ROUTE line into its task's plan section, and `grep -c '\[open\]' progress.md` prints 0.
 3. **Fresh usage readings.** The readings were taken after an ordinary turn, not right after an advisor call or a 5-hour reset, since both have produced wrong readings.
 
-*Why:* the first Import handover left the newest routes only in the ledger, which cost the next manager an extra docs pass and two briefs extracted again. Another handover went out with two tasks built but not reviewed.
+4. **The snapshot is current.** Keep a draft current at wave boundaries; when you send it, list what changed since it was written. List the folder of review files and each area's open reviewer findings, since another session's subagents cannot be resumed. A push go-ahead from Pavel holds only in the session he gave it in, so the next manager asks once.
+
+*Why:* the first Import handover left the newest routes only in the ledger, which cost the next manager an extra docs pass and two briefs extracted again. Another handover went out with two tasks built but not reviewed. In the 2026-12-09 run, a handover file was stale on a ticket when sent, and a new manager's push agent was refused because the go-ahead belonged to the earlier session.
 
 ---
 
