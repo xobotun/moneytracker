@@ -185,9 +185,14 @@ const why = computed(() => {
  * The first-time question above the review this line waits for, while it is asked (STAGE-07.8):
  * "Go to the question" brings its picker into view and focuses it. Null when it waits for none.
  */
-const question = computed(() =>
-  blockingPrompt([props.line], store.prompts, () => cashCurrency(props.line, props.staged)),
-)
+const question = computed(() => {
+  // A MoneyLover line names its own category question (`waits_on`), not the first one asked.
+  if (props.line.ml !== undefined) {
+    const asked = new Set(store.prompts.map((p) => JSON.stringify(p)))
+    return props.line.ml.waits_on.find((p) => asked.has(JSON.stringify(p))) ?? null
+  }
+  return blockingPrompt([props.line], store.prompts, () => cashCurrency(props.line, props.staged))
+})
 function goToQuestion(): void {
   const q = question.value
   const field = q === null ? null : document.getElementById(promptId(q))
@@ -214,7 +219,9 @@ const combinedTexts = computed(() =>
  */
 const decides = computed(() => {
   const l = props.line
-  if (combined.value || l.choices.length === 0) return false
+  // A MoneyLover line that waits is decided in the panel even where only its offers are open
+  // (a row no longer in MoneyLover: delete it or keep it).
+  if (combined.value || (l.choices.length === 0 && (l.ml?.offers.length ?? 0) === 0)) return false
   if (l.group === 'waits' || l.proposal?.action === 'replace') return true
   return l.proposal?.action === 'add' && l.choices.some((d) => d.kind === 'new_transfer')
 })
@@ -361,7 +368,10 @@ async function splitUp(): Promise<void> {
               <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
                 ><TextWithAmounts :text="why" :currency="lineCurrency"
               /></span>
-              <span v-if="question" class="flex flex-wrap items-center gap-2 py-1">
+              <span
+                v-if="question && !(deciding && line.ml)"
+                class="flex flex-wrap items-center gap-2 py-1"
+              >
                 <Button
                   label="Go to the question"
                   size="small"
@@ -430,12 +440,25 @@ async function splitUp(): Promise<void> {
           <li v-else class="py-2 text-sm" data-bank>
             {{ bankText }} ·
             <TextWithAmounts :text="why" :currency="lineCurrency" />
+            <!-- A MoneyLover line with no row to draw (a proposal, a row no longer in MoneyLover) is still decided here. -->
+            <span v-if="decides" class="flex flex-wrap items-center gap-2 py-1">
+              <Button
+                ref="decide"
+                label="Decide"
+                size="small"
+                :outlined="!line.locked"
+                :severity="line.locked ? undefined : 'secondary'"
+                :aria-expanded="deciding"
+                :aria-label="`Decide: ${bankText}`"
+                @click="deciding = !deciding"
+              />
+            </span>
           </li>
         </ul>
         <MoneyLoverCompare
           v-if="line.ml !== undefined && line.ml.compare.length > 0"
           :entries="line.ml.compare"
-          :offers="line.ml.offers"
+          :offers="deciding ? [] : line.ml.offers"
         />
       </div>
     </div>

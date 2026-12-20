@@ -69,10 +69,7 @@ async function choose(offer: MoneyLoverOffer): Promise<void> {
   failure.value = null
   busy.value = true
   try {
-    // `decideMoneyLover` is the store's (moneylover plan, Task 20).
-    await (
-      store as unknown as { decideMoneyLover(o: MoneyLoverOffer): Promise<void> }
-    ).decideMoneyLover(offer)
+    await store.decideMoneyLover(offer)
   } catch (e) {
     failure.value = `Could not take the choice (${e instanceof Error ? e.message : String(e)}).`
   } finally {

@@ -17,6 +17,7 @@ import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
 import { fileLabels, filePeriods } from './fileLabels'
+import { MONEYLOVER_ROW, moneyLoverRowFields } from './waitWords'
 import { cashCurrency } from './selection'
 import { namingFrom, ruleWords } from './ruleWords'
 
@@ -97,7 +98,8 @@ export function dialogLineOf(
   const line = reviewLineOf(ref)
   if (review === null || line === null) return null
 
-  const staged = store.staged
+  // A MoneyLover export's lines are staged apart from the bank's (`moneyloverStaged`).
+  const staged = [...store.staged, ...store.moneyloverStaged]
   const own = staged.find((l) => l.ref === line.ref)
   // Pavel's kept edit, when made for exactly this line's lines (`keptEditFor`): its new tags.
   const edit = keptEditFor(own?.choice ?? null, line.ref, line.refs)
@@ -217,10 +219,7 @@ export function dialogLineOf(
   // line's edit as well, and one tag per id is made at Import.
   // One offer per name (the key the Create merchant box dedupes by), also against the ones held.
   const nameKey = (name: string) => name.trim().toLowerCase()
-  const held = new Set<string>([
-    ...newTags.map((t) => t.id),
-    ...stagedTags.map((t) => t.id),
-  ])
+  const held = new Set<string>([...newTags.map((t) => t.id), ...stagedTags.map((t) => t.id)])
   const heldNames = new Set<string>(
     [...newTags.map((t) => t.input), ...stagedTags]
       .filter((t) => t.kind === 'merchant')
@@ -251,13 +250,18 @@ export function dialogLineOf(
   const heldLines = heldRefs
     .map((r) => staged.find((l) => l.ref === r))
     .filter((l) => l !== undefined)
-  const raw = heldLines.map((l) => rawOf(l.line)).join('\n')
+  // A MoneyLover line shows its nine fields under "MoneyLover's row", a group's rows one after
+  // the other, in place of the bank's line (MLOVER-07.3).
+  const isMoneyLover = line.ml !== undefined
+  const raw = isMoneyLover
+    ? heldLines.map((l) => moneyLoverRowFields(l.line.raw)).join('\n\n')
+    : heldLines.map((l) => rawOf(l.line)).join('\n')
   // With several files staged, each source of the line names its file and part, with its own PDF
   // crop when it has an area; on a transfer it also says which side it is (STAGE-04.17).
   const isTransfer = input.account_id__from !== null && input.account_id__to !== null
   const labels = store.files.length < 2 ? null : fileLabels(store.files, filePeriods(staged))
   const sources =
-    store.files.length < 2
+    store.files.length < 2 || isMoneyLover
       ? null
       : heldLines.map((l) => {
           const label = labels?.get(l.file_id)
@@ -293,6 +297,7 @@ export function dialogLineOf(
     hints,
     ...(edit?.exception === true ? { exception: true } : {}),
     raw,
+    ...(isMoneyLover ? { rawTitle: MONEYLOVER_ROW, noRule: true as const } : {}),
     crop,
     followers: (kept) => store.followersOf(line.ref, kept),
     ruleNames: (kept) => {

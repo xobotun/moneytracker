@@ -12,15 +12,28 @@ import type { UUID } from '@/db/uuid'
 import { formatShortDate } from '@/format/date'
 import { shownTime } from '@/transactions/dateOnly'
 import { RowTakenTwiceError } from '@/import/commitPlan'
+import { promptQuestion } from '@/import/review'
 import { feeOf } from '@/import/revolutPlan'
-import type { Candidate, CompletedByLine, Decision, ReviewLine, StagedLine } from '@/import/types'
+import type { MoneyLoverOffer } from '@/import/moneylover/types'
+import type {
+  Candidate,
+  CompletedByLine,
+  Decision,
+  PromptKey,
+  ReviewLine,
+  StagedLine,
+} from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
 import RowPicker from './RowPicker.vue'
+import { promptId } from './selection'
 import TextWithAmounts from './TextWithAmounts.vue'
 import {
   candidateGap,
   lineWords,
+  ML_CHOICE_WORDS,
+  moneyLoverRowSummary,
+  MONEYLOVER_ROW,
   sameDecision,
   sourceWords,
   SPLIT_LEAVES_EDIT,
@@ -65,7 +78,12 @@ const line = computed<ReviewLine>(
     store.review?.lines.find((l) => l.ref === props.line.ref || l.refs.includes(props.line.ref)) ??
     props.line,
 )
-const stagedOf = (ref: string): StagedLine | null => store.staged.find((s) => s.ref === ref) ?? null
+/** A MoneyLover line (MLOVER-07.2): its rows are not a bank's lines, and it may offer choices of its own. */
+const ml = computed(() => line.value.ml ?? null)
+const stagedOf = (ref: string): StagedLine | null =>
+  store.staged.find((s) => s.ref === ref) ??
+  store.moneyloverStaged.find((s) => s.ref === ref) ??
+  null
 const statementLines = computed(() => line.value.refs.flatMap((r) => stagedOf(r) ?? []))
 const head = computed(() => statementLines.value[0]?.line ?? null)
 const currency = computed(() => head.value?.currency ?? null)
@@ -101,7 +119,8 @@ interface StatementWords {
 /** Where a file's zone came from (`zone_source`): the home time zone, the file's earlier imports, or Pavel; the file list's picker says the same. */
 const ZONE_TITLES = ZONE_SOURCE_WORDS
 const statements = computed<StatementWords[]>(() =>
-  statementLines.value.map((s) => {
+  statementLines.value.flatMap((s) => {
+    if (ml.value !== null) return []
     const l = s.line
     const file = store.files.find((f) => f.id === s.file_id)
     const zone = file?.zone ?? null
@@ -127,15 +146,27 @@ const statements = computed<StatementWords[]>(() =>
     }
     if (l.state !== 'completed') tail.push(l.state)
     const fee = l.source === 'revolut-csv' || l.pdf?.fee != null ? feeOf(l) : null
-    return {
-      ref: s.ref,
-      before: `From the statement: ${head.join(' · ')}${zoneWords ? ' ' : ' · '}`,
-      zone: zoneWords,
-      middle: `${zoneWords ? ' · ' : ''}${tail.map((t) => `${t} · `).join('')}`,
-      amount: l.amount,
-      fee,
-    }
+    return [
+      {
+        ref: s.ref,
+        before: `From the statement: ${head.join(' · ')}${zoneWords ? ' ' : ' · '}`,
+        zone: zoneWords,
+        middle: `${zoneWords ? ' · ' : ''}${tail.map((t) => `${t} · `).join('')}`,
+        amount: l.amount,
+        fee,
+      },
+    ]
   }),
+)
+/** A MoneyLover line's rows in the file, each in one line under "MoneyLover's row". */
+const mlRows = computed(() =>
+  ml.value === null
+    ? []
+    : statementLines.value.map((s) => ({
+        ref: s.ref,
+        words: moneyLoverRowSummary(s.line.raw),
+        amount: s.line.amount,
+      })),
 )
 
 // ---------- how it stands ----------
@@ -151,7 +182,8 @@ const mark = computed(() => {
 })
 
 /** Another staged line as a refusal names it: its bank's text and its day. */
-const otherLineWords = (ref: string) => lineWords(store.staged, ref, dayWords)
+const otherLineWords = (ref: string) =>
+  lineWords([...store.staged, ...store.moneyloverStaged], ref, dayWords)
 /** Two of Pavel's choices that give one row to two lines (`RowTakenTwiceError`), in words. */
 function takenTwiceWords(refs: readonly string[]): string | null {
   const own = new Set([...line.value.refs, ...line.value.merged])
@@ -192,7 +224,9 @@ const candidates = computed<Candidate[]>(() => {
 })
 const choicesOnRow = (id: UUID) => line.value.choices.filter((d) => rowOfChoice(d) === id)
 const rowNoteOf = (c: Candidate) =>
-  [sourceWords(c.transaction), candidateGap(c)].filter((w) => w !== null).join(' · ')
+  [sourceWords(c.transaction), candidateGap(c, ml.value !== null ? 'moneylover' : 'bank')]
+    .filter((w) => w !== null)
+    .join(' · ')
 
 const keepsPending = computed(() => line.value.choices.some((d) => d.kind === 'delete_pending'))
 const bankAmountChoices = computed(
@@ -216,9 +250,9 @@ function labelOf(d: Decision): string {
         ? `Use the bank's amount on your row${atRow(d.transaction_id)}`
         : "Use the bank's amount"
     case 'separate':
-      return 'Two separate transactions'
+      return ml.value !== null ? ML_CHOICE_WORDS.separate : 'Two separate transactions'
     case 'new_transfer':
-      return 'A new transfer, not my row'
+      return ml.value !== null ? ML_CHOICE_WORDS.new_transfer : 'A new transfer, not my row'
     case 'pick':
       return 'Pick one of my rows…'
     case 'ignore':
@@ -365,6 +399,33 @@ async function takeAccountBack(): Promise<void> {
   }
 }
 
+/** One of a MoneyLover line's offers (MLOVER-06.1): the store writes it and builds the review again. */
+async function takeOffer(offer: MoneyLoverOffer): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  refusal.value = null
+  try {
+    await store.decideMoneyLover(offer)
+    emit('close')
+  } catch (e) {
+    refusal.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busy.value = false
+  }
+}
+/** The row an offer is for, named by its note. */
+const offerTarget = computed(() => {
+  const note = ml.value?.compare[0]?.moneylover[0]?.note.trim()
+  return note ? note : name.value
+})
+/** "Go to the question" for a category MoneyLover's row waits on: its picker comes into view and takes the focus. */
+function goToQuestion(q: PromptKey): void {
+  const field = document.getElementById(promptId(q))
+  if (field === null) return
+  field.scrollIntoView?.({ block: 'center' })
+  field.focus()
+}
+
 function press(d: Decision): void {
   if (d.kind === 'pick') picking.value = true
   else void choose(d)
@@ -435,6 +496,16 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       >
         · fee <MoneyText :amount="s.fee" class="whitespace-nowrap"
       /></template>
+    </p>
+
+    <p
+      v-for="r in mlRows"
+      :key="r.ref"
+      class="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 font-mono text-xs break-words text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+      data-ml-row
+    >
+      {{ MONEYLOVER_ROW }}: {{ r.words }} ·
+      <MoneyText :amount="r.amount" class="whitespace-nowrap" />
     </p>
 
     <p v-if="line.default_text" class="text-sm" data-default>
@@ -553,6 +624,38 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       />
     </div>
 
+    <div
+      v-for="q in ml?.waits_on ?? []"
+      :key="JSON.stringify(q)"
+      class="flex flex-wrap items-center gap-2 text-sm"
+      data-ml-question
+    >
+      <span class="min-w-0 flex-1">{{ promptQuestion(q) }}</span>
+      <Button
+        label="Go to the question"
+        size="small"
+        outlined
+        severity="secondary"
+        :aria-label="`Go to the question: ${promptQuestion(q)}`"
+        @click="goToQuestion(q)"
+      />
+    </div>
+
+    <div v-if="ml && ml.offers.length > 0" class="flex flex-wrap items-center gap-2" data-ml-offers>
+      <Button
+        v-for="o in ml.offers"
+        :key="o.label"
+        :label="o.label"
+        size="small"
+        :outlined="!o.chosen"
+        :severity="o.chosen ? undefined : 'secondary'"
+        :aria-label="`${o.label} for ${offerTarget}`"
+        :aria-pressed="o.chosen"
+        :disabled="busy"
+        @click="takeOffer(o)"
+      />
+    </div>
+
     <div v-if="others.length > 0" class="flex flex-wrap items-center gap-2" data-choices>
       <Button
         v-for="d in others"
@@ -572,6 +675,9 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       <template v-if="keepsPending">
         Keep it is remembered: your pending row stays, and a later statement with this line will not
         offer it again.
+      </template>
+      <template v-else-if="ml">
+        Ignore is remembered: a later export with this row will not offer it again.
       </template>
       <template v-else>
         Ignore is remembered: a later statement with this line will not offer it again.
