@@ -167,7 +167,7 @@ The types widen in TypeScript only: `ImportSource`, `ImportRulePattern`, `Import
   - the review's reads of a row's recorded lines (`linked`, fee parts, pending rows);
   - "the account's newest statement line" that M14 reads.
 
-  Two readers keep MoneyLover lines on purpose: `newestPerAccount` ("Imported so far", `ImportLinesRepository.ts:214-220`) and the "From the import of …" chip (`TransactionsRepository.ts:926-931`).
+  Two readers keep MoneyLover lines on purpose: `newestPerAccount` ("Imported so far", `ImportLinesRepository.ts:214-220`), for an account with no statement line only (§16, the final review's m5), and the "From the import of …" chip (`TransactionsRepository.ts:926-931`).
 
 ---
 

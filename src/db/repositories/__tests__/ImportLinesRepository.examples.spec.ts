@@ -105,6 +105,27 @@ describe('ImportLinesRepository.examples and MoneyLover lines', () => {
     ])
   })
 
+  it('STMT-09.6 newestPerAccount of an account with statement lines reads those only: a newer MoneyLover line moves neither its "up to" nor its sources', async () => {
+    await db.transaction((tx) =>
+      repo.recordIn(
+        tx,
+        [
+          write('l-bank', 'revolut-csv', 'tx-1'),
+          write('l-ml', 'moneylover-csv', 'tx-2', {
+            line_at_utc: new Date('2026-01-20T12:00:00.000Z'),
+          }),
+        ],
+        STAMP,
+      ),
+    )
+    const [bank] = await repo.newestPerAccount()
+    expect(bank).toEqual({
+      account_id: A,
+      sources: ['revolut-csv'],
+      line_at: new Date('2026-01-02T10:00:00.000Z'),
+    })
+  })
+
   it('MLOVER-06.2 claimedTransactionIds: a MoneyLover line claims no row, a statement line does', async () => {
     await db.transaction((tx) =>
       repo.recordIn(

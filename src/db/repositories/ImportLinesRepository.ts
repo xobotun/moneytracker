@@ -232,14 +232,22 @@ export class ImportLinesRepository {
     return rows.map(rowToImportLine)
   }
 
-  /** Per account with live lines: its newest line's moment, and the sources of its lines, sorted. */
+  /**
+   * Per account with live lines: its newest line's moment, and the sources of its lines, sorted.
+   * An account with statement lines (`STATEMENT_SOURCES`) reads those only, so a MoneyLover line
+   * newer than its last statement never moves where its next export should start; an account with
+   * none reads its other lines (a MoneyLover account's own).
+   */
   async newestPerAccount(): Promise<ImportedSoFar[]> {
-    const rows = await this.db.exec<{ account_id: string; source: string; line_at: string }>(
+    const all = await this.db.exec<{ account_id: string; source: string; line_at: string }>(
       `SELECT account_id, source, MAX(line_at_utc) AS line_at FROM import_lines
        WHERE deleted_at_utc IS NULL
        GROUP BY account_id, source
        ORDER BY account_id, source`,
     )
+    const statement = (source: string) => (STATEMENT_SOURCES as readonly string[]).includes(source)
+    const withStatements = new Set(all.filter((r) => statement(r.source)).map((r) => r.account_id))
+    const rows = all.filter((r) => !withStatements.has(r.account_id) || statement(r.source))
     const perAccount = new Map<string, ImportedSoFar>()
     for (const row of rows) {
       const lineAt = instantFromColumn(row.line_at)
