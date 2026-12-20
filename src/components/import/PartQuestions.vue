@@ -53,7 +53,9 @@ const busy = ref(false)
 const creating = ref<PartRow | null>(null)
 const creatingOpen = ref(false)
 
-const sections = computed(() => foldPartRows(props.files, split.value))
+// A file with no part to ask (a MoneyLover export, which has its own question) gets no section:
+// its heading would stand over an empty table.
+const sections = computed(() => foldPartRows(props.files, split.value).filter((s) => s.rows.length > 0))
 const rows = computed(() => sections.value.flatMap((s) => s.rows))
 
 /** Each file's short name and its full one (STAGE-07.6), the files shown together told apart. */
