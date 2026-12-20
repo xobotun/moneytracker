@@ -84,7 +84,7 @@ export function coversRowsWords(rows: readonly { amount: MoneyAmount; day: strin
   const days = new Set(rows.map((r) => r.day))
   const each =
     days.size === 1
-      ? [...rows.map((r) => amountWords(r.amount))]
+      ? rows.map((r) => amountWords(r.amount))
       : rows.map((r) => `${amountWords(r.amount)} of ${dayWords(r.day)}`)
   const list =
     each.length <= 1
