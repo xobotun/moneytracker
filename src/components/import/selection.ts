@@ -126,6 +126,18 @@ export function moneyLoverAddWords(o: { added: number; parts: number; matched: n
 }
 
 /**
+ * "Adds to your row" when its lines are all MoneyLover's: they bring MoneyLover's note or category,
+ * never the bank's data or a fee part; `parts` of `of` change the row's categories (a split, its
+ * category taken).
+ */
+export function moneyLoverAddsAbout(of: number, parts: number): string {
+  const said = 'Each is a row you have: its MoneyLover row adds its note or category to it'
+  return parts === 0
+    ? `${said}, and nothing else of yours changes.`
+    : `${said}; ${of === 1 ? 'its' : `${onHowMany(parts, of)} the`} categories change.`
+}
+
+/**
  * The line a group shows under its title: `GROUP_WORDS`' own, except that "Adds to your row" says
  * what its lines change of Pavel's rows (`changes`, counted over all its lines), and that nothing
  * of his changes only when none does.

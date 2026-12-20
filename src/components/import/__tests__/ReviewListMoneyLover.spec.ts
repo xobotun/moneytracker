@@ -162,6 +162,33 @@ describe('MoneyLover lines in the review', () => {
     ).toEqual(['Household', 'Food › Groceries'])
   })
 
+  it('MLOVER-05.1 Adds to your row of MoneyLover lines words MoneyLover’s note and categories, never the bank’s data or a fee part', async () => {
+    await rules(
+      accountRule('Main card', h.ids.revolut, 'augment'),
+      categoryRule('Household', h.ids.household),
+      categoryRule('Garden', h.ids.groceries),
+    )
+    const x = await h.typed(-3000, '2026-11-07 18:00:00', h.ids.household)
+    await h.drop(
+      mlCsv(
+        mlRow(10, 'Pots', '-18.00', 'Household', 'Main card', '07/11/2026'),
+        mlRow(11, 'Seeds', '-12.00', 'Garden', 'Main card', '07/11/2026'),
+      ),
+      'moneylover.csv',
+    )
+    const refs = mlLines().flatMap((l) => l.refs)
+    for (const ref of refs)
+      await h.store.decide(ref, { kind: 'add', transaction_id: x.id, use_bank_amount: false })
+    expect(mlLine('Pots').group).toBe('adds')
+    await h.mount(Host)
+    const adds = document.querySelector('[data-review-group="adds"]')!
+    expect(textOf(adds)).toContain(
+      'Each is a row you have: its MoneyLover row adds its note or category to it; its categories change.',
+    )
+    expect(textOf(adds)).not.toContain('fee')
+    expect(textOf(adds)).not.toContain('bank’s data')
+  })
+
   it('MLOVER-06.7 a covers line shows one comparison per covered row', async () => {
     await rules(
       accountRule('Main card', h.ids.revolut, 'augment'),
