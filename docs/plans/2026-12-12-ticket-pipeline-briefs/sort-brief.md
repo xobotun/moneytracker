@@ -1,5 +1,7 @@
 # Sorting the Backlog: the shared brief
 
+*Updated on 2026-12-20 from `docs/plans/2026-12-20-pipeline-retro.md`.*
+
 The YouTrack project MTKR is Pavel's backlog for his moneytracker app; the repository is `/Users/pavel.maminov/work/playground/moneytracker`. Pavel has just reworked the columns. Every open task now sits in State **Backlog**, and your job is to sort the Backlog tasks of your epics into the right column.
 
 ## The columns, as Pavel defined them (2026-12-12)
@@ -40,7 +42,13 @@ Rules for every change:
 - Use the YouTrack MCP tools, loaded with ToolSearch: `select:mcp__youtrack__get_issue,mcp__youtrack__update_issue,mcp__youtrack__add_issue_comment,mcp__youtrack__search_issues`.
 - `update_issue` gets only `customFields: {"State": "…"}`. Never pass a summary or description, and never touch the epics, Done issues, Type, Priority or tags.
 - Never look for, read or print the YouTrack token.
+- Skip `manage_issue_tags` (the tag `ai-assisted` does not exist in YouTrack); begin each comment you write with `🤖 ai-assisted`. Quote no ticket ID that does not exist yet, and name the epic of any ticket you create.
+- A task with an open "Needed from you" section goes to Ready For Human.
 - Your issue list comes from `MIG/issues-v6.json`, a dump taken minutes ago that holds every issue with its parent epic, State and description. `MIG` is the folder this brief is in.
+
+## Files each ticket touches
+
+For every Ready For Claude task, put the files its build will touch in the ledger's reason column. Grep every file you name in `src/`; never guess one. Also run `git diff --name-only main...<branch>` for each open branch of the area. Tickets that share a file go in different waves, and a shared type file has one owner per wave: other tasks add an optional field only through a ROUTE line the manager approves. When a plan's tasks were renumbered, grep the workspace's rules files and briefs for the old numbers.
 
 ## Ledger
 
@@ -52,7 +60,8 @@ For a task you skipped because Pavel had moved it, the State column says `skippe
 
 ## Report
 
-Keep it under 200 words:
+Keep it under 200 words, stop every background task you started, and hand back exactly once:
 - counts: Ready For Claude, Ready For Human, left in Backlog, skipped;
 - the 5 Ready For Claude tasks you think are the best next picks, with a few words each;
-- any task where you wavered between two columns.
+- any task where you wavered between two columns;
+- pairs of tasks that share a file.
