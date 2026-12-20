@@ -113,6 +113,8 @@ import {
   FOLD_WORDS,
   ML_WORDS,
   oneChargeWords,
+  coversRowsWords,
+  aloneWords,
   REFUSAL,
   WHY,
   changedWords,
@@ -300,7 +302,8 @@ function hasMlChoice(c: MoneyLoverChoice | undefined): boolean {
     c.order !== undefined ||
     c.partner !== undefined ||
     c.update_fields !== undefined ||
-    c.join !== undefined
+    c.join !== undefined ||
+    c.alone !== undefined
   )
 }
 
@@ -851,13 +854,17 @@ class Builder {
     const splitMembers = new Map<string, Item[]>()
     for (const item of this.items) {
       if (!this.open(item) || item.claim !== null) continue
-      // "These rows are one charge" taken from a group's offer: the decision add of that row.
+      // "These rows are one charge" taken from a group's offer: the decision add of that row; "Your
+      // … alone" taken on a line that is this row or this group: the decision pick of its own row.
       const join = item.choice?.ml?.join
+      const alone = item.choice?.ml?.alone
       const d: Decision | undefined =
         item.choice?.decision ??
-        (join === undefined
-          ? undefined
-          : { kind: 'add', transaction_id: join, use_bank_amount: false })
+        (join !== undefined
+          ? { kind: 'add', transaction_id: join, use_bank_amount: false }
+          : alone !== undefined
+            ? PICK(alone)
+            : undefined)
       const covers = item.choice?.ml?.covers
       if (covers !== undefined && covers.length > 0 && d?.kind !== 'ignore') {
         const legs: { row: Transaction; leg: ShortId }[] = []
@@ -2440,10 +2447,12 @@ class Builder {
     g: Extract<MlGroup, { kind: 'split' }>,
     row: Transaction,
     choice: MoneyLoverChoice,
+    from: Item,
   ): MoneyLoverOffer {
+    const partners = g.refs.filter((r) => r !== from.ref).map((r) => this.byRef.get(r)!.line.text)
     return {
-      label: oneChargeWords(legAmount(row, g.leg), rowDay(row), g.refs.length),
-      set: { join: row.id },
+      label: oneChargeWords(legAmount(row, g.leg), rowDay(row), partners),
+      set: { join: row.id, alone: undefined },
       refs: [...g.refs],
       chosen: choice.join === row.id,
     }
@@ -2472,7 +2481,7 @@ class Builder {
       if (g.kind === 'split') {
         const row = this.rows.get(g.transaction_id)!
         choices.push(ADD(row.id))
-        offers.push(this.joinOffer(g, row, choice))
+        offers.push(this.joinOffer(g, row, choice, i))
         withRow(
           row,
           g.leg,
@@ -2480,7 +2489,12 @@ class Builder {
         )
       } else {
         offers.push({
-          label: coversWords(g.transaction_ids.length),
+          label: coversRowsWords(
+            g.transaction_ids.map((id) => {
+              const row = this.rows.get(id)!
+              return { amount: legAmount(row, i.account!), day: rowDay(row) }
+            }),
+          ),
           set: { covers: [...g.transaction_ids] },
           refs: [i.ref],
           chosen: sameIds(choice.covers, g.transaction_ids),
@@ -2501,6 +2515,19 @@ class Builder {
     }
     const nearRow = m?.kind === 'near' ? [m.transaction_id] : []
     for (const id of nearRow) withRow(this.rows.get(id)!, i.account!, [i])
+    // "This row or this group": the line's own row alone has a button of its own, beside the group's.
+    if (versus !== undefined) {
+      for (const id of this.rowsBeside(i, groups[0]!)) {
+        const row = this.rows.get(id)!
+        const leg = this.legFor(row, i) ?? i.account!
+        offers.push({
+          label: aloneWords(legAmount(row, leg), rowDay(row)),
+          set: { alone: row.id, join: undefined },
+          refs: [i.ref],
+          chosen: choice.alone === row.id,
+        })
+      }
+    }
     const partial = i.claim?.kind === 'partial' ? ADD(i.claim.row.id) : null
     this.add(
       this.base(i, {

@@ -61,9 +61,41 @@ export function rowWords(note: string, day: string): string {
   return `MoneyLover's ${quoted(note)} of ${dayWords(day)}`
 }
 
-/** A split's offer on a line of several groupings: "These rows are one charge: your 30.00 of 7 Nov (2 rows)". */
-export function oneChargeWords(amount: MoneyAmount, day: string, rows: number): string {
-  return `${ML_WORDS.oneCharge}: your ${amountWords(amount)} of ${dayWords(day)} (${rows} rows)`
+/** “A”, “A” and “B”, “A”, “B” and “C”: MoneyLover notes listed in a sentence. */
+function listed(notes: readonly string[]): string {
+  const q = notes.map(quoted)
+  return q.length <= 1 ? (q[0] ?? '') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`
+}
+
+/**
+ * A split's offer on a line of several groupings, naming the line's partners in it, so two
+ * offers on one line differ: "These rows are one charge: your 30.00 of 7 Nov, with “Seeds”".
+ */
+export function oneChargeWords(
+  amount: MoneyAmount,
+  day: string,
+  partners: readonly string[],
+): string {
+  return `${ML_WORDS.oneCharge}: your ${amountWords(amount)} of ${dayWords(day)}, with ${listed(partners)}`
+}
+
+/** A cover's offer on a line of several groupings, naming its rows: "Covers 2 of your rows: 18.00 and 12.00 of 8 Nov". */
+export function coversRowsWords(rows: readonly { amount: MoneyAmount; day: string }[]): string {
+  const days = new Set(rows.map((r) => r.day))
+  const each =
+    days.size === 1
+      ? [...rows.map((r) => amountWords(r.amount))]
+      : rows.map((r) => `${amountWords(r.amount)} of ${dayWords(r.day)}`)
+  const list =
+    each.length <= 1
+      ? each.join('')
+      : `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}`
+  return `${coversWords(rows.length)}: ${list}${days.size === 1 ? ` of ${dayWords(rows[0]!.day)}` : ''}`
+}
+
+/** The offer of a line's own row on a line that is "this row or this group": "Your 26.00 of 10 Nov alone". */
+export function aloneWords(amount: MoneyAmount, day: string): string {
+  return `Your ${amountWords(amount)} of ${dayWords(day)} alone`
 }
 
 /** A grouping as "this row or this group" names it: a split by its other lines and its row's day, a cover by its rows. */

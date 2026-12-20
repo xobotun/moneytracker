@@ -509,3 +509,64 @@ describe('a group taken from its offer (m2, m3, MLOVER-05.7)', () => {
     )
   })
 })
+
+describe('the offers of a line that waits between groupings or its own row (the browser pass)', () => {
+  it('MLOVER-05.7 two groupings offered on one line name their partners, so their buttons differ', async () => {
+    const { revolut, household, groceries } = h.ids
+    await rules(
+      accountRule('Main card', revolut, 'augment'),
+      categoryRule('Household', household),
+      categoryRule('Garden', groceries),
+      categoryRule('Tools', household),
+    )
+    await h.typed(-3000, '2026-11-05 14:00:00', household)
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Hardware shop paint', '-18.00', 'Household', 'Main card', '05/11/2026'),
+        mlRow(2, 'Hardware shop seeds', '-12.00', 'Garden', 'Main card', '05/11/2026'),
+        mlRow(3, 'Hardware shop tools', '-12.00', 'Tools', 'Main card', '05/11/2026'),
+      ),
+      'ml.csv',
+    )
+    expect(
+      mlLine('Hardware shop paint')
+        .ml.offers.map((o) => o.label)
+        .sort(),
+    ).toEqual([
+      'These rows are one charge: your 30.00 of 5 Nov, with “Hardware shop seeds”',
+      'These rows are one charge: your 30.00 of 5 Nov, with “Hardware shop tools”',
+    ])
+    expect(mlLine('Hardware shop seeds').ml.offers.map((o) => o.label)).toEqual([
+      'These rows are one charge: your 30.00 of 5 Nov, with “Hardware shop paint”',
+    ])
+  })
+
+  it('MLOVER-05.7 MLOVER-04.5 “this row or this group”: the line’s own row alone has its own button, and taking it fills in that row, the group’s row untouched', async () => {
+    const { revolut, household } = h.ids
+    await rules(
+      accountRule('Main card', revolut, 'augment'),
+      categoryRule('Gifts', household),
+      categoryRule('Eating out', household),
+    )
+    const group = await h.typed(-4000, '2026-11-10 12:00:00', household)
+    const near = await h.typed(-2600, '2026-11-10 18:00:00', household)
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Tickets', '-25.00', 'Gifts', 'Main card', '10/11/2026'),
+        mlRow(2, 'Snacks', '-15.00', 'Eating out', 'Main card', '10/11/2026'),
+      ),
+      'ml.csv',
+    )
+    const tickets = mlLine('Tickets')
+    expect(tickets.why).toMatch(/^Your row of 10 Nov alone, or this group/)
+    const alone = tickets.ml.offers.find((o) => o.label === 'Your 26.00 of 10 Nov alone')!
+    expect(alone).toMatchObject({ refs: [tickets.ref], chosen: false })
+    await h.store.decideMoneyLover(alone)
+    expect(mlLine('Tickets').ml.outcome).toMatchObject({ kind: 'augment', transaction_id: near.id })
+    expect(mlLine('Snacks').reason).not.toBe('ml_group')
+    h.tick()
+    await h.store.importSelected()
+    expect((await rowOf(near.id)).description__user).toBe('Tickets')
+    expect(await rowOf(group.id)).toEqual(group)
+  })
+})

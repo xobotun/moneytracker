@@ -54,7 +54,14 @@ import {
   moneyLoverRowRefusal,
   type MlReviewLine,
 } from '../review'
-import { ML_WORDS, WHY, groupOrRowWords, oneChargeWords, rowOrGroupWords } from '../words'
+import {
+  ML_WORDS,
+  WHY,
+  aloneWords,
+  groupOrRowWords,
+  oneChargeWords,
+  rowOrGroupWords,
+} from '../words'
 import { ML_FILE, eur, mlFile, mlLine, mlRecorded, mlSnapshot, mlStaged } from './mlFixtures'
 
 // The MoneyLover review over hand-built snapshots: one test per row of the build plan's Task 16
@@ -3441,7 +3448,11 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       const x = expense(-3000, '2026-11-07 16:00:00')
       const y = expense(-1200, '2026-11-07 09:00:00')
       const r = review({ lines: [pots, early], rows: [x, y], rules })
-      const join = { label: oneChargeWords(eur(-3000), '2026-11-07', 2), set: { join: x.id } }
+      // Each line's offer names its partner, so two offers on one line never read the same.
+      const join = (partner: string) => ({
+        label: oneChargeWords(eur(-3000), '2026-11-07', [partner]),
+        set: { join: x.id },
+      })
       const group = { kind: 'split', others: 1, day: '2026-11-07' } as const
       const own = lineOf(r.lines, early)
       expect(own.refs).toEqual([refOf(early)])
@@ -3456,11 +3467,29 @@ describe('the MoneyLover review, one row of the decision table each', () => {
           { kind: 'add', transaction_id: y.id, use_bank_amount: false },
         ]),
       )
-      expect(own.ml.offers).toMatchObject([join])
+      // Its own row alone has a button of its own, beside the group's.
+      expect(own.ml.offers).toEqual([
+        {
+          ...join('Pots'),
+          set: { join: x.id, alone: undefined },
+          refs: [refOf(pots), refOf(early)],
+          chosen: false,
+        },
+        {
+          label: aloneWords(eur(-1200), '2026-11-07'),
+          set: { alone: y.id, join: undefined },
+          refs: [refOf(early)],
+          chosen: false,
+        },
+      ])
+      expect(own.ml.offers[0]!.label).toBe(
+        'These rows are one charge: your 30.00 of 7 Nov, with “Pots”',
+      )
+      expect(own.ml.offers[1]!.label).toBe('Your 12.00 of 7 Nov alone')
       const other = lineOf(r.lines, pots)
       expect(other.refs).toEqual([refOf(pots)])
       expect(other.why).toBe(groupOrRowWords([{ note: 'Seeds', day: '2026-11-06' }], group))
-      expect(other.ml.offers).toMatchObject([join])
+      expect(other.ml.offers).toMatchObject([join('Seeds')])
       expect(r.lines.filter((l) => l.why === WHY.contested)).toEqual([])
       // "This group" taken (its offer written on both lines): one split of the 30.00.
       const grouped = review({
@@ -3476,19 +3505,17 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         transaction_id: x.id,
         refs: [refOf(pots), refOf(early)],
       })
-      // "Your row" taken on Seeds: it fills in the 12.00, and Pots is in no grouping any more.
-      const alone = review({
-        lines: [pots, early],
-        rows: [x, y],
-        rules,
-        choices: { 2: addOf(y.id) },
-      })
-      expect(lineOf(alone.lines, early).ml.outcome).toMatchObject({
-        kind: 'augment',
-        transaction_id: y.id,
-      })
-      expect(lineOf(alone.lines, pots).refs).toEqual([refOf(pots)])
-      expect(lineOf(alone.lines, pots).reason).not.toBe('ml_group')
+      // "Your row" taken on Seeds, by Decide or by its button: it fills in the 12.00, and Pots is in
+      // no grouping any more.
+      for (const choice of [addOf(y.id), mlChoice({ alone: y.id })]) {
+        const alone = review({ lines: [pots, early], rows: [x, y], rules, choices: { 2: choice } })
+        expect(lineOf(alone.lines, early).ml.outcome).toMatchObject({
+          kind: 'augment',
+          transaction_id: y.id,
+        })
+        expect(lineOf(alone.lines, pots).refs).toEqual([refOf(pots)])
+        expect(lineOf(alone.lines, pots).reason).not.toBe('ml_group')
+      }
     })
 
     it('MLOVER-05.7 a member near its own charge competes with nothing: the split and the cover are shown whole', () => {
