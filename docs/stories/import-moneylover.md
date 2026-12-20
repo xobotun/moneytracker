@@ -131,7 +131,7 @@ Where: the Import page, the review (phone and PC)
   Source: design §6.1 (import-fixer-1's review S7).
 - **MLOVER-05.7** (screen) Groupings (splits, covers, a one-to-one match's split by its note) that share a MoneyLover row or a row of the app wait listed together, none chosen. A grouping that only a member's own one-to-one row competes with waits as that row alone or the group, in those words, none chosen. A member's row that is one of the grouping's own rows, or another MoneyLover row's proposal on one of its rows, competes with nothing: the grouping is shown whole.
   Example: MoneyLover's "Pots" −18.00 € and "Seeds" −12.00 € add up to a bank row of −30.00 €, and the bank has a −12.00 € row the day after "Seeds": "Seeds" waits with that row alone or the group offered, "Pots" with the group, none chosen. A second −30.00 € row that day would make the two splits compete: "Several groupings fit these rows". "Bread" −28.50 € and "Bag" −1.50 € on a −30.00 € row: "Bread" is near the −30.00 € row it is a part of, and the split waits whole.
-  Source: design M11, §16 (the acceptance re-run, the manager's rulings).
+  Source: design M11, §16 (the acceptance re-run: the manager's rulings; a member's row that is the grouping's own, and another row's proposal, competing with nothing are the fixer's calls, recorded there).
 
 ## MLOVER-06 Fill in my rows without losing what I typed
 A MoneyLover row brings its note, and maybe its category, to a row the app already has; nothing the user typed in the app is lost.

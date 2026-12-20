@@ -45,6 +45,8 @@ import { planMoneyLoverCommit } from '../commitPlan'
 import { patched } from '../../reviewPatch'
 import { tickedRefs } from '../../review'
 import type { TransactionUpdateInput } from '@/db/repositories/TransactionsRepository'
+import { assertTransactionRules } from '@/db/repositories/transactionRules'
+import type { SqlExecutor } from '@/db/Database'
 import {
   buildMoneyLoverReview,
   joinReviews,
@@ -3237,7 +3239,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       }
       // Both confirmed: each covers the legs on its own account, and the plan refuses neither. One
       // unit per row: the side planned second stays staged for the next Import, as any second
-      // unit on a row does.
+      // unit on a row does (design §16, the limit kept).
       const s = world({
         ...w,
         choices: { 1: mlChoice({ covers: both }), 2: mlChoice({ covers: both }) },
@@ -3250,9 +3252,43 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         })
       }
       const joined = joinReviews(emptyBank, confirmed)
-      expect(() =>
-        planMoneyLoverCommit(joined, tickedRefs(joined), 'import', s, STAMP, 'review', new Set()),
-      ).not.toThrow()
+      const plan = planMoneyLoverCommit(
+        joined,
+        tickedRefs(joined),
+        'import',
+        s,
+        STAMP,
+        'review',
+        new Set(),
+      )
+      expect(plan.units.map((u) => u.refs)).toEqual([[refOf(send)]])
+      // The next Import: the send's line is recorded on the REVOLUT legs; the receive's cover goes in.
+      const covered = (leg: ShortId) =>
+        [t1, t2].map((t) => ({ transaction_id: t.id, leg, written: {} }))
+      const sent = recordedOf(send, {
+        transaction_id: t1.id,
+        written: { leg: REVOLUT, covers: covered(REVOLUT) },
+      })
+      const s2 = world({
+        ...w,
+        lines: [receive],
+        recorded: [sent],
+        choices: { 2: mlChoice({ covers: both }) },
+      })
+      const next = joinReviews(emptyBank, buildMoneyLoverReview(s2))
+      expect(lineOf(next.lines as MlReviewLine[], receive).ml.outcome).toMatchObject({
+        kind: 'cover',
+      })
+      const plan2 = planMoneyLoverCommit(
+        next,
+        tickedRefs(next),
+        'import',
+        s2,
+        STAMP,
+        'review',
+        new Set(),
+      )
+      expect(plan2.units.map((u) => u.refs)).toEqual([[refOf(receive)]])
     })
 
     it('MLOVER-07.4 a side whose partner waits in a cover waits with it, never added alone', () => {
@@ -3304,7 +3340,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(l.ml.offers.filter((o) => o.set.covers !== undefined)).toEqual([])
     })
 
-    it('MLOVER-05.1 (T7) a send row and its fee row are one charge on the bank transfer that paid both', () => {
+    it('MLOVER-05.1 (T7) a send row and its fee row are one charge on the bank transfer that paid both', async () => {
       const send = mlLine({ position: 1, amount: eur(-1000), text: 'Send to Joint', ml: moneyOut })
       const fee = mlLine({
         position: 2,
@@ -3340,19 +3376,40 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(l.refs).toEqual([refOf(send), refOf(fee)])
       expect(l.reason).toBe('ml_group')
       expect(l.why).toBe(WHY.oneCharge)
-      // Confirmed: the row keeps its totals, the fee line is the bank's fee part (S4).
+      // Confirmed: the send's "No category" part and the bank's fee part (S4, the fee line) are
+      // the row's own parts, so only the note goes in; each line records those parts.
       const taken = lineOf(
         review({ ...w, choices: { 1: addOf(row.id), 2: addOf(row.id) } }).lines,
         send,
       )
       expect(taken.refs).toEqual([refOf(send), refOf(fee)])
-      expect(taken.ml.outcome).toMatchObject({ kind: 'augment', transaction_id: row.id })
-      const patch = (taken.ml.outcome as { patch: Partial<Transaction> }).patch
-      const parts = patch.categories ?? row.categories
-      const sum = (side: 'amount__from' | 'amount__to') =>
-        parts.reduce((s, p) => s + p[side].value, 0)
-      expect([sum('amount__from'), sum('amount__to')]).toEqual([1050, 1000])
-      expect(parts).toContainEqual(feePart)
+      const outcome = taken.ml.outcome as {
+        kind: string
+        transaction_id: UUID
+        patch: TransactionUpdateInput
+        written: Record<string, { categories?: unknown }>
+      }
+      expect(outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: row.id,
+        patch: { description__user: 'Transfer fee' },
+      })
+      expect(outcome.patch).not.toHaveProperty('categories')
+      expect(outcome.written[refOf(send)]!.categories).toEqual(row.categories)
+      expect(outcome.written[refOf(fee)]!.categories).toEqual(row.categories)
+      // The row as the patch leaves it passes the app's own rules.
+      const categoriesOnly = {
+        exec: async (_sql: string, params: unknown[] = []) =>
+          (JSON.parse(String(params[0])) as string[]).map((id) => ({
+            id,
+            kind: 'category',
+            name: id,
+            deleted_at_utc: null,
+          })),
+      } as unknown as SqlExecutor
+      await expect(
+        assertTransactionRules(categoriesOnly, patched(row, outcome.patch), row),
+      ).resolves.toBeUndefined()
     })
   })
 
