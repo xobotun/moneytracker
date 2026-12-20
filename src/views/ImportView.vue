@@ -22,7 +22,7 @@ import ReviewHeader from '@/components/import/ReviewHeader.vue'
 import ReviewList from '@/components/import/ReviewList.vue'
 import { dialogLineOf } from '@/components/import/dialogLine'
 import { fileLabels, filePeriods } from '@/components/import/fileLabels'
-import { foldedRefsOf, ignoredRefsOf, resumeOf } from '@/components/import/resume'
+import { foldedRefsOf, holdsOf, ignoredRefsOf, resumeOf } from '@/components/import/resume'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
@@ -98,7 +98,11 @@ const bankAsks = computed(() => store.files.some((f) => f.parts.some((p) => p.an
  * no line waiting, such as one no reader recognised, have no banner: Files on this device, open on
  * the start screen, names each with its state and offers Remove.
  */
-const inReview = computed(() => store.files.length > 0 && resume.value.waiting > 0)
+const holds = computed(() => holdsOf(store.review?.lines ?? []))
+/** A file is in review on this device: lines wait, or a MoneyLover export's lines wait quietly (`holds`), so a reload leads back to the review. */
+const inReview = computed(
+  () => store.files.length > 0 && (resume.value.waiting > 0 || holds.value !== null),
+)
 
 /** "Received from another app: <names>", while the store holds what `receiveShared` staged. */
 const receivedLine = computed(() => {
@@ -456,6 +460,7 @@ async function undoSaved(): Promise<void> {
               v-if="inReview"
               :waiting="resume.waiting"
               :period="resume.period"
+              :holds="holds ?? undefined"
               @continue="continueReview"
             />
             <ImportDropZone :already="alreadyDropped" :staged-as="store.sameAs" @dropped="stage" />

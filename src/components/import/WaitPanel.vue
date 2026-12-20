@@ -162,7 +162,11 @@ const statements = computed<StatementWords[]>(() =>
 const mlRows = computed(() =>
   ml.value === null
     ? []
-    : statementLines.value.map((s) => ({ ref: s.ref, words: moneyLoverRowSummary(s.line.raw) })),
+    : statementLines.value.map((s) => ({
+        ref: s.ref,
+        words: moneyLoverRowSummary(s.line.raw),
+        amount: s.line.amount,
+      })),
 )
 
 // ---------- how it stands ----------
@@ -220,7 +224,9 @@ const candidates = computed<Candidate[]>(() => {
 })
 const choicesOnRow = (id: UUID) => line.value.choices.filter((d) => rowOfChoice(d) === id)
 const rowNoteOf = (c: Candidate) =>
-  [sourceWords(c.transaction), candidateGap(c)].filter((w) => w !== null).join(' · ')
+  [sourceWords(c.transaction), candidateGap(c, ml.value !== null ? 'moneylover' : 'bank')]
+    .filter((w) => w !== null)
+    .join(' · ')
 
 const keepsPending = computed(() => line.value.choices.some((d) => d.kind === 'delete_pending'))
 const bankAmountChoices = computed(
@@ -498,7 +504,8 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       class="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 font-mono text-xs break-words text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
       data-ml-row
     >
-      {{ MONEYLOVER_ROW }}: {{ r.words }}
+      {{ MONEYLOVER_ROW }}: {{ r.words }} ·
+      <MoneyText :amount="r.amount" class="whitespace-nowrap" />
     </p>
 
     <p v-if="line.default_text" class="text-sm" data-default>

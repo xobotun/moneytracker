@@ -185,9 +185,14 @@ const why = computed(() => {
  * The first-time question above the review this line waits for, while it is asked (STAGE-07.8):
  * "Go to the question" brings its picker into view and focuses it. Null when it waits for none.
  */
-const question = computed(() =>
-  blockingPrompt([props.line], store.prompts, () => cashCurrency(props.line, props.staged)),
-)
+const question = computed(() => {
+  // A MoneyLover line names its own category question (`waits_on`), not the first one asked.
+  if (props.line.ml !== undefined) {
+    const asked = new Set(store.prompts.map((p) => JSON.stringify(p)))
+    return props.line.ml.waits_on.find((p) => asked.has(JSON.stringify(p))) ?? null
+  }
+  return blockingPrompt([props.line], store.prompts, () => cashCurrency(props.line, props.staged))
+})
 function goToQuestion(): void {
   const q = question.value
   const field = q === null ? null : document.getElementById(promptId(q))

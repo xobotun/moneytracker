@@ -4,8 +4,14 @@ import { moneyLoverPartRule } from '@/import/moneylover/accounts'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import type { ShortId } from '@/db/shortId'
 import type { MoneyLoverMode } from '@/import/types'
+import { csv } from '@/import/__tests__/csvFixtures'
 import { dialogLineOf } from '../dialogLine'
-import { setupImportHarness, teardownImportHarness, type ImportHarness } from './harness'
+import {
+  cardPayment,
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+} from './harness'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -66,12 +72,40 @@ describe('dialogLineOf for a MoneyLover line', () => {
     expect(line.sources).toBeNull()
     expect(line.crop).toBeNull()
     expect(line.textLabel).toBe('Bus ticket')
+    // No text rule is learnt from a MoneyLover note (the dialog hides its Always box).
+    expect(line.noRule).toBe(true)
+    // MLOVER-07.3: what Add creates: a row with a date only, the mapped category, the note.
+    expect(line.input).toMatchObject({
+      transaction_at_source: 'date',
+      description__user: 'Bus ticket',
+    })
+    expect(line.input.categories.map((c) => c.category_id)).toEqual([h.ids.household])
   })
 
-  it("MLOVER-07.3 a bank line's dialog keeps the bank's line", async () => {
+  it('with two files staged, a MoneyLover line still shows its own row, not file sources', async () => {
+    await walletAdds({
+      source: 'moneylover-csv',
+      account_id: null,
+      pattern: { type: 'ml_category', name: 'Household' },
+      outcome: { category_id: h.ids.household },
+    })
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 17:20:00', '-9.99')), 'bank.csv')
+    await h.drop(
+      [HEADER, '7,Bus ticket,-2.40,Household,Wallet,EUR,02/11/2026,,false'].join('\n') + '\n',
+      'export.csv',
+    )
+    const staged = h.store.moneyloverStaged.find((l) => l.line.text === 'Bus ticket')!
+    const line = dialogLineOf(staged.ref)!
+    expect(h.store.files.length).toBeGreaterThan(1)
+    expect(line.sources).toBeNull()
+    expect(line.raw).toContain('Note: Bus ticket')
+  })
+
+  it("a bank line's dialog keeps the bank's line and its Always rule", async () => {
     const month = await h.month()
     const line = dialogLineOf(month.refs.lidl)!
     expect(line.rawTitle).toBeUndefined()
+    expect(line.noRule).toBeUndefined()
     expect(line.raw).toContain('Lidl')
   })
 })

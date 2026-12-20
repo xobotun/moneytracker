@@ -1148,7 +1148,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       >
         {{ followWords }}
       </p>
-      <div class="flex flex-col gap-1">
+      <div v-if="!importLine.noRule" class="flex flex-col gap-1" data-always-box>
         <div class="flex items-start gap-2">
           <Checkbox
             v-model="always"

@@ -12,7 +12,9 @@ import { coversWords, ML_WORDS } from '@/import/moneylover/words'
 import type { LineChoice, MoneyLoverMode, ReviewLine } from '@/import/types'
 import { defineComponent, h as vh } from 'vue'
 import { useImportStore } from '@/stores/importReview'
+import ImportPrompts from '../ImportPrompts.vue'
 import ReviewList from '../ReviewList.vue'
+import { useLayoutStore } from '@/stores/layout'
 import WaitPanel from '../WaitPanel.vue'
 import {
   cardPayment,
@@ -156,6 +158,10 @@ describe("a MoneyLover line's panel", () => {
     expect(rows[0]).toContain('"Bread"')
     expect(rows[1]).toContain('"Soap"')
     expect(w.text()).not.toContain('From the statement')
+    // The gap of his row says whose day it is measured from.
+    const gap = w.find('[data-candidate] [data-gap]').text()
+    expect(gap).toContain("MoneyLover's day")
+    expect(gap).not.toContain("bank's")
     await button(w, 'Add to this row').trigger('click')
     await settle()
     expect(mlLine('Bread').ml.outcome).toMatchObject({
@@ -216,6 +222,26 @@ describe("a MoneyLover line's panel", () => {
     await settle()
     expect(mlLine('Market').ml.outcome).not.toBeNull()
     expect((await stagedChoice(refOf('Market')))?.ml?.covers).toHaveLength(2)
+  })
+
+  it("MLOVER-05.4 with the panel open on a cover, the offer shows once: in the panel, not also in the row's Compare", async () => {
+    await answered()
+    await h.typed(-400, '2026-11-04 18:00:00', h.ids.groceries)
+    await h.typed(-600, '2026-11-04 19:00:00', h.ids.groceries)
+    await h.drop(mlCsv(mlRow(1, 'Market', '-10.00', 'Groceries', 'Main card', '04/11/2026')))
+    const Host = defineComponent({
+      setup() {
+        const store = useImportStore()
+        return () => (store.review === null ? null : vh(ReviewList, { review: store.review }))
+      },
+    })
+    await h.mount(Host)
+    const row = document.querySelector<HTMLElement>(`[data-ref="${mlLine('Market').ref}"]`)!
+    expect(row.querySelectorAll('[data-ml-offers]')).toHaveLength(1)
+    ;[...row.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Decide')!.click()
+    await settle()
+    expect(row.querySelectorAll('[data-ml-offers]')).toHaveLength(1)
+    expect(row.querySelector('[role="region"] [data-ml-offers]')).not.toBeNull()
   })
 
   it('MLOVER-03.4 a row no longer in MoneyLover offers delete or keep, no default', async () => {
@@ -316,27 +342,7 @@ describe("a MoneyLover line's panel", () => {
     w.unmount()
   })
 
-  it('MLOVER-02.7 a line waiting for a category goes to the question it waits on', async () => {
-    await rules(accountRule('Wallet', h.ids.cash, 'add'))
-    await h.drop(mlCsv(mlRow(1, 'Bus', '-2.40', 'Transport', 'Wallet', '02/11/2026')))
-    const line = mlLine('Bus')
-    expect(line.ml.waits_on).toEqual([{ kind: 'ml_category', name: 'Transport' }])
-    const target = document.createElement('input')
-    target.id = 'import-prompt-ml_category'
-    document.body.appendChild(target)
-    const focus = vi.spyOn(target, 'focus')
-    const w = await panel(line)
-    const go = w.find('[data-ml-question] button')
-    expect(go.text()).toBe('Go to the question')
-    expect(go.attributes('aria-label')).toBe(
-      `Go to the question: Which category is MoneyLover's "Transport"?`,
-    )
-    await go.trigger('click')
-    expect(focus).toHaveBeenCalled()
-    target.remove()
-  })
-
-  it('MLOVER-05.1 a proposal that draws no row of its own still has Decide, which opens the panel', async () => {
+  it('MLOVER-04.6 a waiting Add row with a near row of his draws no row of its own, and still has Decide, which opens the panel', async () => {
     await answered()
     await h.typed(-800, '2026-11-10 18:00:00', h.ids.groceries, {
       description__user: 'Lunch with Sam',
@@ -364,5 +370,139 @@ describe("a MoneyLover line's panel", () => {
     expect(soup.querySelector('[role="region"] [data-ml-row]')?.textContent).toContain(
       "MoneyLover's row",
     )
+  })
+
+  it("MLOVER-09.1 with two categories asked, Go to the question focuses the picker of the line's own category", async () => {
+    await rules(accountRule('Wallet', h.ids.cash, 'add'))
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Transport', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Kite', '-4.00', 'Hobby', 'Wallet', '03/11/2026'),
+      ),
+    )
+    const Host = defineComponent({
+      setup() {
+        const store = useImportStore()
+        return () =>
+          store.review === null
+            ? null
+            : vh('div', [
+                vh(ImportPrompts, { prompts: store.prompts }),
+                vh(ReviewList, { review: store.review }),
+              ])
+      },
+    })
+    await h.mount(Host)
+    const pickers = [
+      ...document.querySelectorAll<HTMLElement>('input[id^="import-prompt-ml_category"]'),
+    ]
+    expect(pickers).toHaveLength(2)
+    expect(new Set(pickers.map((p) => p.id)).size).toBe(2)
+    const kite = mlLine('Kite')
+    expect(kite.ml.waits_on).toEqual([{ kind: 'ml_category', name: 'Hobby' }])
+    const hobby = document.getElementById(
+      `import-prompt-ml_category-${encodeURIComponent('Hobby')}`,
+    )!
+    const transport = document.getElementById(
+      `import-prompt-ml_category-${encodeURIComponent('Transport')}`,
+    )!
+    expect(hobby.closest('[data-ml-category]')?.textContent).toContain('Hobby')
+    // The row's own button, then the panel's.
+    const row = document.querySelector<HTMLElement>(`[data-ref="${kite.ref}"]`)!
+    const goRow = [...row.querySelectorAll('button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith('Go to the question'),
+    )!
+    expect(goRow.getAttribute('aria-label')).toContain('"Hobby"')
+    goRow.click()
+    await settle()
+    expect(document.activeElement).toBe(hobby)
+    transport.focus()
+    const decide = [...row.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Decide',
+    )!
+    decide.click()
+    await settle()
+    // Open, the panel has the one button; the row's own is hidden.
+    const goes = [...row.querySelectorAll('button')].filter((b) =>
+      b.getAttribute('aria-label')?.startsWith('Go to the question'),
+    )
+    expect(goes).toHaveLength(1)
+    goes[0]!.click()
+    await settle()
+    expect(document.activeElement).toBe(hobby)
+  })
+
+  it("MLOVER-06.1 Compare's offers on a ticked line go through the real store, and are hidden while the panel is open", async () => {
+    await answered()
+    await h.typed(-1240, '2026-11-03 18:00:00', h.ids.groceries, { description__user: 'Bread' })
+    await h.drop(mlCsv(mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026')))
+    const Host = defineComponent({
+      setup() {
+        const store = useImportStore()
+        return () => (store.review === null ? null : vh(ReviewList, { review: store.review }))
+      },
+    })
+    await h.mount(Host)
+    const unfold = [...document.querySelectorAll('button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith('Unfold '),
+    )
+    unfold?.click()
+    await settle()
+    const row = document.querySelector<HTMLElement>(`[data-ref="${mlLine('Bakery').ref}"]`)!
+    const offers = () => [...row.querySelectorAll('[data-ml-offers] button')]
+    expect(offers().map((b) => b.textContent?.trim())).toEqual([
+      ML_WORDS.useMoneyLovers,
+      ML_WORDS.keepBoth,
+    ])
+    ;(offers()[1] as HTMLElement).click()
+    await settle()
+    expect(await stagedChoice(refOf('Bakery'))).toEqual({ ml: { note: 'both' }, ticked: true })
+    expect(
+      [...row.querySelectorAll('[data-ml-offers] button')].map((b) =>
+        b.getAttribute('aria-pressed'),
+      ),
+    ).toEqual(['false', 'true'])
+  })
+
+  it('MLOVER-07.2 a MoneyLover line words its choices and gaps as MoneyLover\'s, and new_transfer as "A new transfer"', async () => {
+    await answered()
+    await statementTo20Nov()
+    await h.typed(-900, '2026-11-02 18:00:00', h.ids.household)
+    await h.drop(mlCsv(mlRow(1, 'Ink', '-7.00', 'Household', 'Main card', '02/11/2026')))
+    const line = mlLine('Ink')
+    // A line the review does not hold, so the panel draws it as given.
+    const w = await panel({
+      ...line,
+      ref: 'synthetic:0',
+      refs: ['synthetic:0'],
+      choices: [...line.choices, { kind: 'new_transfer' }],
+    })
+    expect(labels(w)).toContain('A new transfer')
+    expect(labels(w)).not.toContain('A new transfer, not my row')
+  })
+
+  it("MLOVER-07.2 Pick one of my rows… speaks of MoneyLover's day and line, not the bank's", async () => {
+    await answered()
+    await statementTo20Nov()
+    await h.typed(-900, '2026-11-02 18:00:00', h.ids.household)
+    await h.drop(mlCsv(mlRow(1, 'Ink', '-7.00', 'Household', 'Main card', '02/11/2026')))
+    const w = await panel(mlLine('Ink'))
+    await button(w, 'Pick one of my rows…').trigger('click')
+    await settle()
+    const gap = document.querySelector('[data-pick-row] [data-gap]')!.textContent!
+    expect(gap).toContain("MoneyLover's day")
+    expect(gap).not.toContain("bank's")
+    w.unmount()
+  })
+
+  it("STAGE-01.12 with Hide amounts on, the panel's MoneyLover row hides its amount", async () => {
+    await answered()
+    await h.drop(mlCsv(mlRow(1, 'Tram', '-3.50', 'Household', 'Wallet', '04/11/2026')))
+    const w = await panel(mlLine('Tram'))
+    expect(w.find('[data-ml-row]').text()).toContain('3.50')
+    await useLayoutStore().setHideAmounts(true)
+    await settle()
+    expect(w.find('[data-ml-row]').text()).toContain('"Tram"')
+    expect(w.find('[data-ml-row]').text()).not.toContain('3.50')
   })
 })

@@ -316,6 +316,23 @@ describe('TransactionDialog on the PC', () => {
     expect(dialog.value!.hasChanges).toBe(false)
   })
 
+  it('MLOVER-07.3 a MoneyLover line\'s dialog titles its line "MoneyLover\'s row" and offers no Always rule', async () => {
+    await openImport(importLine({ rawTitle: "MoneyLover's row", noRule: true, raw: 'Note: Bus' }))
+    expect(dialogEl().querySelector('[data-raw-title]')?.textContent?.trim()).toBe(
+      "MoneyLover's row",
+    )
+    expect(dialogEl().querySelector('#import-always')).toBeNull()
+    expect(dialogEl().querySelector('[data-always-box]')).toBeNull()
+  })
+
+  it('a bank line\'s dialog titles it "The bank\'s line" and offers the Always rule', async () => {
+    await openImport()
+    expect(dialogEl().querySelector('[data-raw-title]')?.textContent?.trim()).toBe(
+      "The bank's line",
+    )
+    expect(dialogEl().querySelector('#import-always')).not.toBeNull()
+  })
+
   it("shows the PDF crop under the bank's line, and none while Hide amounts is on", async () => {
     const crop = { fileId: FILE_ID, area: { page: 1, top: 700, bottom: 680 } }
     await openImport(importLine({ crop }))
@@ -610,44 +627,50 @@ describe('TransactionDialog on the PC', () => {
     )
   }
 
-  it.each(['PC', 'phone'])('STAGE-04.18 on the %s the exception box is unticked, excludes Always, and keeps the edit with the mark', async (size) => {
-    if (size === 'phone') onPhone()
-    await openImport(importLine({ ruleNames: () => ({ merchant: null, category: 'Groceries' }) }))
-    const box = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!
-    expect(document.querySelector('label[for="import-exception"]')?.textContent).toBe(
-      'Never learn from this: it is an exception (it stays out of future guesses)',
-    )
-    expect(box('import-exception').checked).toBe(false)
-    await vi.waitFor(() => expect(box('import-always').disabled).toBe(false))
-    box('import-always').click()
-    await settle()
-    expect(box('import-always').checked).toBe(true)
-    box('import-exception').click()
-    await settle()
-    expect(box('import-exception').checked).toBe(true)
-    expect(box('import-always').checked).toBe(false)
-    box('import-always').click()
-    await settle()
-    expect(box('import-always').checked).toBe(true)
-    expect(box('import-exception').checked).toBe(false)
-    box('import-exception').click()
-    await settle()
-    // Ticked alone, on an untouched line, it still keeps an edit, marked.
-    await click('Keep for import')
-    expect(events.kept[0]![1].exception).toBe(true)
-    expect(events.kept[0]![2]).toEqual({ always: false })
-  })
+  it.each(['PC', 'phone'])(
+    'STAGE-04.18 on the %s the exception box is unticked, excludes Always, and keeps the edit with the mark',
+    async (size) => {
+      if (size === 'phone') onPhone()
+      await openImport(importLine({ ruleNames: () => ({ merchant: null, category: 'Groceries' }) }))
+      const box = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!
+      expect(document.querySelector('label[for="import-exception"]')?.textContent).toBe(
+        'Never learn from this: it is an exception (it stays out of future guesses)',
+      )
+      expect(box('import-exception').checked).toBe(false)
+      await vi.waitFor(() => expect(box('import-always').disabled).toBe(false))
+      box('import-always').click()
+      await settle()
+      expect(box('import-always').checked).toBe(true)
+      box('import-exception').click()
+      await settle()
+      expect(box('import-exception').checked).toBe(true)
+      expect(box('import-always').checked).toBe(false)
+      box('import-always').click()
+      await settle()
+      expect(box('import-always').checked).toBe(true)
+      expect(box('import-exception').checked).toBe(false)
+      box('import-exception').click()
+      await settle()
+      // Ticked alone, on an untouched line, it still keeps an edit, marked.
+      await click('Keep for import')
+      expect(events.kept[0]![1].exception).toBe(true)
+      expect(events.kept[0]![2]).toEqual({ always: false })
+    },
+  )
 
-  it.each(['PC', 'phone'])('STAGE-04.18 on the %s it opens on the mark the line holds, and can clear it', async (size) => {
-    if (size === 'phone') onPhone()
-    await openImport(importLine({ exception: true }))
-    const box = () => document.querySelector<HTMLInputElement>('#import-exception')!
-    expect(box().checked).toBe(true)
-    box().click()
-    await settle()
-    await click('Keep for import')
-    expect(events.kept[0]![1].exception).toBe(false)
-  })
+  it.each(['PC', 'phone'])(
+    'STAGE-04.18 on the %s it opens on the mark the line holds, and can clear it',
+    async (size) => {
+      if (size === 'phone') onPhone()
+      await openImport(importLine({ exception: true }))
+      const box = () => document.querySelector<HTMLInputElement>('#import-exception')!
+      expect(box().checked).toBe(true)
+      box().click()
+      await settle()
+      await click('Keep for import')
+      expect(events.kept[0]![1].exception).toBe(false)
+    },
+  )
 
   it('offers to create the new merchant, unticked', async () => {
     await openImport(importLine({ newMerchant: 'nahkauf' }))
@@ -2190,7 +2213,11 @@ describe('TransactionDialog on the PC', () => {
 
       more.click()
       await settle()
-      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(shownIds()).toEqual([
+        'transaction-merchant',
+        'transaction-category',
+        'transaction-place',
+      ])
       expect(() => button(MORE)).toThrow()
       expect(activeId()).toBe('transaction-merchant')
 
@@ -2200,7 +2227,11 @@ describe('TransactionDialog on the PC', () => {
       await focus('transaction-category')
       await typeInto('transaction-category', '')
       await focus('transaction-note')
-      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(shownIds()).toEqual([
+        'transaction-merchant',
+        'transaction-category',
+        'transaction-place',
+      ])
 
       // An income and an expense show theirs as before: an income's Merchant behind "+ Merchant".
       button('Income').click()
@@ -2215,7 +2246,11 @@ describe('TransactionDialog on the PC', () => {
       await pick('transaction-category', 'gro')
       button('Transfer').click()
       await settle()
-      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(shownIds()).toEqual([
+        'transaction-merchant',
+        'transaction-category',
+        'transaction-place',
+      ])
       expect(input('transaction-category').value).toBe('Groceries')
       expect(() => button(MORE)).toThrow()
 
@@ -2238,7 +2273,11 @@ describe('TransactionDialog on the PC', () => {
       target.value = null
       await settle()
       await open({ mode: 'edit', id: saved.id })
-      expect(shownIds()).toEqual(['transaction-merchant', 'transaction-category', 'transaction-place'])
+      expect(shownIds()).toEqual([
+        'transaction-merchant',
+        'transaction-category',
+        'transaction-place',
+      ])
       expect(input('transaction-merchant').value).toBe('Rewe')
     })
   })

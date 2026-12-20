@@ -322,7 +322,14 @@ const ANSWERS: Record<PromptKey['kind'], Missing> = {
 
 /** The id of a first-time question's picker above the review (`ImportPrompts`), which a waiting line's "Go to the question" focuses. */
 export function promptId(prompt: PromptKey): string {
-  return `import-prompt-${prompt.kind}${prompt.kind === 'cash' ? `-${prompt.currency}` : ''}`
+  const suffix =
+    prompt.kind === 'cash'
+      ? `-${prompt.currency}`
+      : // A MoneyLover category question is asked once per category: the name tells the pickers apart.
+        prompt.kind === 'ml_category'
+        ? `-${encodeURIComponent(prompt.name)}`
+        : ''
+  return `import-prompt-${prompt.kind}${suffix}`
 }
 
 /**

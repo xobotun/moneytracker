@@ -57,11 +57,15 @@ export function durationWords(seconds: number): string {
   return `${Math.round(s / 86_400)} days`
 }
 
-/** A day gap as the review says it: "on the bank's day", "one day before the bank's day". */
-function dayGapWords(offset: number): string {
-  if (offset === 0) return "on the bank's day"
+/** Whose line a gap is measured from: the bank's statement line, or a MoneyLover row (m1). */
+export type LineOwner = 'bank' | 'moneylover'
+const possessive = (who: LineOwner) => (who === 'bank' ? "the bank's" : "MoneyLover's")
+
+/** A day gap as the review says it: "on the bank's day", "one day before MoneyLover's day". */
+function dayGapWords(offset: number, who: LineOwner = 'bank'): string {
+  if (offset === 0) return `on ${possessive(who)} day`
   const n = Math.abs(offset)
-  return `${n === 1 ? 'one day' : `${n} days`} ${offset < 0 ? 'before' : 'after'} the bank's day`
+  return `${n === 1 ? 'one day' : `${n} days`} ${offset < 0 ? 'before' : 'after'} ${possessive(who)} day`
 }
 
 /** The reasons of a candidate that say how it was found, free of amounts: shown as they are. */
@@ -72,15 +76,15 @@ const SAID_AS_IS = [
 ]
 
 /** How far a candidate row is from the bank's line: "20 s from the bank's time", "exactly one hour off". */
-export function candidateGap(c: Candidate): string {
+export function candidateGap(c: Candidate, who: LineOwner = 'bank'): string {
   const said = c.reasons.find((r) => SAID_AS_IS.includes(r))
   if (said !== undefined) return said
   if (c.gap_seconds !== null) {
     return c.gap_seconds < 0.5
-      ? "at the bank's time"
-      : `${durationWords(c.gap_seconds)} from the bank's time`
+      ? `at ${possessive(who)} time`
+      : `${durationWords(c.gap_seconds)} from ${possessive(who)} time`
   }
-  return dayGapWords(c.day_offset)
+  return dayGapWords(c.day_offset, who)
 }
 
 /** Where a row's time came from, when it says something: "typed by you", "time typed as now". */
@@ -129,12 +133,15 @@ export function pickGap(
   row: Transaction,
   account: ShortId | null,
   bank: { at: Date | null; day: string | null; amount: MoneyAmount | null },
+  who: LineOwner = 'bank',
 ): string {
   const parts: string[] = []
   if (bank.at !== null && row.transaction_at_source !== 'date') {
     const seconds = Math.abs(Date.parse(row.transaction_at.local) - bank.at.getTime()) / 1000
     parts.push(
-      seconds < 0.5 ? "at the bank's time" : `${durationWords(seconds)} from the bank's time`,
+      seconds < 0.5
+        ? `at ${possessive(who)} time`
+        : `${durationWords(seconds)} from ${possessive(who)} time`,
     )
   } else if (bank.day !== null) {
     const days = Math.round(
@@ -142,7 +149,7 @@ export function pickGap(
         Date.parse(`${bank.day}T00:00:00Z`)) /
         86_400_000,
     )
-    parts.push(dayGapWords(days))
+    parts.push(dayGapWords(days, who))
   }
   const leg = magnitude(sideAmount(row, account))
   const amount = bank.amount === null ? null : magnitude(bank.amount)
@@ -296,16 +303,10 @@ export function moneyLoverRowFields(raw: Readonly<Record<string, string>>): stri
   return MONEYLOVER_COLUMNS.map((name) => `${name}: ${(raw[name] ?? '').trim()}`).join('\n')
 }
 
-/** A MoneyLover row in one line for the panel: its note, category, account, date and amount (the event, when it has one). */
+/** A MoneyLover row in one line for the panel: its note, category, account and date (the event, when it has one); its amount is drawn apart, through `MoneyText`, so Hide amounts holds (I3). */
 export function moneyLoverRowSummary(raw: Readonly<Record<string, string>>): string {
   const f = (name: string) => (raw[name] ?? '').trim()
-  const parts = [
-    `"${f('Note')}"`,
-    f('Category'),
-    f('Account'),
-    f('Date'),
-    `${f('Amount')} ${f('Currency')}`,
-  ]
+  const parts = [`"${f('Note')}"`, f('Category'), f('Account'), f('Date')]
   if (f('Event') !== '') parts.push(`event ${f('Event')}`)
   return parts.filter((p) => p !== '').join(' · ')
 }

@@ -50,6 +50,13 @@ const lines = computed<ParsedLine[]>(() =>
   }),
 )
 const head = computed(() => (props.refs[0] === undefined ? null : reviewLineOf(props.refs[0])))
+/** The lines are a MoneyLover export's: its rows are named so in the gaps and refusals (m1). */
+const owner = computed<'bank' | 'moneylover'>(() =>
+  head.value?.ml !== undefined ? 'moneylover' : 'bank',
+)
+const lineName = computed(() =>
+  owner.value === 'moneylover' ? "MoneyLover's line" : "The bank's line",
+)
 const account = computed(() => head.value?.account_id ?? null)
 const accountName = computed(() =>
   account.value === null
@@ -100,13 +107,14 @@ function refusalFor(t: Transaction): string | null {
   const mine = new Set(props.refs.flatMap((r) => reviewLineOf(r)?.ref ?? []))
   const holder = holderOfRow(store.review, t.id, account.value, mine)
   if (holder) {
-    return `This row already takes the bank's line ${lineWords([...store.staged, ...store.moneyloverStaged], holder.ref, (d) => formatShortDate(d, today.value))}: decide that line otherwise first.`
+    const holderIsMl = holder.ml !== undefined
+    return `This row already takes ${holderIsMl ? "MoneyLover's" : "the bank's"} line ${lineWords([...store.staged, ...store.moneyloverStaged], holder.ref, (d) => formatShortDate(d, today.value))}: decide that line otherwise first.`
   }
   const first = lines.value[0]
   if (first && account.value !== null && !onLineSide(t, first, account.value)) {
     return sideOf(first) === 'from'
-      ? `The bank's line takes money out of ${accountName.value}; this row puts money in.`
-      : `The bank's line puts money into ${accountName.value}; this row takes money out.`
+      ? `${lineName.value} takes money out of ${accountName.value}; this row puts money in.`
+      : `${lineName.value} puts money into ${accountName.value}; this row takes money out.`
   }
   if (offered.value !== null && !offered.value.has(t.id)) return 'This line cannot add to this row.'
   return null
@@ -123,7 +131,9 @@ const refusal = computed(() => {
   if (row === null) return null
   return (
     refusalFor(row) ??
-    (preview.value === null ? 'The review would not give this row to the bank’s line.' : null)
+    (preview.value === null
+      ? `The review would not give this row to ${owner.value === 'moneylover' ? 'MoneyLover’s' : 'the bank’s'} line.`
+      : null)
   )
 })
 /** The shown change: what moves on the row, its far side and its moment, each only when it moves. */
@@ -168,7 +178,12 @@ const momentWords = (local: string, day: string | null, dateOnly = false) =>
   `${day ? `${formatShortDate(day, today.value)} ` : ''}${dateOnly ? 'no time' : formatTimeOfDay(local)}`
 
 const gapOf = (t: Transaction) =>
-  pickGap(t, account.value, { at: bankAt.value, day: bankDay.value, amount: bankAmount.value })
+  pickGap(
+    t,
+    account.value,
+    { at: bankAt.value, day: bankDay.value, amount: bankAmount.value },
+    owner.value,
+  )
 const labelOf = (t: Transaction) => {
   const time = shownTime(t)
   return `Choose ${rowTitle(t, ctx.value)}${time === '' ? '' : `, ${time}`}`

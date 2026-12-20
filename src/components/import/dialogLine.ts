@@ -297,7 +297,7 @@ export function dialogLineOf(
     hints,
     ...(edit?.exception === true ? { exception: true } : {}),
     raw,
-    ...(isMoneyLover ? { rawTitle: MONEYLOVER_ROW } : {}),
+    ...(isMoneyLover ? { rawTitle: MONEYLOVER_ROW, noRule: true as const } : {}),
     crop,
     followers: (kept) => store.followersOf(line.ref, kept),
     ruleNames: (kept) => {
