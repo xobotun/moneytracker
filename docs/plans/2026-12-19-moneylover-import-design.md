@@ -275,7 +275,7 @@ The rules (`assertParts`, `src/db/repositories/transactionRules.ts:78-107`, and 
 | T4a | Several candidate partners and nothing tells which: kind `partner_unclear` | Waits, the candidates offered, nothing chosen; Pavel's pick is kept in `MoneyLoverChoice.partner`. Ties are settled in this order: sides matched to one row, then twins by occurrence, then the account a note names. |
 | T4b | The partner's MoneyLover account is answered with the same app account: kind `same_account` | Skipped by default (recorded `skipped`, as M13); the app has no transfer from an account to itself. |
 | T5a | The partner went on to another transfer, through a third account (a chain), and this side is on an Add account: kind `chain_offers` | The account's free transfer legs from (or to) that third account within 3 days are offered under "Pick one of my rows…", nothing chosen; "Add as a new row" makes the lone row (T6). With none, the lone row as T6. |
-| T7 | A fee row beside the send row | A plain row. On Augment it joins the send row in a split when the two add up to the bank's leg (M7). On Add it is a row of its own. Count: the file holds 1. |
+| T7 | A fee row beside the send row | A plain row, on Augment and on Add: transfer rows stay out of splits and covers (the groups fix), so the fee row never joins the send row in a split. Count: the file holds 1. |
 
 ---
 
@@ -304,7 +304,7 @@ Every case compares four things: the file's row now, the row as last seen (`impo
 | R15 | Identical twins (every column equal), one gone | — | The highest occurrence is the missing one; R13 or R14 as its line is. |
 | R16 | The export is older: its last date is before the newest recorded MoneyLover line | — | Nothing is judged missing. Its rows are seen before or new (an older export changes nothing on a row seen before, and waits on a row it would tick, R8 aside). Limit C4: deleting the newest rows in MoneyLover makes every later export "older" until a newer row appears, so until then nothing is judged missing; accepted, as the criterion says. |
 | R17 | The export covers a date range only, or some accounts only | — | Missing is judged only within its dates and its accounts. Limit C5, the mirror: deleting the earliest rows in MoneyLover is never asked about, since those days lie before the export's first day; accepted. |
-| R18 | Two devices imported different exports before a sync, and one row got two lines | — | At the next import one line is missing: R13 or R14. |
+| R18 | Two devices imported different exports before a sync, and one row got two lines | — | At the next import the row an Add made that no live line holds is a stray row, offered for deletion unticked; a leg two live lines hold is listed as a conflict and written through neither (§16, MLOVER-03.9). |
 
 ---
 
@@ -521,3 +521,8 @@ Built as MTKR-366's tasks 1–28 (2026-12-19 and 20), on the design above and Pa
 **Departures from §3–§14 that are not rulings.** None.
 
 **Limits kept, as the design's criterion says:** R16/R17's C4 and C5 (§8); two cash transfer legs of the same amount on one day on two different cash accounts still tie (the seam fixer's concern); no cap on contested groups (counts of the real export: at most 12 rows on one day per account and sign, 48 in any 7-day window).
+
+**The groups fix and the acceptance run** (after the browser pass):
+- Transfer rows (`ml.transfer !== null`) never enter splits or covers. This departs from T7's old text (a fee row joining the send row in a split on an Augment account): the send row and the fee row stay separate lines. A call made, one row in the export, cheap to change.
+- A contested line offers each competing grouping, through `MoneyLoverChoice.join`; one offer writes one grouping and the other returns to the pool. The choice survives a rebuild and a newer export.
+- Acceptance run (import-fixer-1, the real export against a copy of Pavel's data, counts only): pass, 0 violations. 1,710 lines; 567 ticked one-to-one augments and 146 two-ref transfer lines (about 857 rows against M1's 850 plus M2's 10); 32 adjustments skipped; 34 proposals 1–3 days away (as expected); 8 M6; 19 M5a and 2 M5; 656 lines folded on ignored accounts; the Cash account's second run made 62 creates, 3 skips and the ATM pair (67). Plan: 747 units, 491 updates writing `description__user` only; no typed value overwritten, no category change on one-to-one rows, no amount, time or account patch; no created row beside a same-amount row within 3 days. A second run gave 0 units both ways. The run showed 67 contested group lines against 21 in the model, which the groups fix then addressed.

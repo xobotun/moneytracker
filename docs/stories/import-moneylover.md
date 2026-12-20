@@ -27,7 +27,7 @@ Where: the Import page, the file list (phone and PC)
 The first time an export comes in, the user says, per MoneyLover account, which app account it is and what to do with its rows that the app does not have.
 Where: the Import page, the account question and the rules list (phone and PC)
 
-- **MLOVER-02.1** (data) Each MoneyLover account is asked once: an app account with Augment (fill in the app's rows) or Add (also add the rows the app lacks), or Ignore; the answer is kept as a rule, and a later export asks nothing more about that account.
+- **MLOVER-02.1** (data) Each MoneyLover account is asked once: an app account with Augment (fill in the app's rows) or Add (also add the rows the app lacks), or Ignore; an answer the user gives or confirms is kept as a rule, and a later export asks nothing more about that account; a pre-pick he did not confirm (an Augment or Ignore taken as it was) saves no rule and is worked out again at each import.
   Example: the user answers Wallet → Cash EUR with Add, Card → Revolut EUR with Augment, Old savings → Ignore; next month's export goes straight to the review.
   Source: MTKR-366 (Pavel's three outcomes per MoneyLover account); design §3.1 (option A).
 - **MLOVER-02.2** (screen) The question pre-picks, drawn derived, the app account the MoneyLover account's name and its rows recorded suggest, with Augment when that account has bank statement lines recorded, Add when it is a cash account, and Ignore otherwise or when nothing suggests an account.
