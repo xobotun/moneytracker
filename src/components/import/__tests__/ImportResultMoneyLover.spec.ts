@@ -110,7 +110,7 @@ describe('ImportResult over a MoneyLover Import', () => {
     expect(w.text()).toContain('2 rows deleted that are no longer in MoneyLover')
   })
 
-  it('MLOVER-05.1 MLOVER-06.6 the result words MoneyLover’s notes and categories on his rows as MoneyLover’s, never the bank’s data or a fee', async () => {
+  it('MLOVER-06.8 the result words MoneyLover’s notes and categories on his rows as MoneyLover’s, never the bank’s data or a fee', async () => {
     const one = await h.mount(ImportResult, {
       props: { result: summary({ created: 0, ml_added: 1, ml_added_parts: 1, ml_matched: 0 }) },
     })

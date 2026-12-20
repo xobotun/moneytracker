@@ -162,7 +162,7 @@ describe('MoneyLover lines in the review', () => {
     ).toEqual(['Household', 'Food › Groceries'])
   })
 
-  it('MLOVER-05.1 Adds to your row of MoneyLover lines words MoneyLover’s note and categories, never the bank’s data or a fee part', async () => {
+  it('MLOVER-06.8 Adds to your row of MoneyLover lines words MoneyLover’s note and categories, never the bank’s data or a fee part', async () => {
     await rules(
       accountRule('Main card', h.ids.revolut, 'augment'),
       categoryRule('Household', h.ids.household),

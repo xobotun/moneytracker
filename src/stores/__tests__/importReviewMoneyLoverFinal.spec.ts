@@ -403,7 +403,7 @@ describe('a cover of the app’s transfers (m1 and the browser pass)', () => {
     expect(await categories()).toEqual(before)
   })
 
-  it('MLOVER-05.4 a cover is drawn at MoneyLover’s whole amount, and one that wrote nothing is counted as matched, not as the bank’s data', async () => {
+  it('MLOVER-05.4 MLOVER-06.8 a cover is drawn at MoneyLover’s whole amount, and one that wrote nothing is counted as matched, not as the bank’s data', async () => {
     await move()
     await h.drop(
       mlCsv(mlRow(1, 'Send to Savings', '-300.00', 'Money out', 'Main card', '12/11/2026')),
