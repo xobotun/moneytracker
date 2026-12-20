@@ -363,7 +363,10 @@ async function splitUp(): Promise<void> {
               <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
                 ><TextWithAmounts :text="why" :currency="lineCurrency"
               /></span>
-              <span v-if="question" class="flex flex-wrap items-center gap-2 py-1">
+              <span
+                v-if="question && !(deciding && line.ml)"
+                class="flex flex-wrap items-center gap-2 py-1"
+              >
                 <Button
                   label="Go to the question"
                   size="small"
@@ -432,6 +435,19 @@ async function splitUp(): Promise<void> {
           <li v-else class="py-2 text-sm" data-bank>
             {{ bankText }} ·
             <TextWithAmounts :text="why" :currency="lineCurrency" />
+            <!-- A MoneyLover line with no row to draw (a proposal, a row no longer in MoneyLover) is still decided here. -->
+            <span v-if="decides" class="flex flex-wrap items-center gap-2 py-1">
+              <Button
+                ref="decide"
+                label="Decide"
+                size="small"
+                :outlined="!line.locked"
+                :severity="line.locked ? undefined : 'secondary'"
+                :aria-expanded="deciding"
+                :aria-label="`Decide: ${bankText}`"
+                @click="deciding = !deciding"
+              />
+            </span>
           </li>
         </ul>
         <MoneyLoverCompare

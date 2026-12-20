@@ -10,6 +10,9 @@ import type { ShortId } from '@/db/shortId'
 import type { MoneyLoverLineView } from '@/import/moneylover/types'
 import { coversWords, ML_WORDS } from '@/import/moneylover/words'
 import type { LineChoice, MoneyLoverMode, ReviewLine } from '@/import/types'
+import { defineComponent, h as vh } from 'vue'
+import { useImportStore } from '@/stores/importReview'
+import ReviewList from '../ReviewList.vue'
 import WaitPanel from '../WaitPanel.vue'
 import {
   cardPayment,
@@ -331,5 +334,35 @@ describe("a MoneyLover line's panel", () => {
     await go.trigger('click')
     expect(focus).toHaveBeenCalled()
     target.remove()
+  })
+
+  it('MLOVER-05.1 a proposal that draws no row of its own still has Decide, which opens the panel', async () => {
+    await answered()
+    await h.typed(-800, '2026-11-10 18:00:00', h.ids.groceries, {
+      description__user: 'Lunch with Sam',
+    })
+    await h.drop(mlCsv(mlRow(1, 'Lunch', '-8.00', 'Groceries', 'Wallet', '12/11/2026')))
+    await rules(accountRule('Main card', h.ids.revolut, 'add'))
+    await h.drop(
+      mlCsv(mlRow(2, 'Soup', '-8.00', 'Groceries', 'Main card', '12/11/2026')),
+      'second.csv',
+    )
+    const Host = defineComponent({
+      setup() {
+        const store = useImportStore()
+        return () => (store.review === null ? null : vh(ReviewList, { review: store.review }))
+      },
+    })
+    await h.mount(Host)
+    const soup = document.querySelector<HTMLElement>(`[data-ref="${mlLine('Soup').ref}"]`)!
+    const decide = [...soup.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Decide',
+    )
+    expect(decide).toBeDefined()
+    decide!.click()
+    await settle()
+    expect(soup.querySelector('[role="region"] [data-ml-row]')?.textContent).toContain(
+      "MoneyLover's row",
+    )
   })
 })
