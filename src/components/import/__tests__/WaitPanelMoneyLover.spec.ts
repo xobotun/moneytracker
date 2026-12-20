@@ -505,4 +505,25 @@ describe("a MoneyLover line's panel", () => {
     expect(w.find('[data-ml-row]').text()).toContain('"Tram"')
     expect(w.find('[data-ml-row]').text()).not.toContain('3.50')
   })
+
+  it('MLOVER-03.5 the "Changed in MoneyLover" offer hides its amounts under Hide amounts, aria-label included', async () => {
+    await answered()
+    await h.drop(
+      mlCsv(mlRow(1, 'Tram', '-3.00', 'Household', 'Wallet', '04/11/2026')),
+      'export-1.csv',
+    )
+    await h.store.importAllAsIs()
+    h.store.dismissResult()
+    await h.drop(
+      mlCsv(mlRow(1, 'Tram', '-3.50', 'Household', 'Wallet', '04/11/2026')),
+      'export-2.csv',
+    )
+    const w = await panel(mlLine('Tram'))
+    expect(offerButtons(w)[0]!.text()).toBe('Changed in MoneyLover: 3.00 → 3.50')
+    useLayoutStore().hideAmounts = true
+    await settle()
+    const hidden = offerButtons(w)[0]!
+    expect(hidden.text()).toBe('Changed in MoneyLover: ••• → •••')
+    expect(hidden.attributes('aria-label')).not.toMatch(/\d/)
+  })
 })

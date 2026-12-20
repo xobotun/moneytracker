@@ -4,6 +4,7 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import type { MoneyLoverCompare as Entry, MoneyLoverOffer } from '@/import/moneylover/types'
+import { useLayoutStore } from '@/stores/layout'
 import { pageText, settle } from '@/components/tags/__tests__/dom'
 import MoneyLoverCompare from '../MoneyLoverCompare.vue'
 import { setupImportHarness, teardownImportHarness, type ImportHarness } from './harness'
@@ -127,5 +128,19 @@ describe('MoneyLoverCompare', () => {
     const text = (w.element as HTMLElement).querySelector('[data-ml-app]')!.textContent
     expect(text).toContain('no category')
     expect(text).not.toContain('gone-id')
+  })
+
+  it('MLOVER-06.7 an offer label that names amounts hides them under Hide amounts, aria-label included', async () => {
+    const label = 'Changed in MoneyLover: 12.40 → 14.20'
+    const w = await h.mount(MoneyLoverCompare, {
+      props: { entries: [entry()], offers: [offer(label)] },
+    })
+    const button = () => w.find('[data-ml-offers] button')
+    expect(button().text()).toBe(label)
+    useLayoutStore().hideAmounts = true
+    await settle()
+    expect(button().text()).toBe('Changed in MoneyLover: ••• → •••')
+    expect(button().attributes('aria-label')).not.toMatch(/\d/)
+    expect(button().attributes('aria-label')).toContain('•••')
   })
 })

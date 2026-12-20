@@ -8,6 +8,7 @@ import { formatDay } from '@/format/date'
 import { pathLabel, tagPath } from '@/tags/tree'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
+import { useOfferText } from './offerText'
 
 /**
  * Both apps side by side under a MoneyLover line (MLOVER-06.7), one block per row of the app the
@@ -24,6 +25,7 @@ const props = defineProps<{
 
 const store = useImportStore()
 const tags = useTagsStore()
+const offerText = useOfferText(() => props.entries[0]?.app.amount.currency ?? null)
 
 /** The app's categories as tag paths ("Food › Groceries"); an id the app no longer knows is left out. */
 function categoriesOf(ids: readonly string[]): string[] {
@@ -121,11 +123,11 @@ async function choose(offer: MoneyLoverOffer): Promise<void> {
       <Button
         v-for="o in offers"
         :key="o.label"
-        :label="o.label"
+        :label="offerText(o.label)"
         size="small"
         :outlined="!o.chosen"
         :severity="o.chosen ? undefined : 'secondary'"
-        :aria-label="`${o.label} for ${targetOf(o)}`"
+        :aria-label="`${offerText(o.label)} for ${targetOf(o)}`"
         :aria-pressed="o.chosen"
         :disabled="busy"
         @click="choose(o)"

@@ -443,3 +443,18 @@ describe('PartQuestions', () => {
     expect(file.id).toBe(h.store.files[0]!.id)
   })
 })
+
+describe('PartQuestions beside a MoneyLover export', () => {
+  it('MLOVER-02.1 a MoneyLover export dropped beside a Revolut CSV gets no empty heading', async () => {
+    await h.drop(
+      'ID,Note,Amount,Category,Account,Currency,Date,Event,Exclude Report\n' +
+        '1,Bus,-1.00,Transport,Wallet,EUR,04/11/2026,,false\n',
+      'moneylover.csv',
+    )
+    await h.drop(csv(kiosk()))
+    await mountQuestions()
+    const headings = [...document.querySelectorAll('[data-file] h3')].map((e) => e.textContent)
+    expect(headings).toHaveLength(1)
+    expect(headings.join()).not.toContain('moneylover.csv')
+  })
+})

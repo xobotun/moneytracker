@@ -28,6 +28,7 @@ import { dayOfLine, useImportStore } from '@/stores/importReview'
 import RowPicker from './RowPicker.vue'
 import { promptId } from './selection'
 import TextWithAmounts from './TextWithAmounts.vue'
+import { useOfferText } from './offerText'
 import {
   candidateGap,
   lineWords,
@@ -87,6 +88,7 @@ const stagedOf = (ref: string): StagedLine | null =>
 const statementLines = computed(() => line.value.refs.flatMap((r) => stagedOf(r) ?? []))
 const head = computed(() => statementLines.value[0]?.line ?? null)
 const currency = computed(() => head.value?.currency ?? null)
+const offerText = useOfferText(() => currency.value)
 
 const { today, now, deviceZone, tableFor } = useRowSupport(() =>
   line.value.candidates.map((c) => c.transaction),
@@ -645,11 +647,11 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       <Button
         v-for="o in ml.offers"
         :key="o.label"
-        :label="o.label"
+        :label="offerText(o.label)"
         size="small"
         :outlined="!o.chosen"
         :severity="o.chosen ? undefined : 'secondary'"
-        :aria-label="`${o.label} for ${offerTarget}`"
+        :aria-label="`${offerText(o.label)} for ${offerTarget}`"
         :aria-pressed="o.chosen"
         :disabled="busy"
         @click="takeOffer(o)"
