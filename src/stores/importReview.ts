@@ -363,6 +363,8 @@ export const ML_NO_ZONE = 'A MoneyLover export has dates only: it has no time zo
 export const ML_OWN_QUESTION = 'A MoneyLover account is answered in its own question.'
 /** Why a bank line's choice is refused for a MoneyLover line (a pending row's, Import again). */
 export const ML_NOT_THIS_CHOICE = 'A MoneyLover line has no such choice.'
+/** Why a MoneyLover offer is refused: the review built again no longer offers it (another tab, an Import). */
+export const ML_OFFER_GONE = 'This choice is no longer offered: the review changed meanwhile.'
 /** Why a row decision is refused for a row no longer in MoneyLover, a stray row or a row held twice. */
 export const ML_OFFERS_ONLY = 'This row takes only the choices offered beside it.'
 /** Why `correctToMoneyLover` makes nothing: the result offers no such correction (any more). */
@@ -478,6 +480,19 @@ const isUnstagedRef = (ref: string) =>
 const unstagedKey = (ref: string) => ref.slice(ref.lastIndexOf(':') + 1)
 
 /** `now` with each of `set`'s keys put in (an undefined value takes the key out); undefined when nothing is left. */
+/** Whether two offers set the same keys to the same values (a key set to undefined takes it back) on the same lines. */
+function sameOffer(a: MoneyLoverOffer, b: MoneyLoverOffer): boolean {
+  const keys = (o: MoneyLoverChoice) => Object.keys(o).sort()
+  const [ka, kb] = [keys(a.set), keys(b.set)]
+  const value = (o: MoneyLoverChoice, k: string) =>
+    JSON.stringify((o as Record<string, unknown>)[k]) ?? 'undefined'
+  return (
+    JSON.stringify(ka) === JSON.stringify(kb) &&
+    ka.every((k) => value(a.set, k) === value(b.set, k)) &&
+    JSON.stringify([...a.refs].sort()) === JSON.stringify([...b.refs].sort())
+  )
+}
+
 function mergedMl(
   now: MoneyLoverChoice | undefined,
   set: MoneyLoverChoice,
@@ -3842,13 +3857,19 @@ export const useImportStore = defineStore('import', () => {
    * line with no staged line (a missing line) goes into `ml_missing`. Over the review built again
    * first: a line no longer shown (an Import, a newer export, another tab) is refused, nothing
    * written (`DecisionRefusedError`, "This line is no longer in the review."), and so is a staged
-   * line taken out of staging before the write; then the review is built again.
+   * line taken out of staging before the write; an offer the review built again no longer makes
+   * on those lines (a stale offer: another tab took a row or a group meanwhile) is refused the same
+   * way, `ML_OFFER_GONE`, as a stale tick is; then the review is built again.
    */
   function decideMoneyLover(offer: MoneyLoverOffer): Promise<void> {
     return exclusive(async () => {
       await rebuild()
       for (const ref of offer.refs)
         if (!isShown(ref) || !mlRefs.has(ref)) throw new DecisionRefusedError(ref, LINE_GONE)
+      const offered = (review.value?.lines ?? []).some(
+        (l) => l.ml !== undefined && l.ml.offers.some((o) => sameOffer(o, offer)),
+      )
+      if (!offered) throw new DecisionRefusedError(offer.refs[0] ?? '', ML_OFFER_GONE)
       const update = (now: LineChoice | null): LineChoice | null =>
         withChoice(now, { ml: mergedMl(now?.ml, offer.set), ticked: true })
       const staged = offer.refs.filter((ref) => !isUnstagedRef(ref))

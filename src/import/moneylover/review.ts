@@ -2564,7 +2564,10 @@ class Builder {
     const choice = this.mlChoiceOf(members)
     const r = augmentWrite(row, c.leg, lines, choice, this.wctx(row))
     const compare = [this.compareOf(row, c.leg, members)]
-    const offers = this.categoryOffer(members, row, refs, choice)
+    const offers = [
+      ...this.categoryOffer(members, row, refs, choice),
+      ...this.unjoinOffer(members, row),
+    ]
     if ('waits' in r) {
       const w = this.waitsOf(r.waits, members, row)
       return this.add(
@@ -2608,6 +2611,17 @@ class Builder {
         preview: patched(row, r.patch),
       }),
     )
+  }
+
+  /**
+   * A split taken from a group's offer ("These rows are one charge", `MoneyLoverChoice.join`)
+   * undone: the members' `join` taken back, so the line shows its groupings and rows again, none
+   * chosen (the final review's m3). None for a split confirmed by a decision of each line.
+   */
+  unjoinOffer(members: readonly Item[], row: Transaction): MoneyLoverOffer[] {
+    const joined = members.filter((m) => m.choice?.ml?.join === row.id).map((m) => m.ref)
+    if (joined.length === 0) return []
+    return [{ label: ML_WORDS.notOneCharge, set: { join: undefined }, refs: joined, chosen: false }]
   }
 
   /** A confirmed cover: one line over several rows (MLOVER-05.4). */

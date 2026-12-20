@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setActivePinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import {
   setupImportHarness,
   teardownImportHarness,
@@ -14,6 +14,10 @@ import { moneyLoverPartRule } from '@/import/moneylover/accounts'
 import { ML_WORDS } from '@/import/moneylover/words'
 import type { MoneyLoverLineView } from '@/import/moneylover/types'
 import type { MoneyLoverMode, ReviewLine } from '@/import/types'
+import { useAccountsStore } from '../accounts'
+import { DecisionRefusedError, ML_OFFER_GONE, useImportStore } from '../importReview'
+import { useTagsStore } from '../tags'
+import { useTransactionsStore } from '../transactions'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -21,13 +25,38 @@ vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/d
 // exports. The device is in Berlin (the harness); every export, row and amount is invented.
 
 let h: ImportHarness
+/** A second tab's stores, disposed before the harness closes the databases. */
+let other: { dispose(): void } | null = null
 beforeEach(async () => {
   h = await setupImportHarness()
 })
 afterEach(async () => {
+  other?.dispose()
+  other = null
   setActivePinia(h.pinia)
   await teardownImportHarness(h)
 })
+
+/** A second tab: its own stores over the same two databases, loaded; the harness's stays active. */
+async function secondTab() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const tab = useImportStore()
+  await tab.load()
+  other = {
+    dispose: () => {
+      for (const s of [
+        tab,
+        useTransactionsStore(pinia),
+        useAccountsStore(pinia),
+        useTagsStore(pinia),
+      ])
+        s.$dispose()
+    },
+  }
+  setActivePinia(h.pinia)
+  return { tab, pinia }
+}
 
 type MlLine = ReviewLine & { ml: MoneyLoverLineView }
 
@@ -160,7 +189,10 @@ describe('"Changed in MoneyLover" ignored on a row an Add made (I1, MLOVER-03.5)
   const paper = mlRow(2, 'Paper', '-3.00', 'Household', 'Wallet', '11/11/2026')
   /** Wallet adds to Cash EUR; the bus row 2.40 is made by the first export's Import. */
   async function madeBus(): Promise<Transaction> {
-    await rules(accountRule('Wallet', h.ids.cash, 'add'), categoryRule('Household', h.ids.household))
+    await rules(
+      accountRule('Wallet', h.ids.cash, 'add'),
+      categoryRule('Household', h.ids.household),
+    )
     await h.drop(mlCsv(bus('-2.40'), paper), 'ml-1.csv')
     h.tick()
     await h.store.importAllAsIs()
@@ -171,7 +203,9 @@ describe('"Changed in MoneyLover" ignored on a row an Add made (I1, MLOVER-03.5)
   /** The review lines that ask to delete a row (R14) or offer a stray row (R18). */
   const deleting = () => mlLines().filter((l) => l.reason === 'ml_missing')
   const busLines = async () =>
-    (await liveMlLines()).filter((l) => l.raw['Note'] === 'Bus').sort((a, b) => a.occurrence - b.occurrence || (a.state < b.state ? -1 : 1))
+    (await liveMlLines())
+      .filter((l) => l.raw['Note'] === 'Bus')
+      .sort((a, b) => a.occurrence - b.occurrence || (a.state < b.state ? -1 : 1))
 
   /** Export 2 changes the bus from 2.40 to 2.80; Pavel ignores the change and imports. */
   async function ignoreChange() {
@@ -194,7 +228,11 @@ describe('"Changed in MoneyLover" ignored on a row an Add made (I1, MLOVER-03.5)
     await ignoreChange()
     const [old, edited] = await busLines()
     expect(edited).toMatchObject({ state: 'skipped', transaction_id: null })
-    expect(old).toMatchObject({ state: 'replaced', replaced_by: edited!.id, transaction_id: made.id })
+    expect(old).toMatchObject({
+      state: 'replaced',
+      replaced_by: edited!.id,
+      transaction_id: made.id,
+    })
     expect(await rowOf(made.id)).toEqual(made)
 
     // MoneyLover still has the edited row; a new row of the old amount and day comes beside it.
@@ -325,7 +363,10 @@ describe('a cover of the app’s transfers (m1 and the browser pass)', () => {
           },
         ],
       })
-    return [await transfer(20000, '2026-11-12 09:00:00'), await transfer(10000, '2026-11-12 15:00:00')]
+    return [
+      await transfer(20000, '2026-11-12 09:00:00'),
+      await transfer(10000, '2026-11-12 15:00:00'),
+    ]
   }
   const coverOffer = (note: string) => mlLine(note).ml.offers.find((o) => 'covers' in o.set)!
 
@@ -394,5 +435,77 @@ describe('a cover of the app’s transfers (m1 and the browser pass)', () => {
     const result = await h.store.importSelected()
     for (const t of rows) expect((await rowOf(t.id)).description__user).toBe('Rent pot')
     expect(result).toMatchObject({ added: 0, ml_added: 2, ml_added_parts: 0, ml_matched: 0 })
+  })
+})
+
+describe('a group taken from its offer (m2, m3, MLOVER-05.7)', () => {
+  /** Pots and Seeds add up to x (30.00, 7 Nov); Seeds has its own row y (12.00, 7 Nov). */
+  async function garden() {
+    const { revolut, household, groceries } = h.ids
+    await rules(
+      accountRule('Main card', revolut, 'augment'),
+      categoryRule('Household', household),
+      categoryRule('Garden', groceries),
+    )
+    const x = await h.typed(-3000, '2026-11-07 16:00:00', household)
+    const y = await h.typed(-1200, '2026-11-07 09:00:00', household)
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Pots', '-18.00', 'Household', 'Main card', '07/11/2026'),
+        mlRow(2, 'Seeds', '-12.00', 'Garden', 'Main card', '06/11/2026'),
+      ),
+      'ml.csv',
+    )
+    expect(mlLine('Seeds').why).toBe(
+      'Your row of 7 Nov alone, or this group: with 1 more MoneyLover row it is one charge on your row of 7 Nov. None is chosen.',
+    )
+    return { x, y }
+  }
+  const joinOf = (note: string) => mlLine(note).ml.offers.find((o) => 'join' in o.set)!
+  const choices = async () =>
+    (await held.staging!.lines()).map((l) => [
+      l.line.text,
+      l.choice?.ml ?? null,
+      l.choice?.decision ?? null,
+    ])
+
+  it('MLOVER-05.7 a group offer another tab made stale (it took a member’s own row) is refused, nothing written', async () => {
+    const { y } = await garden()
+    const stale = joinOf('Pots')
+    const { tab, pinia } = await secondTab()
+    setActivePinia(pinia)
+    const seeds = tab.review!.lines.find(
+      (l) => l.ml !== undefined && l.refs.includes(refsOf('Seeds')[0]!),
+    )!
+    await tab.decide(
+      seeds.ref,
+      seeds.choices.find((c) => c.kind === 'add' && c.transaction_id === y.id)!,
+    )
+    setActivePinia(h.pinia)
+    const before = await choices()
+    const refusal = h.store.decideMoneyLover(stale)
+    await expect(refusal).rejects.toBeInstanceOf(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(ML_OFFER_GONE)
+    expect(await choices()).toEqual(before)
+    // This tab now shows Seeds on its own row, and Pots waits with nothing joined.
+    expect(mlLine('Pots').ml.offers.some((o) => 'join' in o.set && o.chosen)).toBe(false)
+  })
+
+  it('MLOVER-05.7 a group taken from its offer is undone in the review: “These rows are not one charge” gives each line its choices back, none chosen', async () => {
+    const { x } = await garden()
+    await h.store.decideMoneyLover(joinOf('Seeds'))
+    const split = mlLine('Seeds')
+    expect(split.refs).toHaveLength(2)
+    expect(split.ml.outcome).toMatchObject({ kind: 'augment', transaction_id: x.id })
+    const undo = split.ml.offers.find((o) => o.label === ML_WORDS.notOneCharge)!
+    expect(undo.refs.sort()).toEqual([...refsOf('Pots'), ...refsOf('Seeds')].sort())
+    await h.store.decideMoneyLover(undo)
+    expect(mlLine('Seeds').refs).toHaveLength(1)
+    expect(mlLine('Seeds').why).toMatch(/^Your row of 7 Nov alone, or this group/)
+    expect(mlLine('Seeds').ml.outcome).toBeNull()
+    expect(joinOf('Seeds').chosen).toBe(false)
+    expect((await choices()).every(([, ml]) => ml === null || !('join' in (ml as object)))).toBe(
+      true,
+    )
   })
 })

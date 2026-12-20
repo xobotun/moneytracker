@@ -17,6 +17,7 @@ export const ML_WORDS = {
   keepBoth: 'Keep both',
   useCategory: "Use MoneyLover's category",
   oneCharge: 'These rows are one charge',
+  notOneCharge: 'These rows are not one charge',
   addAsNew: 'Add as a new row',
   pick: 'Pick one of my rows…',
   keepMine: 'Keep mine',
