@@ -2,6 +2,11 @@
 // MoneyLover lines that add up to one free leg of the app (a split, "These rows are one charge"),
 // or one line that adds up several free legs (covers, "Covers 3 of your rows"). Only among the
 // lines no match took and the legs no line took; every group waits for the user (§5).
+//
+// A group is of one kind on the bank's side (the groups fix of the acceptance re-run): a group with
+// a MoneyLover transfer row in it takes only rows of the app that are transfers (both accounts
+// set), as one MoneyLover move over several bank transfers on one route, or a send row with its
+// fee row on the transfer that paid both (T7); a group with no transfer row takes no transfer.
 
 import type { MoneyAmount } from '../../db/MoneyAmount'
 import type { ShortId } from '../../db/shortId'
@@ -17,6 +22,8 @@ export interface GroupLine {
   amount: MoneyAmount
   note: string | null
   file_order: number
+  /** A MoneyLover transfer row (a send or a receive). */
+  transfer?: boolean
 }
 
 export interface FreeLeg {
@@ -26,6 +33,8 @@ export interface FreeLeg {
   amount: MoneyAmount
   merchant_id: ShortId | null
   bank_text: string | null
+  /** Its row is a transfer: both accounts set. */
+  transfer?: boolean
 }
 
 export type MlGroup =
@@ -118,6 +127,13 @@ function bucketsOf(lines: readonly GroupLine[], legs: readonly FreeLeg[]): Map<s
     add(b.legs, b.legItems, { of: x, day, value: magnitude(x.amount, b.scale) })
   }
   return buckets
+}
+
+/** Whether a set of lines and a set of legs may be one group: of one kind (see the top of this file). */
+function oneKind(lines: readonly GroupLine[], legs: readonly FreeLeg[]): boolean {
+  return lines.some((l) => l.transfer === true)
+    ? legs.every((l) => l.transfer === true)
+    : legs.every((l) => l.transfer !== true)
 }
 
 function magnitude(amount: MoneyAmount, scale: number): number {
@@ -237,11 +253,19 @@ function splitsOf(b: Bucket): Found[] {
     const { currency, scale: legScale } = leg.of.amount
     // The widest a set's unit can be: its lines only ever make it finer.
     const slack = unitAt(unitScale(currency, [legScale]))
+    // A plain row's leg takes no transfer row; a transfer's leg takes a set with one at least.
     const window = within(b.lines, leg.day)
-      .filter((l) => l.value <= target + slack)
+      .filter(
+        (l) => l.value <= target + slack && (leg.of.transfer === true || l.of.transfer !== true),
+      )
       .sort(byValueThen(byFileOrder))
     const values = window.map((l) => l.value)
-    const sets = setsAddingUpTo(values, target, slack, 2, ML_TOLERANCES.splitMax)
+    const sets = setsAddingUpTo(values, target, slack, 2, ML_TOLERANCES.splitMax).filter((set) =>
+      oneKind(
+        set.map((i) => window[i]!.of),
+        [leg.of],
+      ),
+    )
     const sumOf = (set: number[]) => set.reduce((s, i) => s + values[i]!, 0)
     const exact = sets.filter((set) => sumOf(set) === target)
     const scalesOf = (set: number[]) => set.map((i) => window[i]!.of.amount.scale)
@@ -278,7 +302,7 @@ function coversOf(b: Bucket): Found[] {
   for (const line of b.lineItems) {
     const target = line.value
     const window = within(b.legs, line.day)
-      .filter((l) => l.value < target)
+      .filter((l) => l.value < target && oneKind([line.of], [l.of]))
       .sort(byValueThen(byId))
     const values = window.map((l) => l.value)
     for (const set of setsAddingUpTo(values, target, 0, 2, ML_TOLERANCES.coverMax)) {
@@ -422,8 +446,12 @@ export function splitHint(
   )
   let best: { found: Found; distance: number } | null = null
   for (const leg of targets) {
+    if (leg.transfer !== true && line.transfer === true) continue
     const legDay = dayNumber(leg.day)
-    const near = others.filter((l) => Math.abs(dayNumber(l.day) - legDay) <= 1)
+    const near = others.filter(
+      (l) =>
+        Math.abs(dayNumber(l.day) - legDay) <= 1 && (leg.transfer === true || l.transfer !== true),
+    )
     const scale = Math.max(leg.amount.scale, line.amount.scale, ...near.map((l) => l.amount.scale))
     const rest = magnitude(leg.amount, scale) - magnitude(line.amount, scale)
     if (rest <= 0) continue
@@ -432,7 +460,9 @@ export function splitHint(
       .sort(byValueThen(byFileOrder))
     const values = window.map((l) => l.value)
     for (const set of setsAddingUpTo(values, rest, 0, 1, ML_TOLERANCES.splitMax - 1)) {
-      const found = splitOf([line, ...set.map((i) => window[i]!.of)], leg, false)
+      const members = [line, ...set.map((i) => window[i]!.of)]
+      if (!oneKind(members, [leg])) continue
+      const found = splitOf(members, leg, false)
       const distance = Math.abs(legDay - day)
       if (best === null || ranksBefore(found, distance, best)) best = { found, distance }
     }

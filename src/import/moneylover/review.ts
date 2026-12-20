@@ -116,12 +116,15 @@ import {
   WHY,
   changedWords,
   coversWords,
+  groupOrRowWords,
   otherSideWords,
   partnerWords,
   proposalWhy,
+  rowOrGroupWords,
   rowWords,
   unitWords,
   useFieldWords,
+  type GroupWords,
 } from './words'
 
 // ---------- the shapes this module hands out ----------
@@ -449,6 +452,7 @@ class Builder {
   wholeGroups = new Map<string, MlGroup>() // by head ref
   groupsOf = new Map<string, MlGroup[]>() // by ref
   contestedLeg = new Set<string>() // legs no proposal on which is preselected
+  rowOrGroup = new Map<MlGroup, string[]>() // a grouping only its members' own rows compete with: those members
   refused = new Map<string, string>()
   shown: Shown[] = []
   handled = new Set<string>()
@@ -1117,17 +1121,17 @@ class Builder {
       amount: i.line.amount,
       note: mlNote(i.line),
       file_order: i.line.position,
+      transfer: (i.line.ml?.transfer ?? null) !== null,
     }
   }
 
   grouping(): void {
-    // A MoneyLover transfer row (send, receive, one-sided) is never a part of a charge: it joins no
-    // split and covers no rows (the manager's ruling on the acceptance run).
+    // A MoneyLover transfer row groups only with the app's transfers, a plain row only with the
+    // app's other rows (`findGroups`, the groups fix of the acceptance re-run).
     const lines = this.items.filter(
       (i) =>
         this.open(i) &&
         !i.adjustment &&
-        (i.line.ml?.transfer ?? null) === null &&
         i.r8Candidates === null &&
         ((i.claim === null &&
           !this.decidedOtherwise(i) &&
@@ -1161,6 +1165,7 @@ class Builder {
           amount: side === 'from' ? { ...amount, value: -amount.value } : amount,
           merchant_id: row.merchant_id,
           bank_text: this.ml.statementLines.get(row.id)?.[0]?.text_match ?? null,
+          transfer: row.account_id__from !== null && row.account_id__to !== null,
         })
       }
     }
@@ -1182,7 +1187,6 @@ class Builder {
     }
     for (const i of this.items) {
       if (i.match?.kind !== 'match' || i.claim !== null) continue
-      if ((i.line.ml?.transfer ?? null) !== null) continue
       const day = dayNumber(i.day)
       const hint = splitHint(
         { ref: i.ref, transaction_id: i.match.transaction_id },
@@ -1212,27 +1216,40 @@ class Builder {
     }
     for (const [key, n] of proposedLegs)
       if (n > 1 || groupsOnLeg.has(key)) this.contestedLeg.add(key)
-    // A group is shown whole when none of its lines is in another group, has its own proposal or
-    // matched (M6a), and no other group or proposal takes its legs; else each of its lines is shown
-    // with every grouping it is in, none chosen (M11, I1).
-    const ownOptions = (ref: string) => {
-      const i = this.byRef.get(ref)!
-      return (
-        (this.groupsOf.get(ref)?.length ?? 0) > 1 ||
-        (i.match !== null && i.match.kind !== 'none') ||
-        i.m6a !== null
-      )
-    }
+    // M11: only another grouping sharing a line or a leg contests a grouping (an M6a hint always
+    // names its total, `splitHint`). A member's own one-to-one row outside the grouping (M3–M6,
+    // M4, M5a, M6a's match) makes it "this row or this group". A member's row that is the
+    // grouping's own (a member near its own charge), or another line's proposal on one of its legs,
+    // competes with no grouping: the grouping is shown whole, nothing preselected on that leg
+    // (the groups fix of the acceptance re-run). Else each of its lines is shown with every
+    // grouping and row it fits, none chosen (I1).
     for (const g of all) {
       const refs = refsOfGroup(g)
       const keys = legsOf.get(g)!
-      const shared = keys.some((key) => proposedLegs.has(key) || (groupsOnLeg.get(key) ?? 0) > 1)
-      if (refs.some(ownOptions) || shared) {
-        for (const key of keys) this.contestedLeg.add(key)
+      const rivalled =
+        refs.some((ref) => this.groupsOf.get(ref)!.length > 1) ||
+        keys.some((key) => groupsOnLeg.get(key)! > 1)
+      const alone = refs.filter((ref) => this.rowsBeside(this.byRef.get(ref)!, g).length > 0)
+      if (!rivalled && alone.length === 0) {
+        this.wholeGroups.set(refs[0]!, g)
         continue
       }
-      this.wholeGroups.set(refs[0]!, g)
+      for (const key of keys) this.contestedLeg.add(key)
+      if (!rivalled) this.rowOrGroup.set(g, alone)
     }
+  }
+
+  /** The rows a member's own one-to-one match names (M6a's match, M3–M6, M4, M5a) outside group `g`. */
+  rowsBeside(i: Item, g: MlGroup): UUID[] {
+    const m = i.match
+    const ids =
+      m === null || m.kind === 'none'
+        ? []
+        : m.kind === 'ambiguous'
+          ? m.candidates
+          : [m.transaction_id]
+    const own: readonly UUID[] = g.kind === 'split' ? [g.transaction_id] : g.transaction_ids
+    return ids.filter((id) => !own.includes(id))
   }
 
   /** The legs a group takes: a split its row's leg; a cover each row's leg on its line's account. */
@@ -2344,7 +2361,12 @@ class Builder {
               label: coversWords(rows.length),
               set: { covers: [...g.transaction_ids] },
               refs: [i.ref],
-              chosen: (g.preselected && !i.older) || sameIds(choice.covers, g.transaction_ids),
+              // Another line's proposal on one of its rows: nothing preselected there (I1).
+              chosen:
+                (g.preselected &&
+                  !i.older &&
+                  !this.legsOfGroup(g).some((key) => this.contestedLeg.has(key))) ||
+                sameIds(choice.covers, g.transaction_ids),
             },
           ],
           compare: rows.map((row) => this.compareOf(row, i.account!, [i])),
@@ -2394,9 +2416,13 @@ class Builder {
     }
   }
 
-  /** A line in several groupings, or in one beside its own proposal: shown alone, every option listed, none chosen (M11, I1). */
+  /**
+   * A line in several groupings (M11), or in one that a member's own row competes with ("this row
+   * or this group"): shown alone, every option listed, none chosen (I1).
+   */
   contestedLine(i: Item): void {
     const groups = this.groupsOf.get(i.ref) ?? []
+    const versus = groups.length === 1 ? this.rowOrGroup.get(groups[0]!) : undefined
     const choices: Decision[] = []
     const offers: MoneyLoverOffer[] = []
     const compare: MoneyLoverCompare[] = []
@@ -2447,7 +2473,12 @@ class Builder {
       this.base(i, {
         group: 'waits',
         reason: 'ml_group',
-        why: partial !== null ? WHY.partOfCharge : WHY.contested,
+        why:
+          partial !== null
+            ? WHY.partOfCharge
+            : versus !== undefined
+              ? this.rowOrGroupWhy(i, groups[0]!, versus)
+              : WHY.contested,
         choices: dedupe([...choices, ...this.picks(i, nearRow), SEPARATE, IGNORE]),
         preselected: partial,
         offers,
@@ -2457,6 +2488,29 @@ class Builder {
         proposed: 'wait',
         by: partial !== null ? 'pavel' : 'app',
       }),
+    )
+  }
+
+  /** "This row or this group", as the line `i` of grouping `g` says it; `alone`: the members with a row of their own. */
+  rowOrGroupWhy(i: Item, g: MlGroup, alone: readonly string[]): string {
+    const group: GroupWords =
+      g.kind === 'split'
+        ? {
+            kind: 'split',
+            others: g.refs.length - 1,
+            day: rowDay(this.rows.get(g.transaction_id)!),
+          }
+        : { kind: 'covers', rows: g.transaction_ids.length }
+    const own = this.rowsBeside(i, g)
+    if (own.length > 0)
+      return rowOrGroupWords(
+        own.map((id) => rowDay(this.rows.get(id)!)),
+        group,
+      )
+    const members = alone.map((ref) => this.byRef.get(ref)!)
+    return groupOrRowWords(
+      members.map((m) => ({ note: m.line.text, day: m.day })),
+      group,
     )
   }
 

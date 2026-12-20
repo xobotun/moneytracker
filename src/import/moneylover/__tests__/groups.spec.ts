@@ -892,3 +892,44 @@ describe('findGroups and splitHint: days, signs and note numbers (test-writer)',
     ).toBeNull()
   })
 })
+
+describe('findGroups and splitHint: one kind on the bank side (the acceptance re-run)', () => {
+  const sent = (ref: string, cents: number, order: number) =>
+    lineOf(ref, cents, order, { transfer: true })
+  const moved = (n: number, cents: number) => legOf(n, cents, { transfer: true })
+
+  it('MLOVER-05.1 (T7) a send row and a fee row split a bank transfer, never a card payment; plain rows split no transfer', () => {
+    const lines = [sent('send', -1000, 0), lineOf('fee', -50, 1)]
+    expect(findGroups(lines, [moved(1, -1050)])).toEqual({
+      groups: [split(['send', 'fee'], 1)],
+      contested: [],
+    })
+    expect(findGroups(lines, [legOf(1, -1050)])).toEqual({ groups: [], contested: [] })
+    const plain = [lineOf('a', -1000, 0), lineOf('b', -50, 1)]
+    expect(findGroups(plain, [moved(1, -1050)])).toEqual({ groups: [], contested: [] })
+  })
+
+  it('MLOVER-05.4 a transfer row covers bank transfers only, a plain row covers no transfer', () => {
+    expect(findGroups([sent('s', -30000, 0)], [moved(1, -20000), moved(2, -10000)])).toEqual({
+      groups: [covers('s', [1, 2], false)],
+      contested: [],
+    })
+    expect(findGroups([sent('s', -30000, 0)], [moved(1, -20000), legOf(2, -10000)])).toEqual({
+      groups: [],
+      contested: [],
+    })
+    expect(findGroups([lineOf('p', -30000, 0)], [moved(1, -20000), legOf(2, -10000)])).toEqual({
+      groups: [],
+      contested: [],
+    })
+  })
+
+  it('MLOVER-04.7 the hint of a plain match takes no transfer row onto a card payment', () => {
+    const matched = lineOf('m', -1800, 3, { note: 'Shop 30.00' })
+    const hint = (free: GroupLine[], legs: FreeLeg[]) =>
+      splitHint({ ref: 'm', transaction_id: tid(9) }, matched, free, legs)
+    expect(hint([sent('f', -1200, 1)], [legOf(1, -3000)])).toBeNull()
+    expect(hint([lineOf('f', -1200, 1)], [moved(1, -3000)])).toBeNull()
+    expect(hint([sent('f', -1200, 1)], [moved(1, -3000)])).toEqual(split(['f', 'm'], 1))
+  })
+})

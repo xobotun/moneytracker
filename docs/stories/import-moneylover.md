@@ -3,7 +3,7 @@
 > **Synthetic data.** Every amount, name, note, category, account name and other value in this file is synthetic (invented or generalised), never copied from a real export. Use only synthetic data in this file (MTKR-281).
 
 Prefix: MLOVER
-Mined: 2026-12-19 at commit 247e7d0 from the approved design and Pavel's answers, before the build (MTKR-366). Updated 2026-12-20 at the build's end (MLOVER-02.6, 03.9, 04.2, 04.5, 07.5, 08.1 changed or added; design §16); every rule is named by a test (docs/stories/coverage/2026-12-20-mlover.md).
+Mined: 2026-12-19 at commit 247e7d0 from the approved design and Pavel's answers, before the build (MTKR-366). Updated 2026-12-20 at the build's end (MLOVER-02.6, 03.9, 04.2, 04.5, 07.5, 08.1 changed or added; design §16), and after the acceptance re-run (MLOVER-05.1, 05.4 changed, 05.7 added; design §16); every rule is named by a test (docs/stories/coverage/2026-12-20-mlover.md).
 Sources: docs/plans/2026-12-19-moneylover-import-design.md ("design" below: §2–§10, §12, §14, §15, and its decision tables M, W, S, T, R and O); docs/plans/2026-12-19-moneylover-decisions.md ("decisions" below: the calls page, Pavel's answers of 2026-12-19, by call slug); MTKR-366. The design's tables cite import-fixer-1's review findings (B1–B6, S1–S9), named here where a rule comes from one.
 
 ## MLOVER-01 Bring a MoneyLover export in
@@ -111,24 +111,27 @@ Where: the Import page, the review (phone and PC)
 In MoneyLover the user spread one purchase over categories, or noted several charges as one row; the app joins them up once he confirms.
 Where: the Import page, the review (phone and PC)
 
-- **MLOVER-05.1** (data) 2 to 5 MoneyLover rows of one account and sign, within a day of one row of the app, that add up exactly to it are proposed as its split and wait; confirmed, they become its category parts.
-  Example: a bank row of −45.30 € and MoneyLover rows of −30.10 € Groceries and −15.20 € Household on its day: "These rows are one charge" waits; confirmed, the row has two parts, 30.10 € Groceries and 15.20 € Household.
-  Source: design M7, S1; MTKR-366 (Pavel: "doing splits manually is one of the reasons why we started to create this new app.").
+- **MLOVER-05.1** (data) 2 to 5 MoneyLover rows of one account and sign, within a day of one row of the app, that add up exactly to it are proposed as its split and wait; confirmed, they become its category parts. Rows with a MoneyLover transfer row among them split only a transfer of the app (both accounts set); rows with none split no transfer.
+  Example: a bank row of −45.30 € and MoneyLover rows of −30.10 € Groceries and −15.20 € Household on its day: "These rows are one charge" waits; confirmed, the row has two parts, 30.10 € Groceries and 15.20 € Household. "Send to Joint" −10.00 € and "Transfer fee" −0.50 € on a bank transfer of −10.50 € to Joint are its split too; "Send to Kids" −12.00 € and "Pots" −18.00 € on a card payment of −30.00 € are none.
+  Source: design M7, S1, T7, §16 (the acceptance re-run); MTKR-366 (Pavel: "doing splits manually is one of the reasons why we started to create this new app.").
 - **MLOVER-05.2** (calc) A confirmed split folds rows of one category into one part, keeps the row's totals on both sides (each part's other-currency amount in proportion, the rounding remainder on the largest part), keeps the bank's fee part and takes the fee out of the largest part, and gives a one-cent difference to the largest part.
   Example: MoneyLover rows of −10.00 € Food, −5.00 € Food and −5.00 € Drinks on a bank row of −20.00 € that paid 22.00 USD: two parts, Food 15.00 € / 16.50 USD and Drinks 5.00 € / 5.50 USD. Rows of −10.01 € Food, −5.00 € Food and −5.00 € Drinks on a −20.00 € row in euros only, one cent over: Food takes 15.00 €, Drinks 5.00 €, and the row keeps 20.00 €.
   Source: design S1–S4.
 - **MLOVER-05.3** (screen) A split proposed onto a row the user split himself waits, with "Keep mine" chosen and "Use MoneyLover's split" offered.
   Example: the user split his −45.30 € row into 40.00 € Groceries and 5.30 € Household; MoneyLover's rows propose 30.10 € and 15.20 €: the line waits with Keep mine chosen.
   Source: design S5.
-- **MLOVER-05.4** (data) One MoneyLover row equal to the sum of 2 to 4 rows of its account within a day is proposed as covering them and waits; confirmed, it is recorded once, and its note is written on each covered row.
-  Example: MoneyLover's "Taxi to the airport" −30.00 € and two bank rows of −18.00 € and −12.00 € that day: proposed as covering them; confirmed, both rows read "Taxi to the airport".
-  Source: design M10, S7; decisions `ml-one-row-several-charges` (Pavel, 2026-12-19, OK: "Yeah, MoneyLover stuff is logged manually, so the user sometimes groups data together, and sometimes not. And sometimes spreads by categories.").
+- **MLOVER-05.4** (data) One MoneyLover row equal to the sum of 2 to 4 rows of its account within a day is proposed as covering them and waits; confirmed, it is recorded once, and its note is written on each covered row. A MoneyLover transfer row covers only transfers of the app; another row covers no transfer.
+  Example: MoneyLover's "Taxi to the airport" −30.00 € and two bank rows of −18.00 € and −12.00 € that day: proposed as covering them; confirmed, both rows read "Taxi to the airport". "Send to Savings" −300.00 € and two bank transfers of −200.00 € and −100.00 € to Savings that day: proposed as covering them.
+  Source: design M10, S7, §16 (the acceptance re-run); decisions `ml-one-row-several-charges` (Pavel, 2026-12-19, OK: "Yeah, MoneyLover stuff is logged manually, so the user sometimes groups data together, and sometimes not. And sometimes spreads by categories.").
 - **MLOVER-05.5** (data) A group whose MoneyLover rows all map to one app category is no split: the row keeps one part, and its category is handled as for one MoneyLover row.
   Example: −8.00 € Snacks and −4.00 € Sweets, both mapped to Food, on a bank row of −12.00 € in Groceries: the row keeps Groceries, with Food offered.
   Source: design S1a (import-fixer-1's review S6).
 - **MLOVER-05.6** (calc) A split's notes become one description: a number equal to the row's total is taken out of each note, notes equal but for letter case are kept once, a note contained in another is dropped, and the rest are joined by "; " in file order.
   Example: "Rewe 45.30", "rewe" and "Rewe groceries" on a 45.30 € charge give "Rewe groceries"; "Bread" and "Soap" give "Bread; Soap".
   Source: design §6.1 (import-fixer-1's review S7).
+- **MLOVER-05.7** (screen) Groupings (splits, covers, a one-to-one match's split by its note) that share a MoneyLover row or a row of the app wait listed together, none chosen. A grouping that only a member's own one-to-one row competes with waits as that row alone or the group, in those words, none chosen. A member's row that is one of the grouping's own rows, or another MoneyLover row's proposal on one of its rows, competes with nothing: the grouping is shown whole.
+  Example: MoneyLover's "Pots" −18.00 € and "Seeds" −12.00 € add up to a bank row of −30.00 €, and the bank has a −12.00 € row the day after "Seeds": "Seeds" waits with that row alone or the group offered, "Pots" with the group, none chosen. A second −30.00 € row that day would make the two splits compete: "Several groupings fit these rows". "Bread" −28.50 € and "Bag" −1.50 € on a −30.00 € row: "Bread" is near the −30.00 € row it is a part of, and the split waits whole.
+  Source: design M11, §16 (the acceptance re-run: the manager's rulings; a member's row that is the grouping's own, and another row's proposal, competing with nothing are the fixer's calls, recorded there).
 
 ## MLOVER-06 Fill in my rows without losing what I typed
 A MoneyLover row brings its note, and maybe its category, to a row the app already has; nothing the user typed in the app is lost.

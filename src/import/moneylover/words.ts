@@ -65,6 +65,44 @@ export function oneChargeWords(amount: MoneyAmount, day: string, rows: number): 
   return `${ML_WORDS.oneCharge}: your ${amountWords(amount)} of ${dayWords(day)} (${rows} rows)`
 }
 
+/** A grouping as "this row or this group" names it: a split by its other lines and its row's day, a cover by its rows. */
+export type GroupWords =
+  | { kind: 'split'; others: number; day: string }
+  | { kind: 'covers'; rows: number }
+
+function groupPhrase(g: GroupWords): string {
+  return g.kind === 'split'
+    ? `with ${g.others} more MoneyLover ${g.others === 1 ? 'row' : 'rows'} it is one charge on your row of ${dayWords(g.day)}`
+    : `it covers ${g.rows} of your rows together`
+}
+
+/**
+ * A line whose own row competes with its one grouping, and with no other grouping ("this row"
+ * against "this group"): "Your row of 6 Nov alone, or this group: with 1 more MoneyLover row it is
+ * one charge on your row of 7 Nov. None is chosen." `rowDays`: the days of its own rows.
+ */
+export function rowOrGroupWords(rowDays: readonly string[], g: GroupWords): string {
+  const row =
+    rowDays.length === 1
+      ? `Your row of ${dayWords(rowDays[0]!)}`
+      : `One of ${rowDays.length} of your rows`
+  return `${row} alone, or this group: ${groupPhrase(g)}. None is chosen.`
+}
+
+/**
+ * The same choice on a line of the group with no row of its own; `alone`: the members that have
+ * one. "This group, or MoneyLover's “Seeds” of 6 Nov alone on a row of yours: with 1 more
+ * MoneyLover row it is one charge on your row of 7 Nov. None is chosen."
+ */
+export function groupOrRowWords(
+  alone: readonly { note: string; day: string }[],
+  g: GroupWords,
+): string {
+  const who =
+    alone.length === 1 ? rowWords(alone[0]!.note, alone[0]!.day) : `${alone.length} of its rows`
+  return `This group, or ${who} alone on a row of yours: ${groupPhrase(g)}. None is chosen.`
+}
+
 /** M10's offer: "Covers 3 of your rows". */
 export function coversWords(rows: number): string {
   return `Covers ${rows} of your rows`
