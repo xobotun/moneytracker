@@ -232,13 +232,18 @@ export class ImportLinesRepository {
     return rows.map(rowToImportLine)
   }
 
-  /** Per account with live lines: its newest line's moment, and the sources of its lines, sorted. */
+  /**
+   * Per account with live statement lines (`STATEMENT_SOURCES`): its newest one's moment, and the
+   * sources of its statement lines, sorted ("Imported so far": where the next bank export should
+   * start). A MoneyLover line never counts, so it never moves that day (the final review's m5).
+   */
   async newestPerAccount(): Promise<ImportedSoFar[]> {
     const rows = await this.db.exec<{ account_id: string; source: string; line_at: string }>(
       `SELECT account_id, source, MAX(line_at_utc) AS line_at FROM import_lines
-       WHERE deleted_at_utc IS NULL
+       WHERE deleted_at_utc IS NULL AND source IN (SELECT value FROM json_each(?))
        GROUP BY account_id, source
        ORDER BY account_id, source`,
+      [JSON.stringify(STATEMENT_SOURCES)],
     )
     const perAccount = new Map<string, ImportedSoFar>()
     for (const row of rows) {

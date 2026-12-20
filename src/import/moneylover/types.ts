@@ -138,8 +138,11 @@ export type MoneyLoverOutcome =
       group: { line_id: UUID; written: WrittenFields }[]
       replaces?: MoneyLoverReplace[]
     }
-  // Ignore, M13, R8b (`forgets` the old skipped line)
-  | { kind: 'skip'; ref: string; forgets?: UUID }
+  // Ignore, M13, R8b (`forgets` the old skipped line). `replaces` (I1): "Changed in MoneyLover"
+  // ignored on a row an Add made: the old line recorded `replaced` by this skipped line, its row
+  // untouched and still held by it (`ignoredChanges`); in R8b, the lines replaced by the skipped
+  // line it forgets, moved onto this one.
+  | { kind: 'skip'; ref: string; forgets?: UUID; replaces?: MoneyLoverReplace[] }
   // R14: the row deleted, or kept and remembered; `line_ids` every missing line of the row (a
   // transfer Add made from two lines has two), the head (`missing_line`) first
   | { kind: 'missing'; line_ids: UUID[]; delete: boolean }
@@ -163,6 +166,12 @@ export interface MoneyLoverLineView {
    * missing, stray or folded line whose account is not answered (Task 17).
    */
   keys: Record<string, KeyedLine>
+  /**
+   * A new row that waits only for its MoneyLover categories: once they are answered, Import creates
+   * it (the Add count, MLOVER-02.6). Absent on every other line, a proposal waiting for a category
+   * too among them.
+   */
+  waits_to_create?: true
 }
 
 export interface MoneyLoverReview {

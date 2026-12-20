@@ -470,6 +470,39 @@ describe('MoneyLover keys and occurrences', () => {
     expect(keys.unpaired).toEqual([])
   })
 
+  it('MLOVER-03.2 a line the row’s own export left staging as holds its occurrence, pairs with no row of that export and is not unpaired; another export’s row still pairs with it', () => {
+    const seeds = recordedAs(1, row(1, { note: 'Seeds' }))
+    const tools = row(2, { note: 'Tools' })
+    const ownExport = { ...input(tools), left: new Set<string>([seeds.id]) }
+    const keys = keyMoneyLover([ownExport], [seeds])
+    expect(of(keys, tools)).toMatchObject({ occurrence: 2, paired: null, recorded: null })
+    expect(keys.unpaired).toEqual([])
+    expect(keys.uncertain.size).toBe(0)
+    // A newer export holds no such line: its edited row is the recorded one, by order.
+    const newer = keyMoneyLover([input(tools)], [seeds])
+    expect(of(newer, tools)).toMatchObject({ occurrence: 1, paired: 'order', recorded: seeds })
+    // Identical twins: the one left staged after its twin was imported is the second row.
+    const coffee = row(3)
+    const imported = recordedAs(1, row(3))
+    const twin = keyMoneyLover(
+      [{ ...input(coffee), left: new Set<string>([imported.id]) }],
+      [imported],
+    )
+    expect(of(twin, coffee)).toMatchObject({ occurrence: 2, paired: null })
+    // Only the rows of the export that left it are kept off it: a newer export's row of the same
+    // key, another MoneyLover account on the same app account, still takes its own line.
+    const bus = recordedAs(1, row(4, { note: 'Bus' }))
+    const bun = {
+      ...input(row(5, { note: 'Bun', account: 'Coins' })),
+      left: new Set<string>([bus.id]),
+    }
+    const busAgain = row(6, { note: 'Bus' })
+    const both = keyMoneyLover([bun, input(busAgain)], [bus])
+    expect(of(both, busAgain)).toMatchObject({ occurrence: 1, paired: 'content', recorded: bus })
+    expect(both.keyed.get(bun.ref)).toMatchObject({ occurrence: 2, paired: null })
+    expect(both.unpaired).toEqual([])
+  })
+
   it('MLOVER-03.5 a replaced line holds its occurrence but takes no row', () => {
     const line = row(1)
     const replaced = recordedAs(1, line, MAIN, {

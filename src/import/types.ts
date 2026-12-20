@@ -54,6 +54,7 @@ export interface MoneyLoverChoice {
   partner?: UUID // a transfer line's other side Pavel picked (`partner_unclear`): that line's id, stable across exports
   update_fields?: ('amount' | 'when')[] // R8 conflict: "Use MoneyLover's" taken over his value (`updateWrite`'s `r8.use`)
   join?: UUID // "These rows are one charge" taken from a group's offer: the row the line's split goes onto (as `decision` add of it, on every member)
+  alone?: UUID // "Your … alone" taken on a line that is this row or this group: the line's own row (as `decision` pick of it)
 }
 
 export type LineKind =
@@ -651,7 +652,7 @@ export interface CommitResult {
   created: number
   /** Transfers between Pavel's own accounts the Import made: a pair of lines, or a lone first leg given its other side. */
   pairs: number
-  /** Pavel's rows the Import added to, each once: a pair that added to a transfer of his included. */
+  /** Pavel's rows the Import added the bank's data to, each once: a pair that added to a transfer of his included. MoneyLover's lines are counted in `ml_added` and `ml_matched`. */
   added: number
   /** Of `added`, the rows whose total became the bank's amount (a fee added as its own part, the bank's amount). */
   added_total: number
@@ -659,6 +660,12 @@ export interface CommitResult {
   added_parts: number
   /** Of `added`, the rows whose time moved to the bank's (another day or minute; a date-only row given a time). */
   added_time: number
+  /** Rows of the app a MoneyLover line wrote its note or category to, each once (a cover counts each row it wrote). Absent: no MoneyLover line added to a row. */
+  ml_added?: number
+  /** Of `ml_added`, the rows whose categories changed (a split confirmed, MoneyLover's category taken). */
+  ml_added_parts?: number
+  /** MoneyLover lines recorded on rows of the app that wrote nothing: the rows said it already (W2), or the note is MoneyLover's transfer wording (§6.1). */
+  ml_matched?: number
   completed: number
   /**
    * Rows of the app a MoneyLover Import deleted: a row Add made that is no longer in MoneyLover

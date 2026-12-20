@@ -5,10 +5,13 @@ import {
   ML_WORDS,
   REFUSAL,
   WHY,
+  aloneWords,
   amountWords,
   changedWords,
+  coversRowsWords,
   coversWords,
   dayWords,
+  oneChargeWords,
   proposalWhy,
   rowWords,
   unitWords,
@@ -30,6 +33,29 @@ describe('the MoneyLover review words', () => {
     expect(coversWords(3)).toBe('Covers 3 of your rows')
     expect(ML_WORDS.keepMine).toBe('Keep mine')
     expect(ML_WORDS.useSplit).toBe("Use MoneyLover's split")
+  })
+
+  it('MLOVER-05.7 a grouping offered beside others names its partners or its rows, and a line’s own row alone names its amount', () => {
+    expect(oneChargeWords(eur(-3000), '2026-11-05', ['Seeds'])).toBe(
+      'These rows are one charge: your 30.00 of 5 Nov, with “Seeds”',
+    )
+    expect(oneChargeWords(eur(-3000), '2026-11-05', ['Seeds', ' ', 'Tools'])).toBe(
+      'These rows are one charge: your 30.00 of 5 Nov, with “Seeds”, a row with no note and “Tools”',
+    )
+    expect(
+      coversRowsWords([
+        { amount: eur(-1800), day: '2026-11-08' },
+        { amount: eur(-1200), day: '2026-11-08' },
+      ]),
+    ).toBe('Covers 2 of your rows: 18.00 and 12.00 of 8 Nov')
+    expect(
+      coversRowsWords([
+        { amount: eur(-1800), day: '2026-11-08' },
+        { amount: eur(-1200), day: '2026-11-09' },
+      ]),
+    ).toBe('Covers 2 of your rows: 18.00 of 8 Nov and 12.00 of 9 Nov')
+    expect(aloneWords(eur(-2600), '2026-11-10')).toBe('Your 26.00 of 10 Nov alone')
+    expect(ML_WORDS.notOneCharge).toBe('These rows are not one charge')
   })
 
   it('MLOVER-07.2 names the choices of an unmatched row as the design does', () => {

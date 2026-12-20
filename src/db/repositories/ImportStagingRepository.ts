@@ -12,6 +12,7 @@ import type {
   StagedLine,
   StagedValueKey,
 } from '@/import/types'
+import { isMoneyLoverFile } from '@/import/moneylover/types'
 import type { Database, SqlExecutor } from '../Database'
 import { localMoment, type LocalMoment } from '../LocalMoment'
 import { moneyAmount, type MoneyAmount } from '../MoneyAmount'
@@ -550,7 +551,9 @@ export class ImportStagingRepository {
    * dropped again, is read into the review again under its own row: the lines
    * are staged under its id (not `file.id`), the review's answers of `file`
    * replace its old ones, and its name, bytes, period and imported marker
-   * stay. A file still in the review is refused (the hash is unique): check
+   * stay. A MoneyLover export's `left_lines` are emptied then: every line of it
+   * is staged again, so none stands for a line it left (MTKR-366, the final
+   * review's C1). A file still in the review is refused (the hash is unique): check
    * `hasContent` first. A file without its bytes is refused.
    */
   addFile(
@@ -594,6 +597,8 @@ export class ImportStagingRepository {
           id,
         ],
       )
+      if (isMoneyLoverFile(file))
+        await tx.run(`UPDATE import_staged_files SET left_lines = '[]' WHERE id = ?`, [id])
     } else {
       await tx.run(
         `INSERT INTO import_staged_files (id, name, format, content_hash, added_at_utc, zone,

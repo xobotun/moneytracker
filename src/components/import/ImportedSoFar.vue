@@ -8,8 +8,9 @@ import { useImportStore } from '@/stores/importReview'
 import { formatName } from './fileLabels'
 
 /**
- * What each account has imported so far (board 1): "up to <day, time>" of its newest recorded line
- * (the time only when one of its sources has times: a CSV, not a PDF), and its sources ("Revolut
+ * What each account has imported so far (board 1): "up to <day, time>" of its newest recorded
+ * statement line (`newestPerAccount`, STMT-09.6: a MoneyLover line never counts; the time only
+ * when one of its sources has times: a CSV, not a PDF), and its sources ("Revolut
  * CSV + PDF"), or "never imported". Every live account that is not cash. Reads from the store:
  * `importedSoFar`; the accounts store's accounts.
  */

@@ -363,6 +363,8 @@ export const ML_NO_ZONE = 'A MoneyLover export has dates only: it has no time zo
 export const ML_OWN_QUESTION = 'A MoneyLover account is answered in its own question.'
 /** Why a bank line's choice is refused for a MoneyLover line (a pending row's, Import again). */
 export const ML_NOT_THIS_CHOICE = 'A MoneyLover line has no such choice.'
+/** Why a MoneyLover offer is refused: the review built again no longer offers it (another tab, an Import). */
+export const ML_OFFER_GONE = 'This choice is no longer offered: the review changed meanwhile.'
 /** Why a row decision is refused for a row no longer in MoneyLover, a stray row or a row held twice. */
 export const ML_OFFERS_ONLY = 'This row takes only the choices offered beside it.'
 /** Why `correctToMoneyLover` makes nothing: the result offers no such correction (any more). */
@@ -478,6 +480,19 @@ const isUnstagedRef = (ref: string) =>
 const unstagedKey = (ref: string) => ref.slice(ref.lastIndexOf(':') + 1)
 
 /** `now` with each of `set`'s keys put in (an undefined value takes the key out); undefined when nothing is left. */
+/** Whether two offers set the same keys to the same values (a key set to undefined takes it back) on the same lines. */
+function sameOffer(a: MoneyLoverOffer, b: MoneyLoverOffer): boolean {
+  const keys = (o: MoneyLoverChoice) => Object.keys(o).sort()
+  const [ka, kb] = [keys(a.set), keys(b.set)]
+  const value = (o: MoneyLoverChoice, k: string) =>
+    JSON.stringify((o as Record<string, unknown>)[k]) ?? 'undefined'
+  return (
+    JSON.stringify(ka) === JSON.stringify(kb) &&
+    ka.every((k) => value(a.set, k) === value(b.set, k)) &&
+    JSON.stringify([...a.refs].sort()) === JSON.stringify([...b.refs].sort())
+  )
+}
+
 function mergedMl(
   now: MoneyLoverChoice | undefined,
   set: MoneyLoverChoice,
@@ -1832,8 +1847,9 @@ export const useImportStore = defineStore('import', () => {
    * Every MoneyLover export's parts, its accounts each answered or asked (MLOVER-02), in file order.
    * An Add answer's `add_count` (MLOVER-02.6) is the rows it would create: those "Import all as is"
    * takes now (ticked or not, `allAsIsRefs`) and those that only wait for their MoneyLover category
-   * (`add_need_category` of them), since the count warns before many rows are made. Each line of a row made from two lines counts on its own
-   * account.
+   * (`add_need_category` of them, `waits_to_create`: a proposal waiting for a category too is no
+   * row Import creates once it is answered), since the count warns before many rows are made. Each
+   * line of a row made from two lines counts on its own account.
    */
   const moneyloverParts = computed<readonly PartView[]>(() => {
     const ml = mlReview.value
@@ -1850,11 +1866,7 @@ export const useImportStore = defineStore('import', () => {
       // A row an Add would create: planned now, or waiting only for its MoneyLover category.
       const creates = ml.outcome?.kind === 'create' && l.refs.some((ref) => taken.has(ref))
       const needsCategory =
-        ml.mode === 'add' &&
-        ml.fold === null &&
-        ml.outcome === null &&
-        ml.waits_on.length > 0 &&
-        ml.waits_on.every((w) => w.kind === 'ml_category')
+        ml.mode === 'add' && ml.fold === null && ml.outcome === null && ml.waits_to_create === true
       if (!creates && !needsCategory) continue
       for (const ref of l.refs) {
         const staged = byRef.get(ref)
@@ -2565,7 +2577,23 @@ export const useImportStore = defineStore('import', () => {
         return !again
       })
       const pairAdds = written.filter(addsToTransfer).length
-      const adds = addUnits.map(changeOf)
+      // A MoneyLover line brings MoneyLover's note or category, never the bank's data: its rows are
+      // counted apart (`ml_added`, by row: a cover writes several), a category change as such
+      // (never "the fee became a part of its own"), and a line that wrote nothing as matched.
+      const bankAdds = addUnits.filter((u) => !mlUnits.has(u))
+      const mlAdds = addUnits.filter((u) => mlUnits.has(u))
+      const mlRows = new Map<string, boolean>() // row → its categories changed
+      for (const u of mlAdds) {
+        for (const w of u.writes) {
+          const row = w.op === 'update' ? before.get(w.id) : undefined
+          if (row === undefined || w.op !== 'update') continue
+          const parts = rowChange(row, w.patch).parts
+          mlRows.set(w.id, (mlRows.get(w.id) ?? false) || parts)
+        }
+      }
+      // The MoneyLover planner writes no empty patch: a unit with no write changed nothing.
+      const mlMatched = mlAdds.filter((u) => u.writes.length === 0).length
+      const adds = bankAdds.map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
         stamp,
@@ -2573,10 +2601,17 @@ export const useImportStore = defineStore('import', () => {
         files: new Set([...writtenRefs, ...leaving].map(fileOf)).size,
         created: counted('created'),
         pairs: counted('pair') - pairAdds,
-        added: addUnits.length,
+        added: bankAdds.length,
         added_total: adds.filter((c) => c.total).length,
         added_parts: adds.filter((c) => c.parts).length,
         added_time: adds.filter((c) => c.time).length,
+        ...(mlAdds.length === 0
+          ? {}
+          : {
+              ml_added: mlRows.size,
+              ml_added_parts: [...mlRows.values()].filter(Boolean).length,
+              ml_matched: mlMatched,
+            }),
         completed: counted('completed', 'deleted') - mlDeleted,
         deleted: mlDeleted,
         ignored: counted('ignored'),
@@ -3822,13 +3857,19 @@ export const useImportStore = defineStore('import', () => {
    * line with no staged line (a missing line) goes into `ml_missing`. Over the review built again
    * first: a line no longer shown (an Import, a newer export, another tab) is refused, nothing
    * written (`DecisionRefusedError`, "This line is no longer in the review."), and so is a staged
-   * line taken out of staging before the write; then the review is built again.
+   * line taken out of staging before the write; an offer the review built again no longer makes
+   * on those lines (a stale offer: another tab took a row or a group meanwhile) is refused the same
+   * way, `ML_OFFER_GONE`, as a stale tick is; then the review is built again.
    */
   function decideMoneyLover(offer: MoneyLoverOffer): Promise<void> {
     return exclusive(async () => {
       await rebuild()
       for (const ref of offer.refs)
         if (!isShown(ref) || !mlRefs.has(ref)) throw new DecisionRefusedError(ref, LINE_GONE)
+      const offered = (review.value?.lines ?? []).some(
+        (l) => l.ml !== undefined && l.ml.offers.some((o) => sameOffer(o, offer)),
+      )
+      if (!offered) throw new DecisionRefusedError(offer.refs[0] ?? '', ML_OFFER_GONE)
       const update = (now: LineChoice | null): LineChoice | null =>
         withChoice(now, { ml: mergedMl(now?.ml, offer.set), ticked: true })
       const staged = offer.refs.filter((ref) => !isUnstagedRef(ref))

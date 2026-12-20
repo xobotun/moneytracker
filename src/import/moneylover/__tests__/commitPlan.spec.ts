@@ -644,6 +644,40 @@ describe('Task 17 decision table', () => {
     expect(plan.left[e.ref(0)]).toEqual([e.key(0).id, oldRec.id])
   })
 
+  it('MLOVER-03.5 a skip that replaces the old line of a row an Add made records the new one skipped and the old one replaced by it, its row untouched', () => {
+    const was = mlLine({ position: 1, text: 'Bus', amount: eur(-240), date: '2026-11-04' })
+    const row = expense(-240, '2026-11-04 12:00:00', {
+      account_id__from: CASH,
+      transaction_at_source: 'date',
+    })
+    const oldRec = recordedAs(was, CASH, { state: 'imported', transaction_id: row.id })
+    const now = mlLine({ position: 1, text: 'Bus', amount: eur(-280), date: '2026-11-04' })
+    const e = exportOf([{ line: now, account: CASH }], [oldRec])
+    const outcome: MoneyLoverOutcome = {
+      kind: 'skip',
+      ref: e.ref(0),
+      replaces: [{ line_id: oldRec.id, by: e.ref(0) }],
+    }
+    const plan = planMoneyLoverCommit(
+      reviewOf([reviewLine([e.ref(0)], e.keyed, { outcome, by: 'pavel' }, { group: 'seen' })]),
+      [e.ref(0)],
+      'import',
+      e.s,
+      STAMP,
+      'review',
+    )
+    const [u] = plan.units
+    expect(u!.writes).toEqual([])
+    expect(u!.forgets).toBeUndefined()
+    expect(recordOf(u!, e.key(0).id)).toMatchObject({ state: 'skipped', transaction_id: null })
+    expect(recordOf(u!, oldRec.id)).toMatchObject({
+      state: 'replaced',
+      replaced_by: e.key(0).id,
+      transaction_id: row.id,
+    })
+    expect(plan.left[e.ref(0)]).toEqual([e.key(0).id])
+  })
+
   it('MLOVER-08.1 a skip writes nothing and records the line skipped, with no transaction', () => {
     const adjust = mlLine({
       position: 1,

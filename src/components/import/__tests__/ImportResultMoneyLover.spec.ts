@@ -110,6 +110,28 @@ describe('ImportResult over a MoneyLover Import', () => {
     expect(w.text()).toContain('2 rows deleted that are no longer in MoneyLover')
   })
 
+  it('MLOVER-06.8 the result words MoneyLover’s notes and categories on his rows as MoneyLover’s, never the bank’s data or a fee', async () => {
+    const one = await h.mount(ImportResult, {
+      props: { result: summary({ created: 0, ml_added: 1, ml_added_parts: 1, ml_matched: 0 }) },
+    })
+    expect(text(one.element)).toContain(
+      "1 row you have got MoneyLover's note or category; its categories changed",
+    )
+    expect(text(one.element)).not.toContain('fee became a part')
+    expect(text(one.element)).not.toContain("the bank's data")
+    one.unmount()
+    const two = await h.mount(ImportResult, {
+      props: { result: summary({ created: 0, ml_added: 2, ml_added_parts: 2, ml_matched: 3 }) },
+    })
+    expect(text(two.element)).toContain(
+      "2 rows you have got MoneyLover's note or category; on both the categories changed",
+    )
+    expect(text(two.element)).toContain(
+      '3 MoneyLover rows matched rows you have, with nothing to write',
+    )
+    expect(text(two.element)).not.toContain('fee became a part')
+  })
+
   it('MLOVER-07.1 the result counts no folded line as still staged', async () => {
     h.tick()
     const stamp = new Date().toISOString()

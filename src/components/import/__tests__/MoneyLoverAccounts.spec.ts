@@ -179,6 +179,17 @@ describe('MoneyLoverAccounts', () => {
     expect(text()).not.toContain('need a category')
   })
 
+  it('MLOVER-02.2 a pre-picked Ignore reads as a suggestion, never as an account answered; answered, it says the account is ignored', async () => {
+    await drop(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Nowhere', '04/11/2026')))
+    const w = await h.mount(MoneyLoverAccounts)
+    const said = () => w.get('[data-ignored]').text()
+    expect(said()).toBe('Ignore is suggested: its rows would record nothing.')
+    expect(text()).not.toContain('Ignored: its rows record nothing.')
+    await w.get('button[aria-label="Ignore the MoneyLover account Nowhere"]').trigger('click')
+    await settle()
+    expect(said()).toBe('Ignored: its rows record nothing.')
+  })
+
   it('MLOVER-02.2 a pre-picked Ignore can be confirmed with its button', async () => {
     await drop(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Nowhere', '04/11/2026')))
     expect(part('Nowhere')).toMatchObject({ answer: { ignore: true }, answer_source: 'suggested' })

@@ -12,7 +12,15 @@ import { useTagsStore } from '@/stores/tags'
 import type { MoneyLoverFold } from '@/import/moneylover/types'
 import ReviewGroupView from './ReviewGroup.vue'
 import ReviewLineRow from './ReviewLineRow.vue'
-import { FIRST_ROWS, GROUP_WORDS, OPEN_AT_FIRST, groupAbout, offered, rangeRefs } from './selection'
+import {
+  FIRST_ROWS,
+  GROUP_WORDS,
+  OPEN_AT_FIRST,
+  groupAbout,
+  moneyLoverAddsAbout,
+  offered,
+  rangeRefs,
+} from './selection'
 
 /**
  * The review's groups and rows (boards 3, 6, import design §9, §12): a filter by group (with
@@ -87,13 +95,20 @@ const byGroup = computed(() => {
 
 /** A group's line under its title, with what its lines change of Pavel's rows (`groupAbout`). */
 function aboutOf(group: ReviewGroup, lines: readonly ReviewLine[]): string {
-  const changes = lines.map((l) => store.rowChangeOf(l))
+  // MoneyLover's lines bring its note or category, never the bank's data or a fee part: the
+  // bank's words count the bank's lines only, and a group of MoneyLover's lines alone has its own.
+  const bank = lines.filter((l) => l.ml === undefined)
+  if (group === 'adds' && bank.length === 0 && lines.length > 0) {
+    const parts = lines.filter((l) => store.rowChangeOf(l)?.parts === true).length
+    return moneyLoverAddsAbout(lines.length, parts)
+  }
+  const changes = bank.map((l) => store.rowChangeOf(l))
   const skips = group === 'new' ? lines.filter((l) => l.ml?.outcome?.kind === 'skip').length : 0
   // A MoneyLover skip (a balance adjustment, an ignored row) sits under New but writes nothing.
   if (skips === lines.length && skips > 0)
     return 'MoneyLover’s own balance adjustments and ignored rows: nothing is imported for them.'
   const about = groupAbout(group, {
-    of: lines.length,
+    of: bank.length,
     total: changes.filter((c) => c?.total === true).length,
     parts: changes.filter((c) => c?.parts === true).length,
     time: changes.filter((c) => c?.time === true).length,

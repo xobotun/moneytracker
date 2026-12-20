@@ -62,6 +62,7 @@ import { findGroups, splitHint, type FreeLeg, type GroupLine, type MlGroup } fro
 import { keyMoneyLover, mlLineAt, type MlKeyed, type MlKeys } from './keys'
 import {
   heldLegs,
+  ignoredChanges,
   legKey,
   matchMoneyLover,
   unmatchedOutcome,
@@ -112,6 +113,8 @@ import {
   FOLD_WORDS,
   ML_WORDS,
   oneChargeWords,
+  coversRowsWords,
+  aloneWords,
   REFUSAL,
   WHY,
   changedWords,
@@ -299,7 +302,8 @@ function hasMlChoice(c: MoneyLoverChoice | undefined): boolean {
     c.order !== undefined ||
     c.partner !== undefined ||
     c.update_fields !== undefined ||
-    c.join !== undefined
+    c.join !== undefined ||
+    c.alone !== undefined
   )
 }
 
@@ -379,6 +383,8 @@ interface Shown {
   ticks: boolean
   /** The choice the tick is read from (a staged line's, or `missingChoices`). */
   tickChoice: LineChoice | null
+  /** A new row that waits only for its MoneyLover categories (`MoneyLoverLineView.waits_to_create`). */
+  waits_to_create?: true
 }
 
 // ---------- the review ----------
@@ -535,9 +541,10 @@ class Builder {
 
   /** The live MoneyLover line holding a leg, other than `except`, for the words of a refusal. */
   holderOf(key: string, except: ReadonlySet<string> = new Set()): ImportLine | null {
+    const ignored = ignoredChanges(this.ml.recorded)
     for (const l of this.ml.recorded) {
-      if (!isLiveMl(l) || l.state === 'replaced' || this.missingIds.has(l.id) || except.has(l.id))
-        continue
+      if (!isLiveMl(l) || this.missingIds.has(l.id) || except.has(l.id)) continue
+      if (l.state === 'replaced' && !ignored.has(l.id)) continue
       if (l.transaction_id !== null && legKey(l.transaction_id, legOfRecorded(l)) === key) return l
       for (const c of writtenOf(l).covers ?? [])
         if (legKey(c.transaction_id, c.leg) === key) return l
@@ -686,6 +693,17 @@ class Builder {
     }
   }
 
+  private leftSets = new Map<string, ReadonlySet<string>>()
+  /** The recorded lines `file` left staging as at an earlier Import: its rows already (`MlKeyInput.left`). */
+  leftOf(file: StagedFile): ReadonlySet<string> {
+    let set = this.leftSets.get(file.id)
+    if (set === undefined) {
+      set = new Set<string>(file.left_lines ?? [])
+      this.leftSets.set(file.id, set)
+    }
+    return set
+  }
+
   keyAll(): void {
     const inputs = this.items
       .filter((i) => i.account !== null)
@@ -694,6 +712,7 @@ class Builder {
         account_id: i.account!,
         line: i.line,
         file_order: i.line.position,
+        left: this.leftOf(i.file),
       }))
     const keys = keyMoneyLover(inputs, this.ml.recorded)
     // R12 "It is a new row": the line takes a new occurrence of its key; the line it was paired
@@ -835,13 +854,17 @@ class Builder {
     const splitMembers = new Map<string, Item[]>()
     for (const item of this.items) {
       if (!this.open(item) || item.claim !== null) continue
-      // "These rows are one charge" taken from a group's offer: the decision add of that row.
+      // "These rows are one charge" taken from a group's offer: the decision add of that row; "Your
+      // … alone" taken on a line that is this row or this group: the decision pick of its own row.
       const join = item.choice?.ml?.join
+      const alone = item.choice?.ml?.alone
       const d: Decision | undefined =
         item.choice?.decision ??
-        (join === undefined
-          ? undefined
-          : { kind: 'add', transaction_id: join, use_bank_amount: false })
+        (join !== undefined
+          ? { kind: 'add', transaction_id: join, use_bank_amount: false }
+          : alone !== undefined
+            ? PICK(alone)
+            : undefined)
       const covers = item.choice?.ml?.covers
       if (covers !== undefined && covers.length > 0 && d?.kind !== 'ignore') {
         const legs: { row: Transaction; leg: ShortId }[] = []
@@ -1872,7 +1895,8 @@ class Builder {
         notes.set(o.label, o)
     }
     const out = [...notes.values()]
-    if (category && rows.length > 0)
+    // A transfer keeps its own category: a cover of the app's transfers offers none (m1).
+    if (category && rows.length > 0 && !rows.some((r) => isTransfer(r.row)))
       out.push(...this.categoryOffer([i], rows[0]!.row, [i.ref], choice))
     return out
   }
@@ -1923,8 +1947,18 @@ class Builder {
   }
 
   r8bLine(i: Item): void {
+    // An ignored change (I1) moves on with the row: the lines the forgotten line replaced now
+    // name this one, so they go on holding their row.
+    const replaces = this.ml.recorded
+      .filter((l) => isLiveMl(l) && l.state === 'replaced' && l.replaced_by === i.r8!.id)
+      .map((l) => ({ line_id: l.id, by: i.ref }))
     this.seenNothing(i, WHY.ignoredEarlierChanged, {
-      outcome: { kind: 'skip', ref: i.ref, forgets: i.r8!.id },
+      outcome: {
+        kind: 'skip',
+        ref: i.ref,
+        forgets: i.r8!.id,
+        ...(replaces.length > 0 ? { replaces } : {}),
+      },
       proposed: 'skip',
       ticks: false,
     })
@@ -1945,8 +1979,12 @@ class Builder {
     )
     if (i.choice?.decision?.kind === 'ignore' || members.length === 0) {
       const old = i.r8!
+      // I1: the old line gives way to this one, ignored; the row stays as it is, still held by the
+      // old line (`ignoredChanges`), so it is never offered for deletion while MoneyLover has it.
+      const replaces = [{ line_id: old.id, by: i.ref }]
       return this.ignoredByYou(i, {
         compare: [this.compareOf(row, legOfRecorded(old), [i], [old])],
+        outcome: { kind: 'skip', ref: i.ref, replaces },
       })
     }
     const refs = members.map((m) => m.ref)
@@ -2300,6 +2338,8 @@ class Builder {
           preview,
           proposed: opts.proposed,
           by: opts.by,
+          // Answered, the categories make it a new row Import creates (MLOVER-02.6).
+          ...(waits_on.length > 0 && opts.ticks ? { waits_to_create: true as const } : {}),
         }),
       )
     }
@@ -2407,10 +2447,12 @@ class Builder {
     g: Extract<MlGroup, { kind: 'split' }>,
     row: Transaction,
     choice: MoneyLoverChoice,
+    from: Item,
   ): MoneyLoverOffer {
+    const partners = g.refs.filter((r) => r !== from.ref).map((r) => this.byRef.get(r)!.line.text)
     return {
-      label: oneChargeWords(legAmount(row, g.leg), rowDay(row), g.refs.length),
-      set: { join: row.id },
+      label: oneChargeWords(legAmount(row, g.leg), rowDay(row), partners),
+      set: { join: row.id, alone: undefined },
       refs: [...g.refs],
       chosen: choice.join === row.id,
     }
@@ -2439,15 +2481,25 @@ class Builder {
       if (g.kind === 'split') {
         const row = this.rows.get(g.transaction_id)!
         choices.push(ADD(row.id))
-        offers.push(this.joinOffer(g, row, choice))
+        offers.push(this.joinOffer(g, row, choice, i))
         withRow(
           row,
           g.leg,
           g.refs.map((r) => this.byRef.get(r)!),
         )
       } else {
+        // Several covers offered on the line: each names its rows, so their buttons differ.
+        const covers = groups.filter((x) => x.kind === 'covers').length
         offers.push({
-          label: coversWords(g.transaction_ids.length),
+          label:
+            covers > 1
+              ? coversRowsWords(
+                  g.transaction_ids.map((id) => {
+                    const row = this.rows.get(id)!
+                    return { amount: legAmount(row, i.account!), day: rowDay(row) }
+                  }),
+                )
+              : coversWords(g.transaction_ids.length),
           set: { covers: [...g.transaction_ids] },
           refs: [i.ref],
           chosen: sameIds(choice.covers, g.transaction_ids),
@@ -2468,6 +2520,19 @@ class Builder {
     }
     const nearRow = m?.kind === 'near' ? [m.transaction_id] : []
     for (const id of nearRow) withRow(this.rows.get(id)!, i.account!, [i])
+    // "This row or this group": the line's own row alone has a button of its own, beside the group's.
+    if (versus !== undefined) {
+      for (const id of this.rowsBeside(i, groups[0]!)) {
+        const row = this.rows.get(id)!
+        const leg = this.legFor(row, i) ?? i.account!
+        offers.push({
+          label: aloneWords(legAmount(row, leg), rowDay(row)),
+          set: { alone: row.id, join: undefined },
+          refs: [i.ref],
+          chosen: choice.alone === row.id,
+        })
+      }
+    }
     const partial = i.claim?.kind === 'partial' ? ADD(i.claim.row.id) : null
     this.add(
       this.base(i, {
@@ -2531,7 +2596,10 @@ class Builder {
     const choice = this.mlChoiceOf(members)
     const r = augmentWrite(row, c.leg, lines, choice, this.wctx(row))
     const compare = [this.compareOf(row, c.leg, members)]
-    const offers = this.categoryOffer(members, row, refs, choice)
+    const offers = [
+      ...this.categoryOffer(members, row, refs, choice),
+      ...this.unjoinOffer(members, row),
+    ]
     if ('waits' in r) {
       const w = this.waitsOf(r.waits, members, row)
       return this.add(
@@ -2575,6 +2643,17 @@ class Builder {
         preview: patched(row, r.patch),
       }),
     )
+  }
+
+  /**
+   * A split taken from a group's offer ("These rows are one charge", `MoneyLoverChoice.join`)
+   * undone: the members' `join` taken back, so the line shows its groupings and rows again, none
+   * chosen (the final review's m3). None for a split confirmed by a decision of each line.
+   */
+  unjoinOffer(members: readonly Item[], row: Transaction): MoneyLoverOffer[] {
+    const joined = members.filter((m) => m.choice?.ml?.join === row.id).map((m) => m.ref)
+    if (joined.length === 0) return []
+    return [{ label: ML_WORDS.notOneCharge, set: { join: undefined }, refs: joined, chosen: false }]
   }
 
   /** A confirmed cover: one line over several rows (MLOVER-05.4). */
@@ -2630,9 +2709,29 @@ class Builder {
         proposed: 'wait',
         by: 'pavel',
         ticks: true,
-        preview: patched(rows[0]!.row, r.rows[0]!.patch),
+        preview: this.coverPreview(i, patched(rows[0]!.row, r.rows[0]!.patch)),
       }),
     )
+  }
+
+  /**
+   * The row a cover's line is drawn as: its head row, written, at MoneyLover's whole amount on the
+   * sides in the line's currency, the rows it covers adding up to it (the browser pass: a cover of
+   * 200.00 and 100.00 is drawn at MoneyLover's 300.00, not its first row's 200.00). Drawn only.
+   */
+  coverPreview(i: Item, head: Transaction): Transaction {
+    const amount = { ...i.line.amount, value: Math.abs(i.line.amount.value) }
+    const at = (m: MoneyAmount) => (m.currency === amount.currency ? amount : m)
+    const [from, to] = [at(head.amount__from), at(head.amount__to)]
+    return {
+      ...head,
+      amount__from: from,
+      amount__to: to,
+      categories:
+        head.categories.length === 1
+          ? [{ ...head.categories[0]!, amount__from: from, amount__to: to }]
+          : head.categories,
+    }
   }
 
   // ---- proposals (M3, M3a, M4, M5, M5a, M6) ----
@@ -3280,6 +3379,7 @@ class Builder {
       proposed: x.fold !== null ? 'wait' : x.proposed,
       by: x.by,
       keys,
+      ...(x.waits_to_create === true ? { waits_to_create: true as const } : {}),
     }
     return {
       ref: x.ref,
