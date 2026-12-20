@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoneyLover import: 5 calls from the build</title>
+<meta name="claude:search" content="A decision page with five questions about how a finished MoneyLover CSV import behaves in a personal money tracker. Each call has what the app does now, the alternative, a matching and a non-matching example, a recommendation and the cost of a wrong guess; the reader picks OK, Change or Need more context and writes a note, saved automatically. Plain neutral cards in light and dark themes.">
+<style>
+/* Layout: one reading column; two groups of call cards; the answer block sits at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --ok-soft: #e4f4ec; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --ok-soft: #17291f; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --ok-soft: #17291f; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; margin: 0; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 10px; }
+h2 { font-size: 19px; margin: 36px 0 6px; }
+h3 { font-size: 16.5px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead p { color: var(--muted); }
+code { font-size: 0.92em; }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.group-intro { color: var(--muted); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 14px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 8px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+.row.rec { background: var(--ok-soft); border-left: 4px solid var(--ok); border-radius: 6px; padding: 8px 10px; }
+.row.rec > b { color: var(--ok); }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.picks { display: flex; gap: 8px; flex-wrap: wrap; }
+.opt { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { accent-color: var(--accent); margin: 0; }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MoneyLover import: 5 calls from the build</h1>
+  <div class="lead">
+    <p>The MoneyLover import is built. These are five calls the build made on its own that change what you see or what gets written.</p>
+    <p>The app works as described under "What the app does now" unless you pick Change. For each call pick OK, Change, or Need more context, and add a note if you like. It saves by itself.</p>
+  </div>
+  <div class="status"><span class="pill" id="progress">0 of 5 answered</span><span class="pill" id="conn">Connecting&hellip;</span></div>
+  <div id="group-all"></div>
+  <p class="foot">Every example uses invented names and numbers. A call you leave unanswered stands as recommended.</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "ml-add-prepick-confirm", title: "An account the app pre-picks as Add waits for your confirmation",
+    now: "For each MoneyLover account the app pre-picks what to do with it. When it pre-picks Add (a cash account), which creates rows, the account question stays open until you confirm it, and shows \"N new rows on <account> (M need a category)\". Augment and Ignore pre-picks go straight to the review. The account question stays reachable from the review at any time.",
+    alt: "Every pre-pick, Add included, goes straight to the review, and you can still open the account question from there.",
+    match: "A cash account named \"Wallet\" is pre-picked as Add: the import stops and shows \"14 new rows on Wallet (3 need a category)\" until you confirm.",
+    nomatch: "A card account with bank statement lines is pre-picked as Augment: it goes straight to the review, nothing is held.",
+    rec: "Keep as built. Add is the only pre-pick that writes new rows, and a wrong account mapping is easiest to catch before the rows exist.",
+    cost: "A wrong guess costs one extra confirming click per Add account at an import (as built, if you would rather skip it), or rows created from a wrong mapping that you notice only in the review and have to undo (alternative)." },
+  { id: "ml-correction-placement", title: "Where the suggested balance correction sits",
+    now: "For an account you Add, the app suggests a balance correction that makes its balance match MoneyLover's. It sits just after that account's last row up to the export's last day, not at today.",
+    alt: "Put it at today's count, as the design first said.",
+    match: "The export ends on 10 Nov, and the account's last row up to that day is on 8 Nov: the correction sits right after that row. Rows you add in the app on 12 Nov then count after it.",
+    nomatch: "The correction placed on today, 20 Nov, with a 12 Nov row you typed in the app before it: the row would be swallowed by the correction and the balance would stop moving by it.",
+    rec: "Keep as built: the correction states MoneyLover's balance as of the export, so rows dated after the export day still count on top of it.",
+    cost: "A wrong guess costs balances that ignore rows entered after the export day (alternative), or a correction that sits earlier than you expect in the statement (as built)." },
+  { id: "ml-same-account-transfer", title: "A transfer between two MoneyLover accounts that map to one app account",
+    now: "When two MoneyLover accounts are answered with the same app account, a transfer between them is skipped: nothing is written, since the app has no transfer from an account to itself.",
+    alt: "Write it as a transfer from that account to itself.",
+    match: "MoneyLover has \"Wallet\" and \"Pocket money\", both answered with the app account Cash, and a 20.00 transfer between them: skipped, no row.",
+    nomatch: "A 20.00 transfer from \"Wallet\" (answered Cash) to \"Card\" (answered Main account): written as a normal transfer.",
+    rec: "Keep as built: a transfer from an account to itself changes no balance and would only add two rows to the list.",
+    cost: "A wrong guess costs a few missing rows in the list that change no balance (as built), or noise rows that cancel each other out (alternative)." },
+  { id: "ml-stray-row", title: "A row no MoneyLover line holds any more",
+    now: "If two devices imported different exports before syncing, a row an earlier MoneyLover Add made can end up held by no MoneyLover line. At the next import such a row is offered for deletion, unticked, as a stray row. Nothing is deleted unless you tick it.",
+    alt: "Never offer it; leave the row as it is.",
+    match: "You imported on the laptop and on the phone with two different exports; after the sync one 7.50 coffee row has no line behind it: it is listed for deletion, unticked.",
+    nomatch: "A row you typed yourself, or one from a bank statement: never offered, since no MoneyLover Add made it.",
+    rec: "Keep as built: it only offers, and it is the one way these leftovers, which would otherwise look like duplicates, ever go away.",
+    cost: "A wrong guess costs a few duplicate-looking rows that stay for good (alternative), or one more list to glance at after a two-device mix-up (as built)." },
+  { id: "ml-typed-amount-kept", title: "Your typed amount or time against MoneyLover's change",
+    now: "When MoneyLover changes the amount or the time of a row whose amount or time you typed in the app, the app keeps your value, ticks the line, and offers \"Use MoneyLover's\" showing both values, as it does for your notes.",
+    alt: "Such a row waits, unticked, until you choose.",
+    match: "You typed 12.40 here, MoneyLover now says 12.90: the row keeps 12.40, is ticked, and \"Use MoneyLover's\" is offered with both values.",
+    nomatch: "A row whose amount the import itself wrote and you never edited: MoneyLover's new amount is written into it.",
+    rec: "Keep as built: your edit is never overwritten, and waiting would stop every import on such rows.",
+    cost: "A wrong guess costs one click per such row at an import (alternative), or a MoneyLover correction you wanted staying unused until you look (as built)." }
+];
+const PICKS = [["ok", "OK"], ["change", "Change"], ["more", "Need more context"]];
+const PARTS = [["now", "What the app does now"], ["alt", "The alternative"], ["match", "Example that matches"], ["nomatch", "Example that does not match"], ["rec", "Recommendation"], ["cost", "A wrong guess"], ["extra", "Also"]];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};
+let db = null;
+
+function render() {
+  CALLS.forEach((c, i) => {
+    const host = document.getElementById("group-all");
+    const rows = PARTS.filter(([k]) => c[k]).map(([k, label]) =>
+      `<div class="row${k === "rec" ? " rec" : ""}"><b>${k === "rec" ? "Recommended" : label}</b><div>${esc(c[k])}</div></div>`).join("");
+    const picks = PICKS.map(([v, label]) => `
+      <label class="opt" data-call="${c.id}" data-v="${v}">
+        <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${v}" value="${v}"><span>${label}</span>
+      </label>`).join("");
+    host.insertAdjacentHTML("beforeend", `
+      <article class="card" id="${c.id}">
+        <header><h3>${i + 1}. ${esc(c.title)}</h3><span class="ids">${esc(c.id)}</span></header>
+        ${rows}
+        <div class="answer">
+          <div class="picks" role="radiogroup" aria-label="Your answer to call ${i + 1}">${picks}</div>
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`);
+  });
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    mark(id, "Saving…", "");
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 600);
+  }));
+}
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const n = CALLS.filter(c => state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${n} of ${CALLS.length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (el) { el.textContent = text; el.className = "saved" + (cls ? " " + cls : ""); }
+}
+
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+
+render();
+CALLS.forEach(c => paint(c.id));
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      const v = d.data();
+      if (!CALLS.some(c => c.id === d.id)) continue;
+      if (pending[d.id]) continue;
+      state[d.id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(d.id);
+      if (v.pick || v.note) mark(d.id, "Saved", "ok");
+    }
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
+</body>
+</html>
