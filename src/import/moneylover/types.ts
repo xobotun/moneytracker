@@ -90,7 +90,8 @@ export interface MoneyLoverReplace {
  * Task 17 only wraps it into units and records, so no write is worked out twice.
  */
 export type MoneyLoverOutcome =
-  // M1, M2, a proposal taken, a pick; a split when `refs` has 2–5 lines
+  // M1, M2, a proposal taken, a pick; a split when `refs` has 2–5 lines; T5 (the row's other side:
+  // the patch then also carries `account_id__to` and `amount__to`)
   | {
       kind: 'augment'
       transaction_id: UUID

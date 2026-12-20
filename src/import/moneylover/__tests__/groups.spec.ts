@@ -156,7 +156,7 @@ describe('findGroups: splits (M7–M9)', () => {
     expect(findGroups(cent, typed(-30000))).toEqual({ groups: [], contested: [] })
   })
 
-  it('MLOVER-05.2 the minor unit is the currency’s: one yen, 0.001 dinar, and for bitcoin the finest written', () => {
+  it('MLOVER-05.2 the minor unit is the currency’s: one yen, 0.001 dinar, and for bitcoin one sat', () => {
     const yen = (units: number) => moneyAmount(units, 0, 'JPY')
     const yenLines = (second: number) => [
       lineOf('a', 0, 0, { amount: yen(-1800) }),

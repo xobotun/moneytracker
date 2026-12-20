@@ -1527,7 +1527,7 @@ describe('two devices with different histories', () => {
     expect(tally.waits).toBeGreaterThan(100)
   })
 
-  it('MLOVER-03.4 MLOVER-03.5 with amount edits, what a sync leaves wrong is a stray row or a row held twice', () => {
+  it('MLOVER-03.4 MLOVER-03.5 MLOVER-03.9 with amount edits, what a sync leaves wrong is a stray row or a row held twice', () => {
     const { cases, tally, failures, r9Seeds } = run(true)
     expect(failures.slice(0, 5)).toEqual([])
     expect(cases.count).toBeGreaterThan(1400)
