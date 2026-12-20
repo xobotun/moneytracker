@@ -60,6 +60,11 @@ export function rowWords(note: string, day: string): string {
   return `MoneyLover's ${quoted(note)} of ${dayWords(day)}`
 }
 
+/** A split's offer on a line of several groupings: "These rows are one charge: your 30.00 of 7 Nov (2 rows)". */
+export function oneChargeWords(amount: MoneyAmount, day: string, rows: number): string {
+  return `${ML_WORDS.oneCharge}: your ${amountWords(amount)} of ${dayWords(day)} (${rows} rows)`
+}
+
 /** M10's offer: "Covers 3 of your rows". */
 export function coversWords(rows: number): string {
   return `Covers ${rows} of your rows`

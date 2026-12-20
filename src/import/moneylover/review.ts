@@ -111,6 +111,7 @@ import {
 import {
   FOLD_WORDS,
   ML_WORDS,
+  oneChargeWords,
   REFUSAL,
   WHY,
   changedWords,
@@ -294,7 +295,8 @@ function hasMlChoice(c: MoneyLoverChoice | undefined): boolean {
     c.update !== undefined ||
     c.order !== undefined ||
     c.partner !== undefined ||
-    c.update_fields !== undefined
+    c.update_fields !== undefined ||
+    c.join !== undefined
   )
 }
 
@@ -829,7 +831,13 @@ class Builder {
     const splitMembers = new Map<string, Item[]>()
     for (const item of this.items) {
       if (!this.open(item) || item.claim !== null) continue
-      const d = item.choice?.decision
+      // "These rows are one charge" taken from a group's offer: the decision add of that row.
+      const join = item.choice?.ml?.join
+      const d: Decision | undefined =
+        item.choice?.decision ??
+        (join === undefined
+          ? undefined
+          : { kind: 'add', transaction_id: join, use_bank_amount: false })
       const covers = item.choice?.ml?.covers
       if (covers !== undefined && covers.length > 0 && d?.kind !== 'ignore') {
         const legs: { row: Transaction; leg: ShortId }[] = []
@@ -1040,7 +1048,12 @@ class Builder {
     for (const i of edited) {
       const own = new Set(
         [...this.missingHolders()].flatMap(([key, hs]) =>
-          hs.some((h) => h.id === i.r8!.id) && this.missingBlocker(i, key) === null ? [key] : [],
+          // A leg a present line holds too stays held: only missing lines give way.
+          hs.some((h) => h.id === i.r8!.id) &&
+          !this.held.has(key) &&
+          this.missingBlocker(i, key) === null
+            ? [key]
+            : [],
         ),
       )
       const held = new Set([...heldForMatch, ...takenFirst].filter((k) => !own.has(k)))
@@ -1108,10 +1121,13 @@ class Builder {
   }
 
   grouping(): void {
+    // A MoneyLover transfer row (send, receive, one-sided) is never a part of a charge: it joins no
+    // split and covers no rows (the manager's ruling on the acceptance run).
     const lines = this.items.filter(
       (i) =>
         this.open(i) &&
         !i.adjustment &&
+        (i.line.ml?.transfer ?? null) === null &&
         i.r8Candidates === null &&
         ((i.claim === null &&
           !this.decidedOtherwise(i) &&
@@ -1166,6 +1182,7 @@ class Builder {
     }
     for (const i of this.items) {
       if (i.match?.kind !== 'match' || i.claim !== null) continue
+      if ((i.line.ml?.transfer ?? null) !== null) continue
       const day = dayNumber(i.day)
       const hint = splitHint(
         { ref: i.ref, transaction_id: i.match.transaction_id },
@@ -2360,6 +2377,23 @@ class Builder {
     )
   }
 
+  /**
+   * "These rows are one charge" as an offer: taken, every member of the split decides that row
+   * (`MoneyLoverChoice.join`), so one click settles the split for all its lines.
+   */
+  joinOffer(
+    g: Extract<MlGroup, { kind: 'split' }>,
+    row: Transaction,
+    choice: MoneyLoverChoice,
+  ): MoneyLoverOffer {
+    return {
+      label: oneChargeWords(legAmount(row, g.leg), rowDay(row), g.refs.length),
+      set: { join: row.id },
+      refs: [...g.refs],
+      chosen: choice.join === row.id,
+    }
+  }
+
   /** A line in several groupings, or in one beside its own proposal: shown alone, every option listed, none chosen (M11, I1). */
   contestedLine(i: Item): void {
     const groups = this.groupsOf.get(i.ref) ?? []
@@ -2379,6 +2413,7 @@ class Builder {
       if (g.kind === 'split') {
         const row = this.rows.get(g.transaction_id)!
         choices.push(ADD(row.id))
+        offers.push(this.joinOffer(g, row, choice))
         withRow(
           row,
           g.leg,
