@@ -1,1 +1,47 @@
-[]
+[
+  {
+    "id": "ml-add-prepick-confirm",
+    "data": {
+      "at": "2026-12-20T12:37:41.067Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-20T12:37:41.28634Z"
+  },
+  {
+    "id": "ml-correction-placement",
+    "data": {
+      "at": "2026-12-20T12:37:58.116Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-20T12:37:58.302031Z"
+  },
+  {
+    "id": "ml-same-account-transfer",
+    "data": {
+      "at": "2026-12-20T12:38:02.548Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-20T12:38:02.721504Z"
+  },
+  {
+    "id": "ml-stray-row",
+    "data": {
+      "at": "2026-12-20T12:38:43.612Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-20T12:38:43.821656Z"
+  },
+  {
+    "id": "ml-typed-amount-kept",
+    "data": {
+      "at": "2026-12-20T12:38:53.399Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-20T12:38:53.564583Z"
+  }
+]
