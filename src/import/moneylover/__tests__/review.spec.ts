@@ -5,6 +5,7 @@ import type { UUID } from '@/db/uuid'
 import type { ImportLine, ImportRule, Transaction } from '@/db/types'
 import {
   CASH,
+  FEES,
   FOOD,
   GROCERIES,
   HOLIDAY,
@@ -51,7 +52,7 @@ import {
   moneyLoverRowRefusal,
   type MlReviewLine,
 } from '../review'
-import { ML_WORDS, WHY } from '../words'
+import { ML_WORDS, WHY, groupOrRowWords, oneChargeWords, rowOrGroupWords } from '../words'
 import { ML_FILE, eur, mlFile, mlLine, mlRecorded, mlSnapshot, mlStaged } from './mlFixtures'
 
 // The MoneyLover review over hand-built snapshots: one test per row of the build plan's Task 16
@@ -3234,7 +3235,9 @@ describe('the MoneyLover review, one row of the decision table each', () => {
           ['Covers 2 of your rows', { covers: both }, false],
         ])
       }
-      // Both confirmed: each covers the legs on its own account; the plan writes without a refusal.
+      // Both confirmed: each covers the legs on its own account, and the plan refuses neither. One
+      // unit per row: the side planned second stays staged for the next Import, as any second
+      // unit on a row does.
       const s = world({
         ...w,
         choices: { 1: mlChoice({ covers: both }), 2: mlChoice({ covers: both }) },
@@ -3250,6 +3253,36 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(() =>
         planMoneyLoverCommit(joined, tickedRefs(joined), 'import', s, STAMP, 'review', new Set()),
       ).not.toThrow()
+    })
+
+    it('MLOVER-07.4 a side whose partner waits in a cover waits with it, never added alone', () => {
+      const send = mlLine({
+        position: 1,
+        amount: eur(-30000),
+        text: 'Send to Kids',
+        ml: moneyOut,
+      })
+      const receive = mlLine({
+        position: 2,
+        product: 'Kids',
+        amount: eur(30000),
+        text: 'Received from Wallet',
+        ml: moneyIn,
+      })
+      const t1 = bankTransfer(20000, '2026-11-10 09:00:00', REVOLUT, RAINY)
+      const t2 = bankTransfer(10000, '2026-11-10 15:00:00', REVOLUT, RAINY)
+      const r = review({
+        lines: [send, receive],
+        rows: [t1, t2],
+        answers: { [PART()]: augmentOn(REVOLUT), [PART('Kids')]: addOn(CASH) },
+        rules: noCategory,
+      })
+      expect(lineOf(r.lines, send).why).toBe('Covers 2 of your rows')
+      const l = lineOf(r.lines, receive)
+      expect(l.refs).toEqual([refOf(receive)])
+      expect(l.group).toBe('waits')
+      expect(l.ticked).toBe(false)
+      expect(l.ml.outcome).toBeNull()
     })
 
     it('MLOVER-05.1 MLOVER-05.4 a transfer row joins no split of a card payment, and a plain row covers no bank transfer', () => {
@@ -3269,6 +3302,221 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       const l = lineOf(review({ lines: [taxi], rows: [paid, moved] }).lines, taxi)
       expect(l.reason).not.toBe('ml_group')
       expect(l.ml.offers.filter((o) => o.set.covers !== undefined)).toEqual([])
+    })
+
+    it('MLOVER-05.1 (T7) a send row and its fee row are one charge on the bank transfer that paid both', () => {
+      const send = mlLine({ position: 1, amount: eur(-1000), text: 'Send to Joint', ml: moneyOut })
+      const fee = mlLine({
+        position: 2,
+        amount: eur(-50),
+        text: 'Transfer fee',
+        ml: extras({ category: 'Fees' }),
+      })
+      const feePart = { category_id: FEES, amount__from: eur(50), amount__to: eur(0) }
+      const row = bankTransfer(1050, '2026-11-10 10:00:00', REVOLUT, JOINT, {
+        amount__to: eur(1000),
+        categories: [
+          { category_id: null, amount__from: eur(1000), amount__to: eur(1000) },
+          feePart,
+        ],
+      })
+      const statementLines = new Map([
+        [
+          row.id,
+          [
+            mlRecorded({
+              source: 'revolut-csv',
+              transaction_id: row.id,
+              account: REVOLUT,
+              written: { fee_part: feePart },
+            }),
+          ],
+        ],
+      ])
+      const rules = [...noCategory, categoryRule('3', 'Fees', FEES)]
+      const w = { lines: [send, fee], rows: [row], rules, statementLines }
+      const l = lineOf(review(w).lines, send)
+      expect(lineOf(review(w).lines, fee)).toEqual(l)
+      expect(l.refs).toEqual([refOf(send), refOf(fee)])
+      expect(l.reason).toBe('ml_group')
+      expect(l.why).toBe(WHY.oneCharge)
+      // Confirmed: the row keeps its totals, the fee line is the bank's fee part (S4).
+      const taken = lineOf(
+        review({ ...w, choices: { 1: addOf(row.id), 2: addOf(row.id) } }).lines,
+        send,
+      )
+      expect(taken.refs).toEqual([refOf(send), refOf(fee)])
+      expect(taken.ml.outcome).toMatchObject({ kind: 'augment', transaction_id: row.id })
+      const patch = (taken.ml.outcome as { patch: Partial<Transaction> }).patch
+      const parts = patch.categories ?? row.categories
+      const sum = (side: 'amount__from' | 'amount__to') =>
+        parts.reduce((s, p) => s + p[side].value, 0)
+      expect([sum('amount__from'), sum('amount__to')]).toEqual([1050, 1000])
+      expect(parts).toContainEqual(feePart)
+    })
+  })
+
+  describe('groups on the acceptance re-run: what contests a grouping', () => {
+    const pots = mlLine({
+      position: 1,
+      date: '2026-11-07',
+      amount: eur(-1800),
+      text: 'Pots',
+      ml: extras({ category: 'Household' }),
+    })
+    const seeds = mlLine({
+      position: 2,
+      date: '2026-11-07',
+      amount: eur(-1200),
+      text: 'Seeds',
+      ml: extras({ category: 'Garden' }),
+    })
+    const rules = [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)]
+
+    it('MLOVER-05.1 a split only a member\'s own row competes with reads "this row or this group", not contested', () => {
+      // Seeds is typed a day before: your 12.00 of 7 Nov is its own row a day away (M3).
+      const early = mlLine({ ...seeds, date: '2026-11-06', raw: undefined })
+      const x = expense(-3000, '2026-11-07 16:00:00')
+      const y = expense(-1200, '2026-11-07 09:00:00')
+      const r = review({ lines: [pots, early], rows: [x, y], rules })
+      const join = { label: oneChargeWords(eur(-3000), '2026-11-07', 2), set: { join: x.id } }
+      const group = { kind: 'split', others: 1, day: '2026-11-07' } as const
+      const own = lineOf(r.lines, early)
+      expect(own.refs).toEqual([refOf(early)])
+      expect(own.why).toBe(rowOrGroupWords(['2026-11-07'], group))
+      expect(own.why).toBe(
+        'Your row of 7 Nov alone, or this group: with 1 more MoneyLover row it is one charge on your row of 7 Nov. None is chosen.',
+      )
+      expect(own.preselected).toBeNull()
+      expect(own.choices).toEqual(
+        expect.arrayContaining([
+          { kind: 'add', transaction_id: x.id, use_bank_amount: false },
+          { kind: 'add', transaction_id: y.id, use_bank_amount: false },
+        ]),
+      )
+      expect(own.ml.offers).toMatchObject([join])
+      const other = lineOf(r.lines, pots)
+      expect(other.refs).toEqual([refOf(pots)])
+      expect(other.why).toBe(groupOrRowWords([{ note: 'Seeds', day: '2026-11-06' }], group))
+      expect(other.ml.offers).toMatchObject([join])
+      expect(r.lines.filter((l) => l.why === WHY.contested)).toEqual([])
+      // "This group" taken (its offer written on both lines): one split of the 30.00.
+      const grouped = review({
+        lines: [pots, early],
+        rows: [x, y],
+        rules,
+        choices: { 1: mlChoice({ join: x.id }), 2: mlChoice({ join: x.id }) },
+      })
+      const g = lineOf(grouped.lines, pots)
+      expect(lineOf(grouped.lines, early)).toBe(g)
+      expect(g.ml.outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: x.id,
+        refs: [refOf(pots), refOf(early)],
+      })
+      // "Your row" taken on Seeds: it fills in the 12.00, and Pots is in no grouping any more.
+      const alone = review({
+        lines: [pots, early],
+        rows: [x, y],
+        rules,
+        choices: { 2: addOf(y.id) },
+      })
+      expect(lineOf(alone.lines, early).ml.outcome).toMatchObject({
+        kind: 'augment',
+        transaction_id: y.id,
+      })
+      expect(lineOf(alone.lines, pots).refs).toEqual([refOf(pots)])
+      expect(lineOf(alone.lines, pots).reason).not.toBe('ml_group')
+    })
+
+    it('MLOVER-05.1 MLOVER-05.4 a member near its own charge competes with nothing: the split and the cover are shown whole', () => {
+      // 28.50 is near the 30.00 it is a part of (M5a): no other row, no other grouping.
+      const most = mlLine({ ...pots, amount: eur(-2850), raw: undefined })
+      const rest = mlLine({ ...seeds, amount: eur(-150), raw: undefined })
+      const x = expense(-3000, '2026-11-07 16:00:00')
+      const l = lineOf(review({ lines: [most, rest], rows: [x], rules }).lines, most)
+      expect(l.refs).toEqual([refOf(most), refOf(rest)])
+      expect(l.why).toBe(WHY.oneCharge)
+      // A 30.00 row of MoneyLover's over your 28.50 and 1.50 of a shop: near the 28.50, still whole.
+      const taxi = mlLine({ position: 3, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
+      const a = expense(-2850, '2026-11-08 08:00:00', { merchant_id: 'mrcRewe00001' as ShortId })
+      const b = expense(-150, '2026-11-08 19:00:00', { merchant_id: 'mrcRewe00001' as ShortId })
+      const c = lineOf(review({ lines: [taxi], rows: [a, b] }).lines, taxi)
+      expect(c.why).toBe('Covers 2 of your rows')
+      expect(c.ml.offers.map((o) => o.chosen)).toEqual([true])
+    })
+
+    it("MLOVER-05.4 another line's proposal on a covered row contests no cover: shown whole, nothing preselected", () => {
+      const taxi = mlLine({ position: 1, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
+      // A 12.00 row of MoneyLover's a day later: the covered 12.00 is its own row a day away (M3).
+      const later = mlLine({ position: 2, date: '2026-11-09', amount: eur(-1200), text: 'Bus' })
+      const a = expense(-1800, '2026-11-08 08:00:00', { merchant_id: 'mrcRewe00001' as ShortId })
+      const b = expense(-1200, '2026-11-08 19:00:00', { merchant_id: 'mrcRewe00001' as ShortId })
+      const r = review({ lines: [taxi, later], rows: [a, b] })
+      const c = lineOf(r.lines, taxi)
+      expect(c.why).toBe('Covers 2 of your rows')
+      expect(c.ml.offers.map((o) => [o.set, o.chosen])).toEqual([
+        [{ covers: [a.id, b.id].sort() }, false],
+      ])
+      const p = lineOf(r.lines, later)
+      expect(p.reason).toBe('ml_unmatched')
+      expect(p.preselected).toBeNull()
+      expect(p.choices).toContainEqual({
+        kind: 'add',
+        transaction_id: b.id,
+        use_bank_amount: false,
+      })
+    })
+
+    it('MLOVER-04.7 a one-to-one match whose note names no total contests no split', () => {
+      // "Seeds" names no number: no M6a, though Pots and it would add up to the 30.00 too.
+      const early = mlLine({ ...seeds, date: '2026-11-06', position: 3, raw: undefined })
+      const z = expense(-1200, '2026-11-07 09:00:00')
+      const x = expense(-3000, '2026-11-07 16:00:00')
+      const r = review({ lines: [pots, seeds, early], rows: [z, x], rules })
+      const matched = lineOf(r.lines, seeds)
+      expect(matched.refs).toEqual([refOf(seeds)])
+      expect(matched.ticked).toBe(true)
+      expect(matched.ml.outcome).toMatchObject({ kind: 'augment', transaction_id: z.id })
+      const split = lineOf(r.lines, pots)
+      expect(split.refs).toEqual([refOf(pots), refOf(early)])
+      expect(split.why).toBe(WHY.oneCharge)
+    })
+
+    it('MLOVER-04.7 an M6a match beside its split reads "this row or this group"', () => {
+      const m = mlLine({ position: 1, date: '2026-11-07', amount: eur(-1200), text: 'Seeds 30' })
+      const n = mlLine({ position: 2, date: '2026-11-07', amount: eur(-1800), text: 'Pots' })
+      const z = expense(-1200, '2026-11-07 09:00:00')
+      const x = expense(-3000, '2026-11-07 16:00:00')
+      const r = review({ lines: [m, n], rows: [z, x] })
+      const group = { kind: 'split', others: 1, day: '2026-11-07' } as const
+      expect(lineOf(r.lines, m).why).toBe(rowOrGroupWords(['2026-11-07'], group))
+      expect(lineOf(r.lines, n).why).toBe(
+        groupOrRowWords([{ note: 'Seeds 30', day: '2026-11-07' }], group),
+      )
+    })
+
+    it("MLOVER-05.1 (M11) two groupings that share lines stay contested, both offered, beside a member's own row", () => {
+      const x = expense(-3000, '2026-11-07 09:00:00')
+      const y = expense(-3000, '2026-11-07 17:00:00')
+      // Seeds' own row a day later (M3), beside the two splits that compete for both lines.
+      const z = expense(-1200, '2026-11-08 10:00:00')
+      const r = review({ lines: [pots, seeds], rows: [x, y, z], rules })
+      for (const line of [pots, seeds]) {
+        const l = lineOf(r.lines, line)
+        expect(l.refs).toEqual([refOf(line)])
+        expect(l.why).toBe(WHY.contested)
+        expect(l.preselected).toBeNull()
+        expect(l.ml.offers.map((o) => [o.set, o.refs])).toEqual([
+          [{ join: x.id }, [refOf(pots), refOf(seeds)]],
+          [{ join: y.id }, [refOf(pots), refOf(seeds)]],
+        ])
+      }
+      expect(lineOf(r.lines, seeds).choices).toContainEqual({
+        kind: 'add',
+        transaction_id: z.id,
+        use_bank_amount: false,
+      })
     })
   })
 })
