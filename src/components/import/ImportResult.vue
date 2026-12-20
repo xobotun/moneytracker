@@ -12,6 +12,7 @@ import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatDay } from '@/format/date'
 import { UNDO_SUPERSEDED } from '@/import/undo'
+import type { MoneyLoverCorrection } from '@/import/moneylover/types'
 import type { BalanceCheck, CommitResult, StagedLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
@@ -20,7 +21,7 @@ import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
 import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
 import { accountSide } from '@/import/revolutPlan'
-import { foldedRefsOf, ignoredRefsOf } from './resume'
+import { ignoredRefsOf } from './resume'
 import { rowChangeWords } from './selection'
 
 /**
@@ -57,14 +58,13 @@ const transactions = useTransactionsStore()
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
- * Lines staged now that wait for nothing: recorded as ignored, or a MoneyLover line that waits
- * quietly (folded, MLOVER-07.1); the result counted every staged line.
+ * Lines staged now that wait for nothing: recorded as ignored (the result counted every staged
+ * line; its count already leaves out MoneyLover lines that wait quietly, MLOVER-07.1).
  */
 const waitingNow = computed(() => {
   const lines = store.review?.lines ?? []
   const ignored = ignoredRefsOf(lines)
-  const folded = foldedRefsOf(lines)
-  const n = store.staged.filter((l) => ignored.has(l.ref) || folded.has(l.ref)).length
+  const n = store.staged.filter((l) => ignored.has(l.ref)).length
   return Math.max(0, props.result.still_waiting - n)
 })
 
@@ -120,7 +120,7 @@ const outcomes = computed(() => {
 // --- The corrections MoneyLover's balance offers (MLOVER-08.1) ---------------------------------------
 
 /** The offers of this Import: the store's copy marks the made ones `done`, the prop's has none. */
-const mlOffers = computed(() =>
+const mlOffers = computed<readonly MoneyLoverCorrection[]>(() =>
   store.result?.stamp === props.result.stamp
     ? (store.result.ml_corrections ?? [])
     : (props.result.ml_corrections ?? []),
@@ -130,7 +130,7 @@ const mlRows = computed(() =>
     ...c,
     name: accounts.byId.get(c.account_id)?.name ?? 'the account',
     day: formatDay(c.at.local.slice(0, 10)),
-    done: (c as { done?: true }).done === true,
+    done: c.done === true,
   })),
 )
 const correcting = ref<ShortId | null>(null)

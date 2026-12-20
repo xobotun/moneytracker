@@ -98,6 +98,41 @@ describe('ImportRulesList over MoneyLover rules', () => {
     expect(words(w)).toEqual(['MoneyLover · Wallet · EUR → Cash EUR (Augment)'])
   })
 
+  it('MLOVER-02.7 an account changed to another account replaces the rule', async () => {
+    h.tick()
+    await h.store.saveRule(moneyLoverPartRule(PART, { account_id: h.ids.cash, mode: 'add' }, []))
+    const old = live()[0]!
+    const w = await mountOpen()
+    await button(w, 'Edit').trigger('click')
+    await settle()
+    await pick('rule-account-label', 'Revolut EUR')
+    h.tick()
+    dialogButton('Save').click()
+    await settle()
+    expect(live()).toHaveLength(1)
+    expect(live()[0]!.id).not.toBe(old.id)
+    expect(live()[0]!.outcome).toEqual({ account_id: h.ids.revolut, mode: 'add' })
+    expect(words(w)).toEqual(['MoneyLover · Wallet · EUR → Revolut EUR (Add)'])
+  })
+
+  it('MLOVER-02.7 an account changed to Ignore replaces the rule', async () => {
+    h.tick()
+    await h.store.saveRule(moneyLoverPartRule(PART, { account_id: h.ids.cash, mode: 'add' }, []))
+    const old = live()[0]!
+    const w = await mountOpen()
+    await button(w, 'Edit').trigger('click')
+    await settle()
+    document.querySelector<HTMLInputElement>('#rule-ignore')!.click()
+    await settle()
+    h.tick()
+    dialogButton('Save').click()
+    await settle()
+    expect(live()).toHaveLength(1)
+    expect(live()[0]!.id).not.toBe(old.id)
+    expect(live()[0]!.outcome).toEqual({ ignore: true })
+    expect(words(w)).toEqual(['MoneyLover · Wallet · EUR → ignored'])
+  })
+
   it('MLOVER-09.1 a category rule reads and edits', async () => {
     h.tick()
     const rule: ImportRuleInput = {
@@ -114,9 +149,7 @@ describe('ImportRulesList over MoneyLover rules', () => {
     await settle()
     expect(document.querySelector('#rule-category')).not.toBeNull()
     expect(document.querySelector('#rule-account-label')).toBeNull()
-    expect(document.querySelector<HTMLInputElement>('#rule-category')!.value).toContain(
-      'Groceries',
-    )
+    expect(document.querySelector<HTMLInputElement>('#rule-category')!.value).toContain('Groceries')
     h.tick()
     dialogButton('Save').click()
     await settle()
