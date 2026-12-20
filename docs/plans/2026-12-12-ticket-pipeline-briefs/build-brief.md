@@ -66,7 +66,7 @@ Other branches land on `main` while you work.
 - **Stage file by file** (`git add <path>…`, never `git add -A` or `git add .`). Before you commit, check that `git diff --cached --stat main` lists only the files you meant to change. A file that reverts someone else's merged work is a bug: restore it with `git checkout main -- <path>`.
 
 - **Never edit `CLAUDE.md`.** List the facts it needs in your report; the coordinator applies them in one docs pass per batch. Every example value you write is invented, in code, docs and tickets alike.
-- A follow-up ticket you file goes under the epic the coordinator names, and you quote no ticket ID before the ticket exists. Skip `manage_issue_tags` (the tag `ai-assisted` does not exist in YouTrack); begin each comment you write with `🤖 ai-assisted`.
+- A follow-up ticket you file goes under the epic the coordinator names, and you quote no ticket ID before the ticket exists. Set no tag: YouTrack itself labels what its MCP writes as AI-assisted (Pavel, 2026-12-20); begin each comment you write with `🤖 ai-assisted`.
 - Use one or more commits on your branch, each message saying what changed and why, with `MTKR-<number>` in the subject.
 - End each message with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Don't merge, don't push, and don't remove your worktree.

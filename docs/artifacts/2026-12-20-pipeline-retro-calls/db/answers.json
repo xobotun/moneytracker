@@ -1,1 +1,29 @@
-[]
+[
+  {
+    "id": "retro-ai-assisted-tag",
+    "data": {
+      "at": "2026-12-20T20:05:54.917Z",
+      "note": "Weird thing is, youtrack already marks the ai-assisted items with an ai-assisted label. Maybe it is something internal to it, and we cannot change this behaviour. \n\nAll's good, no need to change.",
+      "pick": "change"
+    },
+    "updatedAt": "2026-12-20T20:05:55.059441Z"
+  },
+  {
+    "id": "retro-anything-else",
+    "data": {
+      "at": "2026-12-20T20:04:41.187Z",
+      "note": "I am not sure, but it feels like manager sessions think that I'm constantly present and actively monitor the chat. This is not true, so maybe they can tone down their reports on each turn? Unless it will lead to worse results. ",
+      "pick": null
+    },
+    "updatedAt": "2026-12-20T20:04:41.335223Z"
+  },
+  {
+    "id": "retro-ask-one-question",
+    "data": {
+      "at": "2026-12-20T20:02:48.383Z",
+      "note": "",
+      "pick": "ok"
+    },
+    "updatedAt": "2026-12-20T20:02:48.594702Z"
+  }
+]

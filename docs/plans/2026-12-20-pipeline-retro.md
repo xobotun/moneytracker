@@ -233,7 +233,7 @@ Each rule names where it was written. The briefs are those in [2026-12-12-ticket
 - **D21. YouTrack hygiene.**
   - The coordinator names the epic of any follow-up.
   - Nobody quotes a ticket ID before the ticket exists.
-  - Until the `ai-assisted` tag exists, the tag call is skipped and the `🤖 ai-assisted` line stays.
+  - No tag call: YouTrack labels what its MCP writes as AI-assisted itself (Pavel's answer to C2), and the `🤖 ai-assisted` line stays.
 
   *Where:* the briefs, the playbook's `manager-brief.md`, memory `youtrack-ai-assisted-marker`.
 - **D22. New samples can turn the gate red.** When `report-samples/` changes, run `npm run test:samples` on `main` before dispatching merges. *Where:* the repo's CLAUDE.md (`test:samples`), `merge-brief.md`.
@@ -258,10 +258,16 @@ The data session's "no two review buttons read alike" test is already asked for 
 
 ## Calls for Pavel
 
-Two points change Pavel's own standing rules, so they wait for him on a calls page: [Pipeline retro calls](../artifacts/2026-12-20-pipeline-retro-calls/) (on claude.ai: https://claude.ai/artifact/W5ig4iNTEnNrV8zt8qzheJ). Until he answers, the rules stand as they are: no chat questions, and the `🤖 ai-assisted` line without the tag.
+Two points changed Pavel's own standing rules, so they went to him on a calls page: [Pipeline retro calls](../artifacts/2026-12-20-pipeline-retro-calls/) (on claude.ai: https://claude.ai/artifact/W5ig4iNTEnNrV8zt8qzheJ).
 
 - **C1:** whether a session may ask one short chat question about what the screen shows before a long investigation of a symptom he reported (item 18).
 - **C2:** whether to create the YouTrack tag `ai-assisted` through the REST API, or drop the tag step (item 15).
+
+His answers, the same evening:
+
+- **C1: OK.** A session may ask one short chat question about what his screen shows before a long investigation of a symptom he reported, and it keeps investigating meanwhile. *Where:* the global CLAUDE.md's Calls section.
+- **C2: no change.** Pavel: "Weird thing is, youtrack already marks the ai-assisted items with an ai-assisted label. Maybe it is something internal to it, and we cannot change this behaviour. All's good, no need to change." So no tag is created, the tag call is dropped for good, and the `🤖 ai-assisted` line stays. *Where:* memory `youtrack-ai-assisted-marker`, the briefs.
+- **His note:** managers write as if he watched the chat all the time, and he does not, so they should tone down their per-turn reports, unless that makes the results worse. A turn's message is now a line or two, and the detail stays in the record. *Where:* the global CLAUDE.md's delegation section, the playbook's `SKILL.md` §4 and `ledger-format.md`.
 
 ## Not adopted
 

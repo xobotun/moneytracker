@@ -42,7 +42,7 @@ Rules for every change:
 - Use the YouTrack MCP tools, loaded with ToolSearch: `select:mcp__youtrack__get_issue,mcp__youtrack__update_issue,mcp__youtrack__add_issue_comment,mcp__youtrack__search_issues`.
 - `update_issue` gets only `customFields: {"State": "…"}`. Never pass a summary or description, and never touch the epics, Done issues, Type, Priority or tags.
 - Never look for, read or print the YouTrack token.
-- Skip `manage_issue_tags` (the tag `ai-assisted` does not exist in YouTrack); begin each comment you write with `🤖 ai-assisted`. Quote no ticket ID that does not exist yet, and name the epic of any ticket you create.
+- Set no tag: YouTrack itself labels what its MCP writes as AI-assisted (Pavel, 2026-12-20); begin each comment you write with `🤖 ai-assisted`. Quote no ticket ID that does not exist yet, and name the epic of any ticket you create.
 - A task with an open "Needed from you" section goes to Ready For Human.
 - Your issue list comes from `MIG/issues-v6.json`, a dump taken minutes ago that holds every issue with its parent epic, State and description. `MIG` is the folder this brief is in.
 

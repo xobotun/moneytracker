@@ -24,7 +24,7 @@ You merge task branches into `main` of the moneytracker repository (`/Users/pave
    - Get the merge commit hash (`git log --oneline -1`) and the gate's per-step summary lines.
    - Close each ticket the branch builds: load the YouTrack tools (ToolSearch `select:mcp__youtrack__get_issue,mcp__youtrack__update_issue,mcp__youtrack__add_issue_comment`). Add a comment that starts "Done in <merge hash> (local `main`, not pushed)." and gives two or three sentences on what changed plus the test titles, from the coordinator's summary. Then set State "Done" with `customFields` only.
    - Never pass a description or summary to `update_issue`.
-   - Skip `manage_issue_tags` (the tag `ai-assisted` does not exist in YouTrack); begin your comment with `🤖 ai-assisted`. Quote no ticket ID that does not exist yet.
+   - Set no tag: YouTrack itself labels what its MCP writes as AI-assisted (Pavel, 2026-12-20); begin your comment with `🤖 ai-assisted`. Quote no ticket ID that does not exist yet.
 7. **Before any push** (only with Pavel's go-ahead given in this session): a defect that a final check found in startup, update, reload, sync or an import's write is fixed first, or reported to Pavel instead of pushing. Only cosmetic findings wait in Backlog.
 8. **After `report-samples/` changed,** the coordinator runs `npm run test:samples` on `main` before dispatching merges. If the gate's `test-samples` step is red, report it: it blocks every merge until fixed.
 9. **Before you report,** stop every background task you started and hand back exactly once.
