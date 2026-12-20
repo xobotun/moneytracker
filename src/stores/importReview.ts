@@ -10,7 +10,7 @@ import {
   getTransactionsRepository,
   initStagingDatabase,
 } from '@/db/init'
-import { balanceAndRowsBefore, balanceBefore } from '@/db/balances'
+import { balanceAndRowsBefore, balanceBefore, sumsAfter } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
 import { momentAt, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
@@ -397,6 +397,8 @@ export interface KeepAlso {
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
+/** An instant after every row: `balanceBefore` it is an account's whole balance. */
+const END_OF_TIME = new Date('9999-12-31T00:00:00.000Z')
 const TOL = DEFAULT_TOLERANCES
 
 /** The staging half of a snapshot: the review's files, lines and staged values. */
@@ -1570,16 +1572,19 @@ export const useImportStore = defineStore('import', () => {
    * under another export (store contract GAP-7). A missing line's ref names the export that judges
    * it, and a stray row's or a row held twice's the newest export that holds its account, so a newer
    * export, Remove file or an Undo moves the line to another ref (the same line or row: its
-   * `unstagedKey`). Each choice moves to the ref the line is shown by now, unless that ref holds one
-   * of its own (then the old one goes). Moved by this build rather than by the staging write that
+   * `unstagedKey`). Each choice moves to the ref the line is shown by now. Where that ref holds one
+   * of its own already (a write under the old ref that raced the move), the line's own stays, and
+   * comes back unticked when the two differ: an untick is never lost, and a tick is consent to the
+   * choice shown, so the next Import needs a fresh one. Moved by this build rather than by the staging write that
    * moved the line, since only the review knows which export shows it now (its accounts' answers);
    * until then the choice waits under its old ref, which no line shows. The choices left under an
-   * export taken off the device go after the build that moved the others (`forgetMissingOf`). Read
-   * and written in one transaction of the staging database (another tab may move or write them
-   * too). Gives `s` with the choices as kept now; null when nothing moved, or when the write failed
-   * (the next build tries again).
+   * export taken off the device go after the build that moved the others (`forgetMissingOf`), unless
+   * the move failed (`missingMoveFailed`). Read and written in one transaction of the staging
+   * database (another tab may move or write them too). Gives `s` with the choices as kept now; null
+   * when nothing moved, or when the write failed (the next build tries again).
    */
   async function rehostMissing(s: ReviewSnapshot, r: Review): Promise<ReviewSnapshot | null> {
+    missingMoveFailed = false
     const ml = s.moneylover
     if (ml === undefined || ml.missingChoices.size === 0) return null
     const shownAs = new Map<string, string>()
@@ -1602,27 +1607,33 @@ export const useImportStore = defineStore('import', () => {
           const choice = next.get(from)
           if (choice === undefined) continue
           next.delete(from)
-          if (!next.has(to)) next.set(to, choice)
+          const own = next.get(to)
+          if (own === undefined) next.set(to, choice)
+          else if (sortedJson(own) !== sortedJson(choice)) next.set(to, { ...own, ticked: false })
         }
         await repo.valueIn(tx, 'ml_missing', next.size === 0 ? null : Object.fromEntries(next))
         return next
       })
       return { ...s, moneylover: { ...ml, missingChoices: kept } }
     } catch (e) {
+      missingMoveFailed = true
       console.warn('Could not move the choices of the rows no longer in MoneyLover.', e)
       return null
     }
   }
+  /** The last build's move of `ml_missing` choices failed: what it would have moved still waits under the old refs. */
+  let missingMoveFailed = false
 
   /**
    * Forgets the `ml_missing` choices still kept under the exports `ids`, taken off the device
    * (Remove file, an older export a newer one replaced): run after the build that moved those
-   * whose line another export shows now (`rehostMissing`), so only the ones no line shows go. One
-   * transaction of the staging database; a failure is only reported (a choice no line shows does
-   * nothing).
+   * whose line another export shows now (`rehostMissing`), so only the ones no line shows go.
+   * Nothing is forgotten when that move failed: the choices wait for the next build to move them.
+   * One transaction of the staging database; a failure is only reported (a choice no line shows
+   * does nothing).
    */
   async function forgetMissingOf(ids: readonly string[]): Promise<void> {
-    if (ids.length === 0) return
+    if (ids.length === 0 || missingMoveFailed) return
     const gone = new Set(ids)
     const repo = staging()
     try {
@@ -2345,7 +2356,7 @@ export const useImportStore = defineStore('import', () => {
       if (already.length > 0) await writeTicks(already, false)
     }
     // A kept edit of a MoneyLover line that makes a tag goes in with the tag (T17's planner names none).
-    withKeptTags(ml.units, s)
+    withKeptTags(ml.units, s, r)
     units = [...units, ...ml.units]
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
@@ -2646,15 +2657,23 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * Gives each MoneyLover unit the tags its lines' kept edits make (`KeptEdit.newTags`, a category
-   * or a merchant typed in the dialog of an Add line) that its writes name, each after the tags it
-   * names (its parent, its details' merchant and default category): MoneyLover's planner makes none
-   * of its own (T17). In place: the commit tells its MoneyLover units by identity.
+   * Gives each MoneyLover unit the new tags its writes name, each after the tags it names (its
+   * parent, its details' merchant and default category): MoneyLover's planner makes none of its
+   * own (T17). The pool is `planCommit`'s: the tags the import stages to make (`new_tags`, which
+   * the dialog offers, `r.new_tags`), every staged MoneyLover line's kept edit's tags, and the unit's
+   * own lines' kept edits' (`KeptEdit.newTags`, a category or a merchant typed in the dialog of an
+   * Add line), which win. In place: the commit tells its MoneyLover units by identity.
    */
-  function withKeptTags(units: readonly CommitUnit[], s: ReviewSnapshot): void {
-    const choiceAt = new Map((s.moneylover?.lines ?? []).map((l) => [l.ref, l.choice]))
+  function withKeptTags(units: readonly CommitUnit[], s: ReviewSnapshot, r: Review): void {
+    if (units.length === 0) return
+    const lines = s.moneylover?.lines ?? []
+    const choiceAt = new Map(lines.map((l) => [l.ref, l.choice]))
+    const staged = new Map<string, NewTagInput>()
+    for (const t of [...s.newTags, ...r.new_tags])
+      if (!staged.has(t.id)) staged.set(t.id, { id: t.id, input: { kind: t.kind, name: t.name } })
+    for (const l of lines) for (const t of l.choice?.edit?.newTags ?? []) staged.set(t.id, t)
     for (const u of units) {
-      const pool = new Map<string, NewTagInput>()
+      const pool = new Map(staged)
       for (const ref of u.refs)
         for (const t of choiceAt.get(ref)?.edit?.newTags ?? []) pool.set(t.id, t)
       if (pool.size === 0) continue
@@ -2788,16 +2807,57 @@ export const useImportStore = defineStore('import', () => {
         rows.map((l) => l.amount),
         currency,
       )
-      const nextDay = momentFromWallSeconds(addDays(period.to, 1), '00:00:00', ml.homeZone)
-      const app = await balanceBefore(getDatabase(), account, new Date(nextDay.local))
+      // The app's balance at the end of the export's last day in the statement's order (each row
+      // by the day it happened where it happened): the whole of it less what the later days change.
+      const db = getDatabase()
+      const full = await balanceBefore(db, account, END_OF_TIME)
+      const later = (await sumsAfter(db, period.to)).get(account)
+      const app =
+        later === undefined
+          ? full
+          : sumMoney([full, moneyAmount(-later.value, later.scale, later.currency)], currency)
       if (sameAmount(app, amount)) continue
       out.push({
         account_id: account,
         amount,
-        at: momentFromWallSeconds(period.to, '23:59:59', ml.homeZone),
+        at: await correctionMoment(account, period.to, ml.homeZone),
       })
     }
     return out
+  }
+
+  /**
+   * Where a correction to MoneyLover's balance at the end of the day `last` goes (MLOVER-08.1):
+   * just after the account's last row dated `last` or before (a transaction's leg or a correction),
+   * in the statement's order (the day it happened where it happened, then its instant): one
+   * millisecond after it, in its zone. So every row of those days comes before the correction,
+   * whatever its zone, and every row of a later day after it. With no such row, the end of `last`
+   * in the home zone.
+   */
+  async function correctionMoment(
+    account: ShortId,
+    last: string,
+    homeZone: string,
+  ): Promise<LocalMoment> {
+    const [row] = await getDatabase().exec<{ day: string; local: string; zone: string }>(
+      `SELECT day, local, zone FROM (
+         SELECT substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd,
+                transaction_at_local AS local, transaction_at_zone AS zone
+         FROM transactions
+         WHERE deleted_at_utc IS NULL AND (account_id__from = ?1 OR account_id__to = ?1)
+         UNION ALL
+         SELECT substr(corrected_at_local, 1, 10), julianday(corrected_at_local),
+                corrected_at_local, corrected_at_zone
+         FROM balance_corrections WHERE deleted_at_utc IS NULL AND account_id = ?1
+       ) WHERE day <= ?2 ORDER BY day DESC, jd DESC LIMIT 1`,
+      [account, last],
+    )
+    if (row === undefined) return momentFromWallSeconds(last, '23:59:59', homeZone)
+    const at = new Date(row.local)
+    const after = momentAt(new Date(at.getTime() + 1), row.zone)
+    // A row at the last millisecond of its day: the correction takes its very moment, which still
+    // puts it after the row (at one moment the transactions come before a correction).
+    return wallOf(after).day === row.day ? after : momentAt(at, row.zone)
   }
 
   /** Changes the staged rules in `tx`, a transaction of the staging database. */
@@ -3810,9 +3870,36 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
-  /** Ticks or unticks the lines in one write; the held review is patched, not built again. */
+  /**
+   * Ticks or unticks the lines in one write; the held review is patched, not built again.
+   *
+   * A MoneyLover line with no staged line (a row no longer in MoneyLover, a stray row) is named by
+   * the export that shows it, which a newer export in another tab changes (its choice moves with
+   * it, `rehostMissing`). Its tick is written over the review built again, only under the ref that
+   * review shows the line by, never under an old one, which the move would drop. A line shown now
+   * under another export takes an untick there; a tick only while its choice is the one this tab
+   * showed (a tick is consent to the choice shown). Otherwise, or for a line no longer shown at
+   * all, it is refused, nothing written (`DecisionRefusedError`, "This line is no longer in the
+   * review.", as `decideMoneyLover`).
+   */
   function setTicked(refs: readonly string[], ticked: boolean): Promise<void> {
-    return exclusive(() => writeTicks(refs, ticked))
+    return exclusive(async () => {
+      if (!refs.some(isUnstagedRef)) {
+        await writeTicks(refs, ticked)
+        return
+      }
+      const shown = new Map(refs.filter(isUnstagedRef).map((ref) => [ref, choiceOf(ref)]))
+      await rebuild()
+      const shownAs = new Map([...unstagedChoices.keys()].map((ref) => [unstagedKey(ref), ref]))
+      const now = refs.map((ref) => {
+        if (!isUnstagedRef(ref) || isShown(ref)) return ref
+        const to = shownAs.get(unstagedKey(ref))
+        if (to === undefined || (ticked && choiceKey(choiceOf(to)) !== choiceKey(shown.get(ref)!)))
+          throw new DecisionRefusedError(ref, LINE_GONE)
+        return to
+      })
+      await writeTicks(now, ticked)
+    })
   }
 
   /**
