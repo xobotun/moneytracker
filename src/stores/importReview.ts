@@ -1832,8 +1832,9 @@ export const useImportStore = defineStore('import', () => {
    * Every MoneyLover export's parts, its accounts each answered or asked (MLOVER-02), in file order.
    * An Add answer's `add_count` (MLOVER-02.6) is the rows it would create: those "Import all as is"
    * takes now (ticked or not, `allAsIsRefs`) and those that only wait for their MoneyLover category
-   * (`add_need_category` of them), since the count warns before many rows are made. Each line of a row made from two lines counts on its own
-   * account.
+   * (`add_need_category` of them, `waits_to_create`: a proposal waiting for a category too is no
+   * row Import creates once it is answered), since the count warns before many rows are made. Each
+   * line of a row made from two lines counts on its own account.
    */
   const moneyloverParts = computed<readonly PartView[]>(() => {
     const ml = mlReview.value
@@ -1850,11 +1851,7 @@ export const useImportStore = defineStore('import', () => {
       // A row an Add would create: planned now, or waiting only for its MoneyLover category.
       const creates = ml.outcome?.kind === 'create' && l.refs.some((ref) => taken.has(ref))
       const needsCategory =
-        ml.mode === 'add' &&
-        ml.fold === null &&
-        ml.outcome === null &&
-        ml.waits_on.length > 0 &&
-        ml.waits_on.every((w) => w.kind === 'ml_category')
+        ml.mode === 'add' && ml.fold === null && ml.outcome === null && ml.waits_to_create === true
       if (!creates && !needsCategory) continue
       for (const ref of l.refs) {
         const staged = byRef.get(ref)

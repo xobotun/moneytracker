@@ -268,3 +268,36 @@ describe('"Changed in MoneyLover" ignored on a row an Add made (I1, MLOVER-03.5)
     expect((await live()).filter((t) => t.description__user === 'Bus')).toHaveLength(1)
   })
 })
+
+describe('the Add count (m4, MLOVER-02.6)', () => {
+  it('MLOVER-02.6 a line proposed onto a row of another account counts as no new row, though it waits for its category too: the count is what Import creates once the categories are answered', async () => {
+    const { revolut, cash, household } = h.ids
+    await rules(
+      accountRule('Main card', revolut, 'augment'),
+      accountRule('Wallet', cash, 'add'),
+      categoryRule('Household', household),
+    )
+    // Market's row is on Main card in the app (M6): proposed there, never a new row by itself.
+    await h.typed(-1500, '2026-11-02 12:00:00', household)
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Market', '-15.00', 'Groceries', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Flowers', '-8.00', 'Gifts', 'Wallet', '06/11/2026'),
+        mlRow(3, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        // Main card in the export: its app account is one a Wallet row may be proposed onto.
+        mlRow(4, 'Lunch', '-8.00', 'Household', 'Main card', '20/10/2026'),
+      ),
+      'ml.csv',
+    )
+    const wallet = () => h.store.moneyloverParts.find((p) => p.key === partOf('Wallet'))!
+    expect(mlLine('Market').ml.waits_on).not.toEqual([])
+    expect(wallet()).toMatchObject({ add_count: 2, add_need_category: 1 })
+    await h.store.answerMoneyLoverCategory('Groceries', household)
+    await h.store.answerMoneyLoverCategory('Gifts', household)
+    expect(mlLine('Market').group).toBe('waits')
+    expect(wallet()).toMatchObject({ add_count: 2, add_need_category: 0 })
+    h.tick()
+    const result = await h.store.importAllAsIs()
+    expect(result.created).toBe(2)
+  })
+})

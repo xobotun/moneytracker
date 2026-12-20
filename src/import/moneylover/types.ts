@@ -166,6 +166,12 @@ export interface MoneyLoverLineView {
    * missing, stray or folded line whose account is not answered (Task 17).
    */
   keys: Record<string, KeyedLine>
+  /**
+   * A new row that waits only for its MoneyLover categories: once they are answered, Import creates
+   * it (the Add count, MLOVER-02.6). Absent on every other line, a proposal waiting for a category
+   * too among them.
+   */
+  waits_to_create?: true
 }
 
 export interface MoneyLoverReview {

@@ -149,8 +149,9 @@ describe('the MoneyLover import', () => {
       expect(modeOf('Old card')).toEqual([])
       expect(modeOf('Travel card')).toEqual([])
       j.see('Ignored: its rows record nothing.')
-      // Each Add answer says how many rows it creates.
-      j.see('7 new rows on Wallet (7 need a category)')
+      // Each Add answer says how many rows it creates once the categories are answered: Wallet's
+      // Market is proposed onto Main card's Fresh Market (M6), so it is none of them.
+      j.see('6 new rows on Wallet (6 need a category)')
       j.see('2 new rows on Kids wallet (2 need a category)')
       await j.click('Continue to the review')
       await j.waitForText("Which category is MoneyLover's")

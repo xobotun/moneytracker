@@ -380,6 +380,8 @@ interface Shown {
   ticks: boolean
   /** The choice the tick is read from (a staged line's, or `missingChoices`). */
   tickChoice: LineChoice | null
+  /** A new row that waits only for its MoneyLover categories (`MoneyLoverLineView.waits_to_create`). */
+  waits_to_create?: true
 }
 
 // ---------- the review ----------
@@ -2328,6 +2330,8 @@ class Builder {
           preview,
           proposed: opts.proposed,
           by: opts.by,
+          // Answered, the categories make it a new row Import creates (MLOVER-02.6).
+          ...(waits_on.length > 0 && opts.ticks ? { waits_to_create: true as const } : {}),
         }),
       )
     }
@@ -3308,6 +3312,7 @@ class Builder {
       proposed: x.fold !== null ? 'wait' : x.proposed,
       by: x.by,
       keys,
+      ...(x.waits_to_create === true ? { waits_to_create: true as const } : {}),
     }
     return {
       ref: x.ref,
