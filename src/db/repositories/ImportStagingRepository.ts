@@ -804,6 +804,31 @@ export class ImportStagingRepository {
   }
 
   /**
+   * Changes the choices kept in `ml_missing` (the review lines of recorded MoneyLover lines with no
+   * staged line: a line missing from the export, a stray row, a row held twice; refs
+   * `<file id>:missing-…`, `:stray-…`, `:twice-…`) as kept now, never a copy read earlier: each
+   * `update` is given the ref's choice as read in this transaction (null when none is kept) and
+   * gives the one to keep (null forgets it). A ref given twice gets both updates, in order; the
+   * other refs' choices stay. One transaction of its own.
+   */
+  updateMissingChoices(updates: readonly ChoiceUpdate[]): Promise<void> {
+    return this.db.transaction((tx) => this.updateMissingChoicesIn(tx, updates))
+  }
+
+  /** `updateMissingChoices` in `tx`, a transaction of the staging database (`transaction`). */
+  async updateMissingChoicesIn(tx: SqlExecutor, updates: readonly ChoiceUpdate[]): Promise<void> {
+    if (updates.length === 0) return
+    const now = (await this.readValueIn<Record<string, LineChoice>>(tx, 'ml_missing')) ?? {}
+    const next = new Map(Object.entries(now))
+    for (const { ref, update } of updates) {
+      const choice = update(next.get(ref) ?? null)
+      if (choice === null) next.delete(ref)
+      else next.set(ref, choice)
+    }
+    await this.valueIn(tx, 'ml_missing', next.size === 0 ? null : Object.fromEntries(next))
+  }
+
+  /**
    * The group each of the staged lines `refs` is in as staged now (`StagedGroup`), read in `tx`, a
    * transaction of the staging database, so a write in the same transaction goes by it. A ref not
    * staged is left out.
