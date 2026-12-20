@@ -9,7 +9,7 @@ import {
 } from '@/components/import/__tests__/harness'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { balanceBefore } from '@/db/balances'
-import { momentFromWallSeconds } from '@/db/LocalMoment'
+import { localMoment, momentFromWallSeconds } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { newShortId, type ShortId } from '@/db/shortId'
@@ -37,6 +37,7 @@ import {
   useImportStore,
 } from '../importReview'
 import { useTagsStore } from '../tags'
+import { useTimeSettingsStore } from '../timeSettings'
 import { useTransactionsStore } from '../transactions'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -528,6 +529,129 @@ describe('rows no longer in MoneyLover (ml_missing)', () => {
     await expect(refusal).rejects.toThrow(ML_OFFERS_ONLY)
     expect(await stagingNow()).toEqual(before)
   })
+
+  /** The drop of a newer export of Wallet in another tab: the missing line moves to it. */
+  async function newerInOtherTab() {
+    const b = await secondTab()
+    h.tick() // a later drop
+    await b.addFiles([
+      new File(
+        [
+          mlCsv(
+            mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '02/11/2026'),
+            mlRow(3, 'Ferry', '-6.00', 'Household', 'Wallet', '06/11/2026'),
+            mlRow(4, 'Flowers', '-8.00', 'Gifts', 'Wallet', '05/11/2026'),
+            mlRow(5, 'Kiosk', '-1.00', 'Household', 'Wallet', '07/11/2026'),
+          ),
+        ],
+        'export-3.csv',
+        { type: 'text/csv' },
+      ),
+    ])
+    return b.files.find((f) => f.name === 'export-3.csv')!
+  }
+
+  it('MLOVER-03.4 MLOVER-01.3 an untick by the ref this tab showed, after another tab moved the row to a newer export, unticks it there, and the next Import keeps the row', async () => {
+    const { tram, line, ref } = await missingWorld()
+    await h.store.decideMoneyLover(offerOf(ref, ML_WORDS.deleteRow))
+    const newest = await newerInOtherTab()
+    const moved = missingRef(newest.id, line.id)
+    expect(await mlMissing()).toEqual({ [moved]: { ml: { missing: 'delete' }, ticked: true } })
+    await h.store.setTicked([ref], false)
+    // Never under the old ref, which the next build's move would drop.
+    expect(await mlMissing()).toEqual({ [moved]: { ml: { missing: 'delete' }, ticked: false } })
+    expect(lineOf(moved).ticked).toBe(false)
+    await h.store.importAllAsIs()
+    expect(await held.transactions!.findById(tram.id)).toMatchObject({ deleted_at_utc: null })
+  })
+
+  it('MLOVER-03.4 MLOVER-01.3 a tick by the ref this tab showed is refused once the row moved with another choice, nothing written', async () => {
+    const { line, ref } = await missingWorld()
+    await h.store.decideMoneyLover(offerOf(ref, ML_WORDS.keepIt))
+    await h.store.setTicked([ref], false)
+    const newest = await newerInOtherTab()
+    const moved = missingRef(newest.id, line.id)
+    // The other tab changes the choice to "delete the row it made" (unticked).
+    await held.staging!.updateMissingChoices([
+      { ref: moved, update: () => ({ ml: { missing: 'delete' }, ticked: false }) },
+    ])
+    const before = await stagingNow()
+    const refusal = h.store.setTicked([ref], true)
+    await expect(refusal).rejects.toBeInstanceOf(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(LINE_GONE)
+    expect(await stagingNow()).toEqual(before)
+  })
+
+  it('MLOVER-03.4 one untick of a staged line and a row no longer in MoneyLover writes each where it belongs', async () => {
+    const { ref } = await missingWorld()
+    await h.store.decideMoneyLover(offerOf(ref, ML_WORDS.keepIt))
+    const bus = refOf('Bus')
+    await h.store.setTicked([bus, ref], false)
+    expect(await stagedChoice(bus)).toEqual({ ticked: false })
+    expect(await mlMissing()).toEqual({ [ref]: { ml: { missing: 'keep' }, ticked: false } })
+  })
+
+  it('MLOVER-03.4 a tick of a row no longer shown at all is refused, nothing written', async () => {
+    const { ref, file } = await missingWorld()
+    await h.store.decideMoneyLover(offerOf(ref, ML_WORDS.keepIt))
+    const b = await secondTab()
+    await b.removeFile(file.id)
+    const before = await stagingNow()
+    const refusal = h.store.setTicked([ref], false)
+    await expect(refusal).rejects.toBeInstanceOf(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(LINE_GONE)
+    expect(await stagingNow()).toEqual(before)
+  })
+
+  it('MLOVER-01.3 a choice written under the old ref that races the move comes back unticked where it differs from the moved one', async () => {
+    const { line, ref } = await missingWorld()
+    await h.store.decideMoneyLover(offerOf(ref, ML_WORDS.deleteRow))
+    const newest = await newerInOtherTab()
+    const moved = missingRef(newest.id, line.id)
+    // A write that raced the move: this tab's untick, still under the old ref.
+    await held.staging!.updateMissingChoices([
+      { ref, update: () => ({ ml: { missing: 'delete' }, ticked: false }) },
+    ])
+    await h.store.load()
+    expect(await mlMissing()).toEqual({ [moved]: { ml: { missing: 'delete' }, ticked: false } })
+    expect(lineOf(moved).ticked).toBe(false)
+  })
+
+  it('MLOVER-01.3 a move of a choice that fails is not followed by the forget: the next build moves it', async () => {
+    const { line, ref } = await missingWorld()
+    await h.store.decideMoneyLover(offerOf(ref, ML_WORDS.deleteRow))
+    const write = held.staging!.valueIn.bind(held.staging!)
+    let failed = 0
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const spy = vi.spyOn(held.staging!, 'valueIn').mockImplementation((tx, key, value) => {
+      const moving =
+        key === 'ml_missing' &&
+        value !== null &&
+        Object.keys(value as object).some((k) => !k.startsWith(ref.split(':')[0]!))
+      if (moving && failed === 0) {
+        failed += 1
+        return Promise.reject(new Error('disk full'))
+      }
+      return write(tx, key, value)
+    })
+    const newest = await dropExport(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(3, 'Ferry', '-6.00', 'Household', 'Wallet', '06/11/2026'),
+        mlRow(4, 'Flowers', '-8.00', 'Gifts', 'Wallet', '05/11/2026'),
+        mlRow(5, 'Kiosk', '-1.00', 'Household', 'Wallet', '07/11/2026'),
+      ),
+      'export-3.csv',
+    )
+    expect(failed).toBe(1)
+    expect(warn).toHaveBeenCalled()
+    expect(await mlMissing()).toEqual({ [ref]: { ml: { missing: 'delete' }, ticked: true } })
+    spy.mockRestore()
+    await h.store.load()
+    const moved = missingRef(newest.id, line.id)
+    expect(await mlMissing()).toEqual({ [moved]: { ml: { missing: 'delete' }, ticked: true } })
+    expect(lineOf(moved).ml.offers.find((o) => o.chosen)?.label).toBe(ML_WORDS.deleteRow)
+  })
 })
 
 describe("a MoneyLover line's row decisions (decide)", () => {
@@ -729,6 +853,67 @@ describe("a MoneyLover line's row decisions (decide)", () => {
       ML_OWN_QUESTION,
     )
   })
+
+  it('MLOVER-07.4 a transfer side linked as the other side of a row of the app (T5) is stored on that line and fills the row in', async () => {
+    await rules(
+      accountRule('Main card', h.ids.revolut, 'augment'),
+      accountRule('Wallet', h.ids.cash, 'add'),
+      categoryRule('Money out', null),
+      categoryRule('Money in', null),
+    )
+    const row = await h.typed(-5000, '2026-11-03 10:00:00', h.ids.household)
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Send to Wallet', '-50.00', 'Money out', 'Main card', '03/11/2026'),
+        mlRow(2, 'Received from Main card', '50.00', 'Money in', 'Wallet', '03/11/2026'),
+      ),
+    )
+    const ref = refOf('Received from Main card')
+    const link = { kind: 'link_transfer', transaction_id: row.id } as const
+    expect(mlLine('Received from Main card').choices).toContainEqual(link)
+    await h.store.decide(ref, link)
+    expect(await stagedChoice(ref)).toEqual({ decision: link, ticked: true })
+    expect(await stagedChoice(refOf('Send to Wallet'))).toBeNull()
+    const outcome = mlLine('Received from Main card').ml.outcome
+    expect(outcome).toMatchObject({ transaction_id: row.id })
+    expect(outcome !== null && 'patch' in outcome ? outcome.patch.account_id__to : null).toBe(
+      h.ids.cash,
+    )
+  })
+
+  it('MLOVER-07.6 "Add as a new row" and a new transfer on a proposed split are stored on every line of it', async () => {
+    await answered()
+    await h.typed(-1500, '2026-11-03 18:00:00', h.ids.groceries)
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bread', '-10.00', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Soap', '-5.00', 'Household', 'Main card', '03/11/2026'),
+      ),
+    )
+    expect(mlLine('Bread').refs).toEqual([refOf('Bread'), refOf('Soap')])
+    await h.store.decide(refOf('Bread'), { kind: 'separate' })
+    for (const note of ['Bread', 'Soap']) {
+      expect(await stagedChoice(refOf(note))).toEqual({
+        decision: { kind: 'separate' },
+        ticked: true,
+      })
+      expect(mlLine(note).ml.outcome).toMatchObject({ kind: 'create' })
+    }
+    await h.store.discard()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Bread', '-10.00', 'Groceries', 'Main card', '03/11/2026'),
+        mlRow(2, 'Soap', '-5.00', 'Household', 'Main card', '03/11/2026'),
+      ),
+      'again.csv',
+    )
+    await h.store.decide(refOf('Soap'), { kind: 'new_transfer' })
+    for (const note of ['Bread', 'Soap'])
+      expect(await stagedChoice(refOf(note))).toEqual({
+        decision: { kind: 'new_transfer' },
+        ticked: true,
+      })
+  })
 })
 
 describe('"Pick one of my rows…" for a MoneyLover line', () => {
@@ -876,9 +1061,31 @@ describe('the dialog of an Add line', () => {
     expect(await liveRows()).toEqual([])
     expect(await held.importLines!.ofSource('moneylover-csv')).toEqual([])
   })
+
+  it('MLOVER-07.3 a kept edit of an Add line naming a merchant the import stages to make: Save now makes the merchant with the row', async () => {
+    await answered()
+    await dropExport(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026')))
+    // As a bank line's merchant to make: staged in `new_tags`, which the dialog offers.
+    const kiosk = newShortId()
+    await held.staging!.setValue('new_tags', [{ id: kiosk, kind: 'merchant', name: 'Kiosk' }])
+    await h.store.load()
+    const bus = mlLine('Bus')
+    await h.store.keep(bus.ref, h.editOf(bus, h.ids.household, { merchant_id: kiosk }), {
+      always: false,
+    })
+    await h.store.saveNow(bus.ref, null, { always: false })
+    const row = (await liveRows()).find((t) => t.account_id__from === h.ids.cash)
+    expect(row?.merchant_id).toBe(kiosk)
+    expect((await held.tags!.findById(kiosk))?.name).toBe('Kiosk')
+  })
 })
 
 describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
+  /**
+   * Where the correction goes: one millisecond after Cash's last row dated on or before the
+   * export's last day, a row an Add line made at noon of its day in Berlin (the harness's zone).
+   */
+  const justAfterNoon = (day: string) => localMoment(`${day}T12:00:00.001+01:00`, 'Europe/Berlin')
   const cashAt = (wall: string) =>
     balanceBefore(
       held.db!,
@@ -897,7 +1104,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
     )
     expect(mlLine('Adjust Balance').ml.outcome).toMatchObject({ kind: 'skip' })
     const result = await h.store.importAllAsIs()
-    const at = momentFromWallSeconds('2026-11-06', '23:59:59', 'Europe/Berlin')
+    const at = justAfterNoon('2026-11-06') // Bus, Cash's last row of the export's days
     expect(result.ml_corrections).toEqual([{ account_id: h.ids.cash, amount: eur(-1120), at }])
     expect(await cashAt('2026-11-07 00:00:00')).toEqual(eur(-1440))
 
@@ -938,7 +1145,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
       {
         account_id: h.ids.cash,
         amount: eur(-960),
-        at: momentFromWallSeconds('2026-11-05', '23:59:59', 'Europe/Berlin'),
+        at: justAfterNoon('2026-11-04'), // Coins: no row of Cash on the 5th
       },
     ])
   })
@@ -962,7 +1169,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
       {
         account_id: h.ids.cash,
         amount: eur(-1120),
-        at: momentFromWallSeconds('2026-11-06', '23:59:59', 'Europe/Berlin'),
+        at: justAfterNoon('2026-11-06'),
       },
     ])
   })
@@ -987,7 +1194,7 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
       {
         account_id: h.ids.cash,
         amount: eur(-1030),
-        at: momentFromWallSeconds('2026-11-04', '23:59:59', 'Europe/Berlin'),
+        at: justAfterNoon('2026-11-04'),
       },
     ])
   })
@@ -1065,6 +1272,115 @@ describe("MoneyLover's balance after an Import (MLOVER-08.1)", () => {
     )
     const result = await h.store.importAllAsIs()
     expect(await cashAt('2026-11-04 00:00:00')).toEqual(eur(-880))
+    expect(result.ml_corrections).toBeUndefined()
+  })
+
+  it("MLOVER-08.1 a row of the export's last day made in a zone far west of home comes before the correction: after it the account holds MoneyLover's balance", async () => {
+    await answered()
+    await useTimeSettingsStore().setHomeZone('Asia/Tbilisi')
+    await h.store.load()
+    // Pavel's card payment in Los Angeles on 6 Nov: the Add rows of that day are made there.
+    await h.typed(-100, '2026-11-06 12:00:00', h.ids.household, {
+      transaction_at: momentFromWallSeconds('2026-11-06', '10:00:00', 'America/Los_Angeles'),
+    })
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+        mlRow(3, 'Bus', '-2.40', 'Household', 'Wallet', '06/11/2026'),
+      ),
+    )
+    const result = await h.store.importAllAsIs()
+    const bus = (await liveRows()).find((t) => t.amount__from.value === 240)!
+    expect(bus.transaction_at.zone).toBe('America/Los_Angeles')
+    expect(result.ml_corrections).toEqual([
+      {
+        account_id: h.ids.cash,
+        amount: eur(-1120),
+        at: localMoment('2026-11-06T12:00:00.001-08:00', 'America/Los_Angeles'),
+      },
+    ])
+    await h.store.correctToMoneyLover(h.ids.cash)
+    expect((await held.accounts!.findById(h.ids.cash))!.balance).toEqual(eur(-1120))
+  })
+
+  it("MLOVER-08.1 balances that agree in the statement's order offer none, a row of the export's last day made far west of home included", async () => {
+    await answered()
+    await useTimeSettingsStore().setHomeZone('Asia/Tbilisi')
+    await h.store.load()
+    await h.holds(h.ids.cash, '3.20', '2026-11-01 09:00:00')
+    await h.typed(-100, '2026-11-06 12:00:00', h.ids.household, {
+      transaction_at: momentFromWallSeconds('2026-11-06', '10:00:00', 'America/Los_Angeles'),
+    })
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+        mlRow(3, 'Bus', '-2.40', 'Household', 'Wallet', '06/11/2026'),
+      ),
+    )
+    const result = await h.store.importAllAsIs()
+    // 3.20 − 12.00 − 2.40 in the app, −12.00 + 3.20 − 2.40 in MoneyLover: Bus, at noon in Los
+    // Angeles on the 6th, is the 7th already in Tbilisi, and still counts.
+    expect((await held.accounts!.findById(h.ids.cash))!.balance).toEqual(eur(-1120))
+    expect(result.ml_corrections).toBeUndefined()
+  })
+
+  it('MLOVER-08.1 balances that agree at the end of the last day offer none, whatever a later row of the account changes', async () => {
+    await answered()
+    await h.holds(h.ids.cash, '3.20', '2026-11-01 09:00:00')
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+        mlRow(3, 'Bus', '-2.40', 'Household', 'Wallet', '06/11/2026'),
+      ),
+    )
+    await h.typed(-500, '2026-11-08 09:00:00', h.ids.household, { account_id__from: h.ids.cash })
+    const result = await h.store.importAllAsIs()
+    expect((await held.accounts!.findById(h.ids.cash))!.balance).toEqual(eur(-1620))
+    expect(result.ml_corrections).toBeUndefined()
+  })
+
+  it('MLOVER-08.1 a row of a later day stays out of the comparison and after the correction', async () => {
+    await answered()
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+        mlRow(3, 'Bus', '-2.40', 'Household', 'Wallet', '06/11/2026'),
+      ),
+    )
+    // Pavel's cash row of 8 Nov, after the export's last day.
+    await h.typed(-500, '2026-11-08 09:00:00', h.ids.household, { account_id__from: h.ids.cash })
+    const result = await h.store.importAllAsIs()
+    expect(result.ml_corrections).toEqual([
+      { account_id: h.ids.cash, amount: eur(-1120), at: justAfterNoon('2026-11-06') },
+    ])
+    await h.store.correctToMoneyLover(h.ids.cash)
+    expect((await held.accounts!.findById(h.ids.cash))!.balance).toEqual(eur(-1620))
+  })
+
+  it('MLOVER-08.1 two MoneyLover accounts answered Add onto one account, each in its own export in review, offer none', async () => {
+    await answered()
+    await rules(accountRule('Purse', h.ids.cash, 'add'))
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Lunch', '-12.00', 'Household', 'Wallet', '02/11/2026'),
+        mlRow(2, 'Adjust Balance', '3.20', 'Household', 'Wallet', '03/11/2026'),
+      ),
+      'wallet.csv',
+    )
+    await dropExport(
+      mlCsv(
+        mlRow(1, 'Coins', '-1.50', 'Household', 'Purse', '04/11/2026'),
+        mlRow(2, 'Adjust Balance', '0.70', 'Household', 'Purse', '05/11/2026'),
+      ),
+      'purse.csv',
+    )
+    expect(h.store.files.map((f) => f.name)).toEqual(['wallet.csv', 'purse.csv'])
+    const result = await h.store.importAllAsIs()
+    expect(result.ignored).toBe(2)
     expect(result.ml_corrections).toBeUndefined()
   })
 })
