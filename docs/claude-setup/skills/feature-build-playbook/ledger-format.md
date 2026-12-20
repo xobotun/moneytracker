@@ -72,3 +72,9 @@ Each status message is one line. Anything longer goes into `progress.md`, which 
 Example: `manager-2: T18 r2 Approved, merged 4c1e2a9; next wave 6 (T19, R1); ctx 41 % · 5h 38 % · 7d 52 %`
 
 *Why:* manager-1 and the brainstormer exchanged 54 multi-paragraph status messages for about 30 agent runs. Status per event grew manager-2's context by about 22 points in 2.5 hours. Pavel had to ask three times for the usage numbers.
+
+## Messages to Pavel
+
+Pavel is not watching the chat while a build runs. A turn's closing message to him is a line or two: what changed, what's next, and anything that needs him (a calls page, a blocker, a held wave). A milestone (a wave merged, the build done) gets a short summary with the usage readings. Everything else stays in `progress.md` and the reports, where he reads it when he wants.
+
+*Why:* on 2026-12-20 Pavel said managers wrote as if he watched the chat all the time; he does not, and he asked for shorter per-turn reports.

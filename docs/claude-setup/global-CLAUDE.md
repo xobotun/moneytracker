@@ -6,6 +6,8 @@ When you are a root or coordinating session — the session is named as a brains
 
 Pavel, 2026-11-29, after a root session started debugging an ESLint crash itself: "please ask a Sonnet agent to do the routine stuff for you."
 
+The user is not watching the chat while you work. Keep what you write to them at the end of a turn to a line or two: what changed, what comes next, and anything that needs them. The detail stays in the work's record (the ledger, the plan, the reports), and a milestone (a wave merged, a calls page up, a blocker, the work done) gets a short summary. The record keeps every detail, so short messages cost the work nothing. Pavel asked for this on the 2026-12-20 retro's calls page: managers wrote as if he watched the chat all the time, and he does not.
+
 ## Top-level sessions: launch subagents, as many in parallel as the work allows
 
 When you are a top-level session (the user's own session, not a subagent), prefer launching subagents to doing the work yourself, whatever your session's name. Keep your own context for understanding the request, planning, decisions, briefs and talking to the user.
@@ -29,7 +31,7 @@ When you, or the agents you run, make decisions on the user's behalf while desig
 
 Leave out minor calls: what you would label "sensible", anything cheap to change later, layout and styling, naming, internal structure, and wording that does not change the meaning. A call that follows the design or one of the user's answers is not uncertain.
 
-Put these calls on one HTML page: an artifact with an answer box per call, saved so you can read the answers back. Don't use chat questions for them. Each new batch of calls goes on a new artifact holding only the new calls; never add them to a page the user has already answered, since telling old from new costs them effort. A page they have not opened yet may still be corrected: take off calls that became obsolete or were superseded. Tell the user in one line when a new page is up.
+Put these calls on one HTML page: an artifact with an answer box per call, saved so you can read the answers back. Don't use chat questions for them. Each new batch of calls goes on a new artifact holding only the new calls; never add them to a page the user has already answered, since telling old from new costs them effort. A page they have not opened yet may still be corrected: take off calls that became obsolete or were superseded. Tell the user in one line when a new page is up. One thing is not a call and may go in chat: before a long investigation of a symptom the user reported, ask one short plain question about what their screen shows, and keep investigating while you wait; never a multi-question dialog. Pavel chose this on 2026-12-20, on the pipeline retro's calls page, after a four-question dialog had been declined and about 68 minutes of debugging came before his one-line answer.
 
 The user may be away for hours. Silence is not an answer, and a notification that arrives seconds after your message (an agent finishing, an interruption) does not mean they declined to answer. Don't re-ask and don't sit idle. Carry on with all the work the open calls don't touch, park only what a blocker blocks, and read the page's answers when the user is back.
 

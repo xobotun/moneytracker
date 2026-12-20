@@ -58,6 +58,7 @@ Each task goes through an implementer, a test-writer, a reviewer, the fix loop a
 ## 4. Manager sessions
 
 - **One standing `manager-brief.md`; a GO is only state and pointers.** *Why:* GOs repeated 1.5 KB of rules three times.
+- **A manager's message to Pavel at the end of a turn is a line or two:** what changed, what's next, and what needs him; detail stays in `progress.md`, and a milestone gets a short summary (`ledger-format.md`). *Why:* on 2026-12-20 Pavel said managers wrote as if he watched the chat all the time; he does not.
 - **Status between sessions is one line (`ledger-format.md`).** *Why:* 54 long status messages went back and forth for about 30 agent runs, and status per event cost one manager 22 context points in 2.5 hours.
 - **`progress.md` holds rulings, ROUTE lines, verdicts, merges and each task's tokens per wave; `events.md` holds the rest.** *Why:* the single ledger took 41 appends in 3 hours and reached 190 KB.
 - **Every wave status ends with the context, 5-hour and 7-day readings, and no Opus wave starts that the 5-hour window cannot finish.** *Why:* two Opus tasks started at 97 % of the 5-hour window, the pipeline idled 40 minutes, and Pavel asked for the numbers three times.
