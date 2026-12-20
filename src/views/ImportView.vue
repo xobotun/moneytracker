@@ -16,12 +16,13 @@ import ImportPrompts from '@/components/import/ImportPrompts.vue'
 import ImportResult from '@/components/import/ImportResult.vue'
 import ImportResume from '@/components/import/ImportResume.vue'
 import ImportRulesList from '@/components/import/ImportRulesList.vue'
+import MoneyLoverAccounts from '@/components/import/MoneyLoverAccounts.vue'
 import PartQuestions from '@/components/import/PartQuestions.vue'
 import ReviewHeader from '@/components/import/ReviewHeader.vue'
 import ReviewList from '@/components/import/ReviewList.vue'
 import { dialogLineOf } from '@/components/import/dialogLine'
 import { fileLabels, filePeriods } from '@/components/import/fileLabels'
-import { ignoredRefsOf, resumeOf } from '@/components/import/resume'
+import { foldedRefsOf, ignoredRefsOf, resumeOf } from '@/components/import/resume'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
@@ -78,9 +79,20 @@ const section = computed<'start' | 'accounts' | 'review' | 'result'>(() => {
   if (store.phase === 'empty' || showStart.value) return 'start'
   return store.phase
 })
-const resume = computed(() =>
-  resumeOf(store.staged, today.value, ignoredRefsOf(store.review?.lines ?? [])),
-)
+/**
+ * The unfinished import's banner counts the bank's staged lines and a MoneyLover export's, but not
+ * the MoneyLover lines that wait quietly (folded: they wait for nothing yet, MLOVER-07.1).
+ */
+const resume = computed(() => {
+  const lines = store.review?.lines ?? []
+  return resumeOf(
+    [...store.staged, ...store.moneyloverStaged],
+    today.value,
+    new Set([...ignoredRefsOf(lines), ...foldedRefsOf(lines)]),
+  )
+})
+/** Whether a bank part still has no answer: its question shows (a MoneyLover account has its own). */
+const bankAsks = computed(() => store.files.some((f) => f.parts.some((p) => p.answer === null)))
 /**
  * Lines wait in the review, other than those recorded as ignored (they wait for nothing). Files with
  * no line waiting, such as one no reader recognised, have no banner: Files on this device, open on
@@ -458,7 +470,8 @@ async function undoSaved(): Promise<void> {
               :staged-as="store.sameAs"
               @dropped="stage"
             />
-            <PartQuestions :files="store.files" />
+            <PartQuestions v-if="bankAsks" :files="store.files" />
+            <MoneyLoverAccounts />
           </template>
           <template v-else-if="section === 'review' && store.review !== null">
             <ReviewHeader
@@ -467,6 +480,7 @@ async function undoSaved(): Promise<void> {
               @add-files="chooseFiles"
               @discarded="clearNotes"
             />
+            <MoneyLoverAccounts collapsible />
             <ImportPrompts :prompts="store.prompts" />
             <ReviewList :review="store.review" @open="openLine" />
           </template>

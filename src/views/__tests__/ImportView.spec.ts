@@ -25,6 +25,7 @@ import TransactionDialog from '@/components/transactions/dialog/TransactionDialo
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import type { UUID } from '@/db/uuid'
 import { csv } from '@/import/__tests__/csvFixtures'
+import { moneyLoverPartRule } from '@/import/moneylover/accounts'
 import { NOT_KEPT_REGROUPED } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine } from '@/views/useTransactionDialog'
@@ -180,7 +181,9 @@ describe('ImportView', () => {
     const first = h.store.files[0]!.name
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv('again.csv')])
     await vi.waitFor(() =>
-      expect(pageText()).toContain(`again.csv is already in this review (same content as ${first})`),
+      expect(pageText()).toContain(
+        `again.csv is already in this review (same content as ${first})`,
+      ),
     )
   })
 
@@ -1501,5 +1504,56 @@ describe('ImportView', () => {
     const rows = await live()
     expect(rows.filter((t) => t.id === m.rows.rewe.id)).toHaveLength(1)
     w.unmount()
+  })
+})
+
+describe('ImportView with a MoneyLover export', () => {
+  const HEADER = 'ID,Note,Amount,Category,Account,Currency,Date,Event,Exclude Report'
+  const mlRow = (id: number, note: string, account: string, date: string) =>
+    `${id},${note},-2.40,Household,${account},EUR,${date},,false`
+
+  it('MLOVER-07.1 the unfinished-import banner counts no folded line', async () => {
+    h.tick()
+    const stamp = new Date().toISOString()
+    await held.db!.transaction((tx) =>
+      held.importRules!.saveIn(
+        tx,
+        [
+          moneyLoverPartRule(
+            'moneylover-csv|Wallet|EUR|',
+            { account_id: h.ids.cash, mode: 'add' },
+            [],
+          ),
+          moneyLoverPartRule(
+            'moneylover-csv|Main card|EUR|',
+            { account_id: h.ids.revolut, mode: 'augment' },
+            [],
+          ),
+          {
+            source: 'moneylover-csv',
+            account_id: null,
+            pattern: { type: 'ml_category', name: 'Household' },
+            outcome: { category_id: h.ids.household },
+          },
+        ],
+        stamp,
+      ),
+    )
+    // Bus waits in the review; Bakery is Main card's, which has no bank statement yet: it waits folded.
+    await h.drop(
+      [
+        HEADER,
+        mlRow(1, 'Bus', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Bakery', 'Main card', '03/11/2026'),
+      ].join('\n') + '\n',
+      'moneylover.csv',
+    )
+    expect(h.store.moneyloverStaged).toHaveLength(2)
+    expect(h.store.foldedRefs.size).toBe(1)
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    const banner = w.findComponent(ImportResume)
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('1 line')
+    expect(banner.text()).not.toContain('2 lines')
   })
 })
