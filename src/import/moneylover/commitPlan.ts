@@ -505,7 +505,10 @@ export function planMoneyLoverCommit(
                 chosen: { outcome: 'ignore', transaction_id: null, by },
               }),
             ]
+        // I1: the old line of an R8 change ignored, or (R8b) the lines the forgotten line replaced.
+        const replaced = own.length === 0 ? [] : replacedOf(o.replaces, [o.ref])
         return planned(l, by, own, [], ML_UNIT_OUTCOME.skip, {
+          replaced,
           forgets: o.forgets,
           refresh: refreshed(l, o.ref),
         })

@@ -151,3 +151,120 @@ describe('a row left staged after an Import took another row of its key (MLOVER-
     expect(new Set((await liveMlLines()).map((l) => l.occurrence))).toEqual(new Set([1, 2]))
   })
 })
+
+describe('"Changed in MoneyLover" ignored on a row an Add made (I1, MLOVER-03.5)', () => {
+  const bus = (amount: string, date = '04/11/2026') =>
+    mlRow(1, 'Bus', amount, 'Household', 'Wallet', date)
+  const paper = mlRow(2, 'Paper', '-3.00', 'Household', 'Wallet', '11/11/2026')
+  /** Wallet adds to Cash EUR; the bus row 2.40 is made by the first export's Import. */
+  async function madeBus(): Promise<Transaction> {
+    await rules(accountRule('Wallet', h.ids.cash, 'add'), categoryRule('Household', h.ids.household))
+    await h.drop(mlCsv(bus('-2.40'), paper), 'ml-1.csv')
+    h.tick()
+    await h.store.importAllAsIs()
+    const made = (await live()).find((t) => t.description__user === 'Bus')!
+    expect(made.amount__from.value).toBe(240)
+    return made
+  }
+  /** The review lines that ask to delete a row (R14) or offer a stray row (R18). */
+  const deleting = () => mlLines().filter((l) => l.reason === 'ml_missing')
+  const busLines = async () =>
+    (await liveMlLines()).filter((l) => l.raw['Note'] === 'Bus').sort((a, b) => a.occurrence - b.occurrence || (a.state < b.state ? -1 : 1))
+
+  /** Export 2 changes the bus from 2.40 to 2.80; Pavel ignores the change and imports. */
+  async function ignoreChange() {
+    await h.drop(mlCsv(bus('-2.80'), paper), 'ml-2.csv')
+    const line = mlLine('Bus')
+    expect(line.reason).toBe('ml_update')
+    expect(line.why).toBe('Changed in MoneyLover: 2.40 → 2.80')
+    expect(line.choices).toEqual([{ kind: 'ignore' }])
+    await h.store.decide(line.ref, { kind: 'ignore' })
+    h.tick()
+    await h.store.importAllAsIs()
+    h.tick()
+    await h.store.dismissResult()
+  }
+  const withoutStamp = (lines: Awaited<ReturnType<typeof busLines>>) =>
+    lines.map(({ updated_at_utc: _u, ...rest }) => rest)
+
+  it('MLOVER-03.5 MLOVER-03.4 ignored: the old line is replaced by the skipped new one, and the next export neither asks to delete the row nor offers it as a stray row', async () => {
+    const made = await madeBus()
+    await ignoreChange()
+    const [old, edited] = await busLines()
+    expect(edited).toMatchObject({ state: 'skipped', transaction_id: null })
+    expect(old).toMatchObject({ state: 'replaced', replaced_by: edited!.id, transaction_id: made.id })
+    expect(await rowOf(made.id)).toEqual(made)
+
+    // MoneyLover still has the edited row; a new row of the old amount and day comes beside it.
+    await h.drop(
+      mlCsv(bus('-2.80'), paper, mlRow(3, 'Tram', '-2.40', 'Household', 'Wallet', '04/11/2026')),
+      'ml-3.csv',
+    )
+    expect(deleting()).toEqual([])
+    expect(mlLine('Bus').group).toBe('seen')
+    // The row the old line made is still held by it: the tram is no match for it.
+    expect(mlLine('Tram').ml.outcome?.kind).toBe('create')
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await rowOf(made.id)).toEqual(made)
+    expect((await live()).filter((t) => t.amount__from.value === 240)).toHaveLength(2)
+  })
+
+  it('MLOVER-10.1 Undo of the Import that ignored the change puts the old line back as it was, and the line is staged again with his Ignore', async () => {
+    const made = await madeBus()
+    const before = await busLines()
+    await h.drop(mlCsv(bus('-2.80'), paper), 'ml-2.csv')
+    await h.store.decide(mlLine('Bus').ref, { kind: 'ignore' })
+    h.tick()
+    await h.store.importAllAsIs()
+    h.tick()
+    await h.store.undoLast(h.store.undoStamp!)
+    expect(withoutStamp(await busLines())).toEqual(withoutStamp(before))
+    expect(mlLine('Bus').ml.outcome).toMatchObject({ kind: 'skip' })
+    expect(mlLine('Bus').ml.by).toBe('pavel')
+    expect(await rowOf(made.id)).toEqual(made)
+  })
+
+  it('MLOVER-03.8 MLOVER-03.5 edited again in MoneyLover after the change was ignored: it stays ignored, the old line follows the newest edit when it is recorded, and the row is never offered for deletion', async () => {
+    const made = await madeBus()
+    await ignoreChange()
+    await h.drop(mlCsv(bus('-3.00'), paper), 'ml-3.csv')
+    const again = mlLine('Bus')
+    expect(again.group).toBe('seen')
+    expect(deleting()).toEqual([])
+    await h.store.setTicked([again.ref], true)
+    h.tick()
+    await h.store.importSelected()
+    const lines = await busLines()
+    const newest = lines.find((l) => l.raw['Amount'] === '-3.00')!
+    expect(newest.state).toBe('skipped')
+    expect(lines.find((l) => l.raw['Amount'] === '-2.80')).toBeUndefined() // forgotten (R8b)
+    expect(lines.find((l) => l.transaction_id === made.id)).toMatchObject({
+      state: 'replaced',
+      replaced_by: newest.id,
+    })
+    h.tick()
+    await h.store.dismissResult()
+    await h.drop(
+      mlCsv(bus('-3.00'), paper, mlRow(4, 'Stamps', '-1.00', 'Household', 'Wallet', '12/11/2026')),
+      'ml-4.csv',
+    )
+    expect(deleting()).toEqual([])
+    expect(await rowOf(made.id)).toEqual(made)
+  })
+
+  it('MLOVER-03.5 edited back to its old amount after the change was ignored: the row is the old line seen, nothing is asked', async () => {
+    const made = await madeBus()
+    await ignoreChange()
+    await h.drop(
+      mlCsv(bus('-2.40'), paper, mlRow(3, 'Stamps', '-1.00', 'Household', 'Wallet', '12/11/2026')),
+      'ml-3.csv',
+    )
+    expect(deleting()).toEqual([])
+    expect(mlLine('Bus').group).toBe('seen')
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await rowOf(made.id)).toEqual(made)
+    expect((await live()).filter((t) => t.description__user === 'Bus')).toHaveLength(1)
+  })
+})

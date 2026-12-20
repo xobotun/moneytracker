@@ -38,16 +38,39 @@ export interface MlMatchLine {
 export const legKey = (transaction: string, account: string) => `${transaction}|${account}`
 
 /**
+ * I1: the live MoneyLover lines recorded `replaced` by a live skipped line. Pavel ignored "Changed
+ * in MoneyLover" (R8) on the row the old line made: the old line gave way to the edited row's line,
+ * which writes nothing, so the old line still holds its row, as it was, while MoneyLover has the
+ * edited row (never missing, never a stray row, no candidate for another line).
+ */
+export function ignoredChanges(recorded: readonly ImportLine[]): Set<UUID> {
+  const skipped = new Set<string>()
+  for (const line of recorded) {
+    if (line.source === MONEYLOVER_SOURCE && line.deleted_at_utc === null && line.state === 'skipped')
+      skipped.add(line.id)
+  }
+  const out = new Set<UUID>()
+  for (const line of recorded) {
+    if (line.source !== MONEYLOVER_SOURCE || line.deleted_at_utc !== null) continue
+    if (line.state === 'replaced' && line.replaced_by !== null && skipped.has(line.replaced_by))
+      out.add(line.id)
+  }
+  return out
+}
+
+/**
  * Legs another MoneyLover line holds (`written.leg`, `covers`), less those held only by `missing`
  * lines (S2). Only live MoneyLover lines hold a leg: a statement line's claim is no obstacle (§4),
  * a skipped line holds no row, and a line recorded `replaced` gave way to the line that replaced it
- * (R8), which holds whatever it took. A line written before `leg` was kept holds its own account's.
+ * (R8), which holds whatever it took, unless that line is skipped (`ignoredChanges`: it still holds
+ * its row). A line written before `leg` was kept holds its own account's.
  */
 export function heldLegs(recorded: readonly ImportLine[], missing: ReadonlySet<UUID>): Set<string> {
   const held = new Set<string>()
+  const ignored = ignoredChanges(recorded)
   for (const line of recorded) {
     if (line.source !== MONEYLOVER_SOURCE || line.deleted_at_utc !== null) continue
-    if (line.state === 'replaced' || missing.has(line.id)) continue
+    if ((line.state === 'replaced' && !ignored.has(line.id)) || missing.has(line.id)) continue
     const written = (line.written ?? {}) as WrittenFields
     if (line.transaction_id !== null) {
       const leg = typeof written.leg === 'string' ? written.leg : line.account_id

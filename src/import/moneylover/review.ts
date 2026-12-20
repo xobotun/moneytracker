@@ -62,6 +62,7 @@ import { findGroups, splitHint, type FreeLeg, type GroupLine, type MlGroup } fro
 import { keyMoneyLover, mlLineAt, type MlKeyed, type MlKeys } from './keys'
 import {
   heldLegs,
+  ignoredChanges,
   legKey,
   matchMoneyLover,
   unmatchedOutcome,
@@ -535,9 +536,10 @@ class Builder {
 
   /** The live MoneyLover line holding a leg, other than `except`, for the words of a refusal. */
   holderOf(key: string, except: ReadonlySet<string> = new Set()): ImportLine | null {
+    const ignored = ignoredChanges(this.ml.recorded)
     for (const l of this.ml.recorded) {
-      if (!isLiveMl(l) || l.state === 'replaced' || this.missingIds.has(l.id) || except.has(l.id))
-        continue
+      if (!isLiveMl(l) || this.missingIds.has(l.id) || except.has(l.id)) continue
+      if (l.state === 'replaced' && !ignored.has(l.id)) continue
       if (l.transaction_id !== null && legKey(l.transaction_id, legOfRecorded(l)) === key) return l
       for (const c of writtenOf(l).covers ?? [])
         if (legKey(c.transaction_id, c.leg) === key) return l
@@ -1935,8 +1937,18 @@ class Builder {
   }
 
   r8bLine(i: Item): void {
+    // An ignored change (I1) moves on with the row: the lines the forgotten line replaced now
+    // name this one, so they go on holding their row.
+    const replaces = this.ml.recorded
+      .filter((l) => isLiveMl(l) && l.state === 'replaced' && l.replaced_by === i.r8!.id)
+      .map((l) => ({ line_id: l.id, by: i.ref }))
     this.seenNothing(i, WHY.ignoredEarlierChanged, {
-      outcome: { kind: 'skip', ref: i.ref, forgets: i.r8!.id },
+      outcome: {
+        kind: 'skip',
+        ref: i.ref,
+        forgets: i.r8!.id,
+        ...(replaces.length > 0 ? { replaces } : {}),
+      },
       proposed: 'skip',
       ticks: false,
     })
@@ -1957,8 +1969,12 @@ class Builder {
     )
     if (i.choice?.decision?.kind === 'ignore' || members.length === 0) {
       const old = i.r8!
+      // I1: the old line gives way to this one, ignored; the row stays as it is, still held by the
+      // old line (`ignoredChanges`), so it is never offered for deletion while MoneyLover has it.
+      const replaces = [{ line_id: old.id, by: i.ref }]
       return this.ignoredByYou(i, {
         compare: [this.compareOf(row, legOfRecorded(old), [i], [old])],
+        outcome: { kind: 'skip', ref: i.ref, replaces },
       })
     }
     const refs = members.map((m) => m.ref)

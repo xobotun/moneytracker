@@ -2581,7 +2581,12 @@ describe('the MoneyLover review, one row of the decision table each', () => {
         line,
       )
       expect(ignored.group).toBe('seen')
-      expect(ignored.ml.outcome).toEqual({ kind: 'skip', ref: refOf(line) })
+      // I1: the old line gives way to the ignored one, which keeps its row as it is.
+      expect(ignored.ml.outcome).toEqual({
+        kind: 'skip',
+        ref: refOf(line),
+        replaces: [{ line_id: old.id, by: refOf(line) }],
+      })
       // The row the old line made is gone: the edited row comes in as new, in the old line's place.
       const made = lineOf(
         review({

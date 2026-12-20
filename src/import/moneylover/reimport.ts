@@ -20,6 +20,7 @@ import {
   type WrittenFields,
 } from '../types'
 import { mlContent, mlLineKey, type MlKeys } from './keys'
+import { ignoredChanges } from './match'
 import { mlNote, noteHolds } from './notes'
 import { partsHold } from './splits'
 import { isMoneyLoverFile, MONEYLOVER_SOURCE } from './types'
@@ -516,7 +517,8 @@ export function missingOutcome(
 /**
  * I3 (E1): the live rows a MoneyLover Add made that nothing holds: a row whose id is the
  * `importTransactionId` of a live MoneyLover line (any state: a `replaced` line's own row too),
- * held by no live, non-`replaced` MoneyLover line (`holdsRow`) and by no live statement line
+ * held by no live, non-`replaced` MoneyLover line (`holdsRow`; a line replaced by an ignored
+ * change still holds it, `ignoredChanges`) and by no live statement line
  * (`statementLines`, O5). Two devices that recorded one line id for different rows leave one
  * behind after a sync; the review lists each for deletion, unticked (`MoneyLoverOutcome` `stray`).
  * In the order of `rows`.
@@ -531,8 +533,9 @@ export function strayRows(
     live.map((l) => importTransactionId([{ id: l.id, line_at: l.line_at_utc }])),
   )
   const held = new Set<string>()
+  const ignored = ignoredChanges(recorded)
   for (const l of live) {
-    if (l.state === 'replaced') continue
+    if (l.state === 'replaced' && !ignored.has(l.id)) continue
     if (l.transaction_id !== null) held.add(l.transaction_id)
     const covers = ((l.written ?? {}) as WrittenFields).covers
     if (Array.isArray(covers)) for (const c of covers) if (c?.transaction_id) held.add(c.transaction_id)
