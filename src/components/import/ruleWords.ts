@@ -1,6 +1,7 @@
 import type { ShortId } from '@/db/shortId'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import type { ImportRule, Tag } from '@/db/types'
+import { ML_WORDS } from '@/import/moneylover/words'
 import { pathLabel, tagPath } from '@/tags/tree'
 
 // An import rule in words (design §6.2), for the rules list on the Import page.
@@ -90,7 +91,11 @@ export function outcomeWords(rule: ImportRuleInput, names: RuleNaming): string {
   const o = rule.outcome
   if (o.ignore) return 'ignored'
   const parts: string[] = []
-  if (o.account_id) parts.push(names.account(o.account_id))
+  if (o.account_id) {
+    // A MoneyLover part rule says its mode: `Wallet (Add)`.
+    const account = names.account(o.account_id)
+    parts.push(o.mode === undefined ? account : `${account} (${ML_WORDS[o.mode]})`)
+  }
   if (o.merchant_id) parts.push(names.tag(o.merchant_id))
   if (o.category_id) parts.push(names.tag(o.category_id))
   if (o.other_account_id) parts.push(`transfer with ${names.account(o.other_account_id)}`)

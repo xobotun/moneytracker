@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
+import SelectButton from 'primevue/selectbutton'
 import InputText from 'primevue/inputtext'
 import FormRefusal from '@/components/FormRefusal.vue'
 import AccountPicker from '@/components/transactions/dialog/AccountPicker.vue'
@@ -13,6 +14,10 @@ import type { ImportRule, ImportRuleOutcome } from '@/db/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
+import { ML_WORDS } from '@/import/moneylover/words'
+import { moneyLoverPartRule } from '@/import/moneylover/accounts'
+import { MONEYLOVER_SOURCE } from '@/import/moneylover/types'
+import type { MoneyLoverMode } from '@/import/types'
 import { isMaskedCard, matchWords, namingFrom } from './ruleWords'
 
 /**
@@ -32,6 +37,7 @@ const identifier = ref('')
 const account = ref<ShortId | null>(null)
 const otherAccount = ref<ShortId | null>(null)
 const ignore = ref(false)
+const mode = ref<MoneyLoverMode>('augment')
 const merchant = ref<ShortId | null>(null)
 const category = ref<ShortId | null>(null)
 const refusal = ref<string | null>(null)
@@ -46,6 +52,7 @@ watch(
     account.value = o?.account_id ?? null
     otherAccount.value = o?.other_account_id ?? null
     ignore.value = o?.ignore === true
+    mode.value = o?.mode ?? 'augment'
     merchant.value = o?.merchant_id ?? null
     category.value = o?.category_id ?? null
     refusal.value = null
@@ -54,7 +61,7 @@ watch(
   { immediate: true },
 )
 
-type Fields = 'account' | 'ignore' | 'merchant' | 'category' | 'other'
+type Fields = 'account' | 'ignore' | 'merchant' | 'category' | 'other' | 'mode'
 const FIELDS: Record<string, Fields[]> = {
   part: ['ignore', 'account'],
   text: ['merchant', 'category', 'other'],
@@ -64,10 +71,21 @@ const FIELDS: Record<string, Fields[]> = {
   tax: ['category'],
   transfer: ['category'],
   card: ['account'],
+  ml_category: ['category'],
 }
-const fields = computed<Fields[]>(() =>
-  props.adding ? ['account'] : (FIELDS[props.rule?.pattern.type ?? ''] ?? []),
+const isMoneyLover = computed(
+  () =>
+    !props.adding && props.rule?.pattern.type === 'part' && props.rule.source === MONEYLOVER_SOURCE,
 )
+const fields = computed<Fields[]>(() => {
+  if (props.adding) return ['account']
+  const own = FIELDS[props.rule?.pattern.type ?? ''] ?? []
+  return isMoneyLover.value ? [...own, 'mode'] : own
+})
+const MODES: { value: MoneyLoverMode; label: string }[] = [
+  { value: 'augment', label: ML_WORDS.augment },
+  { value: 'add', label: ML_WORDS.add },
+]
 const showAccount = computed(
   () => fields.value.includes('account') && !(fields.value.includes('ignore') && ignore.value),
 )
@@ -86,11 +104,18 @@ function normalisedIdentifier(text: string): string | null {
   return IBAN.test(upper) ? upper : null
 }
 
+function mlOutcome(): ImportRuleOutcome | string {
+  return account.value
+    ? { account_id: account.value, mode: mode.value }
+    : 'Pick an account, or ignore these lines.'
+}
+
 function outcomeOf(): ImportRuleOutcome | string {
   if (props.adding)
     return account.value ? { account_id: account.value } : 'Pick one of your accounts.'
   const pattern = props.rule!.pattern.type
   if (pattern === 'part') {
+    if (isMoneyLover.value) return ignore.value ? { ignore: true } : mlOutcome()
     if (ignore.value) return { ignore: true }
     return account.value ? { account_id: account.value } : 'Pick an account, or ignore these lines.'
   }
@@ -100,6 +125,11 @@ function outcomeOf(): ImportRuleOutcome | string {
     if (category.value) o.category_id = category.value
     if (otherAccount.value) o.other_account_id = otherAccount.value
     return Object.keys(o).length > 0 ? o : 'Pick a merchant, a category or an account.'
+  }
+  if (pattern === 'ml_category' && category.value === null) {
+    // "No category" stays only for a rule that already says so (a learned transfer category).
+    const was = props.rule!.outcome
+    return was.category_id === undefined ? {} : 'Pick a category.'
   }
   if (fields.value.includes('category'))
     return category.value ? { category_id: category.value } : 'Pick a category.'
@@ -133,13 +163,24 @@ async function save(): Promise<void> {
       return
     }
     const { source, account_id, pattern } = props.rule!
-    input = { source, account_id, pattern, outcome }
+    // A MoneyLover account's answer: a mode alone saves in place, another account or Ignore is
+    // another rule that `replaces` this one (`moneyLoverPartRule`, as the account question saves it).
+    input =
+      isMoneyLover.value && pattern.type === 'part'
+        ? moneyLoverPartRule(
+            pattern.part,
+            outcome.ignore === true
+              ? { ignore: true }
+              : { account_id: outcome.account_id!, mode: outcome.mode ?? 'augment' },
+            store.rules,
+          )
+        : { source, account_id, pattern, outcome }
   }
   saving.value = true
   try {
     await store.saveRule(input)
     // A part's answer is part of its id: another answer is another rule, the old one goes.
-    if (props.rule !== null && ruleId(input) !== props.rule.id)
+    if (props.rule !== null && !isMoneyLover.value && ruleId(input) !== props.rule.id)
       await store.removeRule(props.rule.id)
     visible.value = false
   } catch (e) {
@@ -182,6 +223,17 @@ async function save(): Promise<void> {
           variant="field"
           input-id="rule-account"
           labelledby="rule-account-label"
+        />
+      </div>
+      <div v-if="fields.includes('mode') && !ignore" class="flex flex-col gap-1">
+        <span id="rule-mode-label" class="text-sm font-medium">Rows in this account</span>
+        <SelectButton
+          v-model="mode"
+          :options="MODES"
+          option-value="value"
+          option-label="label"
+          :allow-empty="false"
+          aria-labelledby="rule-mode-label"
         />
       </div>
       <div v-if="fields.includes('merchant')" class="flex flex-col gap-1">
