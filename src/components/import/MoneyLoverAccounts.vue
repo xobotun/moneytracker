@@ -150,6 +150,10 @@ async function confirm(): Promise<void> {
   }
 }
 
+/** An Ignore answered (by Pavel or a rule), and one only pre-picked: a suggestion, nothing answered yet. */
+const IGNORED = 'Ignored: its rows record nothing.'
+const IGNORE_SUGGESTED = 'Ignore is suggested: its rows would record nothing.'
+
 const asking = computed(() => store.phase === 'accounts')
 const needsConfirm = computed(() =>
   rows.value.some((r) => r.lead.answer === null || prePickedAdd(r)),
@@ -238,7 +242,7 @@ const summary = computed(() => countOf(rows.value.length, 'MoneyLover account'))
             :class="suggested(row) && DERIVED_CLASS"
             :title="sourceTitle(row) ?? undefined"
           >
-            Ignored: its rows record nothing.
+            {{ suggested(row) ? IGNORE_SUGGESTED : IGNORED }}
           </p>
           <div v-if="!ignored(row) || suggested(row)">
             <Button

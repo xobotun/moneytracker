@@ -148,7 +148,9 @@ describe('the MoneyLover import', () => {
       expect(modeOf('Kids wallet')).toEqual(['Add'])
       expect(modeOf('Old card')).toEqual([])
       expect(modeOf('Travel card')).toEqual([])
-      j.see('Ignored: its rows record nothing.')
+      // Old card and Travel card are only pre-picked Ignore: a suggestion, not an answer.
+      j.see('Ignore is suggested: its rows would record nothing.')
+      j.notSee('Ignored: its rows record nothing.')
       // Each Add answer says how many rows it creates once the categories are answered: Wallet's
       // Market is proposed onto Main card's Fresh Market (M6), so it is none of them.
       j.see('6 new rows on Wallet (6 need a category)')
