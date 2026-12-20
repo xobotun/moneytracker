@@ -471,7 +471,7 @@ describe('the MoneyLover review of whole exports', () => {
     expect(lines.filter((l) => l.group === 'waits' && l.ticked)).toEqual([])
   })
 
-  it('MLOVER-03.4 a stray row is offered for deletion, unticked, though it has an outcome', async () => {
+  it('MLOVER-03.4 MLOVER-03.9 a stray row is offered for deletion, unticked, though it has an outcome', async () => {
     const e1 = await exportOf('export-1.csv')
     const rows = bankRows()
     const first = buildMoneyLoverReview(worldOf([e1], rows)).lines as MlReviewLine[]

@@ -3,7 +3,7 @@
 > **Synthetic data.** Every amount, name, note, category, account name and other value in this file is synthetic (invented or generalised), never copied from a real export. Use only synthetic data in this file (MTKR-281).
 
 Prefix: MLOVER
-Mined: 2026-12-19 at commit 247e7d0 from the approved design and Pavel's answers, before the build (MTKR-366); `npm run stories:coverage` lists these rules as untested until the build's tests name them.
+Mined: 2026-12-19 at commit 247e7d0 from the approved design and Pavel's answers, before the build (MTKR-366). Updated 2026-12-20 at the build's end (MLOVER-02.6, 03.9, 04.2, 04.5, 07.5, 08.1 changed or added; design §16); every rule is named by a test (docs/stories/coverage/2026-12-20-mlover.md).
 Sources: docs/plans/2026-12-19-moneylover-import-design.md ("design" below: §2–§10, §12, §14, §15, and its decision tables M, W, S, T, R and O); docs/plans/2026-12-19-moneylover-decisions.md ("decisions" below: the calls page, Pavel's answers of 2026-12-19, by call slug); MTKR-366. The design's tables cite import-fixer-1's review findings (B1–B6, S1–S9), named here where a rule comes from one.
 
 ## MLOVER-01 Bring a MoneyLover export in
@@ -27,7 +27,7 @@ Where: the Import page, the file list (phone and PC)
 The first time an export comes in, the user says, per MoneyLover account, which app account it is and what to do with its rows that the app does not have.
 Where: the Import page, the account question and the rules list (phone and PC)
 
-- **MLOVER-02.1** (data) Each MoneyLover account is asked once: an app account with Augment (fill in the app's rows) or Add (also add the rows the app lacks), or Ignore; the answer is kept as a rule, and a later export asks nothing more about that account.
+- **MLOVER-02.1** (data) Each MoneyLover account is asked once: an app account with Augment (fill in the app's rows) or Add (also add the rows the app lacks), or Ignore; an answer the user gives or confirms is kept as a rule, and a later export asks nothing more about that account; a pre-pick he did not confirm (an Augment or Ignore taken as it was) saves no rule and is worked out again at each import.
   Example: the user answers Wallet → Cash EUR with Add, Card → Revolut EUR with Augment, Old savings → Ignore; next month's export goes straight to the review.
   Source: MTKR-366 (Pavel's three outcomes per MoneyLover account); design §3.1 (option A).
 - **MLOVER-02.2** (screen) The question pre-picks, drawn derived, the app account the MoneyLover account's name and its rows recorded suggest, with Augment when that account has bank statement lines recorded, Add when it is a cash account, and Ignore otherwise or when nothing suggests an account.
@@ -42,9 +42,9 @@ Where: the Import page, the account question and the rules list (phone and PC)
 - **MLOVER-02.5** (data) A MoneyLover account renamed in MoneyLover is asked again, pre-picked from its rows recorded, and its rows imported before are seen before.
   Example: the user renames Card to Main card in MoneyLover; the next export asks for Main card with Revolut EUR pre-picked, and its rows of last month show under Seen before.
   Source: design §3.2.
-- **MLOVER-02.6** (screen) Before Import, each Add answer shows how many new rows it creates.
-  Example: answering Wallet → Cash EUR with Add shows "42 new rows on Wallet".
-  Source: design §3.1 ("The count shown"), §14 (import-fixer-1's review S9 (a)).
+- **MLOVER-02.6** (screen) Before Import, each Add answer shows how many new rows it creates, counting those that only wait for a category and saying how many.
+  Example: answering Wallet → Cash EUR with Add shows "42 new rows on Wallet"; when 5 of them wait for a MoneyLover category it reads "42 new rows on Wallet (5 need a category)".
+  Source: design §3.1 ("The count shown"), §14 (import-fixer-1's review S9 (a)); the manager's ruling on the T22 review, I1 (design §16).
 - **MLOVER-02.7** (sync) Changing a MoneyLover account's answer between Ignore and an account replaces its rule in one write; changing only its mode updates the same rule; two devices that answer one account differently before a sync make the question ask again, naming both accounts.
   Example: Old savings was ignored and is now answered Savings EUR: the ignore rule is retired as the new one is saved. Wallet switched from Add to Augment keeps its one rule. The phone answers Card → Revolut EUR and the PC Card → Joint EUR before a sync: after it, Card is asked, naming both.
   Source: design §3.1 ("Rule ids"; import-fixer-1's review S4).
@@ -77,6 +77,9 @@ Where: the Import page, the review (phone and PC)
 - **MLOVER-03.8** (data) A row ignored before and then edited in MoneyLover stays ignored.
   Example: a "Snack" row the user ignored is changed in MoneyLover from −9.00 € to −9.50 €: the next export shows it under "Ignored earlier", not as a new row.
   Source: design R8b (import-fixer-1's review B6).
+- **MLOVER-03.9** (data) A row an Add made that no live MoneyLover line holds any more (two devices importing different exports before a sync, one then editing a row) is offered for deletion, unticked, as a stray row; a leg that two live lines hold is listed as a conflict and written through neither.
+  Example: the phone and the PC each import an export before a sync, one export holding Wallet's "Lunch" −12.40 € as typed, the other as edited to −14.20 €; after the sync, the next import lists the row no line names under "Stray rows", unticked, and imports nothing on it by itself.
+  Source: design §3.5, R18, §16 (the manager's ruling E1, from the T13 review: "no duplicates").
 
 ## MLOVER-04 Find my row for each MoneyLover row
 Most MoneyLover rows are payments the bank statement brought already; each must find its row in the app.
@@ -85,16 +88,16 @@ Where: the Import page, the review (phone and PC)
 - **MLOVER-04.1** (data) A MoneyLover row fills in the one row of its app account with the same amount on its date, ticked; equal rows on one day pair one to one in order.
   Example: Card's −12.40 € on 4 Mar and the one −12.40 € bank row of Revolut EUR that day: the MoneyLover row fills it in. Two −2.50 € rows in MoneyLover and two −2.50 € bank rows that day pair first with first, second with second.
   Source: design M1, M2.
-- **MLOVER-04.2** (data) With no row of the same amount on its date, a row a day away is proposed, then a single row 2 or 3 days away; a row one cent off, or a row on another mapped account, is proposed too; each waits for the user and never goes in by itself, and several candidates wait with none chosen.
+- **MLOVER-04.2** (data) With no row of the same amount on its date, a row a day away is proposed, then a single row 2 or 3 days away; a row one minor unit off (a cent in euros, a yen in yen, 0.001 in dinars, a satoshi in bitcoin), or a row on another mapped account, is proposed too; each waits for the user and never goes in by itself, and several candidates wait with none chosen.
   Example: a −25.00 € dinner typed in MoneyLover on Friday, the bank's −25.00 € row booked on Monday and nothing closer: Monday's row is proposed and the line waits. Two −25.00 € rows 2 or 3 days away: both are listed, none chosen.
-  Source: design M3–M6; decisions `ml-date-window-proposal` (Pavel, 2026-12-19, OK: "Yes, the app should propose, but not autoconfirm.").
+  Source: design M3–M6, §5 ("One minor unit"); decisions `ml-date-window-proposal` (Pavel, 2026-12-19, OK: "Yes, the app should propose, but not autoconfirm.").
 - **MLOVER-04.3** (data) Each side of a MoneyLover transfer finds its row on its own account; nothing makes the two sides one transaction.
   Example: MoneyLover has Savings → Joint 100.00 € where the bank went Savings → Current → Joint: the send row fills in the Savings → Current transfer's Savings side, the receive row the Current → Joint transfer's Joint side.
   Source: design §7, M12.
 - **MLOVER-04.4** (data) A transaction's side on one account that another MoneyLover row holds is no candidate, unless only rows missing from this export hold it; the other side of the same transaction is still a candidate, and a bank line's hold is no obstacle.
   Example: an ATM withdrawal's send row fills in the transfer's Revolut side; the receive row on Wallet still finds the same transfer's cash side. A bank row that another MoneyLover row filled in is not offered to a second MoneyLover row of the same amount and day.
   Source: design §3.3 ("A claim is a leg"), §5 (import-fixer-1's review B1, S2).
-- **MLOVER-04.5** (screen) A row of the app near a MoneyLover row (same account and sign, within a day, more than one cent off) is never matched: in either mode the MoneyLover row waits with it offered under "Pick one of my rows…" and "Add as a new row", nothing chosen.
+- **MLOVER-04.5** (screen) A row of the app near a MoneyLover row (same account and sign, within a day, more than one minor unit off) is never matched: in either mode the MoneyLover row waits with it offered under "Pick one of my rows…" and "Add as a new row", nothing chosen.
   Example: a MoneyLover row of −15.00 € and a bank row of −14.30 € the same day: no match; the line waits with the bank row offered.
   Source: design M5a.
 - **MLOVER-04.6** (data) On an Add account, a MoneyLover row with a row of the same amount within 3 days, or a near row, is never added ticked.
@@ -170,7 +173,7 @@ Where: the Import page, the review (phone and PC)
   Example: Wallet's "Send to Piggy bank" −50.00 € and Piggy bank's "Received from Wallet" +50.00 € the same day: one transfer of 50.00 € from Cash EUR to Piggy EUR. A Wallet row whose partner on Card still waits for the statement waits too.
   Source: design T1–T6.
 - **MLOVER-07.5** (data) A bank line imported later meets a row MoneyLover added by its day, and an ATM line proposes a cash row MoneyLover added as its other side and waits, never making a second cash row.
-  Example: Wallet's "Received from Card" +100.00 € came in as an income on Cash EUR, Card being ignored; the Revolut ATM line of −100.00 € imported later proposes that income as its other side.
+  Example: Wallet's "Received from Card" +100.00 € came in as an income on Cash EUR, Card being ignored; the Revolut ATM line of −100.00 € imported later proposes that income as its other side. Two equal cash rows MoneyLover added on one day meet two ATM lines of that amount one each, never both on the first.
   Source: design O4, O5.
 - **MLOVER-07.6** (screen) A transfer between two Augment accounts that the app does not have waits, with the bank's transfers on the same route within 3 days offered under "Pick one of my rows…", nothing chosen; "Add as a new row" on either side makes one transfer.
   Example: MoneyLover's Current → Savings 200.00 € on 6 Mar, with bank transfers Current → Savings of 150.00 € on 5 Mar and 60.00 € on 8 Mar: both are offered; Add as a new row would make one transfer of 200.00 €.
@@ -180,8 +183,8 @@ Where: the Import page, the review (phone and PC)
 MoneyLover's balance adjustments are bookkeeping, not money spent or received.
 Where: the Import page, the review and the result (phone and PC)
 
-- **MLOVER-08.1** (data) A row whose note is MoneyLover's "Adjust Balance" is ignored by default, in any mode, and the skip is remembered; on an Add account whose balance then differs from MoneyLover's, one balance correction at today's count is suggested after Import.
-  Example: Wallet's "Adjust Balance" +3.20 € on 5 Mar is ignored on Import; Wallet's balance in the app is 3.20 € below MoneyLover's, and the result suggests one correction.
+- **MLOVER-08.1** (data) A row whose note is MoneyLover's "Adjust Balance" is ignored by default, in any mode, and the skip is remembered; on an Add account whose balance then differs from MoneyLover's, one balance correction is suggested after Import: the account holds MoneyLover's balance (the sum of the export's rows of every MoneyLover account answered Add onto it) at a moment 1 ms after the account's last row dated on or before the export's last day, in that row's zone. None is suggested for two exports or for an export that starts after the earliest recorded line of those accounts.
+  Example: Wallet's "Adjust Balance" +3.20 € on 5 Mar is ignored on Import; Wallet's balance in the app is 3.20 € below MoneyLover's, and the result suggests one correction, placed just after Wallet's last row up to the export's last day.
   Source: design M13, §14 (a call made; it was call 2 on the design's list, not put to Pavel).
 
 ## MLOVER-09 Map MoneyLover's categories to mine
@@ -206,6 +209,7 @@ Where: the Import page, the result (phone and PC)
 
 ## Declined or undecided
 
+- Deleting the newest rows in MoneyLover makes later exports "older" than the newest row recorded, so nothing is judged missing until a newer row appears; deleting the earliest rows has the mirror effect (R17: nothing is asked about rows before the export's first day). Accepted as the design's criterion, documented, not changed (build ruling on the T13 review, design §16).
 - Trips (MoneyLover events) as journeys: Pavel declined (MLOVER-01.4). Source: decisions `ml-events-to-journeys` (Pavel, 2026-12-19: "Never used that feature in MoneyLover to its fullest, please ignore.").
 - An export in another language: its transfers and balance adjustments read as plain rows; a call made, stands unanswered. Source: design §2, §14.
 - Two devices importing the same export before a sync get a conflict report on equal rows; a call made, stands unanswered. Source: design §3.5, §14.

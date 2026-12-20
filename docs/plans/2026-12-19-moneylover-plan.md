@@ -556,7 +556,7 @@ export interface SplitInput {
 }
 export type SplitOutcome =
   | { kind: 'parts'; categories: CategoryPart[]; highlight: boolean } // S1–S4
-  | { kind: 'single'; category_id: ShortId } // S1a: no split, a plain augment
+  | { kind: 'single'; category_id: ShortId | null } // S1a: no split, a plain augment; null: "No category", on a transfer (T7 review I1)
   | { kind: 'waits_category'; refs: string[] } // S6
   | { kind: 'waits_his_split' } // S5, R6: "Keep mine" is the default
   | { kind: 'waits_fee' } // S4: the fee is bigger than the largest part
@@ -960,6 +960,9 @@ export function otherSideWrite(row: Transaction, line: ParsedLine, account: Shor
 /** R2, R5 (the group's baselines rewritten, B2), and R8 taken on the line's own Add row (amount, time, parts in proportion). */
 export function updateWrite(row: Transaction, lines: readonly WriteLine[], group: readonly ImportLine[], ctx: WriteContext, r8?: { line: ParsedLine }): { patch: TransactionUpdateInput; written: Record<string, WrittenFields>; group: { line_id: UUID; written: WrittenFields }[] }
 ```
+
+
+**As built (docs pass, 2026-12-20; the signatures above are the plan's, the built ones are in `src/import/moneylover/outcomes.ts`):** `WriteWaits` is exported (`Exclude<SplitOutcome['kind'], 'parts' | 'single'>`); `coverWrite` takes `ctx` and rows with an optional `feePart`, returns `{ waits: 'waits_category' }` while MoneyLover's category has no answer, writes the note on every covered row and MoneyLover's category on each row that can take it (MLOVER-06.6), and reads no `choice.category`; `updateWrite`'s `group` is the row's recorded lines in file order, missing ones last, and for R8 it includes the other legs' lines; `SplitOutcome`'s `single.category_id` is `ShortId | null` (Task 7's block above).
 
 **Decision table:**
 
