@@ -692,3 +692,151 @@ describe('the lines an export left staging as, after an Undo (fix 1, its other p
     expect((await live()).length).toBe(made + 1)
   })
 })
+
+describe('keying against the lines an export left: the final review’s K1–K4 (C1, I2)', () => {
+  const onCash = async () =>
+    JSON.stringify(
+      (await live())
+        .filter((t) => t.account_id__from === h.ids.cash)
+        .map((t) => [t.description__user, t.amount__from.value, t.transaction_at.local])
+        .sort(),
+    )
+  const named = async (note: string) =>
+    (await live()).filter((t) => t.description__user === note).length
+
+  it('MLOVER-03.2 MLOVER-03.3 the same export again, as the same bytes while staged, after Remove file and after Discard, adds no row twice (K1)', async () => {
+    const { cash, groceries } = h.ids
+    await rules(accountRule('Wallet', cash, 'add'), categoryRule('Groceries', groceries))
+    const e = mlCsv(
+      mlRow(1, 'Coffee', '-3.80', 'Groceries', 'Wallet', '04/11/2026'),
+      mlRow(2, 'Coffee', '-3.80', 'Groceries', 'Wallet', '04/11/2026'),
+      mlRow(3, 'Bread', '-2.10', 'Groceries', 'Wallet', '05/11/2026'),
+      mlRow(4, 'Milk', '-1.20', 'Groceries', 'Wallet', '05/11/2026'),
+      mlRow(5, 'Tea', '-3.80', 'Groceries', 'Wallet', '04/11/2026'),
+    )
+    await h.drop(e, 'e.csv')
+    // One coffee and the tea (same key as the coffees) stay staged.
+    await h.store.setTicked([refsOf('Coffee')[1]!, ...refsOf('Tea')], false)
+    h.tick()
+    await h.store.importSelected()
+    h.tick()
+    await h.store.addFiles([new File([e], 'e-copy.csv', { type: 'text/csv' })])
+    h.tick()
+    await h.store.importAllAsIs()
+    const after = await onCash()
+    expect(await named('Coffee')).toBe(2)
+    expect(await named('Tea')).toBe(1)
+    await h.store.dismissResult()
+    // Each file's id first: Remove file changes the list.
+    for (const id of h.store.files.map((f) => f.id)) await h.store.removeFile(id)
+    h.tick()
+    await h.store.addFiles([new File([e], 'e-again.csv', { type: 'text/csv' })])
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await onCash()).toBe(after)
+    await h.store.dismissResult()
+    await h.store.discard()
+    h.tick()
+    await h.store.addFiles([new File([e], 'e-third.csv', { type: 'text/csv' })])
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await onCash()).toBe(after)
+  })
+
+  it('MLOVER-03.2 MLOVER-01.3 a newer export after a partial Import of the older one: the twin left staged comes in once, an Undo and a third export add none twice (K2)', async () => {
+    const { cash, groceries } = h.ids
+    await rules(accountRule('Wallet', cash, 'add'), categoryRule('Groceries', groceries))
+    const base = [
+      mlRow(1, 'Coffee', '-3.80', 'Groceries', 'Wallet', '04/11/2026'),
+      mlRow(2, 'Coffee', '-3.80', 'Groceries', 'Wallet', '04/11/2026'),
+      mlRow(3, 'Tea', '-3.80', 'Groceries', 'Wallet', '04/11/2026'),
+      mlRow(4, 'Bread', '-2.10', 'Groceries', 'Wallet', '05/11/2026'),
+    ]
+    const jam = mlRow(5, 'Jam', '-4.00', 'Groceries', 'Wallet', '06/11/2026')
+    await h.drop(mlCsv(...base), 'a.csv')
+    await h.store.setTicked([refsOf('Coffee')[0]!], false)
+    h.tick()
+    await h.store.importSelected()
+    await h.store.dismissResult()
+    await h.drop(mlCsv(...base, jam), 'b.csv')
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await named('Coffee')).toBe(2)
+    expect(await named('Tea')).toBe(1)
+    h.tick()
+    await h.store.undoLast(h.store.undoStamp!)
+    h.tick()
+    await h.store.importAllAsIs()
+    const rows = JSON.parse(await onCash()) as unknown[]
+    await h.store.dismissResult()
+    await h.drop(
+      mlCsv(...base, jam, mlRow(6, 'Gum', '-1.00', 'Groceries', 'Wallet', '07/11/2026')),
+      'c.csv',
+    )
+    h.tick()
+    await h.store.importAllAsIs()
+    expect((JSON.parse(await onCash()) as unknown[]).length).toBe(rows.length + 1)
+  })
+
+  it('MLOVER-03.2 MLOVER-01.3 two MoneyLover accounts on one app account: a row an older export left staged never keeps a newer export’s row from its own line (K3, I2)', async () => {
+    const { cash, groceries } = h.ids
+    await rules(
+      accountRule('Wallet', cash, 'add'),
+      accountRule('Coins', cash, 'add'),
+      categoryRule('Groceries', groceries),
+    )
+    // Older export A: Wallet's Bus and Coins' Bun, one key on Cash EUR; Bun stays staged.
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Groceries', 'Wallet', '04/11/2026'),
+        mlRow(2, 'Bun', '-2.40', 'Groceries', 'Coins', '04/11/2026'),
+      ),
+      'a.csv',
+    )
+    await h.store.setTicked(refsOf('Bun'), false)
+    h.tick()
+    await h.store.importSelected()
+    await h.store.dismissResult()
+    // A newer export of Wallet only: Bus again. A's Bun stays staged.
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Bus', '-2.40', 'Groceries', 'Wallet', '04/11/2026'),
+        mlRow(3, 'Gum', '-1.00', 'Groceries', 'Wallet', '05/11/2026'),
+      ),
+      'b.csv',
+    )
+    expect(mlLine('Bus').group).toBe('seen')
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await named('Bus')).toBe(1)
+    expect(await named('Bun')).toBe(1)
+    expect(await named('Gum')).toBe(1)
+  })
+
+  it('MLOVER-03.2 MLOVER-03.3 an export imported in full and dropped again is all seen before: nothing is added twice, nothing waits (K4, C1)', async () => {
+    const { cash, groceries, revolut, household } = h.ids
+    await rules(
+      accountRule('Wallet', cash, 'add'),
+      accountRule('Main card', revolut, 'augment'),
+      categoryRule('Groceries', groceries),
+    )
+    const typed = await h.typed(-1240, '2026-11-03 18:00:00', household)
+    const e = mlCsv(
+      mlRow(1, 'Bread', '-2.10', 'Groceries', 'Wallet', '05/11/2026'),
+      mlRow(2, 'Milk', '-1.20', 'Groceries', 'Wallet', '05/11/2026'),
+      mlRow(3, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026'),
+    )
+    await h.drop(e, 'e.csv')
+    h.tick()
+    await h.store.importAllAsIs()
+    await h.store.dismissResult()
+    const before = await live()
+    h.tick()
+    await h.store.addFiles([new File([e], 'e.csv', { type: 'text/csv' })])
+    expect(mlLines().map((l) => l.group)).toEqual(['seen', 'seen', 'seen'])
+    h.tick()
+    await h.store.importAllAsIs()
+    expect(await live()).toEqual(before)
+    expect((await rowOf(typed.id)).description__user).toBe('Bakery')
+  })
+})

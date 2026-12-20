@@ -484,8 +484,23 @@ describe('MoneyLover keys and occurrences', () => {
     // Identical twins: the one left staged after its twin was imported is the second row.
     const coffee = row(3)
     const imported = recordedAs(1, row(3))
-    const twin = keyMoneyLover([{ ...input(coffee), left: new Set<string>([imported.id]) }], [imported])
+    const twin = keyMoneyLover(
+      [{ ...input(coffee), left: new Set<string>([imported.id]) }],
+      [imported],
+    )
     expect(of(twin, coffee)).toMatchObject({ occurrence: 2, paired: null })
+    // Only the rows of the export that left it are kept off it: a newer export's row of the same
+    // key, another MoneyLover account on the same app account, still takes its own line.
+    const bus = recordedAs(1, row(4, { note: 'Bus' }))
+    const bun = {
+      ...input(row(5, { note: 'Bun', account: 'Coins' })),
+      left: new Set<string>([bus.id]),
+    }
+    const busAgain = row(6, { note: 'Bus' })
+    const both = keyMoneyLover([bun, input(busAgain)], [bus])
+    expect(of(both, busAgain)).toMatchObject({ occurrence: 1, paired: 'content', recorded: bus })
+    expect(both.keyed.get(bun.ref)).toMatchObject({ occurrence: 2, paired: null })
+    expect(both.unpaired).toEqual([])
   })
 
   it('MLOVER-03.5 a replaced line holds its occurrence but takes no row', () => {

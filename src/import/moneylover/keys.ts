@@ -67,7 +67,8 @@ function contentFields(raw: Record<string, unknown>, withExclude: boolean): stri
 /**
  * The pairing of two lists by content, then by order (§3.2); Task 14 reuses it between two
  * exports. Step 1 pairs items of equal content, each side in its order; step 2 pairs the rest in
- * order. `leftA` and `leftB` keep their order.
+ * order. `leftA` and `leftB` keep their order. `shut(x, y)`: `x` may not pair with `y` (each `x`
+ * then takes the first `y` left that it may); absent, any pair may.
  */
 export function pairByContent<A, B>(
   a: readonly A[],
@@ -76,6 +77,7 @@ export function pairByContent<A, B>(
   contentB: (x: B) => string,
   orderA: (x: A) => number,
   orderB: (x: B) => number,
+  shut: (x: A, y: B) => boolean = () => false,
 ): { pairs: [A, B, 'content' | 'order'][]; leftA: A[]; leftB: B[] } {
   const byA = [...a].sort((x, y) => orderA(x) - orderA(y))
   const byB = [...b].sort((x, y) => orderB(x) - orderB(y))
@@ -90,18 +92,27 @@ export function pairByContent<A, B>(
   const taken = new Set<number>()
   const restA: A[] = []
   for (const x of byA) {
-    const i = waiting.get(contentA(x))?.shift()
-    if (i === undefined) {
+    const queue = waiting.get(contentA(x)) ?? []
+    const at = queue.findIndex((i) => !shut(x, byB[i]!))
+    if (at < 0) {
       restA.push(x)
       continue
     }
-    taken.add(i)
-    pairs.push([x, byB[i]!, 'content'])
+    const [i] = queue.splice(at, 1)
+    taken.add(i!)
+    pairs.push([x, byB[i!]!, 'content'])
   }
   const restB = byB.filter((_, i) => !taken.has(i))
-  const n = Math.min(restA.length, restB.length)
-  for (let i = 0; i < n; i++) pairs.push([restA[i]!, restB[i]!, 'order'])
-  return { pairs, leftA: restA.slice(n), leftB: restB.slice(n) }
+  const leftA: A[] = []
+  for (const x of restA) {
+    const at = restB.findIndex((y) => !shut(x, y))
+    if (at < 0) {
+      leftA.push(x)
+      continue
+    }
+    pairs.push([x, restB.splice(at, 1)[0]!, 'order'])
+  }
+  return { pairs, leftA, leftB: restB }
 }
 
 export interface MlKeyInput {
@@ -112,6 +123,7 @@ export interface MlKeyInput {
   /**
    * The recorded lines its export left staging as at an earlier Import (`StagedFile.left_lines`):
    * rows of the same export already, so never paired with this row (an export lists each row once).
+   * A row of another export may still pair with them.
    */
   left?: ReadonlySet<string>
 }
@@ -212,9 +224,10 @@ function backFromEdit(
  * order of their content (Exclude Report last), then of their place in the file. A `replaced`
  * line holds its occurrence but pairs with no row: it already names the line that replaced it.
  * A row that came back to its content (`backFromEdit`) skips step 2 and comes in new. A line a
- * row's own export left staging as (`MlKeyInput.left`) is a row of that export already: it holds
- * its occurrence, pairs with no row of its group and is not unpaired (a row left staged after an
- * Import took its twin, or another row of its key, is that row, never the taken one).
+ * row's own export left staging as (`MlKeyInput.left`) is a row of that export already: it never
+ * pairs with that row (a row left staged after an Import took its twin, or another row of its key,
+ * is that row, never the taken one), though a row of another export may take it; and while that
+ * export still holds a row of the line's MoneyLover account, it is present, never unpaired.
  */
 export function keyMoneyLover(
   inputs: readonly MlKeyInput[],
@@ -276,20 +289,31 @@ export function keyMoneyLover(
     rows.sort(compareRows)
     rows.forEach((row, i) => (row.rank = i))
     const live = lines.get(group) ?? []
-    const present = new Set(rows.flatMap((row) => [...(row.input.left ?? [])]))
-    const pairable = live.filter((line) => line.state !== 'replaced' && !present.has(line.id))
+    const pairable = live.filter((line) => line.state !== 'replaced')
+    // A line only the rows' own exports left: no row of the group may take it (`backFromEdit`).
+    const shutForAll = (line: ImportLine) => rows.every((row) => row.input.left?.has(line.id))
     const back = backFromEdit(
       rows,
-      pairable,
+      pairable.filter((line) => !shutForAll(line)),
       live.filter((line) => line.state === 'replaced'),
     )
-    const { pairs, leftA, leftB } = pairByContent(
+    const { pairs, leftA, leftB: unmatched } = pairByContent(
       rows.filter((row) => !back.has(row)),
       pairable,
       (row) => row.content,
       (line) => mlContent(line.raw),
       (row) => row.rank,
       (line) => line.occurrence,
+      (row, line) => row.input.left?.has(line.id) === true,
+    )
+    // Present in an export still holding a row of its MoneyLover account: that export's row.
+    const leftB = unmatched.filter(
+      (line) =>
+        !rows.some(
+          (row) =>
+            row.input.left?.has(line.id) === true &&
+            field(row.input.line.raw, 'Account') === field(line.raw, 'Account'),
+        ),
     )
     for (const [row, line, how] of pairs) {
       found.set(row.input.ref, keyedOf(row, key, line.occurrence, how, line))
