@@ -45,7 +45,7 @@ const reviewLineOf = (ref: string): ReviewLine | null =>
 /** The bank's lines, as the statement gives them. */
 const lines = computed<ParsedLine[]>(() =>
   props.refs.flatMap((ref) => {
-    const s = store.staged.find((x) => x.ref === ref)
+    const s = [...store.staged, ...store.moneyloverStaged].find((x) => x.ref === ref)
     return s ? [s.line] : []
   }),
 )
@@ -100,7 +100,7 @@ function refusalFor(t: Transaction): string | null {
   const mine = new Set(props.refs.flatMap((r) => reviewLineOf(r)?.ref ?? []))
   const holder = holderOfRow(store.review, t.id, account.value, mine)
   if (holder) {
-    return `This row already takes the bank's line ${lineWords(store.staged, holder.ref, (d) => formatShortDate(d, today.value))}: decide that line otherwise first.`
+    return `This row already takes the bank's line ${lineWords([...store.staged, ...store.moneyloverStaged], holder.ref, (d) => formatShortDate(d, today.value))}: decide that line otherwise first.`
   }
   const first = lines.value[0]
   if (first && account.value !== null && !onLineSide(t, first, account.value)) {
@@ -254,7 +254,10 @@ function hide(open: boolean): void {
           </template>
           <template v-if="change.time">
             <template v-if="change.amount || change.far">, </template
-            >{{ momentWords(change.time.from, change.time.day?.from ?? null, change.time.fromDateOnly) }} →
+            >{{
+              momentWords(change.time.from, change.time.day?.from ?? null, change.time.fromDateOnly)
+            }}
+            →
             {{ momentWords(change.time.to, change.time.day?.to ?? null) }}
           </template>
         </p>

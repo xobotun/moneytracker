@@ -23,6 +23,7 @@ import type {
   StagedLine,
 } from '@/import/types'
 import { dayOfLine } from '@/stores/importReview'
+import { MONEYLOVER_COLUMNS } from '@/import/moneylover/reader'
 
 /** Two decisions are the same choice: the same kind and the same fields, whatever their order. */
 export function sameDecision(a: Decision | null | undefined, b: Decision | null | undefined) {
@@ -279,4 +280,32 @@ export function splitLeavesEdit(
     madeFor(choice, line.ref, line.refs) &&
     line.choices.some((d) => d.kind === 'separate')
   return offers ? 'offered' : null
+}
+
+/** What a MoneyLover row is called where the bank's line would be (MLOVER-07.3). */
+export const MONEYLOVER_ROW = "MoneyLover's row"
+
+/** The words of the choices that differ for a MoneyLover line (MLOVER-07.2): its rows are not a bank's lines. */
+export const ML_CHOICE_WORDS = {
+  separate: 'Add as a new row',
+  new_transfer: 'A new transfer',
+} as const
+
+/** All nine fields of a MoneyLover row as it was written, one "Column: value" per line (MLOVER-07.3). */
+export function moneyLoverRowFields(raw: Readonly<Record<string, string>>): string {
+  return MONEYLOVER_COLUMNS.map((name) => `${name}: ${(raw[name] ?? '').trim()}`).join('\n')
+}
+
+/** A MoneyLover row in one line for the panel: its note, category, account, date and amount (the event, when it has one). */
+export function moneyLoverRowSummary(raw: Readonly<Record<string, string>>): string {
+  const f = (name: string) => (raw[name] ?? '').trim()
+  const parts = [
+    `"${f('Note')}"`,
+    f('Category'),
+    f('Account'),
+    f('Date'),
+    `${f('Amount')} ${f('Currency')}`,
+  ]
+  if (f('Event') !== '') parts.push(`event ${f('Event')}`)
+  return parts.filter((p) => p !== '').join(' · ')
 }

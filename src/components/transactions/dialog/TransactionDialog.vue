@@ -1180,7 +1180,9 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         >
       </div>
       <div class="flex flex-col gap-1">
-        <span class="text-sm text-gray-600 dark:text-gray-300">The bank's line</span>
+        <span class="text-sm text-gray-600 dark:text-gray-300" data-raw-title>{{
+          importLine.rawTitle ?? "The bank's line"
+        }}</span>
         <template v-if="importLine.sources && importLine.sources.length > 0">
           <div
             v-for="group in sourceGroups"

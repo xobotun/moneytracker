@@ -146,6 +146,8 @@ export interface ImportDialogLine {
   /** The line's kept edit holds the "Never learn from this" mark (STAGE-04.18); absent: not marked. */
   exception?: boolean
   raw: string
+  /** What the line's source is called above `raw`: "MoneyLover's row" for a MoneyLover line (MLOVER-07.3); absent: "The bank's line". */
+  rawTitle?: string
   /** The staged PDF and the band of its page the bank's line sits in; null when no line has one. */
   crop?: { fileId: UUID; area: { page: number; top: number; bottom: number } } | null
   /** How many other lines of the text follow this edit once kept (MATCH-14.18); absent: none said. */

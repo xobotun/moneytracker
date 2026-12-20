@@ -214,7 +214,9 @@ const combinedTexts = computed(() =>
  */
 const decides = computed(() => {
   const l = props.line
-  if (combined.value || l.choices.length === 0) return false
+  // A MoneyLover line that waits is decided in the panel even where only its offers are open
+  // (a row no longer in MoneyLover: delete it or keep it).
+  if (combined.value || (l.choices.length === 0 && (l.ml?.offers.length ?? 0) === 0)) return false
   if (l.group === 'waits' || l.proposal?.action === 'replace') return true
   return l.proposal?.action === 'add' && l.choices.some((d) => d.kind === 'new_transfer')
 })
@@ -435,7 +437,7 @@ async function splitUp(): Promise<void> {
         <MoneyLoverCompare
           v-if="line.ml !== undefined && line.ml.compare.length > 0"
           :entries="line.ml.compare"
-          :offers="line.ml.offers"
+          :offers="deciding ? [] : line.ml.offers"
         />
       </div>
     </div>
