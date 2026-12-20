@@ -472,7 +472,8 @@ const addPrePicked = (p: PartView): boolean =>
  * `<file id>:missing-…`, `:stray-…`, `:twice-…`): its choice is kept in `ml_missing`. A staged
  * line's ref is `<file id>:<position>`.
  */
-const isUnstagedRef = (ref: string) => /^(missing|stray|twice)-/.test(ref.slice(ref.lastIndexOf(':') + 1))
+const isUnstagedRef = (ref: string) =>
+  /^(missing|stray|twice)-/.test(ref.slice(ref.lastIndexOf(':') + 1))
 /** What names the same missing line, stray row or row held twice under any export: the ref without its file. */
 const unstagedKey = (ref: string) => ref.slice(ref.lastIndexOf(':') + 1)
 
@@ -1328,7 +1329,8 @@ export const useImportStore = defineStore('import', () => {
     const legLines = (await importLines.forTransactions(oneLeg.map((t) => t.id))).filter(
       (l) => l.transaction_id !== null,
     )
-    const isStatement = (l: ImportLine) => (STATEMENT_SOURCES as readonly string[]).includes(l.source)
+    const isStatement = (l: ImportLine) =>
+      (STATEMENT_SOURCES as readonly string[]).includes(l.source)
     const heldByStatement = new Set(legLines.filter(isStatement).map((l) => l.transaction_id))
     // A MoneyLover line counts only when it is a transfer row it added itself (`imported`: a
     // plain row would meet any bank line of the opposite amount) and no statement line holds it: a `joined` one augmented a bank-made row, and a statement line that took the
@@ -1828,9 +1830,9 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * Every MoneyLover export's parts, its accounts each answered or asked (MLOVER-02), in file order.
-   * An Add answer's `add_count` (MLOVER-02.6) is the rows "Import all as is" would create on it now,
-   * whatever is ticked: the count warns before many rows are made, and that Import takes every new
-   * row ticked or not (`allAsIsRefs`). Each line of a row made from two lines counts on its own
+   * An Add answer's `add_count` (MLOVER-02.6) is the rows it would create: those "Import all as is"
+   * takes now (ticked or not, `allAsIsRefs`) and those that only wait for their MoneyLover category
+   * (`add_need_category` of them), since the count warns before many rows are made. Each line of a row made from two lines counts on its own
    * account.
    */
   const moneyloverParts = computed<readonly PartView[]>(() => {
@@ -1841,19 +1843,33 @@ export const useImportStore = defineStore('import', () => {
     const byRef = new Map(s.moneylover.lines.map((l) => [l.ref, l]))
     const taken = new Set(allAsIsRefs(r))
     const counts = new Map<string, number>()
+    const needing = new Map<string, number>()
     for (const l of r.lines) {
-      if (l.ml?.outcome?.kind !== 'create' || !l.refs.some((ref) => taken.has(ref))) continue
+      const ml = l.ml
+      if (ml === undefined) continue
+      // A row an Add would create: planned now, or waiting only for its MoneyLover category.
+      const creates = ml.outcome?.kind === 'create' && l.refs.some((ref) => taken.has(ref))
+      const needsCategory =
+        ml.mode === 'add' &&
+        ml.fold === null &&
+        ml.outcome === null &&
+        ml.waits_on.length > 0 &&
+        ml.waits_on.every((w) => w.kind === 'ml_category')
+      if (!creates && !needsCategory) continue
       for (const ref of l.refs) {
         const staged = byRef.get(ref)
         if (staged === undefined) continue
         const at = `${staged.file_id}\n${partKeyOf(staged.line)}`
         counts.set(at, (counts.get(at) ?? 0) + 1)
+        if (needsCategory) needing.set(at, (needing.get(at) ?? 0) + 1)
       }
     }
     return s.moneylover.files.flatMap((f) =>
-      (ml.parts.get(f.id) ?? []).map((p) =>
-        p.add_count === undefined ? p : { ...p, add_count: counts.get(`${f.id}\n${p.key}`) ?? 0 },
-      ),
+      (ml.parts.get(f.id) ?? []).map((p) => {
+        if (p.add_count === undefined) return p
+        const at = `${f.id}\n${p.key}`
+        return { ...p, add_count: counts.get(at) ?? 0, add_need_category: needing.get(at) ?? 0 }
+      }),
     )
   })
   /** MoneyLover category → the app category the review pre-fills for it (MLOVER-09.1). */
@@ -2334,7 +2350,9 @@ export const useImportStore = defineStore('import', () => {
         const bankRows = new Set<string>(
           units.flatMap((u) => [
             ...u.writes.map((w) => w.id as string),
-            ...u.records.flatMap((rec) => (rec.transaction_id === null ? [] : [rec.transaction_id])),
+            ...u.records.flatMap((rec) =>
+              rec.transaction_id === null ? [] : [rec.transaction_id],
+            ),
           ]),
         )
         ml = planMoneyLoverCommit(r, picked.filter(isMl), 'import', s, stamp, o.scope, bankRows)
@@ -2689,7 +2707,8 @@ export const useImportStore = defineStore('import', () => {
         out.set(id, t)
       }
       for (const w of u.writes) {
-        const named = w.op === 'create' ? tagIdsOf(w.input) : w.op === 'update' ? tagIdsOf(w.patch) : []
+        const named =
+          w.op === 'create' ? tagIdsOf(w.input) : w.op === 'update' ? tagIdsOf(w.patch) : []
         for (const id of named) visit(id)
       }
       u.newTags = [...out.values()]
@@ -3556,8 +3575,7 @@ export const useImportStore = defineStore('import', () => {
       for (const { fileId, part } of g.parts) {
         const file = fileOfId(fileId)
         const view = file?.parts.find((p) => p.key === part)
-        const words =
-          file && view ? recordedRefusal(file.name, view, g.answer, accountName) : null
+        const words = file && view ? recordedRefusal(file.name, view, g.answer, accountName) : null
         if (words !== null) throw new Error(words)
       }
     }
@@ -3983,7 +4001,9 @@ export const useImportStore = defineStore('import', () => {
       const { error } = mlRowRefusal(ref, targets, line, decision, s)
       if (error !== null) throw error
     }
-    await writeChoices(targets.map((r) => ({ ref: r, update: patchOf({ decision, ticked: true }) })))
+    await writeChoices(
+      targets.map((r) => ({ ref: r, update: patchOf({ decision, ticked: true }) })),
+    )
     await rebuild()
   }
 
@@ -4014,8 +4034,7 @@ export const useImportStore = defineStore('import', () => {
     const trial = buildMoneyLoverReview(withChoices(s, changes))
     const before = mlReview.value
     const own = new Set(line.refs)
-    const twice = (other: string) =>
-      new RowTakenTwiceError(id, [ref, other].sort(compareText))
+    const twice = (other: string) => new RowTakenTwiceError(id, [ref, other].sort(compareText))
     for (const h of before?.lines ?? []) {
       if (h.refs.some((r) => own.has(r)) || !writesRow(h.ml.outcome, id)) continue
       const now = trial.lines.find((l) => l.refs.includes(h.ref))
@@ -4706,10 +4725,7 @@ export const useImportStore = defineStore('import', () => {
       (t.account_id__to === account && t.amount__to.currency === currency)
     return rows.filter(
       (t) =>
-        t.deleted_at_utc === null &&
-        onAccount(t) &&
-        near(t) &&
-        !held.has(legKey(t.id, account)),
+        t.deleted_at_utc === null && onAccount(t) && near(t) && !held.has(legKey(t.id, account)),
     )
   }
 

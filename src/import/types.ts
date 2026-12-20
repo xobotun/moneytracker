@@ -541,6 +541,8 @@ export interface PartView {
   answer: PartAnswer | null
   /** An Add answer: the rows Import creates on it (MLOVER-02.6). */
   add_count?: number
+  /** Of `add_count`, the rows still waiting for their MoneyLover category's answer. */
+  add_need_category?: number
   // 'kept': the answer kept on the file when an Import took some of its lines (`kept_answers`),
   // given only when the part's own answering gives none
   answer_source:

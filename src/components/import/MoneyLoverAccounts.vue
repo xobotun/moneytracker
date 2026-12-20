@@ -44,6 +44,7 @@ interface Row {
   members: PartView[]
   lead: PartView
   adds: number
+  needCategory: number
 }
 
 const rows = computed<Row[]>(() => {
@@ -58,6 +59,7 @@ const rows = computed<Row[]>(() => {
       members,
       lead,
       adds: members.reduce((sum, m) => sum + (m.add_count ?? 0), 0),
+      needCategory: members.reduce((sum, m) => sum + (m.add_need_category ?? 0), 0),
     }
   })
 })
@@ -139,8 +141,10 @@ async function confirm(): Promise<void> {
   }
   busy.value = true
   try {
-    for (const row of rows.value)
+    for (const row of rows.value) {
       if (prePickedAdd(row)) await answer(row, { account_id: accountOf(row)!, mode: 'add' })
+      else if (suggested(row) && ignored(row)) await answer(row, { ignore: true })
+    }
   } finally {
     busy.value = false
   }
@@ -220,7 +224,11 @@ const summary = computed(() => countOf(rows.value.length, 'MoneyLover account'))
               class="text-sm"
               :class="suggested(row) && DERIVED_CLASS"
               data-add-count
-              >{{ countOf(row.adds, 'new row') }} on {{ accountName(accountOf(row)!) }}</span
+              >{{ countOf(row.adds, 'new row') }} on {{ accountName(accountOf(row)!)
+              }}<template v-if="row.needCategory > 0">
+                ({{ row.needCategory }} need{{ row.needCategory === 1 ? 's' : '' }} a
+                category)</template
+              ></span
             >
           </div>
           <p
@@ -232,7 +240,7 @@ const summary = computed(() => countOf(rows.value.length, 'MoneyLover account'))
           >
             Ignored: its rows record nothing.
           </p>
-          <div v-if="!ignored(row)">
+          <div v-if="!ignored(row) || suggested(row)">
             <Button
               label="Ignore this account"
               size="small"

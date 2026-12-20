@@ -167,4 +167,24 @@ describe('MoneyLoverAccounts', () => {
     expect(w.find('[data-ml-account]').exists()).toBe(true)
     expect(text()).toContain('new row')
   })
+
+  it('MLOVER-02.6 an Add whose categories are not mapped yet still shows the rows it will create, and how many need a category', async () => {
+    await rules(accountRule('Wallet', h.ids.cash, 'add'))
+    await drop(wallet)
+    await h.mount(MoneyLoverAccounts)
+    expect(text()).toContain('2 new rows on Cash EUR (2 need a category)')
+    await h.store.answerMoneyLoverCategory('Household', h.ids.household)
+    await settle()
+    expect(text()).toContain('2 new rows on Cash EUR')
+    expect(text()).not.toContain('need a category')
+  })
+
+  it('MLOVER-02.2 a pre-picked Ignore can be confirmed with its button', async () => {
+    await drop(mlCsv(mlRow(1, 'Bus', '-2.40', 'Household', 'Nowhere', '04/11/2026')))
+    expect(part('Nowhere')).toMatchObject({ answer: { ignore: true }, answer_source: 'suggested' })
+    const w = await h.mount(MoneyLoverAccounts)
+    await w.get('button[aria-label="Ignore the MoneyLover account Nowhere"]').trigger('click')
+    await settle()
+    expect(part('Nowhere')).toMatchObject({ answer: { ignore: true }, answer_source: 'asked' })
+  })
 })
