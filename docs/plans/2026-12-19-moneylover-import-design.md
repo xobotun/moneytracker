@@ -3,6 +3,7 @@
 > **Synthetic data.** Every amount, name, note, category, account name and other value in this file is synthetic (invented or generalised), never copied from a real export. Use only synthetic data in this file (MTKR-281). Counts of Pavel's real export are given as counts only.
 
 **Status:** approved, 2026-12-19 (MTKR-366). Revised the same day after import-fixer-1's review of the merge rules (its findings B1–B6 and S1–S9 are applied; the coordinator checked B6, S1 and S4 in the code). Pavel answered the calls the same day: all as recommended except events, which are ignored (§15; his words in [2026-12-19-moneylover-decisions.md](2026-12-19-moneylover-decisions.md)). The rules are in [docs/stories/import-moneylover.md](../stories/import-moneylover.md) (prefix MLOVER).
+**Built:** 2026-12-19 and 20 as MTKR-366's tasks 1–28 (map of the files: [docs/import-map.md](../import-map.md), "The MoneyLover import"). §16 records what was built as designed, the rulings made during the build, and the departures from this text; where a section below was changed by one, it says so.
 **Scope:** reading MoneyLover's CSV export and merging it into the app's rows: augment, add, ignore, per MoneyLover account. It reuses the Import page, the staging database, the commit, Undo and the synced import tables of the bank import ([2026-11-28-import-design.md](2026-11-28-import-design.md), map in [docs/import-map.md](../import-map.md)).
 **Sources:**
 - MTKR-366, written by an earlier session, so its technical claims were checked here, each with a `path:line`.
@@ -26,7 +27,7 @@ Checked on the real export:
 - UTF-8 with a BOM, CRLF line ends, nine columns `ID, Note, Amount, Category, Account, Currency, Date, Event, Exclude Report`; no note spans two lines.
 - `Date` is `DD/MM/YYYY`, no time. `Amount` is signed, dot decimal, at most two decimals.
 - One file holds every account; each account has one currency. `ID` is the export's order and renumbers on every export: never a key.
-- **A transfer row is told by its note** (the manager's ruling R-transfer-names, 2026-12-19, from counts of the real export). Its note, trimmed and in any letter case, starts with MoneyLover's own wording "Send to " (231 rows, all negative, all in one category) or "Received from " (231 rows, all positive, all in one other category). The two categories differ, and none of them is a built-in name one could guess, so no category name is written into the code: **the transfer categories are learned per file**, as the one category all "Send to" rows share and the one all "Received from" rows share. A row in a learned transfer category without that note (31 rows) is a transfer too, one-sided, its side by its sign. `Exclude Report` is no classifier: the ticket's "Exclude Report is True on transfers" holds for nearly all transfer rows, but many excluded rows are not transfers (balance adjustments and others). Fewer than half of the transfer notes name an account of the file exactly.
+- **A transfer row is told by its note** (the manager's ruling R-transfer-names, 2026-12-19, from counts of the real export). Its note, trimmed and in any letter case, starts with MoneyLover's own wording "Send to " (231 rows, all negative, all in one category) or "Received from " (231 rows, all positive, all in one other category). The two categories differ, and none of them is a built-in name one could guess, so no category name is written into the code: **the transfer categories are learned per file**, as the one category all "Send to" rows share and the one all "Received from" rows share. A row in a learned transfer category without that note (31 rows) is a transfer too, one-sided, its side by its sign, unless its note is MoneyLover's "Adjust Balance": a balance adjustment is never a transfer side, in any category (the manager's ruling m3, seam review of wave 2, narrowing point 2 of R-transfer-names). `Exclude Report` is no classifier: the ticket's "Exclude Report is True on transfers" holds for nearly all transfer rows, but many excluded rows are not transfers (balance adjustments and others). Fewer than half of the transfer notes name an account of the file exactly.
 - **Balance adjustments** are told by the note, trimmed and in any letter case, MoneyLover's "Adjust Balance" (105 rows exactly; they sit in several categories), not by a category; fewer than half are excluded from reports.
 - `Event` (a trip name) is kept in the line's `raw` and nowhere else: Pavel asked for events to be ignored (§15, `ml-events-to-journeys`).
 - The transfer notes and the adjustment note are the export's language. The reader knows the English wording; in another language no transfer category is learned, and the rows read as plain rows, asked (§4). The category names need no language: they are learned.
@@ -52,7 +53,7 @@ What goes with A:
 - **Rule ids.** A part rule's id holds its answer's account, or `ignore` (`ruleId`, `src/db/repositories/ImportRulesRepository.ts:53-65`).
   - Changing Ignore to an account, or one account to another before lines are recorded, makes a new rule. The old one is retired in the same write, as a statement part's `replaces` does.
   - The mode is not in the id, so changing it updates the rule in place.
-  - Two devices that answer one account differently before a sync leave two live rules with no identity; the account question then asks, naming both accounts, as for MTKR-364's disagreeing answers (STMT-03.32).
+  - Two devices that answer one account differently before a sync leave two live rules with no identity; the account question then asks, naming both accounts, as for MTKR-364's disagreeing answers (STMT-03.32). A mode-only change on one device against an account change on another is not asked: the rule ids differ (the mode is not in the id), so the sync merge settles it latest-wins and reports the conflict (T11 review).
 - **Changing it later.** The mode and Ignore are changed in the Import page's rules list, where part rules are edited today. The change takes effect at the next build of the review. The mode decides only rows that match nothing and are not recorded.
 - **Ignore** records nothing. The account's rows show folded under "Account ignored" and come in once the account is answered.
 - **Pre-pick.** The question pre-picks, drawn derived, the app account the MoneyLover account's name and its lines recorded suggest. The mode:
@@ -150,7 +151,7 @@ The types widen in TypeScript only: `ImportSource`, `ImportRulePattern`, `Import
 
 - **The reader.** `moneyloverCsv` joins `READERS` (`src/import/detect.ts:30`).
   - It recognises the nine column names in any order and letter case. `readStatement` already decodes a non-PDF as UTF-8, and `TextDecoder` drops the BOM (`detect.ts:89`). Revolut's reader needs Revolut's own columns (STMT-04.12), so neither reader takes the other's file.
-  - Each row becomes a `ParsedLine`: `product` = account, `currency`, `date` as `YYYY-MM-DD`, the signed `amount`, `fee` 0, no balance, state `completed`, `text` = note, and `raw` = the nine fields. It gains an `ml` extra with the category, the transfer side, whether its category is a learned transfer category, and the adjustment flag; the event stays in `raw` only.
+  - Each row becomes a `ParsedLine`: `product` = account, `currency`, `date` as `YYYY-MM-DD`, the signed `amount`, `fee` 0, no balance, state `completed`, `text` = note, and `raw` = the nine fields. It gains an `ml` extra with the category, the transfer side (none for a balance adjustment), whether its category is a learned transfer category, and the adjustment flag; the event stays in `raw` only.
   - The transfer rows are found in two passes (R-transfer-names, §2): each row's note gives its side ("Send to " or "Received from "); the file's transfer categories are learned from those rows (a side whose rows do not share one category learns none); then a row in a learned category without the note is a one-sided transfer row, its side by its sign.
   - A row whose date or amount cannot be read is left out and named in the file's note, as Revolut's unread rows are (STMT-04.13). The file's balance model is `none`.
 - **Its own classification.** A module of its own does it, not `lookUp`, `matchLines` or `pairTransfers`: those carry a statement's rules (holds, bridges, pending lines, one family per account). It produces review lines with the same groups, choices, kept edits and commit units, so the page, staging, `planCommit`, `writeCommit`, Undo and the decision log are reused.
@@ -204,6 +205,8 @@ The day is the row's local day in its own zone. Counts below are of the augment 
 | M16 | Unmatched; Add | A new row (§7). It is ticked only when it has a category, no exact candidate within 3 days (M3, M3a, M4 make it wait) and no near row (M5a); else it waits (B4). One with no category waits for one (STAGE-08.19). |
 | M17 | The account is ignored | Folded under "Account ignored"; nothing recorded. |
 
+**One minor unit** is one step at the finer of the currency's finest decimals in the currency formats (`finestDecimals`: EUR 0.01, JPY 1, KWD 0.001, BTC 1 sat) and the scales the compared amounts were written at; M5, M8 and S3 share it (`unitScale`, `src/import/moneylover/numbers.ts`).
+
 ---
 
 ## 6. What a matched line writes, and conflicts
@@ -228,7 +231,7 @@ The tables give the outcomes Pavel's answers set (§15); a call's slug marks the
 | # | The row now | Outcome |
 |---|---|---|
 | W1 | No description | The note is written; ticked. |
-| W2 | The same description | Nothing written. The line is recorded `joined`, with no `description__user` in `written`. |
+| W2 | The same description, or one that already holds MoneyLover's note as whole words (equal as S7 compares: case-insensitive; T7 call 1) | Nothing written. The line is recorded `joined`, with no `description__user` in `written`. |
 | W3 | Another description, typed by Pavel (`ml-your-note-vs-moneylover`) | His stays and the line is ticked; it does not wait. "Use MoneyLover's" and "Keep both" are offered beside it. "Keep both" writes his, then "; ", then MoneyLover's, and records his part as `description_kept`, so no later update replaces it. Count: 2 such rows today; every purchase typed in both apps once both are used. |
 | W4 | Its category is MoneyLover's, mapped | Nothing. |
 | W5 | Another category (`ml-category-on-augment`) | Offered as "Use MoneyLover's category"; the line does not wait. |
@@ -268,6 +271,10 @@ The rules (`assertParts`, `src/db/repositories/transactionRules.ts:78-107`, and 
 | T4 | As T3, the partner not matched yet (it waits, quietly or asked) | This side waits with its partner and is never added alone. |
 | T5 | As T3, the partner matched to a one-leg row (an expense or an income) | Waits, proposed as that row's other side (a lone first leg made a transfer, import design §8.5); never a second row. |
 | T6 | The partner is on an ignored account, or has none | An expense or an income on the Add account, its category from the map (a transfer category must be mapped to one, else it waits). Count: 7 pairs have one side on an ignored account. |
+| T3a | A transfer's partner matched to a transfer whose other leg is on this side's account, which matching did not give it (another line holds it, or its amount is out of reach in another currency): kind `partner_leg` | Waits, never added by itself: that row's leg is offered under "Pick one of my rows…" when free, nothing chosen. |
+| T4a | Several candidate partners and nothing tells which: kind `partner_unclear` | Waits, the candidates offered, nothing chosen; Pavel's pick is kept in `MoneyLoverChoice.partner`. Ties are settled in this order: sides matched to one row, then twins by occurrence, then the account a note names. |
+| T4b | The partner's MoneyLover account is answered with the same app account: kind `same_account` | Skipped by default (recorded `skipped`, as M13); the app has no transfer from an account to itself. |
+| T5a | The partner went on to another transfer, through a third account (a chain), and this side is on an Add account: kind `chain_offers` | The account's free transfer legs from (or to) that third account within 3 days are offered under "Pick one of my rows…", nothing chosen; "Add as a new row" makes the lone row (T6). With none, the lone row as T6. |
 | T7 | A fee row beside the send row | A plain row. On Augment it joins the send row in a split when the two add up to the bank's leg (M7). On Add it is a row of its own. Count: the file holds 1. |
 
 ---
@@ -295,8 +302,8 @@ Every case compares four things: the file's row now, the row as last seen (`impo
 | R13 | Missing, a line that augmented | — | The line and what it wrote stay; nothing asked. |
 | R14 | Missing, a line that added a row, not taken by R8 or R8a | — | When a statement line holds that row (O5), as R13: the bank's row stays, nothing asked (B3). Otherwise it waits: "No longer in MoneyLover: delete the row it made" or "Keep it", no default. "Keep it" is remembered in the line's decision log (synced) and not asked again. |
 | R15 | Identical twins (every column equal), one gone | — | The highest occurrence is the missing one; R13 or R14 as its line is. |
-| R16 | The export is older: its last date is before the newest recorded MoneyLover line | — | Nothing is judged missing. Its rows are seen before or new. |
-| R17 | The export covers a date range only, or some accounts only | — | Missing is judged only within its dates and its accounts. |
+| R16 | The export is older: its last date is before the newest recorded MoneyLover line | — | Nothing is judged missing. Its rows are seen before or new (an older export changes nothing on a row seen before, and waits on a row it would tick, R8 aside). Limit C4: deleting the newest rows in MoneyLover makes every later export "older" until a newer row appears, so until then nothing is judged missing; accepted, as the criterion says. |
+| R17 | The export covers a date range only, or some accounts only | — | Missing is judged only within its dates and its accounts. Limit C5, the mirror: deleting the earliest rows in MoneyLover is never asked about, since those days lie before the export's first day; accepted. |
 | R18 | Two devices imported different exports before a sync, and one row got two lines | — | At the next import one line is missing: R13 or R14. |
 
 ---
@@ -321,6 +328,7 @@ Every case compares four things: the file's row now, the row as last seen (`impo
   - forgets the lines it recorded, brings back an R8b line it deleted, and puts back the lines it wrote over (a group's rewritten baselines, R14's "Keep it").
 
   Undo is blocked once Pavel edits one of those rows or a sync brings changes (`undoBlockedIn`, `src/import/undo.ts`), as today. A wrong account mapping noticed later is the follow-up of §14.
+- **Tombstones and sync.** A tombstone of an import line (a forgotten line, an R8b line deleted) that wins over a later edit of the line made on another device leaves Undo offered, as for deleted transactions. Two devices' tombstones of one import line are reported as a sync conflict: `import_lines` is not in `TOMBSTONES_SETTLED_TABLES` (`budget_moves` is), and this build does not add it (T3 review, deferred).
 - **Two tabs.** The machinery is the bank import's: choices through `updateChoices`, and every commit builds the review again first and holds back a line that changed. A newer export staged in one tab takes the older export's lines out in one staging transaction; the other tab sees that at its next build, and its commit then says "This line is no longer in the review."
 - **Arrival.** The drop zone and the file picker take the CSV as any file. The share target already accepts CSV (`vite.config.ts:106-113`), and `public/share-target-sw.js` never reads the content, so it needs no change. `fileTypeOf` (`src/import/fileType.ts:8-18`) learns the format, though its extension fallback already gives `text/csv`. The file list reads "MoneyLover CSV · 1,240 rows · 6 accounts".
 
@@ -426,7 +434,7 @@ A new area: prefix **MLOVER** (six capitals, the gate's limit, `scripts/check-be
 - **Sensible.** The newest export staged is the review's, per MoneyLover account; the choices made on the older one carry over.
 - **Sensible** (B5, Pavel's word decides it). The pre-pick is Augment with statement lines, Add for a cash account, else Ignore; the non-Revolut card account starts as Ignore.
 - **Sensible** (S9 (a)). The account question shows, before Import, how many rows each Add answer creates.
-- **Sensible** (was call 2). "Adjust Balance" rows on an Add account are skipped, and the skip is remembered. After Import, when the account's balance differs from MoneyLover's, one balance correction at today's count is suggested. A correction per row would pin the balance at each date, and an expense or income would count in budgets. Today this is 3 rows on cash. It is cheap to change later.
+- **Sensible** (was call 2). "Adjust Balance" rows on an Add account are skipped, and the skip is remembered. After Import, when the account's balance differs from MoneyLover's, one balance correction is suggested, placed 1 ms after the account's last row dated on or before the export's last day, in that row's zone, holding MoneyLover's balance at the end of that day (T20 review M4: a correction at "today" would double-count a row from a zone twelve hours west). A correction per row would pin the balance at each date, and an expense or income would count in budgets. Today this is 3 rows on cash. It is cheap to change later.
 - **May be controversial.** Two devices importing the same export before a sync give a conflict report for equal rows (§3.5); changing sync for it is out of scope.
 - **May be controversial.** Only English notes are understood: the transfer wording, from which the transfer categories are learned (§2), and the adjustment note; in another language's export those rows read as plain rows, asked.
 - **Follow-up outside this build** (S9 (b), the coordinator files the ticket): "Forget this MoneyLover account's lines", which tombstones an account's lines and offers to delete the rows its Add lines made.
@@ -486,3 +494,30 @@ Every call is built as Pavel answered it.
 | `ml-one-row-several-charges` | OK | S7, MLOVER-05.4: the group proposed and confirmed by Pavel; the note written on every covered row, each with its own baseline in `covers`. |
 | `ml-your-note-vs-moneylover` | OK | W3, R3, MLOVER-06.1: his note stays, the line ticked, "Use MoneyLover's" and "Keep both" offered. |
 | `ml-date-window-proposal` | OK | M3a, M16, MLOVER-04.2, MLOVER-04.6: one exact row 2–3 days away is proposed, waiting; on an Add account a row with an exact candidate within 3 days is never ticked. |
+
+---
+
+## 16. The build: what was built, the rulings made during it, and the departures
+
+Built as MTKR-366's tasks 1–28 (2026-12-19 and 20), on the design above and Pavel's answers (§15). The files are in [docs/import-map.md](../import-map.md), "The MoneyLover import". Everything in §2–§10 was built as written except what this section names. The rulings were the build manager's, made on counts of the real export (counts only) and on the reviews; none changes a call Pavel answered.
+
+**Rulings that changed the text above** (each is applied in the section it touches):
+- **R-transfer-names and its narrowing.** Transfer rows are told by their notes, and the transfer categories are learned per file (`ml.transfer_category`, `MoneyLoverReview.transferCategories`; §2, §4). A balance adjustment is never a transfer side (the seam review's m3; §2, §4).
+- **One minor unit** is `unitScale`, one copy in `numbers.ts`, reading `finestDecimals` from the currency formats (so BTC is a satoshi, 8 decimals), and one note-number reader, `noteNumber`, used by matching, groups and splits (the seam review's m1, m2; §5).
+- **Transfers** (T12 review): sides matched to one row first, then twins by occurrence, a note naming one candidate picks it, else the side waits with no default (`partner_unclear`); a self-transfer is skipped (`same_account`); a chain offers the account's free legs (`chain_offers`); a partner's transfer whose leg on this side's account matching did not give is offered (`partner_leg`) (§7).
+- **Only a MoneyLover transfer row may be a lone leg** for a bank ATM line (T10 review I1); the pair of twins on one account is settled in `pairs.ts` (`twinOfTie`).
+- **Notes.** W2 is case-insensitive and also holds when his note holds MoneyLover's as whole words; an erased note is his edit, kept empty, MoneyLover's offered (T7 review). The note of a transfer row's two legs is one note group, joined as S7 does (T15 review I3).
+- **Amounts and times.** R8 changes a row's amount or time only while the row still holds what the line wrote; a typed amount or a typed time is his edit, so MoneyLover's change is offered as a conflict with both values, never an overwrite (T15 review I2). A fee-only row keeps its own category; MoneyLover's category goes on each covered row that can take it (T15 review I1).
+- **Re-import** (T13 review): the newest export holding the line's MoneyLover account judges what is missing, or else the newest holding its app account; folded accounts judge nothing; an older export's window runs to the newest recorded day and nothing in it is asked, and it never ticks an R8 result or a row it has not seen (it waits) (§8, R16). A row an Add made that no live line holds (two devices, a sync, an R8 edit) is offered for deletion unticked, a stray row (MLOVER-03.9); a leg two live lines hold is listed as a conflict and written through neither. T17 fills `left_lines` of a MoneyLover file as it does for the bank.
+- **A forgotten line already gone** is left out of the record and the tombstone, and the unit is not refused (T3 review I1); a `rewritten` line deleted at the Import's own stamp counts as left by it, so `undoBlockedIn` does not block Undo for it (F3).
+- **Folded lines wait nowhere** (F10): the Import all counts, the unfinished-import banner and the result leave them out; the banner shows whenever a file is in review, and says what holds the folded lines (T24 review). A fold is within `proposeDays` of a staged statement day of the line's account (F11).
+- **Newest export wins** is made in the store when an export is staged and when an Undo puts MoneyLover lines back (`supersedeAllIn`); choices of lines with no staged line live in staging's `ml_missing` and move to the export that shows the line now (T19, T20 reviews).
+- **Add pre-picks.** An Add that is only pre-picked creates rows, so the account question holds until Pavel confirms it; Augment and Ignore pre-picks go straight to the review (T19 ruling). The count shown for an Add includes the rows waiting for a category, with how many (T22 review I1; MLOVER-02.6).
+- **Two MoneyLover lines on one row** (T17 review I1): a MoneyLover unit on a row a bank unit writes is held back to the next review. One unit per row stays the planner's invariant.
+- **The balance correction** (F14, T20 review M1, M4): every MoneyLover account answered Add onto one app account is summed, against the app's balance at the end of the export's last day, set 1 ms after the account's last row up to that day (§14); none when the export does not reach back to the earliest recorded line of those accounts (R17), or for two exports.
+- **Stale ticks** (T20 review I1): a tick or decision on a MoneyLover line is written only under the ref the rebuilt review shows it by; a tick only while its choice is unchanged; else it is refused, "This line is no longer in the review."
+- **Property and sample tests.** The property test runs a measured list of seeds (F6); the sample test reads Pavel's export only through `npm run test:samples` and asserts counts and booleans (F6, T14).
+
+**Departures from §3–§14 that are not rulings.** None.
+
+**Limits kept, as the design's criterion says:** R16/R17's C4 and C5 (§8); two cash transfer legs of the same amount on one day on two different cash accounts still tie (the seam fixer's concern); no cap on contested groups (counts of the real export: at most 12 rows on one day per account and sign, 48 in any 7-day window).
