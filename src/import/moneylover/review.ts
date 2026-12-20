@@ -1117,17 +1117,17 @@ class Builder {
       amount: i.line.amount,
       note: mlNote(i.line),
       file_order: i.line.position,
+      transfer: (i.line.ml?.transfer ?? null) !== null,
     }
   }
 
   grouping(): void {
-    // A MoneyLover transfer row (send, receive, one-sided) is never a part of a charge: it joins no
-    // split and covers no rows (the manager's ruling on the acceptance run).
+    // A MoneyLover transfer row groups only with the app's transfers, a plain row only with the
+    // app's other rows (`findGroups`, the groups fix of the acceptance re-run).
     const lines = this.items.filter(
       (i) =>
         this.open(i) &&
         !i.adjustment &&
-        (i.line.ml?.transfer ?? null) === null &&
         i.r8Candidates === null &&
         ((i.claim === null &&
           !this.decidedOtherwise(i) &&
@@ -1161,6 +1161,7 @@ class Builder {
           amount: side === 'from' ? { ...amount, value: -amount.value } : amount,
           merchant_id: row.merchant_id,
           bank_text: this.ml.statementLines.get(row.id)?.[0]?.text_match ?? null,
+          transfer: row.account_id__from !== null && row.account_id__to !== null,
         })
       }
     }
@@ -1182,7 +1183,6 @@ class Builder {
     }
     for (const i of this.items) {
       if (i.match?.kind !== 'match' || i.claim !== null) continue
-      if ((i.line.ml?.transfer ?? null) !== null) continue
       const day = dayNumber(i.day)
       const hint = splitHint(
         { ref: i.ref, transaction_id: i.match.transaction_id },

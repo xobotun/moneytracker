@@ -10,6 +10,7 @@ import {
   HOLIDAY,
   HOUSEHOLD,
   JOINT,
+  RAINY,
   REVOLUT,
   CSV_FILE,
   csv,
@@ -3181,6 +3182,93 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       })
       expect(onRow).toEqual([])
       expect(lineOf(r.lines, bigPots).ml.outcome).toBeNull()
+    })
+  })
+
+  describe('groups on the acceptance re-run: transfer rows', () => {
+    const moneyOut = extras({ category: 'Money out', transfer: 'send', transfer_category: true })
+    const moneyIn = extras({ category: 'Money in', transfer: 'receive', transfer_category: true })
+    const noCategory = [categoryRule('1', 'Money out', null), categoryRule('2', 'Money in', null)]
+    /** A transfer of the bank between two accounts of the app, `cents` out of `from` (a transfer row: both accounts set). */
+    const bankTransfer = (
+      cents: number,
+      at: string,
+      from: ShortId,
+      to: ShortId,
+      over: Partial<Transaction> = {},
+    ) =>
+      expense(-cents, at, {
+        account_id__from: from,
+        account_id__to: to,
+        categories: [{ category_id: null, amount__from: eur(cents), amount__to: eur(cents) }],
+        ...over,
+      })
+
+    it('MLOVER-05.4 a MoneyLover transfer row covers two bank transfers on one route, on each side, proposed', () => {
+      const send = mlLine({
+        position: 1,
+        amount: eur(-30000),
+        text: 'Send to Savings',
+        ml: moneyOut,
+      })
+      const receive = mlLine({
+        position: 2,
+        product: 'Savings',
+        amount: eur(30000),
+        text: 'Received from Wallet',
+        ml: moneyIn,
+      })
+      const t1 = bankTransfer(20000, '2026-11-10 09:00:00', REVOLUT, RAINY)
+      const t2 = bankTransfer(10000, '2026-11-10 15:00:00', REVOLUT, RAINY)
+      const answers = { [PART()]: augmentOn(REVOLUT), [PART('Savings')]: augmentOn(RAINY) }
+      const w = { lines: [send, receive], rows: [t1, t2], answers, rules: noCategory }
+      const r = review(w)
+      const both = [t1.id, t2.id].sort()
+      for (const line of [send, receive]) {
+        const l = lineOf(r.lines, line)
+        expect(l.refs).toEqual([refOf(line)])
+        expect(l.group).toBe('waits')
+        expect(l.reason).toBe('ml_group')
+        expect(l.why).toBe('Covers 2 of your rows')
+        expect(l.ml.offers.map((o) => [o.label, o.set, o.chosen])).toEqual([
+          ['Covers 2 of your rows', { covers: both }, false],
+        ])
+      }
+      // Both confirmed: each covers the legs on its own account; the plan writes without a refusal.
+      const s = world({
+        ...w,
+        choices: { 1: mlChoice({ covers: both }), 2: mlChoice({ covers: both }) },
+      })
+      const confirmed = buildMoneyLoverReview(s)
+      for (const line of [send, receive]) {
+        expect(lineOf(confirmed.lines, line).ml.outcome).toMatchObject({
+          kind: 'cover',
+          ref: refOf(line),
+        })
+      }
+      const joined = joinReviews(emptyBank, confirmed)
+      expect(() =>
+        planMoneyLoverCommit(joined, tickedRefs(joined), 'import', s, STAMP, 'review', new Set()),
+      ).not.toThrow()
+    })
+
+    it('MLOVER-05.1 MLOVER-05.4 a transfer row joins no split of a card payment, and a plain row covers no bank transfer', () => {
+      const pots = mlLine({ position: 1, amount: eur(-1800), text: 'Pots' })
+      const send = mlLine({ position: 2, amount: eur(-1200), text: 'Send to Kids', ml: moneyOut })
+      const card = expense(-3000, '2026-11-10 16:00:00')
+      const r = review({ lines: [pots, send], rows: [card], rules: noCategory })
+      for (const line of [pots, send]) {
+        const l = lineOf(r.lines, line)
+        expect(l.refs).toEqual([refOf(line)])
+        expect(l.reason).not.toBe('ml_group')
+      }
+      // A plain row of 30.00 beside a card payment of 18.00 and a bank transfer of 12.00.
+      const taxi = mlLine({ position: 1, amount: eur(-3000), text: 'Taxi' })
+      const paid = expense(-1800, '2026-11-10 08:00:00')
+      const moved = bankTransfer(1200, '2026-11-10 19:00:00', REVOLUT, RAINY)
+      const l = lineOf(review({ lines: [taxi], rows: [paid, moved] }).lines, taxi)
+      expect(l.reason).not.toBe('ml_group')
+      expect(l.ml.offers.filter((o) => o.set.covers !== undefined)).toEqual([])
     })
   })
 })
