@@ -594,3 +594,101 @@ describe('the offers of a line that waits between groupings or its own row (the 
     expect(await rowOf(group.id)).toEqual(group)
   })
 })
+
+describe('the lines an export left staging as, after an Undo (fix 1, its other paths)', () => {
+  it('MLOVER-03.2 MLOVER-10.1 Undo of an Import that let seen rows leave and updated a note: the rows staged again are their recorded lines, and Import all as is creates none', async () => {
+    const { cash, household } = h.ids
+    await rules(accountRule('Wallet', cash, 'add'), categoryRule('Household', household))
+    const rows1 = [
+      mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+      mlRow(3, 'Coffee', '-3.80', 'Household', 'Wallet', '06/11/2026'),
+      mlRow(4, 'Coffee', '-3.80', 'Household', 'Wallet', '06/11/2026'),
+    ]
+    await h.drop(mlCsv(...rows1), 'ml-1.csv')
+    h.tick()
+    expect((await h.store.importAllAsIs()).created).toBe(4)
+    h.tick()
+    await h.store.dismissResult()
+    const made = (await live()).length
+    // Export 2: the same rows, Tram's note changed in MoneyLover (R2), and one new row.
+    await h.drop(
+      mlCsv(
+        rows1[0]!,
+        mlRow(2, 'Tram to work', '-3.00', 'Household', 'Wallet', '05/11/2026'),
+        rows1[2]!,
+        rows1[3]!,
+        mlRow(5, 'Paper', '-1.00', 'Household', 'Wallet', '07/11/2026'),
+      ),
+      'ml-2.csv',
+    )
+    h.tick()
+    const r2 = await h.store.importAllAsIs()
+    expect(r2.created).toBe(1)
+    h.tick()
+    await h.store.undoLast(h.store.undoStamp!)
+    expect((await live()).length).toBe(made)
+    // Each row staged again is its recorded line; only Paper is new.
+    const recorded = ['Bus', 'Tram to work', 'Coffee', 'Paper'].map((note) => [
+      note,
+      mlLine(note).recorded !== null,
+    ])
+    expect(recorded).toEqual([
+      ['Bus', true],
+      ['Tram to work', true],
+      ['Coffee', true],
+      ['Paper', false],
+    ])
+    const coffees = refsOf('Coffee').map((r) => mlLines().find((l) => l.refs.includes(r))!)
+    expect(coffees.map((l) => l.recorded !== null)).toEqual([true, true])
+    h.tick()
+    const again = await h.store.importAllAsIs()
+    expect(again.created).toBe(1) // Paper only
+    expect((await live()).length).toBe(made + 1)
+  })
+
+  it('MLOVER-03.2 MLOVER-10.1 the same with a row left waiting in the export: its file keeps the lines it left, and after the Undo the rows staged again are still their recorded lines', async () => {
+    const { cash, household } = h.ids
+    await rules(accountRule('Wallet', cash, 'add'), categoryRule('Household', household))
+    const rows1 = [
+      mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+      mlRow(2, 'Coffee', '-3.80', 'Household', 'Wallet', '06/11/2026'),
+      mlRow(3, 'Coffee', '-3.80', 'Household', 'Wallet', '06/11/2026'),
+    ]
+    await h.drop(mlCsv(...rows1), 'ml-1.csv')
+    h.tick()
+    await h.store.importAllAsIs()
+    h.tick()
+    await h.store.dismissResult()
+    const made = (await live()).length
+    // Export 2: Bus's note changed (R2), and Flowers waits for its category, so the file stays.
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Bus home', '-2.40', 'Household', 'Wallet', '04/11/2026'),
+        rows1[1]!,
+        rows1[2]!,
+        mlRow(4, 'Flowers', '-8.00', 'Gifts', 'Wallet', '07/11/2026'),
+      ),
+      'ml-2.csv',
+    )
+    h.tick()
+    await h.store.importAllAsIs()
+    const file = (await held.staging!.files()).find((f) => f.name === 'ml-2.csv')!
+    expect(file.left_lines!.length).toBeGreaterThan(0)
+    expect(h.store.moneyloverStaged.map((l) => l.line.text)).toEqual(['Flowers'])
+    h.tick()
+    await h.store.undoLast(h.store.undoStamp!)
+    expect(h.store.moneyloverStaged.map((l) => l.line.text).sort()).toEqual([
+      'Bus home',
+      'Coffee',
+      'Coffee',
+      'Flowers',
+    ])
+    for (const note of ['Bus home', 'Coffee']) expect(mlLine(note).recorded).not.toBeNull()
+    await h.store.answerMoneyLoverCategory('Gifts', household)
+    h.tick()
+    const again = await h.store.importAllAsIs()
+    expect(again.created).toBe(1) // Flowers only
+    expect((await live()).length).toBe(made + 1)
+  })
+})
