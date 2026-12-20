@@ -2488,13 +2488,18 @@ class Builder {
           g.refs.map((r) => this.byRef.get(r)!),
         )
       } else {
+        // Several covers offered on the line: each names its rows, so their buttons differ.
+        const covers = groups.filter((x) => x.kind === 'covers').length
         offers.push({
-          label: coversRowsWords(
-            g.transaction_ids.map((id) => {
-              const row = this.rows.get(id)!
-              return { amount: legAmount(row, i.account!), day: rowDay(row) }
-            }),
-          ),
+          label:
+            covers > 1
+              ? coversRowsWords(
+                  g.transaction_ids.map((id) => {
+                    const row = this.rows.get(id)!
+                    return { amount: legAmount(row, i.account!), day: rowDay(row) }
+                  }),
+                )
+              : coversWords(g.transaction_ids.length),
           set: { covers: [...g.transaction_ids] },
           refs: [i.ref],
           chosen: sameIds(choice.covers, g.transaction_ids),

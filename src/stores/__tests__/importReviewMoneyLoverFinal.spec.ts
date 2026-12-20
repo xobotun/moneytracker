@@ -541,6 +541,30 @@ describe('the offers of a line that waits between groupings or its own row (the 
     ])
   })
 
+  it('MLOVER-05.7 two covers offered on one line name their rows, so their buttons differ', async () => {
+    const { revolut, household } = h.ids
+    await rules(accountRule('Main card', revolut, 'augment'), categoryRule('Transport', household))
+    for (const [cents, wall] of [
+      [1800, '2026-11-08 09:00:00'],
+      [1200, '2026-11-08 10:00:00'],
+      [2000, '2026-11-08 11:00:00'],
+      [1000, '2026-11-08 12:00:00'],
+    ] as const)
+      await h.typed(-cents, wall, household)
+    await h.drop(
+      mlCsv(mlRow(1, 'Taxi to the airport', '-30.00', 'Transport', 'Main card', '08/11/2026')),
+      'ml.csv',
+    )
+    expect(
+      mlLine('Taxi to the airport')
+        .ml.offers.map((o) => o.label)
+        .sort(),
+    ).toEqual([
+      'Covers 2 of your rows: 18.00 and 12.00 of 8 Nov',
+      'Covers 2 of your rows: 20.00 and 10.00 of 8 Nov',
+    ])
+  })
+
   it('MLOVER-05.7 MLOVER-04.5 “this row or this group”: the line’s own row alone has its own button, and taking it fills in that row, the group’s row untouched', async () => {
     const { revolut, household } = h.ids
     await rules(
