@@ -32,7 +32,7 @@ const mlCategories = computed(() =>
 
 const nameOf = (id: ShortId) => tags.tags.find((t) => t.id === id)?.name ?? 'the category'
 const suggestionOf = (name: string): ShortId | null => store.mlCategorySuggestions.get(name) ?? null
-const suggestionSource = (name: string, id: ShortId) =>
+const suggestionSource = (id: ShortId) =>
   `Most of your matched rows use ${nameOf(id)}. It counts once you confirm it.`
 
 // The question's words are the ones a waiting line quotes (STAGE-07.8); its picker's id is the one
@@ -107,7 +107,7 @@ async function answerCategory(name: string, value: ShortId | null): Promise<void
             :source="
               suggestionOf(prompt.name) === null
                 ? null
-                : suggestionSource(prompt.name, suggestionOf(prompt.name)!)
+                : suggestionSource(suggestionOf(prompt.name)!)
             "
             :pending="[]"
             no-create

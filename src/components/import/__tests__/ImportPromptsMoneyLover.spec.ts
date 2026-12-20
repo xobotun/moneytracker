@@ -81,9 +81,9 @@ describe('the MoneyLover category question', () => {
     expect(h.store.mlCategorySuggestions.get('Shopping')).toBe(h.ids.groceries)
     const button = buttonIn(rowsOf()[0]!, 'Confirm')!
     expect(button.className).toContain('opacity-80')
-    expect(
-      rowsOf()[0]!.querySelector('[title]')?.getAttribute('title') ?? rowsOf()[0]!.innerHTML,
-    ).toContain('Most of your matched rows use Groceries')
+    expect(rowsOf()[0]!.querySelector('[title]')!.getAttribute('title')).toContain(
+      'Most of your matched rows use Groceries',
+    )
     // Not answered yet: no rule counts.
     expect(h.store.prompts.some((p) => p.kind === 'ml_category')).toBe(true)
   })
@@ -117,23 +117,13 @@ describe('the MoneyLover category question', () => {
     await rules(...accounts())
     await h.drop(
       csv(
-        mlRow(1, 'Send to Wallet', '-50.00', 'Money out', '04/11/2026'),
-        mlRow(2, 'Received from Main card', '50.00', 'Money in', '04/11/2026', 'Wallet'),
+        mlRow(1, 'Send to Piggy', '-50.00', 'Money out', '04/11/2026', 'Wallet'),
+        mlRow(2, 'Received from Piggy', '50.00', 'Money in', '04/11/2026', 'Wallet'),
         mlRow(3, 'Pizza', '-9.00', 'Eating out', '05/11/2026', 'Wallet'),
       ),
       'moneylover.csv',
     )
-    // The review itself asks no transfer category; the question is shown for both kinds here.
-    const Both = defineComponent({
-      setup: () => () =>
-        vh(ImportPrompts, {
-          prompts: [
-            { kind: 'ml_category', name: 'Money out' },
-            { kind: 'ml_category', name: 'Eating out' },
-          ],
-        }),
-    })
-    await h.mount(Both)
+    await h.mount(Host)
     const byName = (name: string) => rowsOf().find((r) => r.textContent!.includes(`"${name}"`))
     const transfers = ['Money out']
     expect([...h.store.mlTransferCategories]).toContain('Money out')
