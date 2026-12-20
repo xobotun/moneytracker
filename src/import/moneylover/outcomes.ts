@@ -549,7 +549,9 @@ export function augmentWrite(
  * R1–R4). Its category (W5 when taken, R5) goes on each covered row that can take it, as one line
  * puts it (`oneCategory`); a row that cannot (the bank fee part's own category, a fee-only row,
  * "No category" on a row that is not a transfer) keeps its own, and so does a row whose parts
- * Pavel edited since: the cover never waits for one row. It waits only while MoneyLover's category
+ * Pavel edited since: the cover never waits for one row. A transfer of the app keeps its own
+ * category whatever is chosen (a MoneyLover transfer row covers only transfers): two covers of one
+ * move, its send and its receive, never write over each other's category (the final review's m1). It waits only while MoneyLover's category
  * has no answer in the category question (unmapped, or deleted since) and a row would take it.
  * A covered row's `feePart` is the bank fee part its own statement line names (`written.fee_part`);
  * absent, `ctx.feePart`. The head is the row with the smallest id: `rows` comes back head first,
@@ -581,7 +583,7 @@ export function coverWrite(
     const baseline = baselineOn(line.recorded, row.id, leg)
     const side = legSide(row, leg, line.line.amount.currency)
     let parts: Settled = carriedParts(baseline)
-    if (side !== null) {
+    if (side !== null && !isTransfer(row)) {
       const changed = changedSince(line, row.id, leg)
       const own = feePart === undefined ? ctx : { ...ctx, feePart }
       const r = oneCategory(row, side, category, baseline, changed, choice, own)

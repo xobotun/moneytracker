@@ -22,7 +22,7 @@ import { useTransactionsStore } from '@/stores/transactions'
 import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
 import { accountSide } from '@/import/revolutPlan'
 import { ignoredRefsOf } from './resume'
-import { rowChangeWords } from './selection'
+import { moneyLoverAddWords, rowChangeWords } from './selection'
 
 /**
  * After Import (board 7, import design §9.6, §11.2): what the import did, the balances against the
@@ -68,10 +68,13 @@ const waitingNow = computed(() => {
   return Math.max(0, props.result.still_waiting - n)
 })
 
+/** The rows of his MoneyLover's lines added to or matched. */
+const mlTouched = (r: CommitResult) => (r.ml_added ?? 0) + (r.ml_matched ?? 0)
+
 /** The commit wrote ignores only: its heading says "Ignored", never "Imported". */
 const onlyIgnores = computed(() => {
   const r = props.result
-  return r.ignored > 0 && r.created + r.pairs + r.added + r.completed === 0
+  return r.ignored > 0 && r.created + r.pairs + r.added + mlTouched(r) + r.completed === 0
 })
 
 /** One line per outcome that happened; "0 ignored" is left out. */
@@ -96,6 +99,12 @@ const outcomes = computed(() => {
         }) ?? 'nothing of yours changed'
       }`,
     ],
+    // MoneyLover's lines on his rows: its note or category, never the bank's data.
+    ...moneyLoverAddWords({
+      added: r.ml_added ?? 0,
+      parts: r.ml_added_parts ?? 0,
+      matched: r.ml_matched ?? 0,
+    }).map((text) => [1, text] as [number, string]),
     [r.completed, plural(r.completed, 'pending row updated', 'pending rows updated')],
     [
       r.deleted ?? 0,
@@ -151,7 +160,7 @@ async function correct(id: ShortId): Promise<void> {
 /** The transactions the Import wrote or added to: what "Show these" lists. */
 const touched = computed(() => {
   const r = props.result
-  return r.created + r.pairs + r.added + r.completed
+  return r.created + r.pairs + r.added + mlTouched(r) + r.completed
 })
 
 function showThese(): void {

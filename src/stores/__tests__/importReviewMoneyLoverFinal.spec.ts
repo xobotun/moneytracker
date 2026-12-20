@@ -9,7 +9,9 @@ import { held } from '@/components/budgets/__tests__/dbInitMock'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
+import { moneyAmount } from '@/db/MoneyAmount'
 import { moneyLoverPartRule } from '@/import/moneylover/accounts'
+import { ML_WORDS } from '@/import/moneylover/words'
 import type { MoneyLoverLineView } from '@/import/moneylover/types'
 import type { MoneyLoverMode, ReviewLine } from '@/import/types'
 
@@ -299,5 +301,98 @@ describe('the Add count (m4, MLOVER-02.6)', () => {
     h.tick()
     const result = await h.store.importAllAsIs()
     expect(result.created).toBe(2)
+  })
+})
+
+describe('a cover of the app’s transfers (m1 and the browser pass)', () => {
+  /** Main card and Savings augment Revolut EUR and Rainy day; two transfers of 200.00 and 100.00 on 12 Nov. */
+  async function move() {
+    const { revolut, rainy, household, groceries } = h.ids
+    await rules(
+      accountRule('Main card', revolut, 'augment'),
+      accountRule('Savings', rainy, 'augment'),
+      categoryRule('Money out', household),
+      categoryRule('Money in', groceries),
+    )
+    const transfer = (cents: number, wall: string) =>
+      h.typed(-cents, wall, household, {
+        account_id__to: rainy,
+        categories: [
+          {
+            category_id: null,
+            amount__from: moneyAmount(cents, 2, 'EUR'),
+            amount__to: moneyAmount(cents, 2, 'EUR'),
+          },
+        ],
+      })
+    return [await transfer(20000, '2026-11-12 09:00:00'), await transfer(10000, '2026-11-12 15:00:00')]
+  }
+  const coverOffer = (note: string) => mlLine(note).ml.offers.find((o) => 'covers' in o.set)!
+
+  it('MLOVER-05.4 MLOVER-06.6 a transfer keeps its own category: neither cover of one move offers MoneyLover’s, and a category choice stored on both writes none over the other', async () => {
+    const rows = await move()
+    await h.drop(
+      mlCsv(
+        mlRow(1, 'Send to Savings', '-300.00', 'Money out', 'Main card', '12/11/2026'),
+        mlRow(2, 'Received from Main card', '300.00', 'Money in', 'Savings', '12/11/2026'),
+      ),
+      'ml.csv',
+    )
+    for (const note of ['Send to Savings', 'Received from Main card']) {
+      await h.store.decideMoneyLover(coverOffer(note))
+      expect(mlLine(note).ml.offers.map((o) => o.label)).not.toContain(ML_WORDS.useCategory)
+    }
+    // "Use MoneyLover's category" on both, as a device before this fix may have stored it.
+    await held.staging!.updateChoices(
+      h.store.moneyloverStaged.map((l) => ({
+        ref: l.ref,
+        update: (c) => ({ ...c!, ml: { ...c!.ml, category: true as const }, ticked: true }),
+      })),
+    )
+    await h.store.load()
+    const categories = async () =>
+      Promise.all(rows.map(async (t) => (await rowOf(t.id)).categories))
+    const before = await categories()
+    h.tick()
+    await h.store.importSelected()
+    expect(await categories()).toEqual(before)
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.moneyloverStaged).toEqual([])
+    expect(await categories()).toEqual(before)
+  })
+
+  it('MLOVER-05.4 a cover is drawn at MoneyLover’s whole amount, and one that wrote nothing is counted as matched, not as the bank’s data', async () => {
+    await move()
+    await h.drop(
+      mlCsv(mlRow(1, 'Send to Savings', '-300.00', 'Money out', 'Main card', '12/11/2026')),
+      'ml.csv',
+    )
+    await h.store.decideMoneyLover(coverOffer('Send to Savings'))
+    const line = mlLine('Send to Savings')
+    expect(line.ml.outcome?.kind).toBe('cover')
+    expect(line.preview!.amount__from.value).toBe(30000)
+    expect(line.preview!.amount__to.value).toBe(30000)
+    h.tick()
+    const result = await h.store.importSelected()
+    // "Send to Savings" is MoneyLover's own wording: nothing to write (design §6.1).
+    expect(result).toMatchObject({ added: 0, ml_added: 0, ml_matched: 1 })
+  })
+
+  it('MLOVER-05.4 MLOVER-06.1 a transfer row with a note of its own writes it on each transfer it covers', async () => {
+    const rows = await move()
+    await h.drop(
+      mlCsv(
+        // "Send to Savings" teaches the file that Money out is a transfer category.
+        mlRow(1, 'Send to Savings', '-50.00', 'Money out', 'Main card', '02/11/2026'),
+        mlRow(2, 'Rent pot', '-300.00', 'Money out', 'Main card', '12/11/2026'),
+      ),
+      'ml.csv',
+    )
+    await h.store.decideMoneyLover(coverOffer('Rent pot'))
+    h.tick()
+    const result = await h.store.importSelected()
+    for (const t of rows) expect((await rowOf(t.id)).description__user).toBe('Rent pot')
+    expect(result).toMatchObject({ added: 0, ml_added: 2, ml_added_parts: 0, ml_matched: 0 })
   })
 })

@@ -2562,7 +2562,23 @@ export const useImportStore = defineStore('import', () => {
         return !again
       })
       const pairAdds = written.filter(addsToTransfer).length
-      const adds = addUnits.map(changeOf)
+      // A MoneyLover line brings MoneyLover's note or category, never the bank's data: its rows are
+      // counted apart (`ml_added`, by row: a cover writes several), a category change as such
+      // (never "the fee became a part of its own"), and a line that wrote nothing as matched.
+      const bankAdds = addUnits.filter((u) => !mlUnits.has(u))
+      const mlAdds = addUnits.filter((u) => mlUnits.has(u))
+      const mlRows = new Map<string, boolean>() // row → its categories changed
+      for (const u of mlAdds) {
+        for (const w of u.writes) {
+          const row = w.op === 'update' ? before.get(w.id) : undefined
+          if (row === undefined || w.op !== 'update') continue
+          const parts = rowChange(row, w.patch).parts
+          mlRows.set(w.id, (mlRows.get(w.id) ?? false) || parts)
+        }
+      }
+      // The MoneyLover planner writes no empty patch: a unit with no write changed nothing.
+      const mlMatched = mlAdds.filter((u) => u.writes.length === 0).length
+      const adds = bankAdds.map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
         stamp,
@@ -2570,10 +2586,17 @@ export const useImportStore = defineStore('import', () => {
         files: new Set([...writtenRefs, ...leaving].map(fileOf)).size,
         created: counted('created'),
         pairs: counted('pair') - pairAdds,
-        added: addUnits.length,
+        added: bankAdds.length,
         added_total: adds.filter((c) => c.total).length,
         added_parts: adds.filter((c) => c.parts).length,
         added_time: adds.filter((c) => c.time).length,
+        ...(mlAdds.length === 0
+          ? {}
+          : {
+              ml_added: mlRows.size,
+              ml_added_parts: [...mlRows.values()].filter(Boolean).length,
+              ml_matched: mlMatched,
+            }),
         completed: counted('completed', 'deleted') - mlDeleted,
         deleted: mlDeleted,
         ignored: counted('ignored'),

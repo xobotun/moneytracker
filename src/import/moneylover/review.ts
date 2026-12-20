@@ -1888,7 +1888,8 @@ class Builder {
         notes.set(o.label, o)
     }
     const out = [...notes.values()]
-    if (category && rows.length > 0)
+    // A transfer keeps its own category: a cover of the app's transfers offers none (m1).
+    if (category && rows.length > 0 && !rows.some((r) => isTransfer(r.row)))
       out.push(...this.categoryOffer([i], rows[0]!.row, [i.ref], choice))
     return out
   }
@@ -2662,9 +2663,29 @@ class Builder {
         proposed: 'wait',
         by: 'pavel',
         ticks: true,
-        preview: patched(rows[0]!.row, r.rows[0]!.patch),
+        preview: this.coverPreview(i, patched(rows[0]!.row, r.rows[0]!.patch)),
       }),
     )
+  }
+
+  /**
+   * The row a cover's line is drawn as: its head row, written, at MoneyLover's whole amount on the
+   * sides in the line's currency, the rows it covers adding up to it (the browser pass: a cover of
+   * 200.00 and 100.00 is drawn at MoneyLover's 300.00, not its first row's 200.00). Drawn only.
+   */
+  coverPreview(i: Item, head: Transaction): Transaction {
+    const amount = { ...i.line.amount, value: Math.abs(i.line.amount.value) }
+    const at = (m: MoneyAmount) => (m.currency === amount.currency ? amount : m)
+    const [from, to] = [at(head.amount__from), at(head.amount__to)]
+    return {
+      ...head,
+      amount__from: from,
+      amount__to: to,
+      categories:
+        head.categories.length === 1
+          ? [{ ...head.categories[0]!, amount__from: from, amount__to: to }]
+          : head.categories,
+    }
   }
 
   // ---- proposals (M3, M3a, M4, M5, M5a, M6) ----

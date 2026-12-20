@@ -63,7 +63,7 @@ export const GROUP_WORDS: Record<ReviewGroup, { title: string; short: string; ab
 }
 
 /** "on 2 of them", "on both", "on all 3": how many of `of` rows a change is on. */
-function onHowMany(n: number, of: number): string {
+export function onHowMany(n: number, of: number): string {
   if (n < of) return `on ${n} of them`
   return of === 2 ? 'on both' : `on all ${of}`
 }
@@ -96,6 +96,33 @@ export function rowChangeWords(o: {
   return said.length === 1
     ? said[0]!
     : `${said.slice(0, -1).join(', ')}, and ${said[said.length - 1]}`
+}
+
+/**
+ * What MoneyLover's lines wrote on Pavel's rows (the result, the final review's m1 and the browser
+ * pass): `added` rows got MoneyLover's note or category, `parts` of them their categories changed
+ * (a split, MoneyLover's category taken); never the bank's words. `matched`: lines recorded on his
+ * rows that wrote nothing. Empty when there is neither.
+ */
+export function moneyLoverAddWords(o: { added: number; parts: number; matched: number }): string[] {
+  const out: string[] = []
+  if (o.added > 0) {
+    const rows = o.added === 1 ? 'row you have got' : 'rows you have got'
+    const parts =
+      o.parts === 0
+        ? ''
+        : o.added === 1
+          ? '; its categories changed'
+          : `; ${onHowMany(o.parts, o.added)} the categories changed`
+    out.push(`${o.added} ${rows} MoneyLover's note or category${parts}`)
+  }
+  if (o.matched > 0)
+    out.push(
+      o.matched === 1
+        ? '1 MoneyLover row matched a row you have, with nothing to write'
+        : `${o.matched} MoneyLover rows matched rows you have, with nothing to write`,
+    )
+  return out
 }
 
 /**

@@ -341,7 +341,14 @@ describe('Task 19 decision table', () => {
       ),
     )
     const result = await h.store.importAllAsIs()
-    expect(result).toMatchObject({ lines: 3, files: 2, created: 2, added: 1, still_waiting: 0 })
+    expect(result).toMatchObject({
+      lines: 3,
+      files: 2,
+      created: 2,
+      added: 0,
+      ml_added: 1,
+      still_waiting: 0,
+    })
     const rows = await liveRows()
     expect((await rowOf(typed.id)).description__user).toBe('Bakery')
     expect(rows.filter((t) => t.account_id__from === h.ids.cash)).toHaveLength(1)
@@ -591,7 +598,7 @@ describe('the store contract gaps', () => {
     expect(await stagedChoice(bus)).toMatchObject({ ticked: true })
   })
 
-  it('MLOVER-06.2 the result counts an augment that writes MoneyLover category as an add that changed parts (G17)', async () => {
+  it('MLOVER-06.2 the result counts an augment that writes MoneyLover’s category as a row whose categories changed, apart from the bank’s adds (G17)', async () => {
     await answered()
     const typed = await h.typed(-1240, '2026-11-03 18:00:00', h.ids.household)
     await dropExport(mlCsv(mlRow(1, 'Bakery', '-12.40', 'Groceries', 'Main card', '03/11/2026')))
@@ -602,7 +609,13 @@ describe('the store contract gaps', () => {
     ])
     await h.store.load()
     const result = await h.store.importAllAsIs()
-    expect(result).toMatchObject({ added: 1, added_parts: 1, added_total: 0, added_time: 0 })
+    expect(result).toMatchObject({
+      added: 0,
+      added_parts: 0,
+      ml_added: 1,
+      ml_added_parts: 1,
+      ml_matched: 0,
+    })
     expect((await rowOf(typed.id)).categories.map((c) => c.category_id)).toEqual([h.ids.groceries])
   })
 })
@@ -903,7 +916,7 @@ describe('Undo', () => {
 
     const result = await h.store.importAllAsIs()
     expect(result.created).toBeGreaterThan(0)
-    expect(result.added).toBeGreaterThan(0)
+    expect(result.ml_added).toBeGreaterThan(0)
     const imported = await liveRows()
     expect(imported.map(shape)).not.toEqual(before)
     expect(imported.find((t) => t.description__user === 'Bakery')).toBeDefined()
