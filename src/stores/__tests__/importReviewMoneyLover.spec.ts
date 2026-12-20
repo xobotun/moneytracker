@@ -305,26 +305,27 @@ describe('Task 19 decision table', () => {
     expect(await stagedChoice(ref)).toMatchObject({ decision: { kind: 'ignore' }, ticked: true })
   })
 
-  it('MLOVER-02.6 an Add account counts the rows Import all as is creates, an unticked line too; a tick is written to its staged line', async () => {
+  it('MLOVER-02.6 an Add account counts the rows it will create, an unticked line too, and those waiting for a category apart; a tick is written to its staged line', async () => {
     await answered()
     await dropExport(
       mlCsv(
         mlRow(1, 'Bus', '-2.40', 'Household', 'Wallet', '04/11/2026'),
         mlRow(2, 'Tram', '-3.00', 'Household', 'Wallet', '05/11/2026'),
-        // No category answered: it waits, and no Import creates it.
+        // No category answered: it waits, no Import creates it yet, but the Add will create it.
         mlRow(3, 'Flowers', '-8.00', 'Gifts', 'Wallet', '06/11/2026'),
       ),
     )
     const wallet = () => h.store.moneyloverParts.find((p) => p.key === partOf('Wallet'))!
-    expect(wallet().add_count).toBe(2)
+    expect(wallet().add_count).toBe(3)
+    expect(wallet().add_need_category).toBe(1)
     const ref = mlLine('Bus').ref
     await h.store.setTicked([ref], false)
     expect(mlLine('Bus').ticked).toBe(false)
     expect(await stagedChoice(ref)).toMatchObject({ ticked: false })
     // Import all as is still takes the unticked new row: the count says so.
-    expect(wallet().add_count).toBe(2)
+    expect(wallet().add_count).toBe(3)
     await h.store.load()
-    expect(wallet().add_count).toBe(2)
+    expect(wallet().add_count).toBe(3)
     const result = await h.store.importAllAsIs()
     expect(result.created).toBe(2)
   })

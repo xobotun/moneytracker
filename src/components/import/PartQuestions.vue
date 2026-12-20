@@ -70,7 +70,11 @@ const sourceWords = (fileId: UUID): Record<string, string> => ({
   kept: 'the answer this part had when some of its lines were imported',
 })
 
-const SOURCE_NAMES: Record<string, string> = { 'revolut-csv': 'Revolut', 'revolut-pdf': 'Revolut' }
+const SOURCE_NAMES: Record<string, string> = {
+  'revolut-csv': 'Revolut',
+  'revolut-pdf': 'Revolut',
+  'moneylover-csv': 'MoneyLover',
+}
 
 function accountName(id: ShortId): string {
   return accounts.byId.get(id)?.name ?? id
