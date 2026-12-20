@@ -26,4 +26,4 @@
 - [Archive artifacts in the repo](archive-artifacts-in-repo.md) — every moneytracker artifact (page, files, db answers) also goes to docs/artifacts/; docs and YouTrack link the repo copy
 - [Worktree agents cannot merge](worktree-agents-cannot-merge.md) — isolated builders were blocked from the main checkout; a non-isolated merger runs merge-task.sh
 - [Quotes vs. guidance](quotes-fix-typos.md) — quote Pavel only for decisions (typos fixed); rough guidance like a ticket comment is restated plainly with a source, not quoted
-- [Mark YouTrack writes ai-assisted](youtrack-ai-assisted-marker.md) — tag `ai-assisted` on tickets Claude writes; a `🤖 ai-assisted` first line on its comments and added sections (same account as Pavel)
+- [Mark YouTrack writes ai-assisted](youtrack-ai-assisted-marker.md) — a `🤖 ai-assisted` first line on what Claude writes to YouTrack (same account as Pavel); the tag `ai-assisted` does not exist yet, so skip the tag call (2026-12-20)

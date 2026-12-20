@@ -1,5 +1,7 @@
 # The YouTrack move and the first Ready For Claude run: retrospective (2026-12-12)
 
+> **Note (2026-12-20):** [2026-12-20-pipeline-retro.md](2026-12-20-pipeline-retro.md) is newer and wins where the two differ. It replaces the rule on full-suite runs (point 5 below), and the merger's wait for the lock and the load (point 1 and "Cap the machine's load" below): now the coordinator waits, and a merger that finds a merge in progress reports at once. The briefs in [2026-12-12-ticket-pipeline-briefs/](2026-12-12-ticket-pipeline-briefs/) carry the current rules.
+
 Pavel asked for it on 2026-12-12: "take a distanced look at the job you've done. Is there anything that could have gone better? What would you recommend to any other agent that will come after you". This file is the answer, written by the coordinating session.
 
 - **Sources:** the numbers come from `git log`, the YouTrack project MTKR and the agents' reports.
