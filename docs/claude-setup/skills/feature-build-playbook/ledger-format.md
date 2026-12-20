@@ -43,6 +43,8 @@ Write a task as `T17` (or `Task 17`) when its id is a number, and as `P4` or `R2
 - **Usage lines** take each task's tokens from `~/.claude/scripts/ctx-usage.sh --tasks <session id>` where it exists, leaving out readings it marks stale or unreliable. Otherwise use the token total in the agent's completion notice, when it shows one. They tell the next manager what a comparable task costs, which decides whether an Opus wave fits the 5-hour window.
 - **A gate line** gives each check's real exit code. "Passed" without a code, or a code read through a pipe, is not a gate result.
 
+Reviews and reports go to files; a cheap agent may append these lines from them, so the manager's context holds the verdicts, not the reports. *Why:* in the MoneyLover build (2026-12-19), one manager reached about 85 % context mostly from per-event appends and relayed reports.
+
 ## events.md
 
 Write one line per event, newest last: `<HH:MM> <task or agent>: <event>`. Agent ids for resuming go here (`T18 implementer = <id>`, `T18 reviewer = <id>`). No rule depends on this file, so it may be terse.

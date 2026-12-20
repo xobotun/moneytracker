@@ -35,6 +35,7 @@ Use SDD's table shape: one row per pair of tasks that share a file or an interfa
 
 - **Blocking and important findings:** one plan-edit agent applies them before the GO, and the brainstormer records each one as a `Ruling:` line in `progress.md`.
 - **Minor findings:** each becomes a `ROUTE <task>: … [open]` line in `progress.md`, for the task it concerns. The per-wave docs pass writes it into that task's plan section. Do not edit the plan for minor findings up front. In the Import build, one Opus agent applied all 50 findings, the 29 minor ones included, in a 23-minute pass on the critical path, although only the 21 blocking and important ones were needed before the build.
+- **Renumbered tasks:** after any renumbering, grep the workspace's rules files and briefs for the old numbers. *Why:* a stale "Task 16" stayed in a workspace's rules after renumbering (MoneyLover build, 2026-12-19).
 - **Record the result** under `## Pre-flight` in `progress.md`: the scan's path, its counts per label, and the hash at which the plan edit merged.
 
 ## 4. Then the GO

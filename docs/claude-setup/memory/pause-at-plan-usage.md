@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: feedback
   originSessionId: a04e1175-bc0d-468e-805c-be8f06deb9cf
-  modified: 2026-12-16T14:47:26.582Z
+  modified: 2026-12-20T18:54:04.000Z
 ---
 
 In long multi-agent runs (managers, brainstormers), watch Pavel's plan usage with `~/.claude/scripts/ctx-usage.sh --plan` (prints `plan 5h N% (resets …) · 7d N% (resets …) (cached … ago)`; the values come from the status line's cache `~/.claude/cache/statusline-rate-limits.json`, refreshed whenever a main session renders its status line, so idle stretches leave it stale). The 7-day window resets on Saturday 00:00.
@@ -23,6 +23,8 @@ When the day's budget is reached, gently pause: dispatch nothing new, ask runnin
 - 2026-12-15 (Tuesday, at 56 %): "Ignore the usage limi limiter, set it to 100%. I'll reset it mid-week anyway." So the week ending Sat 2026-12-19 runs to 100 %; the schedule above applies again from that Saturday unless he says otherwise.
 
 - 2026-12-16 (Wednesday): Pavel's mid-week reset turned out to reset the Fable window only ("I thought that reset will reset all usage, but apparently, it was fable-only."); the Opus session stood at 98 % of its 7-day window. He had the Opus manager hand the remaining work to a Fable session "with instruction to use local models as much as possible" (the `qwen4-local` MCP: `qwen_ask`, `qwen_agent_*`). So `--plan` figures belong to the model the session runs on; a reset or a raised line may cover one model only.
+
+- 2026-12-20 note: on 16 Dec the handover to a Fable session freed no room, since that session read the same 7-day figure (100 % at 16:22) and handed back. The cause is unchecked; the `--plan` cache file is shared by every session's status line. So do not hand over to another model's session to buy plan room.
 
 **How to apply:** check `--plan` before each dispatch and at each status message against the day's budget (or his adjustment for the week); a background `until` loop on the cache file can signal the crossing. A 5-hour window near 100 % stalls agents until its reset; say so rather than dispatching more. Pairs with [[manager-context-handover]].
 

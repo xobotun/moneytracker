@@ -18,18 +18,20 @@ You review one task of the <feature> build in `<repository>`. There are three ki
 - Never change the task's worktree, the index, HEAD, the branches, or the main checkout.
 - Probes go only under `<scratchpad>/probes-<task>/`. An Import probe once left stray files in the main checkout.
 - Never spawn subagents.
+- **Never touch the main checkout** (`<repository>`): no `git checkout`, `switch`, `reset`, `stash` or `commit` and no edits there, since a merger may be mid-merge there, running the gate. Read another branch with `git show <branch>:<path>` or `git -C <worktree> …`, or copy it into your scratch folder with `git archive`. Never kill a process you did not start (no `pkill`, `killall` or `kill` of another agent's process). *Why:* on 2026-12-20 a reviewer checked out a branch in the main checkout while a merge held `MERGE_HEAD` and was running its gate; on 2026-12-15 a `pkill -f vitest` killed another merger's gate.
 
 ## Probe at least once
 Reading the diff is not enough. Every review runs at least one probe and reports it:
 - **A scratch copy:** `git -C <worktree> archive <head> | tar -x -C <scratchpad>/probes-<task>/`, then a made-up scenario run against the real code, such as a test file or a script that the copy runs.
-- **A deliberate break:** change one line the task's tests should guard, in the scratch copy, and check that a test fails.
+- **A deliberate break (mandatory):** break each guard the task adds once, in the scratch copy, and check that a test fails. Tests that compare against a frozen copy of old code committed to the repo are a finding: an equivalence test compares against a switch or a second code path.
 - **Made-up input that the tests skip:** an edge case from the brief, such as an empty list, two of the same thing, another currency, a second tab or a repeated action.
 
 Random probes use the project's seeded random helper if it has one (moneytracker: `src/test-utils/seededRandom.ts` with `distinctCases()`), and report distinct cases, not runs. A home-made generator once repeated itself after about 10,000 numbers.
 
-*Why:* Sonnet reviews that only read the diff approved three Import tasks, and each then needed a fix round. The probing reviews found the structural holes.
+*Why:* Sonnet reviews that only read the diff approved three Import tasks, and each then needed a fix round. The probing reviews found the structural holes. In December 2026, several tickets merged with guards that no test exercised until a reviewer broke them.
 
 ## Rules
+- Compare counts and groupings by id, never only in aggregate, and say which rules and windows a count used.
 - Verify the reports against the diff and your probes. A stated rationale never downgrades a finding.
 - Do not re-run the whole suite. Run a focused test only for a specific doubt.
 - Inspect code outside the diff to judge a named risk. Name the risk and the check.

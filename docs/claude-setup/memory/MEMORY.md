@@ -21,7 +21,7 @@
 - [Budget history: unambiguous, no audit log](budget-history-unambiguous.md) — add the smallest history marker that tells two actions apart; never a full audit log (Pavel, 2026-12-11)
 - [YouTrack MCP](youtrack-mcp.md) — <your-youtrack-host>/mcp at local scope in moneytracker; token in Keychain (service youtrack-mcp) via headersHelper
 - [Anchored doc links in YouTrack tickets](youtrack-ticket-links-anchored.md) — cite a doc section as …md#<heading-slug>, never just the file or a bare §N
-- [Parallel ticket pipeline](parallel-ticket-pipeline.md) — read the repo's docs/plans/2026-12-12-ticket-pipeline-retro.md + briefs before parallel ticket builds
+- [Parallel ticket pipeline](parallel-ticket-pipeline.md) — read the repo's docs/plans/2026-12-12-ticket-pipeline-retro.md and 2026-12-20-pipeline-retro.md + briefs before parallel ticket builds
 - [Questions go in the ticket description](youtrack-questions-in-description.md) — "## ❓ Needed from you" at the top, and State Ready For Human whenever such a section is open; comments post as Pavel and get missed
 - [Archive artifacts in the repo](archive-artifacts-in-repo.md) — every moneytracker artifact (page, files, db answers) also goes to docs/artifacts/; docs and YouTrack link the repo copy
 - [Worktree agents cannot merge](worktree-agents-cannot-merge.md) — isolated builders were blocked from the main checkout; a non-isolated merger runs merge-task.sh
