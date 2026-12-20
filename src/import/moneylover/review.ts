@@ -686,6 +686,17 @@ class Builder {
     }
   }
 
+  private leftSets = new Map<string, ReadonlySet<string>>()
+  /** The recorded lines `file` left staging as at an earlier Import: its rows already (`MlKeyInput.left`). */
+  leftOf(file: StagedFile): ReadonlySet<string> {
+    let set = this.leftSets.get(file.id)
+    if (set === undefined) {
+      set = new Set<string>(file.left_lines ?? [])
+      this.leftSets.set(file.id, set)
+    }
+    return set
+  }
+
   keyAll(): void {
     const inputs = this.items
       .filter((i) => i.account !== null)
@@ -694,6 +705,7 @@ class Builder {
         account_id: i.account!,
         line: i.line,
         file_order: i.line.position,
+        left: this.leftOf(i.file),
       }))
     const keys = keyMoneyLover(inputs, this.ml.recorded)
     // R12 "It is a new row": the line takes a new occurrence of its key; the line it was paired

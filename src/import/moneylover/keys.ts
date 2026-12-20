@@ -109,6 +109,11 @@ export interface MlKeyInput {
   account_id: ShortId
   line: ParsedLine
   file_order: number // ParsedLine.position, never MoneyLover's ID column
+  /**
+   * The recorded lines its export left staging as at an earlier Import (`StagedFile.left_lines`):
+   * rows of the same export already, so never paired with this row (an export lists each row once).
+   */
+  left?: ReadonlySet<string>
 }
 
 export interface MlKeyed extends KeyedLine {
@@ -206,7 +211,10 @@ function backFromEdit(
  * occurrence; the rows left take the smallest occurrences no live line of the key holds, in the
  * order of their content (Exclude Report last), then of their place in the file. A `replaced`
  * line holds its occurrence but pairs with no row: it already names the line that replaced it.
- * A row that came back to its content (`backFromEdit`) skips step 2 and comes in new.
+ * A row that came back to its content (`backFromEdit`) skips step 2 and comes in new. A line a
+ * row's own export left staging as (`MlKeyInput.left`) is a row of that export already: it holds
+ * its occurrence, pairs with no row of its group and is not unpaired (a row left staged after an
+ * Import took its twin, or another row of its key, is that row, never the taken one).
  */
 export function keyMoneyLover(
   inputs: readonly MlKeyInput[],
@@ -268,7 +276,8 @@ export function keyMoneyLover(
     rows.sort(compareRows)
     rows.forEach((row, i) => (row.rank = i))
     const live = lines.get(group) ?? []
-    const pairable = live.filter((line) => line.state !== 'replaced')
+    const present = new Set(rows.flatMap((row) => [...(row.input.left ?? [])]))
+    const pairable = live.filter((line) => line.state !== 'replaced' && !present.has(line.id))
     const back = backFromEdit(
       rows,
       pairable,
