@@ -3373,7 +3373,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
     })
     const rules = [categoryRule('1', 'Household', HOUSEHOLD), categoryRule('2', 'Garden', FOOD)]
 
-    it('MLOVER-05.1 a split only a member\'s own row competes with reads "this row or this group", not contested', () => {
+    it('MLOVER-05.7 a split only a member\'s own row competes with reads "this row or this group", not contested', () => {
       // Seeds is typed a day before: your 12.00 of 7 Nov is its own row a day away (M3).
       const early = mlLine({ ...seeds, date: '2026-11-06', raw: undefined })
       const x = expense(-3000, '2026-11-07 16:00:00')
@@ -3429,7 +3429,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(lineOf(alone.lines, pots).reason).not.toBe('ml_group')
     })
 
-    it('MLOVER-05.1 MLOVER-05.4 a member near its own charge competes with nothing: the split and the cover are shown whole', () => {
+    it('MLOVER-05.7 a member near its own charge competes with nothing: the split and the cover are shown whole', () => {
       // 28.50 is near the 30.00 it is a part of (M5a): no other row, no other grouping.
       const most = mlLine({ ...pots, amount: eur(-2850), raw: undefined })
       const rest = mlLine({ ...seeds, amount: eur(-150), raw: undefined })
@@ -3446,7 +3446,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(c.ml.offers.map((o) => o.chosen)).toEqual([true])
     })
 
-    it("MLOVER-05.4 another line's proposal on a covered row contests no cover: shown whole, nothing preselected", () => {
+    it("MLOVER-05.7 another line's proposal on a covered row contests no cover: shown whole, nothing preselected", () => {
       const taxi = mlLine({ position: 1, date: '2026-11-08', amount: eur(-3000), text: 'Taxi' })
       // A 12.00 row of MoneyLover's a day later: the covered 12.00 is its own row a day away (M3).
       const later = mlLine({ position: 2, date: '2026-11-09', amount: eur(-1200), text: 'Bus' })
@@ -3468,7 +3468,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       })
     })
 
-    it('MLOVER-04.7 a one-to-one match whose note names no total contests no split', () => {
+    it('MLOVER-04.7 MLOVER-05.7 a one-to-one match whose note names no total contests no split', () => {
       // "Seeds" names no number: no M6a, though Pots and it would add up to the 30.00 too.
       const early = mlLine({ ...seeds, date: '2026-11-06', position: 3, raw: undefined })
       const z = expense(-1200, '2026-11-07 09:00:00')
@@ -3483,7 +3483,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       expect(split.why).toBe(WHY.oneCharge)
     })
 
-    it('MLOVER-04.7 an M6a match beside its split reads "this row or this group"', () => {
+    it('MLOVER-04.7 MLOVER-05.7 an M6a match beside its split reads "this row or this group"', () => {
       const m = mlLine({ position: 1, date: '2026-11-07', amount: eur(-1200), text: 'Seeds 30' })
       const n = mlLine({ position: 2, date: '2026-11-07', amount: eur(-1800), text: 'Pots' })
       const z = expense(-1200, '2026-11-07 09:00:00')
@@ -3496,7 +3496,7 @@ describe('the MoneyLover review, one row of the decision table each', () => {
       )
     })
 
-    it("MLOVER-05.1 (M11) two groupings that share lines stay contested, both offered, beside a member's own row", () => {
+    it("MLOVER-05.7 (M11) two groupings that share lines stay contested, both offered, beside a member's own row", () => {
       const x = expense(-3000, '2026-11-07 09:00:00')
       const y = expense(-3000, '2026-11-07 17:00:00')
       // Seeds' own row a day later (M3), beside the two splits that compete for both lines.
