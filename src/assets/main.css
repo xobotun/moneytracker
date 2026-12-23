@@ -7,6 +7,18 @@
 
 @import './base.css';
 
+/* No pull-to-refresh (MTKR-388, APP-12.1): a swipe down at the top of a page must not reload the app
+   (it once reloaded the installed PWA in the middle of a sync). <main> is the one scroller of every
+   page (AppLayout.vue); an inner list or a dialog that reaches its end hands the swipe to <main>
+   or the document, so all three stop it. Phone and PC alike; a PC has no such gesture. */
+@layer base {
+  html,
+  body,
+  main {
+    overscroll-behavior-y: none;
+  }
+}
+
 /* A page's pinned header (`data-pinned`, see src/views/usePinnedHeader.ts) puts
    its height in <main>'s --pinned-height: a control reached with Tab or
    Shift+Tab is then scrolled to below the header instead of staying under it.

@@ -235,6 +235,14 @@ Where: the Tags page (every kind, Slim and Detailed, and its deleted tags), the 
   Example: on Tags, Categories, Detailed, hovering "Fees" lights the whole line from its icon to "Add" and "Edit"; pointing at "Edit" darkens only that button on top of the band.
   Source: MTKR-335, MTKR-339; `src/assets/main.css` (the `row-hover` rule).
 
+## APP-12 A swipe down does not reload the app
+A swipe down at the top of a page scrolls nothing and never reloads the app.
+Where: every page and dialog on a phone, in the installed app and in a browser tab; a PC has no such gesture
+
+- **APP-12.1** (screen) Pulling down at the top of a page, or past the end of a list or dialog, does not trigger the browser's pull-to-refresh: the document and `<main>` take no vertical overscroll, so the swipe is not handed up to the browser. Inner lists still scroll normally. Not verified on a device (headless browsers show no pull-to-refresh).
+  Example: the user opens Settings in the installed app on Android, starts a sync and swipes down at the top of the page: the page stays, the sync goes on.
+  Source: MTKR-388; `src/assets/main.css` (the `overscroll-behavior-y` rule).
+
 ## Decided, not built yet
 
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").
