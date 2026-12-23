@@ -9,13 +9,17 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
-import { encodeSharedSetup } from '@/sync/shareApp'
+import ScanSetupDialog from '@/components/ScanSetupDialog.vue'
+import { encodeSharedSetup, type SharedSetup } from '@/sync/shareApp'
 import type { GitHubConfig, SyncProviderKind } from '@/sync/localState'
 
 /** How long the code stays on screen (SYNC-14.1). */
 const SHARE_SECONDS = 60
 
 const props = defineProps<{ active: SyncProviderKind; github: GitHubConfig }>()
+/** A scanned setup, to be saved like settings typed by hand (the caller saves it). */
+const emit = defineEmits<{ scanned: [setup: SharedSetup] }>()
+const scanning = ref(false)
 
 const reason = computed(() => {
   if (props.active !== 'github') return 'Sharing works with GitHub sync. Choose GitHub above first.'
@@ -80,7 +84,7 @@ onBeforeUnmount(hide)
 <template>
   <div class="flex flex-col gap-2">
     <p class="text-sm text-gray-500 dark:text-gray-400">
-      Connect another phone to the same data: show a code here, scan it there.
+      Connect another phone to the same data: show a code on one phone and scan it on the other.
     </p>
     <div class="flex flex-col gap-2 md:flex-row md:items-center">
       <Button
@@ -90,9 +94,16 @@ onBeforeUnmount(hide)
         :disabled="reason !== null"
         @click="warning = true"
       />
-      <slot name="actions" />
+      <Button
+        label="Scan QR code"
+        icon="pi pi-camera"
+        severity="secondary"
+        @click="scanning = true"
+      />
     </div>
     <p v-if="reason" class="text-sm text-gray-500 dark:text-gray-400">{{ reason }}</p>
+
+    <ScanSetupDialog v-model:visible="scanning" :github="github" @apply="emit('scanned', $event)" />
 
     <ConfirmActionDialog
       v-model:visible="warning"

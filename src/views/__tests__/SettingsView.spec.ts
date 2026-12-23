@@ -26,6 +26,7 @@ import { HOME_ZONE, deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
 import SettingsView from '../SettingsView.vue'
+import ShareAppSetting from '@/components/ShareAppSetting.vue'
 import { lastSyncedAt, readLastSyncedAgain } from '@/sync/syncStatus'
 
 // The Settings page's "Sync now" over the real composable and an in-memory
@@ -1005,5 +1006,22 @@ describe('SettingsView', () => {
       `set the home time zone to this device's (${zoneName(deviceZone()!)}) and uploaded it.`,
     )
     expect(wrapper.text()).not.toContain("this device's (Tokyo)")
+  })
+
+  it('SYNC-14.3 a scanned setup is saved like settings typed by hand: GitHub becomes the provider and the fields show it', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
+    wrapper = mountSettings()
+    wrapper
+      .findComponent(ShareAppSetting)
+      .vm.$emit('scanned', { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' })
+    await flushPromises()
+    expect(loadProviderConfig().active).toBe('github')
+    expect(loadProviderConfig().github).toEqual({
+      repo: 'me/phone-data',
+      branch: 'money',
+      token: 'github_pat_FAKE42',
+    })
+    expect((wrapper.find('#gh-repo').element as HTMLInputElement).value).toBe('me/phone-data')
+    expect((wrapper.find('#gh-branch').element as HTMLInputElement).value).toBe('money')
   })
 })

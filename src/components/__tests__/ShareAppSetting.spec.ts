@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { button, stubBrowser } from '@/components/tags/__tests__/dom'
@@ -39,6 +39,11 @@ const text = () => document.body.textContent ?? ''
 
 describe('ShareAppSetting, Share QR code', () => {
   let logs: ReturnType<typeof vi.spyOn>[]
+
+  // The first dynamic import of a module takes real time: load it before the clock is faked.
+  beforeAll(async () => {
+    await import('lean-qr')
+  })
 
   beforeEach(() => {
     stubBrowser()

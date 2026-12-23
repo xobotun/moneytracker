@@ -411,6 +411,10 @@ Where: Settings, "Share app" section (phone and PC)
   Example: scanning the code on a restaurant's menu says "This is not a Moneytracker setup code." and the stored settings stay as they were.
   Source: Claude's call, 2026-12-23 (MTKR-355's build; the payload format was left to the builder). app: `src/sync/shareApp.ts`.
 
+- **SYNC-14.3** (screen) "Scan QR code" reads a setup code from the camera or from a picture the user chooses, with whatever provider is active now. A code of this app is saved as if its repository, branch and token had been typed in Settings: GitHub becomes the active provider and the one save runs, with no sync of its own beyond what that save starts. When GitHub settings are already stored on this device, a dialog "Replace the GitHub settings?" asks first, and declining changes nothing. A code that is not this app's (SYNC-14.2) says so and changes nothing; the camera keeps looking, a picture is just refused. A refused or missing camera says so and points to "Choose a picture". The camera stops on success, on "Close", when the dialog closes and when Settings is left.
+  Example: on a new phone with no provider set up, the user presses "Scan QR code", points the camera at the other phone, and Settings shows the GitHub provider with the repository, branch and token filled in. On a phone that already syncs with "acme-co/budget-data", the same scan first asks "Replace the GitHub settings?".
+  Source: MTKR-355 (Pavel, 2026-12-19); Claude's call, 2026-12-23 (confirm before replacing stored settings; picture as well as camera). app: `src/components/ScanSetupDialog.vue`, `src/sync/qrScan.ts`, `src/views/SettingsView.vue` (`applyScannedSetup`).
+
 ## Decided, not built yet
 
 - Not syncing on its own over a slow or roaming network: the scenarios ask to sync only when the network is fast, and a web page is not told it roams. Only offline and metered connections are checked (SYNC-13.4, SYNC-13.5). Source: scenarios "When sync runs"; TASKS To Do "External sync" (network state and auto-sync trigger policy).
