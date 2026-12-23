@@ -18,3 +18,9 @@ if (dom) {
 // moves such a clock on first (MTKR-311).
 import { installFrozenClockEvents } from '@/test-utils/frozenClockEvents'
 installFrozenClockEvents()
+
+// The day the last new transaction was saved on is held in module memory (MTKR-375): every test
+// starts without one, as a fresh tab does.
+import { beforeEach } from 'vitest'
+import { rememberDay } from '@/transactions/lastDay'
+beforeEach(() => rememberDay(null))

@@ -456,7 +456,7 @@ Where: the transaction dialog's Journey field and join offer; the switch on the 
 The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed. "No exact time" is a checkbox beside the time (what it stores: TZ-13.1) and "Accounted for another day" sits behind a button of that name (what it stores: TZ-06.1); the zone of a new or edited transaction is TZ-01.1 and TZ-03.1, and the When field's zone picker TXN-10.12 to TXN-10.14.
 Where: the transaction dialog's When field (phone and PC); which day and zone a moment counts in is TZ's
 
-- **TXN-10.1** (screen) In a new transaction the date and time start as the moment the dialog opened, shown faint as "now", and typing either makes the moment typed; the moment saved while it is untyped is the moment the dialog opened.
+- **TXN-10.1** (screen) [retired 2026-12-23: replaced by TXN-10.16; MTKR-375 made a new transaction open on the day of the last one saved with a picked day, within the hour, so the date no longer always starts as today] In a new transaction the date and time start as the moment the dialog opened, shown faint as "now", and typing either makes the moment typed; the moment saved while it is untyped is the moment the dialog opened.
   Example: the dialog opened at 14:32:10 and was saved at 14:40: the row's time is 14:32 (the opening moment). After the user typed 13:30, it is 13:30.
   Source: design §6.6; plan Task 4 (When: `ctx.openedAt`), Task 7; CLAUDE.md `transaction_at_source` (typed, now). See also TZ-01.2 and TZ-01.4.
 - **TXN-10.3** (screen) Future dates are allowed; a planned row (a taxi tomorrow, next month's rent) is simply a row with a future date. See also TZ-01.6.
@@ -489,6 +489,24 @@ Where: the transaction dialog's When field (phone and PC); which day and zone a 
 - **TXN-10.15** (screen) The calendar Button behind "Pick a date" says it is expanded (`aria-expanded`) only while the calendar is shown: it follows the popover's own opening and closing, not the click.
   Example: a click that does not open the calendar (the popover refuses it, or its opening is still under way) leaves the Button reading "not expanded"; once the calendar shows it reads "expanded", and a pick or Escape sets it back.
   Source: MTKR-240.
+- **TXN-10.16** (screen) A new transaction opens on the day of the last new transaction saved with a day picked, as if that day had just been picked in the date picker; the time of day is the moment the dialog opened, and the day and time are drawn faint with "the day of your last new transaction" on hover, like the derived "now" (a phone's When chip reads "17 Mar, 14:32", not "Now"). Saved untouched, the row's day is that day and its time source is `typed`, as a day picked would give; picking another zone keeps that day's wall clock, as for a typed time (the clock of the device at opening, not moved with the zone); typing either makes the moment typed. With no remembered day the date and time start as the moment the dialog opened, as before (the row's time source `now`, untouched). Today's saved day is not remembered: a save on the day of opening forgets the remembered day.
+  Example: after saving a row dated 17 Mar while it was 23 Mar, the next new expense opens on 17 Mar at the current time, faint; after a row is saved on 23 Mar, the next one opens on 23 Mar again as "now".
+  Source: MTKR-375; coordinator's decision 2026-12-23.
+- **TXN-10.17** (data) The remembered day lives only in this tab's memory: a reload forgets it, and so does an hour passing after the last new transaction saved. A new transaction saved on the remembered day, untouched, keeps it and starts the hour again.
+  Example: a day remembered at 15:00 is gone at 16:00; a page reload at 15:30 also drops it.
+  Source: MTKR-375; coordinator's decision 2026-12-23.
+- **TXN-10.18** (data) Editing a saved transaction never sets or uses the remembered day: an edit shows the saved day, and the day typed in an edit is not remembered.
+  Example: editing a row to 2 May leaves the remembered 17 Mar as it was; a new transaction opened after still shows 17 Mar.
+  Source: MTKR-375.
+- **TXN-10.19** (screen) In a date field with the caret in it, Up and Down step the part the caret is in (the year, the month or the day), wrapping within that part's range as a native date input does, with no carry into the next part; the part stays selected, so the next press steps it again, and the change is committed at once. A month step that leaves the day past the month's end takes the month's last day. The same field is in the transaction dialog, the Transactions filter bar, the correction form and the budgets' dialogs. Text that is no date leaves the keys to the browser.
+  Example: on "2026-10-31" with the caret in the day, Up gives "2026-10-01" (October stays); in the month, Up on "2026-01-31" gives "2026-02-28".
+  Source: MTKR-376; coordinator's decision 2026-12-23.
+- **TXN-10.20** (screen) In a time field, Up and Down step the part under the caret: the hours, the minutes or, on a 12-hour clock, AM/PM, each wrapping within its own range with no carry (hours 0 to 23, or 1 to 12 keeping AM or PM; minutes 0 to 59; AM and PM swap). The part stays selected. Text that is no time leaves the keys to the browser.
+  Example: "23:59" with the caret in the minutes, Up: "23:00"; "11:30 AM" in the hours, Up: "12:30 AM"; "02:32 PM" in AM/PM, Up: "02:32 AM".
+  Source: MTKR-376; coordinator's decision 2026-12-23.
+- **TXN-10.21** (screen) Up and Down in a date or time field are heard by that field alone: no other control's focus or value moves, the key is not passed to the dialog or page, and no calendar or list opens or closes by it.
+  Example: in the dialog's date field Up changes the day; the amount, the account picker and the calendar Button stay as they were.
+  Source: MTKR-376.
 
 ## TXN-11 Save, and be told what is missing
 The user presses Save and either the row is written or he is told, at the field, what is missing.

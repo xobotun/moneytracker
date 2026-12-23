@@ -114,6 +114,16 @@ describe('EntryChips', () => {
     expect(wrapper!.findAll('.p-button-outlined .pi-plus')).toHaveLength(4)
   })
 
+  it('TXN-10.16 a remembered day shows as its date and the opening time, faint, not as "Now"', () => {
+    mountChips(newDraft('expense', OPENED), { rememberedDay: '2026-10-17' })
+    expect(chips()[0]).toEqual({
+      text: formatShortDate('2026-10-17', TODAY) + ', 14:32',
+      outlined: false,
+      faint: true,
+      title: 'the day of your last new transaction',
+    })
+  })
+
   it('a journey under way shows faint; a transfer has no journey chip, nor a place chip (its Place waits under "More fields")', () => {
     mountChips(newDraft('expense', OPENED), { journey: lisbon.id })
     expect(chips()[2]).toEqual({ text: 'Lisbon', outlined: false, faint: true, title: 'under way' })

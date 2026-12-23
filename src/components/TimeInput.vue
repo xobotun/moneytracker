@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
-import { parseTimeInput, timeInputText } from '@/transactions/entryInput'
+import { parseTimeInput, stepTimeText, timeInputText } from '@/transactions/entryInput'
 import { useCommittedText } from './useCommittedText'
 
 /**
@@ -9,6 +9,7 @@ import { useCommittedText } from './useCommittedText'
  * `parseTimeInput`'s forms ("1432", "905", "14.32", "2:32 pm"). As `DateInput`: committed on blur
  * and on Enter (`useCommittedText`), `commit()` at once; the model is 'HH:MM', null while the
  * text is no time (empty included), which stays as typed, marked, its reason going up as `error`.
+ * Up and Down step the hours, minutes or AM/PM under the caret (`stepTimeText`, MTKR-376).
  * A `source` marks the time as derived: faint, with the source as its title.
  */
 const props = defineProps<{
@@ -30,7 +31,7 @@ const emit = defineEmits<{
 
 const NOT_A_TIME = 'Not a time: type it as 14:32'
 
-const { text, error, commit, onEnter } = useCommittedText<string>({
+const { text, error, commit, onEnter, onArrow } = useCommittedText<string>({
   inputId: () => props.inputId,
   model: () => props.modelValue,
   textOf: timeInputText,
@@ -41,6 +42,7 @@ const { text, error, commit, onEnter } = useCommittedText<string>({
   onCommit: (time) => emit('update:modelValue', time),
   onError: (reason) => emit('error', reason),
   onPending: (now) => emit('pending', now),
+  step: stepTimeText,
 })
 
 defineExpose({ commit: () => commit() })
@@ -58,6 +60,7 @@ defineExpose({ commit: () => commit() })
       :class="['w-28 tabular-nums', source && DERIVED_CLASS]"
       @blur="commit()"
       @keydown.enter="onEnter"
+      @keydown="onArrow"
     />
   </div>
 </template>

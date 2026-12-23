@@ -14,7 +14,7 @@ import {
   type Ref,
 } from 'vue'
 import { getTagDetailsRepository } from '@/db/init'
-import { momentAt, type LocalMoment } from '@/db/LocalMoment'
+import { momentAt, wallOf, type LocalMoment } from '@/db/LocalMoment'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { FeePart, FeeSlot, KeptEdit } from '@/import/types'
 import { inProportion } from '@/import/reviewPatch'
@@ -61,6 +61,7 @@ import {
   type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
+import { rememberDay, rememberedDay } from '@/transactions/lastDay'
 import {
   matchPlace,
   NEARBY_COUNT,
@@ -341,6 +342,8 @@ export function useTransactionDialog(
   const openedAt = shallowRef<LocalMoment>(momentAt(new Date(), deviceZone()))
   /** The journeys offered on this device as the draft opened (`journeyOffer`). */
   const offeredAtOpen = shallowRef<ReadonlySet<ShortId>>(new Set())
+  /** The day remembered as this draft opened (MTKR-375): read once, so it holds while the dialog is open. */
+  const rememberedAtOpen = shallowRef<string | null>(null)
   /** The places around this opening's fix, as `nearestLocations` gave them. */
   const found = shallowRef<readonly FoundPlace[]>([])
   /** The fix whose places were looked up (into `found`), and whether looking failed. */
@@ -495,6 +498,7 @@ export function useTransactionDialog(
         first = newDraft(next.kind, now)
       }
       openedAt.value = now
+      rememberedAtOpen.value = next.mode === 'new' ? rememberedDay() : null
       // Read once: marking the journey offered must not hide the offer it shows.
       offeredAtOpen.value = new Set(layout.offeredJourneys)
       typedFar.clear()
@@ -580,6 +584,7 @@ export function useTransactionDialog(
     listCategoryId: listTags.value.category,
     lastAccounts: layout.lastAccounts,
     openedAt: openedAt.value,
+    rememberedDay: rememberedAtOpen.value,
     today: today.value,
     baseCurrency: money.baseCurrency,
     matchedPlace: matchedPlace.value,
@@ -817,6 +822,17 @@ export function useTransactionDialog(
     }
   }
 
+  /**
+   * The day of a new row saved with a picked day, for the next new one (MTKR-375, TXN-10.16). A day
+   * that is the day of opening is today's: nothing to remember. A row saved on the remembered day
+   * untouched keeps it, and its hour starts again.
+   */
+  function rememberTheDay(d: TransactionDraft, r: ResolvedDraft): void {
+    if (d.when === null && !r.whenRemembered) return
+    const day = r.when.value.day
+    rememberDay(day === wallOf(openedAt.value).day ? null : day)
+  }
+
   async function write(): Promise<UUID> {
     const d = draft.value
     const r = resolved.value
@@ -829,6 +845,7 @@ export function useTransactionDialog(
     try {
       const { id, wrote } = await writeRow(d, r)
       if (wrote) await rememberAccounts(d.kind, r)
+      if (wrote && d.mode === 'new') rememberTheDay(d, r)
       return id
     } finally {
       saving.value = false

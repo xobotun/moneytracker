@@ -7,6 +7,8 @@ import {
   parseAmountInput,
   parseDateInput,
   parseTimeInput,
+  stepDateText,
+  stepTimeText,
   timeInputText,
   zoneNote,
 } from '../entryInput'
@@ -135,5 +137,58 @@ describe('zoneNote', () => {
     )
     // A fixed offset is its own name, whatever the moment is written with.
     expect(zoneNote(localMoment('2026-01-27T01:05:00.000Z', 'Etc/GMT-3'))).toBe('UTC+3 time')
+  })
+})
+
+describe('stepDateText', () => {
+  it('TXN-10.19 steps the segment under the caret, wrapping with no carry', () => {
+    expect(stepDateText('2026-10-15', 9, 1)).toEqual({ text: '2026-10-16', start: 8, end: 10 })
+    expect(stepDateText('2026-10-15', 10, -1)?.text).toBe('2026-10-14')
+    expect(stepDateText('2026-10-31', 9, 1)?.text).toBe('2026-10-01')
+    expect(stepDateText('2026-10-01', 9, -1)?.text).toBe('2026-10-31')
+    expect(stepDateText('2026-02-01', 9, -1)?.text).toBe('2026-02-28')
+    expect(stepDateText('2026-12-15', 6, 1)).toEqual({ text: '2026-01-15', start: 5, end: 7 })
+    expect(stepDateText('2026-01-15', 5, -1)?.text).toBe('2026-12-15')
+    expect(stepDateText('2026-10-15', 2, 1)).toEqual({ text: '2027-10-15', start: 0, end: 4 })
+  })
+
+  it('TXN-10.19 a month with fewer days takes the last day, and a typed short form is written whole', () => {
+    expect(stepDateText('2026-01-31', 6, 1)?.text).toBe('2026-02-28')
+    expect(stepDateText('2028-01-31', 6, 1)?.text).toBe('2028-02-29')
+    expect(stepDateText('2026-10-5', 9, 1)).toEqual({ text: '2026-10-06', start: 8, end: 10 })
+  })
+
+  it('TXN-10.19 leaves text that is no date alone', () => {
+    expect(stepDateText('', 0, 1)).toBeNull()
+    expect(stepDateText('2026-13-01', 3, 1)).toBeNull()
+  })
+})
+
+describe('stepTimeText', () => {
+  it('TXN-10.20 steps hours or minutes on a 24-hour clock, wrapping with no carry', () => {
+    setDateTimeDisplay({ time: '24h', date: 'system' })
+    expect(stepTimeText('14:32', 1, 1)).toEqual({ text: '15:32', start: 0, end: 2 })
+    expect(stepTimeText('14:32', 5, -1)).toEqual({ text: '14:31', start: 3, end: 5 })
+    expect(stepTimeText('23:59', 5, 1)?.text).toBe('23:00')
+    expect(stepTimeText('00:00', 5, -1)?.text).toBe('00:59')
+    expect(stepTimeText('23:10', 2, 1)?.text).toBe('00:10')
+    expect(stepTimeText('00:10', 0, -1)?.text).toBe('23:10')
+    expect(stepTimeText('1432', 4, 1)?.text).toBe('14:33')
+  })
+
+  it('TXN-10.20 on a 12-hour clock hours wrap 1 to 12 keeping AM or PM, and AM/PM swaps', () => {
+    setDateTimeDisplay({ time: '12h', date: 'system' })
+    expect(stepTimeText('11:30 AM', 1, 1)).toEqual({ text: '12:30 AM', start: 0, end: 2 })
+    expect(stepTimeText('12:30 PM', 1, 1)?.text).toBe('01:30 PM')
+    expect(stepTimeText('01:30 PM', 1, -1)?.text).toBe('12:30 PM')
+    expect(stepTimeText('12:30 AM', 1, -1)?.text).toBe('11:30 AM')
+    expect(stepTimeText('02:32 PM', 7, 1)).toEqual({ text: '02:32 AM', start: 6, end: 8 })
+    expect(stepTimeText('02:32 AM', 7, -1)?.text).toBe('02:32 PM')
+    expect(stepTimeText('02:59 PM', 4, 1)?.text).toBe('02:00 PM')
+  })
+
+  it('TXN-10.20 leaves text that is no time alone', () => {
+    expect(stepTimeText('', 0, 1)).toBeNull()
+    expect(stepTimeText('25:00', 1, 1)).toBeNull()
   })
 })

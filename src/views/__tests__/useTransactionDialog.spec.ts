@@ -27,9 +27,12 @@ import {
   setDescription,
   setPriceCurrency,
   setTag,
+  setWhen,
+  setZone,
   typeAmount,
   type TransactionDraft,
 } from '@/transactions/draft'
+import { REMEMBER_MS, rememberDay, rememberedDay } from '@/transactions/lastDay'
 import {
   useTransactionDialog,
   type DialogTarget,
@@ -1163,6 +1166,121 @@ describe('useTransactionDialog', () => {
       await expect(dialog.save()).rejects.toThrow('deleted on another device')
       expect(dialog.elsewhere.value).toBe('deleted')
       expect(await rawRow(saved.id)).toEqual(tombstone)
+    })
+  })
+  describe('the remembered day (MTKR-375)', () => {
+    const PICKED = '2020-03-17'
+    beforeEach(() => rememberDay(null))
+    afterEach(() => rememberDay(null))
+
+    /** Saves a new expense of 12.50 dated `day` (typed over the derived day), or on the dialog's own day. */
+    async function saveNew(day: string | null): Promise<UUID> {
+      await openNew()
+      dialog.change((d) => setAccount(d, 'from', revolut))
+      dialog.change((d) => setTag(d, 'category', groceries))
+      typePrice(eur(1250))
+      if (day !== null)
+        dialog.change((d) => setWhen(d, { day, time: resolved().when.value.time }))
+      const id = await dialog.save()
+      target.value = null
+      return id
+    }
+
+    it('TXN-10.16 a new transaction opens on the day of the last one saved with a picked day, derived, and saves it as typed', async () => {
+      await saveNew(PICKED)
+      const draft = await openNew()
+      expect(draft.when).toBeNull()
+      expect(resolved().when).toMatchObject({
+        typed: false,
+        source: 'the day of your last new transaction',
+      })
+      expect(resolved().when.value.day).toBe(PICKED)
+      // The time is the moment the dialog opened.
+      expect(resolved().when.value.time).toBe(
+        dialog.openedAt.value.local.slice(11, 16),
+      )
+
+      typePrice(eur(300))
+      dialog.change((d) => setAccount(d, 'from', revolut))
+      dialog.change((d) => setTag(d, 'category', groceries))
+      const row = (await transactionsRepo.findById(await dialog.save()))!
+      expect(row.transaction_at.local.slice(0, 10)).toBe(PICKED)
+      expect(row.transaction_at_source).toBe('typed')
+      // The day is remembered again from this save.
+      expect(rememberedDay()).toBe(PICKED)
+    })
+
+    it('TXN-10.17 the day is forgotten an hour after the last save, and a day that is today clears it', async () => {
+      rememberDay(PICKED, Date.now() - REMEMBER_MS - 1000)
+      await openNew()
+      expect(resolved().when.typed).toBe(false)
+      expect(resolved().when.source).toBe('now')
+      expect(resolved().when.value.day).toBe(todayLocal())
+      target.value = null
+
+      rememberDay(PICKED)
+      await saveNew(todayLocal())
+      expect(rememberedDay()).toBeNull()
+      await openNew()
+      expect(resolved().when.source).toBe('now')
+    })
+
+    it('TXN-10.18 an edit neither sets nor uses the remembered day', async () => {
+      const id = await saveNew(null)
+      rememberDay(PICKED)
+      const edit = await open({ mode: 'edit', id })
+      expect(edit.when?.value.day).toBe(todayLocal())
+      expect(resolved().when.source).toBeNull()
+      dialog.change((d) => setWhen(d, { day: '2020-05-02', time: '10:00' }))
+      await dialog.save()
+      expect(rememberedDay()).toBe(PICKED)
+      expect((await transactionsRepo.findById(id))!.transaction_at.local.slice(0, 10)).toBe(
+        '2020-05-02',
+      )
+    })
+    it('TXN-10.16 picking another zone keeps the remembered day\'s wall clock, as a picked day does, and saves it typed', async () => {
+      rememberDay(PICKED)
+      await openNew()
+      const time = resolved().when.value.time
+      dialog.change((d) => setAccount(d, 'from', revolut))
+      dialog.change((d) => setTag(d, 'category', groceries))
+      typePrice(eur(100))
+      dialog.change((d) => setZone(d, 'Asia/Tokyo'))
+      expect(resolved().when.value).toEqual({ day: PICKED, time })
+      const row = (await transactionsRepo.findById(await dialog.save()))!
+      expect(row.transaction_at.zone).toBe('Asia/Tokyo')
+      expect(row.transaction_at.local.slice(0, 16)).toBe(`${PICKED}T${time}`)
+      expect(row.transaction_at_source).toBe('typed')
+    })
+
+    describe('the hour', () => {
+      beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+      afterEach(() => vi.useRealTimers())
+
+      it('TXN-10.17 a new transaction saved untouched on the remembered day starts the hour again', async () => {
+        rememberDay(PICKED)
+        vi.setSystemTime(Date.now() + 59 * 60 * 1000)
+        await openNew()
+        expect(resolved().when.value.day).toBe(PICKED)
+        dialog.change((d) => setAccount(d, 'from', revolut))
+        dialog.change((d) => setTag(d, 'category', groceries))
+        typePrice(eur(100))
+        await dialog.save()
+        target.value = null
+        // 61 minutes after the first save, 2 after the second: still there.
+        vi.setSystemTime(Date.now() + 2 * 60 * 1000)
+        expect(rememberedDay()).toBe(PICKED)
+        vi.setSystemTime(Date.now() + REMEMBER_MS)
+        expect(rememberedDay()).toBeNull()
+      })
+
+      it('TXN-10.17 the day holds to the last millisecond before the hour and is gone at it', () => {
+        rememberDay(PICKED)
+        vi.setSystemTime(Date.now() + REMEMBER_MS - 1)
+        expect(rememberedDay()).toBe(PICKED)
+        vi.setSystemTime(Date.now() + 1)
+        expect(rememberedDay()).toBeNull()
+      })
     })
   })
 })
