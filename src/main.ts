@@ -17,9 +17,13 @@ import { useTimeSettingsStore } from './stores/timeSettings'
 import { useCurrencyFormatsStore } from './stores/currencyFormats'
 import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
-import { showStartupError } from './startupScreen'
+import { startMode } from './recovery/startMode'
+import { showRecoveryInstead } from './recovery/showRecovery'
 import { afterFirstPage, startAppWide } from './startupWork'
 import { syncAtAppOpen } from './autoSync'
+
+/** The app once mounted: a start that fails after it unmounts it before the recovery screen shows. */
+let mountedApp: ReturnType<typeof createApp> | null = null
 
 async function bootstrap(): Promise<void> {
   await initDatabase()
@@ -59,6 +63,7 @@ async function bootstrap(): Promise<void> {
   document.documentElement.classList.toggle('dark', layoutStore.isDark)
 
   app.mount('#app')
+  mountedApp = app
   startAppWide()
 
   // Fetch the newest exchange rates in the background when the stored ones are
@@ -88,8 +93,22 @@ async function bootstrap(): Promise<void> {
     .catch((e) => console.warn('Could not start the sync at the app open.', e))
 }
 
-bootstrap().catch((err) => {
-  console.error('Failed to initialize app:', err)
-  const el = document.getElementById('app')
-  if (el) showStartupError(el, err)
-})
+// The recovery screen (MTKR-388, APP-13.1) stands in for the app: after a failed start, at the
+// address `?repair`, and while a Load again is under way (`startMode`, read before the database
+// opens).
+const appContainer = () => document.getElementById('app')
+const mode = startMode()
+if (mode.kind === 'app') {
+  bootstrap().catch((err) => {
+    console.error('Failed to initialize app:', err)
+    void showRecoveryInstead(
+      appContainer(),
+      { mode: 'failed', error: err instanceof Error ? err.message : String(err) },
+      mountedApp,
+    )
+  })
+} else if (mode.kind === 'repair') {
+  void showRecoveryInstead(appContainer(), { mode: 'repair' })
+} else {
+  void showRecoveryInstead(appContainer(), { mode: 'load-again', step: mode.step })
+}

@@ -33,6 +33,15 @@ export function saveLastKnownRemoteState(state: RemoteState): void {
   lastKnown.save(state)
 }
 
+/**
+ * Forgets the remote state, as when this device's database is replaced (APP-13.6): the next sync
+ * then merges the remote, never uploads over it as this device's own. Throws when the browser
+ * refuses to store it.
+ */
+export function forgetLastKnownRemoteState(): void {
+  lastKnown.save(null)
+}
+
 /** The most recent remote metadata fetched outside of a sync, or null when none. */
 export function loadLastFetchedRemoteSnapshot(): SyncMetadata | null {
   return lastFetched.load()

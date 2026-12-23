@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import PageErrorMessage from '@/components/PageErrorMessage.vue'
 import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
@@ -1104,10 +1105,8 @@ const showsEmptyState = computed(
           />
         </div>
 
-        <Message v-if="pageError" severity="error" :closable="false">{{ pageError }}</Message>
-        <Message v-if="list.error.value" severity="error" :closable="false">{{
-          list.error.value
-        }}</Message>
+        <PageErrorMessage v-if="pageError" :text="pageError" />
+        <PageErrorMessage v-if="list.error.value" :text="list.error.value" />
         <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
 
         <!-- Also while a new list loads after an empty one (Clear filters): the

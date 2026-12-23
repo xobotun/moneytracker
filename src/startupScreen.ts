@@ -1,5 +1,6 @@
 /**
- * Replaces the app container with a startup-failure screen: what happened,
+ * The fallback when the recovery screen (`src/recovery/`, APP-13.1) cannot be shown itself:
+ * replaces the app container with a startup-failure screen: what happened,
  * the error text, and a Reload button. Built with DOM APIs and textContent
  * (never innerHTML) so an error message cannot inject markup. Runs before Vue
  * is mounted — or instead of it — so it cannot use components or Tailwind

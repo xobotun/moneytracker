@@ -1,6 +1,14 @@
 import { toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { Database } from '../db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '../db/migrations'
+import {
+  DatabaseDamagedError,
+  RemoteDatabaseError,
+  asRemoteDamage,
+  assertIntactThisSession,
+  sessionCheckFailed,
+  sessionDamage,
+} from '../db/damage'
 import type { SyncBackend } from './SyncBackend'
 import {
   clearSyncError,
@@ -21,7 +29,13 @@ import { GitHubEmptyRepositoryError } from './GitHubTransport'
 import { runSync } from './syncOrchestrator'
 import { forgetHash } from './hashDatabase'
 import { announceMerge } from '../syncRefresh'
-import { lastSyncedAt, syncing, tellSyncFinished, type SyncRunResult } from './syncStatus'
+import {
+  databaseDamaged,
+  lastSyncedAt,
+  syncing,
+  tellSyncFinished,
+  type SyncRunResult,
+} from './syncStatus'
 import type { SyncMetadata } from './types'
 
 // One sync of this device's database with its provider, as Sync now and the
@@ -89,14 +103,17 @@ function whenIdle(): Promise<void> {
  * The browser releases the lock of a tab that closes or reloads mid-sync. Without Web Locks the
  * in-tab flag alone applies. The lock is held until the whole sync is done, the re-read after it
  * included. Listeners of `onSyncFinished` hear every sync that ran.
+ *
+ * `lockHeld`: the caller already holds the Web Lock for longer than this sync (a Load again,
+ * APP-13.7), so this sync does not ask for it again, which would wait for ever.
  */
 export async function runOneSync(
   deps: SyncRunDeps,
-  options: { wait?: boolean } = {},
+  options: { wait?: boolean; lockHeld?: boolean } = {},
 ): Promise<SyncRunResult> {
   const db = deps.db
   if (!db || !toValue(deps.backend)) return NOT_RUN
-  const locks = webLocks()
+  const locks = options.lockHeld ? undefined : webLocks()
   if (!options.wait) {
     if (syncing.value) return NOT_RUN
     syncing.value = true
@@ -141,7 +158,9 @@ function recordSyncError(
   target?: { repo: string; branch: string },
 ): SyncError {
   const err: SyncError = { atUtc: new Date().toISOString(), message }
-  if (kind && target) {
+  if (kind === 'database-damaged') {
+    err.kind = kind
+  } else if (kind && target) {
     err.kind = kind
     err.repo = target.repo
     err.branch = target.branch
@@ -154,11 +173,36 @@ function recordSyncError(
   return err
 }
 
+/**
+ * Where a sync stands, for what its failure means (APP-13.2, APP-13.3): reading this device's
+ * database (`local`: its version and hash), asking the remote (`remote`), importing the remote's
+ * copy (`import`), merging it into this device's database (`merge`), and uploading (`upload`).
+ */
+type SyncStage = 'local' | 'remote' | 'import' | 'merge' | 'upload'
+
+/** A failure at these stages may come from a damaged database here: the session's check runs then. */
+const STAGES_THAT_CHECK: readonly SyncStage[] = ['local', 'import', 'merge']
+
+/** Ends a sync stopped by a damaged database: its error points to Database repair (APP-13.2). */
+function damaged(error: DatabaseDamagedError): SyncRunResult {
+  databaseDamaged.value = true
+  const result: SyncRunResult = {
+    kind: 'failed',
+    error: recordSyncError(error.message, 'database-damaged'),
+  }
+  tellSyncFinished(result)
+  return result
+}
+
 /** One sync of `db`, with its outcome or error stored for display. */
 async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult> {
   // Read again: a provider switched off while this sync waited for the lock leaves nothing to run.
   const backend = toValue(deps.backend)
   if (!backend) return NOT_RUN
+  // A session whose database failed its check syncs no more: nothing is downloaded or merged into
+  // the damaged file, which the user may still want to save (APP-13.2).
+  if (sessionCheckFailed()) return damaged(sessionDamage())
+  let stage: SyncStage = 'local'
   // The repository and branch this sync runs against: the stored ones, taken now, since the
   // fields stay editable while it runs.
   const github = loadProviderConfig().github
@@ -192,10 +236,27 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
   let seenRemote: SyncMetadata | null = null
   const watched: SyncBackend = {
     remoteId: backend.remoteId,
-    getMetadata: async () => (seenRemote = await backend.getMetadata()),
-    downloadDatabase: () => backend.downloadDatabase(),
-    hashDatabase: (d) => backend.hashDatabase(d),
+    getMetadata: async () => {
+      stage = 'remote'
+      return (seenRemote = await backend.getMetadata())
+    },
+    downloadDatabase: async () => {
+      stage = 'import'
+      let remote: Database
+      try {
+        remote = await backend.downloadDatabase()
+      } catch (e) {
+        throw asRemoteDamage(e)
+      }
+      stage = 'merge'
+      return attributeToRemote(remote)
+    },
+    hashDatabase: (d) => {
+      stage = 'local'
+      return backend.hashDatabase(d)
+    },
     tryUpload: async (local, metadata, expected) => {
+      stage = 'upload'
       const ok = await backend.tryUpload(local, metadata, expected)
       if (ok) seenRemote = metadata
       return ok
@@ -227,6 +288,12 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
       },
       // A remote with no home zone gets this device's zone (design §8.1).
       seedSettings: seedHomeZone,
+      // Nothing is uploaded from a database that failed its integrity check, run once per app
+      // session before the first upload (APP-13.2).
+      beforeUpload: (local) => {
+        stage = 'upload'
+        return assertIntactThisSession(local)
+      },
     })
     if (outcome.decision === 'aborted-app-outdated') {
       // runSync returns normally here, but nothing was uploaded.
@@ -255,18 +322,31 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
         // The browser refuses to store it: this tab shows it, the next visit does not.
       }
       lastSyncedAt.value = last.atUtc
+      databaseDamaged.value = false
       cacheRemoteSnapshot(seenRemote)
       await readAgain()
       result = { kind: 'synced', outcome: last }
     }
   } catch (e) {
-    result = {
-      kind: 'failed',
-      error: recordSyncError(
-        e instanceof Error ? e.message : String(e),
-        e instanceof GitHubEmptyRepositoryError ? 'github-empty-repository' : undefined,
-        target,
-      ),
+    // The remote's copy damaged says nothing of this device's database: no check runs for it.
+    const damage =
+      e instanceof DatabaseDamagedError
+        ? e
+        : e instanceof RemoteDatabaseError
+          ? null
+          : await damageBehind(db, stage)
+    if (damage) {
+      databaseDamaged.value = true
+      result = { kind: 'failed', error: recordSyncError(damage.message, 'database-damaged') }
+    } else {
+      result = {
+        kind: 'failed',
+        error: recordSyncError(
+          e instanceof Error ? e.message : String(e),
+          e instanceof GitHubEmptyRepositoryError ? 'github-empty-repository' : undefined,
+          target,
+        ),
+      }
     }
   } finally {
     // A sync that stopped after its merge (the upload failed, or an upload
@@ -275,6 +355,55 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
   }
   tellSyncFinished(result)
   return result
+}
+
+/**
+ * Makes every error that the downloaded copy's reads and writes throw for a damaged database (a
+ * damaged or foreign blob on S3 or Supabase can open, then fail at its first read) the remote's
+ * fault (`RemoteDatabaseError`, APP-13.3), however deep in the merge it surfaces.
+ */
+function attributeToRemote(remote: Database): Database {
+  const exec = remote.exec.bind(remote)
+  const run = remote.run.bind(remote)
+  const transaction = remote.transaction.bind(remote)
+  remote.exec = (async (sql: string, params?: unknown[]) => {
+    try {
+      return await exec(sql, params)
+    } catch (e) {
+      throw asRemoteDamage(e)
+    }
+  }) as Database['exec']
+  remote.run = async (sql, params) => {
+    try {
+      return await run(sql, params)
+    } catch (e) {
+      throw asRemoteDamage(e)
+    }
+  }
+  remote.transaction = (async (fn: Parameters<Database['transaction']>[0], options) => {
+    try {
+      return await transaction(fn, options)
+    } catch (e) {
+      throw asRemoteDamage(e)
+    }
+  }) as Database['transaction']
+  return remote
+}
+
+/**
+ * After a sync failed while reading this device's database, importing the remote's copy or merging
+ * it (a torn file can fail there, with "FOREIGN KEY constraint failed", before any upload): runs
+ * the session's integrity check, unless it passed already, and returns the damage it finds, else
+ * null (APP-13.2). A failure at another stage (the network, the upload) runs nothing.
+ */
+async function damageBehind(db: Database, stage: SyncStage): Promise<DatabaseDamagedError | null> {
+  if (!STAGES_THAT_CHECK.includes(stage)) return null
+  try {
+    await assertIntactThisSession(db)
+    return null
+  } catch (e) {
+    return e instanceof DatabaseDamagedError ? e : null
+  }
 }
 
 /**

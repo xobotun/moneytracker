@@ -6,7 +6,10 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import SyncStaleChip from '../SyncStaleChip.vue'
 import { setSyncBackend } from '@/db/init'
 import type { SyncBackend } from '@/sync/SyncBackend'
-import { autoSyncBusy, lastSyncedAt, syncing } from '@/sync/syncStatus'
+import { autoSyncBusy, databaseDamaged, lastSyncedAt, syncing } from '@/sync/syncStatus'
+
+const repair = vi.hoisted(() => ({ openDatabaseRepair: vi.fn() }))
+vi.mock('@/recovery/startMode', () => ({ openDatabaseRepair: repair.openDatabaseRepair }))
 
 // The navigation's warning that this device has not synced for days (SYNC-13.12, MTKR-354).
 
@@ -23,6 +26,8 @@ describe('SyncStaleChip', () => {
     lastSyncedAt.value = null
     syncing.value = false
     autoSyncBusy.value = false
+    databaseDamaged.value = false
+    repair.openDatabaseRepair.mockClear()
   })
 
   afterEach(() => {
@@ -110,5 +115,18 @@ describe('SyncStaleChip', () => {
     await show('never')
     expect(chip().find('.p-button-label').exists()).toBe(false)
     expect(chip().attributes('aria-label')).toMatch(/^Not synced\. This device has never synced/)
+  })
+
+  it('APP-13.2 after a sync stopped at a damaged database, the chip says so at once, recent sync or not, and opens Database repair', async () => {
+    lastSyncedAt.value = '2026-12-19T09:00:00.000Z' // an hour ago: not stale
+    databaseDamaged.value = true
+    await show()
+
+    expect(chip().exists()).toBe(false)
+    const damaged = wrapper!.find('[data-testid="sync-damaged-chip"]')
+    expect(damaged.text()).toBe('Database damaged')
+    expect(damaged.attributes('aria-label')).toContain('Open Database repair')
+    await damaged.trigger('click')
+    expect(repair.openDatabaseRepair).toHaveBeenCalledOnce()
   })
 })
