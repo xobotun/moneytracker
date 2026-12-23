@@ -81,10 +81,27 @@ describe('ScanSetupDialog', () => {
 
   const consoleText = () => JSON.stringify(logs.flatMap((l) => l.mock.calls))
 
-  it('SYNC-14.3 a scanned code is handed over for saving, and the camera stops', async () => {
+  it('SYNC-14.3 even with nothing stored, a scanned code is confirmed first, naming its repository and branch and never the token', async () => {
     const w = await open()
     expect(scan.starts).toBe(1)
     scan.onText!(CODE)
+    await flushPromises()
+    expect(text()).toContain('Connect to this repository?')
+    expect(text()).toContain('acme-co/budget-data')
+    expect(text()).not.toContain(TOKEN)
+    expect(text()).not.toContain('already has GitHub settings')
+    expect(w.emitted('apply')).toBeUndefined()
+    expect(scan.stop).toHaveBeenCalled()
+    button('Cancel').click()
+    await flushPromises()
+    expect(w.emitted('apply')).toBeUndefined()
+  })
+
+  it('SYNC-14.3 confirming a scanned code hands it over for saving', async () => {
+    const w = await open()
+    scan.onText!(CODE)
+    await flushPromises()
+    button('Connect').click()
     await flushPromises()
     expect(w.emitted('apply')).toEqual([[SETUP]])
     expect(scan.stop).toHaveBeenCalled()
@@ -112,9 +129,10 @@ describe('ScanSetupDialog', () => {
     const w = await open(STORED)
     scan.onText!(CODE)
     await flushPromises()
-    expect(text()).toContain('Replace the GitHub settings?')
+    expect(text()).toContain('already has GitHub settings')
+    expect(text()).not.toContain('github_pat_OLD')
     expect(w.emitted('apply')).toBeUndefined()
-    button('Replace them').click()
+    button('Connect').click()
     await flushPromises()
     expect(w.emitted('apply')).toEqual([[SETUP]])
   })
@@ -172,6 +190,8 @@ describe('ScanSetupDialog', () => {
     const w = await open()
     scan.picture = CODE
     await pick(w)
+    button('Connect').click()
+    await flushPromises()
     expect(w.emitted('apply')).toEqual([[SETUP]])
   })
 
@@ -189,7 +209,7 @@ describe('ScanSetupDialog', () => {
     const w = await open(STORED)
     scan.onText!(CODE)
     await flushPromises()
-    button('Replace them').click()
+    button('Connect').click()
     await flushPromises()
     w.unmount()
     expect(consoleText()).not.toContain(TOKEN)

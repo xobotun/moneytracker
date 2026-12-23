@@ -26,6 +26,9 @@ const NO_CODE = 'No QR code was found in that picture.'
 const video = ref<HTMLVideoElement | null>(null)
 const message = ref<string | null>(null)
 const overwrite = ref(false)
+/** What the scanned code names, shown in the confirm: never the token. */
+const named = ref<{ repo: string; branch: string } | null>(null)
+const replacing = ref(false)
 const picking = ref<HTMLInputElement | null>(null)
 let pending: SharedSetup | null = null
 let camera: CameraScan | null = null
@@ -70,18 +73,18 @@ function handleText(text: string): void {
   }
   stopCamera()
   message.value = null
-  if (props.github.repo.trim() || props.github.token.trim()) {
-    // Settings are already stored here: replace them only when the user says so.
-    pending = decoded.setup
-    visible.value = false
-    overwrite.value = true
-    return
-  }
-  apply(decoded.setup)
+  // Every scanned setup is confirmed, naming where this phone would sync to: a code from someone
+  // else could point it at their repository. The token is never shown.
+  pending = decoded.setup
+  named.value = { repo: decoded.setup.repo, branch: decoded.setup.branch }
+  replacing.value = !!(props.github.repo.trim() || props.github.token.trim())
+  visible.value = false
+  overwrite.value = true
 }
 
 function apply(setup: SharedSetup): void {
   pending = null
+  named.value = null
   overwrite.value = false
   visible.value = false
   emit('apply', setup)
@@ -97,7 +100,10 @@ function close(): void {
 }
 
 watch(overwrite, (open) => {
-  if (!open) pending = null
+  if (!open) {
+    pending = null
+    named.value = null
+  }
 })
 
 async function onPicture(e: Event): Promise<void> {
@@ -170,14 +176,18 @@ onBeforeUnmount(() => {
 
   <ConfirmActionDialog
     v-model:visible="overwrite"
-    header="Replace the GitHub settings?"
-    confirm-label="Replace them"
+    header="Connect to this repository?"
+    confirm-label="Connect"
     confirm-icon="pi pi-check"
     @confirm="confirmOverwrite"
   >
     <p>
-      This phone already has GitHub settings. The scanned code holds another repository, branch
-      and token, and replacing them makes this phone sync with that repository from now on.
+      The scanned code sets this phone to sync with the GitHub repository
+      <b>{{ named?.repo }}</b> on the branch <b>{{ named?.branch }}</b
+      >. Connect only if it is your own repository: the phone's data will be sent there.
+    </p>
+    <p v-if="replacing" class="mt-2">
+      This phone already has GitHub settings. Connecting replaces them, token included.
     </p>
   </ConfirmActionDialog>
 </template>
