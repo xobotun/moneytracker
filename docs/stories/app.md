@@ -243,6 +243,32 @@ Where: every page and dialog on a phone, in the installed app and in a browser t
   Example: the user opens Settings in the installed app on Android, starts a sync and swipes down at the top of the page: the page stays, the sync goes on.
   Source: MTKR-388; `src/assets/main.css` (the `overscroll-behavior-y` rule).
 
+## APP-13 Get my data back when the database on this device is damaged
+The database on this device is damaged, whatever the cause (a sync cut off halfway, a browser fault): pages fail to load, or the app does not start. The user saves the file, then loads their data again from the remote.
+Where: the startup error screen, Database repair (in Settings, and as a screen of its own at the address `?repair`) and the pages' error lines; phone and PC
+
+- **APP-13.1** (screen) When the app cannot start, it shows what failed, a Reload button and Database repair (APP-13.4, APP-13.5) instead of the app. The address `?repair` opens Database repair as a screen of its own, with "Back to the app", without opening the database.
+  Example: the first bytes of the database file are damaged; the app opens on "Moneytracker couldn't start" with "file is not a database", Reload, "Export the database file" and "Load again from the remote".
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+- **APP-13.2** (sync) Before every upload, a sync checks the database with SQLite's integrity check. When the check finds a problem, or cannot run, nothing is uploaded and the sync stops with a message that the database on this device is damaged and that Database repair in Settings can help. This holds for Sync now and the automatic sync alike.
+  Example: a torn database has a row missing from an index; the next sync ends "Sync stopped: the database on this device is damaged, so nothing was uploaded." and the remote keeps its last commit.
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+- **APP-13.3** (screen) When a page's read fails because the database is damaged (SQLite's error code for a damaged or foreign file, or its words "database disk image is malformed" or "file is not a database"), the page's error line also says the database looks damaged and offers "Open Database repair", which opens the repair screen. Settings' sync error line does the same for a sync stopped by APP-13.2. Any other error shows its text alone.
+  Example: Transactions shows "Could not load the transactions. database disk image is malformed", then "The database on this device looks damaged." and the button; "database is locked" shows no button.
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+- **APP-13.4** (data) Database repair saves the app's database file as the browser holds it, read without SQLite, as `moneytracker-<today, YYYY-MM-DD>.sqlite`, so it works when SQLite cannot open the file. The import's database (`moneytracker-import-…`) and the damaged copy kept by APP-13.6 (`moneytracker-damaged-…`) each get their own button, shown only when this device has them. Settings always shows the section.
+  Example: pressed on 23 Dec 2026, the browser saves `moneytracker-2026-12-23.sqlite`; a SQLite tool opens it, and its integrity check reports the damage.
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+- **APP-13.5** (screen) "Load again from the remote" is offered only when the sync provider has every field a sync needs; otherwise one line says it is not available. It asks first: changes made on this device that never synced will be lost (on a device that never synced: everything entered on it), with "Export the database file" in the question. Cancel changes nothing, and so does a browser that refuses to store the request.
+  Example: on a phone that synced yesterday, the question says changes that never synced will be lost; the user exports the file, then confirms with "Load again".
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+- **APP-13.6** (data) A confirmed Load again forgets this device's last-known remote state and its last sync's summary, and the sync base goes with the old file; the provider settings, the device name and the last seen remote stay. At the next start, before the database opens, the damaged database is kept on this device as one copy, replacing any older kept copy, and then deleted. A copy that cannot be kept stops it with nothing deleted.
+  Example: the phone named "Phone 1a2b" keeps its GitHub repository, token and name; Settings shows "Never synced from this device" until the next sync; one damaged copy dated today is kept.
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+- **APP-13.7** (sync) After a Load again, the app starts on a fresh database and runs one sync into it, whatever the connection (a metered one too). The sync merges the remote's rows in and never uploads the fresh database over the remote, even when the remote was this device's own last upload, and that is no name clash. The app opens once the sync worked. A sync that fails says why, keeps the database empty, and offers Try again or opening the app without the data, which a later sync brings.
+  Example: the phone's last upload holds 40 accounts; after the Load again they are back, and the remote still holds all 40.
+  Source: MTKR-388 (decided by the coordinator, 2026-12-23).
+
 ## Decided, not built yet
 
 - Radix Vue for headless custom components, when PrimeVue is too opinionated. Source: tech-stack-design "Styling & UI"; CLAUDE.md "Tech Stack" ("planned — not installed yet").

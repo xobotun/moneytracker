@@ -1,6 +1,7 @@
 import { toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { Database } from '../db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '../db/migrations'
+import { assertDatabaseIntact } from '../db/damage'
 import type { SyncBackend } from './SyncBackend'
 import {
   clearSyncError,
@@ -227,6 +228,8 @@ async function syncWith(db: Database, deps: SyncRunDeps): Promise<SyncRunResult>
       },
       // A remote with no home zone gets this device's zone (design §8.1).
       seedSettings: seedHomeZone,
+      // Nothing is uploaded from a database that fails its integrity check (APP-13.2).
+      beforeUpload: assertDatabaseIntact,
     })
     if (outcome.decision === 'aborted-app-outdated') {
       // runSync returns normally here, but nothing was uploaded.

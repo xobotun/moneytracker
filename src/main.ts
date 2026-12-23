@@ -18,8 +18,13 @@ import { useCurrencyFormatsStore } from './stores/currencyFormats'
 import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
 import { showStartupError } from './startupScreen'
+import { startMode } from './recovery/startMode'
+import type { RecoveryScreenProps } from './recovery/mountRecoveryScreen'
 import { afterFirstPage, startAppWide } from './startupWork'
 import { syncAtAppOpen } from './autoSync'
+
+/** The app once mounted: a start that fails after it unmounts it before the recovery screen shows. */
+let mountedApp: ReturnType<typeof createApp> | null = null
 
 async function bootstrap(): Promise<void> {
   await initDatabase()
@@ -59,6 +64,7 @@ async function bootstrap(): Promise<void> {
   document.documentElement.classList.toggle('dark', layoutStore.isDark)
 
   app.mount('#app')
+  mountedApp = app
   startAppWide()
 
   // Fetch the newest exchange rates in the background when the stored ones are
@@ -88,8 +94,35 @@ async function bootstrap(): Promise<void> {
     .catch((e) => console.warn('Could not start the sync at the app open.', e))
 }
 
-bootstrap().catch((err) => {
-  console.error('Failed to initialize app:', err)
+/**
+ * Shows the recovery screen (MTKR-388, APP-13.1) in place of the app: a failed start, Database
+ * repair, or a Load again under way. Loaded only then. Should even that fail, the plain startup
+ * error stands in.
+ */
+function showRecovery(props: RecoveryScreenProps): void {
   const el = document.getElementById('app')
-  if (el) showStartupError(el, err)
-})
+  if (!el) return
+  import('./recovery/mountRecoveryScreen')
+    .then(({ mountRecoveryScreen }) => mountRecoveryScreen(el, props))
+    .catch((e) => {
+      console.error('Could not show the recovery screen:', e)
+      showStartupError(el, props.mode === 'failed' ? props.error : e)
+    })
+}
+
+const mode = startMode()
+if (mode.kind === 'app') {
+  bootstrap().catch((err) => {
+    console.error('Failed to initialize app:', err)
+    try {
+      mountedApp?.unmount()
+    } catch (e) {
+      console.warn('Could not unmount the app.', e)
+    }
+    showRecovery({ mode: 'failed', error: err instanceof Error ? err.message : String(err) })
+  })
+} else if (mode.kind === 'repair') {
+  showRecovery({ mode: 'repair' })
+} else {
+  showRecovery({ mode: 'load-again', step: mode.step })
+}

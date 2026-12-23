@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import PageErrorMessage from '@/components/PageErrorMessage.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import InfoHint from '@/components/InfoHint.vue'
 import MoneyText from '@/components/MoneyText.vue'
@@ -835,7 +836,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
     </template>
 
     <template #content>
-      <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+      <PageErrorMessage v-if="loadError" :text="loadError" />
       <p v-else-if="!store.loaded" :class="MUTED">Loading the budget…</p>
       <p v-else-if="!view" :class="MUTED">This budget is not there.</p>
       <div v-else ref="page" class="flex flex-col gap-6" data-budget-page>

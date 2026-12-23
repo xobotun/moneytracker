@@ -4,6 +4,7 @@ import Card from 'primevue/card'
 import PageTitle from '@/components/PageTitle.vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
+import PageErrorMessage from '@/components/PageErrorMessage.vue'
 import Tag from 'primevue/tag'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
@@ -387,7 +388,7 @@ function tintStyle(grouping: AccountGrouping) {
     </template>
 
     <template #content>
-      <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+      <PageErrorMessage v-if="loadError" :text="loadError" />
 
       <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading accounts…</p>
 

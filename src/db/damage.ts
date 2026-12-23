@@ -1,0 +1,76 @@
+import type { SqlExecutor } from './Database'
+
+// A damaged database (MTKR-388, APP-13): how the app tells one, and the check a sync runs before it
+// uploads. A torn file can open and answer some queries, and can even return no rows without an
+// error, so the errors pages meet are only one sign; `PRAGMA integrity_check` is the other.
+// Not `quick_check`: on a torn file, the SQLite the app bundles (3.44) answered `quick_check` "ok".
+
+/** SQLITE_CORRUPT and SQLITE_NOTADB, compared with an error's primary code (`code & 0xff`). */
+const DAMAGE_CODES = new Set([11, 26])
+
+/** The words SQLite and this module use for a damaged database. */
+const DAMAGE_WORDS =
+  /database disk image is malformed|malformed database schema|file is not a database|database on this device is damaged/i
+
+/** Why a sync stopped before its upload: the database failed its integrity check (APP-13.2). */
+export const DAMAGED_DATABASE_MESSAGE =
+  'Sync stopped: the database on this device is damaged, so nothing was uploaded. Use Database repair in Settings to save a copy of it or to load your data again from the remote.'
+
+/** Thrown before an upload when the database fails its integrity check: nothing is uploaded. */
+export class DatabaseDamagedError extends Error {
+  /** What the check reported, at most its first lines. */
+  readonly problems: readonly string[]
+
+  constructor(problems: readonly string[]) {
+    super(DAMAGED_DATABASE_MESSAGE)
+    this.name = 'DatabaseDamagedError'
+    this.problems = problems
+  }
+}
+
+/**
+ * True when `e` says the database is damaged: an error whose code is SQLITE_CORRUPT (11) or
+ * SQLITE_NOTADB (26), extended codes included, or an error or text (a page's error line, which
+ * carries the SQLite message) with SQLite's words for a damaged file.
+ */
+export function isDamagedDatabaseError(e: unknown): boolean {
+  if (typeof e === 'string') return DAMAGE_WORDS.test(e)
+  if (e instanceof DatabaseDamagedError) return true
+  if (typeof e !== 'object' || e === null) return false
+  const { code, message, cause } = e as { code?: unknown; message?: unknown; cause?: unknown }
+  if (typeof code === 'number' && DAMAGE_CODES.has(code & 0xff)) return true
+  if (typeof message === 'string' && DAMAGE_WORDS.test(message)) return true
+  return cause !== undefined && cause !== e && isDamagedDatabaseError(cause)
+}
+
+/** The name the check's duration is recorded under (`performance.getEntriesByName`). */
+export const INTEGRITY_CHECK_MEASURE = 'moneytracker: integrity check'
+
+/**
+ * Runs `PRAGMA integrity_check` on `db`: an empty list when the database is whole, else what
+ * SQLite reported (at most 100 lines). A check that cannot run at all (the file cannot be read)
+ * counts as failed, its error the one line. Its duration goes to the browser's performance
+ * timeline under `INTEGRITY_CHECK_MEASURE`, so it can be read on a phone too.
+ */
+export async function checkIntegrity(db: SqlExecutor): Promise<string[]> {
+  const start = performance.now()
+  try {
+    const rows = await db.exec<Record<string, unknown>>('PRAGMA integrity_check')
+    const lines = rows.map((row) => String(Object.values(row)[0]))
+    return lines.length === 1 && lines[0] === 'ok' ? [] : lines.length > 0 ? lines : ['no answer']
+  } catch (e) {
+    return [e instanceof Error ? e.message : String(e)]
+  } finally {
+    try {
+      performance.measure(INTEGRITY_CHECK_MEASURE, { start })
+    } catch {
+      // A timeline without measures: nothing to record.
+    }
+  }
+}
+
+/** Rejects with `DatabaseDamagedError` when `db` fails its integrity check (APP-13.2). */
+export async function assertDatabaseIntact(db: SqlExecutor): Promise<void> {
+  const problems = await checkIntegrity(db)
+  if (problems.length > 0) throw new DatabaseDamagedError(problems.slice(0, 5))
+}

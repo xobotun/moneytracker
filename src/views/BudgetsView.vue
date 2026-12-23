@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import PageErrorMessage from '@/components/PageErrorMessage.vue'
 import SelectButton from 'primevue/selectbutton'
 import DateInput from '@/components/DateInput.vue'
 import InfoHint from '@/components/InfoHint.vue'
@@ -919,9 +920,7 @@ async function arrange(scope: ChangeScope) {
     </template>
 
     <template #content>
-      <Message v-if="store.error" severity="error" :closable="false" class="mb-3">
-        {{ store.error }}
-      </Message>
+      <PageErrorMessage v-if="store.error" class="mb-3" :text="store.error" />
       <Message v-if="viewError" severity="error" :closable="false" class="mb-3">
         {{ viewError }}
       </Message>

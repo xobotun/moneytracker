@@ -14,6 +14,9 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
 import AppVersion from '@/components/AppVersion.vue'
 import DatabaseExportSetting from '@/components/DatabaseExportSetting.vue'
+import DatabaseRepair from '@/components/DatabaseRepair.vue'
+import PageErrorMessage from '@/components/PageErrorMessage.vue'
+import { isProviderComplete } from '@/sync/syncAfterConnect'
 import ShareAppSetting from '@/components/ShareAppSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
@@ -514,6 +517,14 @@ async function onValidateS3(): Promise<void> {
       </div>
       <DatabaseExportSetting class="mt-4" />
 
+      <Divider id="database-repair" align="left" type="solid">
+        <b>Database repair</b>
+      </Divider>
+      <DatabaseRepair
+        :provider-complete="isProviderComplete(sync.storedProviderConfig.value)"
+        :ever-synced="sync.lastKnownRemoteState.value !== null"
+      />
+
       <Divider align="left" type="solid">
         <b>Sync status</b>
       </Divider>
@@ -626,15 +637,11 @@ async function onValidateS3(): Promise<void> {
           <Message v-if="sync.syncNotice.value" severity="warn" :closable="false" class="text-sm">
             {{ sync.syncNotice.value }}
           </Message>
-          <Message
+          <PageErrorMessage
             v-if="sync.lastSyncError.value"
-            severity="error"
-            :closable="false"
             class="text-sm"
-          >
-            Sync failed at {{ formatInstant(sync.lastSyncError.value.atUtc) }}:
-            {{ sync.lastSyncError.value.message }}
-          </Message>
+            :text="`Sync failed at ${formatInstant(sync.lastSyncError.value.atUtc)}: ${sync.lastSyncError.value.message}`"
+          />
           <Message
             v-else-if="sync.lastSyncOutcome.value"
             severity="success"

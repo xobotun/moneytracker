@@ -102,6 +102,12 @@ export interface SyncDeps {
    * written by a newer app. Resolves true when it wrote.
    */
   seedSettings?: (db: Database) => Promise<boolean>
+  /**
+   * Called first in every upload, in every branch that uploads, before the rows are read: a
+   * rejection stops the sync with nothing uploaded (the integrity check, APP-13.2). Kept before
+   * the read so the window between the read and the upload stays short.
+   */
+  beforeUpload?: (db: Database) => Promise<void>
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5
@@ -170,6 +176,7 @@ async function attemptSync(
    * rows.
    */
   const upload = async (expected: SyncMetadata | null): Promise<boolean> => {
+    await deps.beforeUpload?.(localDb)
     const read = await readSyncedRows(localDb)
     const meta: SyncMetadata = {
       device: deps.deviceName,

@@ -16,6 +16,7 @@ import SelectButton from 'primevue/selectbutton'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
+import PageErrorMessage from '@/components/PageErrorMessage.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import TagTreeRow from '@/components/tags/TagTreeRow.vue'
 import TagEditDialog from '@/components/tags/TagEditDialog.vue'
@@ -828,7 +829,7 @@ onBeforeUnmount(() => store.dropMergeUndo())
             </small>
           </div>
 
-          <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+          <PageErrorMessage v-if="loadError" :text="loadError" />
 
           <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading tags…</p>
 
