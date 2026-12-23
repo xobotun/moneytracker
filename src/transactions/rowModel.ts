@@ -5,6 +5,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Account, CategoryPart, Tag, Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import { COLOUR_PRESETS } from '@/format/colours'
+import { oneLine } from './oneLine'
 import { effectiveLook, KIND_ICONS, type TagLook } from '@/tags/look'
 import type { GroupNeighbours, TransactionRowStyle } from '@/stores/layout-types'
 
@@ -288,7 +289,9 @@ function tagsKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string {
 }
 
 function descriptionOf(t: Transaction): string | null {
-  return t.description__user === null || t.description__user === '' ? null : t.description__user
+  return t.description__user === null || t.description__user === ''
+    ? null
+    : oneLine(t.description__user)
 }
 
 /** Whether the "Group neighbouring transactions" setting applies the neighbour rule to rows of this density: the one place that decides, for full and compact rows alike. */

@@ -15,6 +15,7 @@ import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import type { TransactionRowStyle } from '@/stores/layout-types'
 import { correctionDifference, type CorrectionListRow } from '@/transactions/correctionRows'
+import { oneLine } from '@/transactions/oneLine'
 import { liveTag } from '@/transactions/rowModel'
 import { COLUMNS, GRID_CLASS, columnLayout, gridColumn, type ColumnKey } from './columns'
 import { CORRECTION_ICON } from './correctionLook'
@@ -147,7 +148,7 @@ const onClick = useRowOpen(opensRow, () => emit('open', props.row))
             ><template v-if="!statement"
               >{{ ' · set to ' }}<MoneyText :amount="correction.balance" /></template
             ><span v-if="chip" class="md:hidden" data-category-name>{{ ` · ${chip.label}` }}</span
-            ><template v-if="correction.note">{{ ` · ${correction.note}` }}</template></span
+            ><template v-if="correction.note">{{ ` · ${oneLine(correction.note)}` }}</template></span
           >
         </p>
         <p v-if="full" class="truncate text-sm" :class="MUTED" data-line2>
@@ -169,7 +170,8 @@ const onClick = useRowOpen(opensRow, () => emit('open', props.row))
               :class="lineAccount || !statement ? undefined : 'md:hidden'"
               aria-hidden="true"
               >{{ ' · ' }}</span
-            >{{ correction.note }}</template
+            
+            >{{ oneLine(correction.note) }}</template
           >
         </p>
         <div v-if="full && chip" class="mt-1 flex flex-wrap items-center gap-1" data-chips>

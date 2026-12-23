@@ -1154,26 +1154,70 @@ describe('TransactionDialog on the PC', () => {
       expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
     })
 
-    it('a typed note: Enter confirms it, no save; Enter again saves', async () => {
+    /** Presses `key` in the focused element and says whether the browser may still act on it (a newline). */
+    async function pressKept(key: string, modifiers: KeyboardEventInit = {}): Promise<boolean> {
+      const at = document.activeElement ?? document.body
+      const event = new KeyboardEvent('keydown', {
+        key,
+        code: key,
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      })
+      at.dispatchEvent(event)
+      await settle()
+      return !event.defaultPrevented
+    }
+
+    it.each([
+      ['Enter', {}],
+      ['Shift+Enter', { shiftKey: true }],
+      ['Ctrl+Enter', { ctrlKey: true }],
+      ['Cmd+Enter', { metaKey: true }],
+    ])('TXN-11.15 %s in the note is left to the browser as a newline and saves nothing', async (_name, modifiers) => {
       await openNew()
       await fillExpense()
       await focus('transaction-note')
       await typeInto('transaction-note', 'Lunch')
 
-      await press('Enter')
+      expect(await pressKept('Enter', modifiers)).toBe(true)
       expect(await rows()).toEqual([])
-
-      await press('Enter')
-      expect((await rows())[0]!.description__user).toBe('Lunch')
+      expect(activeId()).toBe('transaction-note')
     })
 
-    it('a field focused with nothing typed: Enter saves', async () => {
+    it('TXN-11.15 a note is a growing text area, and a note with newlines is saved as typed', async () => {
+      await openNew()
+      await fillExpense()
+      expect(input('transaction-note').tagName).toBe('TEXTAREA')
+      await focus('transaction-note')
+      await typeInto('transaction-note', 'Lunch\nwith Anna\n')
+
+      await click('Save')
+      expect((await rows())[0]!.description__user).toBe('Lunch\nwith Anna\n')
+    })
+
+    it('TXN-11.15 Enter in another field still saves after the note was typed in', async () => {
       await openNew()
       await fillExpense()
       await focus('transaction-note')
+      await typeInto('transaction-note', 'Lunch')
+      await focus('transaction-amount')
 
       await press('Enter')
       expect(await rows()).toHaveLength(1)
+    })
+
+    it('TXN-11.16 a saved note with newlines opens again in the dialog as it was', async () => {
+      await openNew()
+      await fillExpense()
+      await typeInto('transaction-note', 'a\n\nb')
+      await click('Save')
+      const saved = (await rows())[0]!
+      expect(saved.description__user).toBe('a\n\nb')
+      target.value = null
+      await settle()
+      await open({ mode: 'edit', id: saved.id })
+      expect(input('transaction-note').value).toBe('a\n\nb')
     })
 
     /** The option `label` of the open list, clicked (a pick with the pointer). */
@@ -1222,17 +1266,6 @@ describe('TransactionDialog on the PC', () => {
       await focus('transaction-amount')
       await typeInto('transaction-amount', '12,505')
       await typeInto('transaction-amount', '12,50')
-
-      await press('Enter')
-      expect(await rows()).toHaveLength(1)
-    })
-
-    it('a note typed, then erased back to what it held: Enter saves', async () => {
-      await openNew()
-      await fillExpense()
-      await focus('transaction-note')
-      await typeInto('transaction-note', 'x')
-      await typeInto('transaction-note', '')
 
       await press('Enter')
       expect(await rows()).toHaveLength(1)
@@ -1391,11 +1424,11 @@ describe('TransactionDialog on the PC', () => {
     })
   })
 
-  it('Ctrl+Enter saves from the Note', async () => {
+  it('Ctrl+Enter saves from a field other than the Note', async () => {
     await openNew()
     await fillExpense()
-    await focus('transaction-note')
     await typeInto('transaction-note', 'Lunch')
+    await focus('transaction-amount')
 
     await press('Enter', { ctrlKey: true })
 
@@ -1441,7 +1474,7 @@ describe('TransactionDialog on the PC', () => {
     expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
     expect(activeId()).toBe('transaction-category')
 
-    await focus('transaction-note')
+    await focus('transaction-amount')
     await press('Enter', { ctrlKey: true })
     expect(activeId()).toBe('transaction-category')
     expect(await rows()).toEqual([])

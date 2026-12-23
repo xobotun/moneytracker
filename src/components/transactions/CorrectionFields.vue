@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import Button from 'primevue/button'
-import InputText from 'primevue/inputtext'
+import Textarea from 'primevue/textarea'
+import { NOTE_MAX_HEIGHT } from '@/components/transactions/dialog/noteField'
 import DateInput from '@/components/DateInput.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import TimeInput from '@/components/TimeInput.vue'
@@ -389,12 +390,15 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
     </div>
 
     <label :for="IDS.note" :class="LABEL">Note</label>
-    <InputText
+    <Textarea
       :id="IDS.note"
       :model-value="form.note"
       maxlength="200"
       autocomplete="off"
-      data-plain-enter
+      rows="1"
+      auto-resize
+      :class="NOTE_MAX_HEIGHT"
+      data-note-field
       @update:model-value="(note) => change((f) => ({ ...f, note: note ?? '' }))"
     />
   </div>
@@ -505,12 +509,15 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       </template>
       <template v-if="opened.has('note')">
         <PhoneRowLabel :for="IDS.note" icon="pi pi-align-left" name="Note" />
-        <InputText
+        <Textarea
           :id="IDS.note"
           :model-value="form.note"
           maxlength="200"
           autocomplete="off"
-          data-plain-enter
+          rows="1"
+          auto-resize
+          :class="NOTE_MAX_HEIGHT"
+          data-note-field
           @update:model-value="(note) => change((f) => ({ ...f, note: note ?? '' }))"
         />
       </template>

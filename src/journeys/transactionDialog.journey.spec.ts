@@ -95,7 +95,7 @@ describe('the transaction dialog journeys', { timeout: 20_000 }, () => {
       j.notSee('Discard your changes?')
     })
   })
-  it('TXN-03.21 ACCT-07.23 one Enter in Correction\'s Note confirms the text; the next Enter saves', async () => {
+  it('TXN-03.21 ACCT-07.23 TXN-11.15 Enter in Correction\'s Note is a newline and saves nothing; Save writes the correction', async () => {
     j = await startJourney({ path: '/transactions' })
     const wallet = await j.seed.account({ name: 'Wallet', currency: 'EUR' })
     await j.goTo('/accounts')
@@ -104,15 +104,19 @@ describe('the transaction dialog journeys', { timeout: 20_000 }, () => {
     await j.waitForField('Amount')
     await j.click('Correction')
     await j.fill('I have', '42')
-    const note = document.getElementById('correction-note') as HTMLInputElement
+    const note = document.getElementById('correction-note') as HTMLTextAreaElement
     note.focus()
     await j.fill('Note', 'counted')
-    const enter = () =>
-      note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-    enter()
+    const enter = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      note.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(enter()).toBe(false)
+    expect(enter()).toBe(false)
     await new Promise((r) => setTimeout(r, 300))
     expect(await held.balanceCorrections!.list([wallet.id])).toHaveLength(0)
-    enter()
+    await j.click('Save')
     await vi.waitFor(async () =>
       expect(await held.balanceCorrections!.list([wallet.id])).toHaveLength(1),
     )
