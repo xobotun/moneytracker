@@ -60,8 +60,8 @@ vi.mock('@/syncRefresh', async (importOriginal) => ({
   announceMerge: vi.fn(),
 }))
 
-const { endLoadAgain, requestLoadAgain, swapDamagedDatabase, syncIntoFreshDatabase } =
-  await import('../loadAgain')
+const { endLoadAgain, swapDamagedDatabase, syncIntoFreshDatabase } = await import('../loadAgain')
+const { requestLoadAgain } = await import('../requestLoadAgain')
 
 const AT = '2026-12-02T09:00:00.000Z'
 const REMOTE_STATE = { device: 'Phone 1a2b', uploadedAtUtc: AT, hash: 'h-remote' }
@@ -89,7 +89,9 @@ function deps(overrides: Partial<Parameters<typeof swapDamagedDatabase>[0] & obj
     idb: {} as IDBFactory,
     now: () => new Date(AT),
     locks: undefined,
-    initDatabase: vi.fn(async () => {}),
+    initDatabase: vi.fn(async () => {
+      raw.log.push('init')
+    }),
     closeDatabase: vi.fn(async () => {
       raw.log.push('close')
     }),
@@ -219,6 +221,33 @@ describe('the sync into the fresh database (APP-13.7)', () => {
     expect(loadLastSyncOutcome()?.nameClash).toBe(false)
   })
 
+  it('APP-13.7 a start at the sync step after a try that had uploaded forgets that upload, so the sync merges and never uploads the empty database', async () => {
+    // A try uploaded its merge as this device's own, and was cut off before the Load again ended.
+    setDeviceName('Phone 1a2b')
+    const before = await newMigratedDb()
+    await seedTag(before, { id: 'tag000000001', name: 'Corner bakery', created: AT, updated: AT })
+    await runOneSync({ db: before, backend })
+    await before.close()
+    expect(loadLastKnownRemoteState()?.device).toBe('Phone 1a2b')
+    saveLoadAgainStep('sync')
+
+    let opened = false
+    const result = await syncIntoFreshDatabase(
+      deps({
+        initDatabase: vi.fn(async () => {
+          opened = true
+        }),
+        openDatabase: () => (opened ? fresh : null),
+        runSync: (d, o) => runOneSync({ ...d, backend }, o),
+      }),
+    )
+
+    expect(result.kind === 'synced' && result.outcome.decision).toBe('merge')
+    const remote = await backend.downloadDatabase()
+    expect(await remote.exec('SELECT id FROM tags WHERE id = ?', ['tag000000001'])).toHaveLength(1)
+    await remote.close()
+  })
+
   it('APP-13.7 opens the fresh database first, and a sync that failed keeps the Load again for the next start', async () => {
     const d = deps({
       runSync: vi.fn(async () => ({
@@ -230,7 +259,8 @@ describe('the sync into the fresh database (APP-13.7)', () => {
 
     const result = await syncIntoFreshDatabase(d)
 
-    expect(d.initDatabase).toHaveBeenCalledOnce()
+    // A start at this step begins from an empty file: a try cut off may have left a torn one.
+    expect(raw.log).toEqual(['delete /moneytracker.db /moneytracker.db-journal', 'init'])
     expect(result.kind).toBe('failed')
     expect(loadLoadAgainStep()).toBe('sync')
     endLoadAgain()

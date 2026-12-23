@@ -7,7 +7,7 @@ import { onMounted, reactive, ref } from 'vue'
 import Button from 'primevue/button'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import { exportRepairFile, optionalRepairFiles, type RepairFile } from '@/recovery/exportFiles'
-import { requestLoadAgain } from '@/recovery/loadAgain'
+import { requestLoadAgain } from '@/recovery/requestLoadAgain'
 import { restartApp } from '@/recovery/startMode'
 
 const props = defineProps<{

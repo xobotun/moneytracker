@@ -15,7 +15,7 @@ vi.mock('@/recovery/exportFiles', () => ({
   exportRepairFile: calls.exportRepairFile,
   optionalRepairFiles: calls.optionalRepairFiles,
 }))
-vi.mock('@/recovery/loadAgain', () => ({ requestLoadAgain: calls.requestLoadAgain }))
+vi.mock('@/recovery/requestLoadAgain', () => ({ requestLoadAgain: calls.requestLoadAgain }))
 vi.mock('@/recovery/startMode', () => ({ restartApp: calls.restartApp }))
 
 import DatabaseRepair from '../DatabaseRepair.vue'

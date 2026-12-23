@@ -18,8 +18,8 @@ vi.mock('@/recovery/loadAgain', () => ({
   swapDamagedDatabase: calls.swapDamagedDatabase,
   syncIntoFreshDatabase: calls.syncIntoFreshDatabase,
   endLoadAgain: calls.endLoadAgain,
-  requestLoadAgain: calls.requestLoadAgain,
 }))
+vi.mock('@/recovery/requestLoadAgain', () => ({ requestLoadAgain: calls.requestLoadAgain }))
 vi.mock('@/recovery/startMode', () => ({
   restartApp: calls.restartApp,
   reloadPage: calls.reloadPage,

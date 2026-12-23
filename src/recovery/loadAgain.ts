@@ -10,7 +10,6 @@ import {
 import {
   clearLoadAgainStep,
   forgetLastKnownRemoteState,
-  resetLastSyncOutcome,
   saveLastSyncOutcome,
   saveLoadAgainStep,
 } from '../sync/localState'
@@ -21,13 +20,15 @@ import type { SyncRunResult } from '../sync/syncStatus'
 // sync from the remote, while the damaged one is kept as the one kept copy. In three steps, each
 // surviving a reload or a closed app:
 //
-// 1. `requestLoadAgain`: what this device knew of its remote is forgotten, so the next sync merges
-//    the remote into the fresh database and never uploads that database over the remote as this
-//    device's own (`decideSync`); then the swap is marked, and the app reloads.
+// 1. `requestLoadAgain` (requestLoadAgain.ts): what this device knew of its remote is forgotten,
+//    so the next sync merges the remote into the fresh database and never uploads that database
+//    over the remote as this device's own (`decideSync`); then the swap is marked, and the app
+//    reloads.
 // 2. `swapDamagedDatabase`, at the next start, before the database opens (no connection of this
 //    page holds the file): the file is kept as the copy, then it and its journal are deleted.
 // 3. `syncIntoFreshDatabase`: a fresh database is made and synced, like Sync now; the Load again
-//    ends once that sync worked.
+//    ends once that sync worked. A start at this step begins from an empty file again: a try that
+//    was cut off may have left a torn one, and all it held came from the remote.
 //
 // The provider settings and the device name stay; the sync base goes with the old file.
 
@@ -62,17 +63,6 @@ function defaultDeps(): LoadAgainDeps {
 }
 
 /**
- * Step 1: forgets the last-known remote state and the last sync's summary, then marks the swap for
- * the next start. Throws when the browser refuses to store any of it; the database is untouched
- * then, and a refusal of the mark alone leaves only the forgotten state (the next sync merges).
- */
-export function requestLoadAgain(): void {
-  forgetLastKnownRemoteState()
-  resetLastSyncOutcome()
-  saveLoadAgainStep('swap')
-}
-
-/**
  * Step 2: keeps the damaged file as the one kept copy (replacing an older one), then deletes it and
  * its journal, under the sync's Web Lock so no sync of another tab runs meanwhile; then marks the
  * sync. The remote state is forgotten once more first: a refusal stops before the file is touched.
@@ -89,21 +79,31 @@ export async function swapDamagedDatabase(deps: LoadAgainDeps = defaultDeps()): 
     }
     await deleteFiles([APP_DATABASE_FILE, APP_JOURNAL_FILE], deps.idb)
   }
-  if (deps.locks) await deps.locks.request(SYNC_LOCK_NAME, swap)
-  else await swap()
+  await underSyncLock(deps, swap)
   saveLoadAgainStep('sync')
 }
 
+/** Runs `fn` holding the sync's Web Lock, so no sync of another tab runs meanwhile. */
+async function underSyncLock(deps: LoadAgainDeps, fn: () => Promise<void>): Promise<void> {
+  if (deps.locks) await deps.locks.request(SYNC_LOCK_NAME, fn)
+  else await fn()
+}
+
 /**
- * Step 3: opens a fresh database (or the one a try before opened) and runs one sync into it, as
- * Sync now does, whatever the connection: the user asked for it. The Load again ends when that
- * sync worked; otherwise it stays at this step, so the next start tries again.
+ * Step 3: opens a fresh database and runs one sync into it, as Sync now does, whatever the
+ * connection: the user asked for it. When this page has no database open yet (a start at this
+ * step), the remote state is forgotten and the file and its journal are deleted first: a try that
+ * was cut off may have left a torn file, or one it had uploaded as this device's own. A Try again
+ * in the same page syncs the database it opened. The Load again ends when that sync worked;
+ * otherwise it stays at this step, so the next start tries again.
  */
 export async function syncIntoFreshDatabase(
   deps: LoadAgainDeps = defaultDeps(),
 ): Promise<SyncRunResult> {
   let db = deps.openDatabase()
   if (db === null) {
+    forgetLastKnownRemoteState()
+    await underSyncLock(deps, () => deleteFiles([APP_DATABASE_FILE, APP_JOURNAL_FILE], deps.idb))
     await deps.initDatabase()
     db = deps.openDatabase()
   }
