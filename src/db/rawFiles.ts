@@ -1,8 +1,8 @@
 // The database files as IndexedDB holds them, read and moved without SQLite (MTKR-388, APP-13), so
 // they can be saved, kept or replaced when SQLite cannot open them.
 //
-// wa-sqlite's IDBBatchAtomicVFS (`node_modules/wa-sqlite/src/examples/IDBBatchAtomicVFS.js`) keeps
-// each file as records of the object store `blocks`, keyed [path, offset, version]: `offset` is
+// IDBBatchAtomicVFS (`src/db/vfs/IDBBatchAtomicVFS.js`, vendored from wa-sqlite) keeps each file
+// as records of the object store `blocks`, keyed [path, offset, version]: `offset` is
 // minus the block's position in the file, `version` counts down (smaller is newer), block 0 holds
 // the file's size (`fileSize`), and a record whose offset is 'purge' lists old versions to delete.
 

@@ -8,15 +8,19 @@ import Message from 'primevue/message'
 import { isDamagedDatabaseError } from '@/db/damage'
 import { openDatabaseRepair } from '@/recovery/startMode'
 
-const props = defineProps<{
-  text: string
-  /**
-   * Whether the error is this device's damaged database. Left out, the text tells: a page's own
-   * reads come from this device's database. Settings' sync line says it from the error's kind
-   * instead, as a sync's error may come from the remote's copy (APP-13.3).
-   */
-  damaged?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    text: string
+    /**
+     * Whether the error is this device's damaged database. Left out, the text tells: a page's own
+     * reads come from this device's database. Settings' sync line says it from the error's kind
+     * instead, as a sync's error may come from the remote's copy (APP-13.3).
+     */
+    damaged?: boolean
+  }>(),
+  // Undefined, not Vue's `false` for a boolean prop left out: then the text decides.
+  { damaged: undefined },
+)
 const damaged = computed(() => props.damaged ?? isDamagedDatabaseError(props.text))
 </script>
 
