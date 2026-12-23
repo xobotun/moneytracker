@@ -35,6 +35,31 @@ export function remoteFingerprint(config: ProviderConfig): string {
   }
 }
 
+/**
+ * True when the active provider has every field a sync needs: GitHub a repository and a token (the
+ * branch falls back to main), Supabase an address and a key, S3 an endpoint, both keys and a
+ * bucket. `buildBackend` makes a backend for an empty form too, so a backend existing says nothing.
+ */
+export function isProviderComplete(config: ProviderConfig): boolean {
+  const filled = (...values: string[]) => values.every((v) => v.trim() !== '')
+  switch (config.active) {
+    case 'github':
+      return filled(config.github.repo, config.github.token)
+    case 'supabase':
+      return filled(config.supabase.url, config.supabase.anonKey, config.supabase.bucket)
+    case 's3':
+      return filled(
+        config.s3.endpoint,
+        config.s3.accessKeyId,
+        config.s3.secretKey,
+        config.s3.bucket,
+        config.s3.objectKey,
+      )
+    default:
+      return false
+  }
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined
 
 /**

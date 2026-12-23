@@ -38,7 +38,7 @@ import {
   runOneSync,
 } from '@/sync/syncRunner'
 import { listenForMerges } from '@/syncRefresh'
-import { remoteFingerprint, requestSyncAfterConnect } from '@/sync/syncAfterConnect'
+import { isProviderComplete, remoteFingerprint, requestSyncAfterConnect } from '@/sync/syncAfterConnect'
 import type { RemoteState, SyncMetadata } from '@/sync/types'
 
 // Composable for the Sync sections of the Settings page. Owns the reactive
@@ -287,9 +287,10 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     // summary told of the old one (SYNC-13.11). A new token for the same remote keeps them.
     if ((toValue(deps.backend)?.remoteId ?? null) !== remoteBefore) forgetLastSync()
     // Connected to another remote, or with other credentials, and complete (the automatic sync's
-    // own test, a backend is registered): sync now rather than at the next trigger (SYNC-14.4).
+    // own test, a backend is registered, and every field the provider needs is filled in): sync now rather than at the next trigger (SYNC-14.4).
     if (
       toValue(deps.backend) !== null &&
+      isProviderComplete(loadProviderConfig()) &&
       remoteFingerprint(loadProviderConfig()) !== fingerprintBefore
     ) {
       requestSyncAfterConnect(syncAfterConnect, options.atOnce === true)

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import { buildBackend } from '@/sync/backendFactory'
+import type { SyncBackend } from '@/sync/SyncBackend'
 import type { Database } from '@/db/Database'
 import { FakeSyncBackend } from '@/sync/__tests__/fakes'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
@@ -17,9 +19,10 @@ import ShareAppSetting from '@/components/ShareAppSetting.vue'
 // `getMetadata`, which every sync reads once.
 let db: Database | null = null
 let backend: FakeSyncBackend | null = null
+let realBackend: SyncBackend | null = null
 vi.mock('@/db/init', () => ({
   getDatabase: () => db,
-  getSyncBackend: () => backend,
+  getSyncBackend: () => realBackend ?? backend,
   applyProviderConfig: () => {},
   getSettingsRepository: () => ({
     get: async () => null,
@@ -64,6 +67,7 @@ describe('SettingsView — a sync after connecting', () => {
 
   afterEach(async () => {
     cancelSyncAfterConnect()
+    realBackend = null
     vi.useRealTimers()
     wrapper?.unmount()
     wrapper = null
@@ -134,19 +138,26 @@ describe('SettingsView — a sync after connecting', () => {
     expect(syncs).toBe(1)
   })
 
-  it('SYNC-14.4 a repository with no token is not complete: nothing syncs', async () => {
+  it('SYNC-14.4 a repository with no token is not complete: nothing syncs, though the real backend factory builds a backend for it', async () => {
     saveProviderConfig({
       ...loadProviderConfig(),
       github: { repo: '', branch: 'main', token: '' },
     })
-    backend = null // no backend is registered for an incomplete provider
+    // What the app registers for a half-filled form: a real GitHub backend, its network stubbed.
+    const fetched = vi.fn(async () => new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetched)
+    backend = null
+    realBackend = buildBackend(loadProviderConfig())
+    expect(realBackend).not.toBeNull()
     wrapper = mountSettings()
     await withClock(async (advance) => {
       await typeAndBlur('#gh-repo', 'me/new-data')
       await advance(SYNC_AFTER_CONNECT_MS + 500)
     })
     await flushPromises()
-    expect(syncs).toBe(0)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(fetched).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Sync failed')
   })
 
   it('SYNC-14.4 a save that changes nothing syncs nothing', async () => {
