@@ -37,6 +37,7 @@ Where: Settings, "Sync provider" section (phone and PC)
 - **SYNC-01.9** (data) Sync settings and credentials are kept in this browser, in plain text, and never leave the device by sync; a second device needs its own provider settings.
   Example: the user configures GitHub on the laptop; the phone, after a sync of the data, still shows provider None until its own Settings are filled in.
   Source: sync-settings-design "Secrets stored plaintext in localStorage"; REQUIREMENTS "Sync" (the last bullet); CLAUDE.md "Per-device state".
+  See also SYNC-14: a phone can take the GitHub settings from this one by hand, through a QR code; nothing travels by sync.
 - **SYNC-01.10** (data) Unreadable or malformed stored sync settings do not stop the app: it starts with defaults for what it cannot read.
   Example: the stored provider settings are damaged text: the app opens, and Settings shows empty provider blocks with provider None.
   Source: TASKS Done "Review fixes (2026-10-18, before the first live sync)" ("Startup survives unreadable/malformed sync settings"); CLAUDE.md "Per-device state".
@@ -398,6 +399,17 @@ Where: the whole app; Settings, "Sync status" section; the navigation (phone and
 - **SYNC-13.14** (sync) A change made in one tab is uploaded even when that tab is closed before its own sync: every other open tab of the app is told of it and syncs 60 seconds after it too, with the rows as they are, not as that tab last saw them.
   Example: the app is open in two tabs; the user adds an expense in the second and closes it 10 seconds later. A minute after the expense was saved, the first tab uploads it.
   Source: the review of MTKR-354, 2026-12-19 (a tab left open found nothing to upload, and said "Last synced just now"); Claude's call, 2026-12-19 (told over the `moneytracker-sync` channel; with both tabs open, the second sync finds nothing left to upload).
+
+## SYNC-14 Move my setup to a new phone
+The user connects a second phone to the same GitHub data repository without typing a repository name and a token on a small keyboard: one phone shows a QR code, the other scans it.
+Where: Settings, "Share app" section (phone and PC)
+
+- **SYNC-14.1** (screen) With GitHub as the active provider and a repository and token filled in, "Share QR code" first asks, in a dialog, "Show the QR code?", whose text says plainly that the code holds the GitHub token in plain text and that anyone who sees or photographs it can read and change all the data. Only the confirm draws the code (the GitHub repository, branch and token of this device). The code hides itself 60 seconds later, and its picture is cleared whenever it hides: after 60 seconds, with "Hide the code", when the dialog is closed or when Settings is left. With another provider active, or none, or no repository or token, the button is disabled and a line beside it says what to do first. The time zone is not in the code: the home zone syncs through the repository once connected.
+  Example: with GitHub set up for "acme-co/budget-data", the user presses "Share QR code", reads the warning, presses "Show the code", and the other phone scans it; at 60 seconds the code goes away. With Supabase active the button is greyed, and the line says "Sharing works with GitHub sync. Choose GitHub above first."
+  Source: MTKR-355 (Pavel, 2026-12-19: "That's A - and add a dialog for the users to know that QR-code contains sensitive information."; option A: plain text after a confirm, hidden after 60 seconds). Claude's call, 2026-12-23: GitHub provider only; the confirm dialog is the sensitive-content dialog. app: `src/components/ShareAppSetting.vue`.
+- **SYNC-14.2** (data) The code holds a versioned text that marks it as this app's: `moneytracker-setup:1:` and the repository, branch and token as JSON. Any other text a scan reads is refused in plain words and changes nothing: a code of another app, a code of a version this app does not know, a code with a missing or malformed repository, branch or token. A token with unusual characters (quotes, colons, spaces, non-Latin letters) reads back unchanged. The token and the text are never logged and never put in an error message.
+  Example: scanning the code on a restaurant's menu says "This is not a Moneytracker setup code." and the stored settings stay as they were.
+  Source: Claude's call, 2026-12-23 (MTKR-355's build; the payload format was left to the builder). app: `src/sync/shareApp.ts`.
 
 ## Decided, not built yet
 

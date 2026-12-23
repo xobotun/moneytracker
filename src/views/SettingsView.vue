@@ -14,6 +14,7 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
 import AppVersion from '@/components/AppVersion.vue'
 import DatabaseExportSetting from '@/components/DatabaseExportSetting.vue'
+import ShareAppSetting from '@/components/ShareAppSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { timeAgo } from '@/format/ago'
@@ -1006,6 +1007,14 @@ async function onValidateS3(): Promise<void> {
           </div>
         </div>
       </div>
+
+      <Divider align="left" type="solid">
+        <b>Share app</b>
+      </Divider>
+      <ShareAppSetting
+        :active="sync.providerConfig.value.active"
+        :github="sync.providerConfig.value.github"
+      />
 
       <template v-if="DemoDataSetting">
         <Divider align="left" type="solid">
