@@ -19,4 +19,10 @@ describe('main.css', () => {
     }
     expect(css).toContain('--p-form-field-invalid-border-color')
   })
+
+  it('APP-12.1 no pull-to-refresh: the document and <main>, the one scroller, take no vertical overscroll', () => {
+    const rule = /(?:^|\n)\s*html,\s*body,\s*main\s*\{([^}]*)\}/.exec(css)
+    expect(rule).not.toBeNull()
+    expect(rule![1]).toMatch(/overscroll-behavior-y:\s*none/)
+  })
 })
