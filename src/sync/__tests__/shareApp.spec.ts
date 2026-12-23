@@ -9,13 +9,17 @@ describe('the Share app payload', () => {
     expect(decodeSharedSetup(text)).toEqual({ ok: true, setup: SETUP })
   })
 
-  it('SYNC-14.1 a token with quotes, spaces, colons, backslashes and non-Latin letters survives', () => {
+  it('SYNC-14.2 a token with quotes, spaces, colons, backslashes and non-Latin letters survives', () => {
     const setup = { ...SETUP, token: 'a"b\\c d:e/f#g?h&i=ü€日本😀' }
     expect(decodeSharedSetup(encodeSharedSetup(setup))).toEqual({ ok: true, setup })
   })
 
   it('SYNC-14.2 a code that is not this app\'s is refused as foreign, whatever it holds', () => {
-    for (const text of ['https://example.com/x', 'hello', '', '{"repo":"a/b","token":"t"}', 'WIFI:S:x;T:WPA;P:y;;']) {
+    // A valid body behind another app's prefix is still foreign: only this app's prefix opens a code.
+    for (const text of [
+      encodeSharedSetup(SETUP).replace('moneytracker-setup', 'othertracker-setup'),
+      encodeSharedSetup(SETUP).replace('moneytracker-setup:', ''),
+      'https://example.com/x', 'hello', '', '{"repo":"a/b","token":"t"}', 'WIFI:S:x;T:WPA;P:y;;']) {
       expect(decodeSharedSetup(text)).toEqual({ ok: false, reason: 'foreign' })
     }
   })
@@ -34,6 +38,8 @@ describe('the Share app payload', () => {
       '{"repo":"acme-co/budget-data","branch":"main","token":""}',
       '{"repo":"acme-co/budget-data","branch":"bad..name","token":"t"}',
       '{"repo":"acme-co/budget-data","branch":"main","token":5}',
+      '{"repo":"acme-co/budget-data","branch":5,"token":"t"}',
+      '{"repo":"acme-co/budget-data","branch":null,"token":"t"}',
       'not json',
       '[]',
     ]

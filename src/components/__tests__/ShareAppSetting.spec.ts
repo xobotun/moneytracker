@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { button, stubBrowser } from '@/components/tags/__tests__/dom'
 import { decodeSharedSetup } from '@/sync/shareApp'
+import { loadProviderConfig, saveProviderConfig } from '@/sync/localState'
+import { consoleText as textOf } from '@/test-utils/consoleText'
 
 const lean = vi.hoisted(() => ({
   generate: vi.fn(),
@@ -10,6 +12,7 @@ const lean = vi.hoisted(() => ({
   failWith: null as Error | null,
 }))
 vi.mock('lean-qr', () => ({
+  mode: { numeric: 'numeric', alphaNumeric: 'alphaNumeric', ascii: 'ascii', utf8: 'utf8' },
   generate: (text: string) => {
     if (lean.failWith) throw lean.failWith
     return lean.generate(text) ?? { toCanvas: lean.toCanvas }
@@ -20,6 +23,11 @@ import ShareAppSetting from '../ShareAppSetting.vue'
 
 const TOKEN = 'github_pat_FAKE0123456789'
 const GITHUB = { repo: 'acme-co/budget-data', branch: 'main', token: TOKEN }
+
+/** What the app syncs with: the settings Share encodes. */
+function store(active: string, github = GITHUB): void {
+  saveProviderConfig({ ...loadProviderConfig(), active: active as 'github', github })
+}
 
 function mountIt(props: Record<string, unknown> = {}) {
   return mount(ShareAppSetting, {
@@ -47,7 +55,9 @@ describe('ShareAppSetting, Share QR code', () => {
 
   beforeEach(() => {
     stubBrowser()
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    localStorage.clear()
+    store('github')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     lean.generate.mockReset()
     lean.toCanvas.mockReset()
     lean.failWith = null
@@ -64,23 +74,27 @@ describe('ShareAppSetting, Share QR code', () => {
   })
 
   function consoleText(): string {
-    return JSON.stringify(logs.flatMap((l) => l.mock.calls))
+    return textOf(logs)
   }
 
-  it('SYNC-14.1 Share QR code is disabled, with a reason beside it, without GitHub sync set up', async () => {
-    for (const props of [
-      { active: 'none' },
-      { active: 'supabase' },
-      { active: 's3' },
-      { active: 'github', github: { ...GITHUB, token: '' } },
-      { active: 'github', github: { ...GITHUB, repo: ' ' } },
-    ]) {
-      const w = mountIt(props)
+  it('SYNC-14.1 Share QR code is disabled, with a reason beside it, unless the stored settings are a GitHub setup', async () => {
+    const cases: [string, typeof GITHUB][] = [
+      ['none', GITHUB],
+      ['supabase', GITHUB],
+      ['s3', GITHUB],
+      ['github', { ...GITHUB, token: '' }],
+      ['github', { ...GITHUB, repo: ' ' }],
+      ['github', { ...GITHUB, repo: 'https://github.com/acme-co/budget-data' }],
+    ]
+    for (const [active, github] of cases) {
+      store(active, github)
+      const w = mountIt()
       const share = w.findAll('button').find((b) => b.text() === 'Share QR code')!
       expect(share.attributes('disabled')).toBeDefined()
       expect(w.text()).toMatch(/GitHub/)
       w.unmount()
     }
+    store('github')
     const ok = mountIt()
     const share = ok.findAll('button').find((b) => b.text() === 'Share QR code')!
     expect(share.attributes('disabled')).toBeUndefined()
@@ -177,5 +191,78 @@ describe('ShareAppSetting, Share QR code', () => {
     w.unmount()
     expect(consoleText()).not.toContain(TOKEN)
     expect(consoleText()).not.toContain('moneytracker-setup')
+  })
+
+  it('SYNC-14.1 the code holds the stored settings, never the form: an unsaved branch is not encoded, and the confirm says so', async () => {
+    store('github')
+    mountIt({ github: { ...GITHUB, branch: 'bad..name' } })
+    button('Share QR code').click()
+    await tick()
+    expect(text()).toContain('changes that are not saved yet')
+    button('Show the code').click()
+    await tick()
+    const drawn = lean.generate.mock.calls[0]![0] as string
+    expect(decodeSharedSetup(drawn)).toEqual({ ok: true, setup: GITHUB })
+  })
+
+  it('SYNC-14.1 the confirm does not mention unsaved changes when the form is what is stored', async () => {
+    mountIt()
+    button('Share QR code').click()
+    await tick()
+    expect(text()).not.toContain('not saved yet')
+  })
+
+  async function showCode(): Promise<HTMLCanvasElement> {
+    mountIt()
+    button('Share QR code').click()
+    await tick()
+    button('Show the code').click()
+    await tick()
+    const canvas = canvasInDialog()!
+    canvas.width = 50
+    return canvas
+  }
+
+  function pageIs(hidden: boolean): void {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  afterEach(() => {
+    delete (document as unknown as { hidden?: boolean }).hidden
+  })
+
+  it('SYNC-14.1 the code hides at once when the page goes out of view', async () => {
+    const canvas = await showCode()
+    pageIs(true)
+    await tick()
+    expect(canvas.width).toBe(0)
+    expect(canvasInDialog()).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    pageIs(false)
+    await tick()
+    expect(canvasInDialog()).toBeNull()
+  })
+
+  it('SYNC-14.1 coming back after the 60 seconds by the clock never shows the code, though its timer stood still', async () => {
+    const canvas = await showCode()
+    // The phone slept: the clock moved on, no timer ran, no "hidden" event came.
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000)
+    pageIs(false)
+    await tick()
+    expect(canvas.width).toBe(0)
+    expect(canvasInDialog()).toBeNull()
+  })
+
+  it('SYNC-14.1 a timer that fires early by the clock waits for the deadline instead of hiding early or late', async () => {
+    const canvas = await showCode()
+    await tick(30_000)
+    expect(canvasInDialog()).not.toBeNull()
+    vi.setSystemTime(Date.now() - 20_000)
+    await tick(30_100)
+    // 60 s on the timer, but only 40 s by the clock: still on screen, the timer set again.
+    expect(canvas.width).toBe(50)
+    await tick(20_100)
+    expect(canvas.width).toBe(0)
   })
 })

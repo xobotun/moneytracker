@@ -9,11 +9,11 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import { decodeSharedSetup, type SharedSetup } from '@/sync/shareApp'
-import type { GitHubConfig } from '@/sync/localState'
+import type { GitHubConfig, SyncProviderKind } from '@/sync/localState'
 import type { CameraScan } from '@/sync/qrScan'
 
 const visible = defineModel<boolean>('visible', { required: true })
-const props = defineProps<{ github: GitHubConfig }>()
+const props = defineProps<{ github: GitHubConfig; active: SyncProviderKind }>()
 const emit = defineEmits<{ apply: [setup: SharedSetup] }>()
 
 const FOREIGN = 'This is not a Moneytracker setup code. Nothing was changed.'
@@ -29,6 +29,8 @@ const overwrite = ref(false)
 /** What the scanned code names, shown in the confirm: never the token. */
 const named = ref<{ repo: string; branch: string } | null>(null)
 const replacing = ref(false)
+/** The other provider this phone syncs with now, which connecting leaves. */
+const leaving = ref<string | null>(null)
 const picking = ref<HTMLInputElement | null>(null)
 let pending: SharedSetup | null = null
 let camera: CameraScan | null = null
@@ -77,6 +79,7 @@ function handleText(text: string): void {
   // else could point it at their repository. The token is never shown.
   pending = decoded.setup
   named.value = { repo: decoded.setup.repo, branch: decoded.setup.branch }
+  leaving.value = props.active === 'supabase' ? 'Supabase' : props.active === 's3' ? 'S3' : null
   replacing.value = !!(props.github.repo.trim() || props.github.token.trim())
   visible.value = false
   overwrite.value = true
@@ -185,6 +188,9 @@ onBeforeUnmount(() => {
       The scanned code sets this phone to sync with the GitHub repository
       <b>{{ named?.repo }}</b> on the branch <b>{{ named?.branch }}</b
       >. Connect only if it is your own repository: the phone's data will be sent there.
+    </p>
+    <p v-if="leaving" class="mt-2">
+      This phone now syncs with {{ leaving }}. Connecting switches its sync to GitHub.
     </p>
     <p v-if="replacing" class="mt-2">
       This phone already has GitHub settings. Connecting replaces them, token included.

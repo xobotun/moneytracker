@@ -31,6 +31,7 @@ import { lastSyncedAt, readLastSyncedAgain } from '@/sync/syncStatus'
 
 // The Settings page's "Sync now" over the real composable and an in-memory
 // remote; the stores it reads again afterwards are spied on.
+const providerSaved = vi.hoisted(() => vi.fn())
 let db: Database | null = null
 let backend: FakeSyncBackend | null = null
 /** Set by a test that syncs through the GitHub backend over an in-memory GitHub instead. */
@@ -40,7 +41,7 @@ let blobBackend: SqliteBlobBackend | null = null
 vi.mock('@/db/init', () => ({
   getDatabase: () => db,
   getSyncBackend: () => githubBackend ?? blobBackend ?? backend,
-  applyProviderConfig: () => {},
+  applyProviderConfig: (cfg: unknown) => providerSaved(cfg),
   getSettingsRepository: () => ({
     get: async () => null,
     set: async () => {},
@@ -1009,12 +1010,19 @@ describe('SettingsView', () => {
   })
 
   it('SYNC-14.3 a scanned setup is saved like settings typed by hand: GitHub becomes the provider and the fields show it', async () => {
+    providerSaved.mockClear()
     saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
     wrapper = mountSettings()
     wrapper
       .findComponent(ShareAppSetting)
       .vm.$emit('scanned', { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' })
     await flushPromises()
+    // The one save that typing makes: it rebuilds the backend from what was stored.
+    expect(providerSaved).toHaveBeenCalledTimes(1)
+    expect(providerSaved.mock.calls[0]![0]).toMatchObject({
+      active: 'github',
+      github: { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' },
+    })
     expect(loadProviderConfig().active).toBe('github')
     expect(loadProviderConfig().github).toEqual({
       repo: 'me/phone-data',
@@ -1023,5 +1031,23 @@ describe('SettingsView', () => {
     })
     expect((wrapper.find('#gh-repo').element as HTMLInputElement).value).toBe('me/phone-data')
     expect((wrapper.find('#gh-branch').element as HTMLInputElement).value).toBe('money')
+  })
+
+  it('SYNC-14.3 a refused save of a scanned setup says so beside the scan control, and keeps what was stored', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
+    wrapper = mountSettings()
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    try {
+      wrapper
+        .findComponent(ShareAppSetting)
+        .vm.$emit('scanned', { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' })
+      await flushPromises()
+      expect(wrapper.findComponent(ShareAppSetting).text()).toContain(REFUSED)
+    } finally {
+      refuse.mockRestore()
+    }
+    expect(loadProviderConfig().github.repo).not.toBe('me/phone-data')
   })
 })

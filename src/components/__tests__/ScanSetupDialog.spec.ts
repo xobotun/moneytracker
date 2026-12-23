@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { button, stubBrowser } from '@/components/tags/__tests__/dom'
 import { encodeSharedSetup } from '@/sync/shareApp'
+import type { SyncProviderKind } from '@/sync/localState'
+import { consoleText as textOf } from '@/test-utils/consoleText'
 
 const scan = vi.hoisted(() => ({
   onText: null as null | ((t: string) => void),
@@ -34,21 +36,22 @@ const STORED = { repo: 'other-co/other-data', branch: 'dev', token: 'github_pat_
 
 type Host = ReturnType<typeof mountIt>
 
-function mountIt(github = EMPTY) {
+function mountIt(github = EMPTY, active: SyncProviderKind = 'none') {
   const w = mount(ScanSetupDialog, {
     attachTo: document.body,
     global: { plugins: [PrimeVue] },
     props: {
       visible: true,
       github,
+      active,
       'onUpdate:visible': (v: boolean) => w.setProps({ visible: v }),
     },
   })
   return w
 }
 
-async function open(github = EMPTY): Promise<Host> {
-  const w = mountIt(github)
+async function open(github = EMPTY, active: SyncProviderKind = 'none'): Promise<Host> {
+  const w = mountIt(github, active)
   await flushPromises()
   await nextTick()
   await vi.waitFor(() => expect(scan.starts).toBe(1))
@@ -79,7 +82,7 @@ describe('ScanSetupDialog', () => {
     vi.restoreAllMocks()
   })
 
-  const consoleText = () => JSON.stringify(logs.flatMap((l) => l.mock.calls))
+  const consoleText = () => textOf(logs)
 
   it('SYNC-14.3 even with nothing stored, a scanned code is confirmed first, naming its repository and branch and never the token', async () => {
     const w = await open()
@@ -95,6 +98,26 @@ describe('ScanSetupDialog', () => {
     button('Cancel').click()
     await flushPromises()
     expect(w.emitted('apply')).toBeUndefined()
+  })
+
+  it('SYNC-14.3 with Supabase or S3 active, the confirm says that connecting switches this phone to GitHub', async () => {
+    for (const [active, name] of [
+      ['supabase', 'Supabase'],
+      ['s3', 'S3'],
+    ] as const) {
+      const w = await open(EMPTY, active)
+      scan.starts = 0
+      scan.onText!(CODE)
+      await flushPromises()
+      expect(text()).toContain(`This phone now syncs with ${name}. Connecting switches its sync to GitHub.`)
+      w.unmount()
+      document.body.innerHTML = ''
+    }
+    const w = await open(EMPTY, 'none')
+    scan.onText!(CODE)
+    await flushPromises()
+    expect(text()).not.toContain('switches its sync')
+    w.unmount()
   })
 
   it('SYNC-14.3 confirming a scanned code hands it over for saving', async () => {

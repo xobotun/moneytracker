@@ -114,7 +114,7 @@ function applyScannedSetup(setup: SharedSetup): void {
   config.github.branch = setup.branch
   config.github.token = setup.token
   config.active = 'github'
-  saveProvider('provider-active')
+  saveProvider('scan')
 }
 function refusedAt(field: string): boolean {
   return sync.providerConfigError.value !== null && lastProviderField.value === field
@@ -1024,6 +1024,7 @@ async function onValidateS3(): Promise<void> {
       <ShareAppSetting
         :active="sync.providerConfig.value.active"
         :github="sync.providerConfig.value.github"
+        :save-error="refusedAt('scan') ? sync.providerConfigError.value : null"
         @scanned="applyScannedSetup"
       />
 
