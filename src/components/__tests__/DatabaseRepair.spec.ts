@@ -9,13 +9,17 @@ const calls = vi.hoisted(() => ({
   exportRepairFile: vi.fn(async (_which: string) => {}),
   optionalRepairFiles: vi.fn(async () => ({ importFile: false, keptAtUtc: null as string | null })),
   requestLoadAgain: vi.fn(),
+  requestStartEmpty: vi.fn(),
   restartApp: vi.fn(),
 }))
 vi.mock('@/recovery/exportFiles', () => ({
   exportRepairFile: calls.exportRepairFile,
   optionalRepairFiles: calls.optionalRepairFiles,
 }))
-vi.mock('@/recovery/requestLoadAgain', () => ({ requestLoadAgain: calls.requestLoadAgain }))
+vi.mock('@/recovery/requestLoadAgain', () => ({
+  requestLoadAgain: calls.requestLoadAgain,
+  requestStartEmpty: calls.requestStartEmpty,
+}))
 vi.mock('@/recovery/startMode', () => ({ restartApp: calls.restartApp }))
 
 import DatabaseRepair from '../DatabaseRepair.vue'
@@ -110,6 +114,32 @@ describe('Database repair (APP-13)', () => {
     await mountIt({ providerComplete: false, everSynced: false })
     expect(() => button('Load again from the remote')).toThrow()
     expect(text()).toContain('Not available: no sync provider is set up on this device.')
+  })
+
+  it('APP-13.8 with no complete sync provider, Start with an empty database asks first, saying everything will be gone and offering the export, and starts only once confirmed', async () => {
+    await mountIt({ providerComplete: false, everSynced: true })
+
+    button('Start with an empty database').click()
+    await settle()
+    const dialog = topmostDialog()
+    expect(dialog?.textContent).toContain('Start with an empty database?')
+    expect(dialog?.textContent).toContain('Everything on this device will be gone')
+    button('Export the database file').click() // the one in the dialog
+    await flushPromises()
+    expect(calls.exportRepairFile).toHaveBeenCalledWith('database')
+    expect(calls.requestStartEmpty).not.toHaveBeenCalled()
+
+    button('Start empty').click()
+    await settle()
+    expect(calls.requestStartEmpty).toHaveBeenCalledOnce()
+    expect(calls.requestLoadAgain).not.toHaveBeenCalled()
+    expect(calls.restartApp).toHaveBeenCalledOnce()
+  })
+
+  it('APP-13.8 with a complete sync provider, Start with an empty database is not offered: Load again is the way', async () => {
+    await mountIt({ providerComplete: true, everSynced: true })
+    expect(() => button('Start with an empty database')).toThrow()
+    button('Load again from the remote')
   })
 
   it('APP-13.5 a browser that refuses to store the request starts nothing and says so', async () => {

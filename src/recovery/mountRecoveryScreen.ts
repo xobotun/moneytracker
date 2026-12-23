@@ -7,7 +7,7 @@ import RecoveryScreen from './RecoveryScreen.vue'
 export type RecoveryScreenProps =
   | { mode: 'failed'; error: string }
   | { mode: 'repair' }
-  | { mode: 'load-again'; step: 'swap' | 'sync' }
+  | { mode: 'load-again'; step: 'swap' | 'sync' | 'empty' }
 
 /**
  * Shows the recovery screen in `container`, in place of what it holds, as an app of its own with

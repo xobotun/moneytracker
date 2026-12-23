@@ -104,8 +104,8 @@ export interface SyncDeps {
   seedSettings?: (db: Database) => Promise<boolean>
   /**
    * Called first in every upload, in every branch that uploads, before the rows are read: a
-   * rejection stops the sync with nothing uploaded (the integrity check, APP-13.2). Kept before
-   * the read so the window between the read and the upload stays short.
+   * rejection stops the sync with nothing uploaded (the integrity check, run once per app session,
+   * APP-13.2). Kept before the read so the window between the read and the upload stays short.
    */
   beforeUpload?: (db: Database) => Promise<void>
 }

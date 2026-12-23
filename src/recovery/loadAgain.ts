@@ -1,4 +1,5 @@
 import { closeDatabase, getDatabase, getSyncBackend, initDatabase } from '../db/init'
+import { markDatabaseChecked } from '../db/damage'
 import {
   APP_DATABASE_FILE,
   APP_JOURNAL_FILE,
@@ -65,10 +66,14 @@ function defaultDeps(): LoadAgainDeps {
 /**
  * Step 2: keeps the damaged file as the one kept copy (replacing an older one), then deletes it and
  * its journal, under the sync's Web Lock so no sync of another tab runs meanwhile; then marks the
- * sync. The remote state is forgotten once more first: a refusal stops before the file is touched.
- * A copy that cannot be kept stops it too, the file still in place.
+ * sync, or, for Start with an empty database (`then: 'end'`, APP-13.8), ends: the app's next start
+ * makes a fresh migrated database. The remote state is forgotten once more first: a refusal stops
+ * before the file is touched. A copy that cannot be kept stops it too, the file still in place.
  */
-export async function swapDamagedDatabase(deps: LoadAgainDeps = defaultDeps()): Promise<void> {
+export async function swapDamagedDatabase(
+  deps: LoadAgainDeps = defaultDeps(),
+  then: 'sync' | 'end' = 'sync',
+): Promise<void> {
   forgetLastKnownRemoteState()
   const swap = async () => {
     // A connection this page may hold (a start that failed after the database opened).
@@ -80,7 +85,8 @@ export async function swapDamagedDatabase(deps: LoadAgainDeps = defaultDeps()): 
     await deleteFiles([APP_DATABASE_FILE, APP_JOURNAL_FILE], deps.idb)
   }
   await underSyncLock(deps, swap)
-  saveLoadAgainStep('sync')
+  if (then === 'sync') saveLoadAgainStep('sync')
+  else clearLoadAgainStep()
 }
 
 /** Runs `fn` holding the sync's Web Lock, so no sync of another tab runs meanwhile. */
@@ -107,6 +113,8 @@ export async function syncIntoFreshDatabase(
     await deps.initDatabase()
     db = deps.openDatabase()
   }
+  // The fresh database counts as checked: this session's upload skips the integrity check (APP-13.2).
+  markDatabaseChecked()
   const result = await deps.runSync({ db, backend: getSyncBackend }, { wait: true })
   if (result.kind !== 'synced') return result
   try {

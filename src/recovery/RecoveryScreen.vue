@@ -40,7 +40,21 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+/** Start with an empty database (APP-13.8): the damaged file is kept and removed, then the app opens fresh. */
+async function startEmpty(): Promise<void> {
+  progress.value = { state: 'swapping' }
+  try {
+    await swapDamagedDatabase(undefined, 'end')
+  } catch (e) {
+    progress.value = { state: 'swap-failed', message: messageOf(e) }
+    return
+  }
+  progress.value = { state: 'done' }
+  restartApp()
+}
+
 async function runLoadAgain(): Promise<void> {
+  if (step === 'empty') return startEmpty()
   if (step === 'swap') {
     progress.value = { state: 'swapping' }
     try {
@@ -84,7 +98,9 @@ onMounted(() => {
 <template>
   <main class="mx-auto flex max-w-xl flex-col gap-4 p-4 md:p-8">
     <template v-if="props.mode === 'load-again'">
-      <h1 class="text-xl font-semibold">Loading your data again</h1>
+      <h1 class="text-xl font-semibold">
+        {{ step === 'empty' ? 'Starting with an empty database' : 'Loading your data again' }}
+      </h1>
       <p v-if="progress?.state === 'swapping'" role="status">
         Keeping a copy of the damaged database…
       </p>
@@ -92,7 +108,11 @@ onMounted(() => {
         Loading your data from the remote… This can take a few minutes. Keep the app open.
       </p>
       <p v-else-if="progress?.state === 'done'" role="status">
-        Your data is loaded. Opening the app…
+        {{
+          step === 'empty'
+            ? 'The empty database is ready. Opening the app…'
+            : 'Your data is loaded. Opening the app…'
+        }}
       </p>
       <template v-else-if="progress?.state === 'swap-failed'">
         <Message severity="error" :closable="false">

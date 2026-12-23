@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Database repair (MTKR-388, APP-13): save each database file as IndexedDB holds it, and load the
-// data again from the remote into a fresh database. In Settings, and on the repair screen that a
+// data again from the remote into a fresh database, or, with no sync provider to load from, start
+// with an empty one. In Settings, and on the repair screen that a
 // failed start, the address `?repair` or a damaged-database error opens. Neither action opens the
 // database through SQLite, so both work when it cannot be opened.
 import { onMounted, reactive, ref } from 'vue'
 import Button from 'primevue/button'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import { exportRepairFile, optionalRepairFiles, type RepairFile } from '@/recovery/exportFiles'
-import { requestLoadAgain } from '@/recovery/requestLoadAgain'
+import { requestLoadAgain, requestStartEmpty } from '@/recovery/requestLoadAgain'
 import { restartApp } from '@/recovery/startMode'
 
 const props = defineProps<{
@@ -24,6 +25,8 @@ const files = reactive<{ importFile: boolean; keptAtUtc: string | null }>({
 const exporting = ref<RepairFile | null>(null)
 const exportError = ref('')
 const confirming = ref(false)
+/** The question of Start with an empty database (APP-13.8) is open. */
+const confirmingEmpty = ref(false)
 const starting = ref(false)
 const loadError = ref('')
 
@@ -51,19 +54,29 @@ function keptAt(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function loadAgain(): void {
+/** Asks for the replacement (`request`), then restarts the app, which makes it before its database opens. */
+function replaceDatabase(request: () => void): void {
   starting.value = true
   loadError.value = ''
   try {
-    requestLoadAgain()
+    request()
   } catch (e) {
     starting.value = false
     confirming.value = false
+    confirmingEmpty.value = false
     loadError.value = `Could not start: this browser does not let the app store settings (${messageOf(e)}). Nothing was changed.`
     return
   }
   // The app starts again: before its database opens, the damaged file is kept and replaced.
   restartApp()
+}
+
+function loadAgain(): void {
+  replaceDatabase(requestLoadAgain)
+}
+
+function startEmpty(): void {
+  replaceDatabase(requestStartEmpty)
 }
 </script>
 
@@ -132,6 +145,21 @@ function loadAgain(): void {
       <p v-if="!props.providerComplete" class="text-sm text-gray-500 dark:text-gray-400">
         Not available: no sync provider is set up on this device.
       </p>
+      <template v-if="!props.providerComplete">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <span>Start with an empty database</span>
+          <Button
+            label="Start with an empty database"
+            icon="pi pi-trash"
+            severity="secondary"
+            @click="confirmingEmpty = true"
+          />
+        </div>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          With nothing to load from, the app can start again with no data. The damaged database is
+          kept on this device as one copy, which a later repair replaces.
+        </p>
+      </template>
       <p v-else class="text-sm text-gray-500 dark:text-gray-400">
         Replaces the database on this device with a fresh copy of your data from the remote. The
         damaged database is kept on this device as one copy, which a later repair replaces.
@@ -164,6 +192,36 @@ function loadAgain(): void {
         <p class="text-sm text-gray-500 dark:text-gray-400">
           Close the app in other tabs first. The app then restarts and loads your data, which can
           take a few minutes.
+        </p>
+      </div>
+    </ConfirmActionDialog>
+
+    <ConfirmActionDialog
+      v-model:visible="confirmingEmpty"
+      header="Start with an empty database?"
+      confirm-label="Start empty"
+      :loading="starting"
+      @confirm="startEmpty"
+    >
+      <div class="flex flex-col gap-3">
+        <p>
+          Everything on this device will be gone: every account, transaction, tag and budget. With
+          no sync provider set up, nothing can be loaded back.
+        </p>
+        <p>Export the database file first if you may need it.</p>
+        <div>
+          <Button
+            label="Export the database file"
+            icon="pi pi-download"
+            severity="secondary"
+            :loading="exporting === 'database'"
+            @click="exportFile('database')"
+          />
+        </div>
+        <p v-if="exportError" class="text-sm text-red-600" role="alert">{{ exportError }}</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          Close the app in other tabs first. The damaged database is kept on this device as one
+          copy.
         </p>
       </div>
     </ConfirmActionDialog>

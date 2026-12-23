@@ -19,7 +19,10 @@ vi.mock('@/recovery/loadAgain', () => ({
   syncIntoFreshDatabase: calls.syncIntoFreshDatabase,
   endLoadAgain: calls.endLoadAgain,
 }))
-vi.mock('@/recovery/requestLoadAgain', () => ({ requestLoadAgain: calls.requestLoadAgain }))
+vi.mock('@/recovery/requestLoadAgain', () => ({
+  requestLoadAgain: calls.requestLoadAgain,
+  requestStartEmpty: vi.fn(),
+}))
 vi.mock('@/recovery/startMode', () => ({
   restartApp: calls.restartApp,
   reloadPage: calls.reloadPage,
@@ -36,7 +39,7 @@ let wrapper: VueWrapper | null = null
 async function show(props: {
   mode: 'failed' | 'repair' | 'load-again'
   error?: string
-  step?: 'swap' | 'sync'
+  step?: 'swap' | 'sync' | 'empty'
 }) {
   wrapper = mount(RecoveryScreen, { attachTo: document.body, global: { plugins: [PrimeVue] }, props })
   await settle()
@@ -128,6 +131,15 @@ describe('a Load again under way (APP-13.6, APP-13.7)', () => {
     expect(calls.syncIntoFreshDatabase).not.toHaveBeenCalled()
     button('Open the app').click()
     expect(calls.endLoadAgain).toHaveBeenCalledOnce()
+    expect(calls.restartApp).toHaveBeenCalledOnce()
+  })
+
+  it('APP-13.8 Start with an empty database keeps the damaged file, syncs nothing, then opens the app', async () => {
+    await show({ mode: 'load-again', step: 'empty' })
+
+    expect(text()).toContain('Starting with an empty database')
+    expect(calls.swapDamagedDatabase).toHaveBeenCalledWith(undefined, 'end')
+    expect(calls.syncIntoFreshDatabase).not.toHaveBeenCalled()
     expect(calls.restartApp).toHaveBeenCalledOnce()
   })
 

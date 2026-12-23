@@ -25,6 +25,8 @@ describe('startMode (APP-13.1)', () => {
     expect(startMode('')).toEqual({ kind: 'load-again', step: 'swap' })
     saveLoadAgainStep('sync')
     expect(startMode('?repair')).toEqual({ kind: 'load-again', step: 'sync' })
+    saveLoadAgainStep('empty')
+    expect(startMode('')).toEqual({ kind: 'load-again', step: 'empty' })
   })
 })
 

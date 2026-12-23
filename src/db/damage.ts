@@ -1,7 +1,7 @@
 import type { SqlExecutor } from './Database'
 
-// A damaged database (MTKR-388, APP-13): how the app tells one, and the check a sync runs before it
-// uploads. A torn file can open and answer some queries, and can even return no rows without an
+// A damaged database (MTKR-388, APP-13): how the app tells one, and the check a sync runs before
+// its first upload of an app session. A torn file can open and answer some queries, and can even return no rows without an
 // error, so the errors pages meet are only one sign; `PRAGMA integrity_check` is the other.
 // Not `quick_check`: on a torn file, the SQLite the app bundles (3.44) answered `quick_check` "ok".
 
@@ -73,4 +73,37 @@ export async function checkIntegrity(db: SqlExecutor): Promise<string[]> {
 export async function assertDatabaseIntact(db: SqlExecutor): Promise<void> {
   const problems = await checkIntegrity(db)
   if (problems.length > 0) throw new DatabaseDamagedError(problems.slice(0, 5))
+}
+
+// The check runs once per app session (APP-13.2; coordinator, 2026-12-23): it holds the database
+// lock for seconds on a phone (about 6 s at 12 000 transactions), and a file is torn by a write a
+// reload cut off, so the damage is there from a session's start; a session that is not reloaded
+// does not tear it. A page load is a session: this state lives in the module, so a reload resets it.
+
+type SessionCheck =
+  | { state: 'unchecked' }
+  | { state: 'passed' }
+  | { state: 'failed'; problems: readonly string[] }
+
+let session: SessionCheck = { state: 'unchecked' }
+
+/**
+ * The sync's gate before an upload (`SyncDeps.beforeUpload`): the first call of the session runs
+ * the integrity check, and once it passed, later calls pass at once. A check that failed, or could
+ * not run, makes this and every later call of the session reject with `DatabaseDamagedError`,
+ * without checking again.
+ */
+export async function assertIntactThisSession(db: SqlExecutor): Promise<void> {
+  if (session.state === 'passed') return
+  if (session.state === 'unchecked') {
+    const problems = await checkIntegrity(db)
+    session =
+      problems.length === 0 ? { state: 'passed' } : { state: 'failed', problems: problems.slice(0, 5) }
+  }
+  if (session.state === 'failed') throw new DatabaseDamagedError(session.problems)
+}
+
+/** Counts this session's database as checked: a fresh one a Load again has just made (APP-13.7). */
+export function markDatabaseChecked(): void {
+  session = { state: 'passed' }
 }

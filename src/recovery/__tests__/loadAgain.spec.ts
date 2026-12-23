@@ -18,6 +18,7 @@ import {
 import { FakeSyncBackend } from '@/sync/__tests__/fakes'
 import { newMigratedDb, seedTag } from '@/sync/__tests__/helpers'
 import { runOneSync } from '@/sync/syncRunner'
+import { readSchemaVersion } from '@/sync/schemaVersion'
 
 // Load again from the remote (MTKR-388, APP-13.5). No fake IndexedDB is installed: the raw files'
 // reads and writes are stood in for here, the assembly is real (rawFiles.spec.ts), and the real
@@ -61,7 +62,7 @@ vi.mock('@/syncRefresh', async (importOriginal) => ({
 }))
 
 const { endLoadAgain, swapDamagedDatabase, syncIntoFreshDatabase } = await import('../loadAgain')
-const { requestLoadAgain } = await import('../requestLoadAgain')
+const { requestLoadAgain, requestStartEmpty } = await import('../requestLoadAgain')
 
 const AT = '2026-12-02T09:00:00.000Z'
 const REMOTE_STATE = { device: 'Phone 1a2b', uploadedAtUtc: AT, hash: 'h-remote' }
@@ -173,6 +174,32 @@ describe('the swap at the next start (APP-13.6)', () => {
   })
 })
 
+describe('Start with an empty database (APP-13.8)', () => {
+  it('APP-13.8 forgets the remote state and the last sync like Load again, and marks a swap that ends without a sync', () => {
+    seedPerDeviceState()
+    const config = loadProviderConfig()
+
+    requestStartEmpty()
+
+    expect(loadLastKnownRemoteState()).toBeNull()
+    expect(loadLastSyncOutcome()).toBeNull()
+    expect(loadLoadAgainStep()).toBe('empty')
+    expect(loadProviderConfig()).toEqual(config)
+    expect(getDeviceName()).toBe('Phone 1a2b')
+  })
+
+  it('APP-13.8 its swap keeps the damaged file as the one copy, deletes it, and ends: the app opens on a fresh database', async () => {
+    raw.blocks = [{ path: '/moneytracker.db', offset: 0, version: 0, data: Uint8Array.from([7]), fileSize: 1 }]
+    saveLoadAgainStep('empty')
+
+    await swapDamagedDatabase(deps(), 'end')
+
+    expect(raw.log).toEqual(['close', 'read', 'keep', 'delete /moneytracker.db /moneytracker.db-journal'])
+    expect(raw.kept).toHaveLength(1)
+    expect(loadLoadAgainStep()).toBeNull()
+  })
+})
+
 describe('the sync into the fresh database (APP-13.7)', () => {
   let fresh: Database
   let backend: FakeSyncBackend
@@ -246,6 +273,36 @@ describe('the sync into the fresh database (APP-13.7)', () => {
     const remote = await backend.downloadDatabase()
     expect(await remote.exec('SELECT id FROM tags WHERE id = ?', ['tag000000001'])).toHaveLength(1)
     await remote.close()
+  })
+
+  it('APP-13.2 APP-13.7 the fresh database counts as checked: its sync uploads without running the integrity check', async () => {
+    const remote = await newMigratedDb()
+    await seedTag(remote, { id: 'tag000000002', name: 'Night market', created: AT, updated: AT })
+    await backend.setRemote(remote, {
+      device: 'Laptop',
+      uploadedAtUtc: AT,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    // A new app session, in which nothing has been checked yet.
+    vi.resetModules()
+    const session = await import('../loadAgain')
+    const { runOneSync: run } = await import('@/sync/syncRunner')
+    let checks = 0
+    const realExec = fresh.exec.bind(fresh)
+    vi.spyOn(fresh, 'exec').mockImplementation((async (sql: string, params?: unknown[]) => {
+      if (sql.startsWith('PRAGMA integrity_check')) checks++
+      return realExec(sql, params)
+    }) as Database['exec'])
+    saveLoadAgainStep('sync')
+
+    const result = await session.syncIntoFreshDatabase(
+      deps({ openDatabase: () => fresh, runSync: (d, o) => run({ ...d, backend }, o) }),
+    )
+
+    expect(result.kind === 'synced' && result.outcome.decision).toBe('merge')
+    expect(result.kind === 'synced' && result.outcome.uploaded).toBe(true)
+    expect(checks).toBe(0)
   })
 
   it('APP-13.7 opens the fresh database first, and a sync that failed keeps the Load again for the next start', async () => {
