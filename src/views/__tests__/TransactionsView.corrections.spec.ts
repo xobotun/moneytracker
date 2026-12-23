@@ -324,6 +324,32 @@ describe('TransactionsView: balance corrections', () => {
       await settle()
     }
 
+    it('TXN-11.15 every Enter in a correction note is left to the browser as a newline: none saves or confirms', async () => {
+      await add(yesterday, '09:00', 15000, true)
+      await mountView(`?account=${cash}`)
+      await openStatementCorrection()
+      await typeInto('correction-amount', '123.79')
+      input('correction-amount').dispatchEvent(new Event('blur'))
+      await typeInto('correction-note', 'counted twice')
+      await focus('correction-note')
+      expect(input('correction-note').tagName).toBe('TEXTAREA')
+
+      for (const modifiers of [{}, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+        const event = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...modifiers,
+        })
+        document.activeElement!.dispatchEvent(event)
+        await settle()
+        expect(event.defaultPrevented).toBe(false)
+      }
+      expect(dialog()).not.toBeNull()
+      expect(await correctionsRepo.list([cash])).toEqual([])
+    })
+
     it('ACCT-07.15 offers the live, active categories, income ones too; the one picked is saved, and picking alone asks "Discard your changes?"', async () => {
       const diffs = (await tagsRepo.create({ kind: 'category', name: 'Cash differences' })).id
       await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })

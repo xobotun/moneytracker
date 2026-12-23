@@ -185,6 +185,11 @@ describe('rowText and rowLook', () => {
     })
   })
 
+  it('TXN-11.17 a note with newlines is one line in a row: each newline and the blanks round it become one space', () => {
+    const t = txn({ merchant_id: id('rewe'), description__user: 'weekly shop \r\n\n  with Anna\n' })
+    expect(rowText(t, ctx(byId(merchant, groceries))).description).toBe('weekly shop with Anna ')
+  })
+
   it('leaves the account out when the list shows only that account', () => {
     expect(rowText(txn(), ctx(byId(groceries), 'Kaspi')).account).toBeNull()
   })

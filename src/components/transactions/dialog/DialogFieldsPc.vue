@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import Button from 'primevue/button'
-import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import { unparsedTextsAround } from '@/components/unparsedTexts'
 import type { Side } from '@/money/split'
@@ -281,7 +280,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
     <TagPicker v-bind="tagsBind()" />
 
     <label :for="INPUT_IDS.note" :class="LABEL">Note</label>
-    <InputText v-bind="noteBind()" />
+    <Textarea v-bind="noteBind()" />
 
     <!-- What an import read (edit mode), read-only, right after the note. -->
     <template v-if="autoNote">

@@ -29,6 +29,7 @@ import type { Nearby } from '@/transactions/placeMatch'
 import type { ImportHints } from '@/views/useTransactionDialog'
 import { unparsedTextsAround } from '@/components/unparsedTexts'
 import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
+import { NOTE_MAX_HEIGHT } from './noteField'
 
 /** This opening's position as the fields show it: `useTransactionDialog`'s `position`, read. */
 export interface FieldsPosition {
@@ -500,7 +501,12 @@ export function useDialogFields(
     modelValue: props.draft.description,
     placeholder: 'Description',
     autocomplete: 'off',
-    'data-plain-enter': true,
+    // A note takes newlines (MTKR-378, TXN-11.15): it grows with its text up to NOTE_MAX_HEIGHT,
+    // then scrolls; every Enter in it is a newline, the dialog's Enter rules skip it.
+    rows: 1,
+    autoResize: true,
+    class: NOTE_MAX_HEIGHT,
+    'data-note-field': true,
     fluid: true,
     'onUpdate:modelValue': (text: string | undefined) =>
       change((d) => setDescription(d, text ?? '')),

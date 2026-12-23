@@ -24,6 +24,7 @@ import {
   type TransactionDraft,
 } from '@/transactions/draft'
 import { timeInputText } from '@/transactions/entryInput'
+import { oneLine } from '@/transactions/oneLine'
 
 /**
  * The phone's row of chips (2a, UX5–6) for the fields that do not fit above the keyboard, in the
@@ -99,7 +100,7 @@ const chips = computed<Chip[]>(() => {
     { field: 'when', value: whenText(), source: r.when.source },
     ...(d.kind === 'transfer' ? [] : [placeChip(), tagChip('journey', r.journey)]),
     optional('tags', d.tags.length === 0 ? null : d.tags.map((id) => `#${nameOf(id)}`).join(' ')),
-    optional('note', d.description.trim() === '' ? null : d.description),
+    optional('note', d.description.trim() === '' ? null : oneLine(d.description)),
     optional(
       'override',
       d.overrideDay === null

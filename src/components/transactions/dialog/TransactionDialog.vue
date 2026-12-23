@@ -877,32 +877,22 @@ function onEscape(event: KeyboardEvent): void {
   else requestClose()
 }
 
-/**
- * A plain field (`data-plain-enter`: the note) has no commit of its own, so the dialog keeps its
- * side of the two-step Enter: the text it held when it got the focus or was last confirmed.
- * Every other field decides from its own state (`AmountInput`, `useCommittedText`, the
- * currency, the pickers).
- */
-const confirmedText = new WeakMap<HTMLInputElement, string>()
-const isPlain = (target: EventTarget | null): target is HTMLInputElement =>
-  target instanceof HTMLInputElement && target.hasAttribute('data-plain-enter')
-function onFocusIn(event: FocusEvent): void {
-  if (isPlain(event.target)) confirmedText.set(event.target, event.target.value)
-}
+/** A note (`data-note-field`): a Textarea, in which every Enter is a newline and none saves (TXN-11.15). */
+const isNote = (target: EventTarget | null): boolean =>
+  target instanceof HTMLTextAreaElement && target.hasAttribute('data-note-field')
 
 /**
  * Enter confirms the focused field before it saves (Pavel, 2026-11-02): a field with something to
  * confirm (typed text, an open list, a search not picked) takes the first Enter and prevents it,
- * after the fields saw it; a plain field whose text changed is confirmed here. The next Enter,
- * with nothing to confirm, saves. Ctrl/⌘ + Enter commits everything and saves from anywhere.
+ * after the fields saw it. The next Enter, with nothing to confirm, saves. Ctrl/⌘ + Enter commits
+ * everything and saves from anywhere. Not in a note: there every Enter, with Shift, Ctrl or ⌘ or
+ * without, is the browser's newline (MTKR-378); the note is left by Tab, and saved by Save.
  */
 function onEnter(event: KeyboardEvent): void {
   if (addingAccount.value) return // the account dialog's own
   if (event.key !== 'Enter' || event.isComposing) return
   const target = event.target
-  const changed =
-    isPlain(target) && confirmedText.has(target) && target.value !== confirmedText.get(target)
-  if (isPlain(target)) confirmedText.set(target, target.value)
+  if (isNote(target)) return
   if (event.ctrlKey || event.metaKey) {
     event.preventDefault()
     void submit()
@@ -910,18 +900,16 @@ function onEnter(event: KeyboardEvent): void {
   }
   if (!isOneLineField(target) || event.defaultPrevented) return
   event.preventDefault()
-  if (!changed) void submit()
+  void submit()
 }
 
 function listen(on: boolean): void {
   if (on) {
     document.addEventListener('keydown', onEscape, true)
     document.addEventListener('keydown', onEnter)
-    document.addEventListener('focusin', onFocusIn, true)
   } else {
     document.removeEventListener('keydown', onEscape, true)
     document.removeEventListener('keydown', onEnter)
-    document.removeEventListener('focusin', onFocusIn, true)
   }
 }
 watch(visible, listen, { immediate: true })

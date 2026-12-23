@@ -339,7 +339,7 @@ Where: the transaction dialog's pickers (phone and PC)
 - **TXN-07.8** (screen) Text typed into a one-value picker and not picked is dropped on leaving the field.
   Example: "Rew" typed in Merchant and the field left: the merchant stays empty.
   Source: design §12 (Pickers).
-- **TXN-07.9** (data) Plain #tags: any number, as chips with autocomplete; the description is optional, one line, and empty is stored as no value.
+- **TXN-07.9** (data) [retired 2026-12-23: replaced by TXN-11.16 for the description, which may now have several lines (MTKR-378); the #tags part stays as it was] Plain #tags: any number, as chips with autocomplete; the description is optional, one line, and empty is stored as no value.
   Example: #weekly-shop and #mia added as two chips; a description left empty saves as none.
   Source: design §6.9; CLAUDE.md "SQLite Conventions" (optional text stored as NULL).
 - **TXN-07.10** (screen) An edited row whose auto note (what an import read) has something to show shows it read-only as "Auto note", faint, selectable and never saved back; a new transaction never shows it.
@@ -527,7 +527,7 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.5** (screen) While saving, a spinner shows and a second press is ignored; Save is not disabled.
   Example: a double tap on Save writes one row.
   Source: design §12 (Saving and refusing).
-- **TXN-11.6** (screen) Enter confirms the focused field first and saves only when there is nothing to confirm: typed text (an amount, the currency, a date, a time, the note) is committed, or an open list picks its highlighted option or shuts, and that Enter saves nothing; the next Enter saves. Enter in an open picker with nothing highlighted shuts the list and saves nothing. Ctrl/⌘ + Enter commits everything and saves from any field.
+- **TXN-11.6** (screen) [retired 2026-12-23: replaced by TXN-11.15; the note is a text area where Enter makes a newline and confirms nothing (MTKR-378); every other field keeps the rule] Enter confirms the focused field first and saves only when there is nothing to confirm: typed text (an amount, the currency, a date, a time, the note) is committed, or an open list picks its highlighted option or shuts, and that Enter saves nothing; the next Enter saves. Enter in an open picker with nothing highlighted shuts the list and saves nothing. Ctrl/⌘ + Enter commits everything and saves from any field.
   Example: the user types 84.30 in the amount and presses Enter: the amount is committed, the dialog stays; a second Enter saves. Ctrl+Enter after typing saves at once.
   Source: design §12 (Keys (UX17, changed by Pavel on 2026-11-02)); overrides UX17.
 - **TXN-11.7** (screen) From `md` up the footer reads "Enter confirms, again saves · Esc closes".
@@ -554,6 +554,15 @@ Where: the transaction dialog's footer (phone and PC)
 - **TXN-11.14** (screen) Enter in the currency field, with its list open, picks the list's first option only when that is a code starting with the typed text (the typed code itself, or a longer one); an option that matches by name only is never picked, so Enter keeps the typed text as a custom code. Tab never picks an option: the typed text stays and is committed on leaving the field.
   Example: "eu" and Enter picks EUR; "ETH" and Enter keeps ETH (not ANG, whose name holds "eth"); "SOL" and Tab keeps SOL (not PEN).
   Source: MTKR-264; MTKR-203.
+- **TXN-11.15** (screen) Enter confirms the focused field first and saves only when there is nothing to confirm, as TXN-11.6 said, and Ctrl/⌘ + Enter commits everything and saves from any field, except in a note. A note (the transaction's, and both notes of the correction form) is a text area that grows with its text up to about five lines and then scrolls; in it Enter, Shift+Enter, Ctrl+Enter and ⌘+Enter all insert a newline and never save or confirm anything. The user leaves it by Tab or a click and saves with Save, or with Enter or Ctrl/⌘ + Enter from another field.
+  Example: in the Note, "Lunch", Enter, "with Anna" makes two lines and the dialog stays open; Tab to the amount and Enter saves.
+  Source: MTKR-378; supersedes TXN-11.6.
+- **TXN-11.16** (data) A note is saved exactly as typed, newlines included (LF as the browser types them, a CR or CRLF from an older or imported text), without trimming or changing them; only an empty note is stored as no value, so a note of only newlines is stored as it is. It reads back identical from the local database, the GitHub CSV files (the field is quoted), the SQLite-blob upload and a sync merge, with the same row hash on both sides, and the dialog opens it again with its lines.
+  Example: "Lunch⏎with Anna⏎" is saved with its trailing newline and opens with it; a second device syncing it holds the same text and sees no conflict.
+  Source: MTKR-378 (the coordinator's decision of 2026-12-23); CLAUDE.md "SQLite Conventions" (optional text stored as NULL). A correction's note is trimmed when saved, as before (`useCorrectionEntry`).
+- **TXN-11.17** (screen) Wherever a note is listed (the Transactions rows, full and compact, the import's review and result rows, the phone's Note chip, a balance correction's row) it is one line: each newline, with the blanks around it, shows as one space, and the row's own truncation applies. Where it is shown whole (the dialog and the correction form) its lines stay.
+  Example: "weekly shop⏎with Anna" shows as "weekly shop with Anna" in a row and with two lines in the dialog.
+  Source: MTKR-378.
 
 ## TXN-12 Correct a saved transaction
 The user opens a saved row to fix an amount, a category or a date, and expects it to open exactly as saved.

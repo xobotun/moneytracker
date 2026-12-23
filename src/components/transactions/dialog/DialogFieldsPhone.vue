@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import Button from 'primevue/button'
-import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import type { TagKind } from '@/db/types'
 import { setIconClass } from '@/icons/sets'
@@ -331,7 +330,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </template>
       <template v-if="opened.has('note')">
         <PhoneRowLabel :for="INPUT_IDS.note" icon="pi pi-align-left" name="Note" />
-        <InputText v-bind="noteBind()" />
+        <Textarea v-bind="noteBind()" />
       </template>
       <template v-if="opened.has('override')">
         <PhoneRowLabel :for="INPUT_IDS.override" icon="pi pi-calendar" name="Accounted for" />
