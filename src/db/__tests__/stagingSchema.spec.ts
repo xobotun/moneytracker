@@ -13,7 +13,7 @@ const vfs = vi.hoisted(() => ({
   names: [] as string[],
   openFiles: [] as Map<number, unknown>[],
 }))
-vi.mock('wa-sqlite/src/examples/IDBBatchAtomicVFS.js', async () => {
+vi.mock('../vfs/IDBBatchAtomicVFS.js', async () => {
   const { MemoryAsyncVFS } = await import(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     'wa-sqlite/src/examples/MemoryAsyncVFS.js' as any

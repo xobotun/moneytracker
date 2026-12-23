@@ -110,12 +110,16 @@ export class Database {
       this.sqlite3.vfs_register(options.vfs, true)
     } else if (options.persist) {
       // IDBBatchAtomicVFS persists to IndexedDB and works on the main thread.
-      // Requires the async WASM build (wa-sqlite-async.mjs).
-      const { IDBBatchAtomicVFS } = await import(
+      // Requires the async WASM build (wa-sqlite-async.mjs). Our own copy, with
+      // the fix that keeps a rollback journal's size (src/db/vfs/, MTKR-388).
+      const [{ IDBBatchAtomicVFS }, { removeLeftoverTempFiles }] = await Promise.all([
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        'wa-sqlite/src/examples/IDBBatchAtomicVFS.js' as any
-      )
-      const vfs = new IDBBatchAtomicVFS(options.idbName ?? 'moneytracker')
+        import('./vfs/IDBBatchAtomicVFS.js' as any),
+        import('./vfs/leftoverTempFiles'),
+      ])
+      const idbName = options.idbName ?? 'moneytracker'
+      await removeLeftoverTempFiles(idbName, options.filePath ?? ':memory:')
+      const vfs = new IDBBatchAtomicVFS(idbName)
       this.sqlite3.vfs_register(vfs, true)
     }
 
@@ -131,6 +135,18 @@ export class Database {
       SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE | SQLite.SQLITE_OPEN_URI,
     )
     await this.run('PRAGMA foreign_keys = ON')
+    // MTKR-388: a page cache big enough that a large transaction, such as a first
+    // sync's merge (every remote row, the repairs, the balances and the sync base
+    // in one), never spills to a rollback journal. While its changed pages fit in
+    // the cache, IDBBatchAtomicVFS commits it as one atomic IndexedDB write; once it
+    // spills, it depends on the journal, the path the bug was in (the vendored VFS
+    // now keeps it right). A transaction changes each page once, so a cache larger
+    // than the database holds any of its transactions. The value is in KiB:
+    // 64 MiB, about 14 times the 4.5 MB of 5,000 demo transactions (SQLite's
+    // default is 2 MB). Pages are taken only as they are used, so a small database
+    // costs only its own size, and the cap keeps a large one from taking more of a
+    // phone's memory. Only for the IndexedDB databases: an in-memory one never spills.
+    if (options.persist) await this.run('PRAGMA cache_size = -65536')
   }
 
   isOpen(): boolean {
