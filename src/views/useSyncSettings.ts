@@ -38,6 +38,7 @@ import {
   runOneSync,
 } from '@/sync/syncRunner'
 import { listenForMerges } from '@/syncRefresh'
+import { remoteFingerprint, requestSyncAfterConnect } from '@/sync/syncAfterConnect'
 import type { RemoteState, SyncMetadata } from '@/sync/types'
 
 // Composable for the Sync sections of the Settings page. Owns the reactive
@@ -104,7 +105,12 @@ export interface SyncSettings {
 
   // Provider config — editable through the reactive ref, persisted on save.
   providerConfig: Ref<ProviderConfig>
-  saveProviderConfig: () => void
+  /**
+   * Saves the provider settings. A save that leaves the active provider complete and changes the
+   * remote it reaches or its credentials starts one sync (SYNC-14.4): 2 seconds after the last such
+   * save, or at once with `atOnce` (a confirmed QR scan, SYNC-14.5).
+   */
+  saveProviderConfig: (options?: { atOnce?: boolean }) => void
   /** `STORAGE_REFUSED` after a provider-config save the browser refused, else null. */
   providerConfigError: Ref<string | null>
   /** Why the GitHub Branch field is not saved (SYNC-01.18: git's branch-name rules), else null. */
@@ -226,7 +232,16 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     deviceNameError.value = null
   }
 
-  function saveProviderConfigNow(): void {
+  /** The sync after a connection (SYNC-14.4): as Sync now runs it, but waiting for the lock; not offline. */
+  async function syncAfterConnect(): Promise<void> {
+    const db = deps.db
+    if (!db) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    await runOneSync({ db, backend: deps.backend, afterSync: deps.afterSync }, { wait: true })
+  }
+
+  function saveProviderConfigNow(options: { atOnce?: boolean } = {}): void {
+    const fingerprintBefore = remoteFingerprint(loadProviderConfig())
     // The Branch field shows the branch it is saved as: trimmed, and main when
     // left empty, as the README link and the sync read it (SYNC-01.17).
     const github = providerConfig.value.github
@@ -271,6 +286,14 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     // Another provider, repository, branch or bucket has not synced yet: "Last synced" and the
     // summary told of the old one (SYNC-13.11). A new token for the same remote keeps them.
     if ((toValue(deps.backend)?.remoteId ?? null) !== remoteBefore) forgetLastSync()
+    // Connected to another remote, or with other credentials, and complete (the automatic sync's
+    // own test, a backend is registered): sync now rather than at the next trigger (SYNC-14.4).
+    if (
+      toValue(deps.backend) !== null &&
+      remoteFingerprint(loadProviderConfig()) !== fingerprintBefore
+    ) {
+      requestSyncAfterConnect(syncAfterConnect, options.atOnce === true)
+    }
   }
 
   function forgetLastSync(): void {
