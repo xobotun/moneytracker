@@ -126,8 +126,9 @@ function startEmpty(): void {
       </div>
       <p v-if="exportError" class="text-sm text-red-600" role="alert">{{ exportError }}</p>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Each file is read straight from the browser's storage, so it can be saved even when the app
-        cannot open it. Keep it private: it holds every account and transaction.
+        Each file is read straight from the browser's storage, as it is, so it can be saved even
+        when the app cannot open it. For an everyday backup, Export database in Settings makes a
+        clean copy. Keep it private: it holds every account and transaction.
       </p>
     </div>
 
@@ -178,6 +179,11 @@ function startEmpty(): void {
       <div class="flex flex-col gap-3">
         <p v-if="props.everSynced">Changes made on this device that never synced will be lost.</p>
         <p v-else>This device has never synced: everything entered on it will be lost.</p>
+        <p>
+          The settings kept only on this device (such as the base currency, the theme and the date
+          formats) go back to their defaults<template v-if="files.keptAtUtc">, and the damaged
+            copy kept by an earlier repair is replaced</template>.
+        </p>
         <p>Export the database file first if you may need them.</p>
         <div>
           <Button
@@ -221,7 +227,7 @@ function startEmpty(): void {
         <p v-if="exportError" class="text-sm text-red-600" role="alert">{{ exportError }}</p>
         <p class="text-sm text-gray-500 dark:text-gray-400">
           Close the app in other tabs first. The damaged database is kept on this device as one
-          copy.
+          copy<template v-if="files.keptAtUtc">, in place of the copy kept earlier</template>.
         </p>
       </div>
     </ConfirmActionDialog>

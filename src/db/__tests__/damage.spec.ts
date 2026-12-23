@@ -23,6 +23,8 @@ describe('isDamagedDatabaseError (APP-13.3)', () => {
     expect(
       isDamagedDatabaseError('Could not load the transactions. database disk image is malformed'),
     ).toBe(true)
+    expect(isDamagedDatabaseError('Could not load the accounts. file is not a database')).toBe(true)
+    expect(isDamagedDatabaseError('Could not load the tags. malformed database schema (idx_x)')).toBe(true)
     expect(isDamagedDatabaseError(new Error('malformed database schema (idx_x)'))).toBe(true)
     const wrapped = Object.assign(new Error('wrapped'), { cause: new SQLiteError('x', 26) })
     expect(isDamagedDatabaseError(wrapped)).toBe(true)

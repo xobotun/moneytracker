@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import type { Database } from '@/db/Database'
-import { DAMAGED_DATABASE_MESSAGE } from '@/db/damage'
+import { DAMAGED_DATABASE_MESSAGE, remoteDamagedMessage } from '@/db/damage'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { stubBrowser } from '@/components/tags/__tests__/dom'
 import { loadProviderConfig, saveProviderConfig, saveSyncError } from '@/sync/localState'
@@ -81,12 +81,27 @@ describe('SettingsView — Database repair', () => {
   })
 
   it('APP-13.3 a sync stopped by a damaged database offers Database repair beside its error', async () => {
-    saveSyncError({ atUtc: '2026-12-02T09:00:00.000Z', message: DAMAGED_DATABASE_MESSAGE })
+    saveSyncError({
+      atUtc: '2026-12-02T09:00:00.000Z',
+      message: DAMAGED_DATABASE_MESSAGE,
+      kind: 'database-damaged',
+    })
     wrapper = await mountSettings()
 
     expect(wrapper.text()).toContain(DAMAGED_DATABASE_MESSAGE)
     const open = wrapper.findAll('button').find((b) => b.text() === 'Open Database repair')
     await open!.trigger('click')
     expect(repair.openDatabaseRepair).toHaveBeenCalledOnce()
+  })
+
+  it("APP-13.3 a sync stopped by the remote's damaged copy offers no repair of this device's database", async () => {
+    saveSyncError({
+      atUtc: '2026-12-02T09:00:00.000Z',
+      message: remoteDamagedMessage('file is not a database'),
+    })
+    wrapper = await mountSettings()
+
+    expect(wrapper.text()).toContain('the copy on the remote is damaged or is not a database')
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Open Database repair')
   })
 })

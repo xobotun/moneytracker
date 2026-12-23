@@ -3,6 +3,7 @@ import {
   hasLastSyncRecord,
   loadLastKnownRemoteState,
   loadLastSyncOutcome,
+  loadSyncError,
   type LastSyncOutcome,
   type SyncError,
 } from './localState'
@@ -54,6 +55,21 @@ export const lastSyncedAt = ref<string | null>(storedAt())
 export function readLastSyncedAgain(): void {
   lastSyncedAt.value = storedAt()
 }
+
+function storedDamaged(): boolean {
+  try {
+    return loadSyncError()?.kind === 'database-damaged'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * True while the last sync stopped because the database on this device failed its integrity check
+ * (APP-13.2): the navigation's warning points to Database repair. Read from storage at the start,
+ * then set by each sync of this tab as it ends.
+ */
+export const databaseDamaged = ref<boolean>(storedDamaged())
 
 /** How a sync of this tab ended, for the open Settings page. `not-run`: nothing was started. */
 export type SyncRunResult =

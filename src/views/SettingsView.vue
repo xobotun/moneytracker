@@ -641,6 +641,7 @@ async function onValidateS3(): Promise<void> {
             v-if="sync.lastSyncError.value"
             class="text-sm"
             :text="`Sync failed at ${formatInstant(sync.lastSyncError.value.atUtc)}: ${sync.lastSyncError.value.message}`"
+            :damaged="sync.lastSyncError.value.kind === 'database-damaged'"
           />
           <Message
             v-else-if="sync.lastSyncOutcome.value"

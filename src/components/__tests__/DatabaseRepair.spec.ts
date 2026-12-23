@@ -97,6 +97,27 @@ describe('Database repair (APP-13)', () => {
     expect(calls.restartApp).toHaveBeenCalledOnce()
   })
 
+  it("APP-13.5 the question also says this device's own settings go back to their defaults, and that an earlier kept copy is replaced", async () => {
+    await mountIt({ providerComplete: true, everSynced: true })
+    button('Load again from the remote').click()
+    await settle()
+    expect(topmostDialog()?.textContent).toContain('go back to their defaults')
+    expect(topmostDialog()?.textContent).not.toContain('kept by an earlier repair')
+    button('Cancel').click()
+    wrapper!.unmount()
+
+    calls.optionalRepairFiles.mockResolvedValue({
+      importFile: false,
+      keptAtUtc: '2026-12-02T09:00:00.000Z',
+    })
+    await mountIt({ providerComplete: true, everSynced: true })
+    button('Load again from the remote').click()
+    await settle()
+    expect(topmostDialog()?.textContent).toContain(
+      'the damaged copy kept by an earlier repair is replaced',
+    )
+  })
+
   it('APP-13.5 on a device that never synced, the question says everything entered on it will be lost; Cancel starts nothing', async () => {
     await mountIt({ providerComplete: true, everSynced: false })
     button('Load again from the remote').click()

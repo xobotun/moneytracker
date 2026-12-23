@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { assembleFile, type RawBlock } from '../rawFiles'
+import { assembleFile, loadKeptCopy, openExisting, saveKeptCopy, type RawBlock } from '../rawFiles'
+import { fakeIndexedDb } from '@/test-utils/fakeIndexedDb'
 
 // The raw export reads the database file as IDBBatchAtomicVFS stores it, without SQLite (APP-13.4).
-// No fake IndexedDB is installed, so the assembly of the blocks is tested on its own; the reading
-// from IndexedDB is checked in a browser (MTKR-388 report).
+// `fake-indexeddb` is not installed: the assembly of the blocks is tested on its own, the parts
+// without key ranges over a small fake (`src/test-utils/fakeIndexedDb.ts`), and the reading of
+// the blocks in a browser (MTKR-388 report).
 
 const PATH = '/moneytracker.db'
 
@@ -45,5 +47,28 @@ describe('assembleFile (APP-13.4)', () => {
   it('APP-13.4 no block 0 means no such file', () => {
     expect(assembleFile([])).toBeNull()
     expect(assembleFile([block(-4, 0, [1, 2])])).toBeNull()
+  })
+})
+
+describe('the IndexedDB parts without key ranges (APP-13.4, APP-13.6)', () => {
+  it('APP-13.4 looking for a file whose IndexedDB database does not exist creates none', async () => {
+    const idb = fakeIndexedDb()
+
+    expect(await openExisting('moneytracker-import', idb.factory)).toBeNull()
+    expect(await loadKeptCopy(idb.factory)).toBeNull()
+    expect([...idb.databases.keys()]).toEqual([])
+  })
+
+  it('APP-13.6 a newer kept copy replaces the older one: one copy is kept, never more', async () => {
+    const idb = fakeIndexedDb()
+
+    await saveKeptCopy({ bytes: Uint8Array.from([1, 1]), keptAtUtc: '2026-12-01T10:00:00.000Z' }, idb.factory)
+    await saveKeptCopy({ bytes: Uint8Array.from([2, 2]), keptAtUtc: '2026-12-02T10:00:00.000Z' }, idb.factory)
+
+    const files = idb.databases.get('moneytracker-damaged')?.stores.get('files')
+    expect(files?.size).toBe(1)
+    const kept = await loadKeptCopy(idb.factory)
+    expect(Array.from(kept!.bytes)).toEqual([2, 2])
+    expect(kept!.keptAtUtc).toBe('2026-12-02T10:00:00.000Z')
   })
 })

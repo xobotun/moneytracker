@@ -16,6 +16,28 @@ const DAMAGE_WORDS =
 export const DAMAGED_DATABASE_MESSAGE =
   'Sync stopped: the database on this device is damaged, so nothing was uploaded. Use Database repair in Settings to save a copy of it or to load your data again from the remote.'
 
+/**
+ * Why a sync stopped when the remote's copy could not be opened or read as a database (a damaged
+ * or foreign blob on S3 or Supabase): the remote's fault, so no local repair is offered (APP-13.3).
+ */
+export function remoteDamagedMessage(cause: string): string {
+  return `Sync stopped: the copy on the remote is damaged or is not a database (${cause}). The database on this device was not changed.`
+}
+
+/** Thrown when the remote's downloaded copy, not this device's database, is damaged (APP-13.3). */
+export class RemoteDatabaseError extends Error {
+  constructor(cause: string) {
+    super(remoteDamagedMessage(cause))
+    this.name = 'RemoteDatabaseError'
+  }
+}
+
+/** `e` as the remote's fault when it says a database is damaged, else `e` itself. */
+export function asRemoteDamage(e: unknown): unknown {
+  if (e instanceof RemoteDatabaseError || !isDamagedDatabaseError(e)) return e
+  return new RemoteDatabaseError(e instanceof Error ? e.message : String(e))
+}
+
 /** Thrown before an upload when the database fails its integrity check: nothing is uploaded. */
 export class DatabaseDamagedError extends Error {
   /** What the check reported, at most its first lines. */
@@ -101,6 +123,16 @@ export async function assertIntactThisSession(db: SqlExecutor): Promise<void> {
       problems.length === 0 ? { state: 'passed' } : { state: 'failed', problems: problems.slice(0, 5) }
   }
   if (session.state === 'failed') throw new DatabaseDamagedError(session.problems)
+}
+
+/** True once this session's check has failed: every sync then stops at its start (APP-13.2). */
+export function sessionCheckFailed(): boolean {
+  return session.state === 'failed'
+}
+
+/** This session's check failure, again, as the error a sync stops with. */
+export function sessionDamage(): DatabaseDamagedError {
+  return new DatabaseDamagedError(session.state === 'failed' ? session.problems : [])
 }
 
 /** Counts this session's database as checked: a fresh one a Load again has just made (APP-13.7). */

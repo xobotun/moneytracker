@@ -7,16 +7,20 @@ import { loadProviderConfig, saveLoadAgainStep, saveProviderConfig } from '@/syn
 // The screen the app shows instead of itself (MTKR-388, APP-13.1, APP-13.6, APP-13.7).
 
 const calls = vi.hoisted(() => ({
-  swapDamagedDatabase: vi.fn(async () => {}),
-  syncIntoFreshDatabase: vi.fn(async (): Promise<unknown> => ({ kind: 'synced', outcome: {} })),
+  continueLoadAgain: vi.fn(
+    async (_deps?: unknown, onPhase?: (phase: 'swapping' | 'syncing') => void): Promise<unknown> => {
+      onPhase?.('swapping')
+      onPhase?.('syncing')
+      return { kind: 'synced', outcome: {} }
+    },
+  ),
   endLoadAgain: vi.fn(),
   requestLoadAgain: vi.fn(),
   restartApp: vi.fn(),
   reloadPage: vi.fn(),
 }))
 vi.mock('@/recovery/loadAgain', () => ({
-  swapDamagedDatabase: calls.swapDamagedDatabase,
-  syncIntoFreshDatabase: calls.syncIntoFreshDatabase,
+  continueLoadAgain: calls.continueLoadAgain,
   endLoadAgain: calls.endLoadAgain,
 }))
 vi.mock('@/recovery/requestLoadAgain', () => ({
@@ -59,7 +63,6 @@ beforeEach(() => {
   stubBrowser()
   localStorage.clear()
   for (const f of Object.values(calls)) f.mockClear()
-  calls.syncIntoFreshDatabase.mockResolvedValue({ kind: 'synced', outcome: {} })
 })
 
 afterEach(() => {
@@ -91,22 +94,24 @@ describe('the startup error screen (APP-13.1)', () => {
   })
 })
 
-describe('a Load again under way (APP-13.6, APP-13.7)', () => {
-  it('APP-13.7 keeps the damaged file, syncs into the fresh database, then opens the app', async () => {
+describe('a Load again under way (APP-13.6, APP-13.7, APP-13.8)', () => {
+  it('APP-13.7 runs what is left of the Load again, then opens the app', async () => {
     saveLoadAgainStep('swap')
     await show({ mode: 'load-again', step: 'swap' })
 
-    expect(calls.swapDamagedDatabase).toHaveBeenCalledOnce()
-    expect(calls.syncIntoFreshDatabase).toHaveBeenCalledOnce()
-    expect(calls.swapDamagedDatabase.mock.invocationCallOrder[0]!).toBeLessThan(
-      calls.syncIntoFreshDatabase.mock.invocationCallOrder[0]!,
-    )
+    expect(calls.continueLoadAgain).toHaveBeenCalledOnce()
     expect(text()).toContain('Your data is loaded. Opening the app…')
     expect(calls.restartApp).toHaveBeenCalledOnce()
   })
 
-  it('APP-13.7 a sync that failed says why and that the database stays empty; Try again syncs again without a second swap, and the app can open without the data', async () => {
-    calls.syncIntoFreshDatabase.mockResolvedValueOnce({
+  it('APP-13.7 when another tab finished the Load again while this one waited, the app opens', async () => {
+    calls.continueLoadAgain.mockResolvedValueOnce({ kind: 'finished-elsewhere' })
+    await show({ mode: 'load-again', step: 'sync' })
+    expect(calls.restartApp).toHaveBeenCalledOnce()
+  })
+
+  it('APP-13.7 a sync that failed says why and that the database stays empty; Try again runs again, and the app can open without the data', async () => {
+    calls.continueLoadAgain.mockResolvedValueOnce({
       kind: 'failed',
       error: { atUtc: '2026-12-02T09:00:00.000Z', message: 'Failed to fetch' },
     })
@@ -118,34 +123,37 @@ describe('a Load again under way (APP-13.6, APP-13.7)', () => {
 
     button('Try again').click()
     await settle()
-    expect(calls.swapDamagedDatabase).toHaveBeenCalledOnce()
-    expect(calls.syncIntoFreshDatabase).toHaveBeenCalledTimes(2)
+    expect(calls.continueLoadAgain).toHaveBeenCalledTimes(2)
     expect(calls.restartApp).toHaveBeenCalledOnce()
   })
 
   it('APP-13.6 a swap that failed deletes nothing and offers to open the app, which ends the Load again', async () => {
-    calls.swapDamagedDatabase.mockRejectedValueOnce(new Error('The quota has been exceeded.'))
+    calls.continueLoadAgain.mockResolvedValueOnce({
+      kind: 'swap-failed',
+      message: 'The quota has been exceeded.',
+    })
     await show({ mode: 'load-again', step: 'swap' })
 
     expect(text()).toContain('Could not replace the damaged database: The quota has been exceeded.')
-    expect(calls.syncIntoFreshDatabase).not.toHaveBeenCalled()
     button('Open the app').click()
     expect(calls.endLoadAgain).toHaveBeenCalledOnce()
     expect(calls.restartApp).toHaveBeenCalledOnce()
   })
 
-  it('APP-13.8 Start with an empty database keeps the damaged file, syncs nothing, then opens the app', async () => {
+  it('APP-13.8 Start with an empty database says so, and opens the app once done', async () => {
+    calls.continueLoadAgain.mockResolvedValueOnce({ kind: 'emptied' })
     await show({ mode: 'load-again', step: 'empty' })
 
     expect(text()).toContain('Starting with an empty database')
-    expect(calls.swapDamagedDatabase).toHaveBeenCalledWith(undefined, 'end')
-    expect(calls.syncIntoFreshDatabase).not.toHaveBeenCalled()
+    expect(text()).toContain('The empty database is ready. Opening the app…')
     expect(calls.restartApp).toHaveBeenCalledOnce()
   })
 
-  it('APP-13.7 a start at the sync step skips the swap', async () => {
+  it('APP-13.7 with no sync provider to load from, it says so and offers to open the app', async () => {
+    calls.continueLoadAgain.mockResolvedValueOnce({ kind: 'not-run' })
     await show({ mode: 'load-again', step: 'sync' })
-    expect(calls.swapDamagedDatabase).not.toHaveBeenCalled()
-    expect(calls.syncIntoFreshDatabase).toHaveBeenCalledOnce()
+    expect(text()).toContain('No sync provider is set up on this device')
+    button('Open the app').click()
+    expect(calls.endLoadAgain).toHaveBeenCalledOnce()
   })
 })

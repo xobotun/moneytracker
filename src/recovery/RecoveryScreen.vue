@@ -11,7 +11,7 @@ import DatabaseRepair from '@/components/DatabaseRepair.vue'
 import type { LoadAgainStep } from '@/sync/localState'
 import { loadLastKnownRemoteState, loadProviderConfig } from '@/sync/localState'
 import { isProviderComplete } from '@/sync/syncAfterConnect'
-import { endLoadAgain, swapDamagedDatabase, syncIntoFreshDatabase } from '@/recovery/loadAgain'
+import { continueLoadAgain, endLoadAgain } from '@/recovery/loadAgain'
 import { reloadPage, restartApp } from '@/recovery/startMode'
 
 const props = defineProps<{
@@ -27,6 +27,7 @@ const everSynced = loadLastKnownRemoteState() !== null
 
 /** The Load again's progress: what runs now, or how it ended. */
 type Progress =
+  | { state: 'waiting' }
   | { state: 'swapping' }
   | { state: 'syncing' }
   | { state: 'done' }
@@ -34,50 +35,34 @@ type Progress =
   | { state: 'sync-failed'; message: string }
   | { state: 'no-provider' }
 const progress = ref<Progress | null>(null)
-let step: LoadAgainStep = props.step ?? 'swap'
+const step: LoadAgainStep = props.step ?? 'swap'
 
-function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
-
-/** Start with an empty database (APP-13.8): the damaged file is kept and removed, then the app opens fresh. */
-async function startEmpty(): Promise<void> {
-  progress.value = { state: 'swapping' }
-  try {
-    await swapDamagedDatabase(undefined, 'end')
-  } catch (e) {
-    progress.value = { state: 'swap-failed', message: messageOf(e) }
-    return
-  }
-  progress.value = { state: 'done' }
-  restartApp()
-}
-
+/**
+ * Runs what is left of the Load again or of Start with an empty database (`continueLoadAgain`,
+ * which waits for any other tab's sync or Load again first), then opens the app once it is done,
+ * here or in another tab.
+ */
 async function runLoadAgain(): Promise<void> {
-  if (step === 'empty') return startEmpty()
-  if (step === 'swap') {
-    progress.value = { state: 'swapping' }
-    try {
-      await swapDamagedDatabase()
-      step = 'sync'
-    } catch (e) {
-      progress.value = { state: 'swap-failed', message: messageOf(e) }
-      return
-    }
-  }
-  progress.value = { state: 'syncing' }
-  try {
-    const result = await syncIntoFreshDatabase()
-    if (result.kind === 'synced') {
+  progress.value = { state: 'waiting' }
+  const outcome = await continueLoadAgain(undefined, (phase) => {
+    progress.value = { state: phase }
+  })
+  switch (outcome.kind) {
+    case 'finished-elsewhere':
+    case 'emptied':
+    case 'synced':
       progress.value = { state: 'done' }
       restartApp()
-    } else if (result.kind === 'failed') {
-      progress.value = { state: 'sync-failed', message: result.error.message }
-    } else {
+      return
+    case 'swap-failed':
+      progress.value = { state: 'swap-failed', message: outcome.message }
+      return
+    case 'failed':
+      progress.value = { state: 'sync-failed', message: outcome.error.message }
+      return
+    default:
+      // `not-run`: no sync provider to load from.
       progress.value = { state: 'no-provider' }
-    }
-  } catch (e) {
-    progress.value = { state: 'sync-failed', message: messageOf(e) }
   }
 }
 
@@ -101,7 +86,10 @@ onMounted(() => {
       <h1 class="text-xl font-semibold">
         {{ step === 'empty' ? 'Starting with an empty database' : 'Loading your data again' }}
       </h1>
-      <p v-if="progress?.state === 'swapping'" role="status">
+      <p v-if="progress?.state === 'waiting'" role="status">
+        Waiting for the app in another tab to finish syncing…
+      </p>
+      <p v-else-if="progress?.state === 'swapping'" role="status">
         Keeping a copy of the damaged database…
       </p>
       <p v-else-if="progress?.state === 'syncing'" role="status">

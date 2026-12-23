@@ -4,10 +4,17 @@ import { nullableJsonStore } from './storage'
 // successful sync. Following the per-concern split convention from the
 // rest of this directory.
 
-/** The kinds of failure a screen acts on without reading the message text. */
-export type SyncErrorKind = 'github-empty-repository'
+/**
+ * The kinds of failure a screen acts on without reading the message text. `database-damaged`: the
+ * database on this device failed its integrity check (APP-13.2), so Settings and the navigation
+ * point to Database repair; it carries no repository or branch.
+ */
+export type SyncErrorKind = 'github-empty-repository' | 'database-damaged'
 
-const KINDS: readonly string[] = ['github-empty-repository'] satisfies SyncErrorKind[]
+const KINDS: readonly string[] = [
+  'github-empty-repository',
+  'database-damaged',
+] satisfies SyncErrorKind[]
 
 export interface SyncError {
   /** ISO 8601 UTC instant at which the error was captured. */
@@ -19,7 +26,7 @@ export interface SyncError {
    * Absent on an error of another kind and on one stored by an earlier version.
    */
   kind?: SyncErrorKind
-  /** With `kind`: the stored GitHub repository (`owner/repo`) and branch the failed sync ran against. */
+  /** With `github-empty-repository`: the stored GitHub repository (`owner/repo`) and branch the failed sync ran against. */
   repo?: string
   branch?: string
 }
@@ -31,7 +38,8 @@ const slot = nullableJsonStore<unknown>('lastSyncError')
 
 /**
  * The stored error, or null when none is stored or the value is not one. A stored `kind` that is
- * not a known kind, or comes without its `repo` and `branch` as text, is dropped; the error stays.
+ * not a known kind, or a `github-empty-repository` without its `repo` and `branch` as text, is
+ * dropped; the error stays.
  */
 export function loadSyncError(): SyncError | null {
   const raw = slot.load()
@@ -39,7 +47,9 @@ export function loadSyncError(): SyncError | null {
   const r = raw as Record<string, unknown>
   if (typeof r.atUtc !== 'string' || typeof r.message !== 'string') return null
   const err: SyncError = { atUtc: r.atUtc, message: r.message }
-  if (
+  if (r.kind === 'database-damaged') {
+    err.kind = 'database-damaged'
+  } else if (
     typeof r.kind === 'string' &&
     KINDS.includes(r.kind) &&
     typeof r.repo === 'string' &&

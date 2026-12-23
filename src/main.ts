@@ -17,9 +17,8 @@ import { useTimeSettingsStore } from './stores/timeSettings'
 import { useCurrencyFormatsStore } from './stores/currencyFormats'
 import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
-import { showStartupError } from './startupScreen'
 import { startMode } from './recovery/startMode'
-import type { RecoveryScreenProps } from './recovery/mountRecoveryScreen'
+import { showRecoveryInstead } from './recovery/showRecovery'
 import { afterFirstPage, startAppWide } from './startupWork'
 import { syncAtAppOpen } from './autoSync'
 
@@ -94,35 +93,22 @@ async function bootstrap(): Promise<void> {
     .catch((e) => console.warn('Could not start the sync at the app open.', e))
 }
 
-/**
- * Shows the recovery screen (MTKR-388, APP-13.1) in place of the app: a failed start, Database
- * repair, or a Load again under way. Loaded only then. Should even that fail, the plain startup
- * error stands in.
- */
-function showRecovery(props: RecoveryScreenProps): void {
-  const el = document.getElementById('app')
-  if (!el) return
-  import('./recovery/mountRecoveryScreen')
-    .then(({ mountRecoveryScreen }) => mountRecoveryScreen(el, props))
-    .catch((e) => {
-      console.error('Could not show the recovery screen:', e)
-      showStartupError(el, props.mode === 'failed' ? props.error : e)
-    })
-}
-
+// The recovery screen (MTKR-388, APP-13.1) stands in for the app: after a failed start, at the
+// address `?repair`, and while a Load again is under way (`startMode`, read before the database
+// opens).
+const appContainer = () => document.getElementById('app')
 const mode = startMode()
 if (mode.kind === 'app') {
   bootstrap().catch((err) => {
     console.error('Failed to initialize app:', err)
-    try {
-      mountedApp?.unmount()
-    } catch (e) {
-      console.warn('Could not unmount the app.', e)
-    }
-    showRecovery({ mode: 'failed', error: err instanceof Error ? err.message : String(err) })
+    void showRecoveryInstead(
+      appContainer(),
+      { mode: 'failed', error: err instanceof Error ? err.message : String(err) },
+      mountedApp,
+    )
   })
 } else if (mode.kind === 'repair') {
-  showRecovery({ mode: 'repair' })
+  void showRecoveryInstead(appContainer(), { mode: 'repair' })
 } else {
-  showRecovery({ mode: 'load-again', step: mode.step })
+  void showRecoveryInstead(appContainer(), { mode: 'load-again', step: mode.step })
 }
