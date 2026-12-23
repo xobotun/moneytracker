@@ -26,6 +26,7 @@ vi.mock('../../sync/qrScan', () => ({
 }))
 
 import ScanSetupDialog from '../ScanSetupDialog.vue'
+import ConfirmActionDialog from '../ConfirmActionDialog.vue'
 import { nextTick } from 'vue'
 
 const TOKEN = 'github_pat_FAKE0123456789'
@@ -237,5 +238,16 @@ describe('ScanSetupDialog', () => {
     w.unmount()
     expect(consoleText()).not.toContain(TOKEN)
     expect(consoleText()).not.toContain('moneytracker-setup')
+  })
+
+  it('SYNC-14.3 after Cancel the scanned setup is gone: a confirm that arrives later applies nothing', async () => {
+    const w = await open(STORED)
+    scan.onText!(CODE)
+    await flushPromises()
+    button('Cancel').click()
+    await flushPromises()
+    w.findComponent(ConfirmActionDialog).vm.$emit('confirm')
+    await flushPromises()
+    expect(w.emitted('apply')).toBeUndefined()
   })
 })

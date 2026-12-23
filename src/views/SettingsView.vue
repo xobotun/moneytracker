@@ -1024,6 +1024,7 @@ async function onValidateS3(): Promise<void> {
       <ShareAppSetting
         :active="sync.providerConfig.value.active"
         :github="sync.providerConfig.value.github"
+        :stored="sync.storedProviderConfig.value"
         :save-error="refusedAt('scan') ? sync.providerConfigError.value : null"
         @scanned="applyScannedSetup"
       />

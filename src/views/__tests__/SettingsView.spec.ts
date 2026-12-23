@@ -1050,4 +1050,38 @@ describe('SettingsView', () => {
     }
     expect(loadProviderConfig().github.repo).not.toBe('me/phone-data')
   })
+
+  const shareButton = (w: VueWrapper) =>
+    w.findComponent(ShareAppSetting).findAll('button').find((b) => b.text() === 'Share QR code')!
+
+  it('SYNC-14.1 Share QR code becomes usable as soon as typed settings are saved: token typed last', async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      active: 'github',
+      github: { repo: 'me/data', branch: 'main', token: '' },
+    })
+    wrapper = mountSettings()
+    expect(shareButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(ShareAppSetting).text()).toContain('Fill in the GitHub repository and token')
+    await wrapper.find('#gh-token').setValue('github_pat_FAKE42')
+    await wrapper.find('#gh-token').trigger('blur')
+    await flushPromises()
+    expect(shareButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(wrapper.findComponent(ShareAppSetting).text()).not.toContain('Fill in the GitHub repository')
+  })
+
+  it('SYNC-14.1 Share QR code becomes usable as soon as typed settings are saved: GitHub picked first, repository typed last', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
+    wrapper = mountSettings()
+    await wrapper.find('#provider-github').setValue(true)
+    await wrapper.find('#provider-github').trigger('change')
+    await wrapper.find('#gh-token').setValue('github_pat_FAKE42')
+    await wrapper.find('#gh-token').trigger('blur')
+    await flushPromises()
+    expect(shareButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.find('#gh-repo').setValue('me/data')
+    await wrapper.find('#gh-repo').trigger('blur')
+    await flushPromises()
+    expect(shareButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
 })

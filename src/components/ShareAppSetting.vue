@@ -15,8 +15,8 @@ import { makeSetupCode } from '@/sync/shareQr'
 import { parseGitHubRepo } from '@/sync/githubTokenUrl'
 import {
   githubBranch,
-  loadProviderConfig,
   type GitHubConfig,
+  type ProviderConfig,
   type SyncProviderKind,
 } from '@/sync/localState'
 
@@ -24,26 +24,23 @@ import {
 const SHARE_SECONDS = 60
 
 /**
- * `active` and `github` are the form's values (they say when to look again); what is shared is what
- * is stored, the settings the app syncs with. `saveError` is a refused save of a scanned setup.
+ * `active` and `github` are the form's values (they show unsaved changes); what is shared is what
+ * is stored (`stored`), the settings the app syncs with. `saveError` is a refused save of a scanned setup.
  */
 const props = defineProps<{
   active: SyncProviderKind
   github: GitHubConfig
+  /** The settings as stored, refreshed after every save (reactive, unlike localStorage). */
+  stored: ProviderConfig
   saveError?: string | null
 }>()
 /** A scanned setup, to be saved like settings typed by hand (the caller saves it). */
 const emit = defineEmits<{ scanned: [setup: SharedSetup] }>()
 const scanning = ref(false)
 
-/** Bumped when Share is pressed, so the stored settings are read again then. */
-const lookAgain = ref(0)
-
 /** Why Share cannot be used: the stored settings are not a GitHub setup that a scan would take. */
 const reason = computed(() => {
-  // Read so that a change in the form, and a press, make the stored settings be read again.
-  void [props.active, props.github.repo, props.github.branch, props.github.token, lookAgain.value]
-  const stored = loadProviderConfig()
+  const stored = props.stored
   if (stored.active !== 'github') return 'Sharing works with GitHub sync. Choose GitHub above first.'
   if (!stored.github.token.trim() || !stored.github.repo.trim()) {
     return 'Fill in the GitHub repository and token above first.'
@@ -58,9 +55,8 @@ const reason = computed(() => {
 const unsaved = ref(false)
 
 function ask(): void {
-  lookAgain.value++
   if (reason.value !== null) return
-  const stored = loadProviderConfig()
+  const stored = props.stored
   unsaved.value =
     props.active !== stored.active ||
     props.github.repo.trim() !== stored.github.repo.trim() ||
@@ -117,7 +113,7 @@ async function draw(): Promise<void> {
   if (!shown.value || timer !== null) return
   try {
     // The stored settings, read as late as possible: nothing keeps the payload afterwards.
-    const code = await makeSetupCode(loadProviderConfig().github)
+    const code = await makeSetupCode(props.stored.github)
     if (!shown.value || !canvas.value) return
     code.toCanvas(canvas.value, { pad: 2 })
   } catch {

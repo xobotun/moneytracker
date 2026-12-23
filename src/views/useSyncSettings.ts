@@ -111,6 +111,8 @@ export interface SyncSettings {
   githubBranchError: Ref<string | null>
   /** The GitHub branch as stored: what the sync and "Create a README" use while the field holds a refused name. */
   githubBranchInUse: Ref<string>
+  /** The provider settings as stored, read again after every save: what the app syncs with. */
+  storedProviderConfig: Ref<ProviderConfig>
 
   // Sync-now flow.
   /** True while a backend is registered (follows provider switches). */
@@ -135,6 +137,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
   const lastFetchedRemoteSnapshot = ref(loadLastFetchedRemoteSnapshot())
   const providerConfig = ref<ProviderConfig>(loadProviderConfig())
   const providerConfigError = ref<string | null>(null)
+  const storedProviderConfig = ref<ProviderConfig>(loadProviderConfig())
   const githubBranchInUse = ref(githubBranch(providerConfig.value.github.branch))
   // A branch an earlier version stored invalid shows its message from the start (SYNC-01.18).
   const githubBranchError = ref<string | null>(
@@ -259,6 +262,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     }
     providerConfigError.value = null
     githubBranchInUse.value = loadProviderConfig().github.branch
+    storedProviderConfig.value = loadProviderConfig()
     const remoteBefore = toValue(deps.backend)?.remoteId ?? null
     // Pass a fresh copy of what was stored, never the form's reactive object:
     // transports keep the config they are built with, so sharing it would let
@@ -340,6 +344,7 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     providerConfigError,
     githubBranchError,
     githubBranchInUse,
+    storedProviderConfig,
     backendAvailable,
     syncing,
     lastSyncError,

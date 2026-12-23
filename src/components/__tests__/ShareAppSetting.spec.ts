@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
+import Button from 'primevue/button'
 import { button, stubBrowser } from '@/components/tags/__tests__/dom'
 import { decodeSharedSetup } from '@/sync/shareApp'
 import { loadProviderConfig, saveProviderConfig } from '@/sync/localState'
@@ -33,7 +34,7 @@ function mountIt(props: Record<string, unknown> = {}) {
   return mount(ShareAppSetting, {
     attachTo: document.body,
     global: { plugins: [PrimeVue] },
-    props: { active: 'github', github: GITHUB, ...props },
+    props: { active: 'github', github: GITHUB, stored: loadProviderConfig(), ...props },
   })
 }
 
@@ -264,5 +265,26 @@ describe('ShareAppSetting, Share QR code', () => {
     expect(canvas.width).toBe(50)
     await tick(20_100)
     expect(canvas.width).toBe(0)
+  })
+
+  it('SYNC-14.1 a page that is already out of view when the code is drawn never shows it', async () => {
+    mountIt()
+    button('Share QR code').click()
+    await tick()
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    button('Show the code').click()
+    await tick()
+    expect(lean.toCanvas).toHaveBeenCalledTimes(1)
+    expect(canvasInDialog()).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('SYNC-14.1 pressing Share while the stored settings are no GitHub setup asks nothing, even past the disabled button', async () => {
+    store('github', { ...GITHUB, token: '' })
+    const w = mountIt()
+    const share = w.findAllComponents(Button).find((b) => b.text() === 'Share QR code')!
+    share.vm.$emit('click')
+    await tick()
+    expect(text()).not.toContain('Show the QR code?')
   })
 })
