@@ -388,6 +388,53 @@ describe('the sync into the fresh database (APP-13.7)', () => {
     await second.close()
   })
 
+  it('APP-13.7 a tab waiting while another uploads and goes away before the Load again ends forgets that upload only once it holds the lock, so it merges and never uploads its empty database', async () => {
+    await uploadOwnTag(backend)
+    requestLoadAgain()
+    const locks = queuedLocks()
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+    // Tab A's sync waits at the remote until released, then uploads; A's page then goes away
+    // before the step clears (here its sync throws once done), and the lock is released.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let reachedRemote = false
+    const slow: SyncBackend = {
+      remoteId: backend.remoteId,
+      getMetadata: async () => {
+        reachedRemote = true
+        await gate
+        return backend.getMetadata()
+      },
+      downloadDatabase: () => backend.downloadDatabase(),
+      hashDatabase: (d) => backend.hashDatabase(d),
+      tryUpload: (local, meta, expected) => backend.tryUpload(local, meta, expected),
+    }
+    const tabA = deps({
+      db: fresh,
+      locks,
+      runSync: async (d, o) => {
+        const done = await runOneSync({ ...d, backend: slow }, o)
+        expect(done.kind === 'synced' && done.outcome.uploaded).toBe(true)
+        throw new Error('the page went away')
+      },
+    })
+    const second = await newMigratedDb()
+    const tabB = deps({ db: second, locks, runSync: realSync(backend) })
+
+    const a = continueLoadAgain(tabA)
+    await vi.waitFor(() => expect(reachedRemote).toBe(true))
+    const b = continueLoadAgain(tabB) // B waits for the lock while A's sync runs
+    await new Promise((r) => setTimeout(r, 20))
+    release()
+    const [ra, rb] = await Promise.all([a, b])
+
+    expect(ra.kind).toBe('failed')
+    expect(loadLastKnownRemoteState()).not.toBeNull() // what A's upload recorded, then B's
+    expect(rb.kind === 'synced' && rb.outcome.decision).toBe('merge')
+    expect(await remoteTags(backend)).toBe(1)
+    await second.close()
+  })
+
   it('APP-13.2 APP-13.7 the fresh database counts as checked: its sync uploads without running the integrity check', async () => {
     const remote = await newMigratedDb()
     await seedTag(remote, { id: 'tag000000002', name: 'Night market', created: AT, updated: AT })
