@@ -28,6 +28,7 @@ import {
   setPriceCurrency,
   setTag,
   setWhen,
+  setZone,
   typeAmount,
   type TransactionDraft,
 } from '@/transactions/draft'
@@ -1236,6 +1237,50 @@ describe('useTransactionDialog', () => {
       expect((await transactionsRepo.findById(id))!.transaction_at.local.slice(0, 10)).toBe(
         '2020-05-02',
       )
+    })
+    it('TXN-10.16 picking another zone keeps the remembered day\'s wall clock, as a picked day does, and saves it typed', async () => {
+      rememberDay(PICKED)
+      await openNew()
+      const time = resolved().when.value.time
+      dialog.change((d) => setAccount(d, 'from', revolut))
+      dialog.change((d) => setTag(d, 'category', groceries))
+      typePrice(eur(100))
+      dialog.change((d) => setZone(d, 'Asia/Tokyo'))
+      expect(resolved().when.value).toEqual({ day: PICKED, time })
+      const row = (await transactionsRepo.findById(await dialog.save()))!
+      expect(row.transaction_at.zone).toBe('Asia/Tokyo')
+      expect(row.transaction_at.local.slice(0, 16)).toBe(`${PICKED}T${time}`)
+      expect(row.transaction_at_source).toBe('typed')
+    })
+
+    describe('the hour', () => {
+      beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+      afterEach(() => vi.useRealTimers())
+
+      it('TXN-10.17 a new transaction saved untouched on the remembered day starts the hour again', async () => {
+        rememberDay(PICKED)
+        vi.setSystemTime(Date.now() + 59 * 60 * 1000)
+        await openNew()
+        expect(resolved().when.value.day).toBe(PICKED)
+        dialog.change((d) => setAccount(d, 'from', revolut))
+        dialog.change((d) => setTag(d, 'category', groceries))
+        typePrice(eur(100))
+        await dialog.save()
+        target.value = null
+        // 61 minutes after the first save, 2 after the second: still there.
+        vi.setSystemTime(Date.now() + 2 * 60 * 1000)
+        expect(rememberedDay()).toBe(PICKED)
+        vi.setSystemTime(Date.now() + REMEMBER_MS)
+        expect(rememberedDay()).toBeNull()
+      })
+
+      it('TXN-10.17 the day holds to the last millisecond before the hour and is gone at it', () => {
+        rememberDay(PICKED)
+        vi.setSystemTime(Date.now() + REMEMBER_MS - 1)
+        expect(rememberedDay()).toBe(PICKED)
+        vi.setSystemTime(Date.now() + 1)
+        expect(rememberedDay()).toBeNull()
+      })
     })
   })
 })

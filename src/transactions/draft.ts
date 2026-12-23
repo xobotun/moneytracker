@@ -898,7 +898,11 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     ? shown(
         derive,
         null,
-        { value: { day: ctx.rememberedDay!, time: now.time }, source: REMEMBERED_DAY_WORDS },
+        {
+          // The device's clock at opening, whatever zone is picked after: a typed time keeps its wall clock.
+          value: { day: ctx.rememberedDay!, time: wallOf(ctx.openedAt).time },
+          source: REMEMBERED_DAY_WORDS,
+        },
         now,
       )
     : shown(derive, d.when, { value: now, source: 'now' }, now)
