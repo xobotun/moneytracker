@@ -317,6 +317,7 @@ const position = computed<FieldsPosition>(() => ({
   accuracy: dialog.position.fix.value?.accuracy ?? null,
   nearby: dialog.position.nearby.value,
   lookupFailed: dialog.position.lookupFailed.value,
+  fix: dialog.position.fix.value,
 }))
 
 const fields = ref<DialogFields | null>(null)

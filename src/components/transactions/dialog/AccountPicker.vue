@@ -2,7 +2,10 @@
 import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
+import { ACCOUNT_ICON } from '@/components/accounts/accountForm'
 import { DERIVED_CLASS } from '@/components/derived'
+import IconBadge from '@/components/icons/IconBadge.vue'
+import MoneyText from '@/components/MoneyText.vue'
 import type { ShortId } from '@/db/shortId'
 import type { Account } from '@/db/types'
 import { useAccountsStore } from '@/stores/accounts'
@@ -17,7 +20,9 @@ import { useAccountsStore } from '@/stores/accounts'
  * first, with no heading, each with its reasons under it (the Import page's account question);
  * `only`: offers just the accounts it accepts (an archived one the row holds stays).
  * `canAdd`: an empty list offers a Button "Add an account" (`add`), so a new user is not left at
- * "No available options" (TXN-03.14).
+ * "No available options" (TXN-03.14). Each option shows the account's icon and, at its right, its
+ * balance as the Accounts page shows it (`shownBalance`, in its own currency); a field's value
+ * shows the icon too (TXN-03.26, TXN-03.27).
  */
 const model = defineModel<ShortId | null>({ required: true })
 const props = defineProps<{
@@ -49,6 +54,7 @@ const option = (a: Account, reasons = '') => ({
   id: a.id,
   label: a.name + archivedMark(a),
   reasons,
+  account: a,
 })
 
 const groups = computed(() => {
@@ -83,6 +89,8 @@ const groups = computed(() => {
   if (held.length > 0) list.push({ label: 'Archived', items: held.map((a) => option(a)) })
   return list
 })
+
+const iconOf = (id: ShortId) => accounts.byId.get(id)
 
 const labelOf = (id: ShortId) => {
   const account = accounts.byId.get(id)
@@ -200,6 +208,15 @@ const passThrough = computed(() => {
       <template #value="{ value, placeholder }">
         <span v-if="value" class="flex min-w-0 items-baseline whitespace-nowrap">
           <span v-if="prefix" class="shrink-0 whitespace-pre">{{ `${prefix} ` }}</span>
+          <IconBadge
+            v-if="variant === 'field' && iconOf(value)"
+            inline
+            :icon="iconOf(value)!.icon"
+            :colour="iconOf(value)!.colour"
+            :fallback="ACCOUNT_ICON"
+            data-account-icon
+            class="mr-2 shrink-0 self-center"
+          />
           <span data-account-name :class="['min-w-0 truncate', source && DERIVED_CLASS]">{{
             labelOf(value)
           }}</span>
@@ -226,11 +243,30 @@ const passThrough = computed(() => {
         </div>
       </template>
       <template #option="{ option }">
-        <div class="flex min-w-0 flex-col">
-          <span>{{ option.label }}</span>
-          <span v-if="option.reasons" class="text-sm text-gray-600 dark:text-gray-400">{{
-            option.reasons
-          }}</span>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <IconBadge
+            inline
+            :icon="option.account.icon"
+            :colour="option.account.colour"
+            :fallback="ACCOUNT_ICON"
+            data-option-icon
+            class="shrink-0"
+          />
+          <div class="flex min-w-0 flex-1 flex-col">
+            <span data-option-name>{{ option.label }}</span>
+            <span
+              v-if="option.reasons"
+              data-option-reasons
+              class="text-sm text-gray-600 dark:text-gray-400"
+              >{{ option.reasons }}</span
+            >
+          </div>
+          <MoneyText
+            :amount="accounts.shownBalance(option.account)"
+            signed
+            data-option-balance
+            class="shrink-0 text-sm whitespace-nowrap text-gray-600 tabular-nums dark:text-gray-400"
+          />
         </div>
       </template>
     </Select>

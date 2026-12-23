@@ -122,7 +122,13 @@ describe('AccountPicker', () => {
     'STMT-03.21 lists the suggested accounts first with their reasons and no "Most likely" heading (picked %s)',
     async (picked) => {
       const rows = await mountRanked(picked)
-      const texts = rows.map((o) => o.textContent!.trim())
+      // Each account option also shows its balance: the test reads its name and reasons parts.
+      const texts = rows.map((o) =>
+        o.querySelector('[data-option-name]')
+          ? o.querySelector('[data-option-name]')!.textContent! +
+            (o.querySelector('[data-option-reasons]')?.textContent ?? '')
+          : o.textContent!.trim(),
+      )
       expect(texts.some((t) => t.includes('Most likely'))).toBe(false)
       expect(texts[0]).toBe('')
       expect(texts[1]).toBe('Revolutthe balance continues')

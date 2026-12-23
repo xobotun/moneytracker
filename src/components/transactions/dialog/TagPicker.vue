@@ -12,6 +12,8 @@ import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import type { ShortId } from '@/db/shortId'
 import type { TagKind } from '@/db/types'
 import { useTagsStore } from '@/stores/tags'
+import { formatMetres } from '@/format/distance'
+import { merchantDistances } from '@/transactions/placeMatch'
 import { mergedNamesByTag } from '@/tags/otherNames'
 import type { NewTag } from '@/transactions/draft'
 import type { TransactionKind } from '@/transactions/rowModel'
@@ -62,6 +64,8 @@ const props = withDefaults(
     noCreate?: boolean
     /** A one-value picker's field shows the tag's name alone, not its path (the phone); the list keeps the path. */
     leafOnly?: boolean
+    /** A merchant picker's options say how far each merchant is from this position (TXN-07.17). */
+    fix?: { lat: number; lon: number } | null
     /** The input's accessible name, where no label names it (a split part's picker). */
     ariaLabel?: string
     /** Classes added to the input (a split part's picker: its placeholder in the text's colour). */
@@ -98,6 +102,14 @@ const noCategories = computed(
     !tagsStore.tags.some(
       (t) => t.kind === 'category' && t.deleted_at_utc === null && t.archived_at_utc === null,
     ),
+)
+
+const DISTANCE_NOTE = 'Distance from your position to the nearest place of this merchant'
+/** Each merchant's distance from the fix; empty for any other kind or with no fix. */
+const distances = computed(() =>
+  props.kind === 'merchant' && props.fix
+    ? merchantDistances(tagsStore.tags, tagsStore.detailsById, props.fix)
+    : new Map<ShortId, number>(),
 )
 
 const field = ref<{ $el: HTMLElement } | null>(null)
@@ -372,6 +384,13 @@ defineExpose({ focus })
             :style="{ paddingLeft: `${(option.depth ?? 0) * 1.25}rem` }"
             class="min-w-0"
           />
+          <span
+            v-if="distances.get(option.option.id) !== undefined"
+            data-merchant-distance
+            :class="['ml-auto shrink-0 pl-2 text-sm tabular-nums', DERIVED_CLASS]"
+            :title="DISTANCE_NOTE"
+            >{{ formatMetres(distances.get(option.option.id)!) }}</span
+          >
           <span
             v-if="option.pending"
             class="shrink-0 rounded border border-gray-300 px-1 text-xs text-gray-500 dark:border-gray-600 dark:text-gray-400"
