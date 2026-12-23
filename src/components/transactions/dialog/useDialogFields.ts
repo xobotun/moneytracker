@@ -39,6 +39,8 @@ export interface FieldsPosition {
   nearby: readonly Nearby[]
   /** The places around the fix could not be looked up: nothing is known about them. */
   lookupFailed: boolean
+  /** The fix itself (merchant distances, TXN-07.17); left out where there is none. */
+  fix?: { lat: number; lon: number } | null
 }
 
 /** No position asked for (an edit; an income before its Place field opens). */
@@ -470,6 +472,7 @@ export function useDialogFields(
   /** Merchant, Category and Journey: one tag each. */
   const tagBind = (field: 'merchant' | 'category' | 'journey', placeholder: string) => ({
     kind: field,
+    ...(field === 'merchant' ? { fix: position.value.fix ?? null } : {}),
     forKind: props.draft.kind,
     modelValue: props.resolved[field].value,
     pending: props.draft.newTags,

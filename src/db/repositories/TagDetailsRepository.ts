@@ -58,7 +58,7 @@ export const DEFAULT_LOCATION_RADIUS_METRES = 10
 const EARTH_RADIUS_METRES = 6_371_008.8
 
 /** Great-circle distance between two WGS84 points, in metres (haversine formula). */
-function haversineMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
+export function haversineMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const rad = Math.PI / 180
   const dLat = (lat2 - lat1) * rad
   const dLon = (lon2 - lon1) * rad

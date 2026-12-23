@@ -44,7 +44,7 @@ async function pick(labelId: string, name: string): Promise<void> {
   select.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await settle()
   const option = [...document.querySelectorAll('[role=option]')].find(
-    (o) => o.textContent?.trim() === name,
+    (o) => (o.querySelector('[data-option-name]') ?? o).textContent?.trim() === name,
   ) as HTMLElement
   option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
   await settle()

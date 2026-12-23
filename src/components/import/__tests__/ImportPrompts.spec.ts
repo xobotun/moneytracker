@@ -150,7 +150,7 @@ describe('ImportPrompts', () => {
     ;(input('import-prompt-cash-EUR').closest('.p-select') as HTMLElement).click()
     await settle()
     const offered = [...document.querySelectorAll('.p-select-overlay [role=option]')].map((o) =>
-      o.textContent!.trim(),
+      (o.querySelector('[data-option-name]') ?? o).textContent!.trim(),
     )
     expect(offered).toEqual(['Accounts', 'Cash EUR'])
   })

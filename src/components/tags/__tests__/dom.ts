@@ -81,7 +81,10 @@ export async function optionsOf(id: string): Promise<HTMLElement[]> {
 
 /** Picks `label` in the Select whose input id is `id`. */
 export async function choose(id: string, label: string): Promise<void> {
-  const option = (await optionsOf(id)).find((o) => o.textContent?.trim() === label)
+  // An account option also shows its balance: it is named by its `data-option-name` part.
+  const named = (o: HTMLElement) =>
+    (o.querySelector('[data-option-name]') ?? o).textContent?.trim()
+  const option = (await optionsOf(id)).find((o) => named(o) === label)
   if (!option) throw new Error(`no option "${label}"`)
   // Select picks an option on mousedown.
   option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))

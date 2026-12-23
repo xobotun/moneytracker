@@ -1,5 +1,6 @@
 import type { ShortId } from '@/db/shortId'
-import type { Tag } from '@/db/types'
+import { haversineMetres } from '@/db/repositories/TagDetailsRepository'
+import type { Tag, TagDetailValues } from '@/db/types'
 
 /** How far from a place's edge the dialog still offers it (design §6.7). */
 export const NEARBY_METRES = 500
@@ -43,4 +44,28 @@ export function nearbyPlaces(found: readonly FoundPlace[], shown: ShortId | null
     .filter((f) => f.tag.id !== shown)
     .slice(0, NEARBY_COUNT)
     .map((f) => ({ id: f.tag.id, name: f.tag.name, metres: f.metres }))
+}
+
+/**
+ * How far each merchant is from the position (TXN-07.17): the distance to the centre of its nearest
+ * live, unarchived place (`location_details.merchant_id`). A merchant with no such place has no
+ * entry.
+ */
+export function merchantDistances(
+  tags: readonly Tag[],
+  details: ReadonlyMap<ShortId, TagDetailValues>,
+  fix: { lat: number; lon: number },
+): Map<ShortId, number> {
+  const nearest = new Map<ShortId, number>()
+  for (const tag of tags) {
+    if (tag.kind !== 'location' || tag.deleted_at_utc !== null || tag.archived_at_utc !== null) {
+      continue
+    }
+    const d = details.get(tag.id)
+    if (!d?.merchant_id || !d.position) continue
+    const metres = haversineMetres(fix.lat, fix.lon, d.position.latitude, d.position.longitude)
+    const best = nearest.get(d.merchant_id)
+    if (best === undefined || metres < best) nearest.set(d.merchant_id, metres)
+  }
+  return nearest
 }

@@ -160,6 +160,18 @@ Where: the transaction dialog's kind switch (phone and PC)
   Example: the list is filtered to Rewe alone (default category Groceries): a new expense opens with Rewe "the list's merchant" and Groceries "Rewe's default". With Rewe and dm both picked, nothing is filled. At a matched place of dm, the merchant is still Rewe and the place is dm's.
   Source: MTKR-278; UX review 2026-12-13 (filtered-list-no-merchant-category-prefill), Pavel: "Good idea, thanks."; MTKR-314 (Pavel, 2026-12-16: "For "Transfer", let's hide "Category" and "Place" in addition to "Merchant".").
 
+- **TXN-03.26** (screen) Each option of an account picker shows the account's own icon, drawn as the Accounts page draws it (small, in the account's colour), and at its right the account's balance in its own currency, as the Accounts page shows it (`shownBalance`: it follows the device's Balances setting, "Up to today" or with the later rows, and "Hide amounts"). The balance is secondary text, fainter than the name. The picker is one widget: the Import page's account questions show the same.
+  Example: with Revolut holding 123.45 EUR, its option reads the wallet icon, "Revolut" and "123.45€" at the right; with the Balances setting "Up to today", a purchase dated next week is not in that number.
+  Source: MTKR-374 (Pavel: "show current balance on each of the account", "UPD: Also, show the icon, like in merchants and categories"); coordinator decisions 2026-12-23.
+
+- **TXN-03.27** (screen) The field of an account picker (the PC's labelled row) shows the picked account's icon before its name. The phone's one-line form ("from Revolut EUR") shows no icon: the line is short.
+  Example: Revolut picked on the PC: the field reads the wallet icon and "Revolut"; on the phone the line reads "from Revolut".
+  Source: MTKR-374.
+
+- **TXN-03.28** (screen) The balance and the icon are not part of an account option's name: a screen reader names the option by the account's name (and, for a suggestion, its reasons), and picking, type-ahead and order are unchanged (TXN-03.4, TXN-07.13).
+  Example: the option of Revolut is named "Revolut", not "Revolut 123.45 euros".
+  Source: MTKR-374.
+
 ## TXN-04 Type an amount
 The user types amounts the way they come, on a phone's number pad or a full keyboard, and is told when a text is not an amount.
 Where: every amount field of the dialog (phone and PC)
@@ -351,6 +363,18 @@ Where: the transaction dialog's pickers (phone and PC)
 - **TXN-07.16** (screen) When no category exists (none live and not archived), a category picker still opens its list on focus, and the list says "Create new categories on the Tags page"; "Tags page" is a link to the Tags page with the Tags navigation icon. When the typed text also offers "Create …", the line sits below that option. Once a category exists the line is gone; other kinds of picker never show it.
   Example: in a fresh app, focusing the transaction dialog's Category shows the one line; typing "Food" shows Create “Food” and the line under it.
   Source: MTKR-289 (Pavel, 2026-12-13, from MTKR-288).
+
+- **TXN-07.17** (screen) In a merchant picker's list, each merchant that has a live, unarchived place (a place whose merchant it is) shows, at the right of its name, how far it is from the device's position: the distance to the centre of its nearest such place, in the app's distance words (whole metres below a kilometre, "250 m"; kilometres with at most one decimal from there, "1.3 km"). It uses the dialog's own position (no new permission request). No other kind of picker shows a distance.
+  Example: Rewe has places 1.1 km and 100 m away: its option shows "100 m". Lolita Bar's only place is 5 km away: "5 km".
+  Source: MTKR-374 ("UPD2: and for merchants, add a distance, where applicable"); coordinator decisions 2026-12-23.
+
+- **TXN-07.18** (screen) With no position known (not asked for yet, refused, or no fix), or for a merchant with no live, unarchived place, a merchant option shows no distance, and the list is otherwise as before (order included).
+  Example: location refused: no option shows a distance. Web Shop has no place: its option shows none while Rewe's does.
+  Source: MTKR-374.
+
+- **TXN-07.19** (screen) The distance is a derived value: drawn in the fainter look of derived values, with its source as its hover text ("Distance from your position to the nearest place of this merchant").
+  Example: hovering "100 m" on Rewe's option names where the number comes from.
+  Source: MTKR-374; CLAUDE.md, "Derived values look derived".
 
 ## TXN-08 Match the place from my position
 The user is standing in a shop, and the app offers the place the phone is in, plus nearby ones for when the position drifts.
