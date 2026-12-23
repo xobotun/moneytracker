@@ -498,6 +498,15 @@ Where: the transaction dialog's When field (phone and PC); which day and zone a 
 - **TXN-10.18** (data) Editing a saved transaction never sets or uses the remembered day: an edit shows the saved day, and the day typed in an edit is not remembered.
   Example: editing a row to 2 May leaves the remembered 17 Mar as it was; a new transaction opened after still shows 17 Mar.
   Source: MTKR-375.
+- **TXN-10.19** (screen) In a date field with the caret in it, Up and Down step the part the caret is in (the year, the month or the day), wrapping within that part's range as a native date input does, with no carry into the next part; the part stays selected, so the next press steps it again, and the change is committed at once. A month step that leaves the day past the month's end takes the month's last day. The same field is in the transaction dialog, the Transactions filter bar, the correction form and the budgets' dialogs. Text that is no date leaves the keys to the browser.
+  Example: on "2026-10-31" with the caret in the day, Up gives "2026-10-01" (October stays); in the month, Up on "2026-01-31" gives "2026-02-28".
+  Source: MTKR-376; coordinator's decision 2026-12-23.
+- **TXN-10.20** (screen) In a time field, Up and Down step the part under the caret: the hours, the minutes or, on a 12-hour clock, AM/PM, each wrapping within its own range with no carry (hours 0 to 23, or 1 to 12 keeping AM or PM; minutes 0 to 59; AM and PM swap). The part stays selected. Text that is no time leaves the keys to the browser.
+  Example: "23:59" with the caret in the minutes, Up: "23:00"; "11:30 AM" in the hours, Up: "12:30 AM"; "02:32 PM" in AM/PM, Up: "02:32 AM".
+  Source: MTKR-376; coordinator's decision 2026-12-23.
+- **TXN-10.21** (screen) Up and Down in a date or time field are heard by that field alone: no other control's focus or value moves, the key is not passed to the dialog or page, and no calendar or list opens or closes by it.
+  Example: in the dialog's date field Up changes the day; the amount, the account picker and the calendar Button stay as they were.
+  Source: MTKR-376.
 
 ## TXN-11 Save, and be told what is missing
 The user presses Save and either the row is written or he is told, at the field, what is missing.

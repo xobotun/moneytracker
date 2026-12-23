@@ -321,4 +321,50 @@ describe('DateInput', () => {
     removeSpy.mockRestore()
     expect(left).toEqual([])
   })
+  it('TXN-10.19 Up and Down step the day, month or year under the caret and select it again', async () => {
+    await mountInput('2026-10-31')
+    const field = input('day')
+    field.focus()
+    field.setSelectionRange(9, 9)
+    await press('ArrowUp')
+    expect(model.value).toBe('2026-10-01')
+    expect(field.value).toBe('2026-10-01')
+    expect([field.selectionStart, field.selectionEnd]).toEqual([8, 10])
+    await press('ArrowDown')
+    expect(model.value).toBe('2026-10-31')
+
+    field.setSelectionRange(6, 6)
+    await press('ArrowUp')
+    expect(model.value).toBe('2026-11-30')
+    field.setSelectionRange(1, 1)
+    await press('ArrowDown')
+    expect(model.value).toBe('2025-11-30')
+    expect(errors).toEqual([])
+  })
+
+  it('TXN-10.21 the arrow keys reach no other control: default prevented, not passed on, no calendar', async () => {
+    await mountInput('2026-10-15')
+    const field = input('day')
+    field.focus()
+    field.setSelectionRange(9, 9)
+    let outside = 0
+    document.body.addEventListener('keydown', () => outside++)
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowUp',
+      bubbles: true,
+      cancelable: true,
+    })
+    field.dispatchEvent(event)
+    await settle()
+    expect(event.defaultPrevented).toBe(true)
+    expect(outside).toBe(0)
+    expect(document.activeElement).toBe(field)
+    expect(button('Pick a date').getAttribute('aria-expanded')).toBe('false')
+
+    // Text that is no date: the browser keeps the key.
+    await typeInto('soon')
+    const other = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+    field.dispatchEvent(other)
+    expect(other.defaultPrevented).toBe(false)
+  })
 })

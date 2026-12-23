@@ -1,4 +1,5 @@
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import type { SteppedText } from '@/transactions/entryInput'
 import { useUnparsedText } from './unparsedTexts'
 
 /** What a field's text says: a value, none (null), or why it is no value (`error`). */
@@ -28,6 +29,8 @@ export function useCommittedText<T>(options: {
   onCommit: (value: T | null) => void
   onError: (reason: string | null) => void
   onPending: (pending: boolean) => void
+  /** Up and Down change the segment under the caret (`onArrow`); absent: the keys are left alone. */
+  step?: (text: string, caret: number, delta: 1 | -1) => SteppedText | null
 }) {
   const shown = () => {
     const value = options.model()
@@ -75,10 +78,29 @@ export function useCommittedText<T>(options: {
     event.preventDefault()
   }
 
+  /**
+   * Up and Down (MTKR-376): the segment under the caret goes one step and is committed at once,
+   * left selected so the next press steps it again. Only these keys alone, and only while the text
+   * reads as a value; else the key is left to the browser. It is stopped here: no other control
+   * hears it.
+   */
+  function onArrow(event: KeyboardEvent): void {
+    if (!options.step || event.isComposing) return
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const field = event.target as HTMLInputElement
+    const stepped = options.step(text.value, field.selectionStart ?? 0, event.key === 'ArrowUp' ? 1 : -1)
+    if (stepped === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    commit(stepped.text)
+    void nextTick(() => field.setSelectionRange(stepped.start, stepped.end))
+  }
+
   onBeforeUnmount(() => {
     if (error.value !== null) options.onError(null)
     if (pending.value) options.onPending(false)
   })
 
-  return { text, error, commit, onEnter }
+  return { text, error, commit, onEnter, onArrow }
 }

@@ -8,7 +8,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { formatShortDate } from '@/format/date'
 import { todayLocal } from '@/money/dates'
-import { parseDateInput } from '@/transactions/entryInput'
+import { parseDateInput, stepDateText } from '@/transactions/entryInput'
 import { useCommittedText } from './useCommittedText'
 
 /**
@@ -27,7 +27,8 @@ import { useCommittedText } from './useCommittedText'
  * while the calendar is open, so a dialog holding the field leaves Escape to the calendar: every
  * open dialog hears it. With `shortLabel`, a committed day reads as the app writes a date without
  * its year ("12 Nov", by the Settings choice) until the field is focused, then as the ISO text to
- * type; text typed and not committed, or no date, always shows as typed.
+ * type; text typed and not committed, or no date, always shows as typed. Up and Down step the
+ * day, month or year under the caret (`stepDateText`, MTKR-376).
  */
 const props = defineProps<{
   modelValue: string | null
@@ -56,7 +57,7 @@ const emit = defineEmits<{
 
 const NOT_A_DATE = 'Not a date: type it as 2026-10-24'
 
-const { text, error, commit, onEnter } = useCommittedText<string>({
+const { text, error, commit, onEnter, onArrow } = useCommittedText<string>({
   inputId: () => props.inputId,
   model: () => props.modelValue,
   textOf: (day) => day,
@@ -68,6 +69,7 @@ const { text, error, commit, onEnter } = useCommittedText<string>({
   onCommit: (day) => emit('update:modelValue', day),
   onError: (reason) => emit('error', reason),
   onPending: (now) => emit('pending', now),
+  step: stepDateText,
 })
 
 const focused = ref(false)
@@ -163,6 +165,7 @@ defineExpose({ commit: () => commit() })
       @focus="focused = true"
       @blur="((focused = false), commit())"
       @keydown.enter="onEnter"
+      @keydown="onArrow"
     />
     <Button
       :id="pickId"

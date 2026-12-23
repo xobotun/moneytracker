@@ -87,6 +87,80 @@ export function timeInputText(time: string): string {
   return `${pad(hour % 12 || 12)}${time.slice(2)} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
+/** What an arrow key leaves in a date or time field: its new text, and the segment to keep selected. */
+export interface SteppedText {
+  text: string
+  start: number
+  end: number
+}
+
+/** `n` moved by `delta` inside `min`..`max`, wrapping round at the ends (no carry out of a segment). */
+const wrapped = (n: number, delta: number, min: number, max: number): number =>
+  ((((n - min + delta) % (max - min + 1)) + (max - min + 1)) % (max - min + 1)) + min
+
+const daysIn = (year: number, month: number): number => new Date(Date.UTC(year, month, 0)).getUTCDate()
+
+/**
+ * Up (`delta` 1) or Down (-1) in a date field (MTKR-376, TXN-10.19): the year, month or day the
+ * caret is in goes one step, wrapping within its range as a native date input does, with no carry
+ * into the next one ("2026-12-31" Up on the day is "2026-12-01"); a month that leaves the day past
+ * its end takes the month's last day. Null while the text is no date. The new text is the
+ * canonical 'YYYY-MM-DD', the segment kept selected.
+ */
+export function stepDateText(text: string, caret: number, delta: 1 | -1): SteppedText | null {
+  const day = parseDateInput(text)
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text.trim())
+  if (day === null || m === null) return null
+  let year = Number(m[1])
+  let month = Number(m[2])
+  let date = Number(m[3])
+  const lead = text.length - text.trimStart().length
+  const at = caret - lead
+  const monthEnd = 4 + 1 + m[2]!.length
+  let start: number
+  if (at <= 4) {
+    year = wrapped(year, delta, 1, 9999)
+    start = 0
+  } else if (at <= monthEnd) {
+    month = wrapped(month, delta, 1, 12)
+    start = 5
+  } else {
+    date = wrapped(date, delta, 1, daysIn(year, month))
+    start = 8
+  }
+  date = Math.min(date, daysIn(year, month))
+  const out = `${String(year).padStart(4, '0')}-${pad(month)}-${pad(date)}`
+  return { text: out, start, end: start + (start === 0 ? 4 : 2) }
+}
+
+/**
+ * Up or Down in a time field (MTKR-376, TXN-10.20): the hours, the minutes or, on a 12-hour clock,
+ * the AM/PM the caret is in. Each wraps within its own range with no carry: hours 0 to 23 (1 to 12
+ * on a 12-hour clock, keeping AM or PM), minutes 0 to 59, AM/PM swaps. Null while the text is no
+ * time. The new text is as the clock preference shows a time (`timeInputText`).
+ */
+export function stepTimeText(text: string, caret: number, delta: 1 | -1): SteppedText | null {
+  const time = parseTimeInput(text)
+  const m = /^(\d{1,2})([:.]?)(\d{2})\s*(am|pm|a|p)?$/i.exec(text.trim())
+  if (time === null || m === null) return null
+  const lead = text.length - text.trimStart().length
+  const at = caret - lead
+  const hoursEnd = m[1]!.length
+  const minutesEnd = hoursEnd + m[2]!.length + 2
+  const part = at <= hoursEnd ? 'hours' : at <= minutesEnd || !m[4] ? 'minutes' : 'meridiem'
+  const twelve = effectiveClock() !== '24h'
+  let hour = Number(time.slice(0, 2))
+  let minute = Number(time.slice(3, 5))
+  if (part === 'minutes') minute = wrapped(minute, delta, 0, 59)
+  else if (part === 'meridiem') hour = (hour + 12) % 24
+  else if (twelve) hour = (wrapped(hour % 12 || 12, delta, 1, 12) % 12) + (hour >= 12 ? 12 : 0)
+  else hour = wrapped(hour, delta, 0, 23)
+  const out = timeInputText(`${pad(hour)}:${pad(minute)}`)
+  const [start, end] = part === 'hours' ? [0, 2] : part === 'minutes' ? [3, 5] : [6, 8]
+  // On a 24-hour clock there is no AM/PM, and the segment is minutes at most.
+  return { text: out, start, end: Math.min(end, out.length) }
+}
+
 /**
  * The zone's name and the offset the moment was at: 'Tbilisi time (UTC+4)'. A fixed offset is its
  * own name: `Etc/GMT-3` reads 'UTC+3 time', never 'GMT-3' (`zoneName`).
