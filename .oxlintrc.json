@@ -7,5 +7,6 @@
   "categories": {
     "correctness": "error"
   },
-  "rules": {}
+  "rules": {},
+  "ignorePatterns": ["src/db/vfs/*.js"]
 }

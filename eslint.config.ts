@@ -23,6 +23,9 @@ export default defineConfigWithVueTs(
   },
 
   globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/.claude/**', '**/docs/claude-setup/**']),
+  // wa-sqlite's VFS, vendored with one fix (src/db/vfs/, MTKR-388): kept as upstream wrote it, so
+  // `--fix` never rewrites it. `.oxlintrc.json` ignores it too.
+  globalIgnores(['src/db/vfs/*.js']),
 
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,

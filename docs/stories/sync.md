@@ -423,6 +423,17 @@ Where: Settings, "Share app" section (phone and PC)
   Example: the user edits the token, and 1.5 seconds later the branch: the phone syncs 2 seconds after the branch was left, once. After a scan is confirmed, "Synced at" appears without any further press.
   Source: Pavel, 2026-12-23 (as SYNC-14.4); MTKR-387. Claude's call, 2026-12-23 (a 2-second wait; no wait after a scan). app: `src/sync/syncAfterConnect.ts` (`SYNC_AFTER_CONNECT_MS`), `src/views/SettingsView.vue` (`applyScannedSetup`).
 
+## SYNC-15 Keep the data whole when a sync is cut short
+The app goes away in the middle of a sync: a swipe reloads it, the tab is closed, or the phone stops the app. The data on the device must come through whole.
+Where: any page while a sync runs (phone and PC)
+
+- **SYNC-15.1** (sync) A sync cut short leaves the device's database as it was before that sync, never holding only part of what the sync wrote: the next start opens it whole (it passes SQLite's integrity check), Accounts and Transactions show their rows, and the next sync runs again from its beginning and works. This holds also for a merge too big for the database's page cache, which writes some of its pages to the file before it ends.
+  Example: a phone syncs for the first time with a repository of 5,000 transactions, and halfway through the merge the user swipes the app into a reload. The phone opens with what it held before the sync, syncs again, and then shows the 5,000 transactions; it never says that the database disk image is malformed.
+  Source: MTKR-388 (Pavel's report, 2026-12-23: after a sync on the phone was cut short, Accounts and Transactions said the database disk image is malformed, also after a restart); the MTKR-388 investigation, 2026-12-23 (the VFS kept a rollback journal at the size of its first chunk, so the start rolled nothing back); the coordinator's decisions, 2026-12-23 (a fixed copy of the VFS, a large page cache). app: `src/db/vfs/IDBBatchAtomicVFS.js`, `src/db/Database.ts` (`PRAGMA cache_size`).
+- **SYNC-15.2** (data) The temporary files a run cut short leaves in the browser's storage are removed the next time that database opens, unless another tab is in the middle of a statement on it then; the database itself, its rollback journal (which a start needs to roll a cut-short sync back) and the import review's database are never removed.
+  Example: the app is reloaded while it sorts a long query, and SQLite's temporary file stays in the browser's storage; at the next start it is gone and the data is as before. When a second tab is in the middle of writing to the database at that moment, the file is left for a later start.
+  Source: the MTKR-388 investigation, 2026-12-23 (a leftover temporary file seen after a cut-short sync, opened again under the same name by a later run); the coordinator's decisions, 2026-12-23. app: `src/db/vfs/leftoverTempFiles.ts`.
+
 ## Decided, not built yet
 
 - Not syncing on its own over a slow or roaming network: the scenarios ask to sync only when the network is fast, and a web page is not told it roams. Only offline and metered connections are checked (SYNC-13.4, SYNC-13.5). Source: scenarios "When sync runs"; TASKS To Do "External sync" (network state and auto-sync trigger policy).
