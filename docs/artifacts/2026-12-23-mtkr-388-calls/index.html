@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MTKR-388: ship the fix now, background sync later?</title>
+<meta name="claude:search" content="A decision page with one question about a fix for an interrupted sync on a phone: ship the root-cause fix and recovery now and give background sync its own ticket, or wait. The call has what happens today, the alternative, a recommendation and the cost of a wrong guess; the reader picks OK, Change or Need more context and writes a note, saved automatically. Plain neutral cards in light and dark themes.">
+<style>
+/* Layout: one reading column; two groups of call cards; the answer block sits at the foot of each card. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1d2330; --muted: #5b6475; --line: #dde1e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --ok: #1f7a4d; --ok-soft: #e4f4ec; --warn: #9a5b00; --warn-soft: #fff3df;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --ok-soft: #17291f; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #7aa7f5; --accent-soft: #1f2b40; --ok: #5fc796; --ok-soft: #17291f; --warn: #f0b45a; --warn-soft: #2e2516; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; margin: 0; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.25; }
+h1 { font-size: 26px; margin: 0 0 10px; }
+h2 { font-size: 19px; margin: 36px 0 6px; }
+h3 { font-size: 16.5px; margin: 0; }
+p { margin: 0 0 10px; }
+.lead p { color: var(--muted); }
+code { font-size: 0.92em; }
+.status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.group-intro { color: var(--muted); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 16px; margin: 14px 0; }
+.card header { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.ids { font-size: 12.5px; color: var(--muted); letter-spacing: 0.02em; }
+.row { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; margin: 8px 0; }
+.row > b { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.row > div { min-width: 0; }
+.row.rec { background: var(--ok-soft); border-left: 4px solid var(--ok); border-radius: 6px; padding: 8px 10px; }
+.row.rec > b { color: var(--ok); }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+.answer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.picks { display: flex; gap: 8px; flex-wrap: wrap; }
+.opt { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt input { accent-color: var(--accent); margin: 0; }
+.opt.chosen { border-color: var(--accent); background: var(--accent-soft); }
+textarea { width: 100%; box-sizing: border-box; min-height: 58px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+textarea:focus, .opt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.saved { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.saved.ok { color: var(--ok); }
+.saved.err { color: var(--warn); }
+.foot { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MTKR-388: ship the fix now, background sync later?</h1>
+  <div class="lead">
+    <p>One decision on MTKR-388 (interrupted sync on mobile).</p>
+    <p>The app works as described under "Today" unless you pick Change. For each call pick OK, Change, or Need more context, and add a note if you like. It saves by itself.</p>
+  </div>
+  <div class="status"><span class="pill" id="progress">0 of 1 answered</span><span class="pill" id="conn">Connecting&hellip;</span></div>
+  <div id="group-all"></div>
+  <p class="foot">A call you leave unanswered stands as recommended.</p>
+</div>
+
+<script>
+const CALLS = [
+  { id: "388-background-sync-later", title: "Ship the root-cause fix now, and give background sync its own ticket?", now: "Your ticket asks for three things. Pull-to-refresh is already off, and the cause of the damage is being fixed now. A bug in the database's storage layer (wa-sqlite's IndexedDB file system) lost the record SQLite needs to undo an interrupted write, so a reload in the middle of the first sync left the database torn for good. With the fix, a reload, a swipe or a closed app in the middle of a sync damages nothing: the sync just stops, and runs again at the next app open, tab return or change. A recovery is being built too: export the raw database file even when it cannot open, and load everything again from the remote. The third item, sync in a background thread, is not built. The sync still runs in the page, so when Android closes the app or keeps it in the background, the sync waits until you open the app again.", alt: "Hold today's push until the sync also runs in a background thread. The investigation sized this as large (days): the database would move into a SharedWorker, and the sync settings out of localStorage, which workers cannot read. It carries risks for PC browser use. Android can stop a worker mid-sync as well, so the fix above is needed either way.", match: "Same under both options: pull-to-refresh is off, an interrupted sync no longer damages anything, the recovery tools, and the phone syncing right after the QR scan (MTKR-387). What differs: phone locked in your pocket with an unsynced change. Shipping now, it syncs the next time you open the app. With background sync, it could sync while locked, within Android's limits.", rec: "Ship now: push MTKR-387 and the MTKR-388 fix and recovery today, and file background sync as its own design ticket under Epic: Sync.", cost: "If you wanted background sync first: nothing to undo; it comes as its own ticket, and the phone is usable today. If the push waits: the phone keeps its damaged database, with no recovery deployed, for days." },
+  { id: "388-anything-else", free: true, title: "Anything else about MTKR-388?", extra: "Optional." }
+];
+const PICKS = [["ok", "OK"], ["change", "Change"], ["more", "Need more context"]];
+const PARTS = [["now", "Today"], ["alt", "The alternative"], ["match", "Example that matches"], ["nomatch", "Example that does not match"], ["rec", "Recommendation"], ["cost", "A wrong guess"], ["extra", "Also"]];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = {};
+let db = null;
+
+function render() {
+  CALLS.forEach((c, i) => {
+    const host = document.getElementById("group-all");
+    const rows = PARTS.filter(([k]) => c[k]).map(([k, label]) =>
+      `<div class="row${k === "rec" ? " rec" : ""}"><b>${k === "rec" ? "Recommended" : label}</b><div>${esc(c[k])}</div></div>`).join("");
+    const picks = c.free ? "" : PICKS.map(([v, label]) => `
+      <label class="opt" data-call="${c.id}" data-v="${v}">
+        <input type="radio" name="pick-${c.id}" id="pick-${c.id}-${v}" value="${v}"><span>${label}</span>
+      </label>`).join("");
+    host.insertAdjacentHTML("beforeend", `
+      <article class="card" id="${c.id}">
+        <header><h3>${c.free ? "" : (i + 1) + ". "}${esc(c.title)}</h3><span class="ids">${esc(c.id)}</span></header>
+        ${rows}
+        <div class="answer">
+          ${c.free ? "" : `<div class="picks" role="radiogroup" aria-label="Your answer to call ${i + 1}">${picks}</div>`}
+          <textarea id="note-${c.id}" data-call="${c.id}" placeholder="A note, if you like"></textarea>
+          <div class="saved" id="saved-${c.id}"></div>
+        </div>
+      </article>`);
+  });
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", e => {
+    const id = e.target.closest(".opt").dataset.call;
+    state[id] = { ...(state[id] || {}), pick: e.target.value };
+    paint(id); save(id);
+  }));
+  const timers = {};
+  document.querySelectorAll("textarea").forEach(t => t.addEventListener("input", e => {
+    const id = e.target.dataset.call;
+    state[id] = { ...(state[id] || {}), note: e.target.value };
+    mark(id, "Saving…", "");
+    clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 600);
+  }));
+}
+
+function paint(id) {
+  const s = state[id] || {};
+  document.querySelectorAll(`.opt[data-call="${id}"]`).forEach(l => {
+    const on = l.dataset.v === s.pick;
+    l.classList.toggle("chosen", on);
+    l.querySelector("input").checked = on;
+  });
+  const ta = document.getElementById("note-" + id);
+  if (ta && document.activeElement !== ta) ta.value = s.note || "";
+  const n = CALLS.filter(c => !c.free && state[c.id] && state[c.id].pick).length;
+  document.getElementById("progress").textContent = `${n} of ${CALLS.filter(c => !c.free).length} answered`;
+}
+
+function mark(id, text, cls) {
+  const el = document.getElementById("saved-" + id);
+  if (el) { el.textContent = text; el.className = "saved" + (cls ? " " + cls : ""); }
+}
+
+const pending = {};
+async function save(id) {
+  if (!db) { mark(id, "Not saved: answers can only be saved on claude.ai while signed in.", "err"); return; }
+  if (pending[id]) { pending[id] = "again"; return; }
+  pending[id] = true;
+  try {
+    const s = state[id] || {};
+    await db.doc("answers/" + id).set({ pick: s.pick || null, note: s.note || "", at: new Date().toISOString() });
+    mark(id, "Saved", "ok");
+  } catch (e) {
+    mark(id, "Not saved. Try again in a moment.", "err");
+  } finally {
+    const again = pending[id] === "again";
+    pending[id] = false;
+    if (again) save(id);
+  }
+}
+
+render();
+CALLS.forEach(c => paint(c.id));
+
+(async () => {
+  const conn = document.getElementById("conn");
+  const timer = setTimeout(() => { conn.textContent = "Still connecting…"; }, 10000);
+  try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    conn.textContent = "Answers cannot be saved here";
+    conn.classList.add("warn");
+    return;
+  }
+  db.collection("answers").onSnapshot(snap => {
+    clearTimeout(timer);
+    conn.textContent = "Answers save automatically";
+    for (const d of snap.docs) {
+      const v = d.data();
+      if (!CALLS.some(c => c.id === d.id)) continue;
+      if (pending[d.id]) continue;
+      state[d.id] = { pick: v.pick || undefined, note: typeof v.note === "string" ? v.note : "" };
+      paint(d.id);
+      if (v.pick || v.note) mark(d.id, "Saved", "ok");
+    }
+  }, () => {
+    clearTimeout(timer);
+    conn.textContent = "Could not read saved answers";
+    conn.classList.add("warn");
+  });
+})();
+</script>
+</body>
+</html>
