@@ -14,6 +14,7 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import HomeZoneSetting from '@/components/HomeZoneSetting.vue'
 import AppVersion from '@/components/AppVersion.vue'
 import DatabaseExportSetting from '@/components/DatabaseExportSetting.vue'
+import ShareAppSetting from '@/components/ShareAppSetting.vue'
 import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { timeAgo } from '@/format/ago'
@@ -30,6 +31,7 @@ import { githubReadmeUrl, githubTokenUrl, parseGitHubRepo } from '@/sync/githubT
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
 import { githubBranch } from '@/sync/localState'
+import type { SharedSetup } from '@/sync/shareApp'
 
 // Dev builds only: a production bundle carries neither the component nor the generator.
 const DemoDataSetting = import.meta.env.DEV
@@ -104,6 +106,15 @@ const lastProviderField = ref<string | null>(null)
 function saveProvider(field: string): void {
   lastProviderField.value = field
   sync.saveProviderConfig()
+}
+/** A setup scanned from another phone is saved as if typed here: GitHub chosen, then the one save (SYNC-14.3). */
+function applyScannedSetup(setup: SharedSetup): void {
+  const config = sync.providerConfig.value
+  config.github.repo = setup.repo
+  config.github.branch = setup.branch
+  config.github.token = setup.token
+  config.active = 'github'
+  saveProvider('scan')
 }
 function refusedAt(field: string): boolean {
   return sync.providerConfigError.value !== null && lastProviderField.value === field
@@ -1006,6 +1017,17 @@ async function onValidateS3(): Promise<void> {
           </div>
         </div>
       </div>
+
+      <Divider align="left" type="solid">
+        <b>Share app</b>
+      </Divider>
+      <ShareAppSetting
+        :active="sync.providerConfig.value.active"
+        :github="sync.providerConfig.value.github"
+        :stored="sync.storedProviderConfig.value"
+        :save-error="refusedAt('scan') ? sync.providerConfigError.value : null"
+        @scanned="applyScannedSetup"
+      />
 
       <template v-if="DemoDataSetting">
         <Divider align="left" type="solid">

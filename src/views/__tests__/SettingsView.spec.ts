@@ -26,10 +26,12 @@ import { HOME_ZONE, deviceZone } from '@/db/SyncedSettingKey'
 import { zoneName } from '@/format/zoneName'
 import { useTimeSettingsStore } from '@/stores/timeSettings'
 import SettingsView from '../SettingsView.vue'
+import ShareAppSetting from '@/components/ShareAppSetting.vue'
 import { lastSyncedAt, readLastSyncedAgain } from '@/sync/syncStatus'
 
 // The Settings page's "Sync now" over the real composable and an in-memory
 // remote; the stores it reads again afterwards are spied on.
+const providerSaved = vi.hoisted(() => vi.fn())
 let db: Database | null = null
 let backend: FakeSyncBackend | null = null
 /** Set by a test that syncs through the GitHub backend over an in-memory GitHub instead. */
@@ -39,7 +41,7 @@ let blobBackend: SqliteBlobBackend | null = null
 vi.mock('@/db/init', () => ({
   getDatabase: () => db,
   getSyncBackend: () => githubBackend ?? blobBackend ?? backend,
-  applyProviderConfig: () => {},
+  applyProviderConfig: (cfg: unknown) => providerSaved(cfg),
   getSettingsRepository: () => ({
     get: async () => null,
     set: async () => {},
@@ -1005,5 +1007,81 @@ describe('SettingsView', () => {
       `set the home time zone to this device's (${zoneName(deviceZone()!)}) and uploaded it.`,
     )
     expect(wrapper.text()).not.toContain("this device's (Tokyo)")
+  })
+
+  it('SYNC-14.3 a scanned setup is saved like settings typed by hand: GitHub becomes the provider and the fields show it', async () => {
+    providerSaved.mockClear()
+    saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
+    wrapper = mountSettings()
+    wrapper
+      .findComponent(ShareAppSetting)
+      .vm.$emit('scanned', { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' })
+    await flushPromises()
+    // The one save that typing makes: it rebuilds the backend from what was stored.
+    expect(providerSaved).toHaveBeenCalledTimes(1)
+    expect(providerSaved.mock.calls[0]![0]).toMatchObject({
+      active: 'github',
+      github: { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' },
+    })
+    expect(loadProviderConfig().active).toBe('github')
+    expect(loadProviderConfig().github).toEqual({
+      repo: 'me/phone-data',
+      branch: 'money',
+      token: 'github_pat_FAKE42',
+    })
+    expect((wrapper.find('#gh-repo').element as HTMLInputElement).value).toBe('me/phone-data')
+    expect((wrapper.find('#gh-branch').element as HTMLInputElement).value).toBe('money')
+  })
+
+  it('SYNC-14.3 a refused save of a scanned setup says so beside the scan control, and keeps what was stored', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
+    wrapper = mountSettings()
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    try {
+      wrapper
+        .findComponent(ShareAppSetting)
+        .vm.$emit('scanned', { repo: 'me/phone-data', branch: 'money', token: 'github_pat_FAKE42' })
+      await flushPromises()
+      expect(wrapper.findComponent(ShareAppSetting).text()).toContain(REFUSED)
+    } finally {
+      refuse.mockRestore()
+    }
+    expect(loadProviderConfig().github.repo).not.toBe('me/phone-data')
+  })
+
+  const shareButton = (w: VueWrapper) =>
+    w.findComponent(ShareAppSetting).findAll('button').find((b) => b.text() === 'Share QR code')!
+
+  it('SYNC-14.1 Share QR code becomes usable as soon as typed settings are saved: token typed last', async () => {
+    saveProviderConfig({
+      ...loadProviderConfig(),
+      active: 'github',
+      github: { repo: 'me/data', branch: 'main', token: '' },
+    })
+    wrapper = mountSettings()
+    expect(shareButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(ShareAppSetting).text()).toContain('Fill in the GitHub repository and token')
+    await wrapper.find('#gh-token').setValue('github_pat_FAKE42')
+    await wrapper.find('#gh-token').trigger('blur')
+    await flushPromises()
+    expect(shareButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(wrapper.findComponent(ShareAppSetting).text()).not.toContain('Fill in the GitHub repository')
+  })
+
+  it('SYNC-14.1 Share QR code becomes usable as soon as typed settings are saved: GitHub picked first, repository typed last', async () => {
+    saveProviderConfig({ ...loadProviderConfig(), active: 'none' })
+    wrapper = mountSettings()
+    await wrapper.find('#provider-github').setValue(true)
+    await wrapper.find('#provider-github').trigger('change')
+    await wrapper.find('#gh-token').setValue('github_pat_FAKE42')
+    await wrapper.find('#gh-token').trigger('blur')
+    await flushPromises()
+    expect(shareButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.find('#gh-repo').setValue('me/data')
+    await wrapper.find('#gh-repo').trigger('blur')
+    await flushPromises()
+    expect(shareButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 })
