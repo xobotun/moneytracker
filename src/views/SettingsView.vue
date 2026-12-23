@@ -105,9 +105,10 @@ watch(sync.syncing, (now, before) => {
 const lastProviderField = ref<string | null>(null)
 function saveProvider(field: string): void {
   lastProviderField.value = field
-  sync.saveProviderConfig()
+  // A confirmed scan connects at once; typed fields wait for the next blur (SYNC-14.4, SYNC-14.5).
+  sync.saveProviderConfig({ atOnce: field === 'scan' })
 }
-/** A setup scanned from another phone is saved as if typed here: GitHub chosen, then the one save (SYNC-14.3). */
+/** A setup scanned from another phone is saved as if typed here: GitHub chosen, then the one save, whose sync starts at once (SYNC-14.3, SYNC-14.5). */
 function applyScannedSetup(setup: SharedSetup): void {
   const config = sync.providerConfig.value
   config.github.repo = setup.repo
