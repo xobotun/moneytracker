@@ -165,6 +165,12 @@ export interface DraftContext {
   listCategoryId?: ShortId | null
   lastAccounts: Record<Side, ShortId | null>
   openedAt: LocalMoment
+  /**
+   * The day of the last new transaction saved with a day picked, while this tab remembers it
+   * (`lastDay.ts`, MTKR-375); absent or null: none. A new draft whose day is not typed shows it,
+   * derived, in place of the day of `openedAt`.
+   */
+  rememberedDay?: string | null
   today: string
   baseCurrency: string
   /** The place whose circle holds the position. */
@@ -233,6 +239,8 @@ export interface ResolvedDraft {
   place: Shown<ShortId | null>
   journey: Shown<ShortId | null>
   when: Shown<{ day: string; time: string }>
+  /** The day shown is the remembered one (MTKR-375): derived, but saved as a typed day. */
+  whenRemembered: boolean
   /** The zone: in a new draft derived ("This device's zone") until another is picked; typed in an edit. */
   zone: Shown<string>
   /** What Save writes as transaction_at. */
@@ -268,6 +276,9 @@ function swapped<T>(r: Record<Side, T>): Record<Side, T> {
 }
 
 // --- making a draft ------------------------------------------------------------------------
+
+/** The hover of a day that is the remembered one (MTKR-375). */
+export const REMEMBERED_DAY_WORDS = 'the day of your last new transaction'
 
 export function newDraft(kind: TransactionKind, openedAt: LocalMoment): TransactionDraft {
   return {
@@ -879,11 +890,22 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   const opened =
     d.zone === ctx.openedAt.zone ? ctx.openedAt : momentAt(instantOf(ctx.openedAt), d.zone)
   const now = wallOf(opened)
-  const when = shown(derive, d.when, { value: now, source: 'now' }, now)
+  // A new draft whose day nobody typed shows the day remembered from the last new transaction
+  // (MTKR-375), at the time the dialog opened: as if that day had been picked in the date picker.
+  const whenRemembered =
+    derive && d.when === null && d.mode === 'new' && (ctx.rememberedDay ?? null) !== null
+  const when = whenRemembered
+    ? shown(
+        derive,
+        null,
+        { value: { day: ctx.rememberedDay!, time: now.time }, source: REMEMBERED_DAY_WORDS },
+        now,
+      )
+    : shown(derive, d.when, { value: now, source: 'now' }, now)
   const kept = d.savedAt && keptInstant(d, d.savedAt.at, d.savedAt.source)
   const moment = d.dateOnly
     ? momentFromWall(when.value.day, DATE_ONLY_TIME, d.zone)
-    : derive && d.when === null
+    : derive && d.when === null && !whenRemembered
       ? opened
       : (kept ?? momentFromWall(when.value.day, when.value.time, d.zone))
   const zone: Shown<string> =
@@ -970,6 +992,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     place,
     journey,
     when,
+    whenRemembered,
     zone,
     moment,
     split,
@@ -1338,7 +1361,7 @@ export function toCreate(
       amount__from: totals.from,
       amount__to: totals.to,
       transaction_at: r.moment,
-      transaction_at_source: d.dateOnly ? 'date' : r.when.typed ? 'typed' : 'now',
+      transaction_at_source: d.dateOnly ? 'date' : r.when.typed || r.whenRemembered ? 'typed' : 'now',
       date_override: overrideAt(d.overrideDay, r.moment),
       tags: [...d.tags],
       categories,
